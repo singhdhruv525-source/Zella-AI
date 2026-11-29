@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { gateState } from "./mfaGate.js";
 
 // Two-step sign-in with an authenticator app (Supabase Auth TOTP factors).
 // After the password, people who set it up must enter a 6-digit code before
@@ -7,8 +8,11 @@ import { supabase } from "./supabase";
 
 // "ok" | "needs_code" | "checking" | "error"
 export function useMfaGate(session) {
-  const [state, setState] = useState("checking");
+  // the answer belongs to one person: when another account signs in, it reads "checking" until that person's check ends
+  const uid = session?.user?.id ?? null;
+  const [answer, setAnswer] = useState({ uid: null, state: "checking" });
   const check = useCallback(async () => {
+    const setState = (state) => setAnswer({ uid, state });
     if (!session) { setState("ok"); return; }
     setState("checking");
     try {
@@ -18,10 +22,11 @@ export function useMfaGate(session) {
     } catch {
       setState("error");
     }
-  }, [session]);
+  }, [session, uid]);
   useEffect(() => { check(); }, [check]);
-  return { state, recheck: check };
+  return { state: gateState(answer, uid, Boolean(session)), recheck: check };
 }
+
 
 // Checks a code against the given authenticator, or, when none is given, against each of the person's verified
 // authenticators in turn, so a code from any of their apps works (not only the first one set up).

@@ -311,3 +311,13 @@ test("a brace inside a quoted string doesn't open or close an expression", () =>
   assert.equal(after.code, 1);
   assert.match(after.out, /Send a follow-up/);
 });
+
+test("a tag inside a string and a brace inside a regular expression are code", () => {
+  const tagInString = check("export const A = ({ first, second }) => {\n  const element = <b>{\"<p>\"}</b>\n  return first-second;\n};\n");
+  assert.equal(tagInString.code, 0, tagInString.out);
+  const braceInRegex = check("export const B = ({ value, first, second }) => (\n  <p>{\n    /[}]/.test(value) &&\n    first-second\n  }</p>\n);\n");
+  assert.equal(braceInRegex.code, 0, braceInRegex.out);
+  const stillText = check("export const C = () => (\n  <p>\n    Don't send a follow-up.\n  </p>\n);\n");
+  assert.equal(stillText.code, 1);
+  assert.match(stillText.out, /Don't send a follow-up/);
+});

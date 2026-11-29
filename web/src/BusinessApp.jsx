@@ -664,7 +664,7 @@ function InviteBanner({ status, email, onRetry }) {
 
 function BusinessHome() {
   const [session, setSession] = useState(undefined);
-  const [workspaces, setWorkspaces] = useState(null);
+  const [workspacesRaw, setWorkspaces] = useState(null);
   // The business last opened on this device, so a refresh stays in it. Only a convenience: the list of businesses
   // comes from the server, and an id that isn't in it is ignored.
   // A link from an email names its business (?business=<id>): that one opens, if this person belongs to it (the list
@@ -697,14 +697,31 @@ function BusinessHome() {
   });
   const [error, setError] = useState("");
   const [signOutError, setSignOutError] = useState("");
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [invites, setInvites] = useState(null);
+  const [isAdminRaw, setIsAdmin] = useState(false);
+  const [invitesRaw, setInvites] = useState(null);
+  // Whose list, invitations and admin answer are held: shown only while that person is the one signed in, so when
+  // another account signs in over this one (no signed out session in between), not even one render shows the
+  // previous person's businesses.
+  const userId = session?.user?.id ?? null;
+  const userRef = useRef(userId);
+  userRef.current = userId;
+  const [heldFor, setHeldFor] = useState(null);
+  const heldRef = useRef(null);
+  const mine = heldFor === userId;
+  const workspaces = mine ? workspacesRaw : null;
+  const isAdmin = mine ? isAdminRaw : false;
+  const invites = mine ? invitesRaw : null;
 
   // Only the latest read writes: a read that a newer one replaced never sets the error, the list or the invitations.
   const [reads] = useState(latestOnly);
   const loadWorkspaces = useCallback(async () => {
     const read = reads.start();
-    const stillLatest = () => reads.isCurrent(read);
+    const forUser = userRef.current;
+    const stillLatest = () => reads.isCurrent(read) && userRef.current === forUser;
+    if (heldRef.current !== forUser) {   // a different person: start empty
+      heldRef.current = forUser;
+      setWorkspaces(null); setInvites(null); setIsAdmin(false); setHeldFor(forUser);
+    }
     // a first read or a retry shows Loading until it ends, never the empty state; a reload inside the app keeps it
     setError("");
     setWorkspaces((list) => (list?.length ? list : null));
@@ -757,13 +774,14 @@ function BusinessHome() {
 
   useEffect(() => {
     if (session && mfa.state === "ok") loadWorkspaces();
+    else if (session) reads.invalidate();   // a new person still being checked: no older read may write
     else if (!session) {
       // signed out: a read still in flight for the old session must not write its list or error afterwards
       reads.invalidate();
       setError("");
       setWorkspaces(null);
     }
-  }, [session, mfa.state, loadWorkspaces, reads]);
+  }, [session, userId, mfa.state, loadWorkspaces, reads]);
 
   // Signs out. If the server can't be reached, the session is still cleared on this device; if even that fails, the
   // person is told, and the screen does not claim they are signed out.

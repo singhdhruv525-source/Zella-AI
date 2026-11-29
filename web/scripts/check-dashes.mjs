@@ -68,7 +68,12 @@ function childLine(t) {
 }
 // elements a line opens minus those it closes (self closing tags count for neither); a fragment "<>" opens one and
 // "</>" closes it, like any element
-const netTags = (t) => (t.match(/<[A-Za-z][\w.]*(?:\s[^<>]*?)?(?<!\/)>|<>/g) ?? []).length - (t.match(/<\/[\w.]*>/g) ?? []).length;
+// quoted strings and regular expressions are taken out first: "<p>" in a string or /[}]/ is code, not a tag or a brace
+// double quoted and template strings only: an apostrophe in JSX text ("Don't") isn't a string
+const QUOTED = /(["`])(?:\\.|(?!\1).)*\1/g;
+const REGEX = /(^|[=(,:!&|?{};[]\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*/g;
+const codeOnly = (t) => t.replace(QUOTED, "\"\"").replace(REGEX, "$1/r/");
+const netTags = (t) => { const u = codeOnly(t); return (u.match(/<[A-Za-z][\w.]*(?:\s[^<>]*?)?(?<!\/)>|<>/g) ?? []).length - (u.match(/<\/[\w.]*>/g) ?? []).length; };
 // a JSX entity (&nbsp; &amp; &#39; &#x2019;) is a character of the text, not code punctuation: it reads as a space
 const ENTITY = /&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);/g;
 // The text lasts while an element opened since it began is still open: a closing </strong> inside an open <section>
@@ -80,7 +85,7 @@ function jsxTextLines(lines) {
   const out = [], ctx = new Set();
   let inText = false, depth = 0, tagOpen = false;
   // braces a line opens minus those it closes, outside quoted strings ("{" in a string is text, not an expression)
-  const braceNet = (t) => { const c = t.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, ""); return count(c, "{") - count(c, "}"); };
+  const braceNet = (t) => { const c = codeOnly(t); return count(c, "{") - count(c, "}"); };
   let expr = 0, exprBase = 0;   // braces of a JSX expression left open on an earlier line, and the element depth then
   lines.forEach((line, i) => {
     const t = line.trim().replace(ENTITY, " ");
