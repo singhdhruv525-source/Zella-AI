@@ -90,17 +90,23 @@ answer is now written (see the last section).
 | R56 | 24 Nov, 25 Nov | 24 Nov: 4 minutes is way too much, 1 minute with no voice is good. 25 Nov: a caller silent for 1 minute gets a polite goodbye | If the caller says nothing for 1 minute, the receptionist ends the call politely | Calls | Decided by the owner on 25 Nov (was: needs the owner); now written | REQ-VOX-13, `AI-24`, §23.1d |
 | R59 | 27 Nov | Brand and last 4: billing emails may show the card brand and last 4 digits, read from Stripe; the expiry may be shown on screen during payment from Stripe's preview, never stored | Zella Voice keeps only the card brand and last 4 digits from Stripe, for billing notices, never the expiry; never a full card number or security code; Stripe holds the card | Billing, privacy | Decided by the owner on 27 Nov 2026 (written with this entry) | `docs/PAYMENTS_ARCHITECTURE.md` §9 and lane F; `docs/BILLING_EMAILS.md`; `docs/MEMORY.md` §5; legal drafts (Terms 9.5, Privacy Policy 3.1 and 10, DPA Annex 3) |
 
-## Code does not follow this yet
+<!-- coderabbit-ai-generated:v1 -->
 
-The documents now say these; the code does not do them yet. No code was changed by this audit.
+<!-- coderabbit-ai-generated-section:v1:291190a1b8587964796571015710cfb104a11a8b7a9db327c300e569c2d7f4ad -->
 
-| Rule | What is missing | Where |
+## Open implementation and verification gaps
+
+These rules are written down. The table shows what still needs to be implemented or verified in production. No code was changed by this audit.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+| Rule | What remains | Where |
 |---|---|---|
 | R34 Live usage | The usage card refreshes every minute, on focus and on a usage notice; it doesn't update within seconds of a call or message | `web/src/UsageLive.jsx` (`REFRESH_MS = 60000`); would need a Realtime subscription limited to the business |
 | R28 to R32 Billing | Nothing sends invoice, Paid or renewal emails, there is no auto debit setting or Pay now in the app, and no billing texts: Stripe isn't connected (billing step 4) | `web/src/settings/BillingPanels.jsx`, `billing-worker`, `billing-webhook`, `platform-emails` (design in `docs/BILLING_EMAILS.md`, `docs/PAYMENTS_ARCHITECTURE.md` §6.11) |
 | R02 Picture colours | The picture's colours apply only in the Glass look, behind "Match colours to the picture" | `web/src/appearance.js` (palette applied with Glass only) |
 | R46 Bot check | Website forms have no bot check yet (deferred on purpose until the Zella Voice website) | `web/supabase/functions/website-lead` |
-| R56 Silent callers | **Built, not applied** (no longer missing in code): `sql/zella_silence_timeout.sql` (pull request #118) adds Vapi `customer.speech.timeout` hooks to `zella_assistant_config`: "Are you still there?" after 30 s of silence, then at 60 s the goodbye with the business's name (English or Spanish) spoken before the call ends; setting `voice_silence_timeout_seconds` = 60. Vapi's 3.0.0 types have no `silenceTimeoutSeconds` on an assistant, so hooks replace it. What is left: the owner's approval to apply it, then a test call to time it (`docs/VOICE_RELIABILITY.md`, Silent callers) | `sql/zella_silence_timeout.sql`, `zella_silence_hooks` |
+| R56 Silent callers | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:f748bb92d75f05708d4baec14af72ab74eaae46796e79c43f1de92c50bec7e25 --> **Recorded as applied in production** ([Supabase migration log check, 28 Nov 2026](SCHEMA_STATUS.md)). `sql/zella_silence_timeout.sql` (pull request #118) adds Vapi `customer.speech.timeout` hooks to `zella_assistant_config`: "Are you still there?" after 30 s of silence, then at 60 s the goodbye with the business's name (English or Spanish) spoken before the call ends; setting `voice_silence_timeout_seconds` = 60. Vapi's 3.0.0 types have no `silenceTimeoutSeconds` on an assistant, so hooks replace it. Live Vapi timing remains unverified; time the check and goodbye on a test call with the owner's approval (`docs/VOICE_RELIABILITY.md`, Silent callers) <!-- /coderabbit-ai-generated:v1 --> | `sql/zella_silence_timeout.sql`, `zella_silence_hooks` |
 | R55 Limits and caps | Plans have no highest monthly spending limit: `business_plans` (`sql/zella_billing_allowances.sql`) stores no spending cap, and `zella_auto_reload_save` accepts any cap up to $100,000 whatever the plan; the owner's choice at the limit lives in `business_usage_preferences`. "Calls at once" (default 10) has no Create Business setting | `sql/zella_billing_allowances.sql` (`business_plans`, `zella_auto_reload_save`), Create Business plan step, `sql/zella_call_limits.sql` |
 | R59 Card brand and last 4 | Billing records don't store the card brand or last 4 digits yet, so the templates that need them stay held (`MISSING_FIELD:<code>:card`). B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry or remove the template. | `sql/zella_stripe_emails.sql`, `_shared/billingEmails.ts`; legal launch blocker 22 |
 | R04 Urgent texts | No screen lets the business owner choose who receives urgent texts, and Settings, My profile says the mobile number is "used for urgent text alerts you switch on" | `web/src/settings/PersonalPanels.jsx`; the urgent text recipient rules |
