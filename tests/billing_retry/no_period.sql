@@ -62,8 +62,8 @@ do $$ declare m uuid; n uuid; p uuid; u1 uuid; u2 uuid; iss uuid; r public.usage
   assert exists (select 1 from usage_charges where idempotency_key = 'sms:' || p), 'the text with no send time was dropped';
   raise notice 'PASS every text named on an open issue is kept and retried: one sent long after it was created, and one marked sent with no send time, after a later failure replaced the named text';
   -- a billing period that opens later for that time gets the charge, and only then is the issue recorded. Two texts
-  -- that are named nowhere on the issue are charged too, each found by one date rule alone: u1 was created inside the
-  -- 60 days before the issue opened (but more than 60 days ago); u2 was created long before and sent inside them
+  -- that are named nowhere on the issue are charged too, found by their dates: u1 was created and sent inside the 60
+  -- days before the issue opened (but more than 60 days ago); u2 was created long before and is found by its send time alone
   alter table sms_messages disable trigger zella_billing_sms_trg;
   u1 := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Unnamed, created before the issue');
   u2 := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Unnamed, sent before the issue');
