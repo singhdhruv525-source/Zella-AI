@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "9de8104a-020a-41f3-b2dd-99366495e536",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/user/Zella-AI/.archify/architecture-zella-runtime-20261129/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/architecture-zella-runtime-20261129/zella-runtime.html",
+  "specification": {
+    "sha256": "7d0baf91991d97172f8e81b8abc1a2d8b19ea66d551ee7207bb591d5b7fc6c45",
+    "bytes": 10883
+  },
+  "artifact": {
+    "sha256": "745f1cf6bdbcb1a6c6352c237aca1a00ef7d4bf31282196b2b119a80d587334c",
+    "bytes": 983496
+  }
+}
