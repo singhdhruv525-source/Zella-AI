@@ -76,6 +76,25 @@ const REGEX = /(^|[=(,:!&|?{};[]\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\
 const mask = (s) => "_".repeat(s.length);
 const codeOnly = (t) => t.replace(QUOTED, mask).replace(REGEX, (m, prefix) => prefix + mask(m.slice(prefix.length)));
 const netTags = (t) => { const u = codeOnly(t); return (u.match(/<[A-Za-z][\w.]*(?:\s[^<>]*?)?(?<!\/)>|<>/g) ?? []).length - (u.match(/<\/[\w.]*>/g) ?? []).length; };
+// Only a brace that returns to an element's child text can introduce a suffix.
+// Object literals inside an expression and values inside tag props stay code.
+function jsxExpressionEnds(text, { depth = 0, tagOpen = false } = {}) {
+  const ends = new Set(), elements = Array(depth).fill(0), tags = tagOpen ? [{ braces: 0, closing: false }] : [];
+  let braces = 0;
+  for (const token of codeOnly(text).matchAll(/<\/?(?:[A-Za-z][\w.:-]*(?=[\s/>])|(?=>))|\/?(?<!=)>|[{}]/g)) {
+    const value = token[0], tag = tags.at(-1);
+    if (value === "{") braces++;
+    else if (value === "}") {
+      if (braces > 0 && --braces === elements.at(-1) && braces !== tag?.braces) ends.add(token.index);
+    } else if (value.startsWith("<")) tags.push({ braces, closing: value.startsWith("</") });
+    else if (tag?.braces === braces) {
+      tags.pop();
+      if (tag.closing) elements.pop();
+      else if (value !== "/>") elements.push(braces);
+    }
+  }
+  return ends;
+}
 // a JSX entity (&nbsp; &amp; &#39; &#x2019;) is a character of the text, not code punctuation: it reads as a space
 const ENTITY = /&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);/g;
 // The text lasts while an element opened since it began is still open: a closing </strong> inside an open <section>
@@ -84,7 +103,7 @@ const ENTITY = /&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);/g;
 // ("<p" then props then ">"); a comparison such as "a >" opens nothing.
 const UNCLOSED_TAG = /<[A-Za-z][\w.]*(?:\s[^<>]*)?$/;
 function jsxTextLines(lines) {
-  const out = [], ctx = new Set(), resumed = new Map();
+  const out = [], ctx = new Map(), resumed = new Map();
   let inText = false, depth = 0, tagOpen = false;
   // braces a line opens minus those it closes, outside quoted strings ("{" in a string is text, not an expression)
   const braceNet = (t) => { const c = codeOnly(t); return count(c, "{") - count(c, "}"); };
@@ -105,7 +124,7 @@ function jsxTextLines(lines) {
       }
       if (expr > 0) return;
     } else if (inExpr) expr = Math.max(0, expr + braceNet(t));
-    if (inText) ctx.add(i);
+    if (inText || tagOpen) ctx.set(i, { depth, tagOpen });
     const closeOnly = /^<\/[\w.]*>$/.test(t);
     const opensExpr = inText && t === "{";
     const child = inText && /^[<{]/.test(t) && (opensExpr || resumed.has(i) || childLine(t));
@@ -143,17 +162,18 @@ const found = [];
 const EXTRA = rootArg > 0 ? [] : [new URL("../supabase/functions/_shared/businessEmails.js", import.meta.url).pathname];
 for (const f of [...files(ROOT), ...EXTRA]) {
   const lines = stripComments(readFileSync(f, "utf8")).split("\n");
-  const jsx = /\.[jt]sx$/.test(f) ? jsxTextLines(lines) : { out: [], ctx: new Set(), resumed: new Map() };
+  const jsx = /\.[jt]sx$/.test(f) ? jsxTextLines(lines) : { out: [], ctx: new Map(), resumed: new Map() };
   lines.forEach((line, i) => {
     const where = `${f.startsWith(ROOT) ? relative(ROOT, f) : f.slice(f.indexOf("supabase/"))}:${i + 1}`;
     if (LONG.test(line)) { found.push([where, "long dash", line.trim()]); return; }
     // JSX text between tags, and between an expression and the next tag or expression ("{n} follow-ups sent"); the
-    // second kind holds no code punctuation, so props and calls after a "}" are left alone
-    // the second kind only where the line is JSX: it holds a tag, or sits inside an element's text
-    const inJsx = /<\/?[A-Za-z][\w.]*[\s>/]/.test(line) || jsx.ctx.has(i);
+    // second kind begins where a JSX expression closes, so ":" in visible text is allowed without reading ternaries.
+    const inJsx = /<\/?(?:[A-Za-z][\w.]*[\s>/]|>)/.test(line) || jsx.ctx.has(i);
     const text = jsx.resumed.get(i) ?? line.replace(ENTITY, " ");
+    const suffixes = inJsx ? [...text.matchAll(/\}([^<>{}=[\]"`\\]*[A-Za-z][^<>{}=[\]"`\\]*)(?=[<{])/g)] : [];
+    const expressionEnds = suffixes.length ? jsxExpressionEnds(text, jsx.ctx.get(i)) : new Set();
     const between = [...text.matchAll(/(?<!=)>([^<>{}]*[A-Za-z][^<>{}]*)[<{]/g),
-      ...(inJsx ? text.matchAll(/\}([^<>{}=[\]"`\\:;]*[A-Za-z][^<>{}=[\]"`\\:;]*)[<{]/g) : [])];
+      ...suffixes.filter((m) => expressionEnds.has(m.index))];
     for (const m of between) {
       if (m[0].startsWith("}") && JS_FLOW.test(m[1])) continue;   // "} else if (a-b) {" is code, not text
       if (WORD_HYPHEN.test(wordsOnly(m[1])) && !/=>/.test(m[1])) found.push([where, "hyphen in text", m[1].trim()]);

@@ -164,6 +164,36 @@ test("text after an expression is only read on JSX lines, not in plain code", ()
   assert.match(jsx.out, /follow-ups sent/);
 });
 
+test("inline JSX expression suffixes include punctuation and fragment text", () => {
+  const r = check([
+    "export const A = ({ n }) => <>{n} follow-up calls</>;",
+    "export const B = ({ n }) => <>{n}: follow-up calls</>;",
+    "export const C = ({ n }) => <p>{n}: follow-up calls</p>;",
+    "export const D = ({ n }) => <p>{n}; follow-up calls<br /></p>;",
+    "export const E = ({ n }) => <p",
+    '  className="count"',
+    ">{n}: follow-up calls</p>;",
+  ].join("\n"));
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out.split("\n").filter((l) => l.includes("hyphen in text:")), [
+    "Sample.jsx:1  hyphen in text: follow-up calls",
+    "Sample.jsx:2  hyphen in text: : follow-up calls",
+    "Sample.jsx:3  hyphen in text: : follow-up calls",
+    "Sample.jsx:4  hyphen in text: ; follow-up calls",
+    "Sample.jsx:7  hyphen in text: : follow-up calls",
+  ]);
+});
+
+test("object and ternary suffixes remain code even on lines with JSX", () => {
+  const r = check([
+    "const f = (ok, a, b, c) => ok ? {} : a-b < c;",
+    "export const A = ({ ok, a, b, c }) => <p>{ok ? {} : a-b < c ? 1 : 2}</p>;",
+    "export const B = ({ ok, a, b, c }) => <>{ok ? {} : a-b < c ? 1 : 2}</>;",
+    "export const C = ({ ok, a, b, c }) => [<></>, ok ? {} : a-b < c];",
+  ].join("\n"));
+  assert.equal(r.code, 0, r.out);
+});
+
 test("a line that starts with an expression or a child element is checked after it", () => {
   const lines = (body) => check(["export const A = ({ name }) => (", "  <p>", ...body.map((l) => `    ${l}`), "  </p>", ");", ""].join("\n"));
   const expr = lines(["{name} has a follow-up due."]);
