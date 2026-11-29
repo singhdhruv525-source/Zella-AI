@@ -1,0 +1,78 @@
+- `zella_accept_my_invitations`: last `zella_invitation_hardening.sql:149`; earlier `zella_business_app.sql:13`
+- `zella_accept_staff_invitations`: last `zella_invitation_hardening.sql:138`; earlier `zella_staff_invite_binding.sql:21, zella_staff_invites_approvals.sql:55`
+- `zella_activation_report`: last `zella_owner_onboarding.sql:905`; earlier `zella_run_all.sql:1785, zella_workflows.sql:1783`
+- `zella_add_record_note`: last `baseline/05_functions_1.sql:1228`; earlier `zella_run_all.sql:2565, zella_industry_crm.sql:280`
+- `zella_admin_automation_set_status`: last `zella_admin_pause_sticky.sql:98`; earlier `zella_admin_ops.sql:678`
+- `zella_admin_automations`: last `zella_review_sql_fixes.sql:499`; earlier `zella_admin_ops.sql:620`
+- `zella_admin_business_automations_pause`: last `zella_admin_pause_sticky.sql:77`; earlier `zella_admin_ops.sql:697, zella_automations_resume_all.sql:46`
+- `zella_admin_calls`: last `zella_review_sql_fixes.sql:467`; earlier `zella_admin_ops.sql:145`
+- `zella_admin_message_detail`: last `zella_review_sql_fixes.sql:387`; earlier `zella_admin_ops.sql:425`
+- `zella_admin_messages`: last `zella_review_sql_fixes.sql:2056`; earlier `zella_admin_ops.sql:341`
+- `zella_admin_numbers`: last `zella_review_sql_fixes.sql:435`; earlier `zella_admin_ops.sql:97`
+- `zella_admin_routing_save`: last `zella_review_sql_fixes.sql:351`; earlier `zella_admin_ops.sql:232`
+- `zella_admin_runs`: last `zella_review_sql_fixes.sql:529`; earlier `zella_admin_ops.sql:710`
+- `zella_admin_scheduler_health`: last `zella_job_intent.sql:79`; earlier `zella_admin_ops.sql:844`
+- `zella_admin_template_save`: last `zella_admin_templates_manage.sql:40`; earlier `zella_admin_ops.sql:510`
+- `zella_admin_template_variables`: last `zella_review_sql_fixes.sql:422`; earlier `zella_admin_ops.sql:477`
+- `zella_admin_templates`: last `zella_review_sql_fixes.sql:558`; earlier `zella_admin_ops.sql:485`
+- `zella_admin_voice_alerts`: last `zella_voice_admin.sql:141`; earlier `zella_admin_ops.sql:264`
+- `zella_admin_voice_overview`: last `zella_voice_admin.sql:81`; earlier `zella_admin_ops.sql:66`
+- `zella_ai_save_record`: last `baseline/05_functions_1.sql:2536`; earlier `zella_run_all.sql:2646, zella_industry_crm.sql:361`
+- `zella_apply_crm_preset`: last `zella_presets_v2.sql:79`; earlier `zella_run_all.sql:2393, zella_industry_crm.sql:108`
+- `zella_apply_industry_automations`: last `zella_review_sql_fixes.sql:1827`; earlier `zella_automation_completion.sql:8, zella_industry_engine.sql:153`
+- `zella_archive_record`: last `baseline/05_functions_1.sql:3337`; earlier `zella_run_all.sql:2577, zella_industry_crm.sql:292`
+- `zella_audit_privileged`: last `zella_draft_delete.sql:66`; earlier `zella_audit_permissions.sql:6`
+- `zella_can_contact`: last `baseline/05_functions_1.sql:5035`; earlier `zella_automation_foundation.sql:366, zella_automation_foundation_fix1.sql:7`
+- `zella_can_manage`: last `baseline/05_functions_1.sql:5059`; earlier `zella_run_all.sql:1682, zella_workflows.sql:1680`
+- `zella_check_invitations`: last `baseline/05_functions_2.sql:1`; earlier `zella_run_all.sql:1966, zella_workflows.sql:1964`
+- `zella_claim_admin_alert_email`: last `zella_alert_rules_email.sql:45`; earlier `zella_admin_alerts.sql:8, zella_review_sql_fixes.sql:312, zella_workflow_alert_email.sql:10`
+- `zella_claim_owner_emails`: last `zella_email_delivery.sql:111`; earlier `zella_owner_emails.sql:63`
+- `zella_claim_platform_alerts`: last `baseline/05_functions_2.sql:931`; earlier `zella_run_all.sql:1540, zella_workflows.sql:1538`
+- `zella_claim_platform_emails`: last `zella_email_delivery.sql:132`; earlier `zella_platform_emails.sql:92`
+- `zella_crm_clean_data`: last `zella_record_links_secrets.sql:49`; earlier `zella_run_all.sql:2458, zella_industry_crm.sql:173`
+- `zella_crm_on_industry`: last `baseline/05_functions_2.sql:1578`; earlier `zella_run_all.sql:2439, zella_industry_crm.sql:154`
+- `zella_crm_write_record`: last `zella_record_links_secrets.sql:90`; earlier `zella_run_all.sql:2495, zella_industry_crm.sql:210`
+- `zella_ensure_crm_types`: last `baseline/05_functions_2.sql:2213`; earlier `zella_run_all.sql:2427, zella_industry_crm.sql:142`
+- `zella_flag_unrecorded_appointments`: last `zella_review_sql_fixes.sql:934`; earlier `zella_appointment_flow.sql:55`
+- `zella_has_role`: last `baseline/05_functions_2.sql:2763`; earlier `zella_ops_extras.sql:4, zella_role_check_hardening.sql:28`
+- `zella_industry_act`: last `baseline/05_functions_2.sql:2938`; earlier `zella_automation_completion.sql:173, zella_industry_engine.sql:36`
+- `zella_industry_status_trg`: last `baseline/05_functions_2.sql:3049`; earlier `zella_industry_engine.sql:62, zella_notify_via.sql:26`
+- `zella_invite_staff`: last `zella_invitation_limits.sql:33`; earlier `zella_staff_invites_approvals.sql:9`
+- `zella_is_member`: last `baseline/05_functions_2.sql:3140`; earlier `zella_run_all.sql:17, zella_workflows.sql:15`
+- `zella_log_customer_request`: last `zella_review_sql_fixes.sql:1325`; earlier `zella_customer_requests.sql:35`
+- `zella_mark_invitation_reminded`: last `baseline/05_functions_2.sql:3598`; earlier `zella_run_all.sql:1986, zella_workflows.sql:1984`
+- `zella_mfa_satisfied`: last `zella_admin_mfa.sql:30`; earlier `zella_mfa_enforcement.sql:19`
+- `zella_notify_owners`: last `baseline/05_functions_3.sql:252`; earlier `zella_run_all.sql:1575, zella_workflows.sql:1573`
+- `zella_offboard_member`: last `zella_review_sql_fixes.sql:2467`; earlier `zella_staff_ops.sql:94`
+- `zella_onboarding_payment`: last `zella_stripe_checkout.sql:120`; earlier `zella_owner_onboarding.sql:329`
+- `zella_onboarding_payment_confirmed_at`: last `zella_stripe_checkout.sql:109`; earlier `zella_owner_onboarding.sql:320`
+- `zella_onboarding_rules`: last `zella_stripe_checkout.sql:95`; earlier `zella_owner_onboarding.sql:177`
+- `zella_permission_check`: last `zella_review_sql_fixes.sql:1804`; earlier `zella_audit_permissions.sql:46`
+- `zella_platform_admin_audit`: last `baseline/05_functions_3.sql:1690`; earlier `zella_run_all.sql:2104, zella_workflows.sql:2102`
+- `zella_platform_admin_email_check`: last `zella_review_sql_fixes.sql:2241`; earlier `zella_invitation_hardening.sql:184`
+- `zella_platform_admin_trigger`: last `zella_platform_roles_fix.sql:11`; earlier `zella_run_all.sql:2096, zella_workflows.sql:2094`
+- `zella_platform_alert`: last `zella_alert_rules.sql:67`; earlier `zella_run_all.sql:1519, zella_workflows.sql:1517`
+- `zella_queue_lead_reactivation`: last `baseline/05_functions_3.sql:2420`; earlier `zella_run_all.sql:897, zella_workflows.sql:895`
+- `zella_record_activation_test`: last `baseline/05_functions_3.sql:2954`; earlier `zella_run_all.sql:1781, zella_workflows.sql:1779`
+- `zella_record_callback_attempt`: last `baseline/05_functions_3.sql:3035`; earlier `zella_run_all.sql:322, zella_workflows.sql:320`
+- `zella_record_consent`: last `zella_review_sql_fixes.sql:1943`; earlier `zella_automation_foundation.sql:306`
+- `zella_record_email_event`: last `zella_review_sql_fixes.sql:2584`; earlier `zella_email_events.sql:28`
+- `zella_record_email_event_signed`: last `zella_n8n_webhook_auth.sql:54`; earlier `zella_resend_signature.sql:34`
+- `zella_record_file_cleanup`: last `zella_record_files_purge_retry.sql:16`; earlier `zella_record_files.sql:172`
+- `zella_record_payment_result`: last `baseline/05_functions_3.sql:3304`; earlier `zella_run_all.sql:2039, zella_workflows.sql:2037`
+- `zella_record_status_touches_trg`: last `zella_review_sql_fixes.sql:1388`; earlier `zella_customer_touches.sql:119`
+- `zella_request_activation`: last `zella_owner_onboarding.sql:936`; earlier `zella_run_all.sql:1808, zella_workflows.sql:1806`
+- `zella_resend_invitation`: last `zella_invitation_limits.sql:58`; earlier `zella_staff_invites_approvals.sql:41`
+- `zella_resolve_platform_alerts`: last `baseline/05_functions_3.sql:4157`; earlier `zella_run_all.sql:1531, zella_workflows.sql:1529`
+- `zella_retention_due`: last `baseline/05_functions_3.sql:4210`; earlier `zella_run_all.sql:1959, zella_workflows.sql:1957`
+- `zella_save_record`: last `baseline/05_functions_4.sql:856`; earlier `zella_run_all.sql:2541, zella_industry_crm.sql:256`
+- `zella_save_record_type`: last `baseline/05_functions_4.sql:867`; earlier `zella_run_all.sql:2589, zella_industry_crm.sql:304`
+- `zella_sensitive_industry`: last `zella_industry_data.sql:166`; earlier `zella_call_content_privacy.sql:17, zella_review_sql_fixes.sql:1239`
+- `zella_session_proved_email`: last `zella_review_sql_fixes.sql:2264`; earlier `zella_invitation_hardening.sql:28`
+- `zella_set_alert_status`: last `baseline/05_functions_4.sql:1070`; earlier `zella_run_all.sql:1554, zella_workflows.sql:1552`
+- `zella_set_industry_rules`: last `zella_review_sql_fixes.sql:585`; earlier `zella_industry_rule_list.sql:43`
+- `zella_set_record_status`: last `baseline/05_functions_4.sql:1571`; earlier `zella_run_all.sql:2549, zella_industry_crm.sql:264`
+- `zella_setting`: last `baseline/05_functions_4.sql:1609`; earlier `zella_run_all.sql:1482, zella_workflows.sql:1480`
+- `zella_track_provisioning`: last `baseline/05_functions_4.sql:3083`; earlier `zella_run_all.sql:1894, zella_workflows.sql:1892`
+- `zella_update_customer_request`: last `zella_review_sql_fixes.sql:1369`; earlier `zella_customer_requests.sql:75`
+- `zella_verify_provisioning`: last `baseline/05_functions_4.sql:3527`; earlier `zella_run_all.sql:1906, zella_workflows.sql:1904`

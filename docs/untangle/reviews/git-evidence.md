@@ -1,0 +1,85 @@
+# Git evidence (commits since 2026-01-01, commits touching >12 files skipped for pairs)
+
+## Most changed files
+-   70 web/supabase/functions/owner-provision-business/index.ts
+-   37 web/src/BusinessApp.jsx
+-   36 web/src/CreateBusinessWizard.jsx
+-   34 web/src/BusinessSettings.jsx
+-   32 web/src/settings/AdminPanels.jsx
+-   32 web/supabase/functions/_shared/catalog.json
+-   32 web/src/SupportTickets.jsx
+-   27 web/src/OwnerDashboard.jsx
+-   26 web/src/BusinessWork.jsx
+-   25 web/src/BusinessToday.jsx
+-   23 web/src/BusinessApp.css
+-   21 web/src/admin/VoiceNumbersPage.jsx
+-   21 web/src/App.jsx
+-   20 web/src/BusinessMore.jsx
+-   19 web/src/BusinessPages.jsx
+-   18 web/src/mfa.js
+-   17 web/src/BusinessShared.jsx
+-   17 web/src/SecurityAbuse.jsx
+-   17 web/src/BusinessRecords.jsx
+-   16 web/src/BusinessDetails.jsx
+-   16 web/src/PlatformMonitoring.jsx
+-   16 web/src/navigation/phoneHelpers.js
+-   16 web/src/settings/PersonalPanels.jsx
+-   16 web/src/UsersAccess.jsx
+-   15 web/src/VerificationQueue.jsx
+-   15 web/src/admin/MessagingPage.jsx
+-   15 web/src/PlansPage.jsx
+-   15 web/src/OwnerPages.css
+-   15 web/supabase/functions/owner-provision-business/settings.ts
+-   14 web/src/SpamPage.jsx
+-   14 n8n/src/build.mjs
+-   14 web/supabase/functions/owner-provision-business/detail.ts
+-   13 web/src/AIAgents.jsx
+-   13 web/src/onboarding/steps.js
+-   13 web/src/BusinessForms.jsx
+-   13 web/src/admin/adminOps.jsx
+-   12 web/src/BusinessProfile.jsx
+-   12 web/src/BusinessInbox.jsx
+-   12 web/src/BookingPanel.jsx
+-   12 web/src/admin/AutomationsPage.jsx
+
+## Files that change together most often (cross-folder pairs first)
+-  10 web/src/CreateBusinessWizard.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   7 web/src/settings/PersonalPanels.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   7 sql/generators/review_sql_fixes/spec.py  <->  sql/zella_review_sql_fixes.sql
+-   6 sql/zella_admin_sessions.sql  <->  sql/zella_support_replies.sql
+-   6 sql/zella_relationships.sql  <->  web/src/BusinessPeople.jsx
+-   5 web/src/BusinessSettings.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   5 web/src/businessLifecycle.js  <->  web/supabase/functions/owner-provision-business/lifecycle_test.ts
+-   5 web/src/SupportTickets.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   5 web/src/mfa.js  <->  web/supabase/functions/owner-provision-business/index.ts
+-   5 sql/zella_admin_sessions.sql  <->  sql/zella_incident_updates.sql
+-   5 sql/zella_incident_updates.sql  <->  sql/zella_support_replies.sql
+-   5 web/src/adminAccess.js  <->  web/supabase/functions/owner-provision-business/index.ts
+-   5 sql/zella_billing_allowances.sql  <->  web/src/PlanStep.jsx
+-   4 web/src/BusinessSettings.jsx  <->  web/supabase/functions/_shared/catalog.json
+-   4 web/src/businessLifecycle.js  <->  web/supabase/functions/owner-provision-business/lifecycle.ts
+-   4 web/src/settings/panels/TicketThread.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   4 web/src/UsersAccess.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   4 web/src/settings/AdminPanels.jsx  <->  web/supabase/functions/owner-provision-business/settings.ts
+-   4 web/src/adminAccess.js  <->  web/supabase/functions/_shared/catalog.json
+-   4 web/src/adminAccess.js  <->  web/supabase/functions/owner-provision-business/access.ts
+-   4 web/src/adminAccess.js  <->  web/supabase/functions/owner-provision-business/access_test.ts
+-   4 web/src/settings/AdminPanels.jsx  <->  web/supabase/functions/owner-provision-business/index.ts
+-   4 web/src/CreateBusinessWizard.jsx  <->  web/supabase/functions/owner-provision-business/owner_invite.ts
+-   4 web/src/CreateBusinessWizard.jsx  <->  web/supabase/functions/owner-provision-business/owner_invite_test.ts
+-   4 sql/zella_billing_allowances.sql  <->  web/src/settings/BillingPanels.jsx
+-   4 sql/zella_relationships.sql  <->  web/src/peopleLogic.js
+-   3 web/src/CreateBusinessWizard.jsx  <->  web/supabase/functions/owner-provision-business/setup_sync.ts
+-   3 web/src/CreateBusinessWizard.jsx  <->  web/supabase/functions/owner-provision-business/setup_sync_test.ts
+-   3 sql/zella_call_disclosure.sql  <->  web/src/settings/panels/AccountDeletions.jsx
+-   3 sql/zella_call_disclosure.sql  <->  web/src/settings/panels/DataRetention.jsx
+-   3 sql/zella_account_deletion.sql  <->  sql/zella_privacy_retention.sql
+-   3 sql/zella_account_deletion.sql  <->  web/src/settings/panels/DataRetention.jsx
+-   3 sql/zella_account_deletion.sql  <->  web/src/settings/panels/AccountDeletions.jsx
+-   3 sql/zella_provisioning_retry.sql  <->  web/supabase/functions/owner-provision-business/lifecycle.ts
+-   3 sql/zella_provisioning_retry.sql  <->  web/supabase/functions/owner-provision-business/lifecycle_test.ts
+-   3 web/src/MissingDocuments.jsx  <->  web/supabase/functions/owner-provision-business/lifecycle.ts
+-   3 web/src/MissingDocuments.jsx  <->  web/supabase/functions/owner-provision-business/lifecycle_test.ts
+-   3 sql/zella_industry_data.sql  <->  web/supabase/functions/owner-provision-business/config.ts
+-   3 sql/zella_industry_data.sql  <->  web/supabase/functions/owner-provision-business/config_test.ts
+-   3 web/src/AIAgents.jsx  <->  web/supabase/functions/owner-provision-business/config.ts
