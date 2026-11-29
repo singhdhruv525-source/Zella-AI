@@ -38,10 +38,13 @@ test("a draft's stage label names the step the wizard reopens at (BIZ-27)", () =
 });
 
 test("the wizard reads its steps and resume points from wizardProgress.js", () => {
+  // the step list moved to wizard/options.js when the wizard was split into one file per step (29 Nov 2026)
+  const options = readFileSync(new URL("../src/wizard/options.js", import.meta.url), "utf8");
+  assert.match(options, /export const STEPS = WIZARD_STEPS;/);
+  assert.match(options, /Object\.entries\(RESUME_AT\)/);
   const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
-  assert.match(wizard, /const STEPS = WIZARD_STEPS;/);
-  assert.match(wizard, /Object\.entries\(RESUME_AT\)/);
-  assert.doesNotMatch(wizard, /owner_setup: STEP\./, "no second copy of the resume map");
+  assert.match(wizard, /import \{ DAYS, RESUME_STEP, STEP, STEPS \} from "\.\/wizard\/options";/);
+  for (const f of [wizard, options]) assert.doesNotMatch(f, /owner_setup: STEP\./, "no second copy of the resume map");
 });
 
 test("setup done follows onboarding_status, even when suspended or canceled (BIZ-24)", () => {

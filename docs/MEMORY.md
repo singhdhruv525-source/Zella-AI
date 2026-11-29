@@ -211,7 +211,11 @@ most often needed:
   The smaller fixes pull request: Overview numbers open their lists, and the business Phone tab's Connections card
   reads the shared connection state (the old "Connection records" card only lists other provider records). Already on
   main, so not rebuilt: a Draft stage filter on Businesses, Messaging's test mode notice, and the scheduled jobs' real
-  state on Platform operations. Still to do: splitting the setup wizard file, and a click through on a current copy. The review itself:
+  state on Platform operations. The setup wizard is split (its own pull request, no
+  change in behaviour): `CreateBusinessWizard.jsx` keeps the wizard itself (592 lines, was 2,434) and each step is a
+  file in `web/src/wizard/` (shared options in `options.js`, the saved setup in `setupData.js`, form parts in
+  `fields.jsx`, `callOwnerFunction` in `api.js`, still exported from `CreateBusinessWizard.jsx` for the pages that
+  import it there). Still to do: a click through of every screen on a current copy of production's schema. The review itself:
   https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
 - **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
   all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):
