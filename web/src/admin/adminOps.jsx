@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import "../OwnerPages.css";
 import { supabase } from "../supabase";
 import { Icon } from "../BusinessUI";
-import { Pill } from "../OwnerOverview";
+import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 

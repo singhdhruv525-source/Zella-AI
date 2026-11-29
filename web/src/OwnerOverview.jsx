@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { actionLabel, stageLabel, stageTone, timeAgo, formatDate } from "./ownerFormat";
-import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
 // The one KPI card shared by every admin page (docs/DESIGN_SYSTEM.md).
@@ -31,11 +30,9 @@ function Panel({ title, description, action, children }) {
   );
 }
 
-export function Pill({ tone = "neutral", children }) {
-  // Sentence case for plain status words ("past_due" -> "Past due"); anything else is shown as given.
-  const text = typeof children === "string" ? humanize(children) : children;
-  return <span className={`op-pill op-pill-${tone}`}>{text}</span>;
-}
+// Pill lives in admin/OpPill.jsx so admin/adminOps can use it without importing this page back.
+import { Pill } from "./admin/OpPill";
+export { Pill };
 
 const loadOverview = () => callOwnerFunction("overview_data");
 
