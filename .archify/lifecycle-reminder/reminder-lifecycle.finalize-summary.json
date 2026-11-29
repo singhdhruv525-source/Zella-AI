@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "lifecycle",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/user/Zella-AI/.archify/lifecycle-reminder/candidate.json",
+    "sha256": "7eecfd20476d8886038f7fd0287929d1b288d5453ff228766fc01904517314d9",
+    "bytes": 4601
+  },
+  "artifact": {
+    "path": "/home/user/Zella-AI/.archify/lifecycle-reminder/reminder-lifecycle.html",
+    "sha256": "29cba301b6a131e7235e7c8662fe00934a311abf771963731fd13a835f765774",
+    "bytes": 942664
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/user/Zella-AI/.archify/lifecycle-reminder/reminder-lifecycle.finalize.json",
+    "summaryReceipt": "/home/user/Zella-AI/.archify/lifecycle-reminder/reminder-lifecycle.finalize-summary.json",
+    "browserCheckReceipt": "/home/user/Zella-AI/.archify/lifecycle-reminder/reminder-lifecycle.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de",
+    "count": 9
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4082,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 2
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "t3",
+            "from": "pending",
+            "to": "skipped",
+            "label": "a check says no",
+            "collectionIndex": 2,
+            "artifactIndex": 3
+          },
+          "right": {
+            "id": "t9",
+            "from": "failed",
+            "to": "pending",
+            "label": "a person retries",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "point": [
+            303.2,
+            192.00000000000003
+          ],
+          "sharedNode": "pending"
+        },
+        {
+          "left": {
+            "id": "t5",
+            "from": "sending",
+            "to": "skipped",
+            "label": "not allowed, or dry run",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "t9",
+            "from": "failed",
+            "to": "pending",
+            "label": "a person retries",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "point": [
+            425,
+            210
+          ]
+        }
+      ],
+      "detours": [],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/user/Zella-AI/.archify/sequence-inbound-call/candidate.json",
+    "sha256": "2a79f86e405df973ce740a2307546fe421e98000a789b9bbc7fb548e0a7fffd0",
+    "bytes": 4962
+  },
+  "artifact": {
+    "path": "/home/user/Zella-AI/.archify/sequence-inbound-call/inbound-call.html",
+    "sha256": "fce2b82de10f612d342b830b823893a64d2fb4674ba139730b7696186cf3b455",
+    "bytes": 941716
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/user/Zella-AI/.archify/sequence-inbound-call/inbound-call.finalize.json",
+    "summaryReceipt": "/home/user/Zella-AI/.archify/sequence-inbound-call/inbound-call.finalize-summary.json",
+    "browserCheckReceipt": "/home/user/Zella-AI/.archify/sequence-inbound-call/inbound-call.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de",
+    "count": 6
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3585,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

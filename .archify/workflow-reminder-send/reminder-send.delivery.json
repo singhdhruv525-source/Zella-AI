@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "553bf04c-ab2b-413f-a56e-e62ed00619cf",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/user/Zella-AI/.archify/workflow-reminder-send/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/workflow-reminder-send/reminder-send.html",
+  "specification": {
+    "sha256": "71be682f8d928957c29b884c347c56680e8915650ffe1eedd12684f123d49e61",
+    "bytes": 4830
+  },
+  "artifact": {
+    "sha256": "4fcd2c72de49b42ffd47e5963a7883ed338b940380d5091bf7784c2062ca5b7a",
+    "bytes": 944384
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "2d7f783c-e764-49e4-a1ce-2baeda92b167",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/home/user/Zella-AI/.archify/dataflow-website-lead/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/dataflow-website-lead/website-lead.html",
+  "specification": {
+    "sha256": "e62d54e7e48379a97f50bc3b03849126125398503c4b32bb08915cf5165b5403",
+    "bytes": 4639
+  },
+  "artifact": {
+    "sha256": "a57835a5ab0ad4fed28db250abaf078463867c396a7bcd9b0e18a6932a2fcfd0",
+    "bytes": 938184
+  }
+}

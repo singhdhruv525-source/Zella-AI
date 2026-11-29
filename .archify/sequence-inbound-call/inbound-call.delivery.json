@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "dd9f9093-9ef6-4cf2-ac0b-9641e4dde0fb",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/home/user/Zella-AI/.archify/sequence-inbound-call/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/sequence-inbound-call/inbound-call.html",
+  "specification": {
+    "sha256": "2a79f86e405df973ce740a2307546fe421e98000a789b9bbc7fb548e0a7fffd0",
+    "bytes": 4962
+  },
+  "artifact": {
+    "sha256": "fce2b82de10f612d342b830b823893a64d2fb4674ba139730b7696186cf3b455",
+    "bytes": 941716
+  }
+}

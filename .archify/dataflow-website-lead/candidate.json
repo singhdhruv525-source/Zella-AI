@@ -1,0 +1,244 @@
+{
+ "schema_version": 1,
+ "diagram_type": "dataflow",
+ "meta": {
+  "title": "Website lead: where a form's details go",
+  "output": ".archify/dataflow-website-lead/website-lead.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/singhdhruv525-source/Zella-AI",
+   "provider": "github",
+   "link_mode": "web",
+   "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de"
+  }
+ },
+ "stages": [
+  {
+   "label": "Visitor"
+  },
+  {
+   "label": "Edge"
+  },
+  {
+   "label": "Rules engine"
+  },
+  {
+   "label": "Stored"
+  },
+  {
+   "label": "Follow up"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "form",
+   "type": "frontend",
+   "label": "Website form",
+   "sublabel": "business's own site",
+   "stage": 0,
+   "row": 1,
+   "sources": [
+    {
+     "path": "web/supabase/functions/website-lead/index.ts",
+     "line": 1,
+     "end_line": 3
+    }
+   ]
+  },
+  {
+   "id": "edge",
+   "type": "backend",
+   "label": "website-lead",
+   "sublabel": "size, IP, origin",
+   "stage": 1,
+   "row": 1,
+   "sources": [
+    {
+     "path": "web/supabase/functions/website-lead/index.ts",
+     "line": 17,
+     "end_line": 61
+    }
+   ]
+  },
+  {
+   "id": "capture",
+   "type": "backend",
+   "label": "Lead capture",
+   "sublabel": "key, origin, limits, spam",
+   "stage": 2,
+   "row": 1,
+   "sources": [
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 684,
+     "end_line": 707
+    },
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 714,
+     "end_line": 733
+    }
+   ]
+  },
+  {
+   "id": "subs",
+   "type": "database",
+   "label": "lead_submissions",
+   "sublabel": "every attempt and outcome",
+   "stage": 3,
+   "row": 0,
+   "sources": [
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 706,
+     "end_line": 706
+    },
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 718,
+     "end_line": 718
+    },
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 790,
+     "end_line": 790
+    }
+   ]
+  },
+  {
+   "id": "cust",
+   "type": "database",
+   "label": "customers",
+   "sublabel": "new or matched",
+   "stage": 3,
+   "row": 1,
+   "sources": [
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 742,
+     "end_line": 759
+    }
+   ]
+  },
+  {
+   "id": "cons",
+   "type": "database",
+   "label": "contact_consents",
+   "sublabel": "only on opt in",
+   "stage": 3,
+   "row": 2,
+   "sources": [
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 763,
+     "end_line": 770
+    }
+   ]
+  },
+  {
+   "id": "cb",
+   "type": "database",
+   "label": "callbacks",
+   "sublabel": "when a phone is given",
+   "stage": 4,
+   "row": 1,
+   "sources": [
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 783,
+     "end_line": 783
+    }
+   ]
+  },
+  {
+   "id": "note",
+   "type": "backend",
+   "label": "Team notification",
+   "sublabel": "email only leads",
+   "stage": 4,
+   "row": 2,
+   "sources": [
+    {
+     "path": "sql/zella_review_sql_fixes.sql",
+     "line": 786,
+     "end_line": 786
+    }
+   ]
+  }
+ ],
+ "flows": [
+  {
+   "id": "f1",
+   "from": "form",
+   "to": "edge",
+   "label": "contact details",
+   "variant": "security"
+  },
+  {
+   "id": "f2",
+   "from": "edge",
+   "to": "capture",
+   "label": "form key, origin",
+   "variant": "emphasis"
+  },
+  {
+   "id": "f3",
+   "from": "capture",
+   "to": "subs",
+   "label": "each attempt"
+  },
+  {
+   "id": "f4",
+   "from": "capture",
+   "to": "cust",
+   "label": "person",
+   "variant": "emphasis"
+  },
+  {
+   "id": "f5",
+   "from": "capture",
+   "to": "cons",
+   "label": "marketing opt in",
+   "variant": "security"
+  },
+  {
+   "id": "f6",
+   "from": "cust",
+   "to": "cb",
+   "label": "call back",
+   "variant": "emphasis"
+  },
+  {
+   "id": "f7",
+   "from": "cust",
+   "to": "note",
+   "label": "no phone"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Before anything is stored",
+   "items": [
+    "Lead capture is the database function zella_capture_web_lead; the edge function only checks size and forwards",
+    "The form key names the business; the request body never chooses it",
+    "Unknown form or website: refused. Over the rate limit or spam: recorded in lead_submissions only, and the visitor still sees a thank you"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Duplicates",
+   "items": [
+    "An exact phone or email match reuses the existing person; a repeat submission is recorded as duplicate and creates nothing new"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "After this",
+   "items": [
+    "The callback is worked by the team or, once calls_live is on, by the AI lead call sequence; with it off, nothing calls out"
+   ]
+  }
+ ]
+}

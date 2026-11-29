@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/user/Zella-AI/.archify/dataflow-website-lead/candidate.json",
+    "sha256": "e62d54e7e48379a97f50bc3b03849126125398503c4b32bb08915cf5165b5403",
+    "bytes": 4639
+  },
+  "artifact": {
+    "path": "/home/user/Zella-AI/.archify/dataflow-website-lead/website-lead.html",
+    "sha256": "a57835a5ab0ad4fed28db250abaf078463867c396a7bcd9b0e18a6932a2fcfd0",
+    "bytes": 938184
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/user/Zella-AI/.archify/dataflow-website-lead/website-lead.finalize.json",
+    "summaryReceipt": "/home/user/Zella-AI/.archify/dataflow-website-lead/website-lead.finalize-summary.json",
+    "browserCheckReceipt": "/home/user/Zella-AI/.archify/dataflow-website-lead/website-lead.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de",
+    "count": 11
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3347,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

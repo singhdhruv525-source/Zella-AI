@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1ab74484-a3bb-4ed6-9740-286ab8e4f94e",
+  "status": "current",
+  "command": "deliver",
+  "type": "lifecycle",
+  "input": "/home/user/Zella-AI/.archify/lifecycle-reminder/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/lifecycle-reminder/reminder-lifecycle.html",
+  "specification": {
+    "sha256": "7eecfd20476d8886038f7fd0287929d1b288d5453ff228766fc01904517314d9",
+    "bytes": 4601
+  },
+  "artifact": {
+    "sha256": "29cba301b6a131e7235e7c8662fe00934a311abf771963731fd13a835f765774",
+    "bytes": 942664
+  }
+}

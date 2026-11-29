@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/user/Zella-AI/.archify/workflow-reminder-send/candidate.json",
+    "sha256": "71be682f8d928957c29b884c347c56680e8915650ffe1eedd12684f123d49e61",
+    "bytes": 4830
+  },
+  "artifact": {
+    "path": "/home/user/Zella-AI/.archify/workflow-reminder-send/reminder-send.html",
+    "sha256": "4fcd2c72de49b42ffd47e5963a7883ed338b940380d5091bf7784c2062ca5b7a",
+    "bytes": 944384
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/user/Zella-AI/.archify/workflow-reminder-send/reminder-send.finalize.json",
+    "summaryReceipt": "/home/user/Zella-AI/.archify/workflow-reminder-send/reminder-send.finalize-summary.json",
+    "browserCheckReceipt": "/home/user/Zella-AI/.archify/workflow-reminder-send/reminder-send.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de",
+    "count": 11
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3648,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

@@ -1,0 +1,246 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Inbound call: Vapi, voice-rules and the database",
+  "output": ".archify/sequence-inbound-call/inbound-call.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/singhdhruv525-source/Zella-AI",
+   "provider": "github",
+   "link_mode": "web",
+   "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de"
+  }
+ },
+ "participants": [
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "phone",
+   "sources": [
+    {
+     "path": "docs/ARCHITECTURE.md",
+     "line": 956,
+     "end_line": 982
+    }
+   ]
+  },
+  {
+   "id": "vapi",
+   "type": "external",
+   "label": "Vapi",
+   "sublabel": "AI voice agent",
+   "sources": [
+    {
+     "path": "web/supabase/functions/voice-rules/index.ts",
+     "line": 1,
+     "end_line": 12
+    }
+   ]
+  },
+  {
+   "id": "vr",
+   "type": "backend",
+   "label": "voice-rules",
+   "sublabel": "Supabase edge function",
+   "sources": [
+    {
+     "path": "web/supabase/functions/voice-rules/index.ts",
+     "line": 76,
+     "end_line": 85
+    },
+    {
+     "path": "web/supabase/functions/voice-rules/index.ts",
+     "line": 99,
+     "end_line": 112
+    },
+    {
+     "path": "web/supabase/functions/voice-rules/index.ts",
+     "line": 120,
+     "end_line": 161
+    }
+   ]
+  },
+  {
+   "id": "db",
+   "type": "database",
+   "label": "Rules engine",
+   "sublabel": "Postgres zella_ functions",
+   "sources": [
+    {
+     "path": "sql/zella_brain.sql",
+     "line": 146,
+     "end_line": 150
+    }
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "from": 524,
+   "to": 1032,
+   "label": "each turn of the conversation"
+  },
+  {
+   "from": 1044,
+   "to": 1240,
+   "label": "only when a person is needed"
+  },
+  {
+   "from": 1252,
+   "to": 1396,
+   "label": "during and after the call"
+  }
+ ],
+ "messages": [
+  {
+   "from": "caller",
+   "to": "vapi",
+   "y": 180,
+   "label": "calls the business number",
+   "variant": "emphasis"
+  },
+  {
+   "from": "vapi",
+   "to": "vr",
+   "y": 232,
+   "label": "assistant-request, signed",
+   "variant": "emphasis"
+  },
+  {
+   "from": "vr",
+   "to": "db",
+   "y": 284,
+   "label": "zella_vapi_authenticate",
+   "variant": "security",
+   "note": "exact bytes, signature, 5 minute window, never seen before; can't check means refuse"
+  },
+  {
+   "from": "vr",
+   "to": "db",
+   "y": 388,
+   "label": "zella_assistant_for_call",
+   "variant": "emphasis"
+  },
+  {
+   "from": "db",
+   "to": "vr",
+   "y": 440,
+   "label": "assistant from current settings, or standby",
+   "variant": "return"
+  },
+  {
+   "from": "vr",
+   "to": "vapi",
+   "y": 492,
+   "label": "assistant",
+   "variant": "return"
+  },
+  {
+   "from": "caller",
+   "to": "vapi",
+   "y": 596,
+   "label": "speaks"
+  },
+  {
+   "from": "vapi",
+   "to": "vr",
+   "y": 648,
+   "label": "tool-calls, signed",
+   "variant": "emphasis"
+  },
+  {
+   "from": "vr",
+   "to": "db",
+   "y": 700,
+   "label": "number to business, 30 calls a minute",
+   "note": "the business comes from the called number, never from the AI's arguments"
+  },
+  {
+   "from": "vr",
+   "to": "db",
+   "y": 804,
+   "label": "zella_ai_tool or zella_ai_voice",
+   "variant": "emphasis",
+   "note": "idempotent: a repeated tool call returns the first result"
+  },
+  {
+   "from": "db",
+   "to": "vr",
+   "y": 908,
+   "label": "one result per tool call",
+   "variant": "return"
+  },
+  {
+   "from": "vr",
+   "to": "vapi",
+   "y": 960,
+   "label": "results within the time budget",
+   "variant": "return"
+  },
+  {
+   "from": "vapi",
+   "to": "caller",
+   "y": 1012,
+   "label": "answers, reads back, confirms"
+  },
+  {
+   "from": "vapi",
+   "to": "vr",
+   "y": 1116,
+   "label": "transfer-destination-request"
+  },
+  {
+   "from": "vr",
+   "to": "db",
+   "y": 1168,
+   "label": "zella_transfer_destination"
+  },
+  {
+   "from": "db",
+   "to": "vr",
+   "y": 1220,
+   "label": "authorised number, or refusal",
+   "variant": "return"
+  },
+  {
+   "from": "vapi",
+   "to": "vr",
+   "y": 1324,
+   "label": "status-update, end-of-call-report"
+  },
+  {
+   "from": "vr",
+   "to": "db",
+   "y": 1376,
+   "label": "record call status and final report"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Trust",
+   "items": [
+    "Nothing runs before the signature check; a refused request records only its type and header names",
+    "The business is bound to the verified called number; a caller asking to switch business changes nothing"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Rollback route",
+   "items": [
+    "The n8n Brain Tools workflow can take the same tool calls if voice-rules is switched off; both use zella_ai_tool with the same idempotency key"
+   ]
+  },
+  {
+   "dot": "slate",
+   "title": "If something fails",
+   "items": [
+    "A failed lookup, the rate limit or a near timeout returns a safe failure for that tool call only; the others still answer",
+    "A lost final report is picked up later by call reconciliation"
+   ]
+  }
+ ]
+}
