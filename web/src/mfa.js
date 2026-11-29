@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
 import { gateState } from "./mfaGate.js";
 
@@ -11,8 +12,11 @@ export function useMfaGate(session) {
   // the answer belongs to one person: when another account signs in, it reads "checking" until that person's check ends
   const uid = session?.user?.id ?? null;
   const [answer, setAnswer] = useState({ uid: null, state: "checking" });
+  // only the newest check writes: an older one (another account's, or a recheck replaced since) finishing late is dropped
+  const [runs] = useState(latestOnly);
   const check = useCallback(async () => {
-    const setState = (state) => setAnswer({ uid, state });
+    const run = runs.start();
+    const setState = (state) => { if (runs.isCurrent(run)) setAnswer({ uid, state }); };
     if (!session) { setState("ok"); return; }
     setState("checking");
     try {
@@ -22,7 +26,7 @@ export function useMfaGate(session) {
     } catch {
       setState("error");
     }
-  }, [session, uid]);
+  }, [session, uid, runs]);
   useEffect(() => { check(); }, [check]);
   return { state: gateState(answer, uid, Boolean(session)), recheck: check };
 }

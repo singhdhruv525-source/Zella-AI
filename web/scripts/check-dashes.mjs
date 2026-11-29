@@ -93,7 +93,14 @@ function jsxTextLines(lines) {
     // inside an open expression only code is skipped: an element it opens ("ready && (" then "<p>") holds text again
     const inExpr = expr > 0;
     if (inExpr) expr = Math.max(0, expr + braceNet(t));
-    if (inExpr && depth <= exprBase && !/^<[A-Za-z]/.test(t)) return;
+    if (inExpr && depth <= exprBase && !/^<[A-Za-z]/.test(t)) {
+      // the line that closes the expression: words after its last "}" are text again ("} Send a follow-up.")
+      if (expr === 0 && depth > 0) {
+        const rest = t.slice(t.lastIndexOf("}") + 1).trim();
+        if (/[A-Za-z]{2}/.test(rest) && !CODE_BITS.test(rest) && !/^[)\]]/.test(rest)) out.push([i, rest]);
+      }
+      return;
+    }
     if (inText) ctx.add(i);
     const closeOnly = /^<\/[\w.]*>$/.test(t);
     const child = inText && /^[<{]/.test(t) && childLine(t);

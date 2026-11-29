@@ -321,3 +321,11 @@ test("a tag inside a string and a brace inside a regular expression are code", (
   assert.equal(stillText.code, 1);
   assert.match(stillText.out, /Don't send a follow-up/);
 });
+
+test("words after a multiline expression closes are text again", () => {
+  const after = check("export const A = ({ n }) => (\n  <p>{\n    n\n  } Send a follow-up.\n  </p>\n);\n");
+  assert.equal(after.code, 1);
+  assert.match(after.out, /Sample\.jsx:4 {2}hyphen in text: Send a follow-up\./);
+  const code = check("export const B = ({ n, a, b }) => (\n  <p>{\n    n\n  })\n);\nexport const x = (a, b) => a-b;\n");
+  assert.equal(code.code, 0, code.out);
+});
