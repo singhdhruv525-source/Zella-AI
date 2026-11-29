@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/user/Zella-AI/.archify/sequence-stripe-event/candidate.json",
+    "sha256": "6a186104cd57593f40703e8f7e9b4ffec43b49ce4763f5ab055072f891d3e938",
+    "bytes": 3667
+  },
+  "artifact": {
+    "path": "/home/user/Zella-AI/.archify/sequence-stripe-event/stripe-event.html",
+    "sha256": "82b2317d5ec5fe6fdb1953e2792c30e5d72469a2ffe0a66d89beb5adf1a03556",
+    "bytes": 933553
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/user/Zella-AI/.archify/sequence-stripe-event/stripe-event.finalize.json",
+    "summaryReceipt": "/home/user/Zella-AI/.archify/sequence-stripe-event/stripe-event.finalize-summary.json",
+    "browserCheckReceipt": "/home/user/Zella-AI/.archify/sequence-stripe-event/stripe-event.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de",
+    "count": 6
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3748,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

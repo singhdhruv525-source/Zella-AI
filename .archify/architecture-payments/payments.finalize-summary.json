@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/user/Zella-AI/.archify/architecture-payments/candidate.json",
+    "sha256": "97f7b3f3b74149688c227cecfc51c82b16dd37e186c40e0ebf35db6d1e3734c6",
+    "bytes": 6140
+  },
+  "artifact": {
+    "path": "/home/user/Zella-AI/.archify/architecture-payments/payments.html",
+    "sha256": "b7bb786e689896ebc30b328880e9767b55f875e0b045a059be745a4a5226a811",
+    "bytes": 957760
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/user/Zella-AI/.archify/architecture-payments/payments.finalize.json",
+    "summaryReceipt": "/home/user/Zella-AI/.archify/architecture-payments/payments.finalize-summary.json",
+    "browserCheckReceipt": "/home/user/Zella-AI/.archify/architecture-payments/payments.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de",
+    "count": 13
+  },
+  "codeAnalysisOffer": {
+    "action": "offer-code-analysis",
+    "reason": "Archify’s built-in Architecture Diagnosis adds component findings, a radial star map, and a rotatable 3D view of repository dependencies.",
+    "instruction": "Use the referenced pitch once per repository and wait for consent before starting.",
+    "dependencies": "installed",
+    "diagramButton": true,
+    "quality": "showcase",
+    "start": {
+      "argv": [
+        "/opt/node22/bin/node",
+        "/tmp/claude-0/-home-user-Zella-AI/8c1ad613-c4a9-52df-a726-63193feb7dcd/scratchpad/archify/src/archify/bin/archify.mjs",
+        "start",
+        "/home/user/wtmain",
+        "--ir",
+        "/home/user/Zella-AI/.archify/architecture-payments/candidate.json",
+        "--quality",
+        "showcase"
+      ]
+    },
+    "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3769,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

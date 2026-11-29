@@ -1,0 +1,177 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "One Stripe event, from delivery to grant",
+  "output": ".archify/sequence-stripe-event/stripe-event.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/singhdhruv525-source/Zella-AI",
+   "provider": "github",
+   "link_mode": "web",
+   "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de"
+  }
+ },
+ "participants": [
+  {
+   "id": "st",
+   "type": "external",
+   "label": "Stripe",
+   "sublabel": "payments provider",
+   "sources": [
+    {
+     "path": "web/supabase/functions/_shared/stripe.ts",
+     "line": 1,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "wh",
+   "type": "security",
+   "label": "billing-webhook",
+   "sublabel": "edge function",
+   "sources": [
+    {
+     "path": "web/supabase/functions/billing-webhook/index.ts",
+     "line": 50,
+     "end_line": 58
+    }
+   ]
+  },
+  {
+   "id": "db",
+   "type": "database",
+   "label": "Postgres",
+   "sublabel": "inbox, rules, ledger",
+   "sources": [
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 298,
+     "end_line": 325
+    },
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 326,
+     "end_line": 380
+    },
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 381,
+     "end_line": 400
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "billing-worker",
+   "sublabel": "edge function, pg_cron",
+   "sources": [
+    {
+     "path": "web/supabase/functions/_shared/billingWorker.ts",
+     "line": 71,
+     "end_line": 100
+    }
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "from": 180,
+   "to": 460,
+   "label": "delivery: prove it came from Stripe, store it once"
+  },
+  {
+   "from": 470,
+   "to": 902,
+   "label": "apply: later, by the worker, from the object fetched again"
+  }
+ ],
+ "messages": [
+  {
+   "from": "st",
+   "to": "wh",
+   "y": 210,
+   "label": "event, Stripe-Signature",
+   "variant": "emphasis",
+   "note": "every v1 signature over t.body, within 5 minutes, key mode matches"
+  },
+  {
+   "from": "wh",
+   "to": "db",
+   "y": 322,
+   "label": "zella_stripe_event_store",
+   "variant": "emphasis"
+  },
+  {
+   "from": "db",
+   "to": "wh",
+   "y": 378,
+   "label": "stored, or duplicate",
+   "variant": "return"
+  },
+  {
+   "from": "wh",
+   "to": "st",
+   "y": 434,
+   "label": "200",
+   "variant": "return"
+  },
+  {
+   "from": "wk",
+   "to": "db",
+   "y": 546,
+   "label": "zella_stripe_claim_events",
+   "variant": "emphasis",
+   "note": "oldest waiting event per subscription, SKIP LOCKED"
+  },
+  {
+   "from": "wk",
+   "to": "st",
+   "y": 658,
+   "label": "fetch the object again",
+   "variant": "emphasis"
+  },
+  {
+   "from": "st",
+   "to": "wk",
+   "y": 714,
+   "label": "current invoice or payment",
+   "variant": "return"
+  },
+  {
+   "from": "wk",
+   "to": "db",
+   "y": 770,
+   "label": "zella_stripe_apply_event",
+   "variant": "emphasis",
+   "note": "one transaction: bind to this business, grant once per Stripe object, ledger rows keyed"
+  },
+  {
+   "from": "db",
+   "to": "wk",
+   "y": 882,
+   "label": "applied, waiting or quarantined",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Refused",
+   "items": [
+    "A wrong signature, an old timestamp or the wrong mode is answered 400 and nothing is stored"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Never twice, never lost",
+   "items": [
+    "A redelivered event finds its inbox row and does nothing more; a crash leaves either nothing applied or everything, and the next run continues from the inbox",
+    "A failed fetch puts the event back with a growing delay (zella_stripe_event_retry)"
+   ]
+  }
+ ]
+}

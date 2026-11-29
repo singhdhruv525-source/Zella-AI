@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "380f401b-7b52-4f68-a2d3-3863a8dd9c12",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/user/Zella-AI/.archify/architecture-payments/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/architecture-payments/payments.html",
+  "specification": {
+    "sha256": "97f7b3f3b74149688c227cecfc51c82b16dd37e186c40e0ebf35db6d1e3734c6",
+    "bytes": 6140
+  },
+  "artifact": {
+    "sha256": "b7bb786e689896ebc30b328880e9767b55f875e0b045a059be745a4a5226a811",
+    "bytes": 957760
+  }
+}

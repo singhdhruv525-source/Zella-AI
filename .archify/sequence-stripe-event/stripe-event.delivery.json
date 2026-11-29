@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "8ffb3ab0-4faa-4817-9817-1dc7286e7e7f",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/home/user/Zella-AI/.archify/sequence-stripe-event/candidate.json",
+  "output": "/home/user/Zella-AI/.archify/sequence-stripe-event/stripe-event.html",
+  "specification": {
+    "sha256": "6a186104cd57593f40703e8f7e9b4ffec43b49ce4763f5ab055072f891d3e938",
+    "bytes": 3667
+  },
+  "artifact": {
+    "sha256": "82b2317d5ec5fe6fdb1953e2792c30e5d72469a2ffe0a66d89beb5adf1a03556",
+    "bytes": 933553
+  }
+}

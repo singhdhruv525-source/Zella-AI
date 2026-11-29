@@ -1,0 +1,306 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Zella Voice payments: first payment, end to end",
+  "output": ".archify/architecture-payments/payments.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/singhdhruv525-source/Zella-AI",
+   "provider": "github",
+   "link_mode": "web",
+   "revision": "44383b933b33d5096b7b3586b95b4e24969ff1de"
+  }
+ },
+ "layout": {
+  "mode": "grid",
+  "cols": 5,
+  "cellW": 150,
+  "cellH": 64,
+  "gapX": 120,
+  "gapY": 90
+ },
+ "components": [
+  {
+   "id": "owner",
+   "type": "frontend",
+   "label": "Business owner",
+   "sublabel": "browser, untrusted",
+   "row": 0,
+   "col": 0,
+   "sources": [
+    {
+     "path": "web/supabase/functions/billing-api/index.ts",
+     "line": 1,
+     "end_line": 3
+    }
+   ]
+  },
+  {
+   "id": "api",
+   "type": "backend",
+   "label": "billing-api",
+   "sublabel": "edge function",
+   "row": 0,
+   "col": 1,
+   "sources": [
+    {
+     "path": "web/supabase/functions/billing-api/index.ts",
+     "line": 1,
+     "end_line": 13
+    }
+   ]
+  },
+  {
+   "id": "billdb",
+   "type": "backend",
+   "label": "Owner billing rules",
+   "sublabel": "amounts, eligibility",
+   "row": 0,
+   "col": 3,
+   "sources": [
+    {
+     "path": "web/supabase/functions/billing-api/index.ts",
+     "line": 9,
+     "end_line": 12
+    },
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 560,
+     "end_line": 600
+    }
+   ]
+  },
+  {
+   "id": "stripe",
+   "type": "external",
+   "label": "Stripe",
+   "sublabel": "Checkout, Billing",
+   "row": 1,
+   "col": 1,
+   "sources": [
+    {
+     "path": "web/supabase/functions/_shared/stripe.ts",
+     "line": 1,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "webhook",
+   "type": "security",
+   "label": "billing-webhook",
+   "sublabel": "signature, store only",
+   "row": 1,
+   "col": 2,
+   "sources": [
+    {
+     "path": "web/supabase/functions/billing-webhook/index.ts",
+     "line": 50,
+     "end_line": 58
+    }
+   ]
+  },
+  {
+   "id": "inbox",
+   "type": "database",
+   "label": "Event inbox",
+   "sublabel": "one row per event",
+   "row": 1,
+   "col": 3,
+   "sources": [
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 298,
+     "end_line": 325
+    }
+   ]
+  },
+  {
+   "id": "ledger",
+   "type": "database",
+   "label": "Payments, ledger",
+   "sublabel": "whole cents, keyed",
+   "row": 1,
+   "col": 4,
+   "sources": [
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 150,
+     "end_line": 190
+    },
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 450,
+     "end_line": 456
+    }
+   ]
+  },
+  {
+   "id": "worker",
+   "type": "backend",
+   "label": "billing-worker",
+   "sublabel": "edge function, pg_cron",
+   "row": 2,
+   "col": 2,
+   "sources": [
+    {
+     "path": "web/supabase/functions/_shared/billingWorker.ts",
+     "line": 80,
+     "end_line": 100
+    }
+   ]
+  },
+  {
+   "id": "grant",
+   "type": "backend",
+   "label": "Apply and grant",
+   "sublabel": "bind, then grant once",
+   "row": 2,
+   "col": 4,
+   "sources": [
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 381,
+     "end_line": 400
+    },
+    {
+     "path": "sql/zella_stripe_pipeline.sql",
+     "line": 517,
+     "end_line": 560
+    },
+    {
+     "path": "sql/zella_stripe_checkout.sql",
+     "line": 361,
+     "end_line": 370
+    }
+   ]
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Stripe (card data only here)",
+   "wraps": [
+    "stripe"
+   ]
+  },
+  {
+   "kind": "security-group",
+   "label": "Trusted: the database decides",
+   "wraps": [
+    "billdb",
+    "inbox",
+    "ledger",
+    "grant"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "p1",
+   "from": "owner",
+   "to": "api",
+   "label": "1 start checkout",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p2",
+   "from": "api",
+   "to": "billdb",
+   "label": "2 as the owner",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p3",
+   "from": "api",
+   "to": "stripe",
+   "label": "3 Checkout link",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p4",
+   "from": "owner",
+   "to": "stripe",
+   "label": "4 pays",
+   "variant": "security"
+  },
+  {
+   "id": "p5",
+   "from": "stripe",
+   "to": "webhook",
+   "label": "5 signed event",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p6",
+   "from": "webhook",
+   "to": "inbox",
+   "label": "6 stored once",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p7",
+   "from": "worker",
+   "to": "inbox",
+   "label": "7 claims",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p8",
+   "from": "worker",
+   "to": "stripe",
+   "label": "8 fetches it",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p9",
+   "from": "worker",
+   "to": "grant",
+   "label": "9 applies",
+   "variant": "emphasis"
+  },
+  {
+   "id": "p10",
+   "from": "grant",
+   "to": "ledger",
+   "label": "10 grant",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Primary path (1 to 10)",
+   "items": [
+    "The browser says what it wants, never how much; the owner's own database function computes the amount and queues the Stripe command",
+    "The card is typed only on Stripe's page; the return from Stripe grants nothing",
+    "Access is granted only from an event the worker fetched again from Stripe and bound to this business"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Binding check before any grant",
+   "items": [
+    "Our own ids, the right Stripe customer, usd, fully paid, test or live mode matching the key",
+    "Anything that doesn't bind is quarantined with a platform alert and answered 200, so Stripe stops retrying"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Never twice",
+   "items": [
+    "Webhook inbox unique on the Stripe event id; one grant per Stripe object; ledger operation keys; an idempotency key on every outgoing Stripe command (outbox)"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Switched off today",
+   "items": [
+    "payments_live is false: the worker claims nothing and sends nothing, billing-api and the webhook answer 503 without the Stripe keys",
+    "Refunds need the owner's approval; a refund or dispute made in the Stripe Dashboard is recorded and alerted"
+   ]
+  }
+ ]
+}
