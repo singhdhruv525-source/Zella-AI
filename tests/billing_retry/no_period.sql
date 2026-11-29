@@ -25,7 +25,14 @@ do $$ declare m uuid; iss uuid; r public.usage_processing_issues; begin
   select * into r from usage_processing_issues where id = iss;
   assert r.attempts = 6 and r.status = 'escalated' and r.resolved_at is null, 'the later try was not made: ' || row_to_json(r)::text;
   assert not exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'a text outside any period was charged';
-  -- test cleanup, so later checks start with no open billing issue
-  update usage_processing_issues set status = 'resolved', resolved_at = now(), resolution = 'test cleanup' where id = iss;
   raise notice 'PASS a retry with no billing period charges nothing and is never resolved: after 5 tries it is escalated once with one alert, and still tried';
+  -- the text ages out of the 60 day scan while still uncharged: the next try finds nothing, and the issue is closed as
+  -- having no billing period, never as "recorded"
+  update sms_messages set created_at = now() - interval '61 days' where id = m;
+  update usage_processing_issues set next_attempt_at = now() - interval '1 minute' where id = iss;
+  assert public.zella_billing_retry_charges(10) = 1, 'the aged-out issue was not closed';
+  select * into r from usage_processing_issues where id = iss;
+  assert r.status = 'resolved' and r.resolution = 'no_billing_period', 'aged out closed as: ' || coalesce(r.resolution, 'nothing');
+  assert not exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'an aged-out text was charged';
+  raise notice 'PASS a text that aged out of the 60 day scan uncharged is closed as no billing period (after its alert), never as recorded';
 end $$;

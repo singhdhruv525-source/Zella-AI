@@ -27,11 +27,14 @@ grants_before=$(q "select coalesce(array_to_string(proacl, ' '), '') from pg_pro
 
 # refuses on a function it does not know, changing nothing
 q "create schema if not exists zt; create table zt.saved as select pg_get_functiondef($FN) d" > /dev/null
-q "do \$\$ begin execute replace((select d from zt.saved), 'i.attempts < 4', 'i.attempts < 9'); end \$\$" > /dev/null
+# a change outside the patched lines (the retry limit) must be refused too: the guard is the whole body's fingerprint
+q "do \$\$ begin execute replace((select d from zt.saved), 'least(coalesce(p_limit, 100), 500)', 'least(coalesce(p_limit, 100), 250)'); end \$\$" > /dev/null
+altered=$(q "select md5(pg_get_functiondef($FN))")
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) && bad "applied over an unknown version" \
-  || { echo "$out" | grep -q VERSION_MISMATCH && ok "refuses on a version it does not patch" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
-q "do \$\$ begin execute (select d from zt.saved); end \$\$; drop schema zt cascade" > /dev/null
-[ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "the refused apply changed nothing" || bad "the refused apply changed the function"
+  || { echo "$out" | grep -q VERSION_MISMATCH && ok "refuses on a version it does not patch (changed outside the patched lines)" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+[ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused apply changed nothing" || bad "the refused apply changed the function"
+q "do \$\$ begin execute (select d from zt.saved); end \$\$" > /dev/null
+[ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original function is back" || bad "could not restore the original"
 
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice (guarded)"
@@ -51,6 +54,14 @@ out=$("${P[@]}" -d $DB -f "$T" 2>&1); code=$?
 echo "$out" | grep -o 'PASS .*'
 [ $code -ne 0 ] && bad "billing checks: $(echo "$out" | grep -m3 -E 'ERROR|CONTEXT|DETAIL' | tr '\n' ' ')" || ok "all billing checks pass on the patched function"
 
+# the rollback refuses a patched function that was changed afterwards, and leaves it as it is
+q "drop table zt.saved; create table zt.saved as select pg_get_functiondef($FN) d" > /dev/null
+q "do \$\$ begin execute replace((select d from zt.saved), 'least(coalesce(p_limit, 100), 500)', 'least(coalesce(p_limit, 100), 250)'); end \$\$" > /dev/null
+altered=$(q "select md5(pg_get_functiondef($FN))")
+out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) && bad "rollback ran over a function changed after the patch" \
+  || { echo "$out" | grep -q VERSION_MISMATCH && ok "rollback refuses a function changed after the patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+[ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused rollback changed nothing" || bad "the refused rollback changed the function"
+q "do \$\$ begin execute (select d from zt.saved); end \$\$; drop schema zt cascade" > /dev/null
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) || { bad "rollback (run $i): $(echo "$out" | grep -m2 ERROR)"; break; }; done
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "rollback (run twice) restores the function exactly" || bad "rollback differs"
 [ "$(q "$STATE")" = "$before" ] && ok "rollback leaves every function and grant as before" || bad "functions or grants differ after rollback"
