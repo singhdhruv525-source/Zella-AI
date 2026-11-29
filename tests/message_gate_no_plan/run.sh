@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # sql/zella_message_gate_no_plan.sql on an ISOLATED copy of the production state (never production): the migrations
-# production has, up to sql/zella_usage_enforcement.sql (applied 15 Nov 2026), then this change applied twice. A
+# production has, up to sql/zella_usage_enforcement.sql (applied 15 Nov 2026) and sql/zella_caller_verification.sql's
+# versions of the two prepare functions, then this change applied twice. A
 # business with no paid plan or trial: while the messages switch is off nothing changes (the gate only reports it would
 # block); with it on, its texts and emails to customers (reminders too) are refused with the reason no_active_plan. A
 # business within its allowance is untouched and one over it still gets allowance_used. Unknown versions (body or
@@ -17,6 +18,14 @@ LIVE=(zella_platform_roles_fix zella_booking_buffers zella_channel_review zella_
   zella_batch1_security zella_batch3_pagination zella_brand_name zella_rollback_security zella_n8n_webhook_auth zella_record_files_purge_retry zella_replace_business_hours
   zella_order_lookup_reservations zella_review_sql_fixes zella_seating_handoff zella_billing_allowances zella_platform_emails zella_usage_enforcement zella_business_moments)
 "$REPO/tests/lib/build_full.sh" $DB "$REPO/tests/channel/fixture.sql" $(for m in "${LIVE[@]}"; do echo "$REPO/sql/$m.sql"; done) || exit 1
+# production also has sql/zella_caller_verification.sql's versions of zella_prepare_sms and zella_prepare_email (read only
+# check, 29 Nov 2026: their definitions' md5 are that file's 038dad2c... and d0d67a38...). The file needs much more of
+# production than this copy has, so its two definitions are loaded here, and checked to be exactly those versions.
+for fn in zella_prepare_sms zella_prepare_email; do
+  awk -v fn="$fn" '$0 ~ "^CREATE OR REPLACE FUNCTION public\\." fn "\\(" {on=1} on {print} on && /^end \$function\$;/ {exit}' "$REPO/sql/zella_caller_verification.sql"
+done | "${P[@]}" -d $DB > /dev/null || { echo "FAIL loading production's prepare functions"; exit 1; }
+[ "$("${P[@]}" -d $DB -c "select string_agg(md5(pg_get_functiondef(f)), ',' order by f::text) from unnest(array['public.zella_prepare_email(uuid,uuid,text,jsonb,text)'::regprocedure, 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure]) f")" = "d0d67a384b0e6a3e270e613ca4af923c,038dad2c92525376fbeaf5e4964766a0" ] \
+  || { echo "FAIL the prepare functions are not production's versions"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 FWD="$REPO/sql/zella_message_gate_no_plan.sql"; RB="$REPO/sql/rollback/zella_message_gate_no_plan_rollback.sql"
