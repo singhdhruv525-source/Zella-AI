@@ -491,7 +491,7 @@ export default function OwnerDashboard({ onSignOut }) {
             )
           ) : wizard ? (
             <CreateBusinessWizard
-              key={wizard.businessId || "new"}
+              key={`${wizard.businessId ?? "new"}:${wizard.step ?? ""}`}
               businessId={wizard.businessId}
               startStep={wizard.step}
               industries={industries}

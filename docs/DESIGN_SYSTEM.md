@@ -108,9 +108,10 @@ tabs sit below its heading). On a phone the row scrolls sideways inside itself.
 **Manage menu** (`web/src/business/ManageMenu.jsx`, `.bd-manage-menu` in `businessDetail.css`): a secondary button
 with `expand_more` in the page header that opens a menu of a record's lifecycle actions (WAI-ARIA menu button:
 Enter, Space or Arrow Down opens it on the first item, arrow keys, Home and End move, Escape closes it and returns
-focus, a click outside closes it). Each item is a bold label and one secondary line saying what it does; a destructive
-one's label is `--zella-danger`. It opens like the alerts bell panel (200ms, the one curve, none with reduced motion)
-and sits above the tabs and cards. Each item opens the page's confirm dialog; the menu never acts on its own.
+focus, and Tab or Shift+Tab closes it as focus leaves the menu). A click outside also closes it. Each item is a bold
+label and one secondary line saying what it does; a destructive one's label is `--zella-danger`. It opens like the
+alerts bell panel (200ms, the one curve, none with reduced motion) and sits above the tabs and cards. Each item opens
+the page's confirm dialog without acting on its own. Closing the dialog returns focus to Manage when it is available.
 
 ## Components added with the owner onboarding journey
 
