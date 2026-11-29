@@ -1349,10 +1349,18 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 **Going live, once the lane F work is applied and deployed (each step needs the owner's approval).** The flows of
 lane F (Checkout, renewals, packs, refunds, cancel, invoices, disputes, billing emails, reconcile, plan changes) are
 built and switched off. Still not built, and not covered by these steps: pay as you go charging (§6.9), switching
-between monthly and yearly, and the owner screens listed as not built in this document. The sandbox proofs of §16.8
-<!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:ece2b4690e4fd290209fd98f519ffe689d4d94416f5dc8ed5314f871f25f4817 --> come first, on staging, before any live key. Before setting `STRIPE_WEBHOOK_SECRET` in either environment, verify
-that the deployed `billing-webhook` is the step 4 rebuild and its tests pass. Record the deployed version and date
-from Supabase. Then follow these three steps, first on staging with sandbox keys: <!-- /coderabbit-ai-generated:v1 -->
+between monthly and yearly, and the owner screens listed as not built in this document.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:56bd2f809f4c076e236a3bd9fcdd2657b71332911297aff75fe096ec2da02943 -->
+
+First, before setting `STRIPE_WEBHOOK_SECRET` in either environment, verify that its deployed `billing-webhook` is
+the step 4 rebuild and its tests pass; record the deployed version and date from Supabase. Complete steps 1–3 below
+on staging with sandbox keys, then run the §16.8 sandbox proofs on staging. Only after the proofs pass and the owner
+approves, follow the same steps in production, including setting any live key.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. **Secrets and price IDs.** In Supabase, Edge Functions, Secrets: `STRIPE_SECRET_KEY` (the restricted key of §9;
    `rk_test_` on staging, `rk_live_` in production) and `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret from
