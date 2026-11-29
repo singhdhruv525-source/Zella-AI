@@ -35,6 +35,17 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) &
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused apply changed nothing" || bad "the refused apply changed the function"
 q "do \$\$ begin execute (select d from zt.saved); end \$\$" > /dev/null
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original function is back" || bad "could not restore the original"
+# a change to a setting only (search_path), with the body untouched, is refused too: the settings have their own fingerprint
+attr_refused() {  # $1 = file, $2 = what
+  q "alter function public.zella_billing_retry_charges(integer) set search_path = public, pg_temp" > /dev/null
+  local was; was=$(q "select md5(pg_get_functiondef($FN))")
+  out=$("${P[@]}" -d $DB -f "$1" 2>&1) && bad "$2 ran over a function whose settings changed" \
+    || { echo "$out" | grep -q 'other settings' && ok "$2 refuses a function whose settings changed (body untouched)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  [ "$(q "select md5(pg_get_functiondef($FN))")" = "$was" ] && ok "that refused $2 changed nothing" || bad "that refused $2 changed the function"
+  q "alter function public.zella_billing_retry_charges(integer) set search_path = public" > /dev/null
+}
+attr_refused "$REPO/sql/zella_billing_retry_escalation.sql" apply
+[ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original settings are back" || bad "could not restore the original settings"
 
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice (guarded)"
@@ -49,7 +60,7 @@ awk -v repl="$HERE/no_period.sql" '
   /^-- 14b\./ { skip = 1; while ((getline l < repl) > 0) print l; next }
   skip && /^end \$\$;/ { skip = 0; next }
   !skip { print }' "$REPO/tests/billing/test.sql" > "$T"
-grep -q 'never resolved: after 5 tries it is escalated' "$T" && ! grep -q 'then closes it as no billing period' "$T" && ok "14b replaced in the billing checks" || bad "14b not replaced"
+grep -q 'never resolved: after 5 tries it is escalated' "$T" && grep -q 'never ages out' "$T" && ! grep -q 'then closes it as no billing period' "$T" && ok "14b replaced in the billing checks" || bad "14b not replaced"
 out=$("${P[@]}" -d $DB -f "$T" 2>&1); code=$?
 echo "$out" | grep -o 'PASS .*'
 [ $code -ne 0 ] && bad "billing checks: $(echo "$out" | grep -m3 -E 'ERROR|CONTEXT|DETAIL' | tr '\n' ' ')" || ok "all billing checks pass on the patched function"
@@ -62,6 +73,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rol
   || { echo "$out" | grep -q VERSION_MISMATCH && ok "rollback refuses a function changed after the patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused rollback changed nothing" || bad "the refused rollback changed the function"
 q "do \$\$ begin execute (select d from zt.saved); end \$\$; drop schema zt cascade" > /dev/null
+attr_refused "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" rollback
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) || { bad "rollback (run $i): $(echo "$out" | grep -m2 ERROR)"; break; }; done
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "rollback (run twice) restores the function exactly" || bad "rollback differs"
 [ "$(q "$STATE")" = "$before" ] && ok "rollback leaves every function and grant as before" || bad "functions or grants differ after rollback"

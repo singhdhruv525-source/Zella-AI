@@ -8,19 +8,24 @@
 --     issue is escalated once, with one platform alert (as other usage issues are, sql/zella_call_usage.sql), and it is
 --     still tried on the same growing wait, so a period that opens later gets the charge. Every charge is idempotent.
 --     The no-period branch updates the issue directly instead of raising, so the escalation and the alert are kept.
---   * a message issue is resolved as "recorded" only when a message was actually found and counted on that try. A
---     message older than the 60 day scan, found on no try, is resolved as "no_billing_period" (it was escalated and
---     alerted before it aged out), never as "recorded".
--- Guarded by fingerprint: the function's body must be exactly the version this file patches (or exactly the patched
--- version, then nothing is done); any other version is refused and nothing changes. Safe to run twice. Server only,
--- like before (no grant changes).
+--   * one open issue stands for every uncounted message of its business. While it is open, the scan reaches back 60
+--     days from when it opened (not from now), and always includes the message named on it, so an uncharged message
+--     never ages out of the retry: an old one with no period keeps the issue open even when a newer one is counted.
+--   * an issue is resolved as "recorded" only when every message found was counted. After a try with no billing
+--     period, a try that finds nothing left (the message is no longer sent, or was removed) closes it as
+--     "no_billing_period", never as "recorded".
+-- Guarded by fingerprint: the function's body, and its other settings (security definer, search_path, volatility,
+-- owner, grants), must be exactly the version this file patches (or exactly the patched version, then nothing is
+-- done); any other version is refused and nothing changes. Safe to run twice. Server only, like before (no grant
+-- changes). Before production, confirm both fingerprints there match (c_orig and c_attrs).
 -- Rollback: sql/rollback/zella_billing_retry_escalation_rollback.sql (exact reverse, same fingerprints).
 -- Needs the owner's approval before it is applied to production.
 begin;
 do $$
-declare d text; s text; k int;
+declare d text; s text; v_attrs text; k int;
   c_orig constant text := 'd0fc219a05914b635c0d8234c1688e41';      -- md5(prosrc) of the function as sql/zella_billing_allowances.sql made it
-  c_patched constant text := '1b3acb02d75fb5cc7a169baf93553b77'; -- md5(prosrc) after this patch
+  c_patched constant text := 'f326fe5f060460756a03ce1803e52e4e'; -- md5(prosrc) after this patch
+  c_attrs constant text := '0b69c9a9b30af1d5e3d87dda21ae9afc';     -- md5 of its other settings (below); the same before and after
   v_from text[] := array[
 'declare i record; n integer := 0; m record; r jsonb; v_kind text; v_none boolean;',
 '      v_none := false;   -- set when a charge found no billing period: nothing was charged, so it is not "recorded"',
@@ -32,7 +37,11 @@ declare d text; s text; k int;
         raise exception ''NO_BILLING_PERIOD: nothing was charged yet'';
       end if;
       update public.usage_processing_issues set status = ''resolved'', resolved_at = now(),
-             resolution = case when v_none then ''no_billing_period'' else ''recorded'' end, updated_at = now() where id = i.id;'];
+             resolution = case when v_none then ''no_billing_period'' else ''recorded'' end, updated_at = now() where id = i.id;',
+'and x.created_at > now() - interval ''60 days''
+                    and not exists (select 1 from public.usage_charges u where u.idempotency_key = ''sms:'' || x.id)',
+'and x.created_at > now() - interval ''60 days''
+                    and not exists (select 1 from public.usage_charges u where u.idempotency_key = ''email:'' || x.id)'];
   v_to text[] := array[
 'declare i record; n integer := 0; m record; r jsonb; v_kind text; v_none boolean; v_found boolean;   /* zella_billing_retry_escalation */',
 '      v_none := false;   -- set when a charge found no billing period: nothing was charged, so it is not "recorded"
@@ -56,15 +65,30 @@ declare d text; s text; k int;
         end if;
         continue;
       end if;
-      -- "recorded" only when something was counted on this try; a message that aged out of the 60 day scan while it
-      -- had no billing period was never charged, so it is closed as having none (it was escalated and alerted)
+      -- "recorded" only when something was counted on this try. While the issue is open every message from 60 days
+      -- before it opened is scanned, so nothing ages out; a message no longer found (no longer sent, or removed) after a
+      -- try with no billing period was never charged, so it is closed as having none (never as recorded)
       update public.usage_processing_issues set status = ''resolved'', resolved_at = now(),
              resolution = case when not v_found and i.last_error like ''NO_BILLING_PERIOD%'' then ''no_billing_period'' else ''recorded'' end,
-             updated_at = now() where id = i.id;'];
+             updated_at = now() where id = i.id;',
+'and (x.created_at > i.created_at - interval ''60 days'' or (i.detail ->> ''table'' = ''sms_messages'' and x.id::text = i.detail ->> ''id''))
+                    and not exists (select 1 from public.usage_charges u where u.idempotency_key = ''sms:'' || x.id)',
+'and (x.created_at > i.created_at - interval ''60 days'' or (i.detail ->> ''table'' = ''email_messages'' and x.id::text = i.detail ->> ''id''))
+                    and not exists (select 1 from public.usage_charges u where u.idempotency_key = ''email:'' || x.id)'];
 begin
   if to_regprocedure('public.zella_billing_retry_charges(integer)') is null
      or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null then
     raise exception 'VERSION_MISMATCH: a function this file needs is missing (apply sql/zella_billing_allowances.sql first)';
+  end if;
+  -- everything else about the function (language, security definer, search_path, volatility, owner, grants): this
+  -- patch changes none of it, so it must be exactly as the tested version has it, before and after
+  select md5(concat_ws('|', p.prokind, l.lanname, p.prosecdef, p.proleakproof, p.proisstrict, p.proretset, p.provolatile,
+           p.proparallel, p.procost, p.prorows, pg_get_function_arguments(p.oid), pg_get_function_result(p.oid),
+           coalesce(array_to_string(p.proconfig, ','), ''), pg_get_userbyid(p.proowner),
+           coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '')))
+    into v_attrs from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = 'public.zella_billing_retry_charges(integer)'::regprocedure;
+  if v_attrs <> c_attrs then
+    raise exception 'VERSION_MISMATCH: zella_billing_retry_charges has other settings than the tested version (md5 %); nothing changed', v_attrs;
   end if;
   select prosrc into s from pg_proc where oid = 'public.zella_billing_retry_charges(integer)'::regprocedure;
   if md5(s) = c_patched then raise notice 'zella_billing_retry_charges: already patched'; return; end if;
@@ -80,5 +104,9 @@ begin
   end loop;
   if md5(s) <> c_patched then raise exception 'VERSION_MISMATCH: the patched body is not the tested one (md5 %)', md5(s); end if;
   execute d;
+  -- the body now in place is exactly the expected one (its settings are kept by create or replace)
+  if (select md5(prosrc) from pg_proc where oid = 'public.zella_billing_retry_charges(integer)'::regprocedure) <> c_patched then
+    raise exception 'VERSION_MISMATCH: the function in place is not the expected one after the change';
+  end if;
 end $$;
 commit;
