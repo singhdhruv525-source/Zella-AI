@@ -9,6 +9,8 @@ import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
 import { DEFAULT_TAB, isDetailTab } from "./business/tabs";
 import { setupPath, wizardStepFromPath } from "./wizardProgress";
+import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
+import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustryConfiguration from "./IndustryConfiguration";
 import AIAgents from "./AIAgents";
@@ -66,7 +68,9 @@ const NAVIGATION = [
   { label: "Audit logs", icon: "history", path: "/audit-logs", group: "Administration", perm: "audit.view" },
   { label: "Settings", icon: "settings", path: "/settings", group: "Administration", perm: null },
 ];
-const NAV_GROUPS = [null, "Businesses", "Configuration", "AI & communications", "Operations", "Administration"];
+// The sidebar shows these pages in ten sections (navigation/adminSections.js); a page's other section pages are linked
+// at its top (SectionLinks).
+const navItem = (label) => NAVIGATION.find((n) => n.label === label);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -184,8 +188,9 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => { live = false; };
   }, [me]);
   const can = (perm) => hasPermission(access, perm);
-  const allowed = (item) => can(item.perm);
-  const isCurrent = (item) => activePage === item.label;
+  const allowed = (item) => Boolean(item) && can(item.perm);
+  // a section is current when the open page is one of its pages
+  const isCurrent = (section) => section.pages.includes(activePage);
   // A direct link to a page this role can't use says so, instead of drawing a page whose every action would fail.
   const currentItem = NAVIGATION.find((n) => n.label === activePage);
   const blocked = authorized && ((wizard && !can("businesses.manage")) || (!wizard && detailId && !can("businesses.view"))
@@ -211,26 +216,28 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
-  // The admin pages in the sidebar's groups; the same list fills the phone's side panel.
+  // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
+  // its section the admin may use.
+  const sections = visibleSections((page) => allowed(navItem(page)));
   const navList = (onPick) => (
     <nav className="owner-nav" aria-label="Admin pages">
-      {NAV_GROUPS.map((group) => {
-        const items = NAVIGATION.filter((item) => item.group === group && allowed(item));
+      {SECTION_GROUPS.map((group) => {
+        const items = sections.filter((section) => section.group === group);
         if (!items.length) return null;
         return (
           <div key={group ?? "top"} className="owner-nav-group">
             {group && <div className="owner-nav-label">{group}</div>}
-            {items.map((item) => (
+            {items.map((section) => (
               <button
-                key={item.label}
+                key={section.key}
                 type="button"
-                className={`owner-nav-item ${isCurrent(item) ? "active" : ""}`}
-                onClick={() => onPick(item.label)}
-                title={item.title ?? item.label}
-                aria-current={isCurrent(item) ? "page" : undefined}
+                className={`owner-nav-item ${isCurrent(section) ? "active" : ""}`}
+                onClick={() => onPick(section.entry)}
+                title={section.key}
+                aria-current={isCurrent(section) ? "page" : undefined}
               >
-                <span className="owner-nav-icon"><Icon name={item.icon} /></span>
-                <span>{item.title ?? item.label}</span>
+                <span className="owner-nav-icon"><Icon name={section.icon} /></span>
+                <span>{section.key}</span>
               </button>
             ))}
           </div>
@@ -238,6 +245,9 @@ export default function OwnerDashboard({ onSignOut }) {
       })}
     </nav>
   );
+  // The other pages of the open page's section, as links at its top (list pages only, not a business or the wizard).
+  const pageLinks = authorized && access.state === ACCESS.AUTHORIZED && !blocked && !wizard && !detailId && activePage
+    ? sectionLinks(activePage, (page) => allowed(navItem(page))) : [];
 
   // ---------- Phone navigation (under 768 wide; P1 to P29, approved 25 Nov 2026) ----------
   // The admin gets the full version too. From 600 to 767 the phone layout replaces the icon rail (owner decision 7);
@@ -436,6 +446,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <AppearanceSaveNotice />
           <ErrorBoundary resetKey={path}>
           {notice && <div className="owner-form-error op-gap" role="status">{notice}</div>}
+          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page }))} active={activePage} onPick={goTo} />}
           {phone && authorized && <TabStack tabs={tabs} active={phoneTabbed ? activePage : null} render={tabView} />}
           {phoneTabbed ? null : access.state === ACCESS.LOADING && phone ? (
             <Skeleton label="Checking your access" />

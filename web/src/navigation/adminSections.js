@@ -1,0 +1,38 @@
+// The admin menu's ten sections (admin dashboard review, 29 Nov 2026): pages that do one job share one menu item, and
+// a row of links at the top of each page moves between them. Every page keeps its own address, permission and
+// phone tab, so saved links and the server's checks don't change. Pure: tested in web/tests/adminSections.test.mjs.
+// `pages` are NAVIGATION labels (OwnerDashboard.jsx), in the order the row shows them; the menu opens the first one
+// the admin may use.
+export const ADMIN_SECTIONS = [
+  { key: "Overview", icon: "space_dashboard", group: null, pages: ["Overview"] },
+  { key: "Businesses", icon: "storefront", group: "Businesses", pages: ["Businesses", "Verification"] },
+  { key: "Industries", icon: "category", group: "Configuration", pages: ["Industry configuration", "Modules & features"] },
+  { key: "Plans & offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"] },
+  { key: "AI & phone", icon: "smart_toy", group: "AI & communications", pages: ["AI receptionists", "Voice & numbers"] },
+  { key: "Messaging", icon: "forum", group: "AI & communications", pages: ["Messaging"] },
+  { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"] },
+  { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support"] },
+  { key: "Security", icon: "gpp_maybe", group: "Administration", pages: ["Security & abuse", "Users & access", "Audit logs"] },
+  { key: "Settings", icon: "settings", group: "Administration", pages: ["Settings"] },
+];
+export const SECTION_GROUPS = [null, "Businesses", "Configuration", "AI & communications", "Operations", "Administration"];
+
+// The section a page belongs to, or null.
+export const sectionOf = (page) => ADMIN_SECTIONS.find((s) => s.pages.includes(page)) ?? null;
+
+// The sections this admin sees, each with the pages they may open (in order) and the page its menu item opens.
+//   allowed(page) => boolean: the admin may open that NAVIGATION page.
+export function visibleSections(allowed) {
+  return ADMIN_SECTIONS.map((s) => ({ ...s, open: s.pages.filter((p) => allowed(p)) }))
+    .filter((s) => s.open.length > 0)
+    .map((s) => ({ ...s, entry: s.open[0] }));
+}
+
+// The links at the top of a page: the other pages of its section this admin may open, with the page itself. Empty when
+// the section has only one page they may use (nothing to move between).
+export function sectionLinks(page, allowed) {
+  const s = sectionOf(page);
+  if (!s) return [];
+  const open = s.pages.filter((p) => allowed(p));
+  return open.length > 1 && open.includes(page) ? open : [];
+}
