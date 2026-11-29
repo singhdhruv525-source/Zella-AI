@@ -54,13 +54,13 @@ begin
   v_block := v_no_plan or coalesce((a ->> 'would_permit')::boolean, true) = false;
   return jsonb_build_object('allow', not (v_block and public.zella_usage_enforced('messages')), 'enforced', public.zella_usage_enforced('messages'),
     'would_block', v_block, 'kind', v_kind, 'reason', case when v_no_plan then 'no_active_plan' else a ->> 'reason' end);$t$),
-(2, 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '6ba84640acfc51a79700a2b421c82449', '6bd4d457a348bbe41660e747e4f1b589', '8ba7601ee94c7abe48db6a114cb55b01',
+(2, 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '0cae70c06c897031549302e1b5a77378', 'c7fd0534dde0d78deb5a8e6b5fbcc9cb', '8ba7601ee94c7abe48db6a114cb55b01',
 $t$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'reason', 'allowance_used', 'live', v_live);$t$,
 $t$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'live', v_live, 'reason',   /* zella_message_gate_no_plan: say why */
       case when public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'reason' = 'no_active_plan' then 'no_active_plan' else 'allowance_used' end);$t$),
-(3, 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)', '130cb94cf8b05421216e21fd8c31f478', '0a9aba1c10279e3b543a04a3d55a36c8', '1d6f40e0a27ac0d987cf240668aca7bd',
+(3, 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)', '60a15dfef24735f8b07517f891355310', '7d4278286ebfcfccf7b104624534d19c', '1d6f40e0a27ac0d987cf240668aca7bd',
 $t$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'reason', 'allowance_used', 'live', v_live);$t$,
 $t$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */

@@ -13,8 +13,8 @@
 -- Guarded by fingerprint: each of the three functions' bodies and other settings must be exactly the tested production
 -- version (or already the changed one, then nothing is done); anything else is refused and nothing changes. Safe to run
 -- twice. No table, setting or grant changes. Needs the owner's approval before it is applied to production.
--- Note: sql/zella_caller_verification.sql (built, not applied) also changes zella_prepare_sms and zella_prepare_email
--- by fingerprint; whichever is applied second needs its fingerprints updated first.
+-- The two prepare functions are production's versions after sql/zella_caller_verification.sql (checked read only on
+-- 29 Nov 2026: their definitions' md5 are 038dad2c... and d0d67a38..., that file's own), so this file applies after it.
 -- Rollback: sql/rollback/zella_message_gate_no_plan_rollback.sql (exact reverse, same fingerprints).
 begin;
 -- the guarded change, shared by this file and its rollback: the function's body and its other settings (security
@@ -68,13 +68,13 @@ begin
   v_block := v_no_plan or coalesce((a ->> 'would_permit')::boolean, true) = false;
   return jsonb_build_object('allow', not (v_block and public.zella_usage_enforced('messages')), 'enforced', public.zella_usage_enforced('messages'),
     'would_block', v_block, 'kind', v_kind, 'reason', case when v_no_plan then 'no_active_plan' else a ->> 'reason' end);$t$),
-(2, 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '6ba84640acfc51a79700a2b421c82449', '6bd4d457a348bbe41660e747e4f1b589', '8ba7601ee94c7abe48db6a114cb55b01',
+(2, 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '0cae70c06c897031549302e1b5a77378', 'c7fd0534dde0d78deb5a8e6b5fbcc9cb', '8ba7601ee94c7abe48db6a114cb55b01',
 $t$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'reason', 'allowance_used', 'live', v_live);$t$,
 $t$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'live', v_live, 'reason',   /* zella_message_gate_no_plan: say why */
       case when public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'reason' = 'no_active_plan' then 'no_active_plan' else 'allowance_used' end);$t$),
-(3, 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)', '130cb94cf8b05421216e21fd8c31f478', '0a9aba1c10279e3b543a04a3d55a36c8', '1d6f40e0a27ac0d987cf240668aca7bd',
+(3, 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)', '60a15dfef24735f8b07517f891355310', '7d4278286ebfcfccf7b104624534d19c', '1d6f40e0a27ac0d987cf240668aca7bd',
 $t$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'reason', 'allowance_used', 'live', v_live);$t$,
 $t$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
