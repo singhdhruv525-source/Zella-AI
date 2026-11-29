@@ -42,7 +42,9 @@ export default function ManageMenu({ items, disabled }) {
       </button>
       {open && (
         <div className="bd-manage-list" id="bd-manage-list" role="menu" aria-label="Manage this business" onKeyDown={onListKey}
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+          // focus leaving the menu closes it, except to the Manage button itself: its own click closes the menu, and
+          // closing here first would let that click open it again
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== button.current) setOpen(false); }}>
           {items.map((it) => (
             <button key={it.key} type="button" role="menuitem" tabIndex={-1} data-danger={it.danger ? "true" : undefined}
               onClick={() => { button.current?.focus(); setOpen(false); it.run(); }}>
