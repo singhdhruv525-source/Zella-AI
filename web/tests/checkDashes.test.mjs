@@ -296,6 +296,28 @@ test("an expression left open after a tag is code, and a tag with a callback sti
   assert.match(after.out, /A follow-up line/);
 });
 
+test("text resumes on the closing line of a multiline JSX expression", () => {
+  const r = check([
+    "export const A = ({ a, b }) => (",
+    "  <p>{",
+    "    (() => { return 0; })() +",
+    "    a-b} A follow-up step.",
+    "    Another check-in line.",
+    "    {",
+    "      a-b} For follow-up calls{",
+    "      a-b} Save the 6-digit code.<br />",
+    "  </p>",
+    ");", "",
+  ].join("\n"));
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out.split("\n").filter((l) => l.includes("hyphen in text:")).sort(), [
+    "Sample.jsx:4  hyphen in text: A follow-up step.",
+    "Sample.jsx:5  hyphen in text: Another check-in line.",
+    "Sample.jsx:7  hyphen in text: For follow-up calls",
+    "Sample.jsx:8  hyphen in text: Save the 6-digit code.",
+  ]);
+});
+
 test("an element nested in an open expression holds text again", () => {
   const nested = check("export const A = ({ ready }) => (\n  <div>{\n    ready && (\n      <p>\n        Send a follow-up.\n      </p>\n    )\n  }</div>\n);\n");
   assert.equal(nested.code, 1);

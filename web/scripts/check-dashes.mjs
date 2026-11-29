@@ -72,7 +72,9 @@ function childLine(t) {
 // double quoted and template strings only: an apostrophe in JSX text ("Don't") isn't a string
 const QUOTED = /(["`])(?:\\.|(?!\1).)*\1/g;
 const REGEX = /(^|[=(,:!&|?{};[]\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*/g;
-const codeOnly = (t) => t.replace(QUOTED, "\"\"").replace(REGEX, "$1/r/");
+// Keep character positions so a closing brace in the masked code locates the JSX that follows it.
+const mask = (s) => "_".repeat(s.length);
+const codeOnly = (t) => t.replace(QUOTED, mask).replace(REGEX, (m, prefix) => prefix + mask(m.slice(prefix.length)));
 const netTags = (t) => { const u = codeOnly(t); return (u.match(/<[A-Za-z][\w.]*(?:\s[^<>]*?)?(?<!\/)>|<>/g) ?? []).length - (u.match(/<\/[\w.]*>/g) ?? []).length; };
 // a JSX entity (&nbsp; &amp; &#39; &#x2019;) is a character of the text, not code punctuation: it reads as a space
 const ENTITY = /&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);/g;
@@ -82,34 +84,37 @@ const ENTITY = /&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);/g;
 // ("<p" then props then ">"); a comparison such as "a >" opens nothing.
 const UNCLOSED_TAG = /<[A-Za-z][\w.]*(?:\s[^<>]*)?$/;
 function jsxTextLines(lines) {
-  const out = [], ctx = new Set();
+  const out = [], ctx = new Set(), resumed = new Map();
   let inText = false, depth = 0, tagOpen = false;
   // braces a line opens minus those it closes, outside quoted strings ("{" in a string is text, not an expression)
   const braceNet = (t) => { const c = codeOnly(t); return count(c, "{") - count(c, "}"); };
   let expr = 0, exprBase = 0;   // braces of a JSX expression left open on an earlier line, and the element depth then
   lines.forEach((line, i) => {
-    const t = line.trim().replace(ENTITY, " ");
+    let t = line.trim().replace(ENTITY, " ");
     if (!t) return;
     // inside an open expression only code is skipped: an element it opens ("ready && (" then "<p>") holds text again
     const inExpr = expr > 0;
-    if (inExpr) expr = Math.max(0, expr + braceNet(t));
     if (inExpr && depth <= exprBase && !/^<[A-Za-z]/.test(t)) {
-      // the line that closes the expression: words after its last "}" are text again ("} Send a follow-up.")
-      if (expr === 0 && depth > 0) {
-        const rest = t.slice(t.lastIndexOf("}") + 1).trim();
-        if (/[A-Za-z]{2}/.test(rest) && !CODE_BITS.test(rest) && !/^[)\]]/.test(rest)) out.push([i, rest]);
+      for (const brace of codeOnly(t).matchAll(/[{}]/g)) {
+        expr += brace[0] === "{" ? 1 : -1;
+        if (expr !== 0) continue;
+        // Treat the expression as a completed child and scan only the JSX after it.
+        t = "{}" + t.slice(brace.index + 1);
+        resumed.set(i, t);
+        break;
       }
-      return;
-    }
+      if (expr > 0) return;
+    } else if (inExpr) expr = Math.max(0, expr + braceNet(t));
     if (inText) ctx.add(i);
     const closeOnly = /^<\/[\w.]*>$/.test(t);
-    const child = inText && /^[<{]/.test(t) && childLine(t);
+    const opensExpr = inText && t === "{";
+    const child = inText && /^[<{]/.test(t) && (opensExpr || resumed.has(i) || childLine(t));
     const textual = inText && !child && !closeOnly && !JS_LINE.test(t);
     // only the text before the first tag or brace and after the last one: text between tags is checked above
     if (textual) out.push([i, /[<>{}]/.test(t) ? `${t.split(/[<{]/)[0]} ${t.split(/[>}]/).pop()}`.trim() : t]);
-    if (child) {
+    if (child && !opensExpr) {
       const rest = t.split(/[>}]/).pop().trim();
-      if (rest && !CODE_BITS.test(rest)) out.push([i, rest]);
+      if (rest && !CODE_BITS.test(rest) && (!resumed.has(i) || !/^[)\]]/.test(rest))) out.push([i, rest]);
     }
     // the next line is text when this one opens an element, or is text (or a child) inside an element still open
     const endsTag = /(^|[^=/-])>$/.test(t) && !/^[)}]/.test(t) && !closeOnly;
@@ -128,9 +133,9 @@ function jsxTextLines(lines) {
     else depth = 0;
     inText = depth > 0;
     // a "{" this line leaves open starts an expression ("<p>{" then "follow-up" is a subtraction)
-    if (!inExpr && (inText || opensWithText || child || textual)) { expr = Math.max(0, braceNet(t)); exprBase = depth; }
+    if ((!inExpr || resumed.has(i)) && (inText || opensWithText || child || textual)) { expr = Math.max(0, braceNet(t)); exprBase = depth; }
   });
-  return { out, ctx };
+  return { out, ctx, resumed };
 }
 
 const found = [];
@@ -138,7 +143,7 @@ const found = [];
 const EXTRA = rootArg > 0 ? [] : [new URL("../supabase/functions/_shared/businessEmails.js", import.meta.url).pathname];
 for (const f of [...files(ROOT), ...EXTRA]) {
   const lines = stripComments(readFileSync(f, "utf8")).split("\n");
-  const jsx = /\.[jt]sx$/.test(f) ? jsxTextLines(lines) : { out: [], ctx: new Set() };
+  const jsx = /\.[jt]sx$/.test(f) ? jsxTextLines(lines) : { out: [], ctx: new Set(), resumed: new Map() };
   lines.forEach((line, i) => {
     const where = `${f.startsWith(ROOT) ? relative(ROOT, f) : f.slice(f.indexOf("supabase/"))}:${i + 1}`;
     if (LONG.test(line)) { found.push([where, "long dash", line.trim()]); return; }
@@ -146,7 +151,7 @@ for (const f of [...files(ROOT), ...EXTRA]) {
     // second kind holds no code punctuation, so props and calls after a "}" are left alone
     // the second kind only where the line is JSX: it holds a tag, or sits inside an element's text
     const inJsx = /<\/?[A-Za-z][\w.]*[\s>/]/.test(line) || jsx.ctx.has(i);
-    const text = line.replace(ENTITY, " ");
+    const text = jsx.resumed.get(i) ?? line.replace(ENTITY, " ");
     const between = [...text.matchAll(/(?<!=)>([^<>{}]*[A-Za-z][^<>{}]*)[<{]/g),
       ...(inJsx ? text.matchAll(/\}([^<>{}=[\]"`\\:;]*[A-Za-z][^<>{}=[\]"`\\:;]*)[<{]/g) : [])];
     for (const m of between) {
