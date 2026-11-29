@@ -19,8 +19,8 @@ export function Invoices({ onOpenBusiness, businessId = null }) {
   return (
     <>
       <Filters><Select label="Status" value={st} onChange={setSt} options={Object.entries(INVOICE_STATUS).map(([k, [l]]) => [k, l])} /></Filters>
-      {notSetUp(r.error) ? <p className="op-muted">Invoices appear here once payments are set up.</p> : <ErrorNote error={r.error} onRetry={r.reload} />}
-      <DataTable loading={r.loading} error={r.error && !notSetUp(r.error)} rows={r.data ?? []} empty="No invoices yet. Stripe invoices appear here once payments are switched on."
+      <ErrorNote error={notSetUp(r.error) || notSetUp(r.errorCode) ? "Invoices are unavailable until payments are set up." : r.error} onRetry={r.reload} />
+      <DataTable loading={r.loading} error={r.error} rows={r.data} empty="No invoices yet. Stripe invoices appear here once payments are switched on."
         columns={[
           ...(businessId ? [] : [["Business", (x) => x.business_name]]),
           ["Invoice", (x) => x.number ?? "Draft"],
@@ -56,7 +56,7 @@ function Refunds({ me }) {
       {notSetUp(r.error) ? <p className="op-muted">Refund requests appear here once payments are set up.</p> : <ErrorNote error={r.error} onRetry={r.reload} />}
       <DataTable loading={r.loading} error={r.error && !notSetUp(r.error)} rows={r.data ?? []} empty="No refunds in this list."
         columns={[
-          ...(businessId ? [] : [["Business", (x) => x.business_name]]),
+          ["Business", (x) => x.business_name],
           ["Kind", (x) => REFUND_KIND[x.kind] ?? x.kind],
           ["Amount", (x) => usd(x.amount_minor), "op-num"],
           ["Status", (x) => status(REFUND_STATUS, x.status)],
@@ -87,7 +87,7 @@ function Disputes({ onOpenBusiness }) {
       {notSetUp(r.error) ? <p className="op-muted">Disputes appear here once payments are set up.</p> : <ErrorNote error={r.error} onRetry={r.reload} />}
       <DataTable loading={r.loading} error={r.error && !notSetUp(r.error)} rows={r.data ?? []} empty="No disputes. A chargeback appears here with its respond by date."
         columns={[
-          ...(businessId ? [] : [["Business", (x) => x.business_name]]),
+          ["Business", (x) => x.business_name],
           ["Amount", (x) => usd(x.amount_minor), "op-num"],
           ["Status", (x) => status(DISPUTE_STATUS, x.outcome)],
           ["Reason", (x) => x.reason ?? "Not given"],
