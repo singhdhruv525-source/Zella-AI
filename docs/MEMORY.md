@@ -207,7 +207,11 @@ most often needed:
   section's pages (every page keeps its address and permission), and 14 Settings pages that repeated a menu page
   removed, their old addresses forwarding (`web/src/settings/moved.js`). Kept on purpose because they do something no
   menu page does: Business onboarding, Business provisioning, Platform roles, Plan management, Billing overview,
-  Payments, Phone number management and Security audit. The review itself:
+  Payments, Phone number management and Security audit.
+  The smaller fixes pull request: Overview numbers open their lists, and the business Phone tab's Connections card
+  reads the shared connection state (the old "Connection records" card only lists other provider records). Already on
+  main, so not rebuilt: a Draft stage filter on Businesses, Messaging's test mode notice, and the scheduled jobs' real
+  state on Platform operations. Still to do: splitting the setup wizard file, and a click through on a current copy. The review itself:
   https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
 - **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
   all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):

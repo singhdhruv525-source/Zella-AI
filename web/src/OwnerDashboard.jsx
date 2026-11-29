@@ -216,6 +216,18 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
+  // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
+  // matching filter, or the page that lists them.
+  const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
+  const openIf = (label, path) => (allowed(navItem(label)) ? () => navigate(path ?? pathFor(label)) : null);
+  const overviewLinks = {
+    businesses: allowed(navItem("Businesses")) ? () => openList(null) : null,
+    drafts: allowed(navItem("Businesses")) ? () => openList({ stage: "draft" }) : null,
+    receptionists: openIf("AI receptionists"),
+    calls: openIf("Voice & numbers", "/voice/calls"),
+    support: openIf("Support"),
+  };
+
   // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
   // its section the admin may use.
   const sections = visibleSections((page) => allowed(navItem(page)));
@@ -300,6 +312,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
         onNavigate={setActivePage}
+        links={overviewLinks}
         refreshRef={overviewRefresh}
       />
     ) : label === "Businesses" ? (
@@ -516,6 +529,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
               onNavigate={setActivePage}
+              links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
             <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />

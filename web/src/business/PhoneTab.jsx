@@ -4,7 +4,34 @@ import { Pill } from "../OwnerOverview";
 import { formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { NumbersCard } from "./OverviewCards";
-import { Card, Facts, Empty, label } from "./shared";
+import { Card, Check, Facts, Empty, label } from "./shared";
+
+const SOURCE_WORDS = { website: "Website form", meta: "Facebook and Instagram", google: "Google" };
+
+// The one definition of connected, answering and live (sql/zella_connection_state.sql, docs/PRODUCT.md §9.1), the same
+// the Overview, AI receptionists and Integrations pages read: business_detail's `connections`.
+export function ConnectionsCard({ connections }) {
+  if (!connections) return null;
+  if (!connections.available || !connections.state) {
+    return <Card title="Connections"><Empty>Not available right now. The Zella Voice update with this check isn't live yet.</Empty></Card>;
+  }
+  const c = connections.state;
+  const sources = (c.lead_sources ?? []).map((k) => SOURCE_WORDS[k] ?? humanize(k));
+  return (
+    <Card title="Connections" description={c.live ? "Live: the AI receptionist answers this business's calls." : "Not live yet. Each line says what is missing."}>
+      <ul className="op-checks">
+        <Check ok={c.phone} title="Phone number" detail={c.phone ? `${c.phone_numbers} active` : "No active number"} />
+        <Check ok={c.vapi_linked} title="Voice connection" detail={c.vapi_linked ? "A number is linked to the AI receptionist" : "No number is linked to the AI receptionist yet"} />
+        <Check ok={c.receptionist === "active"} title="AI receptionist" detail={c.receptionist === "none" ? "Not set up" : humanize(c.receptionist)} />
+        <Check ok={c.answering} later title="Answering calls" detail={c.last_served_at ? `Last call answered ${formatDateTime(c.last_served_at)}` : "No call answered yet"} />
+        <Check ok={c.calendar} later title="Calendar" detail={c.calendar ? "Connected" : "Not connected"} />
+        <Check ok={c.leads} later title="Lead sources" detail={sources.length ? sources.join(", ") : "None connected"} />
+        <Check ok={c.problems === 0} title="Connections needing attention" detail={c.problems ? `${c.problems} to fix (disconnected or in error)` : "None"} />
+      </ul>
+      <p className="op-muted op-gap-top">Email isn't tracked: there is no mailbox connection to check.</p>
+    </Card>
+  );
+}
 
 export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null }) {
   return (
@@ -29,27 +56,28 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
       {/* the fallback number is the Phone numbers card's last row; without the card (an older server) it stays a line */}
       <NumbersCard numbers={data.numbers} canAssign={can?.("telephony.manage")} businessId={businessId} fallback={esc ? esc.fallback_number ?? "" : undefined} />
       {esc && !data.numbers && <p className="op-muted">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
-      <Card title="Connection records" description="Provider connections recorded for this business. Phone numbers above are what calls use; most connections aren't recorded here yet.">
-        {data.integrations.length ? (
-          <div className="owner-table-wrap" tabIndex={0}>
-            <table className="owner-table">
-              <thead><tr><th>Provider</th><th>Type</th><th>Status</th><th>Account</th><th>Last sync</th><th>Error</th></tr></thead>
-              <tbody>
-                {data.integrations.map((i) => (
-                  <tr key={i.id}>
-                    <td className="op-cap">{i.provider}</td>
-                    <td>{humanize(i.integration_type)}</td>
-                    <td><Pill tone={i.status === "active" ? "success" : i.status === "error" ? "danger" : "neutral"}>{i.status}</Pill></td>
-                    <td>{i.account_email || <span className="op-muted">Not shown</span>}</td>
-                    <td>{formatDateTime(i.last_synced_at)}</td>
-                    <td className="op-muted">{i.error_message || "No problems"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <Empty>Nothing connected yet. Telnyx, Vapi, calendar and lead sources appear here once connected.</Empty>}
-      </Card>
+      <ConnectionsCard connections={data.connections} />
+      {data.integrations.length > 0 && (
+        <Card title="Other provider records" description="Store and other provider connections recorded for this business. Numbers, calendars and lead sources are checked above.">
+        <div className="owner-table-wrap" tabIndex={0}>
+          <table className="owner-table">
+            <thead><tr><th>Provider</th><th>Type</th><th>Status</th><th>Account</th><th>Last sync</th><th>Error</th></tr></thead>
+            <tbody>
+              {data.integrations.map((i) => (
+                <tr key={i.id}>
+                  <td className="op-cap">{i.provider}</td>
+                  <td>{humanize(i.integration_type)}</td>
+                  <td><Pill tone={i.status === "active" ? "success" : i.status === "error" ? "danger" : "neutral"}>{i.status}</Pill></td>
+                  <td>{i.account_email || <span className="op-muted">Not shown</span>}</td>
+                  <td>{formatDateTime(i.last_synced_at)}</td>
+                  <td className="op-muted">{i.error_message || "No problems"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        </Card>
+      )}
     </div>
   );
 }
