@@ -9,7 +9,8 @@
 --     still tried on the same growing wait, so a period that opens later gets the charge. Every charge is idempotent.
 --     The no-period branch updates the issue directly instead of raising, so the escalation and the alert are kept.
 --   * one open issue stands for every uncounted message of its business. While it is open, the scan reaches back 60
---     days from when it opened (not from now), and always includes the message named on it, so an uncharged message
+--     days from when it opened (not from now), by when a message was created or sent (a message's charge fails when
+--     it is sent), and always includes the message named on it, so an uncharged message
 --     never ages out of the retry: an old one with no period keeps the issue open even when a newer one is counted.
 --   * an issue is resolved as "recorded" only when every message found was counted. After a try with no billing
 --     period, a try that finds nothing left (the message is no longer sent, or was removed) closes it as
@@ -24,7 +25,7 @@ begin;
 do $$
 declare d text; s text; v_attrs text; k int;
   c_orig constant text := 'd0fc219a05914b635c0d8234c1688e41';      -- md5(prosrc) of the function as sql/zella_billing_allowances.sql made it
-  c_patched constant text := 'f326fe5f060460756a03ce1803e52e4e'; -- md5(prosrc) after this patch
+  c_patched constant text := '9df6d383f44229064eeab73cd7bb5233'; -- md5(prosrc) after this patch
   c_attrs constant text := 'bba95404dd812e4a217f2d9598383190';     -- md5 of its other settings (below); the same before and after
   v_from text[] := array[
 'declare i record; n integer := 0; m record; r jsonb; v_kind text; v_none boolean;',
@@ -71,9 +72,11 @@ declare d text; s text; v_attrs text; k int;
       update public.usage_processing_issues set status = ''resolved'', resolved_at = now(),
              resolution = case when not v_found and i.last_error like ''NO_BILLING_PERIOD%'' then ''no_billing_period'' else ''recorded'' end,
              updated_at = now() where id = i.id;',
-'and (x.created_at > i.created_at - interval ''60 days'' or (i.detail ->> ''table'' = ''sms_messages'' and x.id::text = i.detail ->> ''id''))
+'and (x.created_at > i.created_at - interval ''60 days'' or coalesce(x.sent_at, x.created_at) > i.created_at - interval ''60 days''
+                         or (i.detail ->> ''table'' = ''sms_messages'' and x.id::text = i.detail ->> ''id''))
                     and not exists (select 1 from public.usage_charges u where u.idempotency_key = ''sms:'' || x.id)',
-'and (x.created_at > i.created_at - interval ''60 days'' or (i.detail ->> ''table'' = ''email_messages'' and x.id::text = i.detail ->> ''id''))
+'and (x.created_at > i.created_at - interval ''60 days'' or coalesce(x.sent_at, x.created_at) > i.created_at - interval ''60 days''
+                         or (i.detail ->> ''table'' = ''email_messages'' and x.id::text = i.detail ->> ''id''))
                     and not exists (select 1 from public.usage_charges u where u.idempotency_key = ''email:'' || x.id)'];
 begin
   if to_regprocedure('public.zella_billing_retry_charges(integer)') is null

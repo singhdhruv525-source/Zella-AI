@@ -40,13 +40,17 @@ do $$ declare m uuid; n uuid; iss uuid; r public.usage_processing_issues; begin
   assert exists (select 1 from usage_charges where idempotency_key = 'sms:' || n), 'the newer text was not counted';
   assert not exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'the old text was charged with no period';
   raise notice 'PASS an uncharged text never ages out of the retry: an old one with no period keeps the issue open while a newer one is counted';
-  -- the text named on the issue is scanned even when it is older than 60 days before the issue opened (sent late)
+  -- a text created long before it was sent is still scanned (by when it was sent), even after a later failure of
+  -- another text replaced the one named on the issue
   update sms_messages set created_at = now() - interval '200 days' where id = m;
+  perform public.zella_usage_open_issue('b1000000-0000-4000-8000-0000000000ff', null, 'billing_charge_failed', 'a later failure', jsonb_build_object('table', 'sms_messages', 'id', n));
+  assert (select detail ->> 'id' from usage_processing_issues where id = iss) = n::text, 'test setup: the later failure did not replace the named text';
   update usage_processing_issues set next_attempt_at = now() - interval '1 minute' where id = iss;
-  assert public.zella_billing_retry_charges(10) = 0, 'the text named on the issue was dropped';
+  assert public.zella_billing_retry_charges(10) = 0, 'a text sent late was dropped after the named text was replaced';
   select * into r from usage_processing_issues where id = iss;
-  assert r.resolved_at is null and r.attempts = 8, 'named text dropped: ' || row_to_json(r)::text;
-  raise notice 'PASS the text named on the issue is always scanned';
+  assert r.resolved_at is null and r.attempts = 8, 'sent-late text dropped: ' || row_to_json(r)::text;
+  assert not exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'the old text was charged with no period';
+  raise notice 'PASS a text created long before it was sent is still scanned, even after a later failure replaced the one named on the issue';
   -- a billing period that opens later for that time gets the charge, and only then is the issue recorded
   insert into billing_periods (business_id, business_plan_id, period_start, period_end)
   select business_id, business_plan_id, now() - interval '75 days', min(period_start) from billing_periods
