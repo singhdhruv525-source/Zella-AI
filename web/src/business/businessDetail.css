@@ -36,3 +36,8 @@
 /* opens like the alerts bell panel: 200ms on the one curve, no movement with reduced motion */
 .bd-manage-list { animation: owner-bell-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top right; }
 @media (prefers-reduced-motion: reduce) { .bd-manage-list { animation: none; } }
+/* Staff notes (NotesCard.jsx): the note keeps the line breaks it was written with */
+.bd-note-add { display: grid; gap: var(--zella-space-2); margin-bottom: var(--zella-space-3); }
+.bd-note-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-2); font-size: 12px; }
+.bd-note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--zella-text); font-size: var(--zella-text-sm); line-height: 1.5; }
+.op-list.bd-notes li { align-items: flex-start; padding-inline: 0; }

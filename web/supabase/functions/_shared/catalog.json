@@ -84,6 +84,8 @@
     "business.legal_hold_placed": "Placed a legal hold on a business",
     "business.legal_hold_released": "Released a legal hold on a business",
     "business.logo_updated": "Updated logo",
+    "business.note_added": "Added a staff note to a business",
+    "business.note_removed": "Removed a staff note from a business",
     "business.operations_updated": "Updated business operations",
     "business.profile_updated": "Updated business profile",
     "business.purge_files_removed": "Removed a purged business's files",

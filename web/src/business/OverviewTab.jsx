@@ -7,6 +7,7 @@ import { navigate } from "../router";
 import { formatDate } from "../ownerFormat";
 import { Card, Facts, Empty, Check, label } from "./shared";
 import { AlertsCard, GoLiveCard, NumbersCard, ReadinessCard } from "./OverviewCards";
+import NotesCard from "./NotesCard";
 
 // Small, Medium or Large: set by a Zella Voice admin, never guessed from the industry. Offers can target it.
 // Saved through the admin function (business_size_save: businesses.manage, two step checked, audited; BIZ-08, UI-05).
@@ -56,11 +57,12 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
 }
 
 export default function OverviewTab({ data, b, r, kb, term, invitation, phone, enabledModules, isCancelled, onOpenSetup, businessId, load, telnyx, hoursSet, address, canManage, edit }) {
-  // What needs attention first (alerts, readiness, go live), then the facts. Plan and usage are on the Billing tab;
+  // What needs attention first (alerts, the team's own notes, readiness, go live), then the facts. Plan and usage are on the Billing tab;
   // suspend and cancel are in the header's Manage menu.
   return (
     <div className="op-grid">
       <AlertsCard alerts={data.alerts} />
+      <NotesCard businessId={businessId} />
       {data.readiness ? <ReadinessCard readiness={data.readiness} /> : (
       <Card title="Setup progress" description="What's done and what's left before this business goes live.">
         <ul className="op-checks">
