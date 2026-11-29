@@ -3,7 +3,8 @@
 # migration as production has it (sql/zella_billing_allowances.sql, applied 14 Nov 2026), then this patch applied twice;
 # the billing checks (tests/billing/test.sql) run with their no-billing-period case (14b) replaced by
 # tests/billing_retry/no_period.sql, so every other billing check, including the retry that does charge, runs on the
-# patched function; the rollback (run twice) restores the function exactly; a second apply works.
+# patched functions; the rollback (run twice) restores both patched functions exactly (every public function and grant as before); a second
+# apply works.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zbillretry
@@ -52,10 +53,20 @@ attr_refused() {  # $1 = file, $2 = what
 }
 attr_refused "$REPO/sql/zella_billing_retry_escalation.sql" apply
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original settings are back" || bad "could not restore the original settings"
+# the second function (zella_usage_open_issue) is guarded the same way: a version it does not know is refused
+OI="'public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)'::regprocedure"
+q "create schema zo; create table zo.saved as select pg_get_functiondef($OI) d" > /dev/null
+q "do \$\$ begin execute replace((select d from zo.saved), 'interval ''15 minutes''', 'interval ''16 minutes'''); end \$\$" > /dev/null
+altered=$(q "select md5(pg_get_functiondef($OI))")
+out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) && bad "applied over an unknown zella_usage_open_issue" \
+  || { echo "$out" | grep -q 'zella_usage_open_issue is not the version' && ok "refuses an unknown version of zella_usage_open_issue" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+[ "$(q "select md5(pg_get_functiondef($OI))")" = "$altered" ] && [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] \
+  && ok "that refused apply changed neither function" || bad "that refused apply changed a function"
+q "do \$\$ begin execute (select d from zo.saved); end \$\$; drop schema zo cascade" > /dev/null
 
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice (guarded)"
-[ "$(q "select position('zella_billing_retry_escalation' in pg_get_functiondef($FN)) > 0")" = t ] && ok "the retry function is patched" || bad "not patched"
+[ "$(q "select position('zella_billing_retry_escalation' in pg_get_functiondef($FN)) > 0 and position('zella_billing_retry_escalation' in pg_get_functiondef($OI)) > 0")" = t ] && ok "both functions are patched" || bad "not patched"
 [ "$(q "select coalesce(array_to_string(proacl, ' '), '') from pg_proc where oid = $FN")" = "$grants_before" ] && ok "who may run it is unchanged" || bad "grants changed"
 [ "$(q "select bool_or(has_function_privilege(r, $FN, 'execute')) from unnest(array['anon','authenticated']) r")" = f ] \
   && ok "still server only" || bad "callable from the browser"
@@ -81,7 +92,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rol
 q "do \$\$ begin execute (select d from zt.saved); end \$\$; drop schema zt cascade" > /dev/null
 attr_refused "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" rollback
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) || { bad "rollback (run $i): $(echo "$out" | grep -m2 ERROR)"; break; }; done
-[ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "rollback (run twice) restores the function exactly" || bad "rollback differs"
+[ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "rollback (run twice) restores the retry function exactly" || bad "rollback differs"
 [ "$(q "$STATE")" = "$before" ] && ok "rollback leaves every function and grant as before" || bad "functions or grants differ after rollback"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) && ok "applies again after the rollback" || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
 
