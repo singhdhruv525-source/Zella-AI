@@ -35,14 +35,20 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) &
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused apply changed nothing" || bad "the refused apply changed the function"
 q "do \$\$ begin execute (select d from zt.saved); end \$\$" > /dev/null
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original function is back" || bad "could not restore the original"
-# a change to a setting only (search_path), with the body untouched, is refused too: the settings have their own fingerprint
+# a change to a setting only, with the body untouched, is refused too: the settings have their own fingerprint. Two
+# settings are tried: search_path, and the planner support function (also outside the body)
 attr_refused() {  # $1 = file, $2 = what
-  q "alter function public.zella_billing_retry_charges(integer) set search_path = public, pg_temp" > /dev/null
-  local was; was=$(q "select md5(pg_get_functiondef($FN))")
-  out=$("${P[@]}" -d $DB -f "$1" 2>&1) && bad "$2 ran over a function whose settings changed" \
-    || { echo "$out" | grep -q 'other settings' && ok "$2 refuses a function whose settings changed (body untouched)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
-  [ "$(q "select md5(pg_get_functiondef($FN))")" = "$was" ] && ok "that refused $2 changed nothing" || bad "that refused $2 changed the function"
-  q "alter function public.zella_billing_retry_charges(integer) set search_path = public" > /dev/null
+  local change was
+  q "create schema if not exists zs; drop table if exists zs.saved; create table zs.saved as select pg_get_functiondef($FN) d" > /dev/null
+  for change in "set search_path = public, pg_temp" "support pg_catalog.generate_series_int4_support"; do
+    q "alter function public.zella_billing_retry_charges(integer) $change" > /dev/null
+    was=$(q "select md5(pg_get_functiondef($FN))")
+    out=$("${P[@]}" -d $DB -f "$1" 2>&1) && bad "$2 ran over a function whose settings changed ($change)" \
+      || { echo "$out" | grep -q 'other settings' && ok "$2 refuses a function whose settings changed, body untouched ($change)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+    [ "$(q "select md5(pg_get_functiondef($FN))")" = "$was" ] && ok "that refused $2 changed nothing" || bad "that refused $2 changed the function"
+    q "do \$\$ begin execute (select d from zs.saved); end \$\$" > /dev/null
+  done
+  q "drop schema zs cascade" > /dev/null
 }
 attr_refused "$REPO/sql/zella_billing_retry_escalation.sql" apply
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original settings are back" || bad "could not restore the original settings"

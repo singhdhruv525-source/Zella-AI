@@ -9,7 +9,7 @@ do $$
 declare d text; s text; v_attrs text; k int;
   c_orig constant text := 'd0fc219a05914b635c0d8234c1688e41';      -- md5(prosrc) of the function as sql/zella_billing_allowances.sql made it
   c_patched constant text := 'f326fe5f060460756a03ce1803e52e4e'; -- md5(prosrc) after this patch
-  c_attrs constant text := '0b69c9a9b30af1d5e3d87dda21ae9afc';     -- md5 of its other settings (below); the same before and after
+  c_attrs constant text := 'bba95404dd812e4a217f2d9598383190';     -- md5 of its other settings (below); the same before and after
   v_from text[] := array[
 'declare i record; n integer := 0; m record; r jsonb; v_kind text; v_none boolean;',
 '      v_none := false;   -- set when a charge found no billing period: nothing was charged, so it is not "recorded"',
@@ -63,11 +63,12 @@ begin
   if to_regprocedure('public.zella_billing_retry_charges(integer)') is null then return; end if;
   select prosrc into s from pg_proc where oid = 'public.zella_billing_retry_charges(integer)'::regprocedure;
   if md5(s) = c_orig then return; end if;   -- not patched: nothing to undo
-  -- everything else about the function (language, security definer, search_path, volatility, owner, grants): this
+  -- everything else about the function (language, security definer, search_path, volatility, planner support, owner,
+  -- grants): this
   -- patch changes none of it, so it must be exactly as the tested version has it, before and after
   select md5(concat_ws('|', p.prokind, l.lanname, p.prosecdef, p.proleakproof, p.proisstrict, p.proretset, p.provolatile,
            p.proparallel, p.procost, p.prorows, pg_get_function_arguments(p.oid), pg_get_function_result(p.oid),
-           coalesce(array_to_string(p.proconfig, ','), ''), pg_get_userbyid(p.proowner),
+           coalesce(array_to_string(p.proconfig, ','), ''), p.prosupport::regproc::text, pg_get_userbyid(p.proowner),
            coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '')))
     into v_attrs from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = 'public.zella_billing_retry_charges(integer)'::regprocedure;
   if v_attrs <> c_attrs then
