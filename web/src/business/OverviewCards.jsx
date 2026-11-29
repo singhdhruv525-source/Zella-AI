@@ -45,12 +45,13 @@ export function GoLiveCard({ activation }) {
 
 const money = (cents) => (typeof cents === "number" ? `$${(cents / 100).toFixed(2)}` : null);
 
-export function PlanCard({ plan }) {
+// action: Change plan on the Billing tab (the setup wizard's Plan & pricing step), when this admin may edit setup.
+export function PlanCard({ plan, action }) {
   if (!plan) return null;
   if (!plan.available) return <Card title="Plan"><Empty>{NOT_AVAILABLE}</Empty></Card>;
   const p = plan.plan;
   return (
-    <Card title="Plan" description="This business's own plan, saved in Plan & pricing.">
+    <Card title="Plan" description="This business's own plan, saved in Plan & pricing." action={action}>
       {p ? (
         <dl className="op-facts">
           <div><dt>Plan</dt><dd>{humanize(p.tier)}, {humanize(p.billing_interval)}, version {p.version}</dd></div>

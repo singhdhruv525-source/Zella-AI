@@ -470,14 +470,27 @@ most 5 times per person and reason in 10 minutes, and listed on Users & access f
 
 ### 9.1 One business's page (`/businesses/<id>`)
 
-Opened from Businesses. Each tab has its own address (`/businesses/<id>/people`, `/receptionist`, `/phone`,
+Opened from Businesses. It is where the Zella Voice team runs one business after creating it (admin review, 29 Nov
+2026). Each tab has its own address (`/businesses/<id>/billing`, `/support`, `/people`, `/receptionist`, `/phone`,
 `/automations`, `/calls`, `/activity`, `/configuration`; Overview is the plain address), so a reload or a link keeps
 it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
 scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row
-  failed says so in the notice (BIZ-17).
+  failed says so in the notice (BIZ-17). **Manage** (with `businesses.lifecycle`, not on a canceled business) holds
+  Suspend now or Reactivate, and Cancel at end of month or Undo cancellation; each opens the same confirm dialog with a
+  reason as before (they used to be a card at the bottom of Overview).
+- **Edit buttons:** once setup is finished, a card's Edit button opens the setup wizard at that card's step
+  (`/businesses/<id>/setup/<step>`; an unknown step opens where setup resumes): Business information (Business), About
+  & hours and services (Hours & services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
+  integrations), Terminology (CRM setup), Plan (Plan & pricing, "Change plan"), and an automation's Set up
+  (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
+- **Billing:** the business's own plan with Change plan, usage this period with Grant a pack (`billing.manage`), and
+  its invoices filtered to it on the server (`zella_admin_invoices`, `billing.view`); payments, refunds and disputes
+  for every business stay on Plans & subscriptions.
+- **Support:** the business's newest 10 support tickets with their priority and status, in the Support page's words,
+  and Open Support (`support.manage`), where tickets are answered.
 - **Activity:** each row shows what changed, before and after; the tab is hidden without `audit.view`; a separate
   Support access list shows who opened the business or revealed contacts.
 - **Activity (labels):** admin and system changes to this business, each with a readable label from the shared catalog
@@ -485,9 +498,9 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   database records on its own name the table, for example "Changed business (system record)".
   Only admins with `audit.view` get it: the server leaves the list and who did each action out for anyone else
   (BIZ-04).
-- **Overview cards:** the server's readiness ladder, the go live checklist (read only, `businesses.manage`), plan
-  (price with `billing.view`), usage this period, phone numbers and open alerts (with a link to Platform operations)
-  (BIZ-11, BIZ-12 phase 1). **People:** last sign in and two step columns with `businesses.manage` (UI-06).
+- **Overview cards:** what needs attention first: open alerts (with a link to Platform operations), the server's
+  readiness ladder and the go live checklist (read only, `businesses.manage`); then verification, business information,
+  phone numbers and business size (BIZ-11, BIZ-12 phase 1). Plan (price with `billing.view`) and usage are on Billing. **People:** last sign in and two step columns with `businesses.manage` (UI-06).
   **AI receptionist:** call routing as the Voice page shows it, and what callers get: the settings the last call got
   against the next call's (UI-07, COM-03), and a **Languages** card: the business's plan and what it allows ("This plan
   includes 1 language. Move the business to a plan with Spanish first."), and with `businesses.manage` the main

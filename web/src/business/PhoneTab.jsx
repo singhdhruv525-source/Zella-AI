@@ -6,10 +6,10 @@ import { humanize } from "../copy/labels";
 import { NumbersCard } from "./OverviewCards";
 import { Card, Facts, Empty, label } from "./shared";
 
-export default function PhoneTab({ data, setupData, phone, esc, can, businessId }) {
+export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null }) {
   return (
     <div className="op-stack">
-      <Card title="Setup choices" description="What the business asked for during setup.">
+      <Card title="Setup choices" description="What the business asked for during setup." action={edit("integrations")}>
         {setupData.integrations ? (
           <Facts items={[
             ["Phone setup", label(phone?.mode)],

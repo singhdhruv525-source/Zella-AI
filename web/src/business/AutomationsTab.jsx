@@ -16,7 +16,7 @@ export default function AutomationsTab({ data, b, term, enabledAutomations, can,
   const live = b.onboarding_status === "active" && !b.suspended_at && !b.cancelled_at;
   const canPause = can?.("integrations.manage") && !isCancelled;
   const action = (row) => {
-    if (!row) return canManage && !isCancelled ? <button type="button" className="owner-secondary-button op-small" onClick={() => onOpenSetup(b.id)}>Set up</button> : null;
+    if (!row) return canManage && !isCancelled ? <button type="button" className="owner-secondary-button op-small" onClick={() => onOpenSetup(b.id, "automations")}>Set up</button> : null;
     if (!canPause || !row.id) return null;
     if (row.status === "active") return <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog({ row, to: "paused" })}>Pause</button>;
     if (row.status === "paused" && live) return <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog({ row, to: "active" })}>Resume</button>;

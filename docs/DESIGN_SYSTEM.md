@@ -100,6 +100,13 @@ items that people judge one at a time:
 fade into `--zella-bg` to show it scrolls, and the open tab is scrolled into view. Other pages' tabs (`adminOps.jsx`)
 are not changed by this.
 
+**Manage menu** (`web/src/business/ManageMenu.jsx`, `.bd-manage-menu` in `businessDetail.css`): a secondary button
+with `expand_more` in the page header that opens a menu of a record's lifecycle actions (WAI-ARIA menu button:
+Enter, Space or Arrow Down opens it on the first item, arrow keys, Home and End move, Escape closes it and returns
+focus, a click outside closes it). Each item is a bold label and one secondary line saying what it does; a destructive
+one's label is `--zella-danger`. It opens like the alerts bell panel (200ms, the one curve, none with reduced motion)
+and sits above the tabs and cards. Each item opens the page's confirm dialog; the menu never acts on its own.
+
 ## Components added with the owner onboarding journey
 
 - **Progress steps** (`web/src/onboarding/ProgressSteps.jsx`, `.zv-progress` in `onboarding/onboarding.css`): "Step 3 of 7" and the step's name, a mocha bar with `role="progressbar"` and an accessible value text, and one dot per step (done, here, to come). The words carry the meaning; the bar and dots back them up. Give it `screens` and the `current` index.

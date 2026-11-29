@@ -194,6 +194,15 @@ most often needed:
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+- **The business page is where a business is run (owner, 29 Nov 2026, "go ahead" on the admin dashboard review):**
+  the review asked for (1) the business page as the control centre, (2) Settings cut to platform wide rules, (3) a
+  menu of 10 items, (4) the setup wizard split into one file per step, and the daily job switch (owner's approval).
+  Step 1 is built in the business page pull request (frontend only, nothing to apply): Billing and Support tabs, a
+  Manage menu in the header for suspend and cancel, Edit buttons that open the matching setup step
+  (`/businesses/<id>/setup/<step>`), and Overview ordered by what needs attention. Not in it yet: private staff notes
+  about a business (they need a new server only table, function and audit action, so their own pull request) and
+  replacing the Phone tab's Connection records card with the shared connection state. The review itself:
+  https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
 - **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
   all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):
   - Under 768 wide both apps get a bottom bar (five tabs), a side panel from More, bottom sheets, a sticky main
