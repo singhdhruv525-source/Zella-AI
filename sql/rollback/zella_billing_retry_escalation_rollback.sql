@@ -5,10 +5,20 @@
 -- run twice. Issues the patch escalated stay escalated (history is kept); the old function treats them like any other
 -- unresolved issue. Platform alerts it raised are kept.
 begin;
+-- apply and rollback never run at the same time, so both functions always end at the same version
+select pg_advisory_xact_lock(hashtext('zella_billing_retry_escalation'));
+-- and both are read together first: one patched and the other not is refused, nothing changes
+do $$ begin
+  if to_regprocedure('public.zella_billing_retry_charges(integer)') is not null and to_regprocedure('public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)') is not null
+     and (select count(distinct position('/* zella_billing_retry_escalation' in prosrc) > 0) from pg_proc
+           where oid in ('public.zella_billing_retry_charges(integer)'::regprocedure, 'public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)'::regprocedure)) > 1 then
+    raise exception 'VERSION_MISMATCH: only one of zella_billing_retry_charges and zella_usage_open_issue is patched; review them by hand';
+  end if;
+end $$;
 do $$
 declare d text; s text; v_attrs text; k int;
   c_orig constant text := 'd0fc219a05914b635c0d8234c1688e41';      -- md5(prosrc) of the function as sql/zella_billing_allowances.sql made it
-  c_patched constant text := '16e86c7f5307c9ee09b53c35ec5c9d27'; -- md5(prosrc) after this patch
+  c_patched constant text := '2b6de08d5d47bcfd42819264ed72d232'; -- md5(prosrc) after this patch
   c_attrs constant text := 'bba95404dd812e4a217f2d9598383190';     -- md5 of its other settings (below); the same before and after
   v_from text[] := array[
 'declare i record; n integer := 0; m record; r jsonb; v_kind text; v_none boolean;',
@@ -34,10 +44,11 @@ declare d text; s text; v_attrs text; k int;
 '          v_none := v_none or r ->> ''result'' = ''not_configured''; v_found := true;',
 '      -- no billing period yet (it may still open): nothing was charged, so the issue is never resolved. It is tried
       -- again on the growing wait; after 5 tries it is escalated once with a platform alert, and it is still tried, so
-      -- a period that opens later gets the charge. No exception here, so the escalation and the alert are kept (every
+      -- the charge is made once a period covering its time exists. No exception here, so the escalation and the alert are kept (every
       -- charge above is idempotent).
       if v_none then
         update public.usage_processing_issues set attempts = attempts + 1, last_error = ''NO_BILLING_PERIOD: nothing was charged yet'',
+               detail = detail || ''{"no_period": true}''::jsonb,   -- kept when another failure joins (patch 2 below)
                next_attempt_at = now() + make_interval(mins => least(240, 15 * power(2, least(attempts, 4))::int)),
                status = case when attempts >= 4 then ''escalated'' else status end,
                escalated_at = case when attempts >= 4 then coalesce(escalated_at, now()) else escalated_at end, updated_at = now()
@@ -53,7 +64,8 @@ declare d text; s text; v_attrs text; k int;
       -- before it opened is scanned, so nothing ages out; a message no longer found (no longer sent, or removed) after a
       -- try with no billing period was never charged, so it is closed as having none (never as recorded)
       update public.usage_processing_issues set status = ''resolved'', resolved_at = now(),
-             resolution = case when not v_found and i.last_error like ''NO_BILLING_PERIOD%'' then ''no_billing_period'' else ''recorded'' end,
+             resolution = case when not v_found and (i.last_error like ''NO_BILLING_PERIOD%'' or i.detail ->> ''no_period'' = ''true'')
+                               then ''no_billing_period'' else ''recorded'' end,
              updated_at = now() where id = i.id;',
 'and (x.created_at > i.created_at - interval ''60 days'' or coalesce(x.sent_at, x.created_at) > i.created_at - interval ''60 days''
                          or x.id::text = i.detail ->> ''id'' or coalesce(i.detail -> ''ids'', ''[]''::jsonb) ? x.id::text)
@@ -97,13 +109,15 @@ do $$
 declare d text; s text; v_attrs text;
   c_fn constant regprocedure := to_regprocedure('public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)');
   c_orig constant text := '8ff7aa0b82dcefc288454fab7b01c2b7';      -- md5(prosrc) as sql/zella_call_usage.sql made it
-  c_patched constant text := 'dd33923d7581541e83259eb40c304b0b';                       -- md5(prosrc) after this patch
+  c_patched constant text := '553c3596bf1c26d840182e1f7e54718a';                       -- md5(prosrc) after this patch
   c_attrs constant text := 'e938fad6cb9bf0f08441c0a1b0b3e505';     -- md5 of its other settings; the same before and after
   v_from constant text := $t$detail = excluded.detail, updated_at = now();$t$;
   v_to constant text := $t$detail = excluded.detail || case when usage_processing_issues.detail ? 'id' or usage_processing_issues.detail ? 'ids'
            then jsonb_build_object('ids', (select jsonb_agg(distinct v) from jsonb_array_elements_text(coalesce(usage_processing_issues.detail -> 'ids', '[]'::jsonb)
              || coalesce(usage_processing_issues.detail -> 'id', '[]'::jsonb) || coalesce(excluded.detail -> 'id', '[]'::jsonb)) v))
-           else '{}'::jsonb end,   /* zella_billing_retry_escalation: every message named on the issue is kept */
+           else '{}'::jsonb end
+         || case when usage_processing_issues.detail ? 'no_period' then jsonb_build_object('no_period', usage_processing_issues.detail -> 'no_period')
+           else '{}'::jsonb end,   /* zella_billing_retry_escalation: every message named on the issue, and a no-period try, are kept */
          updated_at = now();$t$;
 begin
   if c_fn is null then return; end if;

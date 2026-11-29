@@ -1,6 +1,6 @@
 -- 14b (with sql/zella_billing_retry_escalation.sql). A retry that finds no billing period charges nothing, never
 -- marks the issue resolved, escalates it once with one alert after 5 tries, and keeps trying ---------------------------
-do $$ declare m uuid; n uuid; p uuid; iss uuid; r public.usage_processing_issues; begin
+do $$ declare m uuid; n uuid; p uuid; u1 uuid; u2 uuid; iss uuid; r public.usage_processing_issues; begin
   m := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Outside any billing period');
   update sms_messages set sent_at = now() - interval '50 days', created_at = now() - interval '50 days' where id = m;
   perform public.zella_usage_open_issue('b1000000-0000-4000-8000-0000000000ff', null, 'billing_charge_failed', 'test failure', jsonb_build_object('table', 'sms_messages', 'id', m));
@@ -61,7 +61,17 @@ do $$ declare m uuid; n uuid; p uuid; iss uuid; r public.usage_processing_issues
   assert not exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'the old text was charged with no period';
   assert exists (select 1 from usage_charges where idempotency_key = 'sms:' || p), 'the text with no send time was dropped';
   raise notice 'PASS every text named on an open issue is kept and retried: one sent long after it was created, and one marked sent with no send time, after a later failure replaced the named text';
-  -- a billing period that opens later for that time gets the charge, and only then is the issue recorded
+  -- a billing period that opens later for that time gets the charge, and only then is the issue recorded. Two texts
+  -- that are named nowhere on the issue are charged too, each found by one date rule alone: u1 was created inside the
+  -- 60 days before the issue opened (but more than 60 days ago); u2 was created long before and sent inside them
+  alter table sms_messages disable trigger zella_billing_sms_trg;
+  u1 := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Unnamed, created before the issue');
+  u2 := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Unnamed, sent before the issue');
+  alter table sms_messages enable trigger zella_billing_sms_trg;
+  update sms_messages set created_at = now() - interval '72 days', sent_at = now() - interval '72 days' where id = u1;
+  update sms_messages set created_at = now() - interval '200 days', sent_at = now() - interval '72 days' where id = u2;
+  assert not (select detail -> 'ids' ? u1::text or detail -> 'ids' ? u2::text or detail ->> 'id' in (u1::text, u2::text) from usage_processing_issues where id = iss),
+         'test setup: an unnamed text is named on the issue';
   insert into billing_periods (business_id, business_plan_id, period_start, period_end)
   select business_id, business_plan_id, now() - interval '75 days', min(period_start) from billing_periods
    where business_id = 'b1000000-0000-4000-8000-0000000000ff' group by business_id, business_plan_id order by min(period_start) limit 1;
@@ -70,6 +80,8 @@ do $$ declare m uuid; n uuid; p uuid; iss uuid; r public.usage_processing_issues
   select * into r from usage_processing_issues where id = iss;
   assert r.status = 'resolved' and r.resolution = 'recorded', 'resolved as: ' || coalesce(r.resolution, 'nothing');
   assert exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'the old text was not charged once its period existed';
+  assert exists (select 1 from usage_charges where idempotency_key = 'sms:' || u1), 'a text created in the 60 days before the issue opened was not scanned';
+  assert exists (select 1 from usage_charges where idempotency_key = 'sms:' || u2), 'a text sent in the 60 days before the issue opened was not scanned';
   raise notice 'PASS a period that opens later gets the charge, and only then is the issue recorded';
   -- after a try with no period, a try that finds nothing left (the text is no longer sent) closes it as having no
   -- billing period, never as "recorded"
@@ -82,7 +94,14 @@ do $$ declare m uuid; n uuid; p uuid; iss uuid; r public.usage_processing_issues
   update usage_processing_issues set next_attempt_at = now() - interval '1 minute' where id = iss;
   assert public.zella_billing_retry_charges(10) = 0, 'resolved with no period';
   assert (select last_error from usage_processing_issues where id = iss) like 'NO_BILLING_PERIOD%', 'no period not recorded on the issue';
-  update sms_messages set status = 'failed' where id = m;
+  -- another failure joins and replaces last_error; the no-period try is still remembered
+  alter table sms_messages disable trigger zella_billing_sms_trg;
+  u1 := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Another failure');
+  alter table sms_messages enable trigger zella_billing_sms_trg;
+  perform public.zella_usage_open_issue('b1000000-0000-4000-8000-0000000000ff', null, 'billing_charge_failed', 'a later failure', jsonb_build_object('table', 'sms_messages', 'id', u1));
+  select * into r from usage_processing_issues where id = iss;
+  assert r.last_error = 'a later failure' and r.detail ->> 'no_period' = 'true', 'test setup / no-period try forgotten: ' || row_to_json(r)::text;
+  update sms_messages set status = 'failed' where id in (m, u1);
   update usage_processing_issues set next_attempt_at = now() - interval '1 minute' where id = iss;
   assert public.zella_billing_retry_charges(10) = 1, 'the issue with nothing left was not closed';
   select * into r from usage_processing_issues where id = iss;

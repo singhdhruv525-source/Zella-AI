@@ -24,6 +24,7 @@ STATE="select md5(string_agg(x, ',' order by x)) from (
   select 'f:' || p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)) x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'
   union all select 'g:' || p.oid::regprocedure::text || ':' || coalesce(array_to_string(p.proacl, ' '), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public') s"
 before=$(q "$STATE"); before_fn=$(q "select md5(pg_get_functiondef($FN))")
+q "create schema zh; create table zh.orig_open_issue as select pg_get_functiondef('public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)'::regprocedure) d" > /dev/null
 grants_before=$(q "select coalesce(array_to_string(proacl, ' '), '') from pg_proc where oid = $FN")
 
 # refuses on a function it does not know, changing nothing
@@ -95,5 +96,16 @@ for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_ret
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "rollback (run twice) restores the retry function exactly" || bad "rollback differs"
 [ "$(q "$STATE")" = "$before" ] && ok "rollback leaves every function and grant as before" || bad "functions or grants differ after rollback"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) && ok "applies again after the rollback" || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
+
+# half applied (only one of the two functions patched): the rollback refuses and changes nothing; the apply completes it
+q "do \$\$ begin execute (select d from zh.orig_open_issue); end \$\$" > /dev/null
+was=$(q "$STATE")
+out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) && bad "rollback ran over a half applied patch" \
+  || { echo "$out" | grep -q 'only one of' && ok "rollback refuses a half applied patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+[ "$(q "$STATE")" = "$was" ] && ok "that refused rollback changed nothing" || bad "that refused rollback changed a function"
+out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) \
+  && [ "$(q "select position('zella_billing_retry_escalation' in pg_get_functiondef('public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)'::regprocedure)) > 0")" = t ] \
+  && ok "the apply completes a half applied patch" || bad "apply over a half applied patch: $(echo "$out" | grep -m1 ERROR)"
+q "drop schema zh cascade" > /dev/null
 
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
