@@ -2,7 +2,7 @@
 // month or undo it), which used to sit in a card at the bottom of the Overview tab. Each choice opens the page's
 // existing confirm dialog with a reason; the server checks businesses.lifecycle again.
 // Keyboard (WAI-ARIA menu button): Enter, Space or Arrow Down opens it on the first item; Arrow keys, Home and End move;
-// Escape closes it and puts focus back on the button; a click outside or a choice closes it.
+// Escape closes it and puts focus back on the button; moving focus out, a click outside or a choice closes it.
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { tabKeyTarget } from "./tabs";
@@ -41,10 +41,11 @@ export default function ManageMenu({ items, disabled }) {
         Manage <Icon name="expand_more" size="sm" />
       </button>
       {open && (
-        <div className="bd-manage-list" id="bd-manage-list" role="menu" aria-label="Manage this business" onKeyDown={onListKey}>
+        <div className="bd-manage-list" id="bd-manage-list" role="menu" aria-label="Manage this business" onKeyDown={onListKey}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
           {items.map((it) => (
             <button key={it.key} type="button" role="menuitem" tabIndex={-1} data-danger={it.danger ? "true" : undefined}
-              onClick={() => { setOpen(false); it.run(); }}>
+              onClick={() => { button.current?.focus(); setOpen(false); it.run(); }}>
               <strong>{it.label}</strong>
               {it.detail && <span>{it.detail}</span>}
             </button>
