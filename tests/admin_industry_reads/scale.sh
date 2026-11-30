@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Speed at scale for the admin Overview's database reads (SCL-1, SCL-4), on an ISOLATED copy of production's database
+# (tests/lib/build_live.sh). Never production. Loads 1,000 businesses across the 28 industries with 300,000 calls,
+# 200,000 texts, 300,000 audit rows and 20,000 documents, then times each read the Overview makes and fails above its
+# budget. Budgets (milliseconds, best of 5): attention 50, industry summary 120, happening now 30 (measured 1 Dec 2026: 8, 52, 6).
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=zt_admin_reads_scale
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1"; }
+q "truncate public.industries cascade" > /dev/null 2>&1
+"$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || exit 1
+for f in zella_admin_attention zella_industry_identity zella_admin_industry_reads; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { echo "FAIL $f"; exit 1; }; done
+q "insert into auth.users (id, email, invited_at) values ('d4000000-0000-0000-0000-000000000001','o@scale.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('d4000000-0000-0000-0000-000000000001','zella_owner')" > /dev/null
+q "alter table public.businesses disable trigger user; alter table public.calls disable trigger user; alter table public.sms_messages disable trigger user;
+   alter table public.audit_logs disable trigger user; alter table public.business_verification_documents disable trigger user" > /dev/null
+q "insert into public.businesses (name, industry_id, onboarding_status, timezone, created_at)
+   select 'Scale ' || g, (select id from public.industries order by slug offset (g % 28) limit 1),
+          case when g % 4 = 0 then 'owner_setup' else 'active' end,
+          (array['America/New_York','America/Chicago','America/Denver','America/Los_Angeles',null])[1 + g % 5], now() - (g || ' hours')::interval
+     from generate_series(1, 1000) g" > /dev/null
+q "create temp table b as select id, row_number() over () r from public.businesses;
+   insert into public.calls (business_id, direction, status, created_at, answered_at, ai_handled)
+   select (select id from public.businesses offset (g % 1000) limit 1), 'inbound', 'completed', now() - (g % 43200 || ' minutes')::interval, now(), g % 3 > 0
+     from generate_series(1, 300000) g" > /dev/null
+q "insert into public.sms_messages (business_id, direction, status, created_at)
+   select (select id from public.businesses offset (g % 1000) limit 1), 'outbound', case when g % 50 = 0 then 'failed' else 'delivered' end, now() - (g % 43200 || ' minutes')::interval
+     from generate_series(1, 200000) g" > /dev/null
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, created_at)
+   select (select id from public.businesses offset (g % 1000) limit 1), case when g % 2 = 0 then 'd4000000-0000-0000-0000-000000000001'::uuid end,
+          case when g % 2 = 0 then 'business.profile_updated' else 'privileged_update' end, 'businesses', now() - (g || ' seconds')::interval
+     from generate_series(1, 300000) g" > /dev/null
+q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status, created_at)
+   select (select id from public.businesses offset (g % 1000) limit 1), (array['business_registration','owner_identity'])[1 + g % 2], 's/' || g, g || '.pdf', 'application/pdf', 1,
+          case when g % 40 = 0 then 'pending_review' else 'verified' end, now() - (g || ' minutes')::interval
+     from generate_series(1, 20000) g" > /dev/null
+q "analyze" > /dev/null
+time_ms() { # sql -> best of 5 in ms, run as the owner
+  "${P[@]}" -c "do \$\$ declare t timestamptz; best numeric := 1e9; i int; begin
+    perform set_config('request.jwt.claims', json_build_object('sub','d4000000-0000-0000-0000-000000000001','role','authenticated','aal','aal2')::text, true);
+    for i in 1..5 loop t := clock_timestamp(); perform $1; best := least(best, extract(epoch from clock_timestamp() - t) * 1000); end loop;
+    raise notice 'ms=%', round(best); end \$\$" 2>&1 | sed -n 's/.*ms=\([0-9]*\).*/\1/p'
+}
+fails=0
+for spec in "public.zella_admin_attention():50" "public.zella_admin_industry_summary():120" "public.zella_admin_happening_now(8):30"; do
+  sql=${spec%:*}; budget=${spec##*:}; ms=$(time_ms "$sql")
+  if [ -n "$ms" ] && [ "$ms" -le "$budget" ]; then echo "PASS $sql: ${ms} ms (budget $budget)"; else echo "FAIL $sql: ${ms:-error} ms (budget $budget)"; fails=$((fails + 1)); fi
+done
+echo "$fails failed"; [ $fails -eq 0 ]
