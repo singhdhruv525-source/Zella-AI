@@ -56,4 +56,5 @@ q "update public.industries set identity = public.zella_industry_identity_seed(s
 q "create or replace function public.zella_admin_industry_identity_save(p_industry_id uuid, p_identity jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed save function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback refuses a changed save function (ROLLBACK_DRIFT)" || bad "rollback drift"
+[ "$(q "select has_function_privilege('anon','public.zella_contrast_ratio(text,text)','execute') or has_function_privilege('anon','public.zella_industry_identity_valid(jsonb)','execute')")" = f ] && ok "signed out callers can't run the helpers (SEC-6)" || bad "helpers open to anon"
 echo "$fails failed"; [ $fails -eq 0 ]

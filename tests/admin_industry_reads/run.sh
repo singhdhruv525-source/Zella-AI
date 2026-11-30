@@ -20,7 +20,7 @@ fns() { q "select count(*) from pg_proc where proname in ('zella_admin_industry_
 
 "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 3 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null && ok "applies again" || bad "second apply"
-"${P[@]}" -f "$RB" > /dev/null && [ "$(fns)" = 0 ] && ok "rollback removes them" || bad "rollback"
+"${P[@]}" -f "$RB" > /dev/null && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from pg_indexes where indexname in ('audit_logs_business_status_idx','audit_logs_person_created_idx')")" = 0 ] && ok "rollback removes them and both indexes" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 3 ] && ok "applies again after the rollback" || bad "re-apply"
 
@@ -37,12 +37,15 @@ A=$(q "insert into public.businesses (name, industry_id, onboarding_status, time
 B=$(q "insert into public.businesses (name, industry_id, onboarding_status, timezone) values ('Dent B', '$DEN', 'owner_setup', null) returning id" | head -1)
 C=$(q "insert into public.businesses (name, industry_id, onboarding_status, timezone) values ('Salon C', '$SAL', 'active', 'America/Chicago') returning id" | head -1)
 q "insert into public.businesses (name, industry_id, onboarding_status, cancelled_at) values ('Gone D', '$SAL', 'active', now())" > /dev/null
-# calls: Salon C, two since local midnight and one just before it; Dent B (no zone): one now
-q "insert into public.calls (business_id, direction, status, created_at) values
-   ('$C','inbound','completed', (date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago') + interval '1 minute'),
-   ('$C','inbound','completed', now()),
-   ('$C','inbound','completed', (date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago') - interval '30 minutes'),
-   ('$B','inbound','completed', now())" > /dev/null
+# calls: Salon C, two answered since local midnight and one just before it; Dent B (no zone): one now. Missed and
+# outbound calls today are not "answered today" (the greeting says answered), so Salon C stays at 2.
+q "insert into public.calls (business_id, direction, status, created_at, answered_at, from_number, to_number) select v.*, '+15555550100', '+15555550101' from (values
+   ('$C'::uuid,'inbound','completed', (date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago') + interval '1 minute', now()),
+   ('$C','inbound','completed', now(), now()),
+   ('$C','inbound','completed', (date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago') - interval '30 minutes', now()),
+   ('$C','inbound','missed', now(), null),
+   ('$C','outbound','completed', now(), now()),
+   ('$B','inbound','completed', now(), now())) v" > /dev/null
 # attention: a document to review on Dent A, a failed text on Salon C, a platform incident (no business), a refund on nobody's industry
 q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status) values ('$A','business_registration','r/1.pdf','1.pdf','application/pdf',1,'pending_review')" > /dev/null
 q "insert into public.sms_messages (business_id, direction, status, created_at) values ('$C','outbound','failed', now())" > /dev/null
@@ -68,9 +71,15 @@ AGREE=$(server 1 "select count(*) from (select e->>'kind' k, (e->>'count')::bigi
 # happening now
 q "update public.businesses set onboarding_status = 'active' where id = '$B'" > /dev/null
 q "insert into public.audit_logs (business_id, user_id, action, entity_type) values ('$A','c3000000-0000-0000-0000-000000000001','business.size_changed','business')" > /dev/null
+# a business member's own change (not a platform admin) never shows; neither do calls, which would flood the list
+q "insert into public.audit_logs (business_id, user_id, action, entity_type) values ('$C','c3000000-0000-0000-0000-000000000004','customer.updated','customer')" > /dev/null
+q "insert into public.calls (business_id, direction, status, created_at, answered_at) values ('$A','inbound','completed', now(), now())" > /dev/null
 H=$(as 1 "select string_agg(e->>'code', ',') from jsonb_array_elements(public.zella_admin_happening_now(20)) e")
 echo "$H" | grep -q "business.went_live" && echo "$H" | grep -q "admin.action" && echo "$H" | grep -q "document.uploaded" && echo "$H" | grep -q "business.created" && ok "happening now holds real events: $H" || bad "happening now: $H"
 [ "$(as 1 "select (public.zella_admin_happening_now(20)->0->>'code')")" = "admin.action" ] && [ "$(as 1 "select public.zella_admin_happening_now(20)->0->>'action'")" = "business.size_changed" ] && ok "newest first, with the admin action's name" || bad "order: $(as 1 "select public.zella_admin_happening_now(20)->0")"
+H20=$(as 1 "select string_agg(coalesce(e->>'action', e->>'code'), ',') from jsonb_array_elements(public.zella_admin_happening_now(20)) e")
+echo "$H20" | grep -qv "customer.updated" && ! echo "$H20" | grep -q "call.answered" && ok "only platform admins' actions, and no call events" || bad "happening sources: $H20"
+[ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'admin.action'")" = 0 ] && ok "a role without audit.view sees no admin actions" || bad "billing admin sees admin actions"
 [ "$(as 1 "select jsonb_array_length(public.zella_admin_happening_now(100))")" -le 20 ] && [ "$(as 1 "select jsonb_array_length(public.zella_admin_happening_now(2))")" = 2 ] && ok "limit clamped to 20, honoured below" || bad "limit"
 [ "$(as 1 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e ? 'email' or e ? 'phone' or e ? 'from_number'")" = 0 ] && ok "no personal data in events" || bad "personal data"
 # who may call

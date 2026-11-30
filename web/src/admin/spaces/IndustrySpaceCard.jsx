@@ -17,7 +17,7 @@ export default function IndustrySpaceCard({ industry, onOpenIndustry, onOpenBusi
       <dl className="sp-card-nums">
         <div><dt>Live</dt><dd>{n(industry.live)}</dd></div>
         <div className={industry.needs_you > 0 ? "is-warn" : undefined}><dt>Need you</dt><dd>{n(industry.needs_you)}</dd></div>
-        <div><dt>Calls today</dt><dd>{n(industry.calls_today)}</dd></div>
+        <div><dt>Answered today</dt><dd>{n(industry.calls_today)}</dd></div>
       </dl>
       <ul className="sp-card-biz">
         {(industry.business_list ?? []).map((b) => (

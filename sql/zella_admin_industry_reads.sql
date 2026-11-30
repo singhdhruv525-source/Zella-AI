@@ -10,14 +10,16 @@
 --   zella_admin_industry_summary(): { industries: [{ industry_id, name, slug, identity, businesses, live, needs_you,
 --     calls_today, business_list: [{ id, name, live }] (at most 6, live first) }], others }. Businesses not canceled;
 --     live = not suspended and onboarding_status 'active' (the Businesses list's stage "live"); calls_today counts
---     calls since midnight in the business's own time zone (UTC when unset or not a valid zone; DB-10). Ordered by
+--     inbound calls answered (by a person or the AI) since midnight in the business's own time zone (UTC when unset or not a valid zone; DB-10). Ordered by
 --     needs_you, then name. others: active industries with no business.
 --   zella_admin_happening_now(p_limit): the newest events, at most 20: { code, at, business_id, business_name,
 --     industry_slug, action }. Codes: business.created, business.went_live, business.suspended, business.reactivated
---     (from zella_audit_privileged's records), document.uploaded, call.answered, admin.action (audit rows a person
---     made; action holds its name). No personal data.
--- Speed: tests/admin_industry_reads/scale.sh (1,000 businesses, 300,000 calls): each read within its budget. Adds one
--- partial index, audit_logs_business_status_idx, small (business status changes only).
+--     (from zella_audit_privileged's records), document.uploaded, admin.action (audit rows a Zella Voice admin made,
+--     action holds its name; only for roles with audit.view). Calls are left out: at scale they would fill every slot.
+--     No personal data.
+-- Speed: tests/admin_industry_reads/scale.sh (1,000 businesses, 300,000 calls): each read within its budget. Adds two
+-- partial indexes: audit_logs_business_status_idx (business status changes only) and audit_logs_person_created_idx
+-- (audit rows a person made, by person and time).
 -- Needs sql/zella_industry_identity.sql (industries.identity). New functions and one index only: a different function of the same name
 -- stops the file (VERSION_MISMATCH) and nothing changes. Safe to run twice. Needs the owner's approval before it is
 -- applied to production.
@@ -27,8 +29,8 @@ begin;
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_attention_by_business()": "a11dc6259471f65cd1d67e3969ebc4f5",
-  "public.zella_admin_industry_summary()": "da8f737b356f02271ff8df3f79747c2e",
-  "public.zella_admin_happening_now(integer)": "9d0a3ef6b13fba79a12ea9ad91ef4a8a"
+  "public.zella_admin_industry_summary()": "771fb8fa8101544c0bf7605a1ceef6a0",
+  "public.zella_admin_happening_now(integer)": "74e4a3132dd9de343d59dea197b7ecda"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_admin_can(text)') is null then
@@ -108,7 +110,8 @@ begin
   ),
   today as (
     select bz.id, t.n from biz bz
-      cross join lateral (select count(*) as n from public.calls c where c.business_id = bz.id and c.created_at >= bz.since) t
+      cross join lateral (select count(*) as n from public.calls c where c.business_id = bz.id and c.created_at >= bz.since
+                                        and c.direction = 'inbound' and (c.answered_at is not null or c.ai_handled)) t
   ),
   need as (select h.business_id, sum(h.n) as n from public.zella_admin_attention_by_business() h group by h.business_id),
   per as (
@@ -134,6 +137,10 @@ grant execute on function public.zella_admin_industry_summary() to authenticated
 create index if not exists audit_logs_business_status_idx on public.audit_logs (created_at desc)
   where action = 'privileged_update' and entity_type = 'businesses' and (old_data ? 'onboarding_status' or old_data ? 'suspended_at');
 
+-- each person's own audit rows, newest first, for Happening now's admin actions
+create index if not exists audit_logs_person_created_idx on public.audit_logs (user_id, created_at desc)
+  where user_id is not null and action not like 'privileged\_%';
+
 create or replace function public.zella_admin_happening_now(p_limit integer default 8)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare v_n int := greatest(1, least(coalesce(p_limit, 8), 20)); v jsonb;
@@ -158,11 +165,15 @@ begin
     union all
     (select 'document.uploaded', d.created_at, d.business_id, null from public.business_verification_documents d order by d.created_at desc limit v_n)
     union all
-    (select 'call.answered', c.created_at, c.business_id, null from public.calls c
-      where c.answered_at is not null or c.ai_handled order by c.created_at desc limit v_n)
-    union all
-    (select 'admin.action', a.created_at, a.business_id, a.action from public.audit_logs a
-      where a.user_id is not null and a.action not like 'privileged\_%' order by a.created_at desc limit v_n)
+    -- actions by Zella Voice admins only (a business's own members write far more), shown only to roles that may read
+    -- the audit log; calls are left out, since at scale they would fill every slot
+    -- (read per admin through audit_logs_person_created_idx: a few index probes however many rows members write)
+    (select 'admin.action', x.created_at, x.business_id, x.action from public.platform_admins pa
+      cross join lateral (select a.created_at, a.business_id, a.action from public.audit_logs a
+                           where a.user_id = pa.user_id and a.action not like 'privileged\_%'
+                           order by a.created_at desc limit v_n) x
+      where public.zella_admin_can('audit.view')
+      order by x.created_at desc limit v_n)
   )
   select coalesce(jsonb_agg(jsonb_build_object('code', e.code, 'at', e.at, 'business_id', e.business_id, 'business_name', b.name,
            'industry_slug', i.slug, 'action', e.action) order by e.at desc), '[]'::jsonb) into v

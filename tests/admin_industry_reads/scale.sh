@@ -33,6 +33,11 @@ q "insert into public.audit_logs (business_id, user_id, action, entity_type, cre
    select (select id from public.businesses offset (g % 1000) limit 1), case when g % 2 = 0 then 'd4000000-0000-0000-0000-000000000001'::uuid end,
           case when g % 2 = 0 then 'business.profile_updated' else 'privileged_update' end, 'businesses', now() - (g || ' seconds')::interval
      from generate_series(1, 300000) g" > /dev/null
+# a business member writes 150,000 audit rows newer than any admin's: Happening now must not walk through them
+q "insert into auth.users (id, email, invited_at) values ('d5000000-0000-0000-0000-000000000001','m@scale.test',now())" > /dev/null
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, created_at)
+   select (select id from public.businesses offset (g % 1000) limit 1), 'd5000000-0000-0000-0000-000000000001', 'customer.updated', 'customer', now() - (g || ' milliseconds')::interval
+     from generate_series(1, 150000) g" > /dev/null
 q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), (array['business_registration','owner_identity'])[1 + g % 2], 's/' || g, g || '.pdf', 'application/pdf', 1,
           case when g % 40 = 0 then 'pending_review' else 'verified' end, now() - (g || ' minutes')::interval

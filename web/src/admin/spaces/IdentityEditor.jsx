@@ -39,7 +39,7 @@ export default function IdentityEditor({ industry, canEdit, onSaved }) {
     try {
       const r = await rpc("zella_admin_industry_identity_save", { p_industry_id: industry.id, p_identity: draft });
       setNotice(r?.changed === false ? "Nothing changed." : "Colors and picture saved.");
-      onSaved?.();
+      onSaved?.(r?.identity ?? draft);
     } catch (e) {
       setError(ERRORS[e?.message] ?? ERRORS[String(e?.message ?? "").split(":")[0]] ?? String(e?.message ?? "That didn't work. Try again."));
     } finally { setBusy(false); }

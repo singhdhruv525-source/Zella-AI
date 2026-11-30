@@ -129,6 +129,8 @@ end $$;
 
 revoke all on function public.zella_admin_industry_identity_save(uuid, jsonb) from public, anon;
 grant execute on function public.zella_admin_industry_identity_save(uuid, jsonb) to authenticated, service_role;
+revoke all on function public.zella_contrast_ratio(text, text) from public, anon;
+revoke all on function public.zella_industry_identity_valid(jsonb) from public, anon;
 grant execute on function public.zella_contrast_ratio(text, text) to authenticated, service_role;
 grant execute on function public.zella_industry_identity_valid(jsonb) to authenticated, service_role;
 revoke all on function public.zella_industry_identity_seed(text) from public, anon, authenticated;

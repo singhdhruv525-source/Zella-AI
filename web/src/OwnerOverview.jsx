@@ -62,6 +62,13 @@ function readState(r, needs) {
   return /latest Zella Voice update/i.test(r.error) ? `${needs} the latest Zella Voice update.` : `Not available: ${r.error}`;
 }
 
+// After a failed refresh the last good answer stays on screen; this says so in that panel (null otherwise).
+function staleNote(r) {
+  if (r.status !== "stale") return null;
+  const at = r.lastOk ? r.lastOk.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "earlier";
+  return `The latest refresh failed. Showing what loaded at ${at}.`;
+}
+
 const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "UTC"; } })();
 
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
@@ -100,7 +107,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const needsYouCount = needsYouTotal(attItems, blocked);
   const needsStatus = r.status === "loading" || att.status === "loading" ? "Loading…"
     : needsYouCount === null ? "Not available: this list couldn't be loaded."
-    : att.status === "failed" ? `Only part of this list could be loaded: ${att.error}` : null;
+    : att.status === "failed" ? `Only part of this list could be loaded: ${att.error}` : staleNote(att);
   // the share of calls the AI receptionists handled, from the same two server counts
   const calls = s?.callsLast30Days, aiCalls = s?.aiCallsLast30Days;
   const aiShare = typeof calls === "number" && typeof aiCalls === "number"
@@ -133,7 +140,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <LoadNotice r={r} what="the overview" />
 
-      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={callsToday} waiting={needsYouCount} events={events ?? []} />
+      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={callsToday} waiting={att.status === "ok" ? needsYouCount : null} events={events ?? []} />
 
       <div className="owner-stat-grid owner-stat-grid--five sp-kpis">
         <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />
@@ -151,6 +158,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
           <h2 id="sp-spaces-title">Your industries</h2>
           {industries && industries.length > 0 && <span>Busiest first. Select one to see its businesses.</span>}
         </div>
+        {staleNote(ind) && <p className="op-muted op-gap" role="status">{staleNote(ind)}</p>}
         {industriesState ? <p className="op-empty" role="status">{industriesState}</p>
           : !industries.length && !others ? <p className="op-empty">No industries yet. Add one in Industry configuration.</p>
           : (
@@ -240,7 +248,10 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
           )}
         </Panel>
 
-        <HappeningNow events={events ?? []} status={happeningState} onOpenBusiness={onOpenBusiness} />
+        <div>
+          {staleNote(now) && <p className="op-muted op-gap" role="status">{staleNote(now)}</p>}
+          <HappeningNow events={events ?? []} status={happeningState} onOpenBusiness={onOpenBusiness} />
+        </div>
       </div>
     </section>
   );

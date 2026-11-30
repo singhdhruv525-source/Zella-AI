@@ -38,3 +38,22 @@ test("an industry space opens the Businesses list filtered to that industry, als
   assert.match(dash, /get\("industry"\)/);
   assert.match(src("OwnerOverview.jsx"), /onOpenIndustry=\{onOpenIndustry\}/);
 });
+
+test("review fixes: the greeting counts only a complete Needs you list, and each panel says when it is out of date", () => {
+  const o = src("OwnerOverview.jsx");
+  // a failed or loading attention read is never "Nothing is waiting for you" (UX-1, NN-11)
+  assert.match(o, /waiting=\{att\.status === "ok" \? needsYouCount : null\}/);
+  // the last good data after a failed refresh is labeled, in the industries, Happening now and Needs you (UX-1)
+  assert.match(o, /function staleNote\(r\)/);
+  assert.match(o, /The latest refresh failed/);
+  for (const r of ["ind", "now", "att"]) assert.match(o, new RegExp(`staleNote\\(${r}\\)`), r);
+  // the card counts answered calls, the same thing the greeting says
+  assert.match(src("admin/spaces/IndustrySpaceCard.jsx"), /<dt>Answered today<\/dt>/);
+});
+
+test("review fixes: saving colors keeps the rest of the industry form as the admin left it (UX-5)", () => {
+  const page = src("IndustryConfiguration.jsx");
+  assert.doesNotMatch(page, /onSaved=\{\(\) => load\(/);
+  assert.match(page, /onSaved=\{\(identity\) => setIndustries\(\(list\) => list\.map\(\(i\) => \(i\.id === selected\.id \? \{ \.\.\.i, identity \} : i\)\)\)\}/);
+  assert.match(src("admin/spaces/IdentityEditor.jsx"), /onSaved\?\.\(r\?\.identity \?\? draft\)/);
+});
