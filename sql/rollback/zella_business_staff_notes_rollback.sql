@@ -1,4 +1,7 @@
--- Restore the original exporter and retain every note, its foreign key, RLS and grants.
+-- Rollback of sql/zella_business_staff_notes.sql: drops the three admin functions and restores zella_export_tables()
+-- exactly. Every note is kept with its foreign key, row security and grants. To keep the notes out of business exports
+-- once the exporter no longer names the table, their business_id column is renamed archived_business_id (the exporter
+-- only picks up tables with a business_id column); applying the file again renames it back.
 begin;
 do $$
 declare
@@ -13,6 +16,9 @@ begin
   end if;
   if md5(d) = '691dbf2a9de58f442eaad6e7c5a7c3b6' then
     execute replace(d, '''business_export_jobs'', ''business_staff_notes'')', '''business_export_jobs'')');
+    if md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure)) <> 'aba79deaddde7257e17b778805caa099' then
+      raise exception 'ROLLBACK_FAILED: zella_export_tables() was not restored';
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_admin_business_notes(uuid, integer);

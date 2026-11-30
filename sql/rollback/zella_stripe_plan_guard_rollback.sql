@@ -1,4 +1,5 @@
--- Remove the local plan edit guard. Requires the known billing allowance RPC bodies.
+-- Rollback of sql/zella_stripe_plan_guard.sql: restores zella_admin_plan_save and zella_admin_plan_get exactly (back to
+-- production's versions of 30 Nov 2026), refusing any other version, and checks each restore.
 begin;
 do $$
 declare sig regprocedure; body_hash text;
@@ -13,6 +14,8 @@ begin
     raise exception 'STRIPE_PLAN_MANAGED';
   end if;
   for x in select * from jsonb_array_elements(w) loop$old$, $new$  for x in select * from jsonb_array_elements(w) loop$new$);
+    select md5(prosrc) into body_hash from pg_proc where oid = sig;
+    if body_hash <> '3d8ad0a8b049dc1d03fb8399ee076ccc' then raise exception 'ROLLBACK_FAILED: %', sig; end if;
   elsif body_hash <> '3d8ad0a8b049dc1d03fb8399ee076ccc' then
     raise exception 'VERSION_MISMATCH: %', sig;
   end if;
@@ -21,6 +24,8 @@ begin
   if body_hash = 'f44114661c9f159b53b7d2ef44335212' then
     execute replace(pg_get_functiondef(sig), $old$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'),
     'stripe_managed', exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')),$old$, $new$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'),$new$);
+    select md5(prosrc) into body_hash from pg_proc where oid = sig;
+    if body_hash <> '0211787ba6c74cef30979ea8d440d452' then raise exception 'ROLLBACK_FAILED: %', sig; end if;
   elsif body_hash <> '0211787ba6c74cef30979ea8d440d452' then
     raise exception 'VERSION_MISMATCH: %', sig;
   end if;
