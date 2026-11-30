@@ -19,11 +19,13 @@ Deno.test("invalid operations and team cannot write", async () => {
     await assertRejects(handlers.setup_save_team, InputError);
   }
 });
+const noSavedHours = () => ({ eq: async () => ({ data: [], error: null }) });
+
 Deno.test("hours use the atomic RPC and stop on its failure", async () => {
   let called = false;
   const admin = {
     rpc: async (fn: string, args: unknown) => { called = true; assertEquals(fn, "zella_replace_business_hours"); assertEquals(args, { p_business_id: B, p_hours: [] }); return { error: new Error("insert failed") }; },
-    from: () => { throw new Error("unexpected write"); },
+    from: () => ({ select: noSavedHours }),
   } as unknown as SupabaseClient;
   await assertRejects(onboardingHandlers(admin, { operations: {} }, "u", kit).handlers.setup_save_operations, Error, "insert failed");
   assertEquals(called, true);
@@ -41,6 +43,7 @@ Deno.test("missing hours RPC falls back to delete then insert", async () => {
   const admin = {
     rpc: async () => ({ error: { code: "PGRST202" } }),
     from: (table: string) => ({
+      select: noSavedHours,
       delete: () => ({ eq: async (key: string, id: string) => { writes.push(["delete", table, key, id]); return { error: null }; } }),
       insert: async (rows: unknown) => { writes.push(["insert", table, rows]); return { error: null }; },
       update: () => ({ eq: async () => ({ error: null }) }),
@@ -54,6 +57,40 @@ Deno.test("missing hours RPC falls back to delete then insert", async () => {
   ]);
   assertEquals((result as { hours: number }).hours, 1);
 });
+Deno.test("saving services leaves split hours and the receptionist's existing hours untouched", async () => {
+  const previousHours = { mon: { closed: false, open: "09:00", close: "12:00" } };
+  let savedKnowledge: unknown;
+  const admin = {
+    rpc: () => { throw new Error("split hours must not be replaced"); },
+    from: (table: string) => {
+      if (table === "business_hours") {
+        return { select: () => ({ eq: async () => ({ data: [{ weekday: 1 }, { weekday: 1 }], error: null }) }) };
+      }
+      if (table === "ai_agent_configs") {
+        return { update: (values: { knowledge_base: unknown }) => {
+          savedKnowledge = values.knowledge_base;
+          return { eq: async () => ({ error: null }) };
+        } };
+      }
+      assertEquals(table, "businesses");
+      return { update: () => ({ eq: async () => ({ error: null }) }) };
+    },
+  } as unknown as SupabaseClient;
+  const completeKit = {
+    ...kit,
+    getReceptionist: async () => ({ agent: { id: "a" }, config: { id: "c", knowledge_base: { hours: previousHours } } }),
+    mergeSetupData: async () => {}, advance: async () => {},
+  };
+  const result = await onboardingHandlers(admin, { operations: {
+    hours: { mon: { open: "09:00", close: "17:00" } },
+    services: [{ name: "Consultation" }],
+  } }, "u", completeKit).handlers.setup_save_operations();
+  assertEquals(result, { businessId: B, hours: 2, services: 1, details: 0 });
+  const knowledge = savedKnowledge as { hours: unknown; services: { name: string }[] };
+  assertEquals(knowledge.hours, previousHours);
+  assertEquals(knowledge.services.map((service) => service.name), ["Consultation"]);
+});
+
 Deno.test("document confirmation accepts matching storage metadata", async () => {
   const name = "11111111-2222-3333-4444-555555555555.pdf";
   const path = `${B}/owner_identity/${name}`;

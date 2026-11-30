@@ -11,8 +11,7 @@ const SOURCE_WORDS = { website: "Website form", meta: "Facebook and Instagram", 
 // The one definition of connected, answering and live (sql/zella_connection_state.sql, docs/PRODUCT.md §9.1), the same
 // the Overview, AI receptionists and Integrations pages read: business_detail's `connections`.
 export function ConnectionsCard({ connections }) {
-  if (!connections) return null;
-  if (!connections.available || !connections.state) {
+  if (!connections?.available || !connections.state) {
     return <Card title="Connections"><Empty>Not available right now. The Zella Voice update with this check isn't live yet.</Empty></Card>;
   }
   const c = connections.state;

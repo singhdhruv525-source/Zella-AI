@@ -494,9 +494,17 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   & hours and services (Hours & services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
   integrations), Terminology (CRM setup), Plan (Plan & pricing, "Change plan"), and an automation's Set up
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
-- **Billing:** the business's own plan with Change plan, usage this period with Grant a pack (`billing.manage`), and
-  its invoices filtered to it on the server (`zella_admin_invoices`, `billing.view`); payments, refunds and disputes
-  for every business stay on Plans & subscriptions.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:adfad3333583102421b95b52b508359a3259b5bb56b7a45663bfd93a8dc1b5f6 -->
+
+- **Billing:** the business's own plan, usage this period with Grant a pack (`billing.manage`), and its invoices
+  filtered to it on the server (`zella_admin_invoices`, `billing.view`). Change plan is offered when the subscription
+  check confirms there is no active Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+- **Split opening hours:** if a day has more than one saved interval, saving Hours & services keeps the existing
+  opening hours. Edit that schedule in the business workspace under Settings > Business profile > Business hours.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:180f99f71e1b817fa0ab138eb4a76155dd7e2e55b4e9587aa6edfc8fe7ad2373 -->

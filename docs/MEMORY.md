@@ -188,8 +188,18 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 5. Decisions
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:89d71742008f7185e0675bf9134c0dfdd2011113a70d0d2a1d0df2efef25fdbb -->
+
+The Billing tab hides Change plan when Stripe is active or the subscription check is unavailable. The setup step
+is still reachable directly. The owner still needs to choose whether a save for a subscribed business is refused
+or updates Stripe in the same operation. Saving Hours & services leaves schedules with split shifts intact.
+
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are

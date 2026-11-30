@@ -34,6 +34,10 @@ q "insert into public.integrations (business_id, provider, integration_type, cre
 q "insert into storage.objects (bucket_id, name) values ('business-documents', '$B/owner_identity/a.pdf'), ('record-files', '$B/r/b.png'), ('business-documents', '$O/owner_identity/c.pdf')" > /dev/null
 
 [ -z "$(q "select to_regclass('public.business_export_jobs')")" ] && ok "before: a whole business can't be exported (the gap)" || bad "before"
+out=$("${P[@]}" -d "$DB" -f "$NOTES" 2>&1)
+[[ "$out" == *"VERSION_MISMATCH: apply zella_business_export.sql"* ]] \
+  && [ -z "$(q "select to_regclass('public.business_staff_notes')")" ] \
+  && ok "staff notes cannot be enabled without the export selector" || bad "staff notes without exports: $out"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | grep -v NOTICE | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 [ "$(q "select public::text from storage.buckets where id = 'business-exports'")" = "false" ] && [ "$(q "select has_table_privilege('authenticated', 'public.business_export_jobs', 'select')::text || has_table_privilege('anon', 'public.business_export_jobs', 'select')::text")" = "falsefalse" ] && ok "the bucket is private and the jobs are server only" || bad "privacy"

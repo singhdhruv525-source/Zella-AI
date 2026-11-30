@@ -174,7 +174,7 @@ export function fromServer(data, industries = []) {
     for (const [day] of DAYS) {
       const rows = data.hours.filter((r) => days[r.weekday] === day);
       opsHours[day] = rows.length
-        ? { closed: false, open: String(rows[0].opens).slice(0, 5), close: String(rows[rows.length - 1].closes).slice(0, 5) }
+        ? { closed: false, open: String(rows[0].opens).slice(0, 5), close: String(rows[0].closes).slice(0, 5) }
         : { closed: true, open: "", close: "" };
     }
   } else {
@@ -185,6 +185,8 @@ export function fromServer(data, industries = []) {
   const cfg = onboardingFor(industrySlug);
   setup.operations = {
     hours: opsHours,
+    splitHours: new Set(data.hours?.map((row) => row.weekday)).size < (data.hours?.length ?? 0),
+    preservesSplitHours: data.preservesSplitHours === true,
     about: b.description || kb.about || "",
     services: kb.services || [],
     details: Object.fromEntries((saved.details || []).map((d) => [d.key, d.value])),

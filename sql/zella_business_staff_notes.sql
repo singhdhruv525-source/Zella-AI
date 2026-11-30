@@ -15,7 +15,7 @@
 --      business.note_removed with the reason.
 -- Each function checks the caller's admin role and permission itself (zella_admin_require), so the browser calls them
 -- directly. Nothing else changes. Safe to re-run.
--- On installations with whole business exports, apply sql/zella_business_export_staff_notes.sql first.
+-- Requires sql/zella_business_export.sql, then sql/zella_business_export_staff_notes.sql.
 -- Rollback: sql/rollback/zella_business_staff_notes_rollback.sql (drops the functions, keeps every note).
 begin;
 
@@ -43,10 +43,11 @@ create table if not exists public.business_staff_notes (
 );
 -- Check once the table exists, so the export function can see whether it would include it.
 do $$ begin
-  if to_regprocedure('public.zella_export_tables()') is not null then
-    if 'business_staff_notes' = any (public.zella_export_tables()) then
-      raise exception 'VERSION_MISMATCH: apply zella_business_export_staff_notes.sql before enabling staff notes';
-    end if;
+  if to_regprocedure('public.zella_export_tables()') is null then
+    raise exception 'VERSION_MISMATCH: apply zella_business_export.sql before enabling staff notes';
+  end if;
+  if ('business_staff_notes' = any (public.zella_export_tables())) is distinct from false then
+    raise exception 'VERSION_MISMATCH: apply zella_business_export_staff_notes.sql before enabling staff notes';
   end if;
 end $$;
 

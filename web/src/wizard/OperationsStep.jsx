@@ -10,7 +10,7 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
   const setHours = (day, patch) => onChange({ ...value, hours: { ...value.hours, [day]: { ...value.hours[day], ...patch } } });
   const copyMonday = () => {
     const mon = value.hours.mon;
-    onChange({ ...value, hours: Object.fromEntries(DAYS.map(([day]) => [day, day === "mon" || value.hours[day].closed ? value.hours[day] : { ...mon }])) });
+    onChange({ ...value, hours: Object.fromEntries(DAYS.map(([day]) => [day, day === "mon" || value.hours[day].closed ? value.hours[day] : { ...value.hours[day], open: mon.open, close: mon.close }])) });
   };
   const setDetail = (key, v) => onChange({ ...value, details: { ...value.details, [key]: v } });
   const setBooking = (key, v) => onChange({ ...value, booking: { ...value.booking, [key]: v } });
@@ -18,24 +18,30 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
   return (
     <>
       <Section title="Opening hours" description="Used everywhere: when the AI receptionist books, when it says you're closed, and when follow ups are allowed to go out.">
-        <div className="wiz-hours">
-          {DAYS.map(([day, label]) => {
-            const h = value.hours[day];
-            return (
-              <div className={`wiz-hours-row ${h.closed ? "closed" : ""}`} key={day}>
-                <strong>{label}</strong>
-                <label className="wiz-inline-check">
-                  <input type="checkbox" checked={h.closed} onChange={(e) => setHours(day, { closed: e.target.checked })} />
-                  Closed
-                </label>
-                <input type="time" aria-label={`${label} opens`} value={h.open} disabled={h.closed} onChange={(e) => setHours(day, { open: e.target.value })} />
-                <span>to</span>
-                <input type="time" aria-label={`${label} closes`} value={h.close} disabled={h.closed} onChange={(e) => setHours(day, { close: e.target.value })} />
-              </div>
-            );
-          })}
-        </div>
-        <button type="button" className="wiz-link wiz-gap-top" onClick={copyMonday} disabled={!value.hours.mon.open || !value.hours.mon.close}>Copy Monday's hours to every open day</button>
+        {value.splitHours ? (
+          <p className="op-muted">This schedule has more than one opening interval on a day. Edit opening hours in business settings. {value.preservesSplitHours
+            ? "Saving this step keeps the existing hours."
+            : "Saving this step requires the latest Zella Voice update."}</p>
+        ) : <>
+          <div className="wiz-hours">
+            {DAYS.map(([day, label]) => {
+              const h = value.hours[day];
+              return (
+                <div className={`wiz-hours-row ${h.closed ? "closed" : ""}`} key={day}>
+                  <strong>{label}</strong>
+                  <label className="wiz-inline-check">
+                    <input type="checkbox" checked={h.closed} onChange={(e) => setHours(day, { closed: e.target.checked })} />
+                    Closed
+                  </label>
+                  <input type="time" aria-label={`${label} opens`} value={h.open} disabled={h.closed} onChange={(e) => setHours(day, { open: e.target.value })} />
+                  <span>to</span>
+                  <input type="time" aria-label={`${label} closes`} value={h.close} disabled={h.closed} onChange={(e) => setHours(day, { close: e.target.value })} />
+                </div>
+              );
+            })}
+          </div>
+          <button type="button" className="wiz-link wiz-gap-top" onClick={copyMonday} disabled={!value.hours.mon.open || !value.hours.mon.close}>Copy Monday's hours to every open day</button>
+        </>}
       </Section>
 
       <Section title={`About ${industryName ? `this ${industryName.toLowerCase()} business` : "the business"}`} description="Real facts only. The AI repeats them to callers.">

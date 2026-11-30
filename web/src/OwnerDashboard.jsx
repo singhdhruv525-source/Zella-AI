@@ -30,7 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
-import { navigate, segments, useForwardNavigation, usePath, useSearch } from "./router";
+import { navigate, segments, useHistoryNavigation, usePath, useSearch } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
 import { friendlyError } from "./admin/adminOps";
@@ -137,7 +137,7 @@ export default function OwnerDashboard({ onSignOut }) {
     setSearch("");
   }, [path, locationSearch, businessList.clearFilters, businessList.setFilters]);
 
-  useForwardNavigation(() => {
+  useHistoryNavigation(() => {
     if (window.location.pathname === "/businesses" && !window.location.search && businessList.filters.stage === "draft") {
       businessList.setFilters({ stage: "" });
     }

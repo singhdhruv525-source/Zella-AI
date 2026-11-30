@@ -528,7 +528,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
 async function detailExtras(admin: SupabaseClient, businessId: string, setup: any, can: Set<string>, now: Date, since: string) {
   const agentId = setup.receptionist?.agentId ?? null;
   const rules = (setup.receptionist?.escalationRules ?? {}) as Row;
-  const [readiness, plan, periods, numbers, alerts, activation, lastTest, deliveryStatus, deliveries, notReadyCount, unknownCount, onCall, hours, activityCount, connections] =
+  const [readiness, plan, periods, numbers, alerts, activation, lastTest, deliveryStatus, deliveries, notReadyCount, unknownCount, onCall, hours, activityCount, connections, subscription] =
     await Promise.all([
       optional(() => admin.rpc("zella_business_readiness", { p_business_id: businessId }), (d) => ({ report: d })),
       optional(() => admin.from("business_plans").select("*").eq("business_id", businessId).order("version", { ascending: false }).limit(1),
@@ -567,6 +567,9 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
       // zella_business_connections(p_business_ids uuid[]), one row per business. Unavailable until that file is applied.
       optional(() => admin.rpc("zella_business_connections", { p_business_ids: [businessId] }),
         (d) => ({ state: (Array.isArray(d) ? d[0] : null) ?? null })),
+      optional(() => admin.from("subscriptions").select("id").eq("business_id", businessId)
+        .eq("provider", "stripe").eq("status", "active").limit(1),
+        (d) => ({ activeStripe: ((d as Row[]) ?? []).length > 0 })),
     ]);
 
   const period = periods.available ? currentPeriod(periods.rows, now) : null;
@@ -579,6 +582,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
   return {
     readiness,
     plan,
+    subscription,
     usage: !periods.available ? { available: false } : {
       available: buckets.available,
       period: period ? { from: period.period_start, to: period.period_end, trial: period.is_trial } : null,

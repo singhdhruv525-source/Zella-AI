@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 // (the reschedule, unsubscribe and /app links already rely on that).
 
 const EVENT = "zella:navigate";
-const FORWARD_EVENT = "zella:forward";
+const HISTORY_EVENT = "zella:history";
 const HISTORY_POSITION = "zellaPosition";
 const LEAVE_MESSAGE = "You have unsaved changes. Leave this page and lose them?";
 
@@ -37,7 +37,6 @@ export function navigate(to, { replace = false, force = false } = {}) {
 }
 
 if (typeof window !== "undefined") {
-  // popstate does not report direction. Number the entries created by this router.
   position = window.history.state?.[HISTORY_POSITION] ?? 0;
   window.history.replaceState(historyState(position), "");
   // Back/Forward cannot be cancelled, so put the address back if the person stays.
@@ -50,10 +49,9 @@ if (typeof window !== "undefined") {
       event.stopImmediatePropagation();
       return;
     }
-    const forward = position != null && nextPosition > position;
     position = nextPosition;
     shownPath = next;
-    if (forward) window.dispatchEvent(new Event(FORWARD_EVENT));
+    window.dispatchEvent(new Event(HISTORY_EVENT));
   }, true);
   // Closing the tab or reloading with unsaved changes: the browser asks.
   window.addEventListener("beforeunload", (event) => {
@@ -64,11 +62,11 @@ if (typeof window !== "undefined") {
   });
 }
 
-export function useForwardNavigation(onForward) {
+export function useHistoryNavigation(onHistory) {
   useEffect(() => {
-    window.addEventListener(FORWARD_EVENT, onForward);
-    return () => window.removeEventListener(FORWARD_EVENT, onForward);
-  }, [onForward]);
+    window.addEventListener(HISTORY_EVENT, onHistory);
+    return () => window.removeEventListener(HISTORY_EVENT, onHistory);
+  }, [onHistory]);
 }
 
 // The current path, updated on navigate() and on Back/Forward.
