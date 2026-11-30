@@ -100,4 +100,11 @@ lock_result=$(q "begin;
   select provider from public.subscriptions where business_id = '$checkout_biz';
   rollback;")
 [ "$lock_result" = $'applied\nt\nstripe' ] && ok "Checkout takes the plan save lock when it creates the subscription" || bad "Checkout lock: $lock_result"
+# If a newer plan was saved while Checkout was open, the old completion must not bind a subscription.
+zf_plan "$checkout_biz" 59900 0 monthly false 2 > /dev/null || exit 1
+stale_result=$(zf_apply evt_stale_checkout checkout.session.completed '{"id":"cs_LOCK","object":"checkout.session","customer":"cus_LOCK","status":"complete","mode":"subscription","subscription":"sub_LOCK","livemode":false}')
+[ "$stale_result" = "quarantined" ] && [ "$(q "select error like '%checkout plan is no longer current%' from public.billing_events where external_event_id = 'evt_stale_checkout'")" = "t" ] \
+  && [ "$(q "select status from public.billing_checkouts where id = '$checkout_id'")" = "preparing" ] \
+  && [ "$(q "select not exists (select 1 from public.subscriptions where business_id = '$checkout_biz') and not exists (select 1 from public.billing_stripe_links where stripe_id = 'sub_LOCK')")" = "t" ] \
+  && ok "A stale Checkout completion is quarantined before binding the subscription" || bad "Stale Checkout: $stale_result"
 echo "$fails failed"; [ "$fails" = 0 ]

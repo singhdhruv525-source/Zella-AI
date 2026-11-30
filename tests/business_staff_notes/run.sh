@@ -6,7 +6,7 @@
 # their own, and the owner removes anyone's, each with a reason (audited, never visible to the business); removed notes aren't listed; newest first and
 # the limit cap; an unknown business is refused; the rollback (run twice) drops the functions and keeps every note;
 # applying again shows them again; a different table of the same name stops the file.
-#   tests/business_staff_notes/run.sh        (env TEMPLATE: an isolated schema copy, default zprod3; zfull also works)
+#   tests/business_staff_notes/run.sh        (env TEMPLATE: an isolated schema copy, with business export installed, default zprod3)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zstaffnotes; TEMPLATE=${TEMPLATE:-zprod3}
@@ -32,6 +32,7 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 as() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated; begin execute \$q\$$2\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
 
+"${P[@]}" -d "$DB" -f "$REPO/sql/zella_business_export_staff_notes.sql" > /dev/null || { bad "export patch applies"; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 

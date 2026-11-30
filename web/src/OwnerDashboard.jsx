@@ -219,15 +219,18 @@ export default function OwnerDashboard({ onSignOut }) {
   // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
   // matching filter, or the page that lists them.
   const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
-  const openIf = (label, path) => (allowed(navItem(label)) ? () => navigate(path ?? pathFor(label)) : null);
   const [supportReset, setSupportReset] = useState(0);
-  const openSupport = openIf("Support");
+  const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
+    allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
-    businesses: allowed(navItem("Businesses")) ? () => openList(null) : null,
-    drafts: allowed(navItem("Businesses")) ? () => openList({ stage: "draft" }) : null,
-    receptionists: openIf("AI receptionists"),
-    calls: openIf("Voice & numbers", "/voice/calls"),
-    support: openSupport && (() => { setSupportReset((value) => value + 1); openSupport(); }),
+    businesses: overviewLink("Businesses", pathFor("Businesses"), () => openList(null)),
+    drafts: overviewLink("Businesses", pathFor("Businesses"), () => openList({ stage: "draft" })),
+    receptionists: overviewLink("AI receptionists"),
+    calls: overviewLink("Voice & numbers", "/voice/calls"),
+    support: overviewLink("Support", pathFor("Support"), () => {
+      setSupportReset((value) => value + 1);
+      goTo("Support");
+    }),
   };
 
   // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
