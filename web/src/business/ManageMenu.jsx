@@ -14,6 +14,7 @@ export default function ManageMenu({ items, disabled }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   const button = useRef(null);
+  const pressing = useRef(false);   // a pointer is pressing Manage: its own click will close the menu
   const entries = () => [...(box.current?.querySelectorAll("[role=menuitem]") ?? [])];
   useEffect(() => {
     if (!open) return undefined;
@@ -36,15 +37,20 @@ export default function ManageMenu({ items, disabled }) {
   return (
     <div className="bd-manage-menu" ref={box}>
       <button ref={button} type="button" className="owner-secondary-button" aria-haspopup="menu" aria-expanded={open} aria-controls="bd-manage-list"
-        disabled={disabled} onClick={() => setOpen((o) => !o)}
+        disabled={disabled} onPointerDown={() => { pressing.current = true; }}
+        onClick={() => { pressing.current = false; setOpen((o) => !o); }}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); setOpen(true); } }}>
         Manage <Icon name="expand_more" size="sm" />
       </button>
       {open && (
         <div className="bd-manage-list" id="bd-manage-list" role="menu" aria-label="Manage this business" onKeyDown={onListKey}
-          // focus leaving the menu closes it, except to the Manage button itself: its own click closes the menu, and
-          // closing here first would let that click open it again
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== button.current) setOpen(false); }}>
+          // focus leaving the menu closes it (Tab, Shift+Tab back to Manage, a click elsewhere), except while a pointer is
+          // pressing Manage: that click closes the menu itself, and closing here first would let it open again
+          onBlur={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            if (e.relatedTarget === button.current && pressing.current) return;
+            setOpen(false);
+          }}>
           {items.map((it) => (
             <button key={it.key} type="button" role="menuitem" tabIndex={-1} data-danger={it.danger ? "true" : undefined}
               onClick={() => { button.current?.focus(); setOpen(false); it.run(); }}>
