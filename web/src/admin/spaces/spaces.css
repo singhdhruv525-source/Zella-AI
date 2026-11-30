@@ -79,3 +79,9 @@ span.sp-now-item { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .sp-live.is-live .sp-live-dot, .sp-now-title .sp-live-dot { animation: none; } }
 @media (max-width: 1100px) { .sp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .sp-grid { grid-template-columns: 1fr; } .sp-greet { padding: 18px 16px; } .sp-greet-sun { width: 140px; height: 140px; } }
+
+/* Industry configuration: colors and picture */
+.sp-identity-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 20px; align-items: start; }
+.sp-identity-fields { display: grid; gap: 10px; }
+.sp-identity-fields input[type="color"] { width: 64px; height: 36px; padding: 2px; }
+@media (max-width: 800px) { .sp-identity-grid { grid-template-columns: 1fr; } }

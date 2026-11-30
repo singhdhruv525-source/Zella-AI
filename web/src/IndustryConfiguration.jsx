@@ -10,6 +10,7 @@ import { ReasonDialog, friendlyError } from "./admin/adminOps";
 import { businessWord, modulesLosingUsers, readIndustriesAnswer, switchesOff } from "./industryModules";
 import { CATALOG } from "./automationCatalog";
 import { emptyAutomations } from "./industryAutomations";
+import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
 
 // CFG-05: how each industry books (industries.booking_model), in words.
 const BOOKING_LABELS = {
@@ -679,6 +680,8 @@ export default function IndustryConfiguration() {
                   </button>
                 </div>
               </div>
+
+              <IdentityEditor key={selected.id} industry={selected} canEdit={Boolean(me?.permissions?.includes("platform.configure"))} onSaved={() => load(selected.id)} />
 
               <IndustryRecords key={selected.id} industryId={selected.id} industryName={selected.name} />
 

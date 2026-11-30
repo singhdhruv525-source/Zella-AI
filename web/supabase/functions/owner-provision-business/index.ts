@@ -1757,7 +1757,7 @@ function uniqueSlug(base: string, used: Set<string>) {
 async function industriesList(admin: SupabaseClient) {
   // Businesses are read in pages: a single read stops at PostgREST's max_rows (1000) and undercounts.
   const [industriesResult, configsResult, modulesResult, businessRows] = await Promise.all([
-    admin.from("industries").select("id, name, slug, description, is_active, created_at").order("name"),
+    admin.from("industries").select("id, name, slug, description, is_active, created_at, identity").order("name"),
     admin.from("industry_configurations").select("industry_id, terminology, updated_at"),
     admin.from("industry_modules")
       .select("id, industry_id, name, slug, description, is_active")
