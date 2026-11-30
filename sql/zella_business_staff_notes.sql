@@ -14,11 +14,15 @@
 --      reason. Needs businesses.manage. The note is kept and marked removed (removed notes aren't listed). Audited as
 --      business.note_removed with the reason.
 -- Each function checks the caller's admin role and permission itself (zella_admin_require), so the browser calls them
--- directly. Nothing else changes. Safe to re-run.
--- Rollback: sql/rollback/zella_business_staff_notes_rollback.sql (drops the functions, keeps every note).
+-- directly. Safe to re-run after zella_business_export.sql.
+-- What an export never contains: the exclusions in zella_business_export.sql, plus business_staff_notes.
+-- Rollback: sql/rollback/zella_business_staff_notes_rollback.sql (drops the admin functions, keeps notes excluded).
 begin;
 
-do $$ begin
+do $$
+declare
+  v_export regprocedure := to_regprocedure('public.zella_export_tables()');
+begin
   if to_regclass('public.businesses') is null then raise exception 'VERSION_MISMATCH: businesses is missing'; end if;
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_admin_audit(text,text,uuid,uuid,jsonb,jsonb)') is null
      or to_regprocedure('public.zella_admin_role()') is null then
@@ -28,7 +32,25 @@ do $$ begin
        select 1 from information_schema.columns where table_schema = 'public' and table_name = 'business_staff_notes' and column_name = 'removed_reason') then
     raise exception 'VERSION_MISMATCH: a different business_staff_notes table already exists';
   end if;
+  if v_export is null or md5(pg_get_functiondef(v_export)) not in (
+      'aba79deaddde7257e17b778805caa099', -- zella_business_export.sql
+      '691dbf2a9de58f442eaad6e7c5a7c3b6'  -- this file, on reapply
+  ) then
+    raise exception 'VERSION_MISMATCH: zella_export_tables() must match zella_business_export.sql or this file';
+  end if;
 end $$;
+
+CREATE OR REPLACE FUNCTION public.zella_export_tables()
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select array['businesses'] || coalesce(array_agg(c.table_name::text order by c.table_name), '{}')
+    from information_schema.columns c join pg_tables t on t.schemaname = 'public' and t.tablename = c.table_name
+   where c.table_schema = 'public' and c.column_name = 'business_id' and c.table_name <> 'businesses'
+     and c.table_name not in ('integration_secrets', 'crm_record_secrets', 'email_unsubscribe_tokens', 'business_export_jobs', 'business_staff_notes')
+$function$;
 
 create table if not exists public.business_staff_notes (
   id uuid primary key default gen_random_uuid(),
