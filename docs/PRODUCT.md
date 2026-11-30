@@ -526,7 +526,7 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   the voice list below reloads after a save (built, not applied: `sql/zella_admin_languages.sql`). **Phone & integrations:** the numbers card with "Assign a number" for
   `telephony.manage`, the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
   wording for the connection records (UI-08). Its **Connections** card reads the one definition (§9.1 Connected,
-  answering and live, `zella_business_connections`): phone number, voice connection, AI receptionist, answering calls
+  answering and live, `zella_business_connections`): business switched on, phone number, voice connection, AI receptionist, answering calls
   (last call answered), calendar, lead sources and connections needing attention, with Live or what is missing; email
   reads as not tracked. Other provider records (a store, for example) are listed below it only when there are some.
 - **Calls:** calls from the last 365 days (the tab says so), 25 a page, from the same masked list as Voice & numbers (`zella_admin_calls`), with no

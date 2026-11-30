@@ -34,6 +34,8 @@ test("Phone tab: the Connections card reads business_detail's connections, says 
   assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} \/>/);
   // a missing connections answer (an older server) shows the unavailable card, never nothing
   assert.match(tab, /if \(!connections \|\| !connections\.available \|\| !connections\.state\)/);
+  // live also needs the business itself switched on (zella_connection_state.sql), so the card shows that line too
+  assert.match(tab, /<Check ok=\{c\.business_state === "active"\} title="Business switched on"/);
   for (const f of ["c.phone", "c.vapi_linked", "c.receptionist", "c.answering", "c.calendar", "c.leads", "c.problems", "c.live"]) assert.ok(tab.includes(f), f);
   assert.match(tab, /Email isn't tracked/);
   // the integrations table no longer speaks for every connection: only other provider records, and only when there are some
