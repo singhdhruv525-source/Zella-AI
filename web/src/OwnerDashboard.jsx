@@ -30,6 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
+import { STAGE_OPTIONS } from "./businessList";
 import { navigate, segments, usePath } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
@@ -219,12 +220,22 @@ export default function OwnerDashboard({ onSignOut }) {
   // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
   // matching filter, or the page that lists them.
   const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
+  // The same link opened in a new tab (or typed): /businesses?stage=<stage> applies that stage once, then the address
+  // goes back to /businesses so a refresh or a later visit isn't stuck on the filter.
+  const { clearFilters: clearListFilters, setFilters: setListFilters } = businessList;
+  useEffect(() => {
+    if (path !== "/businesses") return;
+    const stage = new URLSearchParams(window.location.search).get("stage");
+    if (!stage || !STAGE_OPTIONS.some(([value]) => value === stage)) return;
+    clearListFilters(); setListFilters({ stage }); setSearch("");
+    navigate("/businesses", { replace: true, force: true });
+  }, [path, clearListFilters, setListFilters]);
   const [supportReset, setSupportReset] = useState(0);
   const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
     allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
     businesses: overviewLink("Businesses", pathFor("Businesses"), () => openList(null)),
-    drafts: overviewLink("Businesses", pathFor("Businesses"), () => openList({ stage: "draft" })),
+    drafts: overviewLink("Businesses", "/businesses?stage=draft", () => openList({ stage: "draft" })),
     receptionists: overviewLink("AI receptionists"),
     calls: overviewLink("Voice & numbers", "/voice/calls"),
     support: overviewLink("Support", pathFor("Support"), () => {
