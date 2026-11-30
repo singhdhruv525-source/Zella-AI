@@ -22,6 +22,12 @@ test("pages that stay are not forwarded", () => {
   }
 });
 
+test("names of Object properties are not destinations", () => {
+  for (const [s, p] of [["constructor", null], ["toString", null], ["__proto__", null], ["hasOwnProperty", "x"]]) {
+    assert.equal(movedTo(s, p), null, `${s}/${p}`);
+  }
+});
+
 test("the removed pages are gone from Settings, and Settings forwards before it loads", () => {
   for (const key of Object.keys(MOVED)) {
     const [cat, sub] = key.split("/");
