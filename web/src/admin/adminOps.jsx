@@ -33,6 +33,9 @@ const ERRORS = {
   SUBJECT_REQUIRED: "Emails need a subject.",
   BODY_TEXT: "Scripts and links starting javascript: aren't allowed.",
   SMS_NEEDS_STOP: "Marketing texts must tell people how to stop (for example \"Reply STOP to opt out\").",
+  NOTE_EMPTY: "Write the note first.",
+  NOTE_TOO_LONG: "Keep the note under 2,000 characters.",
+  NOT_YOUR_NOTE: "Only the person who wrote this note, or a Zella Voice owner, can remove it.",
 };
 
 export function friendlyError(error) {
