@@ -81,13 +81,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     const { agent, config } = await kit.getReceptionist(admin, businessId);
     if (!fields.operations || typeof fields.operations !== "object" || Array.isArray(fields.operations)) throw new InputError("Enter operations");
     const input = obj(fields.operations);
-    // The wizard only edits one interval per day. Keep split shifts even when an older client sends a single range.
-    const { data: savedHours, error: readHoursError } = await admin.from("business_hours")
-      .select("weekday").eq("business_id", businessId);
-    if (readHoursError) throw readHoursError;
-    const weekdays = (savedHours ?? []).map((row) => row.weekday);
-    const preserveHours = input.preserveHours === true || new Set(weekdays).size < weekdays.length;
-    const hours = preserveHours ? null : cleanHours(obj(input.hours), kit);
+    const { rows, kb: hoursKb } = cleanHours(obj(input.hours), kit);
 
     const services = (Array.isArray(input.services) ? input.services : []).slice(0, 100).map((item) => {
       const s = obj(item);
@@ -120,19 +114,16 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
 
     // 1. Opening hours: the table the open/closed check, after-hours replies and bookings read.
     // In one transaction (sql/zella_replace_business_hours.sql), so a failed insert can't leave no hours.
-    if (hours) {
-      const { rows } = hours;
-      const { error: hoursError } = await admin.rpc("zella_replace_business_hours", { p_business_id: businessId, p_hours: rows });
-      if (hoursError?.code === "PGRST202") {
-        // the database update isn't applied yet: the previous delete-then-insert, as before
-        const { error: delError } = await admin.from("business_hours").delete().eq("business_id", businessId);
-        if (delError) throw delError;
-        if (rows.length) {
-          const { error } = await admin.from("business_hours").insert(rows.map((r) => ({ ...r, business_id: businessId })));
-          if (error) throw error;
-        }
-      } else if (hoursError) throw hoursError;
-    }
+    const { error: hoursError } = await admin.rpc("zella_replace_business_hours", { p_business_id: businessId, p_hours: rows });
+    if (hoursError?.code === "PGRST202") {
+      // the database update isn't applied yet: the previous delete-then-insert, as before
+      const { error: delError } = await admin.from("business_hours").delete().eq("business_id", businessId);
+      if (delError) throw delError;
+      if (rows.length) {
+        const { error } = await admin.from("business_hours").insert(rows.map((r) => ({ ...r, business_id: businessId })));
+        if (error) throw error;
+      }
+    } else if (hoursError) throw hoursError;
 
     // 2. The business record and its setup answers.
     const { error: bizError } = await admin.from("businesses")
@@ -143,7 +134,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     // 3. What the AI receptionist knows: merged, so the receptionist step's own answers stay.
     const knowledge = {
       ...obj(config?.knowledge_base),
-      about, ...(hours ? { hours: hours.kb } : {}), services,
+      about, hours: hoursKb, services,
       service_area: area ? String(area.value) : "",
       business_details: details.map((d) => ({ label: d.label, value: typeof d.value === "boolean" ? (d.value ? "Yes" : "No") : String(d.value) })),
     };
@@ -155,7 +146,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     if (cfgError) throw cfgError;
 
     await kit.advance(admin, businessId, "industry_setup");
-    return { businessId, hours: hours?.rows.length ?? weekdays.length, services: services.length, details: details.length };
+    return { businessId, hours: rows.length, services: services.length, details: details.length };
   };
 
   const saveTeam = async () => {
@@ -378,7 +369,6 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
     documents: docs.error ? [] : docs.data ?? [],
     team: staff.data ?? [],
     hours: hours ?? [],
-    preservesSplitHours: true,
     operations: (setupData.operations && typeof setupData.operations === "object") ? setupData.operations : null,
     spamAvailable: !spam.error,
     spam: spam.error ? null : spam.data,

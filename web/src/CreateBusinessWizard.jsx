@@ -170,12 +170,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (validatePhone(setup.owner.phone)) return `Owner phone: ${validatePhone(setup.owner.phone)}`;
     }
     if (key === "operations") {
-      const { hours, splitHours, preservesSplitHours } = setup.operations;
-      if (splitHours && !preservesSplitHours) return "Saving this schedule requires the latest Zella Voice update.";
+      const hours = setup.operations.hours;
       const label = Object.fromEntries(DAYS);
       for (const [day] of DAYS) {
         const h = hours[day];
-        if (splitHours || h.closed || (!h.open && !h.close)) continue;
+        if (h.closed || (!h.open && !h.close)) continue;
         if (!h.open || !h.close) return `${label[day]}: enter both the opening and the closing time, or mark it closed.`;
         if (h.close <= h.open) return `${label[day]}: the closing time must be after the opening time.`;
       }
@@ -258,7 +257,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         .filter((d) => d.value !== "");
       await callOwnerFunction("setup_save_operations", {
         businessId,
-        operations: { hours: o.hours, preserveHours: o.splitHours === true, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments },
+        operations: { hours: o.hours, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments },
       });
       return;
     }

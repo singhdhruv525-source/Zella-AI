@@ -101,7 +101,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
 
   const set = (key) => (e) => { setSaved(""); setError(""); setForm((f) => ({ ...f, [key]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e })); };
   const toggleLang = (code) => { setSaved(""); setForm((f) => ({ ...f, languages: f.languages.includes(code) ? f.languages.filter((l) => l !== code) : [...f.languages, code].sort() })); };
-  const readOnly = !info.can_edit || locked;
+  const readOnly = !info.can_edit || info.stripe_managed !== false || locked;
   const errors = check && check.ok === false ? check.errors ?? [] : [];
   const bad = (k) => errors.includes(k);
   const est = check?.ok ? check.estimate : null;
@@ -123,13 +123,14 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
   }
 
   async function confirm() {
+    if (readOnly) return;
     setError("");
     const missing = (review.result.warnings ?? []).filter((w) => (review.reasons[w.code] ?? "").trim().length < 5);
     if (missing.length) { setError("Give a reason (at least 5 characters) for every warning."); return; }
     if (review.forValues !== valuesKey) { setError("The values changed after the check. Close this and review again."); return; }
     const { data, error: e } = await supabase.rpc("zella_admin_plan_save", { p_business_id: businessId, p_values: review.values,
       p_acknowledgements: review.reasons, p_idempotency_key: review.key });
-    if (e) { setError(friendlyError(e)); return; }
+    if (e) { setError(e.message?.includes("STRIPE_PLAN_MANAGED") ? "This plan is now managed through Stripe. Reload to see its current terms." : friendlyError(e)); return; }
     setReview(null);
     setLocked(true);
     setSaved(data.result === "duplicate" ? `Version ${data.version} was already saved.` : `Saved as version ${data.version}. The owner can now be invited.`);
@@ -191,7 +192,8 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
             </div>
           </div>
         </section>
-        {readOnly && <div className="wiz-note">You can see this plan but not change it: changing a plan needs billing.manage.</div>}
+        {!locked && readOnly && <div className="wiz-note">{info.stripe_managed ? "This plan is managed through Stripe and cannot be changed here."
+          : !info.can_edit ? "Changing a plan needs billing permission." : "Plan editing is unavailable until subscription status is verified."}</div>}
       </fieldset>
 
       <aside className="bp-card bp-summary" aria-label="Plan summary">
@@ -240,7 +242,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
         )}
       </aside>
 
-      {review && <ReviewDialog review={review} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
+      {review && !readOnly && <ReviewDialog review={review} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
     </div>
   );
 }

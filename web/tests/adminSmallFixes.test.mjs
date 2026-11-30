@@ -8,13 +8,20 @@ const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
 
 test("Overview: five numbers lead somewhere, each only when the admin may open that page", () => {
   const overview = src("OwnerOverview.jsx");
+  // each is a real link (an address, so it opens in a new tab), with a same tab action that resets filters where needed
   for (const key of ["businesses", "drafts", "receptionists", "calls", "support"]) assert.match(overview, new RegExp(`\\{\\.\\.\\.links\\.${key}\\}`), key);
   // the combined Suspended / canceling number and Needs attention (its list is right below) stay plain
   assert.doesNotMatch(overview, /links\.suspended/);
   const dash = src("OwnerDashboard.jsx");
-  assert.match(dash, /drafts: allowed\(navItem\("Businesses"\)\) \? \{ href: "\/businesses\?stage=draft", onClick: \(\) => openList\(\{ stage: "draft" \}/);
-  assert.match(dash, /calls: openIf\("Voice & numbers", "\/voice\/calls"\)/);
-  assert.match(dash, /const openIf = \(label, path = pathFor\(label\)\) => \(allowed\(navItem\(label\)\) \?/);
+  assert.match(dash, /drafts: overviewLink\("Businesses", pathFor\("Businesses"\), \(\) => openList\(\{ stage: "draft" \}\)\)/);
+  assert.match(dash, /calls: overviewLink\("Voice & numbers", "\/voice\/calls"\)/);
+  assert.match(dash, /allowed\(navItem\(label\)\) \? \{ href, onClick \} : null/);
+  // opening Support from Overview resets its status filter, even when the phone layout keeps the page mounted
+  assert.match(dash, /setSupportReset\(\(value\) => value \+ 1\)/);
+  assert.match(src("SupportTickets.jsx"), /const statusFilter = filter\.reset === statusReset \? filter\.status : "active";/);
+  const metric = src("admin/adminOps.jsx");
+  assert.match(metric, /if \(href\) \{/);
+  assert.match(metric, /event\.button !== 0 \|\| event\.metaKey \|\| event\.ctrlKey/);
   // opening a list starts from clean filters and an empty search, so it shows exactly what the number counted
   assert.match(dash, /businessList\.clearFilters\(\); if \(filters\) businessList\.setFilters\(filters\); setSearch\(""\);/);
 });
@@ -22,7 +29,8 @@ test("Overview: five numbers lead somewhere, each only when the admin may open t
 test("Phone tab: the Connections card reads business_detail's connections, says when it isn't available", () => {
   const tab = src("business/PhoneTab.jsx");
   assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} \/>/);
-  assert.match(tab, /if \(!connections\.available \|\| !connections\.state\)/);
+  // a missing connections answer (an older server) shows the unavailable card, never nothing
+  assert.match(tab, /if \(!connections \|\| !connections\.available \|\| !connections\.state\)/);
   for (const f of ["c.phone", "c.vapi_linked", "c.receptionist", "c.answering", "c.calendar", "c.leads", "c.problems", "c.live"]) assert.ok(tab.includes(f), f);
   assert.match(tab, /Email isn't tracked/);
   // the integrations table no longer speaks for every connection: only other provider records, and only when there are some

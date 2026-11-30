@@ -22,8 +22,7 @@ const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: 
 // straight away while it refreshes. `active`: the Businesses page is open and the admin may view businesses.
 // `authorized`: someone is signed in with admin access; when that ends everything loaded is dropped.
 export function useBusinessList({ active, authorized, search }) {
-  const [filters, setFiltersState] = useState(() => window.location.pathname === "/businesses" && new URLSearchParams(window.location.search).get("stage") === "draft"
-    ? { ...EMPTY_FILTERS, stage: "draft" } : EMPTY_FILTERS);
+  const [filters, setFiltersState] = useState(EMPTY_FILTERS);
   const settled = useSettled(String(search ?? "").trim(), 350);
   // The page belongs to one search and set of filters: changing either starts again at the first page.
   const key = JSON.stringify([settled, filters]);

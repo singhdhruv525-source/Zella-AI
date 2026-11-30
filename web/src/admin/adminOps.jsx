@@ -160,8 +160,8 @@ export function DotText({ tone = "neutral", children, className = "" }) {
   return <span className={`ao-dot-text ${className}`.trim()}><span className={`ao-dot ${tone}`} aria-hidden="true" />{children}</span>;
 }
 
-// One KPI card: label, value, one line of note. Destinations use href; a card that filters the list is a button
-// (onClick). Both have a chevron, hover border and focus ring; `pressed` marks a filter as on. A warning or danger tone
+// One KPI card: label, value, one line of note. Navigation uses a link (href); list filters use a button (onClick). Both have a
+// chevron, a hover border and the focus ring; `pressed` marks the filter it applies as on. A warning or danger tone
 // puts a small coloured dot before the label; the figure keeps the text colour.
 export function Metric({ label, value, note, tone, href, onClick, pressed }) {
   const body = (
@@ -173,7 +173,11 @@ export function Metric({ label, value, note, tone, href, onClick, pressed }) {
   );
   const cls = `owner-stat-card${tone ? ` ao-stat-${tone}` : ""}`;
   if (href) {
-    return <a href={href} className={`${cls} owner-stat-card--action`} onClick={onClick && ((e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); onClick(); })}>{body}</a>;
+    return <a href={href} className={`${cls} owner-stat-card--action`} onClick={onClick && ((event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      onClick();
+    })}>{body}</a>;
   }
   if (onClick) {
     return <button type="button" className={`${cls} owner-stat-card--action`} onClick={onClick} aria-pressed={pressed === undefined ? undefined : Boolean(pressed)}>{body}</button>;

@@ -30,7 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
-import { navigate, segments, useHistoryNavigation, usePath, useSearch } from "./router";
+import { navigate, segments, usePath } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
 import { friendlyError } from "./admin/adminOps";
@@ -111,7 +111,6 @@ const pathFor = (label) => NAVIGATION.find((n) => n.label === label)?.path ?? "/
 
 export default function OwnerDashboard({ onSignOut }) {
   const path = usePath();
-  const locationSearch = useSearch();
   // Permissions first: nothing below loads or shows protected data before they have (see the note further down).
   const { access, retry: retryAccess } = useAdminAccess(loadAdminAccess, supabase.auth);
   const me = access.me;
@@ -128,19 +127,6 @@ export default function OwnerDashboard({ onSignOut }) {
   const businessList = useBusinessList({
     active: activePage === "Businesses" && !wizard && !detailId && hasPermission(access, "businesses.view"),
     authorized, search,
-  });
-  // Reapply a direct draft link when it is reached through Back or Forward as well as on first load.
-  useEffect(() => {
-    if (path !== "/businesses" || new URLSearchParams(locationSearch).get("stage") !== "draft") return;
-    businessList.clearFilters();
-    businessList.setFilters({ stage: "draft" });
-    setSearch("");
-  }, [path, locationSearch, businessList.clearFilters, businessList.setFilters]);
-
-  useHistoryNavigation(() => {
-    if (window.location.pathname === "/businesses" && !window.location.search && businessList.filters.stage === "draft") {
-      businessList.setFilters({ stage: "" });
-    }
   });
 
   // The setup wizard's industry list. dashboard_data keeps its shape for this (and for Offers), on old and new servers.
@@ -232,14 +218,19 @@ export default function OwnerDashboard({ onSignOut }) {
 
   // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
   // matching filter, or the page that lists them.
-  const openList = (filters, href) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); navigate(href); };
-  const openIf = (label, path = pathFor(label)) => (allowed(navItem(label)) ? { href: path, onClick: () => navigate(path) } : null);
+  const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
+  const [supportReset, setSupportReset] = useState(0);
+  const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
+    allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
-    businesses: allowed(navItem("Businesses")) ? { href: "/businesses", onClick: () => openList(null, "/businesses") } : null,
-    drafts: allowed(navItem("Businesses")) ? { href: "/businesses?stage=draft", onClick: () => openList({ stage: "draft" }, "/businesses?stage=draft") } : null,
-    receptionists: openIf("AI receptionists"),
-    calls: openIf("Voice & numbers", "/voice/calls"),
-    support: openIf("Support"),
+    businesses: overviewLink("Businesses", pathFor("Businesses"), () => openList(null)),
+    drafts: overviewLink("Businesses", pathFor("Businesses"), () => openList({ stage: "draft" })),
+    receptionists: overviewLink("AI receptionists"),
+    calls: overviewLink("Voice & numbers", "/voice/calls"),
+    support: overviewLink("Support", pathFor("Support"), () => {
+      setSupportReset((value) => value + 1);
+      goTo("Support");
+    }),
   };
 
   // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
@@ -339,7 +330,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
       />
-    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} refreshRef={supportRefresh} />
+    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
@@ -565,7 +556,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Integrations" ? (
             <IntegrationsPage onOpenBusiness={setDetailId} />
           ) : activePage === "Support" ? (
-            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} />
+            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
           ) : activePage === "Plans & subscriptions" ? (
             <PlansPage onOpenBusiness={setDetailId} />
           ) : activePage === "Offers & promotions" ? (

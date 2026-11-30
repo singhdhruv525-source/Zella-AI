@@ -496,25 +496,17 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:adfad3333583102421b95b52b508359a3259b5bb56b7a45663bfd93a8dc1b5f6 -->
+<!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
 
-- **Billing:** the business's own plan, usage this period with Grant a pack (`billing.manage`), and its invoices
-  filtered to it on the server (`zella_admin_invoices`, `billing.view`). Change plan is offered when the subscription
-  check confirms there is no active Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
-- **Split opening hours:** if a day has more than one saved interval, saving Hours & services keeps the existing
-  opening hours. Edit that schedule in the business workspace under Settings > Business profile > Business hours.
+- **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
+  (`billing.view`). Change plan needs both `billing.manage` and `businesses.manage` (it opens the setup wizard's Plan & pricing step). The proposed Stripe plan guard allows it only once the server confirms
+  the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
 
 <!-- /coderabbit-ai-generated:v1 -->
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:180f99f71e1b817fa0ab138eb4a76155dd7e2e55b4e9587aa6edfc8fe7ad2373 -->
-
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice
   team keeps about the business, newest first, with who wrote each and when. Any admin who can view the business reads
   them; with `businesses.manage` an admin adds one (up to 2,000 characters) and removes their own, a Zella Voice owner
-  or super admin removes any, always with a reason. The business never sees them in its audit history or whole business exports.
-
-<!-- /coderabbit-ai-generated:v1 -->
+  or super admin removes any, always with a reason. Staff notes stay out of the business's audit history and exports.
 - **Support:** the business's newest 10 support tickets with their priority and status, in the Support page's words,
   and Open Support (`support.manage`), where tickets are answered.
 - **Activity:** each row shows what changed, before and after; the tab is hidden without `audit.view`; a separate

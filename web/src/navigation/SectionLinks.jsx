@@ -8,7 +8,11 @@ export function SectionLinks({ section, pages, active, onPick }) {
     <nav className="zs-section-links" aria-label={`${section} pages`}>
       {pages.map(({ page, title, href }) => (
         <a key={page} href={href} className="zs-section-link" aria-current={page === active ? "page" : undefined}
-          onClick={(e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); if (page !== active) onPick(page); }}>
+          onClick={(event) => {
+            if (!onPick || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (page !== active) onPick(page);
+          }}>
           {title}
         </a>
       ))}

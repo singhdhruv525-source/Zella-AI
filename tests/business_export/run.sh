@@ -18,8 +18,6 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_business_export.sql"; RB="$REPO/sql/rollback/zella_business_export_rollback.sql"
-NOTES="$REPO/sql/zella_business_staff_notes.sql"
-PRIVACY="$REPO/sql/zella_business_export_staff_notes.sql"; PRIVACY_RB="$REPO/sql/rollback/zella_business_export_staff_notes_rollback.sql"
 ADM=e6000000-0000-0000-0000-000000000001; OWN=e6000000-0000-0000-0000-000000000002; SUP=e6000000-0000-0000-0000-000000000003; OUT=e6000000-0000-0000-0000-000000000004
 q "insert into auth.users (id, email) values ('$ADM', 'support@zella.test'), ('$OWN', 'owner@zella.test'), ('$SUP', 'super@zella.test'), ('$OUT', 'someone@else.test');
    insert into public.platform_admins (user_id, role, is_active) values ('$ADM', 'support_admin', true), ('$OWN', 'zella_owner', true), ('$SUP', 'super_admin', true);
@@ -34,10 +32,6 @@ q "insert into public.integrations (business_id, provider, integration_type, cre
 q "insert into storage.objects (bucket_id, name) values ('business-documents', '$B/owner_identity/a.pdf'), ('record-files', '$B/r/b.png'), ('business-documents', '$O/owner_identity/c.pdf')" > /dev/null
 
 [ -z "$(q "select to_regclass('public.business_export_jobs')")" ] && ok "before: a whole business can't be exported (the gap)" || bad "before"
-out=$("${P[@]}" -d "$DB" -f "$NOTES" 2>&1)
-[[ "$out" == *"VERSION_MISMATCH: apply zella_business_export.sql"* ]] \
-  && [ -z "$(q "select to_regclass('public.business_staff_notes')")" ] \
-  && ok "staff notes cannot be enabled without the export selector" || bad "staff notes without exports: $out"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | grep -v NOTICE | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 [ "$(q "select public::text from storage.buckets where id = 'business-exports'")" = "false" ] && [ "$(q "select has_table_privilege('authenticated', 'public.business_export_jobs', 'select')::text || has_table_privilege('anon', 'public.business_export_jobs', 'select')::text")" = "falsefalse" ] && ok "the bucket is private and the jobs are server only" || bad "privacy"
@@ -53,25 +47,13 @@ q "update public.platform_admins set role = 'zella_owner' where user_id = '$SUP'
 [ "$(q "select public.zella_export_decide('$J2', '$SUP', true, null)")" = "approved" ] && ok "another owner approves the owner's own request" || bad "approve 2"
 c=$(q "select public.zella_export_claim()"); T=$(q "select '$c'::jsonb ->> 'token'"); CJ=$(q "select '$c'::jsonb ->> 'id'")
 [ "$CJ" = "$J" ] && [ "$(q "select status from public.business_export_jobs where id = '$J'")" = "running" ] && ok "a claim takes the oldest approved export" || bad "claim: $c"
-out=$("${P[@]}" -d "$DB" -f "$NOTES" 2>&1)
-[[ "$out" == *"VERSION_MISMATCH: apply zella_business_export_staff_notes.sql"* ]] \
-  && [ -z "$(q "select to_regclass('public.business_staff_notes')")" ] \
-  && ok "staff notes cannot be enabled before their export exclusion" || bad "staff notes migration: $out"
-"${P[@]}" -d "$DB" -f "$PRIVACY" && "${P[@]}" -d "$DB" -f "$PRIVACY" && "${P[@]}" -d "$DB" -f "$NOTES" || exit 1
-q "insert into public.business_staff_notes (business_id, body) values ('$B', 'Private staff note')" > /dev/null || exit 1
-out=$("${P[@]}" -d "$DB" -f "$PRIVACY_RB" 2>&1)
-[[ "$out" == *STAFF_NOTES_EXIST* ]] && ok "rollback cannot expose staff notes" || bad "staff notes rollback: $out"
 tabs=$(q "select array_to_string(public.zella_export_tables(), ',')")
-[[ ",$tabs," != *",integration_secrets,"* && ",$tabs," != *",crm_record_secrets,"* && ",$tabs," != *",business_export_jobs,"* && ",$tabs," != *",business_staff_notes,"* && ",$tabs," == *",calls,"* ]] && ok "secret tables are never exported" || bad "tables"
+[[ ",$tabs," != *",integration_secrets,"* && ",$tabs," != *",crm_record_secrets,"* && ",$tabs," != *",business_export_jobs,"* && ",$tabs," == *",calls,"* ]] && ok "secret tables are never exported" || bad "tables"
 rows() { q "select (public.zella_export_rows('$1', '$2', '$3', null, 100) -> 'rows')::text"; }
 r=$(rows $J $T calls)
 [[ "$r" == *"Caller said hello"* && "$r" != *recording_url* && "$r" != *rec.example* ]] && ok "calls come with transcripts in a plain industry, never with recording links" || bad "calls: $r"
 r=$(rows $J $T integrations); [[ "$r" == *'"provider": "test"'* && "$r" != *secret-value* && "$r" != *credentials* ]] && ok "secret columns are left out (the row itself is there)" || bad "integrations: $r"
 out=$(q "select public.zella_export_rows('$J', '$T', 'integration_secrets', null, 10)" 2>&1); [[ "$out" == *NOT_EXPORTED* ]] && ok "a secret table can't be asked for" || bad "secret table: $out"
-out=$(q "select public.zella_export_rows('$J', '$T', 'business_staff_notes', null, 10)" 2>&1)
-[[ "$out" == *NOT_EXPORTED* ]] && ok "staff notes cannot be requested directly" || bad "staff notes: $out"
-q "drop table public.business_staff_notes" > /dev/null || exit 1
-"${P[@]}" -d "$DB" -f "$PRIVACY_RB" && "${P[@]}" -d "$DB" -f "$PRIVACY_RB" || exit 1
 r=$(rows $J $T businesses); [[ "$r" == *"Export Test Studio"* && "$r" != *"Other Studio"* && "$r" != *"Export Dental Studio"* ]] && ok "the business's own row is exported, and no other business's" || bad "businesses: $r"
 [[ ",$tabs," == *",businesses,"* ]] && ok "businesses is among the exported tables" || bad "tables: $tabs"
 # each table is read from one copy taken for the export the first time it is read: rows changed, added or removed after

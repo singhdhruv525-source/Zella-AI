@@ -14,12 +14,16 @@
 --      reason. Needs businesses.manage. The note is kept and marked removed (removed notes aren't listed). Audited as
 --      business.note_removed with the reason.
 -- Each function checks the caller's admin role and permission itself (zella_admin_require), so the browser calls them
--- directly. Nothing else changes. Safe to re-run.
--- Requires sql/zella_business_export.sql, then sql/zella_business_export_staff_notes.sql.
--- Rollback: sql/rollback/zella_business_staff_notes_rollback.sql (drops the functions, keeps every note).
+-- directly. Safe to re-run after zella_business_export.sql.
+-- What an export never contains: the exclusions in zella_business_export.sql, plus business_staff_notes.
+-- Rollback: sql/rollback/zella_business_staff_notes_rollback.sql (drops the admin functions and restores the exporter
+-- exactly; the notes stay out of exports because their business_id column is renamed, so the exporter can't find them).
 begin;
 
-do $$ begin
+do $$
+declare
+  v_export regprocedure := to_regprocedure('public.zella_export_tables()');
+begin
   if to_regclass('public.businesses') is null then raise exception 'VERSION_MISMATCH: businesses is missing'; end if;
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_admin_audit(text,text,uuid,uuid,jsonb,jsonb)') is null
      or to_regprocedure('public.zella_admin_role()') is null then
@@ -28,6 +32,23 @@ do $$ begin
   if to_regclass('public.business_staff_notes') is not null and not exists (
        select 1 from information_schema.columns where table_schema = 'public' and table_name = 'business_staff_notes' and column_name = 'removed_reason') then
     raise exception 'VERSION_MISMATCH: a different business_staff_notes table already exists';
+  end if;
+  if v_export is null or md5(pg_get_functiondef(v_export)) not in (
+      'aba79deaddde7257e17b778805caa099', -- zella_business_export.sql
+      '691dbf2a9de58f442eaad6e7c5a7c3b6'  -- this file, on reapply
+  ) then
+    raise exception 'VERSION_MISMATCH: zella_export_tables() must match zella_business_export.sql or this file';
+  end if;
+  if md5(pg_get_functiondef(v_export)) = 'aba79deaddde7257e17b778805caa099' then
+    execute replace(pg_get_functiondef(v_export), '''business_export_jobs'')', '''business_export_jobs'', ''business_staff_notes'')');
+    if md5(pg_get_functiondef(v_export)) <> '691dbf2a9de58f442eaad6e7c5a7c3b6' then
+      raise exception 'PATCH_FAILED: zella_export_tables() did not get the staff notes exclusion';
+    end if;
+  end if;
+  -- Rollback archives the foreign key under a name the original exporter does not discover.
+  if exists (select 1 from information_schema.columns where table_schema = 'public'
+      and table_name = 'business_staff_notes' and column_name = 'archived_business_id') then
+    alter table public.business_staff_notes rename column archived_business_id to business_id;
   end if;
 end $$;
 
@@ -41,16 +62,6 @@ create table if not exists public.business_staff_notes (
   removed_by uuid,
   removed_reason text check (removed_reason is null or length(removed_reason) <= 300)
 );
--- Check once the table exists, so the export function can see whether it would include it.
-do $$ begin
-  if to_regprocedure('public.zella_export_tables()') is null then
-    raise exception 'VERSION_MISMATCH: apply zella_business_export.sql before enabling staff notes';
-  end if;
-  if ('business_staff_notes' = any (public.zella_export_tables())) is distinct from false then
-    raise exception 'VERSION_MISMATCH: apply zella_business_export_staff_notes.sql before enabling staff notes';
-  end if;
-end $$;
-
 create index if not exists business_staff_notes_business_idx on public.business_staff_notes (business_id, created_at desc) where removed_at is null;
 alter table public.business_staff_notes enable row level security;
 revoke all on table public.business_staff_notes from public, anon, authenticated;

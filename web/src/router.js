@@ -6,8 +6,6 @@ import { useEffect, useState } from "react";
 // (the reschedule, unsubscribe and /app links already rely on that).
 
 const EVENT = "zella:navigate";
-const HISTORY_EVENT = "zella:history";
-const HISTORY_POSITION = "zellaPosition";
 const LEAVE_MESSAGE = "You have unsaved changes. Leave this page and lose them?";
 
 // Forms with unsaved changes register a check; every navigation asks first.
@@ -20,38 +18,27 @@ export function addLeaveGuard(isDirty) {
   return () => guards.delete(isDirty);
 }
 
-let position;
-const historyState = (index) => ({ ...window.history.state, [HISTORY_POSITION]: index });
-
 const hasUnsaved = () => [...guards].some((g) => g());
 const mayLeave = () => !hasUnsaved() || window.confirm(LEAVE_MESSAGE);
 
 export function navigate(to, { replace = false, force = false } = {}) {
   if (to === window.location.pathname + window.location.search) return;
   if (!force && !mayLeave()) return;
-  const nextPosition = (position ?? 0) + (replace ? 0 : 1);
-  window.history[replace ? "replaceState" : "pushState"](historyState(nextPosition), "", to);
-  position = nextPosition;
+  window.history[replace ? "replaceState" : "pushState"](null, "", to);
   shownPath = to;
   window.dispatchEvent(new Event(EVENT));
 }
 
 if (typeof window !== "undefined") {
-  position = window.history.state?.[HISTORY_POSITION] ?? 0;
-  window.history.replaceState(historyState(position), "");
   // Back/Forward cannot be cancelled, so put the address back if the person stays.
   window.addEventListener("popstate", (event) => {
     const next = window.location.pathname + window.location.search;
-    const nextPosition = event.state?.[HISTORY_POSITION];
     if (hasUnsaved() && !window.confirm(LEAVE_MESSAGE)) {
-      position = (nextPosition ?? 0) + 1;
-      window.history.pushState(historyState(position), "", shownPath);
+      window.history.pushState(null, "", shownPath);
       event.stopImmediatePropagation();
       return;
     }
-    position = nextPosition;
     shownPath = next;
-    window.dispatchEvent(new Event(HISTORY_EVENT));
   }, true);
   // Closing the tab or reloading with unsaved changes: the browser asks.
   window.addEventListener("beforeunload", (event) => {
@@ -60,13 +47,6 @@ if (typeof window !== "undefined") {
       event.returnValue = "";
     }
   });
-}
-
-export function useHistoryNavigation(onHistory) {
-  useEffect(() => {
-    window.addEventListener(HISTORY_EVENT, onHistory);
-    return () => window.removeEventListener(HISTORY_EVENT, onHistory);
-  }, [onHistory]);
 }
 
 // The current path, updated on navigate() and on Back/Forward.
@@ -82,21 +62,6 @@ export function usePath() {
     };
   }, []);
   return path;
-}
-
-// The query can change without the pathname changing (for example, a link to a filtered list).
-export function useSearch() {
-  const [search, setSearch] = useState(window.location.search);
-  useEffect(() => {
-    const update = () => setSearch(window.location.search);
-    window.addEventListener("popstate", update);
-    window.addEventListener(EVENT, update);
-    return () => {
-      window.removeEventListener("popstate", update);
-      window.removeEventListener(EVENT, update);
-    };
-  }, []);
-  return search;
 }
 
 // "/app/settings/team/" -> ["app", "settings", "team"]. A badly encoded part (like "%" or "%E0%A4%A") is kept as

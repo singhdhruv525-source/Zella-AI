@@ -184,27 +184,35 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 | **Safe retry on Platform operations (OPS-05):** `sql/zella_retry_event_safe.sql` (built, not applied). `zella_retry_event` gains a reason argument and refuses an event that already acted; `zella_start_execution` refuses a run of an event that isn't claimed (EVENT_NOT_CLAIMED) or that names another business (EVENT_BUSINESS_MISMATCH), and the Event Router stops for that event instead of running its handler | Open, owner's approval | Goes live as one step, in this order: the n8n Event Router (re-import `n8n/workflows/zella-event-router.json`, so a refused start runs nothing), then the SQL, then the web app (it sends the reason; the old app's retry would fail until it is published). Rollback in reverse. Not covered: two workers that both hold a claim (the 10 minute reclaim); claims carry no owner token yet |
 | **Status page honesty (OPS-01, OPS-02):** production's `/status` says "Everything is working" although every check and job is off (read 16 Nov 2026). `sql/zella_status_honest.sql` built, not applied | Open, owner's approval | Apply with the web app (either order). Once applied, `/status` will read "Not every part is checked right now" until the provider checks and the `zella_dispatch` job are switched on (PLT-07). |
 | **Business moments** (record day, call surge, weekend on call gaps): `sql/zella_business_moments.sql` applied 15 Nov 2026 and added to the hourly group; in app notifications only | Open, owner's approval | They run only once the timed job `zella_jobs_hourly` is switched on (it is off in production, like most timed jobs; only `zella_usage_thresholds` and `zella_billing_reconcile` are active). Later moments need data the app doesn't keep yet (recall due dates, seasonal demand such as tax season). |
-| **Plan changes for a business paying through Stripe** (CodeRabbit on PR #155, 29 Nov 2026): the setup wizard's Plan & pricing step, which the business page's Change plan opens, saves a new local plan version through `zella_admin_plan_save`, which doesn't refuse a business with a Stripe subscription; such a change should go through `zella_admin_plan_change_start` (Stripe's preview, the owner confirms). The gap was there before (the step was already reachable). No business pays through Stripe today (`payments_live` is off) | Open | Before payments go live: a guarded database change so `zella_admin_plan_save` refuses (or redirects) a business with a Stripe subscription, and the Billing tab offers the Stripe plan change instead. Needs the owner's approval (production migration) |
+<!-- coderabbit-ai-generated:v1 -->
 
-## 5. Decisions
+<!-- coderabbit-ai-generated-section:v1:6e5b277f12a94322db00d37eea7cddebd048cecc2fe96e03c66e01e4ad558150 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:89d71742008f7185e0675bf9134c0dfdd2011113a70d0d2a1d0df2efef25fdbb -->
+<!-- coderabbit-ai-generated-section:v1:44475789537561584405377fe5587ab23fd1313fd118d63234da08006668f4bd -->
 
-The Billing tab hides Change plan when Stripe is active or the subscription check is unavailable. The setup step
-is still reachable directly. The owner still needs to choose whether a save for a subscribed business is refused
-or updates Stripe in the same operation. Saving Hours & services leaves schedules with split shifts intact.
+**Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
+
+**Stripe Checkout and plan versions (CodeRabbit on PR #158, 30 Nov 2026; pending owner decision).** A Checkout for plan P can complete after a local save made plan Q, so Stripe bills P while allowances follow Q; and while a business has no subscription row, a plan save and its first checkout completion aren't serialized (the checkout insert doesn't take the `zella_business_plan:` advisory lock). CodeRabbit's automatic fixer started a payment change for this inside the smaller fixes PR; it was left out (wrong place, and a product decision). Before payments go live, choose the rule (refuse or reconcile a completion whose plan is no longer current, or block saves while a checkout is pending) and build it with the Stripe plan guard, guarded and tested, with the owner's approval.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+## 5. Decisions
 
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d43469ed12d2e1488f253f8f26a7e1dd99ce4753b70459b0f45a15d71c279564 -->
+
 - **The business page is where a business is run (owner, 29 Nov 2026, "go ahead" on the admin dashboard review):**
   the review asked for (1) the business page as the control centre, (2) Settings cut to platform wide rules, (3) a
   menu of 10 items, (4) the setup wizard split into one file per step, and the daily job switch (owner's approval).
@@ -213,6 +221,9 @@ most often needed:
   (`/businesses/<id>/setup/<step>`), and Overview ordered by what needs attention. Private staff notes are their own pull
   request (`sql/zella_business_staff_notes.sql`, built, not applied; their audit rows leave `business_id` empty because
   a business's members can read audit rows with their business, checked read only in production 29 Nov 2026).
+  The same file keeps the notes out of whole business exports (it adds the table to `zella_export_tables()`'s
+  exclusions, checked after the change; its rollback restores the exporter and renames the notes' business_id so the
+  exporter can't pick them up).
   Replacing the Phone tab's Connection records card with the shared connection state is still to do.
   Steps 2 and 3 are built in the admin menu pull request (frontend only): the ten menu sections with links between a
   section's pages (every page keeps its address and permission), and 14 Settings pages that repeated a menu page
@@ -225,12 +236,19 @@ most often needed:
   state on Platform operations. Page crawl of the whole stack (29 Nov 2026, `glitch-sweep.cjs admin --no-axe`, local,
   on an isolated database from 5 Nov with test data only): 79 pages, no crash, error screen or Page not found; the
   failed calls were functions that database doesn't have; Plans and Businesses tables scroll inside their own box at
-  1280 wide (the page doesn't); "Continue setup" on Overview was cut off and is fixed. The setup wizard is split (its
-  own pull request, no change in behaviour): `CreateBusinessWizard.jsx` keeps the wizard itself (592 lines, was 2,434)
-  and each step is a file in `web/src/wizard/` (shared options in `options.js`, the saved setup in `setupData.js`, form
-  parts in `fields.jsx`, `callOwnerFunction` in `api.js`, still exported from `CreateBusinessWizard.jsx` for the pages
-  that import it there). Still to do: the same crawl on a current copy of production's schema, with axe. The review itself:
+  1280 wide (the page doesn't); "Continue setup" on Overview was cut off and is fixed here. The setup wizard is split (its own pull request, no
+  change in behaviour): `CreateBusinessWizard.jsx` keeps the wizard itself (592 lines, was 2,434) and each step is a
+  file in `web/src/wizard/` (shared options in `options.js`, the saved setup in `setupData.js`, form parts in
+  `fields.jsx`, `callOwnerFunction` in `api.js`, still exported from `CreateBusinessWizard.jsx` for the pages that
+  import it there). CodeRabbit's review of the moved code found older wizard bugs, kept out of the move and still to
+  fix in their own pull request: the AI receptionist step's restrictions box and the daily report's period selector
+  have no accessible name; copying hours to other days doesn't keep each day's open or closed state; saving Hours &
+  services turns a day with two opening periods into one. Considered and kept: the Businesses list keeps its filters
+  when an admin leaves and comes back (by design; Clear filters is on the page). Still to do: the same crawl on a
+  current copy of production's schema, with axe. The review itself:
   https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
   all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):
   - Under 768 wide both apps get a bottom bar (five tabs), a side panel from More, bottom sheets, a sticky main
@@ -571,17 +589,10 @@ most often needed:
   are retried, by Retry step or by the timed job zella_provisioning_retry (off until the owner switches it on, at most 3
   tries each). The invitation email and provider steps are never retried on their own. Default, owner can change.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:cc3e46bc1173283ac3cbf55d38006619746ac8ce74cbf0638164ed2176c3e787 -->
-
 - **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
-  Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries.
-  Apply the export privacy migration before enabling private platform staff notes, so exports exclude them.
-  Default, owner can change.
-
-<!-- /coderabbit-ai-generated:v1 -->
+  Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
+  owner can change.
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,

@@ -157,7 +157,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
             : data?.available && !scopeUnsupported ? `Showing one business: ${docs[0]?.business_name ?? "this business"}.` : "Filtered to one business."}</span>{" "}
           <button type="button" className="owner-secondary-button op-small" onClick={() => {
             setBusiness(null);
-            window.history.replaceState(window.history.state, "", window.location.pathname);
+            window.history.replaceState(null, "", window.location.pathname);
           }}>Show all</button>
         </div>
       )}

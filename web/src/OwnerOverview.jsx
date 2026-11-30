@@ -42,8 +42,8 @@ const loadOverview = () => callOwnerFunction("overview_data");
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
 // (the server refuses the writes anyway).
 // refreshRef: given the page's refresh (a promise that settles when the read has finished), for pull to refresh
-// links: where each number leads ({ businesses, drafts, receptionists, calls, support }), each an href and callback or
-// null when this admin may not open that page; a number without one is not interactive.
+// links: where each number leads ({ businesses, drafts, receptionists, calls, support }), each with an href and
+// an optional same-tab action, or null when this admin may not open that page.
 export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onContinueSetup, onNavigate, refreshRef, links = {} }) {
   // the last good answer stays on screen when a refresh fails, marked as possibly out of date (admin/loadState.jsx)
   const r = useRefreshable(loadOverview);
