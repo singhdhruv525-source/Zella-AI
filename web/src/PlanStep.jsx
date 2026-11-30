@@ -54,6 +54,7 @@ export async function loadPlanInfo(businessId) {
     if (/NOT_ALLOWED/.test(error.message)) return { denied: true };
     throw new Error(friendlyError(error));
   }
+  if (data == null) throw new Error("Subscription status unavailable");
   return data;
 }
 

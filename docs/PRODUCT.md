@@ -488,11 +488,13 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
+<!-- coderabbit-ai-generated-section:v1:697c9d9f47c20629e7f1e43b9219c6f98088f203d332c848e7514d912bbf3256 -->
 
 - **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
-  (`billing.view`). The proposed Stripe plan guard allows Change plan only for billing admins once the server confirms
-  the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+  (`billing.view`). Change plan opens the local editor only when the server confirms the business has no current
+  Stripe subscription and the admin can edit. If the server cannot confirm the status, Billing says it is unavailable.
+  For Stripe subscriptions, the server can stage proposed terms and publish them after the matching payment; that
+  workflow has no admin screen yet. Payments, refunds and disputes stay on Plans & subscriptions.
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice

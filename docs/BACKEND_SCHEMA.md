@@ -4538,6 +4538,10 @@ Each reconciliation run (Stripe objects against our rows, or the ledger balance)
 - Primary key: `id`.
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e8522ed5bb71facf09f2ebb7b1a3b5a2506bbfcd3efb40bec231a6c65c80061f -->
+
 ### `billing_plan_changes`
 
 Upgrades and downgrades through Stripe: from and to plan version, Stripe's previewed prorated amount and its proration time, the owner's confirmation, the schedule for a downgrade. One open per subscription. Server only.
@@ -4548,7 +4552,7 @@ Upgrades and downgrades through Stripe: from and to plan version, Stripe's previ
 | `business_id` | uuid | yes |  |
 | `subscription_id` | uuid | yes |  |
 | `from_plan_id` | uuid | yes |  |
-| `to_plan_id` | uuid | yes |  |
+| `to_plan_id` | uuid |  |  |
 | `direction` | text | yes |  |
 | `status` | text | yes | 'preparing' |
 | `proration_date` | bigint |  |  |
@@ -4562,6 +4566,7 @@ Upgrades and downgrades through Stripe: from and to plan version, Stripe's previ
 | `confirmed_by` | uuid |  |  |
 | `created_at` | timestamp with time zone | yes | now() |
 | `updated_at` | timestamp with time zone | yes | now() |
+| `target_terms` | jsonb |  |  |
 
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete restrict).
@@ -4569,6 +4574,8 @@ Upgrades and downgrades through Stripe: from and to plan version, Stripe's previ
 - `subscription_id` → `public.subscriptions` (on delete restrict).
 - `to_plan_id` → `public.business_plans` (on delete restrict).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### `money_ledger`
 
@@ -5252,6 +5259,10 @@ Functions callable by neither are for the server key, triggers and jobs only.
 
 ### `zella_admin_*` (81)
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:cc7f1b9e0ce944742214d6721f13e55afb34ad39ea52a439709b3a9a0494ebd6 -->
+
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_admin_acknowledge_alert(p_alert_id uuid)` | boolean | yes | signed in |
@@ -5304,6 +5315,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_pack_grant(p_business_id uuid, p_pack_code text, p_reason text, p_idempotency_key text)` | jsonb | yes | signed in |
 | `zella_admin_plan_change_cancel(p_change_id uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_plan_change_start(p_business_id uuid, p_plan_id uuid, p_reason text)` | jsonb | yes | signed in |
+| `zella_admin_plan_change_start(p_business_id uuid, p_values jsonb, p_acknowledgements jsonb, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_plan_get(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_plan_save(p_business_id uuid, p_values jsonb, p_acknowledgements jsonb, p_idempotency_key text)` | jsonb | yes | signed in |
 | `zella_admin_platform_email_detail(p_id uuid)` | jsonb | yes | signed in |
@@ -5335,6 +5347,8 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_voice_alerts()` | jsonb | yes | signed in |
 | `zella_admin_voice_overview(p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_admin_weekly_reports(p_limit integer)` | jsonb | yes | signed in |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### `zella_ai_*` (8)
 
@@ -6583,6 +6597,10 @@ Functions callable by neither are for the server key, triggers and jobs only.
 
 ### `zella_stripe_*` (69)
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d6eef508ee8277a9cb048c451b4cdfe00babf786a1af57f5b35121e94cce0067 -->
+
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_stripe_after_cancel(r billing_outbox)` | void | yes | server only |
@@ -6653,7 +6671,10 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_stripe_on_refund_failed(e billing_events, o jsonb)` | text | yes | server only |
 | `zella_stripe_on_refund_updated(e billing_events, o jsonb)` | text | yes | server only |
 | `zella_stripe_payment_problem(e billing_events, o jsonb, p_kind text)` | text | yes | server only |
+| `zella_stripe_publish_plan_target(c billing_plan_changes, p_effective_from timestamp with time zone)` | business_plans |  | server only |
 | `zella_stripe_quarantine(p_event_id uuid, p_business_id uuid, p_reason text, p_detail jsonb)` | uuid | yes | server only |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### `zella_subscription_*` (3)
 

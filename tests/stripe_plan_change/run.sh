@@ -15,7 +15,10 @@ inv() { echo "{\"id\":\"$1\",\"object\":\"invoice\",\"status\":\"paid\",\"curren
 [ "$(zf_apply evt_u0 invoice.paid "$(inv in_U0 1000 price_PC)")" = "quarantined" ] && ok "before: an upgrade's invoice can't be granted" || bad "before"
 zf_cycle zella_stripe_plan_change zella_stripe_plan_change_rollback 'public.zella_stripe_grant_subscription_update(jsonb,jsonb)' '^zella_(admin_plan_change|plan_change_next|owner_plan_change|stripe_(after_change_price|after_preview|after_schedule|failed_upgrade|grant_subscription_update|on_customer_subscription_updated|on_customer_subscription_pending))'
 admin=f5000000-0000-0000-0000-000000000001; ro=f5000000-0000-0000-0000-000000000002
-q "insert into auth.users (id, email) values ('$admin', 'owner@change.test'), ('$ro', 'ro@change.test'); insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner'), ('$ro', 'read_only_admin')" > /dev/null
+q "insert into auth.users (id, email, email_confirmed_at) values ('$admin', 'owner@change.test', now()), ('$ro', 'ro@change.test', now());
+   insert into auth.identities (user_id, provider, identity_data)
+   select id, 'email', jsonb_build_object('email', email, 'email_verified', true) from auth.users where id in ('$admin', '$ro');
+   insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner'), ('$ro', 'read_only_admin')" > /dev/null || exit 1
 [ "$(as_user_e "$ro" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'More minutes needed')")" = "NOT_ALLOWED" ] && ok "an admin without billing.manage can't start a change" || bad "ro"
 [ "$(as_user_e "$u" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'More minutes needed')")" = "NOT_ALLOWED" ] && ok "a business owner can't start one" || bad "owner start"
 [ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'no')")" = "REASON_REQUIRED" ] && ok "a reason is required" || bad "reason"
@@ -81,4 +84,53 @@ q "select public.zella_billing_outbox_result('$rel2', false, null, '{\"type\":\"
   && [ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_cancel('$dn2', 'Owner asked to keep the plan')")" = "RELEASE_REFUSED" ] \
   && ok "a release Stripe refuses is recorded on the change, and cancelling again says so (never a release that won't run)" || bad "release refused"
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while changes exist" || bad "rollback data"
+# Draft terms use the same plan validation and permissions, without creating a local plan version.
+"${P[@]}" -d "$DB" -f "$ZF_REPO/sql/zella_stripe_plan_guard.sql" > /dev/null || exit 1
+zf_cycle zella_stripe_plan_targets zella_stripe_plan_targets_rollback 'public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)' '^zella_(admin_plan_change|owner_plan_change|plan_change_next|stripe_(grant_subscription|after_schedule|on_customer_subscription_updated|publish_plan_target))'
+b=$(zf_business "Draft Terms"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 DT
+q "update public.subscriptions set metadata = '{\"stripe_item\":\"si_DT\",\"stripe_price\":\"price_DT\"}' where business_id = '$b';
+   select public.zella_stripe_link_add('prod_DT', 'product', '$b', false)" > /dev/null
+terms='{"tier":"base","billing_interval":"monthly","price_cents":59900,"setup_fee_cents":0,"minutes":900,"texts":200,"emails":200,"team_seats":3,"phone_numbers":1,"locations":1,"languages":["en"]}'
+acks='{"costs_not_configured":"Reviewed fixture costs","loss":"Reviewed fixture costs","below_target_margin":"Reviewed fixture costs"}'
+args="'$b', '$terms'::jsonb, '$acks'::jsonb, 'More minutes needed'"
+[ "$(as_user_e "$ro" aal2 "select public.zella_admin_plan_change_start($args)")" = "NOT_ALLOWED" ] && ok "only billing admins can stage terms" || bad "draft auth"
+[ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_save('$b', '$terms', '$acks', 'local-draft-blocked')")" = "STRIPE_PLAN_MANAGED" ] && ok "draft workflow preserves the direct save guard" || bad "direct save"
+[ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_start('$b', '{}'::jsonb, '$acks', 'Invalid terms')")" = "INVALID_PLAN" ] && ok "drafts validate plan terms" || bad "draft validation"
+up=$(as_user "$admin" aal2 "select public.zella_admin_plan_change_start($args) ->> 'change_id'")
+[ -n "$up" ] || exit 1
+current_plan() { q "select (public.zella_billing_plan_current('$b')).id"; }
+[ "$(current_plan)" = "$plan" ] && [ "$(q "select count(*) from public.business_plans where business_id = '$b'")" = "1" ] &&
+  [ "$(q "select idempotency_key from public.billing_outbox where local_id = '$up'")" = "price:$up" ] && ok "staged terms queue a Price but leave the local plan unchanged" || bad "draft visibility"
+zf_sent "$b" price_DT2 '{"unit_amount":59900}' > /dev/null; zf_sent "$b" upcoming_DT2 '{"total":1000}' > /dev/null
+[ "$(as_user "$u" aal2 "select public.zella_owner_plan_change('$b') #>> '{plan,minutes}'")" = "900" ] && ok "the owner sees the proposed terms" || bad "draft preview"
+[ "$(as_user "$u" aal2 "select public.zella_owner_plan_change_confirm('$b', '$up') ->> 'status'")" = "confirmed" ] &&
+  [ "$(current_plan)" = "$plan" ] && ok "owner confirmation does not publish the draft" || bad "draft confirmation"
+zf_sent "$b" sub_DT '{}' > /dev/null
+draft_invoice() { inv "$1" "$2" "$3" | sed 's/cus_PC/cus_DT/g; s/sub_PC/sub_DT/g'; }
+[ "$(zf_apply evt_dt0 invoice.paid "$(draft_invoice in_DT0 1000 price_DT)")" = "quarantined" ] &&
+  [ "$(current_plan)" = "$plan" ] && ok "a payment without the target Price leaves the plan unchanged" || bad "wrong draft price"
+[ "$(zf_apply evt_dt1 invoice.paid "$(draft_invoice in_DT1 1000 price_DT2)")" = "applied" ] &&
+  [ "$(current_plan)" = "$up" ] &&
+  [ "$(q "select business_plan_id from public.billing_periods where business_id = '$b'")" = "$plan" ] &&
+  ok "the matching paid upgrade publishes the immutable plan and preserves the period snapshot" || bad "publish upgrade: $(q "select error from public.billing_events where external_event_id = 'evt_dt1'")"
+
+# A draft downgrade stays staged after setting the schedule and after a subscription update; only renewal publishes it.
+down_terms=${terms/59900/39900}
+down=$(as_user "$admin" aal2 "select public.zella_admin_plan_change_start('$b', '$down_terms'::jsonb, '$acks', 'Reduce the monthly price') ->> 'change_id'")
+[ -n "$down" ] || exit 1
+zf_sent "$b" price_DT3 '{"unit_amount":39900}' > /dev/null; zf_sent "$b" sub_sched_DT '{}' > /dev/null; zf_sent "$b" sub_sched_DT '{}' > /dev/null
+[ "$(q "select status from public.billing_plan_changes where id = '$down'")" = "scheduled" ] &&
+  [ "$(current_plan)" = "$up" ] && ok "scheduling the downgrade leaves the active plan in place" || bad "schedule draft"
+[ "$(zf_apply evt_dt2 customer.subscription.updated '{"id":"sub_DT","object":"subscription","status":"active","livemode":false,"items":{"data":[{"id":"si_DT","price":{"id":"price_DT3"}}]}}')" = "applied" ] &&
+  [ "$(current_plan)" = "$up" ] && [ "$(q "select status from public.billing_plan_changes where id = '$down'")" = "scheduled" ] &&
+  ok "a subscription update alone does not publish the downgrade" || bad "draft subscription update"
+start=$(q "select extract(epoch from date_trunc('second', current_period_end))::bigint from public.subscriptions where business_id = '$b'")
+end=$((start + 30 * 86400))
+renew="{\"id\":\"in_DT2\",\"object\":\"invoice\",\"status\":\"paid\",\"currency\":\"usd\",\"amount_paid\":39900,\"amount_due\":39900,\"total\":39900,\"customer\":\"cus_DT\",\"billing_reason\":\"subscription_cycle\",\"livemode\":false,\"parent\":{\"subscription_details\":{\"subscription\":\"sub_DT\"}},\"lines\":{\"data\":[{\"amount\":39900,\"period\":{\"start\":$start,\"end\":$end},\"pricing\":{\"price_details\":{\"price\":\"price_DT3\"}}}],\"has_more\":false}}"
+[ "$(zf_apply evt_dt3 invoice.paid "$renew")" = "applied" ] &&
+  [ "$(current_plan)" = "$down" ] &&
+  [ "$(q "select business_plan_id from public.billing_periods where business_id = '$b' order by period_start desc limit 1")" = "$down" ] &&
+  ok "the paid renewal publishes the downgrade and opens the period on its terms" || bad "publish downgrade: $(q "select error from public.billing_events where external_event_id = 'evt_dt3'")"
+out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_plan_targets_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "rollback preserves Stripe target history" || bad "target rollback data"
 echo "$fails failed"; [ "$fails" = 0 ]

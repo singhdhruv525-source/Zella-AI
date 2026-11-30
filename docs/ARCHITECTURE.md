@@ -1605,7 +1605,15 @@ Pack prices are fixed for every business. Packs are charged when bought. Unused 
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3b5f13bd06eaff5a9181eeb852ad6584476e2ec437a280f4322f1bbe5f9bb854 -->
+
+For a Stripe subscription, a billing admin submits proposed terms, warning acknowledgements and a reason to the Stripe plan change RPC. The proposal is separate from the current plan. A matching paid upgrade invoice publishes the new plan and adds the prorated allowance; a matching paid downgrade renewal publishes the plan for the new period. See [Stripe plan changes](PAYMENTS_ARCHITECTURE.md#66-upgrade-and-downgrade-req-bil-30).
+
 ### 17.9 Refunds and cancellation
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 | ID | Requirement |
 |---|---|

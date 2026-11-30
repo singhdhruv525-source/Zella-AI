@@ -10,7 +10,7 @@ import { GrantPack, PlanCard, UsageCard } from "./OverviewCards";
 import { Card, Empty } from "./shared";
 
 function PlanAction({ businessId, edit }) {
-  const [info, setInfo] = useState(null);
+  const [info, setInfo] = useState(undefined);
   useEffect(() => {
     let current = true;
     loadPlanInfo(businessId).then(
@@ -20,10 +20,10 @@ function PlanAction({ businessId, edit }) {
     return () => { current = false; };
   }, [businessId]);
 
-  if (!info || info.denied) return null;
-  if (info.stripe_managed) return <span>Managed through Stripe</span>;
-  if (info.stripe_managed !== false) return <span>Subscription status unavailable</span>;
-  return info.can_edit ? edit("plan", "Change plan") : null;
+  if (info === undefined || info?.denied) return null;
+  if (info?.stripe_managed === true) return <span>Managed through Stripe</span>;
+  if (info?.stripe_managed !== false) return <span>Subscription status unavailable</span>;
+  return info.can_edit === true ? edit("plan", "Change plan") : null;
 }
 
 export default function BillingTab({ data, businessId, can, load, edit }) {
