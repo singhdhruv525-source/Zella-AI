@@ -1562,8 +1562,10 @@ async function overviewData(admin: SupabaseClient) {
     admin.from("integrations")
       .select("id, business_id, provider, integration_type, status, error_message, updated_at")
       .in("status", ["error", "disconnected"]),
+    // "Recent activity" is what admins did: the database's own system records (no person) stay in the audit log
     admin.from("audit_logs")
       .select("id, action, business_id, user_id, entity_type, created_at")
+      .not("user_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(12),
   ]);

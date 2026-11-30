@@ -1,12 +1,16 @@
 import { useEffect } from "react";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { actionLabel, stageLabel, stageTone, timeAgo, formatDate } from "./ownerFormat";
+import { stageLabel, stageTone, timeAgo, formatDate } from "./ownerFormat";
+// the shared audit words (catalog.json): system records name the table they changed
+import { actionLabel } from "./copy/auditActions";
+import { navigate } from "./router";
+import { needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
 // The one KPI card shared by every admin page (docs/DESIGN_SYSTEM.md).
-import { Metric } from "./admin/adminOps";
+import { Metric, rpc } from "./admin/adminOps";
 import { Icon } from "./BusinessUI";
 
 const ATTENTION_LABELS = {
@@ -16,9 +20,9 @@ const ATTENTION_LABELS = {
   setup_failed: "Setup failed",
 };
 
-function Panel({ title, description, action, children }) {
+function Panel({ id, title, description, action, children }) {
   return (
-    <section className="owner-panel">
+    <section className="owner-panel" id={id}>
       <div className="owner-panel-heading">
         <div>
           <h2>{title}</h2>
@@ -38,6 +42,8 @@ export function Pill({ tone = "neutral", children }) {
 }
 
 const loadOverview = () => callOwnerFunction("overview_data");
+// what is waiting for a person, decided by the database (sql/zella_admin_attention.sql)
+const loadAttention = () => rpc("zella_admin_attention");
 
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
 // (the server refuses the writes anyway).
@@ -48,8 +54,10 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   // the last good answer stays on screen when a refresh fails, marked as possibly out of date (admin/loadState.jsx)
   const r = useRefreshable(loadOverview);
   const { data, loading } = r;
-  const load = r.reload;
-  useEffect(() => { refreshRef?.(() => r.reload()); return () => refreshRef?.(undefined); }, [refreshRef, r.reload]);
+  const att = useRefreshable(loadAttention);
+  const reloadAttention = att.reload;
+  const load = () => { reloadAttention(); return r.reload(); };
+  useEffect(() => { refreshRef?.(() => Promise.all([r.reload(), reloadAttention()])); return () => refreshRef?.(undefined); }, [refreshRef, r.reload, reloadAttention]);
 
   const s = data?.stats;
   // a missing or unloaded number shows "—", never a made-up 0; counts get the locale's thousands separator (3,182)
@@ -57,6 +65,12 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const show = (value) => count(metric(value, r));
   const list = (key) => (Array.isArray(data?.[key]) ? data[key] : null);
   const maxFunnel = Math.max(1, ...(data?.funnel ?? []).map((f) => f.count));
+  // "Needs you": the database's list plus the businesses blocked from going live (one meaning: waiting for a person)
+  const attItems = Array.isArray(att.data) ? att.data : null;
+  const blocked = list("attention")?.length ?? null;
+  const needsYou = needsYouRows(attItems, blocked);
+  const needsYouCount = needsYouTotal(attItems, blocked);
+  const needsYouBusy = r.status === "loading" || att.status === "loading";
 
   return (
     <section className="owner-page">
@@ -92,14 +106,45 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
       <div className="owner-stat-grid">
         <Metric label="Calls, last 30 days" value={show(s?.callsLast30Days)} note={`${show(s?.aiCallsLast30Days)} handled by AI receptionists`} {...links.calls} />
         <Metric label="Open support tickets" value={show(s?.openTickets)} note="Open or in progress" {...links.support} />
-        <Metric label="Needs attention" value={show(list("attention")?.length)} note="Failed invites, errors" />
+        <Metric label="Needs you" value={needsYouBusy ? "…" : needsYouCount === null ? "Not available" : count(needsYouCount)}
+          note={att.status === "failed" ? "Partly counted" : "Decisions and problems waiting"} tone={needsYouCount > 0 ? "warning" : undefined} />
         <Metric label="Suspended / canceling" value={r.status === "loading" ? "…" : `${show(s?.suspended)} / ${show(s?.cancelling)}`} note={`${show(s?.cancelled)} canceled`} />
       </div>
 
+      <Panel title="Needs you" description="Decisions and problems waiting for a person, most urgent first">
+        {att.status === "failed" && (
+          <p className="op-muted op-gap" role="status">Only part of this list could be loaded: {att.error}</p>
+        )}
+        {needsYou.length ? (
+          <ul className="op-list">
+            {needsYou.map((row) => (
+              <li key={row.kind}>
+                <div>
+                  <strong>{row.label}</strong>
+                  <span>{count(row.count)}{row.oldestAt ? `, oldest ${timeAgo(row.oldestAt)}` : ""}</span>
+                </div>
+                {row.path ? (
+                  <a className="op-link" href={row.path} onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate(row.path);
+                  }} aria-label={`Open: ${row.label}`}>Open</a>
+                ) : row.kind === "blocked" ? (
+                  <a className="op-link" href="#blocked-from-going-live" aria-label="Show the businesses blocked from going live">Show</a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="op-empty">{needsYouBusy ? "Loading…" : needsYouCount === null ? "Not available: this list couldn't be loaded." : "Nothing is waiting for you right now."}</div>
+        )}
+      </Panel>
+
       <div className="op-grid">
         <Panel
-          title="Needs attention"
-          description="Problems that block a client from going live"
+          id="blocked-from-going-live"
+          title="Blocked from going live"
+          description="Businesses that can't go live until this is fixed"
         >
           {data?.attention?.length ? (
             <ul className="op-list">
@@ -117,7 +162,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
               ))}
             </ul>
           ) : (
-            <div className="op-empty">{emptyText(r, list("attention") ? "Nothing needs attention right now." : "Not reported.", "the overview")}</div>
+            <div className="op-empty">{emptyText(r, list("attention") ? "No business is blocked from going live." : "Not reported.", "the overview")}</div>
           )}
         </Panel>
 
@@ -185,10 +230,10 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
               {data.activity.map((log) => (
                 <li key={log.id}>
                   <div>
-                    <strong>{actionLabel(log.action)}</strong>
+                    <strong>{actionLabel(log.action, log.entity_type)}</strong>
                     <span>
                       {log.business_name ? `${log.business_name}, ` : ""}
-                      {log.actor ?? "Unknown user"}, {timeAgo(log.created_at)}
+                      {log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")}, {timeAgo(log.created_at)}
                     </span>
                   </div>
                 </li>
