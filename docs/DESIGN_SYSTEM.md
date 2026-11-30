@@ -100,6 +100,19 @@ items that people judge one at a time:
 fade into `--zella-bg` to show it scrolls, and the open tab is scrolled into view. Other pages' tabs (`adminOps.jsx`)
 are not changed by this.
 
+**Section links** (`web/src/navigation/SectionLinks.jsx`, `.zs-section-links`): the pages of one admin menu section,
+as a row of pill links in one outlined capsule above the page heading; the open page is `--zella-primary-soft` with
+`--zella-primary` text and `aria-current="page"`. They are links between pages, not tabs inside a page (a page's own
+tabs sit below its heading). On a phone the row scrolls sideways inside itself.
+
+**Manage menu** (`web/src/business/ManageMenu.jsx`, `.bd-manage-menu` in `businessDetail.css`): a secondary button
+with `expand_more` in the page header that opens a menu of a record's lifecycle actions (WAI-ARIA menu button:
+Enter, Space or Arrow Down opens it on the first item, arrow keys, Home and End move, Escape closes it and returns
+focus, and Tab or Shift+Tab closes it as focus leaves the menu). A click outside also closes it. Each item is a bold
+label and one secondary line saying what it does; a destructive one's label is `--zella-danger`. It opens like the
+alerts bell panel (200ms, the one curve, none with reduced motion) and sits above the tabs and cards. Each item opens
+the page's confirm dialog without acting on its own. Closing the dialog returns focus to Manage when it is available.
+
 ## Components added with the owner onboarding journey
 
 - **Progress steps** (`web/src/onboarding/ProgressSteps.jsx`, `.zv-progress` in `onboarding/onboarding.css`): "Step 3 of 7" and the step's name, a mocha bar with `role="progressbar"` and an accessible value text, and one dot per step (done, here, to come). The words carry the meaning; the bar and dots back them up. Give it `screens` and the `current` index.
@@ -251,10 +264,14 @@ and security stay plain and serious, one line each (see Writing guide above):
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:59325a1dd463eefbd1facd16165c37a4957742e85e1216851bbfb54398954d18 -->
+
 | Component | What it does |
 | --- | --- |
 | `PageHeader({ eyebrow, title, description, actions, updatedAt, onRefresh })` | The eyebrow is the sidebar group (Businesses, Configuration, AI & communications, Operations, Administration); the H1 is the sidebar label. "Updated 2:44 PM" and a small Refresh button sit in the header actions, left of the single primary button. Cards don't carry their own Refresh. |
-| `Metric({ label, value, note, onClick })` and `.owner-stat-card` | One KPI card: label 13px secondary, value 32px medium (500) with tabular figures and a thousands comma, one line of note 12px (ellipsis; two lines on a phone), a fixed minimum height, no coloured icon tiles. A card that filters the list is a real button (`onClick`) with a chevron, hover border and focus ring. |
+| `Metric({ label, value, note, href, onClick })` and `.owner-stat-card` | One KPI card: label 13px secondary, value 32px medium (500) with tabular figures and a thousands comma, one line of note 12px (ellipsis; two lines on a phone), a fixed minimum height, no coloured icon tiles. A card that filters the list is a real button (`onClick`) with a chevron, hover border and focus ring. A card that navigates uses a link (`href`) with the same styling. |
 | `DataTable({ columns, rows, cards, selected })` | Columns are `[header, cell, className, label]`. Use `num` for numbers (right aligned, tabular) and `col-actions` for the action cell. With `cards`, each row becomes a card under 600px, labelled from `data-label`. Tables that stay tables on a phone fade at the right edge. |
 | `Pager` | The one table footer (`.owner-table-foot`): "Showing 1 to 25 of 96" (or "3 shown") on the left, Previous and Next small buttons on the right, chevrons only under 600px. |
 | `Drawer({ eyebrow, title, status, footer })` | A side panel: a 12px eyebrow ("Plan"), the title (the business name) at 18px, an optional status badge, and a sticky footer for its actions. Facts inside are a two column list (`.ao-facts`); sections use `.drawer-section h3`. |
@@ -265,6 +282,8 @@ All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styl
 | Banners: `.banner-info`, `.owner-info-banner`, `.banner-warning` | An `info` icon (20px), the lead phrase in the tone colour at 600, the rest in body text at 400. In the admin an information note is neutral (see "Admin pages polish"). Two lines at most; more goes in a disclosure. `.banner-warning` is for inline notices next to a table ("1 job is not in the state recorded for it"). |
 | Settings: `SettingRow`, `SectionSaveBar`, `MissingSettings` (`web/src/settings/SettingsKit.jsx`) | A compact row: label and help on the left (40%), the control on the right (numbers at most 240px wide), the setting key in a "Technical details" disclosure. One sticky save bar per section ("2 unsaved changes", Discard, Save) that only appears once something changed. Settings the database doesn't have yet collapse into one info banner at the top, and their rows show a neutral "Not available yet" badge. |
 | Format helpers (`web/src/lib/format.js`, re-exported from `ownerFormat.js`) | `formatCount` ("1,203"), `formatRelative` ("5 days ago", "Yesterday"; the exact time goes in a `title`), `formatDateTime` ("Nov 16, 2026 at 2:49 PM"), `formatPhone` ("(555) 123 0001"), `formatTimeZone` ("Eastern Time (New York)"), `formatDuration`. `when`, `num`, `duration` and `ago` in `adminOps.jsx` use them. |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Tables
 

@@ -1,0 +1,88 @@
+// Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
+// to what it does.
+import { useEffect, useState } from "react";
+import { supabase } from "../supabase";
+import { Icon } from "../BusinessUI";
+import { Badge, Section } from "./fields";
+import { RUNGS, STEP } from "./options";
+import { reviewRows } from "./setupData";
+
+export function Readiness({ businessId }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!businessId) return undefined;
+    let live = true;
+    supabase.rpc("zella_business_readiness", { p_business_id: businessId }).then(({ data: d, error: e }) => {
+      if (!live) return;
+      if (e) setError(/could not find the function/i.test(e.message) ? "Readiness needs the latest Zella Voice update." : e.message);
+      else setData(d);
+    });
+    return () => { live = false; };
+  }, [businessId]);
+  if (!businessId) return null;
+  if (error) return <div className="wiz-note">{error}</div>;
+  if (!data) return <div className="wiz-note">Checking readiness…</div>;
+  const at = RUNGS.findIndex(([k]) => k === data.state);
+  return (
+    <Section title="Readiness" description="Read from the business's real records. A step is reached only when every check before it passes.">
+      <ol className="wiz-ladder" aria-label="Readiness">
+        {RUNGS.map(([k, label], i) => (
+          <li key={k} className={i <= at ? "done" : ""} aria-current={i === at ? "step" : undefined}>{i <= at && <Icon name="check" size="sm" />}{label}</li>
+        ))}
+      </ol>
+      <div className="wiz-review">
+        {data.checks.filter((c) => !c.ok).map((c) => (
+          <div key={c.key} className="wiz-review-row">
+            <span className="wiz-review-dot later"><span className="zs-sr-only">Not reached yet</span></span>
+            <div><strong>{RUNGS.find(([k]) => k === c.rung)?.[1]}</strong><span>{c.detail}</span></div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice }) {
+  const { rows, verified } = reviewRows(setup, industries, config, docsReady, voice);
+  const blocking = rows.filter((row) => row.required && !row.ok);
+
+  return (
+    <>
+      <Section title="Review setup" description="Required items must be complete. Everything else can be finished later by you or the business owner."
+        aside={<Badge tone={blocking.length ? "danger" : "success"}>{blocking.length ? `${blocking.length} to finish` : "Ready to finish"}</Badge>}>
+        <div className="wiz-review">
+          {rows.map((row) => (
+            <div key={row.title} className="wiz-review-row">
+              <span className={`wiz-review-dot ${row.ok ? "ok" : row.required ? "missing" : "later"}`}>
+                {(row.ok || row.required) && <Icon name={row.ok ? "check" : "priority_high"} size="sm" />}
+                <span className="zs-sr-only">{row.ok ? "Done" : row.required ? "To finish" : "Optional, not set yet"}</span>
+              </span>
+              <div>
+                <strong>{row.title}{row.required ? " *" : ""}</strong>
+                <span>{row.detail}</span>
+              </div>
+              <button type="button" className="wiz-link" onClick={() => goTo(STEP[row.key])}>Edit</button>
+            </div>
+          ))}
+        </div>
+      </Section>
+      {setup.planStatus?.state === "error" && (
+        <div className="owner-form-error" role="alert">
+          The saved plan couldn't be checked, so the owner can't be invited yet. <button type="button" className="owner-secondary-button" onClick={onRetryPlan}>Try again</button>
+        </div>
+      )}
+      <Readiness businessId={businessId} />
+      <div className="wiz-note">
+        Finishing makes the workspace active with its industry's modules and words, and emails the owner their invitation.
+        {setup.documentsAvailable && !verified && <> The documents stay <strong>waiting for review</strong> until an admin marks them verified.</>}
+        {" "}The AI receptionist stays <strong>off</strong> until its phone number and AI receptionist are connected and tested,
+        and automations stay paused until the business goes live.
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Wizard
+// ---------------------------------------------------------------------------

@@ -8,6 +8,9 @@ import CreateBusinessWizard, { callOwnerFunction } from "./CreateBusinessWizard"
 import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
 import { DEFAULT_TAB, isDetailTab } from "./business/tabs";
+import { setupPath, wizardStepFromPath } from "./wizardProgress";
+import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
+import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustryConfiguration from "./IndustryConfiguration";
 import AIAgents from "./AIAgents";
@@ -27,6 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
+import { STAGE_OPTIONS } from "./businessList";
 import { navigate, segments, usePath } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
@@ -65,7 +69,9 @@ const NAVIGATION = [
   { label: "Audit logs", icon: "history", path: "/audit-logs", group: "Administration", perm: "audit.view" },
   { label: "Settings", icon: "settings", path: "/settings", group: "Administration", perm: null },
 ];
-const NAV_GROUPS = [null, "Businesses", "Configuration", "AI & communications", "Operations", "Administration"];
+// The sidebar shows these pages in ten sections (navigation/adminSections.js); a page's other section pages are linked
+// at its top (SectionLinks).
+const navItem = (label) => NAVIGATION.find((n) => n.label === label);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -73,10 +79,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 //   /businesses/new             new business wizard
 //   /businesses/<id>            business details
 //   /businesses/<id>/setup      setup wizard for that business
+//   /businesses/<id>/setup/<step>  the same, opened at that step (wizardProgress.js WIZARD_STEPS)
 //   /settings/<section>         a Settings category
 // Anything else unknown shows "Page not found".
 function readRoute(path) {
-  const [first = "", second, third] = segments(path);
+  const [first = "", second, third, fourth] = segments(path);
   const item = NAVIGATION.find((n) => n.path && n.path === `/${first}`);
   if (!item) return { activePage: null, wizard: null, detailId: null, section: null, sub: null };
   const route = { activePage: item.label, wizard: null, detailId: null, section: null, sub: null };
@@ -87,7 +94,7 @@ function readRoute(path) {
       route.detailId = second;
       route.detailTab = isDetailTab(third) ? third : DEFAULT_TAB;
     }
-    else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second };
+    else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second, step: wizardStepFromPath(fourth) };
     else route.activePage = null;
   } else if (item.label === "Settings" && second) {
     route.section = second;
@@ -114,7 +121,7 @@ export default function OwnerDashboard({ onSignOut }) {
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
-    ? next.businessId ? `/businesses/${next.businessId}/setup` : "/businesses/new"
+    ? next.businessId ? setupPath(next.businessId, next.step) : "/businesses/new"
     : detailId ? `/businesses/${detailId}` : pathFor(activePage ?? "Businesses"));
   const [search, setSearch] = useState("");
   // The Businesses list (BusinessesPage.jsx): its state lives here so it survives going to another page and back.
@@ -182,8 +189,9 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => { live = false; };
   }, [me]);
   const can = (perm) => hasPermission(access, perm);
-  const allowed = (item) => can(item.perm);
-  const isCurrent = (item) => activePage === item.label;
+  const allowed = (item) => Boolean(item) && can(item.perm);
+  // a section is current when the open page is one of its pages
+  const isCurrent = (section) => section.pages.includes(activePage);
   // A direct link to a page this role can't use says so, instead of drawing a page whose every action would fail.
   const currentItem = NAVIGATION.find((n) => n.label === activePage);
   const blocked = authorized && ((wizard && !can("businesses.manage")) || (!wizard && detailId && !can("businesses.view"))
@@ -209,33 +217,71 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
-  // The admin pages in the sidebar's groups; the same list fills the phone's side panel.
+  // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
+  // matching filter, or the page that lists them.
+  const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
+  // The same link opened in a new tab (or typed): /businesses?stage=<stage> applies that stage once, then the address
+  // goes back to /businesses so a refresh or a later visit isn't stuck on the filter.
+  const { clearFilters: clearListFilters, setFilters: setListFilters } = businessList;
+  useEffect(() => {
+    if (path !== "/businesses") return;
+    const stage = new URLSearchParams(window.location.search).get("stage");
+    if (!stage || !STAGE_OPTIONS.some(([value]) => value === stage)) return;
+    clearListFilters(); setListFilters({ stage }); setSearch("");
+    navigate("/businesses", { replace: true, force: true });
+  }, [path, clearListFilters, setListFilters]);
+  const [supportReset, setSupportReset] = useState(0);
+  const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
+    allowed(navItem(label)) ? { href, onClick } : null;
+  const overviewLinks = {
+    businesses: overviewLink("Businesses", pathFor("Businesses"), () => openList(null)),
+    drafts: overviewLink("Businesses", "/businesses?stage=draft", () => openList({ stage: "draft" })),
+    receptionists: overviewLink("AI receptionists"),
+    calls: overviewLink("Voice & numbers", "/voice/calls"),
+    support: overviewLink("Support", pathFor("Support"), () => {
+      setSupportReset((value) => value + 1);
+      goTo("Support");
+    }),
+  };
+
+  // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
+  // its section the admin may use.
+  const sections = visibleSections((page) => allowed(navItem(page)));
   const navList = (onPick) => (
     <nav className="owner-nav" aria-label="Admin pages">
-      {NAV_GROUPS.map((group) => {
-        const items = NAVIGATION.filter((item) => item.group === group && allowed(item));
+      {SECTION_GROUPS.map((group) => {
+        const items = sections.filter((section) => section.group === group);
         if (!items.length) return null;
         return (
           <div key={group ?? "top"} className="owner-nav-group">
             {group && <div className="owner-nav-label">{group}</div>}
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className={`owner-nav-item ${isCurrent(item) ? "active" : ""}`}
-                onClick={() => onPick(item.label)}
-                title={item.title ?? item.label}
-                aria-current={isCurrent(item) ? "page" : undefined}
+            {items.map((section) => (
+              // a real link (its address opens in a new tab with Ctrl or Cmd, or the middle button); a plain click stays in
+              // the app, which also closes the phone's side panel
+              <a
+                key={section.key}
+                href={pathFor(section.entry)}
+                className={`owner-nav-item ${isCurrent(section) ? "active" : ""}`}
+                onClick={(event) => {
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onPick(section.entry);
+                }}
+                title={section.key}
+                aria-current={isCurrent(section) ? "page" : undefined}
               >
-                <span className="owner-nav-icon"><Icon name={item.icon} /></span>
-                <span>{item.title ?? item.label}</span>
-              </button>
+                <span className="owner-nav-icon"><Icon name={section.icon} /></span>
+                <span>{section.key}</span>
+              </a>
             ))}
           </div>
         );
       })}
     </nav>
   );
+  // The other pages of the open page's section, as links at its top (list pages only, not a business or the wizard).
+  const pageLinks = authorized && access.state === ACCESS.AUTHORIZED && !blocked && !wizard && !detailId && activePage
+    ? sectionLinks(activePage, (page) => allowed(navItem(page))) : [];
 
   // ---------- Phone navigation (under 768 wide; P1 to P29, approved 25 Nov 2026) ----------
   // The admin gets the full version too. From 600 to 767 the phone layout replaces the icon rail (owner decision 7);
@@ -288,6 +334,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
         onNavigate={setActivePage}
+        links={overviewLinks}
         refreshRef={overviewRefresh}
       />
     ) : label === "Businesses" ? (
@@ -300,7 +347,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
       />
-    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} refreshRef={supportRefresh} />
+    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
@@ -434,6 +481,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <AppearanceSaveNotice />
           <ErrorBoundary resetKey={path}>
           {notice && <div className="owner-form-error op-gap" role="status">{notice}</div>}
+          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page, href: pathFor(page) }))} active={activePage} onPick={goTo} />}
           {phone && authorized && <TabStack tabs={tabs} active={phoneTabbed ? activePage : null} render={tabView} />}
           {phoneTabbed ? null : access.state === ACCESS.LOADING && phone ? (
             <Skeleton label="Checking your access" />
@@ -478,8 +526,9 @@ export default function OwnerDashboard({ onSignOut }) {
             )
           ) : wizard ? (
             <CreateBusinessWizard
-              key={wizard.businessId || "new"}
+              key={`${wizard.businessId ?? "new"}:${wizard.step ?? ""}`}
               businessId={wizard.businessId}
+              startStep={wizard.step}
               industries={industries}
               industryError={industryError}
               onRetryIndustries={loadIndustries}
@@ -491,7 +540,7 @@ export default function OwnerDashboard({ onSignOut }) {
               key={detailId}
               businessId={detailId}
               onBack={() => navigate("/businesses")}
-              onOpenSetup={(id) => setWizard({ businessId: id })}
+              onOpenSetup={(id, step) => setWizard({ businessId: id, step })}
               can={can}
               tab={detailTab}
               onTab={(slug) => navigate(slug === DEFAULT_TAB ? `/businesses/${detailId}` : `/businesses/${detailId}/${slug}`, { replace: true })}
@@ -502,6 +551,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
               onNavigate={setActivePage}
+              links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
             <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
@@ -523,7 +573,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Integrations" ? (
             <IntegrationsPage onOpenBusiness={setDetailId} />
           ) : activePage === "Support" ? (
-            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} />
+            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
           ) : activePage === "Plans & subscriptions" ? (
             <PlansPage onOpenBusiness={setDetailId} />
           ) : activePage === "Offers & promotions" ? (

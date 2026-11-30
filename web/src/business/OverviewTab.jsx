@@ -1,4 +1,4 @@
-// One business's page, Overview tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
+// One business's page, Overview tab (moved from BusinessDetails.jsx, BIZ-30; reordered 29 Nov 2026). The page shell passes
 // what it worked out from business_detail.
 import { useEffect, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
@@ -6,7 +6,8 @@ import { friendlyError } from "../admin/adminOps";
 import { navigate } from "../router";
 import { formatDate } from "../ownerFormat";
 import { Card, Facts, Empty, Check, label } from "./shared";
-import { AlertsCard, GoLiveCard, GrantPack, NumbersCard, PlanCard, ReadinessCard, UsageCard } from "./OverviewCards";
+import { AlertsCard, GoLiveCard, NumbersCard, ReadinessCard } from "./OverviewCards";
+import NotesCard from "./NotesCard";
 
 // Small, Medium or Large: set by a Zella Voice admin, never guessed from the industry. Offers can target it.
 // Saved through the admin function (business_size_save: businesses.manage, two step checked, audited; BIZ-08, UI-05).
@@ -55,26 +56,13 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
   );
 }
 
-export default function OverviewTab({ can, data, b, r, kb, term, invitation, phone, enabledModules, isCancelled, isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup, businessId, load, telnyx, hoursSet, address }) {
+export default function OverviewTab({ data, b, r, kb, term, invitation, phone, enabledModules, isCancelled, onOpenSetup, businessId, load, telnyx, hoursSet, address, canManage, edit }) {
+  // What needs attention first (alerts, the team's own notes, readiness, go live), then the facts. Plan and usage are on the Billing tab;
+  // suspend and cancel are in the header's Manage menu.
   return (
     <div className="op-grid">
-      <Card title="Verification" description="The business's registration and the owner's photo ID."
-        action={canManage && !isCancelled && (data.documents?.length
-          // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
-          ? <button type="button" className="owner-secondary-button" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</button>
-          : <button type="button" className="owner-secondary-button" onClick={() => onOpenSetup(businessId)}>Upload</button>)}>
-        {data.documentsAvailable === false ? (
-          <Empty>Document storage isn't set up yet. Ask the Zella Voice team to finish it.</Empty>
-        ) : (
-          <ul className="op-checks">
-            {[["business_registration", "Business registration"], ["owner_identity", "Owner's photo ID"]].map(([kind, label]) => {
-              const doc = (data.documents ?? []).find((d) => d.kind === kind);
-              const state = !doc ? "Not uploaded" : doc.status === "verified" ? "Verified" : doc.status === "rejected" ? `Rejected: ${doc.review_note ?? "no reason given"}` : "Waiting for review";
-              return <Check key={kind} ok={doc?.status === "verified"} title={label} detail={state} />;
-            })}
-          </ul>
-        )}
-      </Card>
+      <AlertsCard alerts={data.alerts} />
+      <NotesCard businessId={businessId} />
       {data.readiness ? <ReadinessCard readiness={data.readiness} /> : (
       <Card title="Setup progress" description="What's done and what's left before this business goes live.">
         <ul className="op-checks">
@@ -104,12 +92,24 @@ export default function OverviewTab({ can, data, b, r, kb, term, invitation, pho
       </Card>
       )}
       <GoLiveCard activation={data.activation} />
-
-      <PlanCard plan={data.plan} />
-      <UsageCard usage={data.usage} action={can?.("billing.manage") && <GrantPack businessId={businessId} onGranted={() => load()} />} />
-      <NumbersCard numbers={data.numbers} />
-      <AlertsCard alerts={data.alerts} />
-      <Card title="Business information">
+      <Card title="Verification" description="The business's registration and the owner's photo ID."
+        action={canManage && !isCancelled && (data.documents?.length
+          // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
+          ? <button type="button" className="owner-secondary-button" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</button>
+          : <button type="button" className="owner-secondary-button" onClick={() => onOpenSetup(businessId, "owner")}>Upload</button>)}>
+        {data.documentsAvailable === false ? (
+          <Empty>Document storage isn't set up yet. Ask the Zella Voice team to finish it.</Empty>
+        ) : (
+          <ul className="op-checks">
+            {[["business_registration", "Business registration"], ["owner_identity", "Owner's photo ID"]].map(([kind, label]) => {
+              const doc = (data.documents ?? []).find((d) => d.kind === kind);
+              const state = !doc ? "Not uploaded" : doc.status === "verified" ? "Verified" : doc.status === "rejected" ? `Rejected: ${doc.review_note ?? "no reason given"}` : "Waiting for review";
+              return <Check key={kind} ok={doc?.status === "verified"} title={label} detail={state} />;
+            })}
+          </ul>
+        )}
+      </Card>
+      <Card title="Business information" action={edit("business")}>
         <Facts items={[
           ["Business name", b.name],
           ["Legal name", b.legal_name],
@@ -124,41 +124,8 @@ export default function OverviewTab({ can, data, b, r, kb, term, invitation, pho
           ["Support tickets", String(data.tickets.length)],
         ]} />
       </Card>
-
+      <NumbersCard numbers={data.numbers} />
       <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />
-
-      {!isCancelled && canLifecycle && (
-        <Card title="Manage business" description="Stop a business now, or end its plan when its month is over.">
-          <div className="bd-manage">
-            {isSuspended ? (
-              <div>
-                <strong>Reactivate</strong>
-                <span>Start everything that was running before the suspension.</span>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("reactivate")} disabled={busy}>Reactivate</button>
-              </div>
-            ) : (
-              <div>
-                <strong>Suspend now</strong>
-                <span>Stops the workspace, AI receptionist and automations immediately. For example, a payment problem.</span>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("suspend")} disabled={busy}>Suspend</button>
-              </div>
-            )}
-            {b.cancel_at ? (
-              <div>
-                <strong>Undo cancellation</strong>
-                <span>Currently cancels on {formatDate(b.cancel_at)}.</span>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("undo")} disabled={busy}>Undo</button>
-              </div>
-            ) : (
-              <div>
-                <strong>Cancel plan</strong>
-                <span>Keeps working until the end of their current month, then stops automatically.</span>
-                <button type="button" className="wiz-link-danger bd-inline" onClick={() => setPending("cancel")} disabled={busy}>Cancel at end of month</button>
-              </div>
-            )}
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

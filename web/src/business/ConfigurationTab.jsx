@@ -4,10 +4,10 @@ import { Pill } from "../OwnerOverview";
 import { BusinessModulesCard, BusinessRecordsCard } from "../BusinessAdminControls";
 import { Card, TERM_ROWS } from "./shared";
 
-export default function ConfigurationTab({ data, terms, term, enabledModules, canManage, businessId, load }) {
+export default function ConfigurationTab({ data, terms, term, enabledModules, canManage, businessId, load, edit = () => null }) {
   return (
     <div className="op-grid">
-      <Card title="Terminology" description="How this business's CRM names things.">
+      <Card title="Terminology" description="How this business's CRM names things." action={edit("crm")}>
         <div className="owner-table-wrap" tabIndex={0}>
           <table className="owner-table">
             <thead><tr><th>Term</th><th>Used here</th><th>Industry default</th></tr></thead>

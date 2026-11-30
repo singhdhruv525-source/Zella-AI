@@ -123,6 +123,9 @@
   align-items: flex-start;
   gap: 4px;
 }
+/* a row's own button keeps its words on one line; the text beside it wraps instead ("Continue setup" was cut off on
+   Overview at 1280 wide, found by the page crawl on 29 Nov 2026) */
+.op-list li > button { flex: none; white-space: nowrap; }
 
 .op-list strong {
   font-size: 13px;

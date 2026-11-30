@@ -141,3 +141,21 @@ Builds on the steps above (same SQL list; `zella_settings_system.sql` goes last)
    under Help & support) and, when you have prices, **Plans > Plan entitlements** and **Voice cost configuration**.
 7. **Check in a browser**, as an owner and as a read-only admin you invite: the read-only admin can open Settings and
    see figures but every change is refused with "Your admin role doesn't allow this".
+
+## Admin dashboard review (2026-11-30, PRs #155 to #159)
+
+1. **Apply `sql/zella_stripe_plan_guard.sql` before deploying the web app** that comes with these PRs (the Plan &
+   pricing step reads its `stripe_managed` answer; without it the step is read only for every business). Rollback:
+   roll the web app back first, then `sql/rollback/zella_stripe_plan_guard_rollback.sql`.
+2. **Apply `sql/zella_business_staff_notes.sql`** (private staff notes on a business's page). Its rollback runs before
+   any re-run of `sql/zella_business_export.sql` or that file's rollback.
+3. **Switch on the daily scheduled jobs** once you approve them.
+4. **Decide: who may change a business's plan.** Open security finding (CodeRabbit on PR #158, minor, CWE-862). The
+   Plan & pricing step opens only for staff with `businesses.manage`, but the server's `zella_admin_plan_save` checks
+   only `billing.manage`, so a billing-only admin could save a plan change by calling the server directly. Only
+   signed-in Zella Voice staff can, and every save is audited. Pick one before go-live:
+   - **Recommended:** a new, version-guarded SQL file that adds the `businesses.manage` check to
+     `zella_admin_plan_save` (with an exact rollback), applied with your approval.
+   - Or let billing staff open Plan & pricing, with `billing.manage` as the only plan permission.
+5. **Decide: plan changes for businesses paying through Stripe** (refuse, as built, or sync the change to Stripe), and
+   the stale Checkout case. Both are in `docs/MEMORY.md`.

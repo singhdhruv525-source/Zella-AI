@@ -190,51 +190,6 @@ function MaintenanceForm({ initial, allowed, reload }) {
 
 /* ---------------- 2. Businesses ---------------- */
 
-const STATUS_OPTIONS = [["", "Any status"], ["live", "Live"], ["setup", "In setup"], ["suspended", "Suspended"], ["cancelling", "Canceling"], ["cancelled", "Canceled"]];
-const businessState = (b) => b.cancelled_at ? ["Canceled", "danger"] : b.suspended_at ? ["Suspended", "danger"] : b.cancel_at ? ["Canceling", "warning"] : b.onboarding_status === "active" ? ["Live", "success"] : ["In setup", "accent"];
-
-export function AllBusinesses({ openBusiness }) {
-  const [filters, setFilters] = useState({ q: "", industryId: "", planId: "", status: "", onboarding: "", createdFrom: "", createdTo: "", page: 0 });
-  const [expanded, setExpanded] = useState(null);
-  const state = useAsync(() => call("tenants_search", { ...filters, createdFrom: filters.createdFrom || null, createdTo: filters.createdTo || null }), [JSON.stringify(filters)]);
-  const set = (k) => (e) => setFilters({ ...filters, [k]: e.target.value, page: 0 });
-  const d = state.data;
-  return (
-    <Card title="All businesses" sub="Search and filter every workspace. Open one for its full page and lifecycle actions.">
-      <div className="zs-grid">
-        <Field label="Search by name"><input type="search" value={filters.q} onChange={set("q")} /></Field>
-        <Field label="Industry"><select value={filters.industryId} onChange={set("industryId")}><option value="">Any industry</option>{(d?.industries ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
-        <Field label="Plan"><select value={filters.planId} onChange={set("planId")}><option value="">Any plan</option>{(d?.plans ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-        <Field label="Status"><select value={filters.status} onChange={set("status")}>{STATUS_OPTIONS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
-        <Field label="Onboarding step"><select value={filters.onboarding} onChange={set("onboarding")}>
-          <option value="">Any step</option>
-          {["started", "business_info", "industry_setup", "owner_setup", "plan_setup", "ai_setup", "communications_setup", "calendar_setup", "automation_setup", "team_setup", "customer_import", "testing", "ready", "active", "paused", "failed"].map((s) => <option key={s} value={s}>{words(s)}</option>)}
-        </select></Field>
-        <Field label="Created from"><input type="date" value={filters.createdFrom} onChange={set("createdFrom")} /></Field>
-        <Field label="Created before"><input type="date" value={filters.createdTo} onChange={set("createdTo")} /></Field>
-      </div>
-      <div style={{ marginTop: 12 }}>
-        <LoadState state={state}>{(r) => (
-          <>
-            <Table rows={r.rows} empty="No businesses match." columns={[
-              ["Business", (b) => <button type="button" className="zs-link" onClick={() => openBusiness(b.id)}>{b.name}</button>],
-              ["Industry", (b) => b.industry ?? "None"],
-              ["Status", (b) => { const [t, tone] = businessState(b); return <Pill tone={tone}>{t}</Pill>; }],
-              ["Plan", (b) => (r.subscriptionLookupFailed ? "Unavailable" : b.subscription ? `${b.subscription.plan ?? "Plan"}, ${words(b.subscription.status).toLowerCase()}` : "None")],
-              ["Team", (b) => b.members],
-              ["Apps", (b) => (b.integrations.total ? `${b.integrations.total}${b.integrations.failing ? `, ${b.integrations.failing} failing` : ""}` : "None")],
-              ["Created", (b) => (b.created_at ? <span title={when(b.created_at)} style={{ whiteSpace: "nowrap" }}>{new Date(b.created_at).toLocaleDateString([], { dateStyle: "medium" })}</span> : "None")],
-              ["", (b) => <button type="button" className="zs-btn sm" aria-expanded={expanded === b.id} onClick={() => setExpanded(expanded === b.id ? null : b.id)}>{expanded === b.id ? "Hide summary" : "Show summary"}</button>],
-            ]} />
-            {expanded && <TenantSummary businessId={expanded} />}
-            <Pager page={r.page} size={r.size} total={r.total} onPage={(page) => setFilters({ ...filters, page })} />
-          </>
-        )}</LoadState>
-      </div>
-    </Card>
-  );
-}
-
 export function Pager({ page, size, total, onPage }) {
   const pages = Math.max(1, Math.ceil(total / size));
   if (pages <= 1) return <p className="zs-muted" style={{ marginTop: 8 }}>{total} shown</p>;
@@ -282,46 +237,6 @@ export function TenantSummary({ businessId }) {
 // Business onboarding: its own file (Lane B)
 export { default as Onboarding } from "./panels/Onboarding";
 
-export function Lifecycle({ openBusiness }) {
-  const state = useAsync(() => Promise.all(["suspended", "cancelling", "cancelled"].map((status) => call("tenants_search", { status }))), []);
-  return (
-    <>
-      <Card title="How status changes work" sub="Suspend, reactivate, cancel and undo cancel are on each business's page. Each one asks for confirmation and is written to the audit log.">
-        <Facts rows={[["Suspended", "Workspace and AI receptionist stop; nothing is deleted"], ["Canceling", "Ends on the scheduled date; can be undone"],
-          ["Canceled", "Stopped; records kept for the retention period (Data lifecycle)"]]} />
-      </Card>
-      <LoadState state={state}>{([s, c, x]) => (
-        <Card title="Businesses not live">
-          <Table rows={[...s.rows, ...c.rows, ...x.rows]} empty="Every business is live or in setup." columns={[
-            ["Business", (b) => <button type="button" className="zs-link" onClick={() => openBusiness(b.id)}>{b.name}</button>],
-            ["Status", (b) => { const [t, tone] = businessState(b); return <Pill tone={tone}>{t}</Pill>; }],
-            ["Since", (b) => when(b.cancelled_at ?? b.suspended_at ?? b.cancel_at)],
-          ]} />
-        </Card>
-      )}</LoadState>
-      <Needs title="Deactivation and deletion requests aren't separate states yet." have="Canceled businesses are kept until their retention date; nothing is deleted automatically from the admin dashboard." />
-    </>
-  );
-}
-
-export function BusinessDetailsPicker({ openBusiness }) {
-  const [q, setQ] = useState("");
-  const [pick, setPick] = useState(null);
-  const state = useAsync(() => (q.trim().length >= 2 ? call("tenants_search", { q }) : Promise.resolve({ rows: [] })), [q]);
-  return (
-    <Card title="Look up a business" sub="Type at least two letters of the name.">
-      <Field label="Business name"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
-      <LoadState state={state}>{(r) => (
-        <ul className="zs-rows">{r.rows.map((b) => (
-          <li key={b.id}><div><strong>{b.name}</strong><small>{b.industry ?? "None"}, {[b.city, b.state].filter(Boolean).join(", ") || "No address"}, created {when(b.created_at)}</small></div>
-            <span className="zs-actions"><button type="button" className="zs-btn sm" onClick={() => setPick(b.id)}>Summary</button>
-              <button type="button" className="zs-btn sm" onClick={() => openBusiness(b.id)}>Full page</button></span></li>
-        ))}</ul>
-      )}</LoadState>
-      {pick && <TenantSummary businessId={pick} />}
-    </Card>
-  );
-}
 
 export function Provisioning({ openBusiness }) {
   const state = useAsync(() => call("onboarding_overview"), []);
@@ -357,25 +272,6 @@ export { SettingNumber };
 
 /* ---------------- 3. Users and access ---------------- */
 
-export function Administrators({ onNavigate }) {
-  const state = useAsync(() => call("admins_security"), []);
-  const [q, setQ] = useState("");
-  return (
-    <>
-      <LinkRows rows={[{ title: "Invite, change roles and deactivate", detail: "On the Users & access page.", onClick: () => onNavigate("Users & access"), label: "Open" }]} />
-      <Card title="Platform administrators">
-        <Field label="Search"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Email or role" /></Field>
-        <LoadState state={state}>{(d) => (
-          <Table rowKey={(a) => a.user_id} rows={d.admins.filter((a) => `${a.email} ${a.roleLabel}`.toLowerCase().includes(q.toLowerCase()))} columns={[
-            ["Admin", (a) => a.email ?? a.user_id], ["Role", (a) => a.roleLabel], ["Access", (a) => (a.is_active ? <Pill tone="success">Active</Pill> : <Pill>Off</Pill>)],
-            ["Two step sign in", (a) => (a.mfa ? <Pill tone="success">On</Pill> : <Pill tone="warning">Off</Pill>)],
-            ["Last sign in", (a) => when(a.last_sign_in_at)], ["Last admin action", (a) => (a.lastAction ? `${words(a.lastAction.action.replace(/\./g, " "))}, ${when(a.lastAction.created_at)}` : "None")],
-          ]} />
-        )}</LoadState>
-      </Card>
-    </>
-  );
-}
 
 export function PlatformRoles({ me }) {
   const state = useAsync(() => call("roles_get"), []);
@@ -552,7 +448,7 @@ export function TrialsPromotions({ onNavigate, onGo }) {
   return (
     <>
       <LinkRows rows={[{ title: "Promotion codes and discounts", detail: "Discount type and value, start and end, redemption limits, eligibility and approval: on the Offers & promotions page.", onClick: () => onNavigate("Offers & promotions") },
-        { title: "Offer automation rules", detail: "Starting and ending on time, approval limits, unpaid claim hold and alerts.", onClick: () => onGo("offers/rules") },
+        { title: "Offer automation rules", detail: "Starting and ending on time, approval limits, unpaid claim hold and alerts: the Automation rules tab of Offers & promotions.", onClick: () => onNavigate("Offers & promotions") },
         { title: "Trial ending notices", detail: "When owners are told a trial is ending.", onClick: () => onGo("general/operations") }]} />
       <Needs title="Trial length and eligible plans aren't configurable yet." have="Trials come from the payment provider's subscription (trial start and end dates are stored). Trial ending notices use the trial notice setting above." />
     </>
@@ -615,18 +511,6 @@ export function Payments({ status: fixed }) {
   );
 }
 
-export function Invoices() {
-  return <Needs title="Invoices aren't stored in Zella Voice yet" have="Payments (with the provider's reference) are recorded under Payments.">Invoice records, tax lines and downloadable PDFs come from the payment provider. They need the provider's invoice events added to the billing webhook and an invoices table.</Needs>;
-}
-
-export function Refunds() {
-  return (
-    <>
-      <Payments status="refunded" />
-      <Needs title="Refunds, credits and adjustments from Zella Voice aren't available yet." have="Refunds made in the payment provider arrive through the webhook and appear above." />
-    </>
-  );
-}
 
 export function BillingConfig({ me }) {
   const state = useAsync(() => Promise.all([call("billing_overview"), call("platform_settings_list"), call("platform_profile_get")]), []);
@@ -730,20 +614,6 @@ function SettingGroup({ me, title, rows }) {
   );
 }
 
-export function AgentRegistry({ onNavigate }) {
-  const state = useAsync(() => call("agents_list"), []);
-  return (
-    <>
-      <LinkRows rows={[{ title: "All AI receptionists", detail: "Every business's AI receptionist, its status and setup.", onClick: () => onNavigate("AI receptionists") }]} />
-      <LoadState state={state}>{(d) => (
-        <Card title="Agents">
-          <Table rowKey={(a) => a.agentId} rows={d.agents ?? []} empty="No agents yet." columns={[["Agent", (a) => a.name], ["Business", (a) => a.businessName ?? "None"],
-            ["Industry", (a) => a.industry ?? "None"], ["Status", (a) => words(a.status)], ["Setup checks", (a) => `${a.ready} of ${Object.keys(a.checks ?? {}).length}`]]} />
-        </Card>
-      )}</LoadState>
-    </>
-  );
-}
 
 export function AgentConfiguration({ onNavigate }) {
   return (
@@ -1444,54 +1314,3 @@ export function SystemConfig() {
 // Rows with one save bar per section: settings/panels/OperationalRules.jsx
 export { default as OperationalRules } from "./panels/OperationalRules";
 
-/* ---------------- Offers and promotions ---------------- */
-
-const FULL_ADMIN = ["zella_owner", "super_admin"];
-const OFFER_STATUS = [["active", "Active"], ["pending_approval", "Waiting for approval"], ["scheduled", "Scheduled"], ["paused", "Paused"], ["draft", "Drafts"], ["expired", "Ended"], ["archived", "Archived"]];
-const OFFER_CAPS = [
-  ["billing", "Payments", "Claims become Paid when a real payment arrives from the payment provider."],
-  ["checkout", "self serve checkout", "Needed for checkout prices and abandoned checkout reminders."],
-  ["referral_tracking", "Referral links", "Needed for referral rewards."],
-  ["promo_sending", "Promotional sending", "Needed for promotional emails and win back."],
-];
-
-// Offers are run by the database for Zella Voice owners and super admins only (is_platform_admin).
-export function OffersGate({ me, children }) {
-  if (!FULL_ADMIN.includes(me?.role)) return <Banner tone="warn">Offers and promotions are managed by Zella Voice owners and super admins. Your role ({me?.roleLabel}) can't open them.</Banner>;
-  return children;
-}
-
-export function OffersOverview({ onNavigate }) {
-  const state = useAsync(async () => {
-    const { data, error } = await supabase.rpc("zella_offers_list");
-    if (error) throw new Error(error.message);
-    return data;
-  }, []);
-  return (
-    <LoadState state={state}>{(d) => {
-      const count = (st) => d.offers.filter((o) => o.status === st).length;
-      const problems = d.offers.filter((o) => o.problems?.length);
-      return (
-        <>
-          <Card title="Offers" sub="Discounts, promo codes and deals for businesses. Created, approved and scheduled on the Offers & promotions page."
-            actions={<button type="button" className="zs-btn sm primary" onClick={() => onNavigate("Offers & promotions")}>Open Offers & promotions</button>}>
-            <Facts rows={[...OFFER_STATUS.map(([k, label]) => [label, count(k)]),
-              ["Claims waiting for payment", d.offers.reduce((n, o) => n + (o.claims - o.confirmed), 0)], ["Paid claims", d.offers.reduce((n, o) => n + o.confirmed, 0)]]} />
-          </Card>
-          {problems.length > 0 && (
-            <Card title="Offers that can't go live yet" sub="Fix these on the Offers & promotions page.">
-              <Table rows={problems} columns={[["Offer", (o) => o.name], ["Status", (o) => words(o.status)], ["To fix", (o) => o.problems.join(" ")]]} />
-            </Card>
-          )}
-          <Card title="What offers can use" sub="Rules and offer types that need a missing connection stay switched off.">
-            <Table rowKey={(c) => c[0]} rows={OFFER_CAPS} columns={[["Connection", (c) => c[1]], ["State", (c) => <Pill tone={d.capabilities?.[c[0]] ? "success" : "warning"}>{d.capabilities?.[c[0]] ? "Available" : "Not connected"}</Pill>], ["Used for", (c) => c[2]]]} />
-          </Card>
-          <Card title="Who can do what">
-            <Facts rows={[["Create and edit drafts", "Zella Voice owners and super admins"], ["Approve offers over the limits", "Zella Voice owners"], ["Change automation rules", "Zella Voice owners"],
-              ["Claim an offer", "The business owner, in their Settings (Billing > Offers and promo codes)"], ["Prices", "Never changed by an offer alone: a claim is Paid only when the payment arrives"]]} />
-          </Card>
-        </>
-      );
-    }}</LoadState>
-  );
-}
