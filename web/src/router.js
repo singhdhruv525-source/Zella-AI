@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 // (the reschedule, unsubscribe and /app links already rely on that).
 
 const EVENT = "zella:navigate";
+const FORWARD_EVENT = "zella:forward";
+const HISTORY_POSITION = "zellaPosition";
 const LEAVE_MESSAGE = "You have unsaved changes. Leave this page and lose them?";
 
 // Forms with unsaved changes register a check; every navigation asks first.
@@ -18,27 +20,40 @@ export function addLeaveGuard(isDirty) {
   return () => guards.delete(isDirty);
 }
 
+let position;
+const historyState = (index) => ({ ...window.history.state, [HISTORY_POSITION]: index });
+
 const hasUnsaved = () => [...guards].some((g) => g());
 const mayLeave = () => !hasUnsaved() || window.confirm(LEAVE_MESSAGE);
 
 export function navigate(to, { replace = false, force = false } = {}) {
   if (to === window.location.pathname + window.location.search) return;
   if (!force && !mayLeave()) return;
-  window.history[replace ? "replaceState" : "pushState"](null, "", to);
+  const nextPosition = (position ?? 0) + (replace ? 0 : 1);
+  window.history[replace ? "replaceState" : "pushState"](historyState(nextPosition), "", to);
+  position = nextPosition;
   shownPath = to;
   window.dispatchEvent(new Event(EVENT));
 }
 
 if (typeof window !== "undefined") {
+  // popstate does not report direction. Number the entries created by this router.
+  position = window.history.state?.[HISTORY_POSITION] ?? 0;
+  window.history.replaceState(historyState(position), "");
   // Back/Forward cannot be cancelled, so put the address back if the person stays.
   window.addEventListener("popstate", (event) => {
     const next = window.location.pathname + window.location.search;
+    const nextPosition = event.state?.[HISTORY_POSITION];
     if (hasUnsaved() && !window.confirm(LEAVE_MESSAGE)) {
-      window.history.pushState(null, "", shownPath);
+      position = (nextPosition ?? 0) + 1;
+      window.history.pushState(historyState(position), "", shownPath);
       event.stopImmediatePropagation();
       return;
     }
+    const forward = position != null && nextPosition > position;
+    position = nextPosition;
     shownPath = next;
+    if (forward) window.dispatchEvent(new Event(FORWARD_EVENT));
   }, true);
   // Closing the tab or reloading with unsaved changes: the browser asks.
   window.addEventListener("beforeunload", (event) => {
@@ -47,6 +62,13 @@ if (typeof window !== "undefined") {
       event.returnValue = "";
     }
   });
+}
+
+export function useForwardNavigation(onForward) {
+  useEffect(() => {
+    window.addEventListener(FORWARD_EVENT, onForward);
+    return () => window.removeEventListener(FORWARD_EVENT, onForward);
+  }, [onForward]);
 }
 
 // The current path, updated on navigate() and on Back/Forward.

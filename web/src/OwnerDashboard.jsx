@@ -30,7 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
-import { navigate, segments, usePath, useSearch } from "./router";
+import { navigate, segments, useForwardNavigation, usePath, useSearch } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
 import { friendlyError } from "./admin/adminOps";
@@ -136,6 +136,12 @@ export default function OwnerDashboard({ onSignOut }) {
     businessList.setFilters({ stage: "draft" });
     setSearch("");
   }, [path, locationSearch, businessList.clearFilters, businessList.setFilters]);
+
+  useForwardNavigation(() => {
+    if (window.location.pathname === "/businesses" && !window.location.search && businessList.filters.stage === "draft") {
+      businessList.setFilters({ stage: "" });
+    }
+  });
 
   // The setup wizard's industry list. dashboard_data keeps its shape for this (and for Offers), on old and new servers.
   const [industries, setIndustries] = useState([]);

@@ -561,10 +561,17 @@ most often needed:
   are retried, by Retry step or by the timed job zella_provisioning_retry (off until the owner switches it on, at most 3
   tries each). The invitation email and provider steps are never retried on their own. Default, owner can change.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:cc3e46bc1173283ac3cbf55d38006619746ac8ce74cbf0638164ed2176c3e787 -->
+
 - **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
-  Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
-  owner can change.
+  Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries.
+  Apply the export privacy migration before enabling private platform staff notes, so exports exclude them.
+  Default, owner can change.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
