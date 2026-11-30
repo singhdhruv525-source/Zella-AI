@@ -196,6 +196,14 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 **Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
 
+**Who may change a business's plan (CodeRabbit security finding on PR #158, 30 Nov 2026, minor; owner: track it in
+`docs/GO_LIVE.md` and decide before go-live).** The Plan & pricing step opens only with `businesses.manage`, but
+`zella_admin_plan_save` checks only `billing.manage`, so a billing-only admin could save a plan by calling the server
+directly (signed-in staff only, audited). Already so before PR #158, which only documented both permissions.
+Recommended fix: a new version-guarded SQL file adding the `businesses.manage` check, with an exact rollback.
+
+**Stripe Checkout and plan versions (CodeRabbit on PR #158, 30 Nov 2026; pending owner decision).** A Checkout for plan P can complete after a local save made plan Q, so Stripe bills P while allowances follow Q; and while a business has no subscription row, a plan save and its first checkout completion aren't serialized (the checkout insert doesn't take the `zella_business_plan:` advisory lock). CodeRabbit's automatic fixer started a payment change for this inside the smaller fixes PR; it was left out (wrong place, and a product decision). Before payments go live, choose the rule (refuse or reconcile a completion whose plan is no longer current, or block saves while a checkout is pending) and build it with the Stripe plan guard, guarded and tested, with the owner's approval.
+
 <!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -224,12 +232,19 @@ most often needed:
   The same file keeps the notes out of whole business exports (it adds the table to `zella_export_tables()`'s
   exclusions, checked after the change; its rollback restores the exporter and renames the notes' business_id so the
   exporter can't pick them up).
-  Replacing the Phone tab's Connection records card with the shared connection state is still to do.
   Steps 2 and 3 are built in the admin menu pull request (frontend only): the ten menu sections with links between a
   section's pages (every page keeps its address and permission), and 14 Settings pages that repeated a menu page
   removed, their old addresses forwarding (`web/src/settings/moved.js`). Kept on purpose because they do something no
   menu page does: Business onboarding, Business provisioning, Platform roles, Plan management, Billing overview,
-  Payments, Phone number management and Security audit. The review itself:
+  Payments, Phone number management and Security audit.
+  The smaller fixes pull request: Overview numbers open their lists, and the business Phone tab's Connections card
+  reads the shared connection state (the old "Connection records" card only lists other provider records). Already on
+  main, so not rebuilt: a Draft stage filter on Businesses, Messaging's test mode notice, and the scheduled jobs' real
+  state on Platform operations. Page crawl of the whole stack (29 Nov 2026, `glitch-sweep.cjs admin --no-axe`, local,
+  on an isolated database from 5 Nov with test data only): 79 pages, no crash, error screen or Page not found; the
+  failed calls were functions that database doesn't have; Plans and Businesses tables scroll inside their own box at
+  1280 wide (the page doesn't); "Continue setup" on Overview was cut off and is fixed here. Still to do: splitting the
+  setup wizard file, and the same crawl on a current copy of production's schema, with axe. The review itself:
   https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
 
 <!-- /coderabbit-ai-generated:v1 -->

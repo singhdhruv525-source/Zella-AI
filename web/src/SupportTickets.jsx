@@ -21,7 +21,7 @@ const firstReplyText = (h) => (Number.isFinite(h) && h < 1 ? "First reply: withi
 const EMPTY_TICKET = { businessId: "", subject: "", description: "", category: "", priority: "normal" };
 
 // refreshRef: given the page's refresh (a promise that settles when the read has finished), for pull to refresh
-export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef }) {
+export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset }) {
   // On a phone the list is rows you can swipe (approved 25 Nov 2026, P19 and P20): Assign to yourself or Resolve, shown
   // at once with Undo, and only sent once the Undo window has passed (navigation/phoneHelpers.js deferChange).
   const ui = usePhoneUi();
@@ -38,7 +38,9 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef }) 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [statusFilter, setStatusFilter] = useState("active");
+  const [filter, setFilter] = useState({ status: "active", reset: statusReset });
+  const statusFilter = filter.reset === statusReset ? filter.status : "active";
+  const setStatusFilter = useCallback((status) => setFilter({ status, reset: statusReset }), [statusReset]);
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState(EMPTY_TICKET);
@@ -98,7 +100,7 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef }) 
       setSelectedId(openWhenListed);
       setOpenWhenListed(null);
     }
-  }, [openWhenListed, overdueTab, loading, data]);
+  }, [openWhenListed, overdueTab, loading, data, setStatusFilter]);
   // reply times are known only once the server says conversations are available (sql/zella_support_replies.sql)
   const timesKnown = data?.conversations === true;
 
