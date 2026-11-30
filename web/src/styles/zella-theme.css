@@ -19,6 +19,7 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) {
   --zella-primary: #0B0F1A;
   --zella-primary-hover: #1C2333;
   --zella-primary-soft: #FFE9E3;          /* coral tint */
+  --zella-live: #FF4F2E;                   /* coral: the live light */
   --zella-primary-border: #F7B6A6;
   --zella-primary-ring: rgba(255, 79, 46, 0.32);
   --zella-nav-active: #FFE9E3;
