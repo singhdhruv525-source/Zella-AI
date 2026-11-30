@@ -75,7 +75,10 @@ test("Support tab: the newest tickets with the Support page's own words", () => 
 
 test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {
   const menu = src("business/ManageMenu.jsx");
-  assert.match(menu, /onPointerDown=\{\(\) => \{ pressing\.current = true; \}\}/);
+  assert.match(menu, /onPointerDown=\{\(\) => \{\n\s+pressing\.current = true;/);
+  // a press released off the button (no click) forgets the press and closes the menu; both listeners go after one end
+  assert.match(menu, /document\.removeEventListener\("pointerup", end\);\n\s+document\.removeEventListener\("pointercancel", end\);/);
+  assert.match(menu, /if \(e\.type === "pointercancel" \|\| !button\.current\?\.contains\(e\.target\)\) setOpen\(false\);/);
   assert.match(menu, /if \(e\.relatedTarget === button\.current && pressing\.current\) return;/);
 });
 

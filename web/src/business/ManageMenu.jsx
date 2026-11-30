@@ -37,7 +37,19 @@ export default function ManageMenu({ items, disabled }) {
   return (
     <div className="bd-manage-menu" ref={box}>
       <button ref={button} type="button" className="owner-secondary-button" aria-haspopup="menu" aria-expanded={open} aria-controls="bd-manage-list"
-        disabled={disabled} onPointerDown={() => { pressing.current = true; }}
+        disabled={disabled}
+        onPointerDown={() => {
+          pressing.current = true;
+          // a press that ends off the button never clicks it: forget the press and close the menu it left open
+          const end = (e) => {
+            document.removeEventListener("pointerup", end);
+            document.removeEventListener("pointercancel", end);
+            pressing.current = false;
+            if (e.type === "pointercancel" || !button.current?.contains(e.target)) setOpen(false);
+          };
+          document.addEventListener("pointerup", end);
+          document.addEventListener("pointercancel", end);
+        }}
         onClick={() => { pressing.current = false; setOpen((o) => !o); }}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); setOpen(true); } }}>
         Manage <Icon name="expand_more" size="sm" />
