@@ -6,6 +6,7 @@
 # their own, and the owner removes anyone's, each with a reason (audited, never visible to the business); removed notes aren't listed; newest first and
 # the limit cap; an unknown business is refused; the rollback (run twice) drops the functions and keeps every note;
 # applying again shows them again; a different table of the same name stops the file.
+# Staff notes stay out of whole business exports even after rollback.
 #   tests/business_staff_notes/run.sh        (env TEMPLATE: an isolated schema copy, default zprod3; zfull also works)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -18,7 +19,7 @@ q() { "${P[@]}" -d $DB -c "$1"; }
 if [ -z "$(q "select to_regprocedure('public.zella_export_tables()')")" ]; then
   "${P[@]}" -d "$DB" -f "$REPO/sql/zella_business_export.sql" > /dev/null || exit 1
 fi
-"${P[@]}" -d "$DB" -f "$REPO/sql/zella_export_exclude_staff_notes.sql" > /dev/null || exit 1
+export_before=$(q "select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))")
 OWNER=f4000000-0000-0000-0000-000000000001; OPS=f4000000-0000-0000-0000-000000000002; RO=f4000000-0000-0000-0000-000000000003
 MEMBER=f4000000-0000-0000-0000-000000000004; STRANGER=f4000000-0000-0000-0000-000000000005
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@notes.test', now()), ('$OPS', 'ops@notes.test', now()),
@@ -42,6 +43,15 @@ as() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims',
 v=$(as $OWNER "select (public.zella_admin_business_note_add('$BIZ', '  Owner prefers email, not calls  ') ->> 'body')")
 [ "$v" = "Owner prefers email, not calls" ] && ok "the owner adds a note (trimmed)" || bad "add: $v"
 N1=$(q "select id from public.business_staff_notes where business_id = '$BIZ'")
+export_excludes_notes() {
+  [ "$(q "select 'calls' = any(t) and not ('business_staff_notes' = any(t)) from public.zella_export_tables() t")" = "t" ]
+}
+export_excludes_notes && ok "whole business exports omit staff notes and still list calls" || bad "export table list"
+J=$(q "insert into public.business_export_jobs (business_id, business_name, status, requested_by, request_reason, claim_token)
+       values ('$BIZ', 'Notes Test', 'running', '$OWNER', 'Test export', gen_random_uuid()) returning id")
+out=$(q "select public.zella_export_rows(id, claim_token, 'business_staff_notes', null, 1)
+         from public.business_export_jobs where id = '$J'" 2>&1)
+[[ "$out" == *"NOT_EXPORTED: business_staff_notes"* ]] && ok "export row reads refuse staff notes" || bad "export rows: $out"
 a=$(q "select action || '|' || entity_type || '|' || (new_data ->> 'length') || '|' || (new_data::text like '%prefers%')::text || '|' || (user_id = '$OWNER')::text
        from public.audit_logs where entity_id = '$N1'")
 [ "$a" = "business.note_added|business_staff_note|30|false|true" ] && ok "audited as business.note_added with id and length, never the text" || bad "audit: $a"
@@ -87,6 +97,8 @@ v=$(as $OWNER "select jsonb_array_length(r -> 'rows') || '|' || (r -> 'rows' -> 
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_business_staff_notes_rollback.sql" > /dev/null 2>&1 && ok "rollback again (idempotent)" || bad "rollback again"
 c=$(q "select (to_regprocedure('public.zella_admin_business_notes(uuid,integer)') is null)::text || '|' || (select count(*) from public.business_staff_notes)")
 [ "$c" = "true|108" ] && ok "rollback drops the functions and keeps every note" || bad "after rollback: $c"
+[ "$(q "select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))")" = "$export_before" ] && ok "original exporter restored" || bad "exporter definition after rollback"
+export_excludes_notes && ok "rollback keeps staff notes out of exports" || bad "export table list after rollback"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 v=$(as $OWNER "select (r ->> 'total') from public.zella_admin_business_notes('$BIZ') r"); [ "$v" = "106" ] && ok "and the notes show again" || bad "after reapply: $v"
 
