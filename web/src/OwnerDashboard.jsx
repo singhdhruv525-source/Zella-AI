@@ -30,7 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
-import { navigate, segments, usePath } from "./router";
+import { navigate, segments, usePath, useSearch } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
 import { friendlyError } from "./admin/adminOps";
@@ -111,6 +111,7 @@ const pathFor = (label) => NAVIGATION.find((n) => n.label === label)?.path ?? "/
 
 export default function OwnerDashboard({ onSignOut }) {
   const path = usePath();
+  const locationSearch = useSearch();
   // Permissions first: nothing below loads or shows protected data before they have (see the note further down).
   const { access, retry: retryAccess } = useAdminAccess(loadAdminAccess, supabase.auth);
   const me = access.me;
@@ -128,6 +129,13 @@ export default function OwnerDashboard({ onSignOut }) {
     active: activePage === "Businesses" && !wizard && !detailId && hasPermission(access, "businesses.view"),
     authorized, search,
   });
+  // Reapply a direct draft link when it is reached through Back or Forward as well as on first load.
+  useEffect(() => {
+    if (path !== "/businesses" || new URLSearchParams(locationSearch).get("stage") !== "draft") return;
+    businessList.clearFilters();
+    businessList.setFilters({ stage: "draft" });
+    setSearch("");
+  }, [path, locationSearch, businessList.clearFilters, businessList.setFilters]);
 
   // The setup wizard's industry list. dashboard_data keeps its shape for this (and for Offers), on old and new servers.
   const [industries, setIndustries] = useState([]);
@@ -218,11 +226,11 @@ export default function OwnerDashboard({ onSignOut }) {
 
   // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
   // matching filter, or the page that lists them.
-  const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
-  const openIf = (label, path) => (allowed(navItem(label)) ? () => navigate(path ?? pathFor(label)) : null);
+  const openList = (filters, href) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); navigate(href); };
+  const openIf = (label, path = pathFor(label)) => (allowed(navItem(label)) ? { href: path, onClick: () => navigate(path) } : null);
   const overviewLinks = {
-    businesses: allowed(navItem("Businesses")) ? () => openList(null) : null,
-    drafts: allowed(navItem("Businesses")) ? () => openList({ stage: "draft" }) : null,
+    businesses: allowed(navItem("Businesses")) ? { href: "/businesses", onClick: () => openList(null, "/businesses") } : null,
+    drafts: allowed(navItem("Businesses")) ? { href: "/businesses?stage=draft", onClick: () => openList({ stage: "draft" }, "/businesses?stage=draft") } : null,
     receptionists: openIf("AI receptionists"),
     calls: openIf("Voice & numbers", "/voice/calls"),
     support: openIf("Support"),
@@ -459,7 +467,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <AppearanceSaveNotice />
           <ErrorBoundary resetKey={path}>
           {notice && <div className="owner-form-error op-gap" role="status">{notice}</div>}
-          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page }))} active={activePage} onPick={goTo} />}
+          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page, href: pathFor(page) }))} active={activePage} onPick={goTo} />}
           {phone && authorized && <TabStack tabs={tabs} active={phoneTabbed ? activePage : null} render={tabView} />}
           {phoneTabbed ? null : access.state === ACCESS.LOADING && phone ? (
             <Skeleton label="Checking your access" />

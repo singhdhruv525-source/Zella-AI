@@ -64,6 +64,21 @@ export function usePath() {
   return path;
 }
 
+// The query can change without the pathname changing (for example, a link to a filtered list).
+export function useSearch() {
+  const [search, setSearch] = useState(window.location.search);
+  useEffect(() => {
+    const update = () => setSearch(window.location.search);
+    window.addEventListener("popstate", update);
+    window.addEventListener(EVENT, update);
+    return () => {
+      window.removeEventListener("popstate", update);
+      window.removeEventListener(EVENT, update);
+    };
+  }, []);
+  return search;
+}
+
 // "/app/settings/team/" -> ["app", "settings", "team"]. A badly encoded part (like "%" or "%E0%A4%A") is kept as
 // typed instead of throwing, so the address simply matches no page and shows "Page not found".
 const safeDecode = (part) => { try { return decodeURIComponent(part); } catch { return part; } };

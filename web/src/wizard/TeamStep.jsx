@@ -64,18 +64,18 @@ export function DailyReportStep({ value, onChange, timezone, showErrors }) {
       </div>
       {value.enabled && (
         <div className="wiz-automation-body">
-          <label className="wiz-inline">
-            Send at{" "}
+          <div className="wiz-inline">
+            <label>Send at{" "}
             <select value={value.hour} aria-invalid={showErrors && needsHour} onChange={(e) => set({ hour: e.target.value })}>
               <option value="">Choose a time</option>
               {REPORT_HOURS.map(([h, label]) => <option key={h} value={String(h)}>{label}</option>)}
-            </select>{" "}
-            business time{timezone ? ` (${timezone})` : ""}, covering{" "}
+            </select></label>{" "}
+            business time{timezone ? ` (${timezone})` : ""}, <label>covering{" "}
             <select value={value.period} onChange={(e) => set({ period: e.target.value })}>
               <option value="yesterday">the previous day</option>
               <option value="last_24_hours">the last 24 hours</option>
-            </select>
-          </label>
+            </select></label>
+          </div>
           <div className="wiz-chip-row">
             {REPORT_ROLES.map(([role, label]) => (
               <label key={role} className={`wiz-chip ${value.roles.includes(role) ? "on" : ""}`}>

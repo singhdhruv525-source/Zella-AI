@@ -38,6 +38,7 @@ function VoiceField({ value, onChange, voice }) {
 }
 
 export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice }) {
+  const restrictionsTitleId = useId();
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const asked = new Set(value.faqs.map((f) => f.question.trim().toLowerCase()));
   const prompts = faqPrompts.filter((q) => !asked.has(q.toLowerCase()));
@@ -148,9 +149,10 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
         </div>
       </Section>
 
-      <Section title="Things the AI receptionist must never say or do" description="One per line.">
+      <Section title="Things the AI receptionist must never say or do" titleId={restrictionsTitleId} description="One per line.">
         <textarea
           className="wiz-textarea"
+          aria-labelledby={restrictionsTitleId}
           value={value.restrictions}
           onChange={set("restrictions")}
           placeholder={"e.g. Never give medical advice\nNever promise a same day appointment"}

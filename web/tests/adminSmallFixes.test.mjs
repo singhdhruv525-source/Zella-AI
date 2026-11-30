@@ -8,13 +8,13 @@ const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
 
 test("Overview: five numbers lead somewhere, each only when the admin may open that page", () => {
   const overview = src("OwnerOverview.jsx");
-  for (const key of ["businesses", "drafts", "receptionists", "calls", "support"]) assert.match(overview, new RegExp(`onClick=\\{links\\.${key} \\?\\? undefined\\}`), key);
+  for (const key of ["businesses", "drafts", "receptionists", "calls", "support"]) assert.match(overview, new RegExp(`\\{\\.\\.\\.links\\.${key}\\}`), key);
   // the combined Suspended / canceling number and Needs attention (its list is right below) stay plain
   assert.doesNotMatch(overview, /links\.suspended/);
   const dash = src("OwnerDashboard.jsx");
-  assert.match(dash, /drafts: allowed\(navItem\("Businesses"\)\) \? \(\) => openList\(\{ stage: "draft" \}\) : null/);
+  assert.match(dash, /drafts: allowed\(navItem\("Businesses"\)\) \? \{ href: "\/businesses\?stage=draft", onClick: \(\) => openList\(\{ stage: "draft" \}/);
   assert.match(dash, /calls: openIf\("Voice & numbers", "\/voice\/calls"\)/);
-  assert.match(dash, /const openIf = \(label, path\) => \(allowed\(navItem\(label\)\) \?/);
+  assert.match(dash, /const openIf = \(label, path = pathFor\(label\)\) => \(allowed\(navItem\(label\)\) \?/);
   // opening a list starts from clean filters and an empty search, so it shows exactly what the number counted
   assert.match(dash, /businessList\.clearFilters\(\); if \(filters\) businessList\.setFilters\(filters\); setSearch\(""\);/);
 });

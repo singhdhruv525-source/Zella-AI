@@ -6,11 +6,11 @@ import "./sectionLinks.css";
 export function SectionLinks({ section, pages, active, onPick }) {
   return (
     <nav className="zs-section-links" aria-label={`${section} pages`}>
-      {pages.map(({ page, title }) => (
-        <button key={page} type="button" className="zs-section-link" aria-current={page === active ? "page" : undefined}
-          onClick={() => page !== active && onPick(page)}>
+      {pages.map(({ page, title, href }) => (
+        <a key={page} href={href} className="zs-section-link" aria-current={page === active ? "page" : undefined}
+          onClick={(e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); if (page !== active) onPick(page); }}>
           {title}
-        </button>
+        </a>
       ))}
     </nav>
   );

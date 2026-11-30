@@ -14,12 +14,12 @@ export function Field({ label, required, hint, children, full, bare, labelId }) 
   );
 }
 
-export function Section({ title, description, children, aside }) {
+export function Section({ title, titleId, description, children, aside }) {
   return (
     <section className="wiz-section">
       <div className="wiz-section-head">
         <div>
-          <h3>{title}</h3>
+          <h3 id={titleId}>{title}</h3>
           {description && <p>{description}</p>}
         </div>
         {aside}

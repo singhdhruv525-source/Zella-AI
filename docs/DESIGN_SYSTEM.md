@@ -279,6 +279,20 @@ All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styl
 | Settings: `SettingRow`, `SectionSaveBar`, `MissingSettings` (`web/src/settings/SettingsKit.jsx`) | A compact row: label and help on the left (40%), the control on the right (numbers at most 240px wide), the setting key in a "Technical details" disclosure. One sticky save bar per section ("2 unsaved changes", Discard, Save) that only appears once something changed. Settings the database doesn't have yet collapse into one info banner at the top, and their rows show a neutral "Not available yet" badge. |
 | Format helpers (`web/src/lib/format.js`, re-exported from `ownerFormat.js`) | `formatCount` ("1,203"), `formatRelative` ("5 days ago", "Yesterday"; the exact time goes in a `title`), `formatDateTime` ("Nov 16, 2026 at 2:49 PM"), `formatPhone` ("(555) 123 0001"), `formatTimeZone` ("Eastern Time (New York)"), `formatDuration`. `when`, `num`, `duration` and `ago` in `adminOps.jsx` use them. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:49f9c77f7d27c70e47989eac5a8bc55ab9a51ab56cfec776ec54849b546ee754 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e7adc055cede6ade1ee3054c13546d2c8912f68e183a647c9ee75067db6911ec -->
+
+A `Metric` that opens a destination uses `href` and renders a link. A filter action uses `onClick` and renders a button. Both show a chevron, hover border and focus ring.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ### Tables
 
 - Cells sit in the middle of the row with 10px by 16px padding. Words never break mid word: no `overflow-wrap: anywhere`
