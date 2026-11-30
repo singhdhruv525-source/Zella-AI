@@ -18,7 +18,8 @@ export default function NeedsChips({ rows, title = "Needs you", status }) {
       <ul>
         {rows.map((row) => {
           const urgent = URGENT.has(row.kind);
-          const body = <><b>{row.count.toLocaleString()}</b> {row.label.toLowerCase()}{urgent && <span className="sp-chip-word">, urgent</span>}</>;
+          // the label names a list ("Documents to review"), so its count follows as a badge and reads right for 1 too
+          const body = <><span>{urgent ? `${row.label}, urgent` : row.label}</span><b className="sp-chip-n">{row.count.toLocaleString()}</b></>;
           return (
             <li key={row.kind}>
               {row.path

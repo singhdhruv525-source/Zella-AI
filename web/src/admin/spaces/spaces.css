@@ -35,21 +35,23 @@
 .sp-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 12px; border-radius: 999px; background: var(--bg-surface-alt);
   border: 1px solid var(--border-subtle); color: var(--text-primary); font-size: 13px; text-decoration: none; white-space: nowrap; }
 .sp-chip:hover { border-color: var(--border-strong, var(--border-subtle)); }
-.sp-chip b { font-variant-numeric: tabular-nums; }
+.sp-chip { gap: 8px; }
+.sp-chip-n { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--bg-surface); text-align: center; font-variant-numeric: tabular-nums; }
 .sp-chip.is-urgent { background: var(--status-danger-bg); color: var(--status-danger); border-color: transparent; }
 .sp-chip:focus-visible, .sp-card-head:focus-visible, .sp-biz:focus-visible, .sp-now-item:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 
 /* industry spaces */
-.sp-spaces-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 12px; }
-.sp-spaces-head h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--text-primary); }
+.sp-spaces-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
+.sp-spaces-head h2 { margin: 0; white-space: nowrap; font-size: 20px; font-weight: 600; color: var(--text-primary); }
 .sp-spaces-head span { font-size: 13px; color: var(--text-muted); }
-.sp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 24px; }
+.sp-spaces-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 24px; }
 .sp-card { display: flex; flex-direction: column; min-width: 0; border-radius: 18px; overflow: hidden; background: var(--bg-surface); border: 1px solid var(--border-subtle); }
 .sp-card-head { position: relative; display: block; width: 100%; height: 112px; padding: 0; border: 0; background: var(--ind-tint); cursor: pointer; text-align: left; }
-.sp-card-art { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sp-card-name { position: absolute; left: 14px; bottom: 10px; font-size: 16px; font-weight: 600; color: var(--ind-ink); }
+.sp-card-art { position: absolute; top: 0; right: 0; bottom: 0; height: 100%; width: auto; aspect-ratio: 16 / 9; }
+.sp-card-name { position: absolute; left: 10px; bottom: 8px; max-width: calc(100% - 20px); padding: 2px 8px; border-radius: 8px; background: var(--ind-tint);
+  font-size: 16px; font-weight: 600; color: var(--ind-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-card-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 12px 14px 4px; }
-.sp-card-nums div { margin: 0; }
+.sp-card-nums div { margin: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .sp-card-nums dt { font-size: 11.5px; color: var(--text-muted); }
 .sp-card-nums dd { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .sp-card-nums .is-warn dd { color: var(--status-danger); }
@@ -77,8 +79,8 @@ span.sp-now-item { cursor: default; }
 .sp-now-when { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) { .sp-live.is-live .sp-live-dot, .sp-now-title .sp-live-dot { animation: none; } }
-@media (max-width: 1100px) { .sp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .sp-grid { grid-template-columns: 1fr; } .sp-greet { padding: 18px 16px; } .sp-greet-sun { width: 140px; height: 140px; } }
+@media (max-width: 1100px) { .sp-spaces-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .sp-spaces-grid { grid-template-columns: 1fr; } .sp-greet { padding: 18px 16px; } .sp-greet-sun { width: 140px; height: 140px; } }
 
 /* Industry configuration: colors and picture */
 .sp-identity-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 20px; align-items: start; }

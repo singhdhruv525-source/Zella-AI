@@ -41,3 +41,15 @@ test("every event code has words; an unknown one says something changed", () => 
   assert.equal(happeningWords({ code: "admin.action", action: "industry.identity_updated" }), "Changed an industry's colors");
   assert.equal(happeningWords({ code: "business.created", business_name: null }), "A business was added");
 });
+
+test("spaces.css class names belong to it alone (all stylesheets ship in one bundle)", async () => {
+  const { readdirSync, readFileSync: read } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = new URL("../src/", import.meta.url).pathname;
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const names = (css) => new Set(css.match(/\.sp-[a-z0-9-]+/g) ?? []);
+  const mine = names(read(join(root, "admin/spaces/spaces.css"), "utf8"));
+  for (const f of walk(root).filter((f) => f.endsWith(".css") && !f.endsWith("admin/spaces/spaces.css"))) {
+    for (const n of names(read(f, "utf8"))) assert.ok(!mine.has(n), `${n} is also defined in ${f.slice(root.length)}`);
+  }
+});

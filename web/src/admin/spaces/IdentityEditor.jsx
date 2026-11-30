@@ -17,7 +17,7 @@ const ART_WORDS = {
 };
 const ERRORS = {
   CONTRAST_TOO_LOW: "The text color is too light on this background to read. Choose a darker text color or a lighter background.",
-  INVALID_IDENTITY: "One of the colors or the picture isn't valid. Check them and try again.",
+  INVALID_IDENTITY: "A color or the picture isn't valid. Check them and try again.",
   NOT_ALLOWED: "Only Zella Voice admins who can configure the platform can change an industry's colors.",
   NOT_FOUND: "This industry no longer exists. Reload the page.",
 };
@@ -60,7 +60,7 @@ export default function IdentityEditor({ industry, canEdit, onSaved }) {
             </select>
           </label>
           <p className={readable ? "op-muted" : "owner-form-error"} role={readable ? undefined : "alert"}>
-            Text contrast {ratio.toFixed(2)} to 1{readable ? ", easy to read." : ". It needs at least 4.5 to 1 to be readable."}
+            Text contrast is {ratio.toFixed(2)} to 1. {readable ? "That's easy to read." : "It needs at least 4.5 to 1 to be easy to read."}
           </p>
           {canEdit ? (
             <div className="ic-actions">

@@ -220,12 +220,20 @@ export default function OwnerDashboard({ onSignOut }) {
   // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
   // matching filter, or the page that lists them.
   const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
-  // The same link opened in a new tab (or typed): /businesses?stage=<stage> applies that stage once, then the address
-  // goes back to /businesses so a refresh or a later visit isn't stuck on the filter.
+  // The same links opened in a new tab (or typed): /businesses?industry=<id> (an id only) or ?stage=<stage> (a known
+  // stage) applies that filter once, then the address goes back to /businesses so a refresh or a later visit isn't
+  // stuck on the filter.
   const { clearFilters: clearListFilters, setFilters: setListFilters } = businessList;
   useEffect(() => {
     if (path !== "/businesses") return;
-    const stage = new URLSearchParams(window.location.search).get("stage");
+    const params = new URLSearchParams(window.location.search);
+    const industry = params.get("industry");
+    if (industry && /^[0-9a-f-]{36}$/i.test(industry)) {
+      clearListFilters(); setListFilters({ industryId: industry }); setSearch("");
+      navigate("/businesses", { replace: true, force: true });
+      return;
+    }
+    const stage = params.get("stage");
     if (!stage || !STAGE_OPTIONS.some(([value]) => value === stage)) return;
     clearListFilters(); setListFilters({ stage }); setSearch("");
     navigate("/businesses", { replace: true, force: true });
@@ -333,6 +341,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
+        onOpenIndustry={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null}
         onNavigate={setActivePage}
         links={overviewLinks}
         refreshRef={overviewRefresh}
@@ -550,6 +559,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
+              onOpenIndustry={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null}
               onNavigate={setActivePage}
               links={overviewLinks}
             />
