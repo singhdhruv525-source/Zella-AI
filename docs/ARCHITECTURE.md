@@ -2249,7 +2249,10 @@ to one updates the other in the same pull request.
 
 Zella Voice is built in phases. Each phase follows the same safety pattern:
 - built on a branch, with CI running the required tests;
-- rehearsed on an isolated database;
+- rehearsed on an isolated database that is proven to equal production: `tests/lib/build_live.sh` builds the schema
+  baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
+  with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
+  before one migration, for its apply and rollback rehearsal;
 - run in staging in **dry-run** mode;
 - moved to production only with owner approval;
 - switched on for **one pilot business** first, with its kill switch ready;

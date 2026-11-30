@@ -1,5 +1,17 @@
 # Database: what the repo can and can't rebuild
 
+**Update 2026-11-30: the repository rebuilds production exactly.** `sql/MANIFEST` lists, in production's order, every
+file applied after the baseline: production's migration log plus 9 files production got without a log entry
+(`zella_industries_seed`, `zella_arrival_windows`, `zella_tables`, `zella_relationships`, `zella_scheduling`,
+`zella_replace_business_hours`, `zella_order_lookup_reservations`, `zella_review_sql_fixes`, `zella_seating_handoff`).
+`tests/lib/live_check.sh` builds the baseline plus the manifest on an isolated Postgres and compares it with
+production's fingerprint (`sql/live/fingerprint.sql`, captured read only in `sql/live/production.fingerprint`): on
+30 Nov 2026 all 4,919 items matched (every function body, column, trigger, policy and index of the app's schema).
+`tests/lib/build_live.sh <db> [--until <file>]` builds that state, or the state just before one migration, for tests.
+When a file is applied to production: append it to `sql/MANIFEST` and refresh the fingerprint read only, in the same
+pull request. Production also holds three manual backup tables, `backup_20261104_presets`, `_records` and `_types`
+(row security on, no policies, no API grants); they are data copies, not schema, and are left out of the fingerprint.
+
 **Update 2026-11-04:** a schema-only baseline of the live project is now in `sql/baseline/`, captured read-only and
 checked for secrets: 131 tables, 663 functions, 170 policies, 91 triggers, plus grants and storage policies.
 `sql/baseline/restore.sh <db>` restores it into an isolated Postgres in a known order; a clean restore was verified.
@@ -84,7 +96,7 @@ Branch note: `zella_reminder_minutes.sql` and `zella_reminder_rules.sql` are on 
 
 ## New in this change (2026-10-26)
 
-This table is a record of each file, **not an apply list**. Only some rows say whether they are applied; a row
+This table is a record of each file, **not an apply list**: the apply order is `sql/MANIFEST`. Only some rows say whether they are applied; a row
 without **applied** may still be live (for example `zella_call_usage.sql`, applied on 28 Oct 2026, see
 `docs/MINUTE_USAGE_OPERATIONS.md`). Before applying any file: check production read only (the migration history and
 the objects the file creates), apply only with the owner's approval, and follow the prerequisites named in each row
