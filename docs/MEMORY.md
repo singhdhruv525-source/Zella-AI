@@ -243,8 +243,16 @@ most often needed:
   state on Platform operations. Page crawl of the whole stack (29 Nov 2026, `glitch-sweep.cjs admin --no-axe`, local,
   on an isolated database from 5 Nov with test data only): 79 pages, no crash, error screen or Page not found; the
   failed calls were functions that database doesn't have; Plans and Businesses tables scroll inside their own box at
-  1280 wide (the page doesn't); "Continue setup" on Overview was cut off and is fixed here. Still to do: splitting the
-  setup wizard file, and the same crawl on a current copy of production's schema, with axe. The review itself:
+  1280 wide (the page doesn't); "Continue setup" on Overview was cut off and is fixed here. The setup wizard is split (its own pull request, no
+  change in behaviour): `CreateBusinessWizard.jsx` keeps the wizard itself (592 lines, was 2,434) and each step is a
+  file in `web/src/wizard/` (shared options in `options.js`, the saved setup in `setupData.js`, form parts in
+  `fields.jsx`, `callOwnerFunction` in `api.js`, still exported from `CreateBusinessWizard.jsx` for the pages that
+  import it there). CodeRabbit's review of the moved code found older wizard bugs, kept out of the move and still to
+  fix in their own pull request: the AI receptionist step's restrictions box and the daily report's period selector
+  have no accessible name; copying hours to other days doesn't keep each day's open or closed state; saving Hours &
+  services turns a day with two opening periods into one. Considered and kept: the Businesses list keeps its filters
+  when an admin leaves and comes back (by design; Clear filters is on the page). Still to do: the same crawl on a
+  current copy of production's schema, with axe. The review itself:
   https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
 
 <!-- /coderabbit-ai-generated:v1 -->
