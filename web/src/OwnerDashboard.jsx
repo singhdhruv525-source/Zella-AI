@@ -228,17 +228,23 @@ export default function OwnerDashboard({ onSignOut }) {
           <div key={group ?? "top"} className="owner-nav-group">
             {group && <div className="owner-nav-label">{group}</div>}
             {items.map((section) => (
-              <button
+              // a real link (its address opens in a new tab with Ctrl or Cmd, or the middle button); a plain click stays in
+              // the app, which also closes the phone's side panel
+              <a
                 key={section.key}
-                type="button"
+                href={pathFor(section.entry)}
                 className={`owner-nav-item ${isCurrent(section) ? "active" : ""}`}
-                onClick={() => onPick(section.entry)}
+                onClick={(event) => {
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onPick(section.entry);
+                }}
                 title={section.key}
                 aria-current={isCurrent(section) ? "page" : undefined}
               >
                 <span className="owner-nav-icon"><Icon name={section.icon} /></span>
                 <span>{section.key}</span>
-              </button>
+              </a>
             ))}
           </div>
         );
