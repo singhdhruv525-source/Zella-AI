@@ -1,0 +1,37 @@
+// An industry's identity in the admin (admin redesign "industry spaces", 1 Dec 2026): its tint, deep, ink and picture.
+// The database holds the one definition (sql/zella_industry_identity.sql: the column default, the picture list in
+// zella_industry_identity_valid and zella_contrast_ratio); this file mirrors it for drawing and previews, and
+// web/tests/spacesIdentity.test.mjs fails if the two drift. Pure.
+
+export const DEFAULT_IDENTITY = Object.freeze({ tint: "#F1EFEA", deep: "#C9C5BC", ink: "#3B3F4C", art: "generic" });
+
+export const ART_KEYS = Object.freeze([
+  "salon", "spa", "dental", "health", "plumbing", "electrical", "hvac", "cleaning", "home", "landscaping", "pest", "vet",
+  "fitness", "legal", "finance", "insurance", "realestate", "property", "restaurant", "hospitality", "travel", "auto",
+  "education", "childcare", "photo", "retail", "professional", "generic",
+]);
+
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+
+// the industry's identity, or the default when it has none or it isn't valid (never a blank or broken colour)
+export function identityOf(industry) {
+  const i = industry?.identity;
+  if (!i || typeof i !== "object") return DEFAULT_IDENTITY;
+  const keys = Object.keys(i).sort().join(",");
+  if (keys !== "art,deep,ink,tint" || ![i.tint, i.deep, i.ink].every((c) => HEX.test(String(c))) || !ART_KEYS.includes(i.art)) {
+    return DEFAULT_IDENTITY;
+  }
+  return { tint: i.tint, deep: i.deep, ink: i.ink, art: i.art };
+}
+
+const channel = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((k) => channel(parseInt(hex.slice(k, k + 2), 16) / 255));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// WCAG 2.2 contrast ratio of two #RRGGBB colours, rounded to 2 places (as zella_contrast_ratio)
+export function contrastRatio(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
