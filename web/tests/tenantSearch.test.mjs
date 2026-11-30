@@ -25,19 +25,5 @@ for (const [label, subscriptions, failed] of [
   if (result.rows.length) assert.equal(Boolean(result.rows[0].subscription), label === "subscription");
   else assert.ok(!tables.includes("subscriptions"));
 });
-const panels = readFileSync(new URL("../src/settings/AdminPanels.jsx", import.meta.url), "utf8");
-test("plan display distinguishes unavailable, none and a subscription", () => {
-  const expression = panels.match(/\["Plan", \(b\) => \((.*?)\)\],/)[1];
-  const display = new Function("r", "b", "words", "return " + expression);
-  assert.equal(display({ subscriptionLookupFailed: true }, {}, String), "Unavailable");
-  assert.equal(display({}, {}, String), "None");
-  assert.equal(display({}, { subscription: { plan: "Basic", status: "active" } }, String), "Basic, active");
-});
-test("summary toggle labels match expanded state without an overriding accessible name", () => {
-  const button = panels.split('aria-expanded={expanded === b.id}')[1].split("</button>")[0];
-  assert.ok(!button.includes("aria-label"));
-  const expression = button.match(/>\{(.*?)\}$/)[1];
-  const label = new Function("expanded", "b", "return " + expression);
-  assert.equal(label(null, { id: "fake" }), "Show summary");
-  assert.equal(label("fake", { id: "fake" }), "Hide summary");
-});
+// The Settings page that showed this search (All businesses) was removed on 29 Nov 2026: it repeated the Businesses
+// page. The server action is still used (the business picker, phone numbers), so the tests above stay.

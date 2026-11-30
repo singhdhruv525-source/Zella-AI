@@ -100,6 +100,11 @@ items that people judge one at a time:
 fade into `--zella-bg` to show it scrolls, and the open tab is scrolled into view. Other pages' tabs (`adminOps.jsx`)
 are not changed by this.
 
+**Section links** (`web/src/navigation/SectionLinks.jsx`, `.zs-section-links`): the pages of one admin menu section,
+as a row of pill links in one outlined capsule above the page heading; the open page is `--zella-primary-soft` with
+`--zella-primary` text and `aria-current="page"`. They are links between pages, not tabs inside a page (a page's own
+tabs sit below its heading). On a phone the row scrolls sideways inside itself.
+
 **Manage menu** (`web/src/business/ManageMenu.jsx`, `.bd-manage-menu` in `businessDetail.css`): a secondary button
 with `expand_more` in the page header that opens a menu of a record's lifecycle actions (WAI-ARIA menu button:
 Enter, Space or Arrow Down opens it on the first item, arrow keys, Home and End move, Escape closes it and returns
