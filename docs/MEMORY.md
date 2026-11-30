@@ -194,6 +194,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 **Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
 
+**Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
+
 **Stripe Checkout and plan versions (CodeRabbit on PR #158, 30 Nov 2026; pending owner decision).** A Checkout for plan P can complete after a local save made plan Q, so Stripe bills P while allowances follow Q; and while a business has no subscription row, a plan save and its first checkout completion aren't serialized (the checkout insert doesn't take the `zella_business_plan:` advisory lock). CodeRabbit's automatic fixer started a payment change for this inside the smaller fixes PR; it was left out (wrong place, and a product decision). Before payments go live, choose the rule (refuse or reconcile a completion whose plan is no longer current, or block saves while a checkout is pending) and build it with the Stripe plan guard, guarded and tested, with the owner's approval.
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -224,7 +226,6 @@ most often needed:
   The same file keeps the notes out of whole business exports (it adds the table to `zella_export_tables()`'s
   exclusions, checked after the change; its rollback restores the exporter and renames the notes' business_id so the
   exporter can't pick them up).
-  Replacing the Phone tab's Connection records card with the shared connection state is still to do.
   Steps 2 and 3 are built in the admin menu pull request (frontend only): the ten menu sections with links between a
   section's pages (every page keeps its address and permission), and 14 Settings pages that repeated a menu page
   removed, their old addresses forwarding (`web/src/settings/moved.js`). Kept on purpose because they do something no

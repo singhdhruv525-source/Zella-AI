@@ -13,6 +13,8 @@ export const MOVED = {
 // Where /settings/<section>/<sub> now lives, or null when it is still a Settings page.
 export function movedTo(section, sub) {
   if (!section) return null;
-  if (sub && MOVED[`${section}/${sub}`]) return MOVED[`${section}/${sub}`];
-  return MOVED[section] ?? null;
+  // Own keys only, so a section named like an Object property ("constructor") isn't read as a destination.
+  const page = sub ? `${section}/${sub}` : null;
+  if (page && Object.hasOwn(MOVED, page)) return MOVED[page];
+  return Object.hasOwn(MOVED, section) ? MOVED[section] : null;
 }
