@@ -446,7 +446,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <AppearanceSaveNotice />
           <ErrorBoundary resetKey={path}>
           {notice && <div className="owner-form-error op-gap" role="status">{notice}</div>}
-          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page }))} active={activePage} onPick={goTo} />}
+          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page, href: pathFor(page) }))} active={activePage} onPick={goTo} />}
           {phone && authorized && <TabStack tabs={tabs} active={phoneTabbed ? activePage : null} render={tabView} />}
           {phoneTabbed ? null : access.state === ACCESS.LOADING && phone ? (
             <Skeleton label="Checking your access" />

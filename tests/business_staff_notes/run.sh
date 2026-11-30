@@ -15,6 +15,10 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
+if [ -z "$(q "select to_regprocedure('public.zella_export_tables()')")" ]; then
+  "${P[@]}" -d "$DB" -f "$REPO/sql/zella_business_export.sql" > /dev/null || exit 1
+fi
+"${P[@]}" -d "$DB" -f "$REPO/sql/zella_export_exclude_staff_notes.sql" > /dev/null || exit 1
 OWNER=f4000000-0000-0000-0000-000000000001; OPS=f4000000-0000-0000-0000-000000000002; RO=f4000000-0000-0000-0000-000000000003
 MEMBER=f4000000-0000-0000-0000-000000000004; STRANGER=f4000000-0000-0000-0000-000000000005
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@notes.test', now()), ('$OPS', 'ops@notes.test', now()),

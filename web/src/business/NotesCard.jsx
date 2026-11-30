@@ -18,7 +18,7 @@ export default function NotesCard({ businessId }) {
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState(null);
   const data = list.data;
-  const rows = data?.rows ?? [];
+  const rows = data?.rows;
 
   async function add() {
     setBusy(true);
@@ -37,10 +37,10 @@ export default function NotesCard({ businessId }) {
   return (
     <Card title="Staff notes" description="Private to the Zella Voice team. The business never sees these.">
       {list.loading && !data ? <Empty>Loading notes…</Empty>
-        : list.error ? (
+        : list.error || !Array.isArray(rows) ? (
           notSetUp(list.error) ? <Empty>Staff notes appear here once the Zella Voice update with them is live.</Empty> : (
             <div className="owner-form-error" role="alert">
-              {list.error} <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
+              {list.error || "Staff notes are unavailable."} <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
             </div>
           ))
         : (

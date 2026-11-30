@@ -121,12 +121,16 @@ before=$(q "$selector")
 "${P[@]}" -d "$DB" -f "$NOTES_FIX" && "${P[@]}" -d "$DB" -f "$NOTES_FIX" || exit 1
 "${P[@]}" -d "$DB" -f "$NOTES_RB" && "${P[@]}" -d "$DB" -f "$NOTES_RB" && [ "$(q "$selector")" = "$before" ] \
   && ok "staff notes fix applies twice and rolls back exactly before notes exist" || bad "staff notes fix rollback"
-"${P[@]}" -d "$DB" -f "$REPO/sql/zella_business_staff_notes.sql" || exit 1
-q "insert into public.business_staff_notes (business_id, author_id, body) values ('$B', '$ADM', 'Private test note')" > /dev/null || exit 1
-before=$(q "select zella_export_tables()")
-[[ "$before" == *business_staff_notes* ]] || { bad "baseline did not discover staff notes"; exit 1; }
-expected=$(q "select array_remove(zella_export_tables(), 'business_staff_notes')")
+NOTES="$REPO/sql/zella_business_staff_notes.sql"
+expected=$(q "select zella_export_tables()") || exit 1
+if out=$("${P[@]}" -d "$DB" -f "$NOTES" 2>&1); then
+  bad "notes applied without the export exclusion"; exit 1
+fi
+[[ "$out" == *ORDER_MISMATCH* ]] && [ -z "$(q "select to_regclass('public.business_staff_notes')")" ] \
+  && ok "notes require the export exclusion before creating the table" || { bad "notes migration order: $out"; exit 1; }
 "${P[@]}" -d "$DB" -f "$NOTES_FIX" || exit 1
+"${P[@]}" -d "$DB" -f "$NOTES" || exit 1
+q "insert into public.business_staff_notes (business_id, author_id, body) values ('$B', '$ADM', 'Private test note')" > /dev/null || exit 1
 [ "$(q "select zella_export_tables()")" = "$expected" ] && ok "runtime selector excludes only staff notes" || bad "staff notes selector"
 q "update public.business_export_jobs set business_id = '$B', status = 'running', claim_token = '$T' where id = '$JA'" > /dev/null || exit 1
 out=$(q "set role service_role; select public.zella_export_rows('$JA', '$T', 'business_staff_notes', null, 10)" 2>&1)

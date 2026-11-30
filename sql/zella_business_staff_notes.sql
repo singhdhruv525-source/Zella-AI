@@ -28,6 +28,10 @@ do $$ begin
        select 1 from information_schema.columns where table_schema = 'public' and table_name = 'business_staff_notes' and column_name = 'removed_reason') then
     raise exception 'VERSION_MISMATCH: a different business_staff_notes table already exists';
   end if;
+  -- Before the table exists, even the old selector omits it. Require the reviewed exclusion definition.
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_export_tables()'))) is distinct from '691dbf2a9de58f442eaad6e7c5a7c3b6' then
+    raise exception 'ORDER_MISMATCH: apply zella_export_exclude_staff_notes.sql before zella_business_staff_notes.sql';
+  end if;
 end $$;
 
 create table if not exists public.business_staff_notes (
