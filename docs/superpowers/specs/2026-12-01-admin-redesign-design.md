@@ -1,6 +1,6 @@
 # Zella Voice admin: "industry spaces" redesign and end-to-end business control
 
-Status: design, waiting for the owner's approval. Written 1 Dec 2026.
+Status: **approved by the owner, 1 Dec 2026**. Written 1 Dec 2026.
 
 ## 1. Intent and why
 
@@ -87,16 +87,25 @@ it.**
   - a **deep**, for shapes;
   - an **ink**, for text on the tint;
   - an **illustration key**.
-- It is stored with the industry in the database:
-  - one new column `industries.identity jsonb`;
+- It is stored with the industry in production's own `public.industries` table:
+  - one new column `identity jsonb`;
   - a check constraint on the keys;
   - a default identity for any industry without one.
-- The 28 industries get seeded identities through the generated industry seed (`BIZ-10`: a reviewed configuration
-  change).
+- The 28 industries get seeded identities, matched by `slug`, in a new version-guarded migration with a rollback.
+  - *Builder's call:* this replaces the earlier "generated seed". `sql/target/generate_industries.py` writes a
+    different schema and is never applied.
+  - The seed is a reviewed configuration change (`BIZ-10`).
 - The admin's Industry configuration page edits it, with a live preview.
 - Illustrations are a small set of drawn scenes in the web app, keyed by name (salon, dental, plumbing, vet, fitness and
   so on). An industry without its own scene uses a neutral one. No per-industry code paths: the page reads the key.
-- Ink on tint must pass 4.5:1 contrast. The seed is checked by a test.
+- Ink on tint must pass 4.5:1 contrast.
+  - The seed is checked by a test.
+  - The admin's save goes through a database function that refuses a failing pair (`NN-6`).
+  - *Builder's call.*
+- The identity holds light values only.
+  - In the Glass theme, each industry's illustration stays a light panel; text outside it uses the theme's tokens
+    (`UX-16`).
+  - *Builder's call.*
 
 ### 5.2 Shared parts
 - **Greeting band.**
@@ -105,10 +114,15 @@ it.**
   - At most one celebration: the newest good event in the last 24 hours (went live, first call). It is never invented.
 - **Needs you chips.** Built from `zella_admin_attention()` (PR #162). Urgent ones are red, the rest neutral; each opens
   its page.
-- **Live light.** A coral dot that glows while a business is live. It is still under reduced motion. It always has a
+- **Live light.** A coral dot that glows while a business is live. "Live" is the business stage Live, the same definition
+  the Businesses list uses (`ARC-7`; builder's call). "Calls today" stays a true count, so it is 0 while calling is
+  switched off. It is still under reduced motion. It always has a
   word or label next to it.
 - **Happening now.** The newest few events across the platform, in plain words, each opening its business. It reads
   from the audit and event records through a database function (§6), never invented.
+- **Industry badge.** Every business shown in the admin carries a small badge tinted with its industry's identity.
+  *Builder's call, from the approved mock-up.* The phone keeps its existing bottom tabs, restyled; there is no new tab
+  bar.
 - **Industry space card.**
   - The industry's illustration and name.
   - Three numbers: live, need you, calls today.
@@ -131,7 +145,10 @@ These are new, read-only database functions for signed-in platform admins:
 - `zella_admin_industry_summary()`. Per industry:
   - businesses;
   - live;
-  - needs you;
+  - needs you: only attention items tied to a business in that industry, using the same kinds and permission rules
+    as `zella_admin_attention()`, plus businesses blocked from going live. Platform-wide items (incidents, retention
+    runs, held emails, dead letters without a business) appear only in the top chips, so card totals and chip
+    totals need not match, and the page says so. *Builder's call.*
   - calls today (counted in each business's own time zone, `DB-10`).
 
   Only industries with businesses, plus a count of the others.
@@ -182,7 +199,13 @@ Every gap found becomes an entry in the control map, for the owner to decide. Kn
 
 0. Shared parts, plus industry identity (migration, seed and the Industry configuration editor's field).
 1. Overview (rebuilt on the language; #162's "Needs you" stays the source).
-2. Businesses: the list, the business page and the create wizard.
+   - Owner decision, 1 Dec 2026: below the industry spaces keep Blocked from going live, Setups in progress and
+     Upcoming cancellations, restyled.
+   - Recent admin activity becomes part of Happening now.
+   - Setup pipeline and Recently added businesses are removed.
+2. Businesses: the list, the business page and the create wizard. This restyles the work on
+   `claude/admin-businesses`; it isn't a redo. *Builder's call:* new pull requests stack on that branch (and #160,
+   #162) until those merge.
 3. Industries (configuration, modules, identity editor).
 4. Plans & offers.
 5. AI & phone.
