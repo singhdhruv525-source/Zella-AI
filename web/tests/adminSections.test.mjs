@@ -38,3 +38,8 @@ test("the shell builds its menu from the sections and shows the links on list pa
   assert.match(dash, /sectionLinks\(activePage, \(page\) => allowed\(navItem\(page\)\)\)/);
   assert.match(dash, /<SectionLinks /);
 });
+
+test("sidebar sections are real links with their page's address; a plain click stays in the app (CodeRabbit, PR #159)", () => {
+  assert.match(dash, /<a\n\s+key=\{section\.key\}\n\s+href=\{pathFor\(section\.entry\)\}/);
+  assert.match(dash, /event\.button !== 0 \|\| event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey \|\| event\.altKey\) return;\n\s+event\.preventDefault\(\);\n\s+onPick\(section\.entry\);/);
+});

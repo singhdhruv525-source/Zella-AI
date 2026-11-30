@@ -72,3 +72,19 @@ test("Support tab: the newest tickets with the Support page's own words", () => 
   assert.match(src("SupportTickets.jsx"), /from "\.\/supportLabels"/);
   assert.match(tab, /can\?\.\("support\.manage"\) && <button/);
 });
+
+test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {
+  const menu = src("business/ManageMenu.jsx");
+  assert.match(menu, /onPointerDown=\{\(\) => \{ pressing\.current = true; \}\}/);
+  assert.match(menu, /if \(e\.relatedTarget === button\.current && pressing\.current\) return;/);
+});
+
+test("an automation's Set up opens the Automations step only once setup is finished (CodeRabbit, PR #155)", () => {
+  const tab = src("business/AutomationsTab.jsx");
+  assert.match(tab, /setupDone \? onOpenSetup\(b\.id, "automations"\) : onOpenSetup\(b\.id\)/);
+  assert.match(src("BusinessDetails.jsx"), /address, setupDone, can, edit,/);
+});
+
+test("a setup address with another step opens that step (the wizard is keyed by business and step)", () => {
+  assert.match(src("OwnerDashboard.jsx"), /key=\{`\$\{wizard\.businessId \?\? "new"\}:\$\{wizard\.step \?\? ""\}`\}/);
+});
