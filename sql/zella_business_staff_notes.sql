@@ -38,19 +38,15 @@ begin
   ) then
     raise exception 'VERSION_MISMATCH: zella_export_tables() must match zella_business_export.sql or this file';
   end if;
+  if md5(pg_get_functiondef(v_export)) = 'aba79deaddde7257e17b778805caa099' then
+    execute replace(pg_get_functiondef(v_export), '''business_export_jobs'')', '''business_export_jobs'', ''business_staff_notes'')');
+  end if;
+  -- Rollback archives the foreign key under a name the original exporter does not discover.
+  if exists (select 1 from information_schema.columns where table_schema = 'public'
+      and table_name = 'business_staff_notes' and column_name = 'archived_business_id') then
+    alter table public.business_staff_notes rename column archived_business_id to business_id;
+  end if;
 end $$;
-
-CREATE OR REPLACE FUNCTION public.zella_export_tables()
- RETURNS text[]
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-  select array['businesses'] || coalesce(array_agg(c.table_name::text order by c.table_name), '{}')
-    from information_schema.columns c join pg_tables t on t.schemaname = 'public' and t.tablename = c.table_name
-   where c.table_schema = 'public' and c.column_name = 'business_id' and c.table_name <> 'businesses'
-     and c.table_name not in ('integration_secrets', 'crm_record_secrets', 'email_unsubscribe_tokens', 'business_export_jobs', 'business_staff_notes')
-$function$;
 
 create table if not exists public.business_staff_notes (
   id uuid primary key default gen_random_uuid(),

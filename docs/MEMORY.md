@@ -184,7 +184,19 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 | **Safe retry on Platform operations (OPS-05):** `sql/zella_retry_event_safe.sql` (built, not applied). `zella_retry_event` gains a reason argument and refuses an event that already acted; `zella_start_execution` refuses a run of an event that isn't claimed (EVENT_NOT_CLAIMED) or that names another business (EVENT_BUSINESS_MISMATCH), and the Event Router stops for that event instead of running its handler | Open, owner's approval | Goes live as one step, in this order: the n8n Event Router (re-import `n8n/workflows/zella-event-router.json`, so a refused start runs nothing), then the SQL, then the web app (it sends the reason; the old app's retry would fail until it is published). Rollback in reverse. Not covered: two workers that both hold a claim (the 10 minute reclaim); claims carry no owner token yet |
 | **Status page honesty (OPS-01, OPS-02):** production's `/status` says "Everything is working" although every check and job is off (read 16 Nov 2026). `sql/zella_status_honest.sql` built, not applied | Open, owner's approval | Apply with the web app (either order). Once applied, `/status` will read "Not every part is checked right now" until the provider checks and the `zella_dispatch` job are switched on (PLT-07). |
 | **Business moments** (record day, call surge, weekend on call gaps): `sql/zella_business_moments.sql` applied 15 Nov 2026 and added to the hourly group; in app notifications only | Open, owner's approval | They run only once the timed job `zella_jobs_hourly` is switched on (it is off in production, like most timed jobs; only `zella_usage_thresholds` and `zella_billing_reconcile` are active). Later moments need data the app doesn't keep yet (recall due dates, seasonal demand such as tax season). |
-| **Plan changes for a business paying through Stripe** (CodeRabbit on PR #155, 29 Nov 2026): the setup wizard's Plan & pricing step, which the business page's Change plan opens, saves a new local plan version through `zella_admin_plan_save`, which doesn't refuse a business with a Stripe subscription; such a change should go through `zella_admin_plan_change_start` (Stripe's preview, the owner confirms). The gap was there before (the step was already reachable). No business pays through Stripe today (`payments_live` is off) | Open | Before payments go live: a guarded database change so `zella_admin_plan_save` refuses (or redirects) a business with a Stripe subscription, and the Billing tab offers the Stripe plan change instead. Needs the owner's approval (production migration) |
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6e5b277f12a94322db00d37eea7cddebd048cecc2fe96e03c66e01e4ad558150 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:44475789537561584405377fe5587ab23fd1313fd118d63234da08006668f4bd -->
+
+**Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 5. Decisions
 

@@ -19,6 +19,7 @@ q() { "${P[@]}" -d $DB -c "$1"; }
 if [ -z "$(q "select to_regprocedure('public.zella_export_tables()')")" ]; then
   "${P[@]}" -d "$DB" -f "$REPO/sql/zella_business_export.sql" > /dev/null || exit 1
 fi
+export_before=$(q "select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))")
 OWNER=f4000000-0000-0000-0000-000000000001; OPS=f4000000-0000-0000-0000-000000000002; RO=f4000000-0000-0000-0000-000000000003
 MEMBER=f4000000-0000-0000-0000-000000000004; STRANGER=f4000000-0000-0000-0000-000000000005
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@notes.test', now()), ('$OPS', 'ops@notes.test', now()),
@@ -96,6 +97,7 @@ v=$(as $OWNER "select jsonb_array_length(r -> 'rows') || '|' || (r -> 'rows' -> 
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_business_staff_notes_rollback.sql" > /dev/null 2>&1 && ok "rollback again (idempotent)" || bad "rollback again"
 c=$(q "select (to_regprocedure('public.zella_admin_business_notes(uuid,integer)') is null)::text || '|' || (select count(*) from public.business_staff_notes)")
 [ "$c" = "true|108" ] && ok "rollback drops the functions and keeps every note" || bad "after rollback: $c"
+[ "$(q "select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))")" = "$export_before" ] && ok "original exporter restored" || bad "exporter definition after rollback"
 export_excludes_notes && ok "rollback keeps staff notes out of exports" || bad "export table list after rollback"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 v=$(as $OWNER "select (r ->> 'total') from public.zella_admin_business_notes('$BIZ') r"); [ "$v" = "106" ] && ok "and the notes show again" || bad "after reapply: $v"

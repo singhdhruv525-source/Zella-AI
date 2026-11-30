@@ -486,9 +486,15 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   & hours and services (Hours & services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
   integrations), Terminology (CRM setup), Plan (Plan & pricing, "Change plan"), and an automation's Set up
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
-- **Billing:** the business's own plan with Change plan, usage this period with Grant a pack (`billing.manage`), and
-  its invoices filtered to it on the server (`zella_admin_invoices`, `billing.view`); payments, refunds and disputes
-  for every business stay on Plans & subscriptions.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
+
+- **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
+  (`billing.view`). The proposed Stripe plan guard allows Change plan only for billing admins once the server confirms
+  the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice
   team keeps about the business, newest first, with who wrote each and when. Any admin who can view the business reads
   them; with `businesses.manage` an admin adds one (up to 2,000 characters) and removes their own, a Zella Voice owner
