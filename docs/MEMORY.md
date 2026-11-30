@@ -184,6 +184,7 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 | **Safe retry on Platform operations (OPS-05):** `sql/zella_retry_event_safe.sql` (built, not applied). `zella_retry_event` gains a reason argument and refuses an event that already acted; `zella_start_execution` refuses a run of an event that isn't claimed (EVENT_NOT_CLAIMED) or that names another business (EVENT_BUSINESS_MISMATCH), and the Event Router stops for that event instead of running its handler | Open, owner's approval | Goes live as one step, in this order: the n8n Event Router (re-import `n8n/workflows/zella-event-router.json`, so a refused start runs nothing), then the SQL, then the web app (it sends the reason; the old app's retry would fail until it is published). Rollback in reverse. Not covered: two workers that both hold a claim (the 10 minute reclaim); claims carry no owner token yet |
 | **Status page honesty (OPS-01, OPS-02):** production's `/status` says "Everything is working" although every check and job is off (read 16 Nov 2026). `sql/zella_status_honest.sql` built, not applied | Open, owner's approval | Apply with the web app (either order). Once applied, `/status` will read "Not every part is checked right now" until the provider checks and the `zella_dispatch` job are switched on (PLT-07). |
 | **Business moments** (record day, call surge, weekend on call gaps): `sql/zella_business_moments.sql` applied 15 Nov 2026 and added to the hourly group; in app notifications only | Open, owner's approval | They run only once the timed job `zella_jobs_hourly` is switched on (it is off in production, like most timed jobs; only `zella_usage_thresholds` and `zella_billing_reconcile` are active). Later moments need data the app doesn't keep yet (recall due dates, seasonal demand such as tax season). |
+| **Plan changes for a business paying through Stripe** (CodeRabbit on PR #155, 29 Nov 2026): the setup wizard's Plan & pricing step, which the business page's Change plan opens, saves a new local plan version through `zella_admin_plan_save`, which doesn't refuse a business with a Stripe subscription; such a change should go through `zella_admin_plan_change_start` (Stripe's preview, the owner confirms). The gap was there before (the step was already reachable). No business pays through Stripe today (`payments_live` is off) | Open | Before payments go live: a guarded database change so `zella_admin_plan_save` refuses (or redirects) a business with a Stripe subscription, and the Billing tab offers the Stripe plan change instead. Needs the owner's approval (production migration) |
 
 ## 5. Decisions
 
@@ -194,6 +195,15 @@ most often needed:
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+- **The business page is where a business is run (owner, 29 Nov 2026, "go ahead" on the admin dashboard review):**
+  the review asked for (1) the business page as the control centre, (2) Settings cut to platform wide rules, (3) a
+  menu of 10 items, (4) the setup wizard split into one file per step, and the daily job switch (owner's approval).
+  Step 1 is built in the business page pull request (frontend only, nothing to apply): Billing and Support tabs, a
+  Manage menu in the header for suspend and cancel, Edit buttons that open the matching setup step
+  (`/businesses/<id>/setup/<step>`), and Overview ordered by what needs attention. Not in it yet: private staff notes
+  about a business (they need a new server only table, function and audit action, so their own pull request) and
+  replacing the Phone tab's Connection records card with the shared connection state. The review itself:
+  https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
 - **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
   all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):
   - Under 768 wide both apps get a bottom bar (five tabs), a side panel from More, bottom sheets, a sticky main

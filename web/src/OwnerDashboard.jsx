@@ -8,6 +8,7 @@ import CreateBusinessWizard, { callOwnerFunction } from "./CreateBusinessWizard"
 import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
 import { DEFAULT_TAB, isDetailTab } from "./business/tabs";
+import { setupPath, wizardStepFromPath } from "./wizardProgress";
 import AuditLogs from "./AuditLogs";
 import IndustryConfiguration from "./IndustryConfiguration";
 import AIAgents from "./AIAgents";
@@ -73,10 +74,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 //   /businesses/new             new business wizard
 //   /businesses/<id>            business details
 //   /businesses/<id>/setup      setup wizard for that business
+//   /businesses/<id>/setup/<step>  the same, opened at that step (wizardProgress.js WIZARD_STEPS)
 //   /settings/<section>         a Settings category
 // Anything else unknown shows "Page not found".
 function readRoute(path) {
-  const [first = "", second, third] = segments(path);
+  const [first = "", second, third, fourth] = segments(path);
   const item = NAVIGATION.find((n) => n.path && n.path === `/${first}`);
   if (!item) return { activePage: null, wizard: null, detailId: null, section: null, sub: null };
   const route = { activePage: item.label, wizard: null, detailId: null, section: null, sub: null };
@@ -87,7 +89,7 @@ function readRoute(path) {
       route.detailId = second;
       route.detailTab = isDetailTab(third) ? third : DEFAULT_TAB;
     }
-    else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second };
+    else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second, step: wizardStepFromPath(fourth) };
     else route.activePage = null;
   } else if (item.label === "Settings" && second) {
     route.section = second;
@@ -114,7 +116,7 @@ export default function OwnerDashboard({ onSignOut }) {
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
-    ? next.businessId ? `/businesses/${next.businessId}/setup` : "/businesses/new"
+    ? next.businessId ? setupPath(next.businessId, next.step) : "/businesses/new"
     : detailId ? `/businesses/${detailId}` : pathFor(activePage ?? "Businesses"));
   const [search, setSearch] = useState("");
   // The Businesses list (BusinessesPage.jsx): its state lives here so it survives going to another page and back.
@@ -478,8 +480,9 @@ export default function OwnerDashboard({ onSignOut }) {
             )
           ) : wizard ? (
             <CreateBusinessWizard
-              key={wizard.businessId || "new"}
+              key={`${wizard.businessId ?? "new"}:${wizard.step ?? ""}`}
               businessId={wizard.businessId}
+              startStep={wizard.step}
               industries={industries}
               industryError={industryError}
               onRetryIndustries={loadIndustries}
@@ -491,7 +494,7 @@ export default function OwnerDashboard({ onSignOut }) {
               key={detailId}
               businessId={detailId}
               onBack={() => navigate("/businesses")}
-              onOpenSetup={(id) => setWizard({ businessId: id })}
+              onOpenSetup={(id, step) => setWizard({ businessId: id, step })}
               can={can}
               tab={detailTab}
               onTab={(slug) => navigate(slug === DEFAULT_TAB ? `/businesses/${detailId}` : `/businesses/${detailId}/${slug}`, { replace: true })}

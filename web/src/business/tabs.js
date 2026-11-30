@@ -2,6 +2,8 @@
 // they never clash with "setup" (the wizard) or need a dash. Pure: tested in web/tests/businessTabs.test.mjs.
 export const DETAIL_TABS = [
   { slug: "overview", label: "Overview" },
+  { slug: "billing", label: "Billing" },
+  { slug: "support", label: "Support" },
   { slug: "configuration", label: "Configuration" },
   { slug: "people", label: "People" },
   { slug: "receptionist", label: "AI receptionist" },

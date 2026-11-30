@@ -1882,7 +1882,9 @@ function UnsavedDialog({ stepLabel, closing, onSave, onDiscard, onStay }) {
   );
 }
 
-export default function CreateBusinessWizard({ businessId: initialBusinessId, industries, industryError, onRetryIndustries, loadingIndustries, onClose }) {
+// startStep: a step key (wizardProgress.js) to open a saved business at, from an Edit button on its page; without it a
+// saved business opens where its setup resumes.
+export default function CreateBusinessWizard({ businessId: initialBusinessId, startStep = null, industries, industryError, onRetryIndustries, loadingIndustries, onClose }) {
   const [setup, setSetup] = useState(emptySetup);
   const [businessId, setBusinessId] = useState(initialBusinessId || null);
   const [step, setStep] = useState(0);
@@ -1967,7 +1969,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, in
     const next = fromServer(data, industries);
     setSetup(next);
     setSaved(next);
-    if (jump) setStep(RESUME_STEP[next.onboardingStatus] ?? 0);
+    if (jump) setStep(STEP[startStep] ?? RESUME_STEP[next.onboardingStatus] ?? 0);
     return next;
   }
 
