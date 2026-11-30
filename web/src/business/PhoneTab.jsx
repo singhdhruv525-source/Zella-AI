@@ -19,6 +19,7 @@ export function ConnectionsCard({ connections }) {
   return (
     <Card title="Connections" description={c.live ? "Live: the AI receptionist answers this business's calls." : "Not live yet. Each line says what is missing."}>
       <ul className="op-checks">
+        <Check ok={c.business_state === "active"} title="Business switched on" detail={c.business_state === "active" ? "Active" : `${humanize(c.business_state ?? "unknown")}: live needs setup finished and the business switched on`} />
         <Check ok={c.phone} title="Phone number" detail={c.phone ? `${c.phone_numbers} active` : "No active number"} />
         <Check ok={c.vapi_linked} title="Voice connection" detail={c.vapi_linked ? "A number is linked to the AI receptionist" : "No number is linked to the AI receptionist yet"} />
         <Check ok={c.receptionist === "active"} title="AI receptionist" detail={c.receptionist === "none" ? "Not set up" : humanize(c.receptionist)} />
