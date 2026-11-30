@@ -190,9 +190,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:29335d096a9a32e2e1a85c6a093b9d34280127c333cf2061ffccde50e147ee16 -->
+<!-- coderabbit-ai-generated-section:v1:44475789537561584405377fe5587ab23fd1313fd118d63234da08006668f4bd -->
 
-**Plan changes for a business paying through Stripe.** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions and preserves retries. The follow-up `sql/zella_stripe_plan_targets.sql` adds a billing admin RPC for proposed terms. It publishes a local version only after Stripe's matching paid upgrade or downgrade renewal. Apply the guard before the web changes, and the target migration after the guard and the existing Stripe plan change migration. Neither migration is applied by this change.
+**Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

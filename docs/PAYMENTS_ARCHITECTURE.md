@@ -452,25 +452,22 @@ The check reads **one balance row** per business (indexed, no summing), so it co
 
 ### 6.6 Upgrade and downgrade (`REQ-BIL-30`)
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:15612f6b5d721e32568564303dcc6f7912eb3eb481678780bb02ad9715179651 -->
-
 ```mermaid
 sequenceDiagram
   autonumber
   actor BO as Business owner
-  actor BA as Billing admin
+  participant API as billing-api
   participant DB as Postgres
   participant WK as billing-worker
   participant ST as Stripe
   participant WH as billing-webhook
 
-  BA->>DB: submit proposed upgrade terms · stage change and queue Price and preview
-  DB->>WK: preview request
+  BO->>API: choose a higher plan
+  API->>WK: preview request
   WK->>ST: POST /v1/invoices/create_preview (new Price, always_invoice, proration_date T)
   ST-->>BO: the exact prorated amount, shown before confirming
-  BO->>DB: confirm preview · queue upgrade with T and the previewed total
+  BO->>API: confirm (Idempotency-Key, second confirmation)
+  API->>DB: plan change row (pending, with T and the previewed total) · outbox "upgrade" · one pending change per subscription
   WK->>ST: update subscription (new Price, always_invoice, proration_date T, pending_if_incomplete · key upgrade:change-id)
   ST-->>WK: latest_invoice id and total (stored on the local invoice)
   alt payment succeeds
@@ -480,23 +477,16 @@ sequenceDiagram
     ST->>WH: invoice.payment_failed · the pending update expires
     WH->>DB: change marked failed · plan unchanged · owner told why
   end
-  BA->>DB: submit proposed downgrade terms · stage change and queue Price and schedule
+  BO->>API: choose a lower plan
+  API->>DB: plan change row · outbox "downgrade"
   WK->>ST: subscription schedule, next phase = lower Price from the period end (key downgrade:change-id)
-  ST->>WH: invoice.paid (billing_reason subscription_cycle) at the new Price
-  WH->>DB: fetch, bind → publish plan and open the new period
+  Note over DB: features above the lower plan stay until the period end, then the lower version applies
 ```
 
-<!-- /coderabbit-ai-generated:v1 -->
+**Plan changes for a business paying through Stripe must go through this flow:** a new version saved without starting
+the change gives the new allowances from the next period while Stripe still bills the old Price.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:dbbfec7d5efcfa4951438f0041f468401814b31dae43a67808a3c98dc5b49911 -->
-
-**Plan changes for a business paying through Stripe go through the Stripe workflow.** The local plan editor refuses new versions for current Stripe subscriptions.
-
-**Built with payments switched off:** after applying `sql/zella_stripe_plan_targets.sql`, a billing admin calls `zella_admin_plan_change_start` with the proposed plan terms, warning acknowledgements and a reason. The validated terms are stored on the change until Stripe confirms payment. For an upgrade, the owner confirms Stripe's prorated amount within 15 minutes; the matching paid invoice publishes the version and grants the extra allowance. A downgrade is scheduled for the period end; the first matching paid renewal publishes the version and opens the new period on its terms. The existing RPC signature for saved version IDs still works. Monthly to yearly or yearly to monthly changes are still refused. The admin and owner screens for this Stripe flow are not built.
-
-<!-- /coderabbit-ai-generated:v1 -->
+**Built (lane F, switched off, `sql/zella_stripe_plan_change.sql`):** an admin saves the new version and starts the change (`zella_admin_plan_change_start`); for an upgrade the owner sees Stripe's previewed amount and confirms within 15 minutes; the paid `subscription_update` invoice must equal the preview with only the old and new Prices of this business; a downgrade is a schedule from the period end. Switching between monthly and yearly is refused (`INTERVAL_CHANGE_NOT_BUILT`). The owner's confirm screen in the CRM is not built (the functions exist).
 
 **Stripe mechanics (§16.2):** a Stripe Price cannot change its amount, so each sold `business_plans` version gets
 its own Price. An **upgrade** updates the subscription item to the new Price with `proration_behavior: always_invoice`
