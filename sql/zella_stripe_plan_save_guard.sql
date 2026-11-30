@@ -1,5 +1,6 @@
 -- REQ-BIL-30: Stripe businesses use the existing plan change flow for a saved proposal.
 -- A local save cannot create a new version for a Stripe subscription. A replay of an earlier save still works.
+-- Checkout completion takes the same business lock before writing the subscription.
 -- This patch changes only function bodies. Compare these checked-in fingerprints to production before applying.
 -- Rollback: sql/rollback/zella_stripe_plan_save_guard_rollback.sql.
 begin;
@@ -51,6 +52,12 @@ $t$  -- Serialize against updates to the subscription before creating a new loca
     raise exception 'STRIPE_PLAN_CHANGE_REQUIRED';
   end if;
   for x in select * from jsonb_array_elements(w) loop$t$);
+  perform pg_temp.zella_guarded_swap('public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)',
+    '80c817fa0477fa1bfcb7715c26895427', '7f3da457781b175798023830f0ca5af0', '9be08cda88dca3d061dc4563057234a5',
+$t$  select * into c from public.billing_checkouts where id = l.local_id for update;$t$,
+$t$  -- Share the plan save lock before creating or updating the subscription.
+  perform pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || l.business_id::text, 0));
+  select * into c from public.billing_checkouts where id = l.local_id for update;$t$);
   perform pg_temp.zella_guarded_swap('public.zella_admin_plan_get(uuid)',
     '0211787ba6c74cef30979ea8d440d452', '55c25f560694d9cf2b06a5e1ee241b6a', '95c240215cf62a331e08961a7599da92',
 $t$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'),

@@ -22,7 +22,7 @@ test("Overview: five numbers lead somewhere, each only when the admin may open t
 test("Phone tab: the Connections card reads business_detail's connections, says when it isn't available", () => {
   const tab = src("business/PhoneTab.jsx");
   assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} \/>/);
-  assert.match(tab, /if \(!connections\.available \|\| !connections\.state\)/);
+  assert.match(tab, /if \(!connections \|\| !connections\.available \|\| !connections\.state\)/);
   for (const f of ["c.phone", "c.vapi_linked", "c.receptionist", "c.answering", "c.calendar", "c.leads", "c.problems", "c.live"]) assert.ok(tab.includes(f), f);
   assert.match(tab, /Email isn't tracked/);
   // the integrations table no longer speaks for every connection: only other provider records, and only when there are some

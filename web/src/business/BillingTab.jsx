@@ -10,7 +10,7 @@ import { Card, Empty } from "./shared";
 export default function BillingTab({ data, businessId, can, load, edit }) {
   return (
     <div className="op-grid">
-      <PlanCard plan={data.plan} action={can?.("billing.manage") && edit("plan", "Change plan")} />
+      <PlanCard plan={data.plan} action={edit("plan", "Change plan")} />
       <UsageCard usage={data.usage} action={can?.("billing.manage") && <GrantPack businessId={businessId} onGranted={() => load()} />} />
       <Card title="Invoices" description="What Stripe billed this business, as Zella Voice recorded it."
         action={can?.("billing.view") && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/plans")}>All payments and refunds</button>}>

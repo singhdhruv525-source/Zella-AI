@@ -1870,10 +1870,12 @@ function UnsavedDialog({ stepLabel, closing, onSave, onDiscard, onStay }) {
     <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
       <div className="owner-modal wiz-unsaved-dialog" role="dialog" aria-modal="true" aria-labelledby="wiz-unsaved-title" aria-describedby="wiz-unsaved-body" ref={box}>
         <SheetGrip />
-        <h3 id="wiz-unsaved-title">Save changes to {stepLabel}?</h3>
-        <p id="wiz-unsaved-body">You changed this step but haven't saved it. {closing ? "Closing" : "Moving to another step"} without saving loses those changes.</p>
+        <h3 id="wiz-unsaved-title">{onSave ? `Save changes to ${stepLabel}?` : "Discard the Stripe plan change reason?"}</h3>
+        <p id="wiz-unsaved-body">{onSave
+          ? `You changed this step but haven't saved it. ${closing ? "Closing" : "Moving to another step"} without saving loses those changes.`
+          : "If you leave this step, your reason will be discarded. Leaving does not start a Stripe plan change."}</p>
         <div className="owner-modal-actions">
-          <button type="button" className="owner-primary-button" onClick={onSave}>Save changes</button>
+          {onSave && <button type="button" className="owner-primary-button" onClick={onSave}>Save changes</button>}
           <button type="button" className="owner-secondary-button" onClick={onDiscard}>Discard changes</button>
           <button type="button" className="owner-secondary-button" onClick={onStay}>Stay on this step</button>
         </div>
@@ -1908,7 +1910,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planError, setPlanError] = useState("");
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
-  const dirty = hasUnsavedChanges(setup, saved) || planDirty;
+  const [stripeReason, setStripeReason] = useState("");
+  const stripeReasonDirty = stripeReason.length > 0;
+  const dirty = hasUnsavedChanges(setup, saved) || planDirty || stripeReasonDirty;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
@@ -2230,6 +2234,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const to = pending.to;
     setPending(null);
     setSetup(saved);
+    setStripeReason("");
     setError("");
     dirtyRef.current = false;
     leaveTo(to);
@@ -2366,7 +2371,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
         {STEPS[step].key === "plan" && (planError
           ? <div className="owner-form-error" role="alert">The plan couldn't be loaded: {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
-          : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
+          : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty}
+              stripeReason={stripeReason} setStripeReason={setStripeReason} Section={Section} Badge={Badge} Toggle={Toggle} />)}
         {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} />}
       </div>
 
@@ -2398,10 +2404,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         </div>
       )}
       {error && <div className="owner-form-error wiz-error" role="alert">{error}</div>}
-      {dirty && !error && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
+      {dirty && !error && <div className="wiz-unsaved" role="status">{stripeReasonDirty
+        ? "The Stripe plan change reason has not been submitted."
+        : "Unsaved changes on this step. Save them before moving on, or they're lost."}</div>}
       {pending && (
         <UnsavedDialog stepLabel={STEPS[step].label} closing={pending.to === "close"}
-          onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
+          onSave={stripeReasonDirty ? null : saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
       )}
 
       <div className="wiz-footer">
@@ -2411,8 +2419,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         </button>
         <div className="wiz-footer-right">
           {!isLast && businessId && (
-            <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
-              Save & exit
+            <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => stripeReasonDirty ? request("close") : run(() => onClose(true))}>
+              {stripeReasonDirty ? "Exit" : "Save & exit"}
             </button>
           )}
           {isLast ? (
@@ -2425,8 +2433,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save & finish" : "Finish & send invitation"}
             </button>
           ) : (
-            <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
-              {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft & continue" : "Save & continue"}<Icon name="arrow_forward" size="sm" /></>}
+            <button type="button" className="owner-primary-button" disabled={saving} onClick={() => stripeReasonDirty ? request(step + 1) : run(() => setStep(step + 1))}>
+              {saving ? "Saving…" : <>{stripeReasonDirty ? "Continue" : step === 0 && !businessId ? "Create draft & continue" : "Save & continue"}<Icon name="arrow_forward" size="sm" /></>}
             </button>
           )}
         </div>

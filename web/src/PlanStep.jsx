@@ -57,8 +57,7 @@ export async function loadPlanInfo(businessId) {
   return data;
 }
 
-function StripePlanChange({ businessId, change, plan, canEdit }) {
-  const [reason, setReason] = useState("");
+function StripePlanChange({ businessId, change, plan, canEdit, reason, setReason }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [started, setStarted] = useState(false);
@@ -74,6 +73,7 @@ function StripePlanChange({ businessId, change, plan, canEdit }) {
       });
       if (error) throw error;
       setStarted(true);
+      setReason((draft) => draft === reason ? "" : draft);
       setMessage(data.direction === "up"
         ? "Upgrade requested. The owner must confirm Stripe’s price before it takes effect."
         : "Downgrade requested. Stripe will schedule it for the end of the billing period.");
@@ -93,7 +93,7 @@ function StripePlanChange({ businessId, change, plan, canEdit }) {
           {canEdit && !started && (
             <form onSubmit={start}>
               <label className="owner-field"><span>Reason</span>
-                <textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required />
+                <textarea value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} maxLength={500} required />
               </label>
               <button type="submit" className="bp-primary" disabled={busy || reason.trim().length < 5}>
                 {busy ? "Starting…" : "Start Stripe plan change"}
@@ -107,9 +107,10 @@ function StripePlanChange({ businessId, change, plan, canEdit }) {
   );
 }
 
-export default function PlanStep({ businessId, info, onDirty, ...props }) {
+export default function PlanStep({ businessId, info, onDirty, stripeReason, setStripeReason, ...props }) {
   if (info?.stripe_change) {
-    return <StripePlanChange businessId={businessId} change={info.stripe_change} plan={info.plan} canEdit={info.can_edit} />;
+    return <StripePlanChange businessId={businessId} change={info.stripe_change} plan={info.plan} canEdit={info.can_edit}
+      reason={stripeReason} setReason={setStripeReason} />;
   }
   return <LocalPlanStep businessId={businessId} info={info} onDirty={onDirty} {...props} />;
 }

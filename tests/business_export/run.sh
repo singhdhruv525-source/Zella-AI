@@ -50,6 +50,24 @@ c=$(q "select public.zella_export_claim()"); T=$(q "select '$c'::jsonb ->> 'toke
 tabs=$(q "select array_to_string(public.zella_export_tables(), ',')")
 [[ ",$tabs," != *",integration_secrets,"* && ",$tabs," != *",crm_record_secrets,"* && ",$tabs," != *",business_export_jobs,"* && ",$tabs," == *",calls,"* ]] && ok "secret tables are never exported" || bad "tables"
 rows() { q "select (public.zella_export_rows('$1', '$2', '$3', null, 100) -> 'rows')::text"; }
+PRIV="$REPO/sql/zella_business_export_staff_notes.sql"; PRIV_RB="$REPO/sql/rollback/zella_business_export_staff_notes_rollback.sql"
+STAFF="$REPO/sql/zella_business_staff_notes.sql"
+out=$("${P[@]}" -d "$DB" -f "$STAFF" 2>&1)
+[[ "$out" == *'apply zella_business_export_staff_notes.sql'* ]] && ok "staff notes require export privacy first" || bad "staff notes dependency: $out"
+before=$(q "select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))")
+"${P[@]}" -d "$DB" -f "$PRIV" -f "$PRIV_RB" -f "$PRIV_RB" > /dev/null \
+  && [ "$(q "select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))")" = "$before" ] \
+  && ok "export privacy rollback restores the original export list before notes exist" || bad "export privacy rollback"
+"${P[@]}" -d "$DB" -f "$PRIV" -f "$PRIV" -f "$STAFF" > /dev/null \
+  && [ "$(q "select 'business_staff_notes' = any(public.zella_export_tables())")" = "f" ] \
+  && ok "private staff notes are excluded from whole business exports" || bad "staff notes exclusion"
+out=$(rows "$J" "$T" business_staff_notes 2>&1)
+[[ "$out" == *NOT_EXPORTED* ]] && ok "the worker cannot request staff notes directly" || bad "staff notes rows: $out"
+out=$("${P[@]}" -d "$DB" -f "$PRIV_RB" 2>&1)
+[[ "$out" == *STAFF_NOTES_EXIST* ]] && ok "export privacy rollback refuses to expose the notes table" || bad "staff notes rollback: $out"
+# Restore the original fixture for the base export migration's own rollback tests.
+q "drop table public.business_staff_notes cascade" > /dev/null
+"${P[@]}" -d "$DB" -f "$PRIV_RB" > /dev/null || bad "restore base export fixture"
 r=$(rows $J $T calls)
 [[ "$r" == *"Caller said hello"* && "$r" != *recording_url* && "$r" != *rec.example* ]] && ok "calls come with transcripts in a plain industry, never with recording links" || bad "calls: $r"
 r=$(rows $J $T integrations); [[ "$r" == *'"provider": "test"'* && "$r" != *secret-value* && "$r" != *credentials* ]] && ok "secret columns are left out (the row itself is there)" || bad "integrations: $r"

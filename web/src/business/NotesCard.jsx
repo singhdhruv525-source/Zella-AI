@@ -18,7 +18,7 @@ export default function NotesCard({ businessId }) {
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState(null);
   const data = list.data;
-  const rows = data?.rows ?? [];
+  const rows = data?.rows;
 
   async function add() {
     setBusy(true);
@@ -43,6 +43,7 @@ export default function NotesCard({ businessId }) {
               {list.error} <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
             </div>
           ))
+        : !Array.isArray(rows) ? <Empty>Staff notes are unavailable right now.</Empty>
         : (
           <>
             {data?.canAdd && (

@@ -203,7 +203,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   };
   // An Edit button for a card: it opens that card's setup step. Only once setup is finished (before that, Continue setup
   // in the header walks through the steps in order), never on a canceled business, and only with businesses.manage.
-  const edit = (step, text = "Edit") => (canManage && !isCancelled && setupDone
+  // Opening Plan & pricing to change a plan also needs billing.manage.
+  const edit = (step, text = "Edit") => (canManage && !isCancelled && setupDone && (step !== "plan" || can("billing.manage"))
     ? <button type="button" className="owner-secondary-button op-small" onClick={() => openSetup(b.id, step)}>{text}</button>
     : null);
   // The header's Manage menu (businesses.lifecycle): the same confirm dialogs as before, now at the top of the page.

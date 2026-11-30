@@ -40,6 +40,15 @@ create table if not exists public.business_staff_notes (
   removed_by uuid,
   removed_reason text check (removed_reason is null or length(removed_reason) <= 300)
 );
+-- If whole business exports are installed, fail before enabling notes unless they are private there as well.
+do $$ begin
+  if to_regprocedure('public.zella_export_tables()') is not null then
+    if ('business_staff_notes' = any (public.zella_export_tables())) is distinct from false then
+      raise exception 'VERSION_MISMATCH: apply zella_business_export_staff_notes.sql before enabling staff notes';
+    end if;
+  end if;
+end $$;
+
 create index if not exists business_staff_notes_business_idx on public.business_staff_notes (business_id, created_at desc) where removed_at is null;
 alter table public.business_staff_notes enable row level security;
 revoke all on table public.business_staff_notes from public, anon, authenticated;

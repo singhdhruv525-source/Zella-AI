@@ -496,13 +496,14 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:25a18ae20993d44872cf1407ac9985710ee33e5a3ddb6bbf0963795f41dd10fc -->
+<!-- coderabbit-ai-generated-section:v1:c52fb6a1ac3bd5e12941ef2f5b56c5299c5c644aceee3c8bda9fea456b2113b9 -->
 
 - **Billing:** the business's own plan with Change plan, usage this period with Grant a pack (`billing.manage`), and
   its invoices filtered to it on the server (`zella_admin_invoices`, `billing.view`); payments, refunds and disputes
   for every business stay on Plans & subscriptions.
-  Change plan also needs `billing.manage`. For a business with a Stripe subscription, Plan & pricing can start
+  Change plan from Business Details requires both `businesses.manage` and `billing.manage`. For a business with a Stripe subscription, Plan & pricing can start
   a Stripe change for an eligible saved version. It cannot create a new version for that subscription.
+
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice
