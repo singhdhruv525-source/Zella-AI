@@ -81,4 +81,6 @@ q "select public.zella_billing_outbox_result('$rel2', false, null, '{\"type\":\"
   && [ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_cancel('$dn2', 'Owner asked to keep the plan')")" = "RELEASE_REFUSED" ] \
   && ok "a release Stripe refuses is recorded on the change, and cancelling again says so (never a release that won't run)" || bad "release refused"
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while changes exist" || bad "rollback data"
+zf_cycle zella_stripe_plan_save_guard zella_stripe_plan_save_guard_rollback 'public.zella_admin_plan_save(uuid,jsonb,jsonb,text)' '^zella_admin_plan_(save|get)$'
+"${P[@]}" -d "$DB" -f "$HERE/plan_save_guard.sql" || bad "Stripe plan save guard behavior"
 echo "$fails failed"; [ "$fails" = 0 ]

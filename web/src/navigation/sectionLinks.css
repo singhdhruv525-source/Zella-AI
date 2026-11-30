@@ -7,7 +7,7 @@
 .zs-section-links::-webkit-scrollbar { display: none; }
 .zs-section-link {
   flex: none; padding: 6px var(--zella-space-3); border: 0; border-radius: var(--zella-radius-full); background: none;
-  color: var(--zella-text-secondary); font: inherit; font-size: var(--zella-text-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
+  color: var(--zella-text-secondary); font: inherit; font-size: var(--zella-text-sm); font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer;
   transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .zs-section-link:hover { background: var(--zella-subtle); color: var(--zella-text); }

@@ -220,12 +220,14 @@ export default function OwnerDashboard({ onSignOut }) {
   // matching filter, or the page that lists them.
   const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
   const openIf = (label, path) => (allowed(navItem(label)) ? () => navigate(path ?? pathFor(label)) : null);
+  const [supportReset, setSupportReset] = useState(0);
+  const openSupport = openIf("Support");
   const overviewLinks = {
     businesses: allowed(navItem("Businesses")) ? () => openList(null) : null,
     drafts: allowed(navItem("Businesses")) ? () => openList({ stage: "draft" }) : null,
     receptionists: openIf("AI receptionists"),
     calls: openIf("Voice & numbers", "/voice/calls"),
-    support: openIf("Support"),
+    support: openSupport && (() => { setSupportReset((value) => value + 1); openSupport(); }),
   };
 
   // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
@@ -325,7 +327,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
       />
-    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} refreshRef={supportRefresh} />
+    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
@@ -459,7 +461,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <AppearanceSaveNotice />
           <ErrorBoundary resetKey={path}>
           {notice && <div className="owner-form-error op-gap" role="status">{notice}</div>}
-          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page }))} active={activePage} onPick={goTo} />}
+          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page, href: pathFor(page) }))} active={activePage} onPick={goTo} />}
           {phone && authorized && <TabStack tabs={tabs} active={phoneTabbed ? activePage : null} render={tabView} />}
           {phoneTabbed ? null : access.state === ACCESS.LOADING && phone ? (
             <Skeleton label="Checking your access" />
@@ -551,7 +553,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Integrations" ? (
             <IntegrationsPage onOpenBusiness={setDetailId} />
           ) : activePage === "Support" ? (
-            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} />
+            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
           ) : activePage === "Plans & subscriptions" ? (
             <PlansPage onOpenBusiness={setDetailId} />
           ) : activePage === "Offers & promotions" ? (

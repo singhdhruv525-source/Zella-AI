@@ -57,7 +57,64 @@ export async function loadPlanInfo(businessId) {
   return data;
 }
 
-export default function PlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Toggle }) {
+function StripePlanChange({ businessId, change, plan, canEdit }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [started, setStarted] = useState(false);
+
+  async function start(event) {
+    event.preventDefault();
+    if (busy || started || reason.trim().length < 5) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data, error } = await supabase.rpc("zella_admin_plan_change_start", {
+        p_business_id: businessId, p_plan_id: change.plan_id, p_reason: reason.trim(),
+      });
+      if (error) throw error;
+      setStarted(true);
+      setMessage(data.direction === "up"
+        ? "Upgrade requested. The owner must confirm Stripe’s price before it takes effect."
+        : "Downgrade requested. Stripe will schedule it for the end of the billing period.");
+    } catch (error) {
+      setMessage(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="bp-card">
+      <h3>Change Stripe plan</h3>
+      {!change.plan_id ? <p>No saved version is available for a Stripe plan change.</p> : (
+        <>
+          <p>Review saved version {plan.version}: {money(plan.price_cents)} per {plan.billing_interval === "yearly" ? "year" : "month"}.</p>
+          {canEdit && !started && (
+            <form onSubmit={start}>
+              <label className="owner-field"><span>Reason</span>
+                <textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required />
+              </label>
+              <button type="submit" className="bp-primary" disabled={busy || reason.trim().length < 5}>
+                {busy ? "Starting…" : "Start Stripe plan change"}
+              </button>
+            </form>
+          )}
+        </>
+      )}
+      {message && <p role={started ? "status" : "alert"}>{message}</p>}
+    </section>
+  );
+}
+
+export default function PlanStep({ businessId, info, onDirty, ...props }) {
+  if (info?.stripe_change) {
+    return <StripePlanChange businessId={businessId} change={info.stripe_change} plan={info.plan} canEdit={info.can_edit} />;
+  }
+  return <LocalPlanStep businessId={businessId} info={info} onDirty={onDirty} {...props} />;
+}
+
+function LocalPlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Toggle }) {
   const [form, setForm] = useState(() => fromPlan(info?.plan));
   const [check, setCheck] = useState(null);
   const [checking, setChecking] = useState(false);

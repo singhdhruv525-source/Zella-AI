@@ -17,6 +17,10 @@ export { Pill };
 
 const ERRORS = {
   NOT_ALLOWED: "Your admin role doesn't allow this.",
+  STRIPE_PLAN_CHANGE_REQUIRED: "Reload Plan & pricing to start a Stripe plan change for this business.",
+  PAYMENTS_NOT_LIVE: "Stripe payments are off. A Stripe plan change cannot start yet.",
+  NO_ACTIVE_SUBSCRIPTION: "This business needs an active Stripe subscription before its plan can change.",
+  DOWNGRADE_SCHEDULED: "A downgrade is already scheduled. Wait for it to take effect or cancel it first.",
   REASON_REQUIRED: "Give a short reason (it goes in the audit log).",
   NOT_FOUND: "It no longer exists. Reload the page.",
   NO_CHANGE: "Nothing changed.",
