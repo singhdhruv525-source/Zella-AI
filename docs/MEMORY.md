@@ -195,6 +195,10 @@ most often needed:
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d43469ed12d2e1488f253f8f26a7e1dd99ce4753b70459b0f45a15d71c279564 -->
+
 - **The business page is where a business is run (owner, 29 Nov 2026, "go ahead" on the admin dashboard review):**
   the review asked for (1) the business page as the control centre, (2) Settings cut to platform wide rules, (3) a
   menu of 10 items, (4) the setup wizard split into one file per step, and the daily job switch (owner's approval).
@@ -203,6 +207,8 @@ most often needed:
   (`/businesses/<id>/setup/<step>`), and Overview ordered by what needs attention. Private staff notes are their own pull
   request (`sql/zella_business_staff_notes.sql`, built, not applied; their audit rows leave `business_id` empty because
   a business's members can read audit rows with their business, checked read only in production 29 Nov 2026).
+  Apply `sql/zella_export_exclude_staff_notes.sql` before the staff notes migration to keep private notes out of
+  whole business exports. The export fix cannot be rolled back while the notes table exists.
   Replacing the Phone tab's Connection records card with the shared connection state is still to do.
   Steps 2 and 3 are built in the admin menu pull request (frontend only): the ten menu sections with links between a
   section's pages (every page keeps its address and permission), and 14 Settings pages that repeated a menu page
@@ -210,6 +216,8 @@ most often needed:
   menu page does: Business onboarding, Business provisioning, Platform roles, Plan management, Billing overview,
   Payments, Phone number management and Security audit. The review itself:
   https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
   all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):
   - Under 768 wide both apps get a bottom bar (five tabs), a side panel from More, bottom sheets, a sticky main

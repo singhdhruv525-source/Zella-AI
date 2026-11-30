@@ -497,10 +497,16 @@ scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
 - **Billing:** the business's own plan with Change plan, usage this period with Grant a pack (`billing.manage`), and
   its invoices filtered to it on the server (`zella_admin_invoices`, `billing.view`); payments, refunds and disputes
   for every business stay on Plans & subscriptions.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5aac9c572c6e039b0915a114f0aa5d1c64c0317fc9c95f4ced748dc9e95114e4 -->
+
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice
   team keeps about the business, newest first, with who wrote each and when. Any admin who can view the business reads
   them; with `businesses.manage` an admin adds one (up to 2,000 characters) and removes their own, a Zella Voice owner
-  or super admin removes any, always with a reason. The business never sees them, not even in its audit history.
+  or super admin removes any, always with a reason. The business never sees them in its audit history or its data exports.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Support:** the business's newest 10 support tickets with their priority and status, in the Support page's words,
   and Open Support (`support.manage`), where tickets are answered.
 - **Activity:** each row shows what changed, before and after; the tab is hidden without `audit.view`; a separate

@@ -112,5 +112,26 @@ E="${DB}_empty"; "${P[@]}" -d postgres -c "drop database if exists $E" -c "creat
 q "create or replace function public.zella_export_claim() returns jsonb language sql as \$f\$ select null::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift: $out"
+
+# The staff notes fix replaces only the selector. Check it against the applied export migration and real notes schema.
+NOTES_FIX="$REPO/sql/zella_export_exclude_staff_notes.sql"
+NOTES_RB="$REPO/sql/rollback/zella_export_exclude_staff_notes_rollback.sql"
+selector="select md5(pg_get_functiondef('public.zella_export_tables()'::regprocedure))"
+before=$(q "$selector")
+"${P[@]}" -d "$DB" -f "$NOTES_FIX" && "${P[@]}" -d "$DB" -f "$NOTES_FIX" || exit 1
+"${P[@]}" -d "$DB" -f "$NOTES_RB" && "${P[@]}" -d "$DB" -f "$NOTES_RB" && [ "$(q "$selector")" = "$before" ] \
+  && ok "staff notes fix applies twice and rolls back exactly before notes exist" || bad "staff notes fix rollback"
+"${P[@]}" -d "$DB" -f "$REPO/sql/zella_business_staff_notes.sql" || exit 1
+q "insert into public.business_staff_notes (business_id, author_id, body) values ('$B', '$ADM', 'Private test note')" > /dev/null || exit 1
+before=$(q "select zella_export_tables()")
+[[ "$before" == *business_staff_notes* ]] || { bad "baseline did not discover staff notes"; exit 1; }
+expected=$(q "select array_remove(zella_export_tables(), 'business_staff_notes')")
+"${P[@]}" -d "$DB" -f "$NOTES_FIX" || exit 1
+[ "$(q "select zella_export_tables()")" = "$expected" ] && ok "runtime selector excludes only staff notes" || bad "staff notes selector"
+q "update public.business_export_jobs set business_id = '$B', status = 'running', claim_token = '$T' where id = '$JA'" > /dev/null || exit 1
+out=$(q "set role service_role; select public.zella_export_rows('$JA', '$T', 'business_staff_notes', null, 10)" 2>&1)
+[[ "$out" == *"NOT_EXPORTED: business_staff_notes"* ]] && ok "even the export worker cannot fetch private staff notes" || bad "direct staff notes export: $out"
+out=$("${P[@]}" -d "$DB" -f "$NOTES_RB" 2>&1)
+[[ "$out" == *STAFF_NOTES_EXIST* ]] && ok "rollback cannot expose existing staff notes" || bad "staff notes rollback guard: $out"
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
