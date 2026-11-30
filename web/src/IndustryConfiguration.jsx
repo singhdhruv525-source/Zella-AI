@@ -681,7 +681,7 @@ export default function IndustryConfiguration() {
                 </div>
               </div>
 
-              <IdentityEditor key={selected.id} industry={selected} canEdit={Boolean(me?.permissions?.includes("platform.configure"))} onSaved={() => load(selected.id)} />
+              <IdentityEditor key={`identity-${selected.id}`} industry={selected} canEdit={Boolean(me?.permissions?.includes("platform.configure"))} onSaved={() => load(selected.id)} />
 
               <IndustryRecords key={selected.id} industryId={selected.id} industryName={selected.name} />
 

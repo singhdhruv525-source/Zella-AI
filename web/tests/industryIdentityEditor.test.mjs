@@ -30,3 +30,10 @@ test("industries_list sends each industry's identity", () => {
   const list = edge.slice(edge.indexOf("async function industriesList"), edge.indexOf("async function industriesList") + 600);
   assert.match(list, /from\("industries"\)\.select\("id, name, slug, description, is_active, created_at, identity"\)/);
 });
+
+test("the editor's key differs from its sibling's, so React never duplicates it", () => {
+  const page = readFileSync(new URL("../src/IndustryConfiguration.jsx", import.meta.url), "utf8");
+  const key = (tag) => page.match(new RegExp(`<${tag} key=\\{([^}]*\\})`))?.[1];
+  assert.ok(key("IdentityEditor"), "the editor is keyed by industry");
+  assert.notEqual(key("IdentityEditor"), key("IndustryRecords"));
+});
