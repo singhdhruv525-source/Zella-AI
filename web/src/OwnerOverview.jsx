@@ -5,7 +5,7 @@ import { stageLabel, stageTone, timeAgo, formatDate } from "./ownerFormat";
 // the shared audit words (catalog.json): system records name the table they changed
 import { actionLabel } from "./copy/auditActions";
 import { navigate } from "./router";
-import { needsYouRows, needsYouTotal } from "./admin/needsYou";
+import { URGENT, needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
@@ -71,6 +71,10 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const needsYou = needsYouRows(attItems, blocked);
   const needsYouCount = needsYouTotal(attItems, blocked);
   const needsYouBusy = r.status === "loading" || att.status === "loading";
+  // the share of calls the AI receptionists handled, from the same two server counts
+  const calls = s?.callsLast30Days, aiCalls = s?.aiCallsLast30Days;
+  const aiShare = typeof calls === "number" && typeof aiCalls === "number"
+    ? `${count(aiCalls)} handled by AI receptionists${calls > 0 ? ` (${Math.round((100 * aiCalls) / calls)}%)` : ""}` : `${show(aiCalls)} handled by AI receptionists`;
 
   return (
     <section className="owner-page">
@@ -78,7 +82,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
         <div>
           <div className="owner-eyebrow">Platform control center</div>
           <h1>Overview</h1>
-          <p>Every client business on Zella Voice, where its setup stands, and what needs attention.</p>
+          <p>What needs you now, how the service is running and where businesses are in setup.</p>
         </div>
         <div className="op-heading-actions">
           <UpdatedAt r={r} />
@@ -95,34 +99,20 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <LoadNotice r={r} what="the overview" />
 
-      <div className="owner-stat-grid">
-        <Metric label="Businesses" value={show(s?.totalBusinesses)} note={`${show(s?.live)} active`} {...links.businesses} />
-        <Metric label="Setups in progress" value={show(s?.setupsInProgress)} note={`${show(s?.setupComplete)} setup complete`} {...links.drafts} />
-        <Metric label="Owner invitations" value={show(s?.pendingInvitations)} note={`Pending, ${show(s?.acceptedInvitations)} accepted`} />
-        {/* the one server definition (docs/PRODUCT.md §9.1): live and answering are separate states */}
-        <Metric label="AI receptionists live" value={show(s?.receptionistsLive)} note={typeof s?.receptionistsAnswering === "number" ? `${count(s.receptionistsAnswering)} answered a call in 7 days` : "Answering not available"} {...links.receptionists} />
-      </div>
-
-      <div className="owner-stat-grid">
-        <Metric label="Calls, last 30 days" value={show(s?.callsLast30Days)} note={`${show(s?.aiCallsLast30Days)} handled by AI receptionists`} {...links.calls} />
-        <Metric label="Open support tickets" value={show(s?.openTickets)} note="Open or in progress" {...links.support} />
-        <Metric label="Needs you" value={needsYouBusy ? "…" : needsYouCount === null ? "Not available" : count(needsYouCount)}
-          note={att.status === "failed" ? "Partly counted" : "Decisions and problems waiting"} tone={needsYouCount > 0 ? "warning" : undefined} />
-        <Metric label="Suspended / canceling" value={r.status === "loading" ? "…" : `${show(s?.suspended)} / ${show(s?.cancelling)}`} note={`${show(s?.cancelled)} canceled`} />
-      </div>
-
-      <Panel title="Needs you" description="Decisions and problems waiting for a person, most urgent first">
+      <Panel title={<>Needs you{needsYouCount > 0 && <span className="op-heading-count">{count(needsYouCount)}</span>}</>} description="Decisions and problems waiting for a person, most urgent first">
         {att.status === "failed" && (
           <p className="op-muted op-gap" role="status">Only part of this list could be loaded: {att.error}</p>
         )}
         {needsYou.length ? (
-          <ul className="op-list">
+          <ul className="op-list op-needs">
             {needsYou.map((row) => (
               <li key={row.kind}>
                 <div>
-                  <strong>{row.label}</strong>
-                  <span>{count(row.count)}{row.oldestAt ? `, oldest ${timeAgo(row.oldestAt)}` : ""}</span>
+                  <strong>{URGENT.has(row.kind) && <Pill tone="danger">Urgent</Pill>}{row.label}</strong>
+                  <span>{row.oldestAt ? `Oldest waiting since ${timeAgo(row.oldestAt)}` : row.kind === "blocked" ? "Listed below" : "Waiting"}</span>
                 </div>
+                <span className="op-needs-end">
+                <span className="op-needs-count" aria-label={`${count(row.count)} waiting`}>{count(row.count)}</span>
                 {row.path ? (
                   <a className="op-link" href={row.path} onClick={(event) => {
                     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -132,6 +122,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
                 ) : row.kind === "blocked" ? (
                   <a className="op-link" href="#blocked-from-going-live" aria-label="Show the businesses blocked from going live">Show</a>
                 ) : null}
+                </span>
               </li>
             ))}
           </ul>
@@ -139,6 +130,15 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
           <div className="op-empty">{needsYouBusy ? "Loading…" : needsYouCount === null ? "Not available: this list couldn't be loaded." : "Nothing is waiting for you right now."}</div>
         )}
       </Panel>
+
+      <div className="owner-stat-grid owner-stat-grid--five">
+        <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />
+        <Metric label="Setups in progress" value={show(s?.setupsInProgress)} note={`${show(s?.setupComplete)} setup complete`} {...links.drafts} />
+        <Metric label="Calls, last 30 days" value={show(s?.callsLast30Days)} note={aiShare} {...links.calls} />
+        {/* the one server definition (docs/PRODUCT.md §9.1): live and answering are separate states */}
+        <Metric label="AI receptionists live" value={show(s?.receptionistsLive)} note={typeof s?.receptionistsAnswering === "number" ? `${count(s.receptionistsAnswering)} answered a call in 7 days` : "Answering not available"} {...links.receptionists} />
+        <Metric label="Open support tickets" value={show(s?.openTickets)} note="Open or in progress" {...links.support} />
+      </div>
 
       <div className="op-grid">
         <Panel
@@ -166,7 +166,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
           )}
         </Panel>
 
-        <Panel title="Setup pipeline" description="Where client businesses are in onboarding">
+        <Panel title="Setup pipeline" description="Where businesses are in setup">
           <div className="op-funnel">
             {(data?.funnel ?? []).map((stage) => (
               // data-stage lets the stylesheet mark the Live row in the theme's accent; the other stages stay neutral
@@ -180,6 +180,13 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
             ))}
             {!list("funnel") && <div className="op-empty">{emptyText(r, "Not reported.", "the overview")}</div>}
           </div>
+          {/* the onboarding numbers that used to be cards: invitations and businesses leaving at the end of their month */}
+          {s && (
+            <p className="op-panel-foot">
+              Owner invitations: {show(s.pendingInvitations)} pending, {show(s.acceptedInvitations)} accepted.
+              {" "}Canceling at the end of their month: {show(s.cancelling)}.
+            </p>
+          )}
         </Panel>
       </div>
 

@@ -1264,3 +1264,46 @@
 
 /* Buttons side by side in a panel heading, a table row or a field (Voice & numbers > Providers) */
 .ao-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* Overview "Needs you" (admin dashboard review, 30 Nov 2026): the count of a kind sits in its own right-aligned column,
+   and the panel title carries the total. Tokens only (docs/DESIGN_SYSTEM.md). */
+/* stays one row on phones too, where other lists stack (the count and Open stay at the row's right edge) */
+.op-list.op-needs li { flex-direction: row; align-items: center; flex-wrap: nowrap; }
+.op-needs li > div { flex: 1 1 auto; }
+.op-needs-end { flex: none; display: flex; align-items: center; gap: 16px; }
+.op-needs-end > .op-needs-count {
+  min-width: 24px;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.op-list strong .op-pill { margin-right: 8px; vertical-align: 1px; }
+.op-heading-count {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 2px;
+}
+.op-panel-foot {
+  margin: 0;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* Overview: five key numbers in one row on wide screens; two columns below 1200px (OwnerDashboard.css), where the
+   fifth card takes the whole row instead of sitting alone */
+.owner-stat-grid.owner-stat-grid--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) {
+  .owner-stat-grid.owner-stat-grid--five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-stat-grid--five > :last-child { grid-column: 1 / -1; }
+}

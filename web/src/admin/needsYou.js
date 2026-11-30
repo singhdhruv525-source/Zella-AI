@@ -4,7 +4,7 @@
 
 // kind (a stable code from the database) -> words, the page's NAVIGATION label (OwnerDashboard.jsx), its address
 export const NEEDS_YOU = Object.freeze({
-  alert_urgent: { label: "Urgent alerts not acknowledged", page: "Platform operations", path: "/operations" },
+  alert_urgent: { label: "Alerts not acknowledged", page: "Platform operations", path: "/operations" },
   incident_open: { label: "Open incidents", page: "Platform operations", path: "/operations" },
   refund_uncertain: { label: "Refunds to check with Stripe", page: "Plans & subscriptions", path: "/plans" },
   billing_held: { label: "Payment commands held for a person", page: "Plans & subscriptions", path: "/plans" },
@@ -21,8 +21,8 @@ export const NEEDS_YOU = Object.freeze({
   message_failed: { label: "Texts and emails that failed in the last 24 hours", page: "Messaging", path: "/messaging/sms" },
 });
 
-// Kinds the database puts first; businesses blocked from going live come right after them.
-const URGENT = new Set(["alert_urgent", "incident_open"]);
+// Kinds the database puts first and the page marks "Urgent"; businesses blocked from going live come right after them.
+export const URGENT = new Set(["alert_urgent", "incident_open"]);
 
 const isCount = (n) => Number.isInteger(n) && n > 0;
 

@@ -30,7 +30,7 @@ test("keeps the database's order and puts blocked businesses right after the urg
     { kind: "refund_requested", count: 3 },
   ], 4);
   assert.deepEqual(rows.map((r) => r.kind), ["alert_urgent", "incident_open", "blocked", "refund_requested"]);
-  assert.equal(rows[0].label, "Urgent alerts not acknowledged");
+  assert.equal(rows[0].label, "Alerts not acknowledged");
   assert.equal(rows[0].path, "/operations");
   assert.equal(rows[0].oldestAt, "2026-11-30T10:00:00Z");
   assert.equal(rows[2].path, null);
