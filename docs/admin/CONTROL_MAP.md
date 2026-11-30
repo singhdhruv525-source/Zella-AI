@@ -111,6 +111,38 @@ or a code change.
 | G6 | **Sub-processor register** | `PRV-8` | Needed for privacy answers and legal review. |
 | G7 | **Act as a business user** (support) | `SUP-2` | Optional, and off by default. |
 
+**Owner decision, 30 Nov 2026:** build G1 to G7, and add:
+
+| # | Control | Rules | Notes |
+|---|---|---|---|
+| G8 | **Extra phone numbers for a business, charged extra.** The admin orders and assigns an additional number. The owner sets its monthly price as an add-on. It is billed through the payment provider once payments are live. | `BIL-1`, `BIL-8`, `COM-11` | Number ordering exists today (search, order, assign). Missing: the add-on price and billing it. Prices are set only by the owner. |
+| G9 | **Data protection, visible and enforced:** sensitive data masked by default and revealed only with a reason, with an audit record; extra field-level encryption (keys in the database vault) for the most sensitive fields; a privacy summary per business (who can see what, which providers receive what) | `NN-1`, `PRV-2`, `PRV-3`, `TEN-6`, `SEC-1` | **Not end-to-end encryption.** The AI receptionist and the servers must read calls, messages and bookings to do their job, so "end-to-end encrypted" would be a false claim (`BIZ-5`, `BRD-5`). Already true: TLS in transit, encryption at rest, isolation between businesses enforced by the database. |
+
+## How the owner runs Zella Voice from the dashboard (operating model)
+
+The dashboard is built so these routines need no SQL and no code:
+
+- **Every day:**
+  - **Overview:** what needs the owner now (calls not answered, failed messages, dead letters, open incidents,
+    verifications waiting, refunds to decide).
+  - **Support:** tickets due today.
+- **Every week:**
+  - **Businesses:** new and at-risk businesses, usage against plan.
+  - **Messaging and AI:** delivery and answer quality, knowledge gaps.
+  - **Operations:** scheduler and provider health.
+  - **Plans:** offers performance.
+- **Every month:**
+  - **Billing:** revenue, refunds, failed payments.
+  - **Cost:** cost per answered call against price (`CST-3`).
+  - **Plans:** plan and price changes (owner only).
+- **Every quarter:**
+  - **Security:** access review (G5).
+  - **Privacy:** sub-processor register (G6), retention runs.
+- **When something changes:**
+  - **Go-live control center (G1):** a new switch on for one business first, then everyone, or the kill switch in an
+    incident.
+  - **Businesses:** ownership transfer (G4), extra number (G8), suspension or cancellation.
+
 ## How each screen will be updated
 
 For each step:
