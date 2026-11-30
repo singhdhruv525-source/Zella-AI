@@ -57,65 +57,7 @@ export async function loadPlanInfo(businessId) {
   return data;
 }
 
-function StripePlanChange({ businessId, change, plan, canEdit, reason, setReason }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [started, setStarted] = useState(false);
-
-  async function start(event) {
-    event.preventDefault();
-    if (busy || started || reason.trim().length < 5) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      const { data, error } = await supabase.rpc("zella_admin_plan_change_start", {
-        p_business_id: businessId, p_plan_id: change.plan_id, p_reason: reason.trim(),
-      });
-      if (error) throw error;
-      setStarted(true);
-      setReason((draft) => draft === reason ? "" : draft);
-      setMessage(data.direction === "up"
-        ? "Upgrade requested. The owner must confirm Stripe’s price before it takes effect."
-        : "Downgrade requested. Stripe will schedule it for the end of the billing period.");
-    } catch (error) {
-      setMessage(friendlyError(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="bp-card">
-      <h3>Change Stripe plan</h3>
-      {!change.plan_id ? <p>No saved version is available for a Stripe plan change.</p> : (
-        <>
-          <p>Review saved version {plan.version}: {money(plan.price_cents)} per {plan.billing_interval === "yearly" ? "year" : "month"}.</p>
-          {canEdit && !started && (
-            <form onSubmit={start}>
-              <label className="owner-field"><span>Reason</span>
-                <textarea value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} maxLength={500} required />
-              </label>
-              <button type="submit" className="bp-primary" disabled={busy || reason.trim().length < 5}>
-                {busy ? "Starting…" : "Start Stripe plan change"}
-              </button>
-            </form>
-          )}
-        </>
-      )}
-      {message && <p role={started ? "status" : "alert"}>{message}</p>}
-    </section>
-  );
-}
-
-export default function PlanStep({ businessId, info, onDirty, stripeReason, setStripeReason, ...props }) {
-  if (info?.stripe_change) {
-    return <StripePlanChange businessId={businessId} change={info.stripe_change} plan={info.plan} canEdit={info.can_edit}
-      reason={stripeReason} setReason={setStripeReason} />;
-  }
-  return <LocalPlanStep businessId={businessId} info={info} onDirty={onDirty} {...props} />;
-}
-
-function LocalPlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Toggle }) {
+export default function PlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Toggle }) {
   const [form, setForm] = useState(() => fromPlan(info?.plan));
   const [check, setCheck] = useState(null);
   const [checking, setChecking] = useState(false);
@@ -159,7 +101,7 @@ function LocalPlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Tog
 
   const set = (key) => (e) => { setSaved(""); setError(""); setForm((f) => ({ ...f, [key]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e })); };
   const toggleLang = (code) => { setSaved(""); setForm((f) => ({ ...f, languages: f.languages.includes(code) ? f.languages.filter((l) => l !== code) : [...f.languages, code].sort() })); };
-  const readOnly = !info.can_edit || locked;
+  const readOnly = !info.can_edit || info.stripe_managed !== false || locked;
   const errors = check && check.ok === false ? check.errors ?? [] : [];
   const bad = (k) => errors.includes(k);
   const est = check?.ok ? check.estimate : null;
@@ -181,13 +123,14 @@ function LocalPlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Tog
   }
 
   async function confirm() {
+    if (readOnly) return;
     setError("");
     const missing = (review.result.warnings ?? []).filter((w) => (review.reasons[w.code] ?? "").trim().length < 5);
     if (missing.length) { setError("Give a reason (at least 5 characters) for every warning."); return; }
     if (review.forValues !== valuesKey) { setError("The values changed after the check. Close this and review again."); return; }
     const { data, error: e } = await supabase.rpc("zella_admin_plan_save", { p_business_id: businessId, p_values: review.values,
       p_acknowledgements: review.reasons, p_idempotency_key: review.key });
-    if (e) { setError(friendlyError(e)); return; }
+    if (e) { setError(e.message?.includes("STRIPE_PLAN_MANAGED") ? "This plan is now managed through Stripe. Reload to see its current terms." : friendlyError(e)); return; }
     setReview(null);
     setLocked(true);
     setSaved(data.result === "duplicate" ? `Version ${data.version} was already saved.` : `Saved as version ${data.version}. The owner can now be invited.`);
@@ -249,7 +192,8 @@ function LocalPlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Tog
             </div>
           </div>
         </section>
-        {readOnly && <div className="wiz-note">You can see this plan but not change it: changing a plan needs billing.manage.</div>}
+        {!locked && readOnly && <div className="wiz-note">{info.stripe_managed ? "This plan is managed through Stripe and cannot be changed here."
+          : !info.can_edit ? "Changing a plan needs billing permission." : "Plan editing is unavailable until subscription status is verified."}</div>}
       </fieldset>
 
       <aside className="bp-card bp-summary" aria-label="Plan summary">
@@ -298,7 +242,7 @@ function LocalPlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Tog
         )}
       </aside>
 
-      {review && <ReviewDialog review={review} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
+      {review && !readOnly && <ReviewDialog review={review} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
     </div>
   );
 }

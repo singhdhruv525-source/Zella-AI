@@ -15,10 +15,7 @@ inv() { echo "{\"id\":\"$1\",\"object\":\"invoice\",\"status\":\"paid\",\"curren
 [ "$(zf_apply evt_u0 invoice.paid "$(inv in_U0 1000 price_PC)")" = "quarantined" ] && ok "before: an upgrade's invoice can't be granted" || bad "before"
 zf_cycle zella_stripe_plan_change zella_stripe_plan_change_rollback 'public.zella_stripe_grant_subscription_update(jsonb,jsonb)' '^zella_(admin_plan_change|plan_change_next|owner_plan_change|stripe_(after_change_price|after_preview|after_schedule|failed_upgrade|grant_subscription_update|on_customer_subscription_updated|on_customer_subscription_pending))'
 admin=f5000000-0000-0000-0000-000000000001; ro=f5000000-0000-0000-0000-000000000002
-q "insert into auth.users (id, email, email_confirmed_at) values ('$admin', 'owner@change.test', now()), ('$ro', 'ro@change.test', now());
-   insert into auth.identities (user_id, provider, email, identity_data)
-   select id, 'email', email, jsonb_build_object('email', email, 'email_verified', true) from auth.users where id in ('$admin', '$ro');
-   insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner'), ('$ro', 'read_only_admin')" > /dev/null || exit 1
+q "insert into auth.users (id, email) values ('$admin', 'owner@change.test'), ('$ro', 'ro@change.test'); insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner'), ('$ro', 'read_only_admin')" > /dev/null
 [ "$(as_user_e "$ro" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'More minutes needed')")" = "NOT_ALLOWED" ] && ok "an admin without billing.manage can't start a change" || bad "ro"
 [ "$(as_user_e "$u" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'More minutes needed')")" = "NOT_ALLOWED" ] && ok "a business owner can't start one" || bad "owner start"
 [ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'no')")" = "REASON_REQUIRED" ] && ok "a reason is required" || bad "reason"
@@ -84,27 +81,4 @@ q "select public.zella_billing_outbox_result('$rel2', false, null, '{\"type\":\"
   && [ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_cancel('$dn2', 'Owner asked to keep the plan')")" = "RELEASE_REFUSED" ] \
   && ok "a release Stripe refuses is recorded on the change, and cancelling again says so (never a release that won't run)" || bad "release refused"
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while changes exist" || bad "rollback data"
-zf_cycle zella_stripe_plan_save_guard zella_stripe_plan_save_guard_rollback 'public.zella_admin_plan_save(uuid,jsonb,jsonb,text)' '^zella_(admin_plan_(save|get)|stripe_on_checkout_session_completed)$'
-"${P[@]}" -d "$DB" -f "$HERE/plan_save_guard.sql" || bad "Stripe plan save guard behavior"
-# Checkout has no subscription row to lock yet. Verify it takes the plan save lock for this business on first insert.
-checkout_biz=$(zf_business "Checkout Lock"); checkout_plan=$(zf_plan "$checkout_biz" 29900 0)
-checkout_id=$(q "insert into public.billing_checkouts (business_id, business_plan_id, mode, first_amount_minor, setup_fee_minor, idempotency_key)
-  values ('$checkout_biz', '$checkout_plan', 'pay', 29900, 0, 'checkout-lock-test') returning id")
-q "select public.zella_stripe_link_add('cus_LOCK', 'customer', '$checkout_biz', false);
-   select public.zella_stripe_link_add('cs_LOCK', 'checkout_session', '$checkout_biz', false, 'checkout', '$checkout_id', 29900)" > /dev/null
-lock_result=$(q "begin;
-  select public.zella_stripe_on_checkout_session_completed(null, '{\"id\":\"cs_LOCK\",\"customer\":\"cus_LOCK\",\"status\":\"complete\",\"mode\":\"subscription\",\"subscription\":\"sub_LOCK\"}');
-  select exists (select from pg_locks, (select hashtextextended('zella_business_plan:$checkout_biz', 0) as k) plan_lock
-    where pid = pg_backend_pid() and locktype = 'advisory' and mode = 'ExclusiveLock' and granted and objsubid = 1
-      and classid::bigint = ((k >> 32) & 4294967295) and objid::bigint = (k & 4294967295));
-  select provider from public.subscriptions where business_id = '$checkout_biz';
-  rollback;")
-[ "$lock_result" = $'applied\nt\nstripe' ] && ok "Checkout takes the plan save lock when it creates the subscription" || bad "Checkout lock: $lock_result"
-# If a newer plan was saved while Checkout was open, the old completion must not bind a subscription.
-zf_plan "$checkout_biz" 59900 0 monthly false 2 > /dev/null || exit 1
-stale_result=$(zf_apply evt_stale_checkout checkout.session.completed '{"id":"cs_LOCK","object":"checkout.session","customer":"cus_LOCK","status":"complete","mode":"subscription","subscription":"sub_LOCK","livemode":false}')
-[ "$stale_result" = "quarantined" ] && [ "$(q "select error like '%checkout plan is no longer current%' from public.billing_events where external_event_id = 'evt_stale_checkout'")" = "t" ] \
-  && [ "$(q "select status from public.billing_checkouts where id = '$checkout_id'")" = "preparing" ] \
-  && [ "$(q "select not exists (select 1 from public.subscriptions where business_id = '$checkout_biz') and not exists (select 1 from public.billing_stripe_links where stripe_id = 'sub_LOCK')")" = "t" ] \
-  && ok "A stale Checkout completion is quarantined before binding the subscription" || bad "Stale Checkout: $stale_result"
 echo "$fails failed"; [ "$fails" = 0 ]

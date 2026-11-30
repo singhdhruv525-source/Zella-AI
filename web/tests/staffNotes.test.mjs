@@ -30,7 +30,9 @@ test("the database keeps notes and their audit away from the business", () => {
   assert.match(sql, /revoke all on table public\.business_staff_notes from public, anon, authenticated;/);
   assert.doesNotMatch(sql, /create policy/i);
   // audit rows for notes leave business_id empty (members can read their business's audit rows)
-  for (const m of sql.matchAll(/zella_admin_audit\('business\.note_[a-z]+', 'business_staff_note', [a-z_.]+, ([a-z_.]+),/g)) assert.equal(m[1], "null");
+  const calls = [...sql.matchAll(/zella_admin_audit\('business\.note_([a-z]+)', 'business_staff_note', [a-z_.]+, ([a-z_.]+),/g)];
+  assert.deepEqual(calls.map((m) => m[1]).sort(), ["added", "removed"]);
+  for (const m of calls) assert.equal(m[2], "null");
   assert.match(sql, /'length', length\(v_body\)/);
   assert.doesNotMatch(sql, /'body', v_body\)\)/);
 });

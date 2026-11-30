@@ -486,18 +486,7 @@ sequenceDiagram
 **Plan changes for a business paying through Stripe must go through this flow:** a new version saved without starting
 the change gives the new allowances from the next period while Stripe still bills the old Price.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:8bafbade53fddad4f289835d68e091a91a07701217c1085c20ad0e5cbe3853b3 -->
-
-**Built (lane F, switched off, `sql/zella_stripe_plan_change.sql`):** an admin starts the change for a saved version (`zella_admin_plan_change_start`); for an upgrade the owner sees Stripe's previewed amount and confirms within 15 minutes; the paid `subscription_update` invoice must equal the preview with only the old and new Prices of this business; a downgrade is a schedule from the period end. Switching between monthly and yearly is refused (`INTERVAL_CHANGE_NOT_BUILT`). The owner's confirm screen in the CRM is not built (the functions exist).
-
-The pending `sql/zella_stripe_plan_save_guard.sql` migration refuses new local saves for Stripe subscriptions.
-First-time Checkout completion also uses the plan save lock and quarantines a session if its plan is no longer current. Any Stripe payment remains for review without binding a local subscription.
-Plan & pricing offers the newest saved version only if its price differs from the Stripe plan and its billing interval matches.
-A new proposal for an already subscribed business cannot be authored in the admin app.
-
-<!-- /coderabbit-ai-generated:v1 -->
+**Built (lane F, switched off, `sql/zella_stripe_plan_change.sql`):** an admin saves the new version and starts the change (`zella_admin_plan_change_start`); for an upgrade the owner sees Stripe's previewed amount and confirms within 15 minutes; the paid `subscription_update` invoice must equal the preview with only the old and new Prices of this business; a downgrade is a schedule from the period end. Switching between monthly and yearly is refused (`INTERVAL_CHANGE_NOT_BUILT`). The owner's confirm screen in the CRM is not built (the functions exist).
 
 **Stripe mechanics (§16.2):** a Stripe Price cannot change its amount, so each sold `business_plans` version gets
 its own Price. An **upgrade** updates the subscription item to the new Price with `proration_behavior: always_invoice`

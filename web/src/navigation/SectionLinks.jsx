@@ -9,7 +9,7 @@ export function SectionLinks({ section, pages, active, onPick }) {
       {pages.map(({ page, title, href }) => (
         <a key={page} href={href} className="zs-section-link" aria-current={page === active ? "page" : undefined}
           onClick={(event) => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (!onPick || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             if (page !== active) onPick(page);
           }}>
