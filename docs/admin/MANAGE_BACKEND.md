@@ -286,6 +286,12 @@ Refusals:
 A new plan version is saved first with the existing `zella_admin_plan_save` (Plan & pricing). Prices are the owner's
 (`BIL-1`).
 
+**Where `planId` comes from:** the existing read `zella_admin_plan_get(business)` (billing.view; the edge reads it as
+today). Each entry of its `versions` now carries `id`, after `sql/zella_admin_plan_version_ids.sql`:
+`{ "id": "<uuid>", "version": 2, "tier": "base", "price_cents": 59900, "billing_interval": "monthly", "saved_at": "<ts>" }`.
+Only `id` is new; the ids are only that business's own versions. Until that file is applied the field is missing:
+treat a version without `id` as "can't be chosen yet" and say the database update is needed.
+
 ## 4. Closed days
 
 One rule, `zella_closure_check`, covers both the business app and the admin. Dates are in the business's own time
@@ -359,6 +365,8 @@ day you already have."
 
 1. Apply `sql/zella_admin_numbers.sql`, `zella_admin_members.sql`, `zella_admin_billing_state.sql` and
    `zella_admin_closures.sql`. They don't depend on each other.
+   Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
+   before the guard).
 2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`; the business
    app's staff-invite behavior is unchanged.
 3. Deploy the web app with the new screens.
