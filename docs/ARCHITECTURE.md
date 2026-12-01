@@ -1510,6 +1510,18 @@ Each business's plan is set by the Zella Voice team in Create Business (§18.6, 
 | Languages (English only, Spanish only, or both) | plan feature, changed only by the Zella Voice team | receptionist setup and per call | languages outside the plan are not offered |
 | Premium voices, integrations | feature flags | setup | option not offered |
 
+**Where the limits are checked (built, not applied: `sql/zella_plan_limits_closed.sql`, 1 Dec 2026).** Seats, phone
+numbers and languages are read from the business's own saved plan whether or not a subscription exists; a shared plan
+applies only through a subscription to a business without a plan of its own. A business with no saved plan and no
+subscription can't invite staff or add a number (`PLAN_REQUIRED`: these limits have no default, §9.3 item 8) and is held
+to English and Spanish (E2). Languages are checked by which ones, not only how many. A number moved to another business
+is counted there. Locations, contact limits, the spending limit and the other `BIL-8` quantities are not enforced yet
+(`docs/admin/PLANS_BACKEND_MAP.md` §5).
+
+**Admin Plans and offers page reads (built, not applied: `sql/zella_admin_plans_page.sql`).** `zella_admin_plans_page`
+and `zella_admin_offers_page` (`billing.view` and a two step sign in) give one page with exact totals, prices as stored in
+integer minor units with currency, through the edge actions `plans_page` and `offers_page` (`docs/admin/PLANS_BACKEND.md`).
+
 ### 17.1a Plan page safeguards (Create Business step 11)
 
 Every value is typed by hand, so the plan page protects against mistakes and loss-making deals. All checks run in the
@@ -1588,7 +1600,7 @@ Pack prices are fixed for every business. Packs are charged when bought. Unused 
 | REQ-BIL-24 | **A single call lasts at most 20 minutes.** Before the limit the AI transfers the caller to the business's transfer destination (set at Create Business) or ends the call politely. |
 | REQ-BIL-25 | Usage far above the plan allowance two months in a row triggers an **account review** and a suggestion to upgrade. The multiple (2× or 3×) is **open** (D-45). |
 | REQ-BIL-26 | **Upgrade suggestion:** usage over 80% of minutes two months in a row, or packs bought two months in a row. **Downgrade offer:** usage under 40% three months in a row. Both are suggestions to the owner; nothing changes without their action. |
-| REQ-BIL-27 | **Discounts:** one at a time, and at most one per business per year. |
+| REQ-BIL-27 | **Discounts:** one at a time, and at most one per business per year. Offers and discounts are created, changed, approved and applied only by a Zella Voice owner (`BIL-1`); any billing admin can pause, end or archive one. The database refuses a second pending or confirmed redemption within 12 months (`one_per_year`). *Built, not applied: `sql/zella_offers_owner_only.sql`.* |
 
 ### 17.8 Billing rules
 

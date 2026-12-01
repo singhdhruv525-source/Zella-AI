@@ -25,6 +25,8 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   documents_queue: "businesses.manage",     // kept for older web apps (DB-6); the Verification desk uses documents_page
   documents_page: "businesses.manage",
   document_decide: "businesses.manage",
+  plans_page: "billing.view",               // the Plans and offers page (sql/zella_admin_plans_page.sql); plans_list stays (DB-6)
+  offers_page: "billing.view",
   spam_admin_rules: "security.view",
   spam_admin_overview: "security.view",
   spam_admin_incidents: "security.view",
@@ -56,6 +58,25 @@ export const DOCUMENT_ERRORS: Record<string, [string, number]> = {
   CHECKS_INCOMPLETE: ["Confirm all three checks (the name matches, it is current, it is readable) before verifying. Nothing was changed.", 400],
   REASON_REQUIRED: ["Say why the document was rejected, in 10 to 500 characters, so the owner can fix it. Nothing was changed.", 400],
 };
+// ---- The Plans and offers page (sql/zella_admin_plans_page.sql) ----
+// plans_page and offers_page are reads that run as the admin themselves (the caller's own client): the database checks
+// billing.view and the two step sign in, pages and counts. Here only the shape of the request is checked (ARC-3).
+export const PLANS_VIEWS = ["business", "shared"] as const;
+export const PLANS_PLAN_FILTERS = ["any", "saved", "none"] as const;
+export const PLANS_TIERS = ["base", "pro"] as const;
+export const PLANS_SUBSCRIPTIONS = ["trial", "active", "renewal_due", "past_due", "grace_period", "cancelled", "expired", "pending_payment",
+  "paused_nonpayment", "suspended_dispute", "none"] as const;
+export const OFFER_STATUSES = ["all", "draft", "pending_approval", "scheduled", "active", "paused", "expired", "archived"] as const;
+export const OFFER_TYPES = ["percent_discount", "fixed_discount", "annual_promo", "business_specific", "industry_specific", "size_specific",
+  "promo_code", "custom_negotiated", "intro_pricing", "referral", "win_back", "free_trial"] as const;
+export const PLANS_PAGE_SIZES = [25, 50, 100] as const;
+export const PLANS_SEARCH_MAX = 80;
+export const PLANS_ERRORS: Record<string, [string, number]> = {
+  NOT_ALLOWED: ["Your admin role can't see plans and offers (it needs billing.view).", 403],
+  MFA_REQUIRED: ["Enter the code from your authenticator app to continue.", 403],
+  INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again.", 400],
+};
+
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
 
 // Spam: what platform admins see. Masked senders, reasons and decisions; never message bodies, transcripts,
@@ -340,6 +361,54 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return data;
   };
 
+  const plansError = (error: { message?: string; code?: string }) => {
+    const code = Object.keys(PLANS_ERRORS).find((c) => (error.message ?? "").includes(c));
+    if (!code) return error;
+    return Object.assign(new InputError(PLANS_ERRORS[code][0], PLANS_ERRORS[code][1]), { code });
+  };
+  // One of the allowed words, or the default when absent or empty; anything else is refused.
+  const oneOf = (v: unknown, allowed: readonly string[], fallback: string | null, label: string) => {
+    if (v === undefined || v === null || v === "") return fallback;
+    if (typeof v !== "string" || !allowed.includes(v)) throw new InputError(`Unknown ${label}`);
+    return v;
+  };
+  const pageFields = (p: Json) => {
+    if (fields.search !== undefined && fields.search !== null && typeof fields.search !== "string") throw new InputError("The search must be text");
+    const search = typeof fields.search === "string" ? fields.search.trim() : "";
+    if (search.length > PLANS_SEARCH_MAX) throw new InputError(`Keep the search to ${PLANS_SEARCH_MAX} characters`);
+    if (search) p.search = search;
+    const page = Math.floor(Number(fields.page));
+    p.page = Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0;
+    const size = Number(fields.size);
+    p.size = (PLANS_PAGE_SIZES as readonly number[]).includes(size) ? size : 25;
+    return p;
+  };
+  const pageRead = async (fn: string, p: Json) => {
+    const { data, error } = await needCaller().rpc(fn, { p });
+    if (error?.code === "PGRST202") return { available: false };
+    if (error) throw plansError(error);
+    return { available: true, ...obj(data) };
+  };
+
+  // One page of business plans (or of the shared plans) with exact totals. A database without the function answers
+  // { available: false }, so the screen can read business_plans_list and plans_list instead.
+  const plansPage = async () => {
+    const p: Json = { view: oneOf(fields.view, PLANS_VIEWS, "business", "view"), plan: oneOf(fields.plan, PLANS_PLAN_FILTERS, "any", "plan filter") };
+    const tier = oneOf(fields.tier, PLANS_TIERS, null, "tier");
+    if (tier) p.tier = tier;
+    const subscription = oneOf(fields.subscription, PLANS_SUBSCRIPTIONS, null, "subscription status");
+    if (subscription) p.subscription = subscription;
+    return pageRead("zella_admin_plans_page", pageFields(p));
+  };
+
+  // One page of offers and promotions with exact totals.
+  const offersPage = async () => {
+    const p: Json = { status: oneOf(fields.status, OFFER_STATUSES, "all", "offer status") };
+    const type = oneOf(fields.type, OFFER_TYPES, null, "offer type");
+    if (type) p.type = type;
+    return pageRead("zella_admin_offers_page", pageFields(p));
+  };
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -548,6 +617,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     documents_queue: documentsQueue,
     documents_page: documentsPage,
     document_decide: documentDecide,
+    plans_page: plansPage,
+    offers_page: offersPage,
   };
 
   const audited: Record<string, (r: Json) => Json> = {
