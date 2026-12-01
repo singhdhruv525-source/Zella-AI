@@ -44,3 +44,11 @@ test("the pictures are exactly the database's list", () => {
   assert.deepEqual([...ART_KEYS].sort(), list[1].split(",").map((s) => s.trim().replace(/'/g, "")).sort());
   assert.equal(ART_KEYS.length, 28);
 });
+
+test("docs/admin/DEPLOY_ORDER.md applies the identity migration before the edge functions that read industries.identity", () => {
+  const doc = readFileSync(new URL("../../docs/admin/DEPLOY_ORDER.md", import.meta.url), "utf8");
+  const migration = doc.indexOf("Apply `sql/zella_industry_identity.sql`");
+  const edge = doc.indexOf("Deploy `owner-provision-business`");
+  assert.ok(migration > 0 && edge > migration, "identity migration first, then the edge function");
+  assert.ok(doc.indexOf("Deploy the web app") > edge, "web app last");
+});
