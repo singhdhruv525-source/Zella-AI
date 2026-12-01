@@ -10,39 +10,47 @@ DB=zt_admin_reads_scale
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+# a fixture step that fails stops the test: timings on a partial dataset would prove nothing
+setup() { "${P[@]}" -c "$1" > /dev/null || { echo "FAIL fixture setup: ${1:0:60}..."; exit 1; }; }
 q "truncate public.industries cascade" > /dev/null 2>&1
 "$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || exit 1
 for f in zella_admin_attention zella_industry_identity zella_admin_industry_reads; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { echo "FAIL $f"; exit 1; }; done
-q "insert into auth.users (id, email, invited_at) values ('d4000000-0000-0000-0000-000000000001','o@scale.test',now())" > /dev/null
-q "insert into public.platform_admins (user_id, role) values ('d4000000-0000-0000-0000-000000000001','zella_owner')" > /dev/null
-q "alter table public.businesses disable trigger user; alter table public.calls disable trigger user; alter table public.sms_messages disable trigger user;
-   alter table public.audit_logs disable trigger user; alter table public.business_verification_documents disable trigger user" > /dev/null
-q "insert into public.businesses (name, industry_id, onboarding_status, timezone, created_at)
+setup "insert into auth.users (id, email, invited_at) values ('d4000000-0000-0000-0000-000000000001','o@scale.test',now())"
+setup "insert into public.platform_admins (user_id, role) values ('d4000000-0000-0000-0000-000000000001','zella_owner')"
+setup "alter table public.businesses disable trigger user; alter table public.calls disable trigger user; alter table public.sms_messages disable trigger user;
+   alter table public.audit_logs disable trigger user; alter table public.business_verification_documents disable trigger user"
+setup "insert into public.businesses (name, industry_id, onboarding_status, timezone, created_at)
    select 'Scale ' || g, (select id from public.industries order by slug offset (g % 28) limit 1),
           case when g % 4 = 0 then 'owner_setup' else 'active' end,
           (array['America/New_York','America/Chicago','America/Denver','America/Los_Angeles',null])[1 + g % 5], now() - (g || ' hours')::interval
-     from generate_series(1, 1000) g" > /dev/null
-q "create temp table b as select id, row_number() over () r from public.businesses;
+     from generate_series(1, 1000) g"
+setup "create temp table b as select id, row_number() over () r from public.businesses;
    insert into public.calls (business_id, direction, status, created_at, answered_at, ai_handled)
    select (select id from public.businesses offset (g % 1000) limit 1), 'inbound', 'completed', now() - (g % 43200 || ' minutes')::interval, now(), g % 3 > 0
-     from generate_series(1, 300000) g" > /dev/null
-q "insert into public.sms_messages (business_id, direction, status, created_at)
+     from generate_series(1, 300000) g"
+setup "insert into public.sms_messages (business_id, direction, status, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), 'outbound', case when g % 50 = 0 then 'failed' else 'delivered' end, now() - (g % 43200 || ' minutes')::interval
-     from generate_series(1, 200000) g" > /dev/null
-q "insert into public.audit_logs (business_id, user_id, action, entity_type, created_at)
+     from generate_series(1, 200000) g"
+setup "insert into public.audit_logs (business_id, user_id, action, entity_type, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), case when g % 2 = 0 then 'd4000000-0000-0000-0000-000000000001'::uuid end,
           case when g % 2 = 0 then 'business.profile_updated' else 'privileged_update' end, 'businesses', now() - (g || ' seconds')::interval
-     from generate_series(1, 300000) g" > /dev/null
+     from generate_series(1, 300000) g"
 # a business member writes 150,000 audit rows newer than any admin's: Happening now must not walk through them
-q "insert into auth.users (id, email, invited_at) values ('d5000000-0000-0000-0000-000000000001','m@scale.test',now())" > /dev/null
-q "insert into public.audit_logs (business_id, user_id, action, entity_type, created_at)
+setup "insert into auth.users (id, email, invited_at) values ('d5000000-0000-0000-0000-000000000001','m@scale.test',now())"
+setup "insert into public.audit_logs (business_id, user_id, action, entity_type, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), 'd5000000-0000-0000-0000-000000000001', 'customer.updated', 'customer', now() - (g || ' milliseconds')::interval
-     from generate_series(1, 150000) g" > /dev/null
-q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status, created_at)
+     from generate_series(1, 150000) g"
+setup "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), (array['business_registration','owner_identity'])[1 + g % 2], 's/' || g, g || '.pdf', 'application/pdf', 1,
           case when g % 40 = 0 then 'pending_review' else 'verified' end, now() - (g || ' minutes')::interval
-     from generate_series(1, 20000) g" > /dev/null
-q "analyze" > /dev/null
+     from generate_series(1, 20000) g"
+setup "analyze"
+# the dataset is all there before anything is timed
+have=$(q "select (select count(*) from public.businesses) || '/' || (select count(*) from public.calls) || '/' || (select count(*) from public.sms_messages)
+  || '/' || (select count(*) from public.audit_logs where (user_id = 'd4000000-0000-0000-0000-000000000001' and action = 'business.profile_updated')
+       or user_id = 'd5000000-0000-0000-0000-000000000001' or (user_id is null and action = 'privileged_update' and entity_type = 'businesses'))
+  || '/' || (select count(*) from public.business_verification_documents)")
+[ "$have" = "1000/300000/200000/450000/20000" ] || { echo "FAIL fixture counts: $have (want 1000/300000/200000/450000/20000)"; exit 1; }
 time_ms() { # sql -> best of 5 in ms, run as the owner
   "${P[@]}" -c "do \$\$ declare t timestamptz; best numeric := 1e9; i int; begin
     perform set_config('request.jwt.claims', json_build_object('sub','d4000000-0000-0000-0000-000000000001','role','authenticated','aal','aal2')::text, true);

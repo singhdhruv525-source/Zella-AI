@@ -37,6 +37,15 @@ test("vertical sections: up and down move too", () => {
   assert.equal(tabKeyTarget("ArrowUp", 0, 8), 7);
 });
 
+test("sections running across (under 900 px) leave up and down to scroll the page (WAI-ARIA tabs)", () => {
+  assert.equal(tabKeyTarget("ArrowDown", 2, 8, "horizontal"), null);
+  assert.equal(tabKeyTarget("ArrowUp", 2, 8, "horizontal"), null);
+  assert.equal(tabKeyTarget("ArrowRight", 2, 8, "horizontal"), 3);
+  assert.equal(tabKeyTarget("ArrowLeft", 0, 8, "horizontal"), 7);
+  assert.equal(tabKeyTarget("ArrowDown", 2, 8, "vertical"), 3);
+  assert.match(src("BusinessDetails.jsx"), /tabKeyTarget\(event\.key, i, flat\.length, wide \? "vertical" : "horizontal"\)/);
+});
+
 test("the page: a side rail with the grouped sections, a slim header, the full summary only on Overview", () => {
   const d = src("BusinessDetails.jsx");
   assert.match(d, /className="sp-bpage"/);
@@ -97,4 +106,11 @@ test("the status pills sit on the surface, not the industry tint (Glass contrast
   const css = src("admin/spaces/spaces.css");
   assert.match(css, /\.sp-brail \{ position: sticky; top: 12px; max-height: calc\(100vh - 24px\); overflow-y: auto; \}/);
   assert.match(css, /\.sp-brail-tab\.is-on em \{ color: var\(--text-primary\); \}/);
+});
+
+test("docs/PRODUCT.md describes the page as built: the grouped rail, its hints, and what only Overview shows", () => {
+  const doc = readFileSync(new URL("../../docs/PRODUCT.md", import.meta.url), "utf8");
+  const page = doc.slice(doc.indexOf("### 9.1 One business's page"), doc.indexOf("- **Header:**", doc.indexOf("### 9.1 One business's page")));
+  for (const g of ["Run it", "Set up", "Money and support"]) assert.ok(page.includes(`**${g}**`), g);
+  for (const words of ["No owner", "No number", "No plan", "next step card", "vital tiles", "Up and Down"]) assert.ok(page.includes(words), words);
 });

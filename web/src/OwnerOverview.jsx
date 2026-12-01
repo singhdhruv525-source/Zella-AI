@@ -51,7 +51,12 @@ const loadOverview = () => callOwnerFunction("overview_data");
 // the newest events (sql/zella_admin_industry_reads.sql)
 const loadAttention = () => rpc("zella_admin_attention");
 const loadIndustries = () => rpc("zella_admin_industry_summary");
-const loadHappening = () => rpc("zella_admin_happening_now", { p_limit: 8 });
+// an answer that isn't a list is a failed read, never "Nothing has happened yet" (UX-1)
+const loadHappening = async () => {
+  const rows = await rpc("zella_admin_happening_now", { p_limit: 8 });
+  if (!Array.isArray(rows)) throw new Error("Happening now could not be read.");
+  return rows;
+};
 
 // needs: the section's own words with their verb ("Happening now needs"), so the sentence reads right.
 // What a section says instead of its content while it loads or when its read failed (null once there is data).
@@ -105,9 +110,13 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const blocked = list("attention")?.length ?? null;
   const needsYou = needsYouRows(attItems, blocked);
   const needsYouCount = needsYouTotal(attItems, blocked);
+  // the whole list, both reads current: only then may a total (zero included) be said
+  const needsComplete = att.status === "ok" && r.status === "ok" && blocked !== null;
   const needsStatus = r.status === "loading" || att.status === "loading" ? "Loading…"
     : needsYouCount === null ? "Not available: this list couldn't be loaded."
-    : att.status === "failed" ? `Only part of this list could be loaded: ${att.error}` : staleNote(att);
+    : att.status === "failed" ? `Only part of this list could be loaded: ${att.error}`
+    : blocked === null ? "Only part of this list could be loaded: businesses blocked from going live couldn't be counted."
+    : staleNote(att) ?? staleNote(r);
   // the share of calls the AI receptionists handled, from the same two server counts
   const calls = s?.callsLast30Days, aiCalls = s?.aiCallsLast30Days;
   const aiShare = typeof calls === "number" && typeof aiCalls === "number"
@@ -140,7 +149,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <LoadNotice r={r} what="the overview" />
 
-      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={callsToday} waiting={att.status === "ok" ? needsYouCount : null} events={events ?? []} />
+      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
 
       <div className="owner-stat-grid owner-stat-grid--five sp-kpis">
         <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />
