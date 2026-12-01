@@ -1,4 +1,4 @@
--- Undoes sql/zella_admin_industries.sql, only if every function is exactly that file's version (otherwise ROLLBACK_DRIFT
+-- Undoes sql/zella_admin_industries.sql (including the update job zella_industry_updates_due, unscheduled), only if every function is exactly that file's version (otherwise ROLLBACK_DRIFT
 -- and nothing changes): zella_industry_key_for goes back to production's version (dd3926fa..., the name match only),
 -- the new functions, the key trigger and the audit index are dropped. Data is never deleted (DB-4):
 --   - industry_versions, industry_version_evals and business_industry_updates are dropped only while they hold nothing
@@ -26,6 +26,17 @@ declare s text; known constant jsonb := '{
   "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
   "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
   "public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)": "0a5d03501204630d351d167d4b44c767",
+  "public.zella_business_industry_version(uuid)": "6b69090316ae721482981fb010637ecc",
+  "public.zella_industry_effective_config(uuid)": "91dbe96a9cc5a5c169ea0fb901e87529",
+  "public.zella_industry_update_apply(uuid,integer,uuid,text,text)": "4c8b055b64ea02ea25e289f4b5f736ab",
+  "public.zella_industry_update_undo_apply(uuid,integer,uuid,text,text)": "271a5733010fdc2f3cf858f7465f803b",
+  "public.zella_business_industry_update_accept(uuid,integer)": "6bad34308aa27d615ef1d49e326a8524",
+  "public.zella_business_industry_update_undo(uuid,integer)": "05c719bac0571f984a8d9a83ed770794",
+  "public.zella_admin_industry_update_accept(uuid,integer,text)": "a558296a4fb130f1bd0d24afe222ae26",
+  "public.zella_admin_industry_update_undo(uuid,integer,text)": "b433c5cdc8a989cea183e6989cd23d98",
+  "public.zella_business_industry(uuid)": "57a89a5375fc604f7535890603007f47",
+  "public.zella_admin_industry_safety_apply_all(uuid,text,integer,text,text)": "8d73991928bb5f6f1fe5fc3affa49cef",
+  "public.zella_industry_updates_due_batch(integer)": "b77755580ff65bcc57fdbb38124e0ccf",
   "public.zella_industry_key_for(uuid)": "280c2240fd50e89b7a38e025b7c8eaaf"
 }';
 begin
@@ -50,6 +61,22 @@ end $$;
 revoke all on function public.zella_industry_key_for(uuid) from public, anon, authenticated;
 grant execute on function public.zella_industry_key_for(uuid) to service_role;
 
+do $$ begin
+  if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_industry_updates_due') then
+    perform cron.unschedule('zella_industry_updates_due');
+  end if;
+end $$;
+drop function if exists public.zella_business_industry_version(uuid);
+drop function if exists public.zella_industry_effective_config(uuid);
+drop function if exists public.zella_industry_update_apply(uuid,integer,uuid,text,text);
+drop function if exists public.zella_industry_update_undo_apply(uuid,integer,uuid,text,text);
+drop function if exists public.zella_business_industry_update_accept(uuid,integer);
+drop function if exists public.zella_business_industry_update_undo(uuid,integer);
+drop function if exists public.zella_admin_industry_update_accept(uuid,integer,text);
+drop function if exists public.zella_admin_industry_update_undo(uuid,integer,text);
+drop function if exists public.zella_business_industry(uuid);
+drop function if exists public.zella_admin_industry_safety_apply_all(uuid,text,integer,text,text);
+drop function if exists public.zella_industry_updates_due_batch(integer);
 drop function if exists public.zella_admin_industries_page(jsonb);
 drop function if exists public.zella_admin_industry_draft_diff(uuid);
 drop function if exists public.zella_admin_industry_draft_save(uuid, jsonb, integer);
@@ -72,9 +99,12 @@ do $$
 begin
   if to_regclass('public.industry_versions') is not null then
     if exists (select 1 from public.industry_versions where status = 'draft' or version_no > 1)
-       or exists (select 1 from public.industry_version_evals) or exists (select 1 from public.business_industry_updates) then
-      raise warning 'industry_versions, industry_version_evals and business_industry_updates hold drafts, versions or updates, so they are kept';
+       or exists (select 1 from public.industry_version_evals) or exists (select 1 from public.business_industry_updates)
+       or exists (select 1 from public.industry_safety_applications) then
+      raise warning 'the industry version tables hold drafts, versions, updates or safety applications, so they are kept';
     else
+      drop table public.business_industry_update_reminders;
+      drop table public.industry_safety_applications;
       drop table public.business_industry_updates;
       drop table public.industry_version_evals;
       drop table public.industry_versions;

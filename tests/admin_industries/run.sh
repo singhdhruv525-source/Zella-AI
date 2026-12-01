@@ -18,15 +18,21 @@ q "truncate public.industries cascade" > /dev/null 2>&1
 # production's preset match lists for the industries this test uses (sql/zella_industry_crm.sql); the reference
 # fixture carries none
 q "insert into public.industry_crm_presets (key, match, config) values ('dental', array['dental','dentist','dentalclinic'], '{}'),
-   ('beauty_salon', array['beautysalon','beautyandsalon','salon','beauty'], '{}'), ('other', array['other','general'], '{}')
+   ('beauty_salon', array['beautysalon','beautyandsalon','salon','beauty'], '{}'), ('other', array['other','general'], '{}'),
+   ('healthcare', array['healthcare','medical','clinic'], '{}'), ('legal', array['legal','law','lawfirm'], '{}'),
+   ('financial_services', array['financialservices','finance','financial','insurance','accounting'], '{}'),
+   ('childcare', array['childcare','daycare','nursery','preschool'], '{}')
    on conflict (key) do update set match = excluded.match" > /dev/null
 
 FN="('zella_industry_live_config','zella_industry_version_baseline','zella_industry_section_valid','zella_industry_config_diff',
   'zella_industry_business_versions','zella_industry_draft_open','zella_industry_key_lock','zella_admin_industries_page',
   'zella_admin_industry_draft_diff','zella_admin_industry_draft_save','zella_admin_industry_safety_lines_save',
-  'zella_admin_industry_publish','zella_admin_industry_status_set','zella_industry_draft_eval_record','zella_admin_industry_safety_lines')"
+  'zella_admin_industry_publish','zella_admin_industry_status_set','zella_industry_draft_eval_record','zella_admin_industry_safety_lines','zella_business_industry_version',
+  'zella_industry_effective_config','zella_industry_update_apply','zella_industry_update_undo_apply','zella_business_industry_update_accept',
+  'zella_business_industry_update_undo','zella_admin_industry_update_accept','zella_admin_industry_update_undo','zella_business_industry',
+  'zella_admin_industry_safety_apply_all','zella_industry_updates_due_batch')"
 state() { q "select (select count(*) from pg_proc where proname in $FN) || '/' ||
-  (select count(*) from pg_tables where schemaname = 'public' and tablename in ('industry_versions','industry_version_evals','business_industry_updates')) || '/' ||
+  (select count(*) from pg_tables where schemaname = 'public' and tablename in ('industry_versions','industry_version_evals','business_industry_updates','business_industry_update_reminders','industry_safety_applications')) || '/' ||
   (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name in ('key','launch_state','regulated')) || '/' ||
   md5(pg_get_functiondef('public.zella_industry_key_for(uuid)'::regprocedure))"; }
 PROD=dd3926fa5541a9023ba24f9faf58f262
@@ -34,23 +40,23 @@ NEWK=$(grep -o "'dd3926fa5541a9023ba24f9faf58f262', '[0-9a-f]*'" "$F" | cut -d"'
 
 # ---- apply, again, roll back, again, apply again (DB-2, DB-4)
 [ "$(state)" = "0/0/0/$PROD" ] || bad "a clean database to start with: $(state)"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && ok "applies (15 functions, 3 tables, 3 columns, zella_industry_key_for replaced)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] && ok "applies (26 functions, 5 tables, 3 columns, zella_industry_key_for replaced)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; echo "$fails failed"; exit 1; }
 [ "$(q "select count(*) from public.industry_versions where version_no = 1 and status = 'published'")" = "$(q "select count(*) from public.industries")" ] && ok "every industry gets version 1 (the configuration in force)" || bad "baselines"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && [ "$(q "select count(*) from public.industry_versions")" = 28 ] && ok "applies again, adds nothing" || bad "second apply"
-"${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && ok "rollback removes all of it and restores production's zella_industry_key_for exactly" || bad "rollback: $(state)"
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] && [ "$(q "select count(*) from public.industry_versions")" = 28 ] && ok "applies again, adds nothing" || bad "second apply"
+"${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && [ "$(q "select count(*) from cron.job where jobname = 'zella_industry_updates_due'")" = 0 ] && ok "rollback removes all of it (the job too) and restores production's zella_industry_key_for exactly" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && ok "rollback runs twice" || bad "second rollback"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && ok "applies again after the rollback" || bad "re-apply"
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] && ok "applies again after the rollback" || bad "re-apply"
 q "create or replace function public.zella_admin_industry_publish(p_industry_id uuid, p_expected_revision integer, p_note text) returns jsonb language sql as 'select null::jsonb'" > /dev/null
 [ -n "$("${P[@]}" -f "$F" 2>&1 | grep VERSION_MISMATCH)" ] && ok "a different function of the same name stops the file (VERSION_MISMATCH)" || bad "version guard"
-[ -n "$("${P[@]}" -f "$RB" 2>&1 | grep ROLLBACK_DRIFT)" ] && [ "$(state | cut -d/ -f1)" = 15 ] && ok "the rollback refuses on drift and changes nothing" || bad "rollback drift"
-q "drop function public.zella_admin_industry_publish(uuid, integer, text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] || bad "restore after drift test"
+[ -n "$("${P[@]}" -f "$RB" 2>&1 | grep ROLLBACK_DRIFT)" ] && [ "$(state | cut -d/ -f1)" = 26 ] && ok "the rollback refuses on drift and changes nothing" || bad "rollback drift"
+q "drop function public.zella_admin_industry_publish(uuid, integer, text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] || bad "restore after drift test"
 
 # ---- people: 1 Zella Voice owner, 2 support admin with businesses.view only, 3 owner of business A (a member, not an
 # admin), 4 a signed in user who isn't an admin, 5 platform operations with platform.configure and businesses.view,
 # 6 owner of business D (another business)
 U=c6000000-0000-0000-0000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@ind.test',now()), ('${U}2','support@ind.test',now()),
-   ('${U}3','bizowner@ind.test',now()), ('${U}4','someone@ind.test',now()), ('${U}5','ops@ind.test',now()), ('${U}6','other@ind.test',now())" > /dev/null
+   ('${U}3','bizowner@ind.test',now()), ('${U}4','someone@ind.test',now()), ('${U}5','ops@ind.test',now()), ('${U}6','other@ind.test',now()), ('${U}7','bizadmin@ind.test',now())" > /dev/null
 q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin'), ('${U}5','platform_operations')" > /dev/null
 q "delete from public.platform_role_permissions where role in ('support_admin','platform_operations');
    insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.view'),
@@ -71,11 +77,11 @@ DEN=$(q "select id from public.industries where slug='dental'"); SAL=$(q "select
 mk() { q "insert into public.businesses (name, industry_id, onboarding_status) values ('$1', '$2', '$3') returning id" | head -1; }
 BA=$(mk 'Alpha Dental' "$DEN" active); BB=$(mk 'Gone Dental' "$DEN" active); BC=$(mk 'Setup Dental' "$DEN" owner_setup); BD=$(mk 'Delta Salon' "$SAL" active)
 q "update public.businesses set cancelled_at = now() where id = '$BB'" > /dev/null
-q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}3','owner','active'), ('$BD','${U}6','owner','active')" > /dev/null
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}3','owner','active'), ('$BD','${U}6','owner','active'), ('$BA','${U}7','admin','active')" > /dev/null
 
 # ---- the stable industry key (owner controls review M2)
 [ "$(q "select key from public.industries where id = '$DEN'")/$(q "select key from public.industries where id = '$SAL'")" = dental/beauty_salon ] && ok "keys backfilled from today's name mapping" || bad "key backfill: $(q "select slug || '=' || coalesce(key,'-') from public.industries where id in ('$DEN','$SAL')")"
-[ "$(q "select string_agg(slug, ',' order by slug) from public.industries where regulated")" = "childcare,dental,financial-services,healthcare,insurance,legal" ] && ok "regulated backfilled for the six BIZ-8 industries, separate from sensitive" || bad "regulated backfill"
+[ "$(q "select string_agg(slug, ',' order by slug) from public.industries where regulated")" = "childcare,dental,financial-services,healthcare,insurance,legal" ] && ok "regulated set for the six BIZ-8 industries by stable key (I4), separate from sensitive" || bad "regulated backfill"
 [ "$(q "select count(*) from public.industries where launch_state <> 'not_launched'")" = 0 ] && ok "every industry starts not launched" || bad "launch state default"
 # a copy of Dental (industry_create with copyFromId carries the key) under a new name keeps drafts-only follow-ups
 CPY=$(q "insert into public.industries (name, slug, key) values ('Tooth Studio', 'tooth-studio', 'dental') returning id" | head -1)
@@ -235,10 +241,89 @@ D2=$(q "select id from public.industry_versions where industry_id = '$DEN' and s
 [ "$(q "select (old_data->>'launch_state') || '>' || (new_data->>'launch_state') || '|' || (new_data->>'regulated') || '|' || user_id from public.audit_logs where action = 'industry.status_changed'")" = "not_launched>pilot|true|${U}1" ] && ok "launch state change audited before and after" || bad "status audit"
 [ "$(as 1 "select string_agg(r->>'slug', ',') from jsonb_array_elements(public.zella_admin_industries_page('{\"launchState\":\"pilot\"}'::jsonb)->'rows') r")" = beauty-salon ] && [ "$(row beauty-salon regulated)" = true ] && ok "page: filter by launch state, regulated shown" || bad "pilot filter"
 
+# ---- I1: a business accepts an update; its own changes stay on top; 30 day undo
+q "update public.businesses set terminology_overrides = '{\"customer\":\"Client\"}' where id = '$BA'" > /dev/null
+bi() { as "${3:-3}" "select public.zella_business_industry('$1') #>> '{$2}'"; }
+[ "$(bi "$BA" version)/$(bi "$BA" latest_version)/$(bi "$BA" config,terminology,customer)/$(bi "$BA" customized,terminology)" = '1/3/Client/["customer"]' ] && ok "business read: version 1 of 3, its own word on top, marked customized" || bad "business read: $(as 3 "select public.zella_business_industry('$BA')")"
+[ "$(as 3 "select (x->>'status') || (x->>'to_version') from jsonb_array_elements(public.zella_business_industry('$BA')->'updates') x order by x->>'to_version' desc limit 1")" = available3 ] && [ -n "$(bi "$BA" updates,0,due_at)" ] && ok "business read: the waiting update with its due date" || bad "updates list"
+[ "$(as 6 "select public.zella_business_industry('$BA')")" = NOT_ALLOWED ] && [ "$(as 4 "select public.zella_business_industry('$BA')")" = NOT_ALLOWED ] && [ "$(bi "$BA" version 2)" = 1 ] \
+  && ok "business read: another business's owner and a stranger are refused; businesses.view reads it" || bad "business read access"
+UPD=$(q "select id from public.business_industry_updates where business_id = '$BA' and status = 'available'")
+acc() { as "$1" "select public.zella_business_industry_update_accept('$UPD', $2)"; }
+[ "$(acc 6 1)" = NOT_ALLOWED ] && [ "$(acc 7 1)" = NOT_ALLOWED ] && [ "$(acc 4 1)" = NOT_ALLOWED ] && [ "$(acc 1 1)" = NOT_ALLOWED ] \
+  && ok "accept in the business app: another business's owner, a business admin, a stranger and a platform admin are refused (owner only)" || bad "accept roles: $(acc 7 1)"
+[ "$(as 2 "select public.zella_admin_industry_update_accept('$UPD', 1, 'The owner asked by phone today')")" = NOT_ALLOWED ] && [ "$(as 5 "select public.zella_admin_industry_update_accept('$UPD', 1, 'The owner asked by phone today')")" = NOT_ALLOWED ] \
+  && ok "admin accept needs businesses.manage" || bad "admin accept roles"
+[ "$(as 1 "select public.zella_admin_industry_update_accept('$UPD', 1, 'short')")" = REASON_REQUIRED ] && ok "admin accept needs a written reason" || bad "admin reason"
+[ "$(acc 3 2)" = STALE ] && ok "accept against another version than the business runs: STALE" || bad "accept stale"
+L1=$(LIVE)
+[ "$(acc 3 1 | jq -r '[.version, .before_version, .via] | map(tostring) | join("/")')" = "3/1/owner" ] && ok "the owner accepts version 3" || bad "owner accept"
+[ "$(bi "$BA" version)/$(bi "$BA" config,terminology,customer)/$(bi "$BA" config,terminology,customers)/$(bi "$BA" config,safety_rules)/$(bi "$BA" config,details,description)" = "3/Client/Dental patients/Never give clinical advice. Send emergencies to 911./Dental care" ] \
+  && ok "after accepting: version 3's words, lines and details, and the business's own word kept (ARC-6)" || bad "effective after: $(as 3 "select public.zella_business_industry('$BA')->'config'")"
+[ "$(LIVE)" = "$L1" ] && ok "accepting changes no shared table: other businesses are untouched" || bad "accept changed live"
+AA=$(q "select (old_data->>'version') || '>' || (new_data->>'version') || '|' || business_id || '|' || user_id || '|' || (new_data->>'via') || '|' || (old_data->'config'->'terminology'->>'customer') from public.audit_logs where action = 'business.industry_update_accepted'")
+[ "$AA" = "1>3|$BA|${U}3|owner|Client" ] && ok "accept audited: who, which business, version and configuration before and after (DB-13)" || bad "accept audit: $AA"
+[ "$(acc 3 3)" = STALE ] && ok "accepting twice: STALE" || bad "accept twice"
+[ "$(row dental businesses_by_version)" = '[{"version": 1, "businesses": 1}, {"version": 3, "businesses": 1}]' ] && ok "page: businesses per version after accepting" || bad "by version after accept: $(row dental businesses_by_version)"
+undo() { as "$1" "select public.zella_business_industry_update_undo('$UPD', $2)"; }
+[ "$(undo 6 3)" = NOT_ALLOWED ] && [ "$(undo 7 3)" = NOT_ALLOWED ] && [ "$(undo 3 1)" = STALE ] && ok "undo: owner only, against the version the business runs" || bad "undo checks"
+[ "$(undo 3 3 | jq -r '[.version, .status] | map(tostring) | join("/")')" = "1/available" ] && [ "$(bi "$BA" version)" = 1 ] && [ "$(bi "$BA" config,terminology,customer)" = Client ] \
+  && ok "undo within 30 days: back on version 1, the update waiting again, own words kept" || bad "undo"
+[ "$(q "select count(*) from public.audit_logs where action = 'business.industry_update_undone' and business_id = '$BA' and (old_data->>'version') = '3' and (new_data->>'version') = '1'")" = 1 ] \
+  && [ "$(q "select due_at > now() + interval '29 days' from public.business_industry_updates where id = '$UPD'")" = t ] && ok "undo audited; it won't apply on its own for at least 30 days" || bad "undo audit"
+[ "$(as 1 "select public.zella_admin_industry_update_accept('$UPD', 1, 'The owner asked by phone today') ->> 'via'")" = admin ] \
+  && [ "$(q "select decided_by || '|' || decided_via || '|' || reason from public.business_industry_updates where id = '$UPD'")" = "${U}1|admin|The owner asked by phone today" ] && ok "a Zella Voice admin accepts on the business's behalf, with the reason kept" || bad "admin accept"
+q "update public.business_industry_updates set undo_until = now() - interval '1 minute' where id = '$UPD'" > /dev/null
+[ "$(as 1 "select public.zella_admin_industry_update_undo('$UPD', 3, 'The owner changed their mind')")" = UNDO_EXPIRED ] && ok "after 30 days there is no undo (UNDO_EXPIRED)" || bad "undo expired"
+q "update public.business_industry_updates set undo_until = now() + interval '1 day' where id = '$UPD'" > /dev/null
+
+# ---- I2: safety lines to every business at once (owner only, safety lines only)
+APL() { as "$1" "select public.zella_admin_industry_safety_apply_all('$DEN', '$2', $3, '$4', '$5')"; }
+WHY='Urgent fix from counsel review'
+[ "$(APL 5 safety_rules 3 "$WHY" 'APPLY TO ALL')" = OWNER_ONLY ] && ok "apply to all: owner only" || bad "apply owner"
+[ "$(APL 1 terminology 3 "$WHY" 'APPLY TO ALL')" = SAFETY_LINES_ONLY ] && [ "$(APL 1 modules 3 "$WHY" 'APPLY TO ALL')" = SAFETY_LINES_ONLY ] && ok "apply to all: refused for anything but safety lines" || bad "apply sections"
+[ "$(APL 1 safety_rules 3 short 'APPLY TO ALL')" = REASON_REQUIRED ] && [ "$(APL 1 safety_rules 3 "$WHY" 'yes')" = CONFIRMATION_REQUIRED ] && ok "apply to all: a reason and the typed second confirmation (SEC-18)" || bad "apply confirm"
+[ "$(APL 1 safety_rules 2 "$WHY" 'APPLY TO ALL')" = STALE ] && ok "apply to all: only the current version (STALE)" || bad "apply stale"
+[ "$(APL 1 safety_rules 3 "$WHY" 'APPLY TO ALL' | jq -r '[.version, .businesses] | map(tostring) | join("/")')" = 3/2 ] \
+  && [ "$(q "select safety_rules from public.industry_configurations where industry_id = '$DEN'")" = "Never give clinical advice. Send emergencies to 911." ] && ok "apply to all: the live lines every business reads are version 3's, at once" || bad "apply all"
+[ "$(q "select ((old_data->>'safety_rules') is distinct from (new_data->>'safety_rules'))::text || '|' || (new_data->>'reason') || '|' || user_id from public.audit_logs where action = 'industry.safety_lines_applied_to_all'")" = "true|$WHY|${U}1" ] && ok "apply to all: audited before and after" || bad "apply audit"
+[ "$(APL 1 safety_rules 3 "$WHY" 'APPLY TO ALL')" = NO_CHANGE ] && ok "apply to all twice: NO_CHANGE" || bad "apply twice"
+[ "$(bi "$BC" version 1)/$(bi "$BC" safety_version 1)/$(bi "$BC" config,safety_rules 1)" = "1/3/Never give clinical advice. Send emergencies to 911." ] && [ "$(bi "$BC" config,terminology,customers 1)" != "Dental patients" ] \
+  && ok "a business still on version 1 gets the new safety lines and nothing else" || bad "effective safety: $(as 1 "select public.zella_business_industry('$BC')")"
+[ "$(lines "$DEN" | jq -r '.live_safety_lines == .current_safety_lines')" = true ] && ok "safety lines read: live and current agree after applying to all" || bad "lines after apply"
+
+# ---- I3: reminders, then the update applies on its own after 90 days (records only)
+q "update public.businesses set terminology_overrides = '{\"staff\":\"Hygienist\"}' where id = '$BC'" > /dev/null
+UC=$(q "select id from public.business_industry_updates where business_id = '$BC' and status = 'available'")
+[ "$(q "select due_at::date = (created_at + interval '90 days')::date from public.business_industry_updates where id = '$UC'")" = t ] && ok "an update is due 90 days after publishing" || bad "due date"
+batch() { svc "select public.zella_industry_updates_due_batch($1)"; }
+due() { q "update public.business_industry_updates set due_at = now() + interval '$1' where id = '$UC'" > /dev/null; }
+due '40 days'; [ "$(batch 10 | jq -r .reminders)" = 0 ] && ok "no reminder with 40 days left" || bad "early reminder"
+due '20 days'; [ "$(batch 10 | jq -r .reminders)" = 1 ] && [ "$(batch 10 | jq -r .reminders)" = 0 ] && ok "one reminder at 30 days left, not twice" || bad "30 day reminder"
+due '10 days'; batch 10 > /dev/null; due '2 days'; batch 10 > /dev/null
+[ "$(q "select string_agg(days_left::text, ',' order by days_left desc) from public.business_industry_update_reminders where update_id = '$UC'")" = "30,14,3" ] && ok "reminders at 30, 14 and 3 days left" || bad "reminder bands"
+[ "$(q "select count(*) from public.platform_emails where created_at > now() - interval '5 minutes'" 2>/dev/null || echo 0)" = 0 ] && ok "reminders are records only, no message is queued (NN-3)" || bad "a message was queued"
+[ "$(as 3 "select count(*) from public.business_industry_update_reminders where business_id = '$BC'")" = 0 ] && ok "another business's owner reads none of its reminders" || bad "reminder cross tenant"
+[ "$(batch 0 | jq -r .applied)/$(batch null | jq -r .applied)" = 0/0 ] && ok "a batch of 0 or none does nothing" || bad "batch 0"
+due '-1 minute'; [ "$(batch 10 | jq -r .applied)" = 1 ] && [ "$(bi "$BC" version 1)/$(bi "$BC" config,terminology,staff 1)/$(bi "$BC" config,terminology,customers 1)" = "3/Hygienist/Dental patients" ] \
+  && ok "after 90 days the update applies on its own, keeping the business's own words" || bad "auto apply: $(as 1 "select public.zella_business_industry('$BC')")"
+[ "$(q "select (user_id is null) || '|' || (new_data->>'via') from public.audit_logs where action = 'business.industry_update_accepted' and business_id = '$BC'")" = "true|automatic" ] && ok "the automatic apply is audited as automatic" || bad "auto audit"
+V3=$(q "select id from public.industry_versions where industry_id = '$DEN' and version_no = 3")
+BG=$(mk 'Golf Dental' "$DEN" active); BH=$(mk 'Hotel Dental' "$DEN" active)
+q "insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version, due_at) values
+   ('$BG','$DEN','$V3',1,3,now() - interval '2 hours'), ('$BH','$DEN','$V3',1,3,now() - interval '1 hour'), ('$BB','$DEN','$V3',1,3,now() - interval '3 hours')" > /dev/null
+[ "$(batch 1 | jq -r .applied)" = 1 ] && [ "$(q "select string_agg(b.name, ',') from public.business_industry_updates u join public.businesses b on b.id = u.business_id where u.status = 'accepted' and u.business_id in ('$BG','$BH')")" = "Golf Dental" ] \
+  && ok "a batch applies at most its limit, oldest due first (SCL-2)" || bad "batch limit"
+[ "$(batch 10 | jq -r .applied)" = 1 ] && [ "$(q "select status from public.business_industry_updates where business_id = '$BB'")" = available ] && ok "a canceled business's update is never applied" || bad "canceled skipped"
+[ "$(q "select active::text || '|' || schedule || '|' || command from cron.job where jobname = 'zella_industry_updates_due'")" = "false|23 * * * *|select public.zella_industry_updates_due_batch(200)" ] && ok "the hourly job exists, switched off (needs its own approval)" || bad "cron job: $(q "select * from cron.job where jobname = 'zella_industry_updates_due'")"
+PRIV2=$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon','authenticated']) r,
+  unnest(array['public.zella_industry_updates_due_batch(integer)','public.zella_industry_update_apply(uuid,integer,uuid,text,text)','public.zella_industry_effective_config(uuid)']) f")
+[ "$PRIV2" = "false,false,false,false,false,false" ] && ok "the job and the internal steps are server only (SEC-7)" || bad "job privileges: $PRIV2"
+
 # ---- the rollback keeps owner data
 "${P[@]}" -f "$RB" > /dev/null 2>&1
-[ "$(state)" = "0/3/3/$PROD" ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$DEN'")" = 3 ] && [ "$(q "select count(*) from public.audit_logs where entity_id = '$DEN'")" -ge 6 ] \
-  && ok "rollback with drafts and versions: functions go, tables, columns and rows stay (DB-4), key_for restored" || bad "rollback with data: $(state)"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && [ "$(row dental current_version)" = 3 ] && ok "re-apply after that rollback picks the kept versions up" || bad "re-apply with data"
+[ "$(state)" = "0/5/3/$PROD" ] && [ "$(q "select count(*) from cron.job where jobname = 'zella_industry_updates_due'")" = 0 ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$DEN'")" = 3 ] && [ "$(q "select count(*) from public.audit_logs where entity_id = '$DEN'")" -ge 6 ] \
+  && ok "rollback with drafts and versions: functions and the job go, tables, columns and rows stay (DB-4), key_for restored" || bad "rollback with data: $(state)"
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] && [ "$(row dental current_version)" = 3 ] && ok "re-apply after that rollback picks the kept versions up" || bad "re-apply with data"
 
 echo "$passes passed, $fails failed"; [ $fails -eq 0 ]

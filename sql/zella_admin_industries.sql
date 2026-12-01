@@ -38,6 +38,25 @@
 --     p_expected_regulated, p_reason)                       platform.configure and the zella_owner role
 --   zella_industry_draft_eval_record(p_draft_id, p_revision, p_passed, p_summary)          server only (service
 --     role). Not wired to a real evaluation run yet.
+-- Accepting (owner decisions I1 to I4, 1 Dec 2026):
+--   zella_business_industry_update_accept / _undo(p_update_id, p_expected_version)   the business's owner (business app)
+--   zella_admin_industry_update_accept / _undo(p_update_id, p_expected_version, p_reason)   businesses.manage + reason
+--     Accepting moves the business to the update's version (its newest accepted update is the version it runs) and
+--     keeps the business's own changes on top; undo within 30 days (UNDO_EXPIRED after). STALE unless the update is
+--     still waiting and the business still runs p_expected_version. Audited with the effective configuration before and
+--     after. zella_business_industry(p_business_id) (members, or businesses.view) reads the version, updates, reminders
+--     and the effective configuration (zella_industry_effective_config: version document, newer safety lines applied to
+--     all, then the business's terminology_overrides, modules marked with the business's own switch). Nothing on the
+--     call path reads the effective configuration yet (next task).
+--   zella_admin_industry_safety_apply_all(p_industry_id, 'safety_rules', p_version, p_reason, 'APPLY TO ALL')   owner
+--     only: the current version's safety lines into industry_configurations.safety_rules, the live lines every
+--     business's receptionist reads, at once (I2); any other section is SAFETY_LINES_ONLY; recorded in
+--     industry_safety_applications and audited.
+--   zella_industry_updates_due_batch(p_limit) (server only) and the pg_cron job zella_industry_updates_due (hourly,
+--     batches of 200, created switched OFF: a separate approval switches it on): reminder records at 30, 14 and 3 days
+--     before an update is due (business_industry_update_reminders; never a message, NN-3), then overdue updates (90
+--     days after publishing) are accepted automatically, keeping the business's own changes (I3).
+--   industries.regulated is set for the BIZ-8 industries by stable key (I4), only when the column is added.
 -- Publishing never writes the live tables (industries, industry_configurations, industry_modules) that every business
 -- reads today, so a business's own customizations stay on top (ARC-6) and nothing changes until accepting is built.
 -- Request and answer shapes: docs/admin/INDUSTRIES_BACKEND.md. The edge action industry_save keeps working (DB-6).
@@ -67,6 +86,17 @@ declare s text; d text; known constant jsonb := '{
   "public.zella_admin_industry_safety_lines(uuid)": "fc75025e43ea62c195e5c388be35e2b7",
   "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
   "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
+  "public.zella_business_industry_version(uuid)": "6b69090316ae721482981fb010637ecc",
+  "public.zella_industry_effective_config(uuid)": "91dbe96a9cc5a5c169ea0fb901e87529",
+  "public.zella_industry_update_apply(uuid,integer,uuid,text,text)": "4c8b055b64ea02ea25e289f4b5f736ab",
+  "public.zella_industry_update_undo_apply(uuid,integer,uuid,text,text)": "271a5733010fdc2f3cf858f7465f803b",
+  "public.zella_business_industry_update_accept(uuid,integer)": "6bad34308aa27d615ef1d49e326a8524",
+  "public.zella_business_industry_update_undo(uuid,integer)": "05c719bac0571f984a8d9a83ed770794",
+  "public.zella_admin_industry_update_accept(uuid,integer,text)": "a558296a4fb130f1bd0d24afe222ae26",
+  "public.zella_admin_industry_update_undo(uuid,integer,text)": "b433c5cdc8a989cea183e6989cd23d98",
+  "public.zella_business_industry(uuid)": "57a89a5375fc604f7535890603007f47",
+  "public.zella_admin_industry_safety_apply_all(uuid,text,integer,text,text)": "8d73991928bb5f6f1fe5fc3affa49cef",
+  "public.zella_industry_updates_due_batch(integer)": "b77755580ff65bcc57fdbb38124e0ccf",
   "public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)": "0a5d03501204630d351d167d4b44c767"
 }';
 begin
@@ -115,8 +145,9 @@ begin
     update public.industries i
        set key = (select k.key from public.industry_crm_presets k
                    where regexp_replace(lower(coalesce(i.name, '')), '[^a-z]', '', 'g') = any (k.match) order by k.key limit 1);
+    -- owner decision I4 (BIZ-8): healthcare, dental, legal, financial services, insurance, childcare, by stable key
     update public.industries set regulated = true
-     where slug in ('healthcare','dental','legal','financial-services','insurance','childcare');
+     where key in ('healthcare','dental','legal','financial_services','insurance','childcare');
   end if;
 end $$;
 
@@ -192,13 +223,20 @@ create table if not exists public.business_industry_updates (
   to_version integer not null check (to_version > 0),
   status text not null default 'available' check (status in ('available','accepted','declined','superseded')),
   created_at timestamptz not null default now(),
+  due_at timestamptz not null default now() + interval '90 days',
   decided_at timestamptz,
   decided_by uuid,
+  decided_via text check (decided_via is null or decided_via in ('owner','admin','automatic')),
+  reason text check (reason is null or length(reason) <= 500),
+  undo_until timestamptz,
+  undone_at timestamptz,
+  undone_by uuid,
   constraint business_industry_updates_once unique (business_id, version_id)
 );
 create unique index if not exists business_industry_updates_one_available on public.business_industry_updates (business_id) where status = 'available';
 create index if not exists business_industry_updates_industry_idx on public.business_industry_updates (industry_id, status);
 create index if not exists business_industry_updates_version_idx on public.business_industry_updates (version_id);
+create index if not exists business_industry_updates_due_idx on public.business_industry_updates (due_at, id) where status = 'available';
 alter table public.business_industry_updates enable row level security;
 revoke all on public.business_industry_updates from anon, authenticated;
 grant select on public.business_industry_updates to authenticated;
@@ -206,10 +244,43 @@ drop policy if exists "members read their industry updates" on public.business_i
 create policy "members read their industry updates" on public.business_industry_updates for select to authenticated
   using (public.is_business_member(business_id));
 comment on table public.business_industry_updates is 'An industry version available to a business (E3): published versions never change a business until accepted. Tenant owned.';
+
+-- reminders that an update applies on its own soon (I3): records only, never a message (NN-3)
+create table if not exists public.business_industry_update_reminders (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  update_id uuid not null references public.business_industry_updates(id) on delete cascade,
+  days_left integer not null check (days_left in (30, 14, 3)),
+  created_at timestamptz not null default now(),
+  constraint business_industry_update_reminders_once unique (update_id, days_left)
+);
+create index if not exists business_industry_update_reminders_business_idx on public.business_industry_update_reminders (business_id, created_at desc);
+alter table public.business_industry_update_reminders enable row level security;
+revoke all on public.business_industry_update_reminders from anon, authenticated;
+grant select on public.business_industry_update_reminders to authenticated;
+drop policy if exists "members read their industry update reminders" on public.business_industry_update_reminders;
+create policy "members read their industry update reminders" on public.business_industry_update_reminders for select to authenticated
+  using (public.is_business_member(business_id));
+
+-- safety lines applied to every business of an industry at once (I2), with the lines before and after
+create table if not exists public.industry_safety_applications (
+  id uuid primary key default gen_random_uuid(),
+  industry_id uuid not null references public.industries(id) on delete cascade,
+  version_no integer not null check (version_no > 0),
+  before_lines text,
+  after_lines text,
+  reason text not null check (length(reason) between 10 and 500),
+  applied_by uuid,
+  applied_at timestamptz not null default now()
+);
+create index if not exists industry_safety_applications_industry_idx on public.industry_safety_applications (industry_id, version_no desc);
+alter table public.industry_safety_applications enable row level security;
+revoke all on public.industry_safety_applications from anon, authenticated;
 do $$
 declare t text;
 begin
-  foreach t in array array['industry_versions','industry_version_evals','business_industry_updates'] loop
+  foreach t in array array['industry_versions','industry_version_evals','business_industry_updates',
+                           'business_industry_update_reminders','industry_safety_applications'] loop
     if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = 'zella_mfa_required') then
       execute format('create policy zella_mfa_required on public.%I as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))', t);
     end if;
@@ -798,5 +869,265 @@ begin
 end $$;
 revoke all on function public.zella_admin_industry_status_set(uuid, text, boolean, text, boolean, text) from public, anon;
 grant execute on function public.zella_admin_industry_status_set(uuid, text, boolean, text, boolean, text) to authenticated, service_role;
+
+-- ---- I1: a business on its accepted version, with its own changes on top (ARC-6)
+-- the version a business runs: its newest accepted update for its industry, else version 1
+create or replace function public.zella_business_industry_version(p_business_id uuid) returns integer
+language sql stable security definer set search_path = public as $$
+  select coalesce((select max(u.to_version) from public.business_industry_updates u
+                     join public.businesses b on b.id = u.business_id and b.industry_id = u.industry_id
+                    where u.business_id = p_business_id and u.status = 'accepted'), 1)
+$$;
+revoke all on function public.zella_business_industry_version(uuid) from public, anon, authenticated;
+
+-- the business's effective industry configuration for the sections versions cover: its version's document, safety
+-- lines applied to every business at once when newer (I2), then the business's own words on top, and each module
+-- marked with whether the business has it on (record level). Nothing here is read by the call path yet.
+create or replace function public.zella_industry_effective_config(p_business_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare b public.businesses; v integer; v_safety integer; cfg jsonb; v_over jsonb;
+begin
+  select * into b from public.businesses where id = p_business_id;
+  if b.id is null or b.industry_id is null then return null; end if;
+  v := public.zella_business_industry_version(b.id);
+  select x.config into cfg from public.industry_versions x where x.industry_id = b.industry_id and x.version_no = v;
+  if cfg is null then cfg := public.zella_industry_live_config(b.industry_id); end if;
+  select max(a.version_no) into v_safety from public.industry_safety_applications a where a.industry_id = b.industry_id and a.version_no > v;
+  if v_safety is not null then
+    cfg := jsonb_set(cfg, '{safety_rules}', coalesce((select x.config -> 'safety_rules' from public.industry_versions x
+                                                      where x.industry_id = b.industry_id and x.version_no = v_safety), 'null'::jsonb));
+  end if;
+  v_over := case when jsonb_typeof(b.terminology_overrides) = 'object' then b.terminology_overrides else '{}'::jsonb end;
+  cfg := jsonb_set(cfg, '{terminology}', coalesce(cfg -> 'terminology', '{}'::jsonb) || v_over);
+  cfg := jsonb_set(cfg, '{modules}', (select coalesce(jsonb_agg(m || jsonb_build_object('business_enabled', exists (
+            select 1 from public.business_modules bm join public.industry_modules im on im.id = bm.module_id
+             where bm.business_id = b.id and im.industry_id = b.industry_id and im.slug = m ->> 'slug' and bm.enabled)) order by m ->> 'slug'), '[]'::jsonb)
+          from jsonb_array_elements(coalesce(cfg -> 'modules', '[]'::jsonb)) m));
+  return jsonb_build_object('version', v, 'safety_version', coalesce(v_safety, v), 'config', cfg,
+                            'customized', jsonb_build_object('terminology', (select coalesce(jsonb_agg(k order by k), '[]'::jsonb) from jsonb_object_keys(v_over) k)));
+end $$;
+revoke all on function public.zella_industry_effective_config(uuid) from public, anon, authenticated;
+
+-- accept one update (internal): the record is locked, still waiting, for the business's industry, and the business
+-- still runs the version the person saw (STALE otherwise). Only the version moves: the business's own changes stay.
+create or replace function public.zella_industry_update_apply(p_update_id uuid, p_expected_version integer, p_actor uuid, p_via text, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare u public.business_industry_updates; v_cur integer; v_before jsonb; v_after jsonb; v_until timestamptz := now() + interval '30 days';
+begin
+  select * into u from public.business_industry_updates where id = p_update_id for update;
+  if u.id is null then raise exception 'NOT_FOUND'; end if;
+  perform 1 from public.businesses where id = u.business_id and industry_id = u.industry_id and cancelled_at is null for update;
+  if not found then raise exception 'STALE'; end if;
+  if u.status <> 'available' then raise exception 'STALE'; end if;
+  v_cur := public.zella_business_industry_version(u.business_id);
+  if p_expected_version is distinct from v_cur then raise exception 'STALE'; end if;
+  v_before := public.zella_industry_effective_config(u.business_id);
+  update public.business_industry_updates
+     set status = 'accepted', decided_at = now(), decided_by = p_actor, decided_via = p_via, reason = p_reason, undo_until = v_until
+   where id = u.id;
+  v_after := public.zella_industry_effective_config(u.business_id);
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (u.business_id, p_actor, 'business.industry_update_accepted', 'business_industry_update', u.id,
+          jsonb_build_object('version', v_cur, 'config', v_before -> 'config'),
+          jsonb_build_object('version', u.to_version, 'config', v_after -> 'config', 'via', p_via, 'reason', p_reason, 'undo_until', v_until));
+  return jsonb_build_object('update_id', u.id, 'business_id', u.business_id, 'version', u.to_version, 'before_version', v_cur,
+                            'via', p_via, 'undo_until', v_until);
+end $$;
+revoke all on function public.zella_industry_update_apply(uuid, integer, uuid, text, text) from public, anon, authenticated;
+
+-- undo one accepted update within 30 days (internal): the business goes back to the version before it
+create or replace function public.zella_industry_update_undo_apply(p_update_id uuid, p_expected_version integer, p_actor uuid, p_via text, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare u public.business_industry_updates; v_cur integer; v_new integer; v_before jsonb; v_after jsonb; v_status text;
+begin
+  select * into u from public.business_industry_updates where id = p_update_id for update;
+  if u.id is null then raise exception 'NOT_FOUND'; end if;
+  perform 1 from public.businesses where id = u.business_id for update;
+  if u.status <> 'accepted' then raise exception 'STALE'; end if;
+  if u.undo_until is null or u.undo_until <= now() then raise exception 'UNDO_EXPIRED'; end if;
+  v_cur := public.zella_business_industry_version(u.business_id);
+  if p_expected_version is distinct from v_cur or v_cur <> u.to_version then raise exception 'STALE'; end if;
+  v_before := public.zella_industry_effective_config(u.business_id);
+  v_status := case when exists (select 1 from public.business_industry_updates o where o.business_id = u.business_id and o.status = 'available')
+                   then 'superseded' else 'available' end;
+  -- waiting again, and not applied on its own for at least 30 more days (no back and forth with the job)
+  update public.business_industry_updates
+     set status = v_status, undone_at = now(), undone_by = p_actor, undo_until = null, due_at = greatest(due_at, now() + interval '30 days')
+   where id = u.id;
+  v_new := public.zella_business_industry_version(u.business_id);
+  v_after := public.zella_industry_effective_config(u.business_id);
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (u.business_id, p_actor, 'business.industry_update_undone', 'business_industry_update', u.id,
+          jsonb_build_object('version', v_cur, 'config', v_before -> 'config'),
+          jsonb_build_object('version', v_new, 'config', v_after -> 'config', 'via', p_via, 'reason', p_reason, 'status', v_status));
+  return jsonb_build_object('update_id', u.id, 'business_id', u.business_id, 'version', v_new, 'before_version', v_cur, 'status', v_status);
+end $$;
+revoke all on function public.zella_industry_update_undo_apply(uuid, integer, uuid, text, text) from public, anon, authenticated;
+
+-- the business app: its owner accepts or undoes (authorized against the business that owns the record, TEN-3)
+create or replace function public.zella_business_industry_update_accept(p_update_id uuid, p_expected_version integer)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_biz uuid;
+begin
+  if auth.uid() is null then raise exception 'NOT_ALLOWED'; end if;
+  if p_update_id is null or p_expected_version is null then raise exception 'INVALID_INPUT'; end if;
+  select business_id into v_biz from public.business_industry_updates where id = p_update_id;
+  if v_biz is null or not public.zella_has_role(v_biz, array['owner']) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  return public.zella_industry_update_apply(p_update_id, p_expected_version, auth.uid(), 'owner', null);
+end $$;
+revoke all on function public.zella_business_industry_update_accept(uuid, integer) from public, anon;
+grant execute on function public.zella_business_industry_update_accept(uuid, integer) to authenticated, service_role;
+
+create or replace function public.zella_business_industry_update_undo(p_update_id uuid, p_expected_version integer)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_biz uuid;
+begin
+  if auth.uid() is null then raise exception 'NOT_ALLOWED'; end if;
+  if p_update_id is null or p_expected_version is null then raise exception 'INVALID_INPUT'; end if;
+  select business_id into v_biz from public.business_industry_updates where id = p_update_id;
+  if v_biz is null or not public.zella_has_role(v_biz, array['owner']) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  return public.zella_industry_update_undo_apply(p_update_id, p_expected_version, auth.uid(), 'owner', null);
+end $$;
+revoke all on function public.zella_business_industry_update_undo(uuid, integer) from public, anon;
+grant execute on function public.zella_business_industry_update_undo(uuid, integer) to authenticated, service_role;
+
+-- a Zella Voice admin on the business's behalf, with a written reason (I1)
+create or replace function public.zella_admin_industry_update_accept(p_update_id uuid, p_expected_version integer, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_actor uuid; v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  v_actor := public.zella_admin_require('businesses.manage');
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if p_update_id is null or p_expected_version is null then raise exception 'INVALID_INPUT'; end if;
+  if v_reason is null or length(v_reason) not between 10 and 500 then raise exception 'REASON_REQUIRED'; end if;
+  return public.zella_industry_update_apply(p_update_id, p_expected_version, v_actor, 'admin', v_reason);
+end $$;
+revoke all on function public.zella_admin_industry_update_accept(uuid, integer, text) from public, anon;
+grant execute on function public.zella_admin_industry_update_accept(uuid, integer, text) to authenticated, service_role;
+
+create or replace function public.zella_admin_industry_update_undo(p_update_id uuid, p_expected_version integer, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_actor uuid; v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  v_actor := public.zella_admin_require('businesses.manage');
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if p_update_id is null or p_expected_version is null then raise exception 'INVALID_INPUT'; end if;
+  if v_reason is null or length(v_reason) not between 10 and 500 then raise exception 'REASON_REQUIRED'; end if;
+  return public.zella_industry_update_undo_apply(p_update_id, p_expected_version, v_actor, 'admin', v_reason);
+end $$;
+revoke all on function public.zella_admin_industry_update_undo(uuid, integer, text) from public, anon;
+grant execute on function public.zella_admin_industry_update_undo(uuid, integer, text) to authenticated, service_role;
+
+-- one business's industry version, updates, reminders and effective configuration: its members, or admins with
+-- businesses.view
+create or replace function public.zella_business_industry(p_business_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare b public.businesses; v_eff jsonb;
+begin
+  if p_business_id is null then raise exception 'INVALID_INPUT'; end if;
+  if not public.is_business_member(p_business_id) then
+    perform public.zella_admin_require('businesses.view');
+  end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  select * into b from public.businesses where id = p_business_id;
+  if b.id is null then raise exception 'NOT_FOUND'; end if;
+  v_eff := public.zella_industry_effective_config(b.id);
+  return jsonb_build_object(
+    'business_id', b.id, 'industry_id', b.industry_id,
+    'version', v_eff -> 'version', 'safety_version', v_eff -> 'safety_version',
+    'latest_version', (select max(x.version_no) from public.industry_versions x where x.industry_id = b.industry_id and x.status = 'published'),
+    'config', v_eff -> 'config', 'customized', v_eff -> 'customized',
+    'updates', coalesce((select jsonb_agg(jsonb_build_object(
+                 'id', u.id, 'from_version', u.from_version, 'to_version', u.to_version, 'status', u.status, 'created_at', u.created_at,
+                 'due_at', u.due_at, 'decided_at', u.decided_at, 'decided_via', u.decided_via, 'undo_until', u.undo_until, 'undone_at', u.undone_at,
+                 'reminders', (select coalesce(jsonb_agg(r.days_left order by r.days_left desc), '[]'::jsonb)
+                                 from public.business_industry_update_reminders r where r.update_id = u.id)) order by u.to_version desc)
+                 from public.business_industry_updates u where u.business_id = b.id and u.industry_id = b.industry_id), '[]'::jsonb));
+end $$;
+revoke all on function public.zella_business_industry(uuid) from public, anon;
+grant execute on function public.zella_business_industry(uuid) to authenticated, service_role;
+
+-- ---- I2: a published version's safety lines to every business of the industry at once (owner only)
+create or replace function public.zella_admin_industry_safety_apply_all(p_industry_id uuid, p_section text, p_version integer, p_reason text, p_confirm text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_actor uuid; v_reason text := nullif(btrim(coalesce(p_reason, '')), ''); pub public.industry_versions; v_live text; v_lines text; v_n integer;
+begin
+  v_actor := public.zella_admin_require('platform.configure');
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if public.zella_admin_role() is distinct from 'zella_owner' then raise exception 'OWNER_ONLY'; end if;
+  if p_industry_id is null or p_section is null or p_version is null then raise exception 'INVALID_INPUT'; end if;
+  if p_section <> 'safety_rules' then raise exception 'SAFETY_LINES_ONLY'; end if;
+  if v_reason is null or length(v_reason) not between 10 and 500 then raise exception 'REASON_REQUIRED'; end if;
+  if p_confirm is distinct from 'APPLY TO ALL' then raise exception 'CONFIRMATION_REQUIRED'; end if;
+  perform 1 from public.industries where id = p_industry_id for update;
+  if not found then raise exception 'NOT_FOUND'; end if;
+  select * into pub from public.industry_versions where industry_id = p_industry_id and status = 'published' order by version_no desc limit 1;
+  if pub.id is null or pub.version_no <> p_version then raise exception 'STALE'; end if;
+  v_lines := pub.config ->> 'safety_rules';
+  select c.safety_rules into v_live from public.industry_configurations c where c.industry_id = p_industry_id for update;
+  if v_live is not distinct from v_lines then raise exception 'NO_CHANGE'; end if;
+  update public.industry_configurations set safety_rules = v_lines, updated_at = now() where industry_id = p_industry_id;
+  if not found then insert into public.industry_configurations (industry_id, safety_rules) values (p_industry_id, v_lines); end if;
+  insert into public.industry_safety_applications (industry_id, version_no, before_lines, after_lines, reason, applied_by)
+  values (p_industry_id, pub.version_no, v_live, v_lines, v_reason, v_actor);
+  select count(*) into v_n from public.businesses b where b.industry_id = p_industry_id and b.cancelled_at is null;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (null, v_actor, 'industry.safety_lines_applied_to_all', 'industry', p_industry_id,
+          jsonb_build_object('safety_rules', v_live),
+          jsonb_build_object('safety_rules', v_lines, 'version', pub.version_no, 'reason', v_reason, 'businesses', v_n));
+  return jsonb_build_object('industry_id', p_industry_id, 'version', pub.version_no, 'businesses', v_n, 'live_safety_lines', v_lines);
+end $$;
+revoke all on function public.zella_admin_industry_safety_apply_all(uuid, text, integer, text, text) from public, anon;
+grant execute on function public.zella_admin_industry_safety_apply_all(uuid, text, integer, text, text) to authenticated, service_role;
+
+-- ---- I3: reminders at 30, 14 and 3 days left, then the update applies on its own after 90 days (server only)
+create or replace function public.zella_industry_updates_due_batch(p_limit integer) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_lim integer; v_rem integer := 0; v_app integer := 0; r record;
+begin
+  if p_limit is null or p_limit < 1 then return jsonb_build_object('reminders', 0, 'applied', 0); end if;
+  v_lim := least(p_limit, 1000);
+  -- one reminder record per band reached (a late run records only the current band); never a message (NN-3)
+  with due as (
+    select u.id, u.business_id,
+           case when u.due_at - now() <= interval '3 days' then 3 when u.due_at - now() <= interval '14 days' then 14 else 30 end as days
+      from public.business_industry_updates u
+     where u.status = 'available' and u.due_at > now() and u.due_at - now() <= interval '30 days'
+     order by u.due_at, u.id
+     for update of u skip locked
+  )
+  insert into public.business_industry_update_reminders (business_id, update_id, days_left)
+  select d.business_id, d.id, d.days from due d
+   where not exists (select 1 from public.business_industry_update_reminders x where x.update_id = d.id and x.days_left = d.days)
+   limit v_lim
+  on conflict (update_id, days_left) do nothing;
+  get diagnostics v_rem = row_count;
+  -- overdue: applied as the business's owner would, keeping its own changes (one transaction each in this batch)
+  for r in select u.id, u.business_id from public.business_industry_updates u
+             join public.businesses b on b.id = u.business_id and b.industry_id = u.industry_id and b.cancelled_at is null
+            where u.status = 'available' and u.due_at <= now()
+            order by u.due_at, u.id limit v_lim
+            for update of u skip locked loop
+    perform public.zella_industry_update_apply(r.id, public.zella_business_industry_version(r.business_id), null, 'automatic', null);
+    v_app := v_app + 1;
+  end loop;
+  return jsonb_build_object('reminders', v_rem, 'applied', v_app);
+end $$;
+revoke all on function public.zella_industry_updates_due_batch(integer) from public, anon, authenticated;
+grant execute on function public.zella_industry_updates_due_batch(integer) to service_role;
+
+-- the timed job, created switched OFF (a separate owner approval switches it on); a re-run never touches it again
+do $$ declare v_id bigint; begin
+  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_industry_updates_due') then
+    v_id := cron.schedule('zella_industry_updates_due', '23 * * * *', 'select public.zella_industry_updates_due_batch(200)');
+    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+      perform cron.alter_job(job_id := v_id, active := false);
+    else
+      update cron.job set active = false where jobid = v_id;
+    end if;
+  end if;
+end $$;
 
 commit;

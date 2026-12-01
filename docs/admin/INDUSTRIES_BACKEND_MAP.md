@@ -19,7 +19,9 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | `message_templates` (industry scope) | `sql/baseline/01_tables.sql` | versioned templates | DB (`sql/zella_admin_templates_manage.sql`) |
 | **`industry_versions`** (new) | `sql/zella_admin_industries.sql:145` | drafts and published versions (config document) | DB |
 | **`industry_version_evals`** (new) | `sql/zella_admin_industries.sql:169` | evaluation results per draft revision | DB, server only |
-| **`business_industry_updates`** (new) | `sql/zella_admin_industries.sql:182` | "update available" per business | DB; members read their own |
+| **`business_industry_updates`** (new) | `sql/zella_admin_industries.sql` | "update available" per business: due date, who accepted, undo window | DB; members read their own |
+| **`business_industry_update_reminders`** (new) | `sql/zella_admin_industries.sql` | reminder records at 30, 14, 3 days left | DB; members read their own |
+| **`industry_safety_applications`** (new) | `sql/zella_admin_industries.sql` | safety lines applied to all, before and after | DB, server only |
 
 ## Functions
 
@@ -43,6 +45,12 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | **`zella_industry_draft_eval_record(draft, revision, passed, summary)`** | `:654` | service role only | DB, audited; not wired to a real run |
 | **`zella_admin_industry_publish(industry, expected, note)`** | `:676` | platform.configure + MFA; owner when safety lines change | DB, audited |
 | **`zella_admin_industry_status_set(...)`** | `:741` | zella_owner + MFA | DB, audited |
+| **`zella_business_industry_update_accept` / `_undo`** | `sql/zella_admin_industries.sql` | the business's owner | DB, audited |
+| **`zella_admin_industry_update_accept` / `_undo`** | same | businesses.manage + MFA + reason | DB, audited |
+| **`zella_business_industry(business)`** | same | members, or businesses.view + MFA | DB |
+| **`zella_admin_industry_safety_apply_all`** | same | zella_owner + MFA, typed confirmation | DB, audited |
+| **`zella_industry_updates_due_batch(limit)`** + job `zella_industry_updates_due` (off) | same | service role | DB |
+| helpers `zella_business_industry_version`, `zella_industry_effective_config`, `zella_industry_update_apply`, `zella_industry_update_undo_apply` | same | nobody signed in | DB |
 | helpers `zella_industry_live_config`, `_version_baseline`, `_section_valid`, `_config_diff`, `_business_versions`, `_draft_open`, `_key_lock` | `:219-386`, `:119` | nobody signed in | DB |
 
 ## Edge actions (`owner-provision-business`)
@@ -62,6 +70,9 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | **`industry_safety_lines`** | `OPB/industries.ts` | businesses.view | DB |
 | **`industry_safety_lines_save`** | `OPB/industries.ts:146` | platform.configure (DB: owner) | DB |
 | **`industry_publish`** | `OPB/industries.ts:158` | platform.configure (DB: owner for safety) | DB |
+| **`business_industry`** | `OPB/industries.ts` | businesses.view | DB |
+| **`industry_update_accept`**, **`industry_update_undo`** | `OPB/industries.ts` | businesses.manage | DB |
+| **`industry_safety_apply_all`** | `OPB/industries.ts` | platform.configure (DB: owner) | DB |
 | **`industry_status_set`** | `OPB/industries.ts:167` | platform.configure (DB: owner) | DB |
 
 ## Still edge or seed only (next tasks)

@@ -24,6 +24,10 @@ export const INDUSTRY_PERMISSIONS: Record<string, string> = {
   industry_publish: "platform.configure",               // a draft that changes safety lines: zella_owner only (database)
   industry_safety_lines_save: "platform.configure",     // zella_owner only (database, E5)
   industry_status_set: "platform.configure",            // zella_owner only (database)
+  business_industry: "businesses.view",                 // one business's version, updates and effective configuration
+  industry_update_accept: "businesses.manage",          // on the business's behalf, with a reason (I1)
+  industry_update_undo: "businesses.manage",            // within 30 days, with a reason (I1)
+  industry_safety_apply_all: "platform.configure",      // zella_owner only (database, I2)
 };
 
 export const INDUSTRY_LAUNCH_STATES = ["not_launched", "pilot", "launched"] as const;
@@ -46,6 +50,9 @@ export const INDUSTRY_ERRORS: Record<string, [string, number]> = {
   REASON_REQUIRED: ["Say why, in 10 to 500 characters. It goes in the audit log. Nothing was changed.", 400],
   LEGAL_REVIEW_REQUIRED: ["This industry is regulated. Confirm that counsel reviewed the safety lines. Nothing was changed.", 400],
   EVAL_REQUIRED: ["This draft needs a recorded evaluation result before it can be published. Nothing was published.", 409],
+  UNDO_EXPIRED: ["The 30 days to undo this update have passed. Nothing was changed.", 409],
+  SAFETY_LINES_ONLY: ["Only safety lines can be applied to every business at once. Nothing was changed.", 400],
+  CONFIRMATION_REQUIRED: ["Type APPLY TO ALL to confirm. Nothing was changed.", 400],
   EVAL_FAILED: ["This draft's evaluation failed, so it can't be published. Fix the draft and evaluate it again. Nothing was published.", 409],
 };
 const NOT_INSTALLED = "Industry versions need the latest Zella Voice database update. Nothing was changed.";
@@ -182,7 +189,27 @@ export function industryHandlers(fields: Json, kit: IndustryKit, caller?: Supaba
     });
   };
 
+  // I1: one business's industry version and updates; accept or undo on its behalf (the owner does it in the business
+  // app through zella_business_industry_update_accept and _undo)
+  const businessIndustry = async () => await call("zella_business_industry", { p_business_id: requireId(fields.businessId) });
+  const updateDecision = (fn: string) => async () => await call(fn, {
+    p_update_id: requireId(fields.updateId, "update"), p_expected_version: revision(fields.expectedVersion, 1), p_reason: reason(fields.reason),
+  });
+  // I2: a published version's safety lines to every business of the industry at once. Safety lines only.
+  const industrySafetyApplyAll = async () => {
+    const industryId = requireId(fields.industryId, "industry");
+    if (fields.section !== undefined && fields.section !== "safety_rules") throw new InputError("Only safety lines can be applied to every business at once");
+    if (typeof fields.confirm !== "string") throw new InputError("Type APPLY TO ALL to confirm");
+    return await call("zella_admin_industry_safety_apply_all", {
+      p_industry_id: industryId, p_section: "safety_rules", p_version: revision(fields.version, 1), p_reason: reason(fields.reason), p_confirm: fields.confirm,
+    });
+  };
+
   const handlers: Record<string, () => Promise<unknown>> = {
+    business_industry: businessIndustry,
+    industry_update_accept: updateDecision("zella_admin_industry_update_accept"),
+    industry_update_undo: updateDecision("zella_admin_industry_update_undo"),
+    industry_safety_apply_all: industrySafetyApplyAll,
     industry_page: industryPage,
     industry_draft_diff: industryDraftDiff,
     industry_draft_save: industryDraftSave,

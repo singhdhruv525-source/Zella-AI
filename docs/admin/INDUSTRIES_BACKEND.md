@@ -19,8 +19,13 @@ changes every business at once, so the new screen should not use it.
   words, with `voice` an object of longer phrases), `automation_defaults` (null or `{ type: { enabled, settings } }`),
   `modules` (`[{ slug, name, description, is_active }]`, by slug) and `safety_rules` (text or null).
 - **Publishing** turns the draft into the next version and records "update available" for every business of the
-  industry that isn't canceled. It changes no business and none of the live tables. Accepting is not built yet, so
-  every business stays on the version it runs (version 1) until then.
+  industry that isn't canceled, due 90 days later. It changes no business and none of the live tables.
+- **Accepting** (I1) moves one business to the update's version; its own changes stay on top (platform, industry,
+  business, record; ARC-6). The business's owner accepts in the business app, or a Zella Voice admin with a written
+  reason. Undo is possible for 30 days. Reminder records are written at 30, 14 and 3 days before an update is due, and
+  after 90 days the update is accepted automatically (I3), by a database job created switched off.
+- The receptionist and the app still read the live tables. Only safety lines reach every business at once, through
+  the owner's "apply to all now" (I2). Moving readers to the effective configuration is the next task.
 - Publishing needs a recorded, passing evaluation result for the draft's current revision (`EVAL_REQUIRED`,
   `EVAL_FAILED`). Results are recorded only by the server function `zella_industry_draft_eval_record`, which is not
   wired to a real evaluation run yet: today no draft can be published unless the server records a result.
@@ -124,6 +129,51 @@ Request: `{ industryId, launchState, regulated: boolean, expectedLaunchState, ex
 Answer: `{ industry_id, launch_state, regulated, before: { launch_state, regulated } }`. Nothing is gated on the launch
 state yet.
 
+## `business_industry` (businesses.view; business members through the RPC)
+
+Request: `{ businessId }`. Answer:
+
+```json
+{ "business_id": "uuid", "industry_id": "uuid", "version": 3, "safety_version": 3, "latest_version": 3,
+  "config": { "details": {}, "terminology": { "customer": "Client" }, "automation_defaults": null,
+              "modules": [{ "slug": "recalls", "name": "Recalls", "description": null, "is_active": true, "business_enabled": true }],
+              "safety_rules": "text or null" },
+  "customized": { "terminology": ["customer"] },
+  "updates": [{ "id": "uuid", "from_version": 1, "to_version": 3, "status": "available | accepted | superseded | declined",
+                "created_at": "…", "due_at": "…", "decided_at": null, "decided_via": "owner | admin | automatic | null",
+                "undo_until": null, "undone_at": null, "reminders": [30, 14] }] }
+```
+
+`version` is the version the business runs (its newest accepted update, else 1). `safety_version` is newer when an
+owner applied a later version's safety lines to all. `config` is the effective configuration: the version's document,
+those safety lines, then the business's own words on top; `business_enabled` is the business's own module switch.
+
+## `industry_update_accept` and `industry_update_undo` (businesses.manage)
+
+Request: `{ updateId, expectedVersion: the business's current version, reason: string (10 to 500) }`.
+Accept answer: `{ update_id, business_id, version, before_version, via: "admin", undo_until }`.
+Undo answer: `{ update_id, business_id, version, before_version, status: "available" | "superseded" }`. After an undo
+the update waits again and is not accepted automatically for at least 30 days.
+
+**Business app RPCs** (owner of the business only; another business's owner, a business admin and staff are refused
+`NOT_ALLOWED`): `rpc("zella_business_industry_update_accept", { p_update_id, p_expected_version })`,
+`rpc("zella_business_industry_update_undo", { p_update_id, p_expected_version })` (same answers, `via: "owner"`), and
+`rpc("zella_business_industry", { p_business_id })` for the read above. Members can also select their own rows of
+`business_industry_updates` and `business_industry_update_reminders`.
+
+## `industry_safety_apply_all` (zella_owner only)
+
+Request: `{ industryId, version: the current version, reason: string (10 to 500), confirm: "APPLY TO ALL" }`
+(`section`, when sent, must be `safety_rules`). Answer: `{ industry_id, version, businesses, live_safety_lines }`. The
+receptionist of every business in the industry uses these lines at once. Audited as
+`industry.safety_lines_applied_to_all`, recorded in `industry_safety_applications`.
+
+## The update job (server only)
+
+`zella_industry_updates_due_batch(p_limit)` (1 to 1,000) answers `{ reminders, applied }`. The pg_cron job
+`zella_industry_updates_due` runs it hourly at minute 23 with 200, created switched off. Switching it on is a separate
+owner approval: `cron.alter_job(job_id, active := true)`.
+
 ## Refusal codes
 
 | Code | Status | When |
@@ -134,7 +184,7 @@ state yet.
 | `OWNER_ONLY` | 403 | safety lines, launch state, regulated, or publishing a safety change, by someone who isn't a Zella Voice owner |
 | `INVALID_INPUT` | 400 | a value fails the allow-list |
 | `NOT_FOUND` | 404 | unknown industry |
-| `STALE` | 409 | `expectedRevision`, `expectedVersion` (safety lines) or the expected launch state isn't the current one |
+| `STALE` | 409 | `expectedRevision`, `expectedVersion` or the expected launch state isn't the current one; an update no longer waiting (or not accepted, for undo); apply to all for a version that isn't the current one |
 | `NO_CHANGE` | 409 | the save changes nothing |
 | `NO_DRAFT` | 409 | publish with no draft |
 | `MODULE_REMOVED` | 400 | a published module left out of `modules` |
@@ -142,6 +192,9 @@ state yet.
 | `LEGAL_REVIEW_REQUIRED` | 400 | safety lines of a regulated industry without `legalReviewConfirmed` |
 | `EVAL_REQUIRED` | 409 | no evaluation result recorded for this draft revision |
 | `EVAL_FAILED` | 409 | the latest result for this revision failed |
+| `UNDO_EXPIRED` | 409 | undo after the 30 days |
+| `SAFETY_LINES_ONLY` | 400 | apply to all for anything but safety lines |
+| `CONFIRMATION_REQUIRED` | 400 | apply to all without the typed `APPLY TO ALL` |
 | `NOT_INSTALLED` | 503 | the database doesn't have the functions yet |
 
 Words for each code are in `INDUSTRY_ERRORS` (`industries.ts`). Every code says nothing changed.
@@ -149,15 +202,14 @@ Words for each code are in `INDUSTRY_ERRORS` (`industries.ts`). Every code says 
 ## Audit rows (written in the same transaction)
 
 `industry.draft_saved`, `industry.safety_lines_edited`, `industry.draft_eval_recorded`, `industry.version_published`,
-`industry.status_changed`: `entity_type` `industry`, `entity_id` the industry, `old_data` and `new_data` with the values
+`industry.status_changed`, `industry.safety_lines_applied_to_all`: entity the industry; `business.industry_update_accepted`, `business.industry_update_undone`: entity the update record, with the business and the effective configuration before and after. All `entity_type` `industry`, `entity_id` the industry, `old_data` and `new_data` with the values
 before and after.
 
 ## Next tasks (not in this pass)
 
-1. Accepting an update on the business side: apply a version to one business in one transaction, keeping its
-   customizations, with undo (REQ-IND-04); until then the live tables stay at what every business runs.
-2. Per-business effective configuration from the accepted version (REQ-IND-05), so businesses can be on different
-   versions; a business created after a publish should start on the newest version.
+1. The business app's accept screen, and the business app's notices for the reminder records.
+2. Readers (receptionist prompt, navigation, setup) moved to the effective configuration (REQ-IND-05), so the
+   version a business accepted is what it runs; a business created after a publish should start on the newest version.
 3. A real industry evaluation set and run that calls `zella_industry_draft_eval_record`, and the industry journey test.
 4. The launch gate on `launch_state` (§22.5), and the regulated overlay driven by `regulated`.
 5. Record types, presets and message policy inside the version document; Today cards and KPIs moved out of
