@@ -241,3 +241,33 @@ test("the plan cell merges plan and subscription", () => {
   assert.deepEqual(planCell({ tier: "pro", version: 2, billing_interval: "monthly" }, { status: "past_due" }), { label: "Pro, v2", note: "Monthly", sub: "Past due" });
   assert.equal(planCell(undefined, undefined).label, null);
 });
+
+// Page 2 of the admin redesign: the list reads zella_admin_businesses_page first (one database read), and only a server
+// without it falls back to businesses_list, then to the legacy path.
+test("functionMissing: only a server without the function", async () => {
+  const { functionMissing } = await import("../src/businessList.js");
+  assert.equal(functionMissing({ code: "PGRST202" }), true);
+  assert.equal(functionMissing({ message: "Could not find the function public.zella_admin_businesses_page(p) in the schema cache" }), true);
+  assert.equal(functionMissing({ code: "P0001", message: "NOT_ALLOWED" }), false);
+  assert.equal(functionMissing(null), false);
+});
+
+test("readList keeps each row's and industry's identity and the new live and drafts counts", async () => {
+  const { readList } = await import("../src/businessList.js");
+  const identity = { tint: "#E3F7F2", deep: "#7FC9B5", ink: "#1D4D40", art: "dental" };
+  const l = readList({ total: 1, page: 0, rows: [{ id: "b", identity }], industries: [{ id: "i", identity, businesses: 1 }], stats: { live: 3, drafts: 1 } });
+  assert.deepEqual(l.rows[0].identity, identity);
+  assert.equal(l.industries[0].businesses, 1);
+  assert.equal(l.stats.live, 3);
+  assert.equal(l.stats.drafts, 1);
+});
+
+test("the list asks the database first, and businesses_list only when the function is missing", () => {
+  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
+  const a = page.indexOf('rpc("zella_admin_businesses_page", { p: listRequest(q, f, p) })');
+  const b = page.indexOf('callOwnerFunction("businesses_list"');
+  assert.ok(a > 0, "reads the database function");
+  assert.ok(b > a, "businesses_list comes after it");
+  assert.match(page.slice(a, b), /functionMissing\(err\)/);
+  assert.match(page, /noFunction\.current = true/);
+});

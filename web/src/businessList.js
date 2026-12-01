@@ -39,6 +39,10 @@ export function listRequest(search, f, page) {
   return out;
 }
 
+// A server without zella_admin_businesses_page (sql/zella_admin_businesses_page.sql not applied yet): PostgREST answers
+// PGRST202. rpc() (admin/adminOps.jsx) rewords the message but keeps the code; a raw error keeps the message.
+export const functionMissing = (error) => error?.code === "PGRST202" || /could not find the function/i.test(String(error?.message ?? ""));
+
 // The old deployed function refuses an action it doesn't know with 400 {error: "Unknown action"} and no code.
 export const isUnknownAction = (error) => error?.status === 400 && error?.message === "Unknown action";
 

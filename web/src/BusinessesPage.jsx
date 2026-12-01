@@ -1,16 +1,17 @@
-// The admin Businesses list (/businesses). The server (businesses_list) searches, filters, sorts and pages, and
-// its totals are exact; against an older server the page falls back to dashboard_data (businessList.js). Write
+// The admin Businesses list (/businesses). The database (zella_admin_businesses_page, one read) searches, filters,
+// sorts and pages, and its totals are exact. A server without that function falls back to the edge action
+// businesses_list, and an older one still to dashboard_data (businessList.js). Write
 // buttons show only to roles with businesses.manage; the server checks the permission again on every save.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
 import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
-import { DotText, friendlyError, Metric, Select, num, statValueClass } from "./admin/adminOps";
+import { DotText, friendlyError, Metric, Select, num, rpc, statValueClass } from "./admin/adminOps";
 import { isCount } from "./admin/loadStatus";
 import { useSettled } from "./crm/paging";
 import {
-  EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, hasFilters, isUnknownAction, lastCallLabel, legacyFilters, legacyIgnores,
+  EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters, legacyIgnores,
   lastCallTitle, legacyList, listRequest, ownerCell, planCell, problemSummary, readList, rowActions, shortDate, stageCell, unavailableNote,
 } from "./businessList";
 import "./BusinessesPage.css";
@@ -35,6 +36,7 @@ export function useBusinessList({ active, authorized, search }) {
   const epoch = useRef(0);
   const request = useRef(0);
   const legacy = useRef(null);   // the older server's unpaged answer, once businesses_list turned out not to exist
+  const noFunction = useRef(false);   // this server has no zella_admin_businesses_page: use businesses_list
   const query = useRef({ settled, filters, page });
   useEffect(() => { query.current = { settled, filters, page }; });   // before the load below, which reads it
 
@@ -47,7 +49,15 @@ export function useBusinessList({ active, authorized, search }) {
     setLoading(true);
     try {
       let next;
-      if (!legacy.current) {
+      if (!legacy.current && !noFunction.current) {
+        try {
+          next = readList(await rpc("zella_admin_businesses_page", { p: listRequest(q, f, p) }));
+        } catch (err) {
+          if (!functionMissing(err)) throw err;
+          noFunction.current = true;   // not applied on this server yet: the edge action below, from now on
+        }
+      }
+      if (!next && !legacy.current) {
         try {
           next = readList(await callOwnerFunction("businesses_list", listRequest(q, f, p)));
         } catch (err) {
@@ -85,6 +95,7 @@ export function useBusinessList({ active, authorized, search }) {
     if (authorized) return;
     epoch.current++;
     legacy.current = legacy.current ? { data: null } : null;
+    noFunction.current = false;
     setList(null); setError(""); setLoadedAt(null); setLoading(false);
   }, [authorized]);
 
