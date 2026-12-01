@@ -6,7 +6,10 @@ import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
 import { Pill } from "./OwnerOverview";
-import { initials, vitalTiles } from "./business/vitals";
+import { vitalTiles } from "./business/vitals";
+import IndustryArt from "./admin/spaces/IndustryArt.jsx";
+import LiveLight from "./admin/spaces/LiveLight.jsx";
+import { identityOf } from "./admin/spaces/identity.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
@@ -126,6 +129,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const enabledAutomations = data.automations.filter((a) => a.status !== "disabled");
   const setupDone = isSetupDone(b.onboarding_status);   // the same rule as the Businesses list (BIZ-24)
   const state = businessState(b);
+  const heroId = identityOf({ identity: data.industryIdentity });
+  const heroColors = { "--ind-tint": heroId.tint, "--ind-deep": heroId.deep, "--ind-ink": heroId.ink };
   const isCancelled = Boolean(b.cancelled_at);
   const isSuspended = Boolean(b.suspended_at);
   const isLive = b.onboarding_status === "active" && !isSuspended && !isCancelled;
@@ -229,12 +234,15 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       <section className="owner-panel bd-hero" aria-label={`${b.name} at a glance`}>
       <div className="owner-page-heading bd-hero-top">
         <div className="bd-hero-id">
-          <span className="bd-badge" aria-hidden="true">{initials(b.name)}</span>
+          {/* the industry's picture in its own colors (industry spaces); the default identity when it has none */}
+          <span className="sp-hero-art" aria-hidden="true" style={heroColors}>
+            <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-hero-art-svg" />
+          </span>
           <div>
           <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
           <div className="op-header-pills">
-            <Pill tone={state.tone}>{state.label}</Pill>
+            {state.key === "live" && !state.cancelling ? <LiveLight live label={state.label} /> : <Pill tone={state.tone}>{state.label}</Pill>}
             <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
             <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
           </div>

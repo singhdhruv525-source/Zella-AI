@@ -1,10 +1,15 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { EmailField, PhoneField, TimeZoneSelect, UrlField } from "../formFields";
+import IndustryBadge from "../admin/spaces/IndustryBadge.jsx";
+import { identityOf } from "../admin/spaces/identity.js";
 import { Field, Section } from "./fields";
 import { COUNTRIES } from "./options";
 
 export function BusinessStep({ value, onChange, industries, isExisting, locked, showErrors }) {
+  const chosen = industries.find((i) => i.id === value.industryId) ?? null;
+  // how the business will show in the admin's lists: its initials in its industry's colors
+  const shownName = String(value.name ?? "").trim() || "New business";
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
 
   return (
@@ -28,6 +33,12 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
                 <option key={industry.id} value={industry.id}>{industry.name}</option>
               ))}
             </select>
+            {chosen && (
+              <span className="sp-wiz-industry">
+                <IndustryBadge identity={identityOf(chosen)} name={shownName} />
+                <span><b>{shownName}</b>, {chosen.name}</span>
+              </span>
+            )}
           </Field>
           <Field label="Timezone" required bare>
             <TimeZoneSelect label="Time zone" value={value.timezone} onChange={(timezone) => onChange({ ...value, timezone })} />

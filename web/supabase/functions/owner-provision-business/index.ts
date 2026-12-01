@@ -3520,7 +3520,7 @@ Deno.serve(withCors(async (req: Request) => {
 
         adminClient
           .from("industries")
-          .select("id, name, slug, is_active")
+          .select("id, name, slug, is_active, identity")
           .eq("is_active", true)
           .order("name"),
 

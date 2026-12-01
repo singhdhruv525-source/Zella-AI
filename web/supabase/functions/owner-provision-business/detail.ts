@@ -431,7 +431,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     industryResult, invitationsResult, membersResult, integrationsResult,
     _calls, callCountResult, logsResult, ticketsResult,
   ] = await Promise.all([
-    admin.from("industries").select("id, name").eq("id", setup.business.industry_id).maybeSingle(),
+    admin.from("industries").select("id, name, identity").eq("id", setup.business.industry_id).maybeSingle(),
     admin.from("business_invitations")
       .select("id, email, owner_name, role, status, invited_at, accepted_at, expires_at, last_error, created_at")
       .eq("business_id", businessId)
@@ -488,6 +488,8 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
   return {
     ...setup,
     industryName: industryResult.data?.name ?? "Unassigned",
+    // the industry's colors and picture for the page's hero (industries.identity; null on a server without it)
+    industryIdentity: industryResult.data?.identity ?? null,
     // The owner's invitation first (it is the one the page acts on), then the newest.
     invitation: setup.invitation ? { ...setup.invitation, email: mask(setup.invitation.email), last_error: maskText(setup.invitation.last_error) } : null,
     invitations: [...(invitationsResult.data ?? [])].sort((a, b) =>

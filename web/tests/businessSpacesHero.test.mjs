@@ -1,0 +1,30 @@
+// The business page hero and the create wizard on the industry spaces language
+// (docs/superpowers/plans/2026-12-01-admin-businesses-page.md, Task 4).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const fn = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
+
+test("the hero shows the industry's picture in its colors, and the live light when live", () => {
+  const d = src("BusinessDetails.jsx");
+  assert.match(d, /<IndustryArt identity=\{identityOf\(\{ identity: data\.industryIdentity \}\)\}/);
+  assert.match(d, /state\.key === "live" && !state\.cancelling \? <LiveLight live label=\{state\.label\} \/>/);
+  // the vitals tiles and the Manage menu stay as they are
+  assert.match(d, /vitalTiles\(/);
+  assert.match(d, /<ManageMenu items=\{manageItems\}/);
+});
+
+test("the wizard previews the business in its industry's colors", () => {
+  const w = src("wizard/BusinessStep.jsx");
+  // a preview of how the business will show in lists: its own initials in the industry's colors, its name and industry
+  assert.match(w, /<IndustryBadge identity=\{identityOf\(chosen\)\} name=\{shownName\}/);
+  assert.match(w, /const shownName = String\(value\.name \?\? ""\)\.trim\(\) \|\| "New business";/);
+});
+
+test("the server sends the identity with the business's industry and with the wizard's industry list", () => {
+  assert.match(fn("detail.ts"), /from\("industries"\)\.select\("id, name, identity"\)/);
+  assert.match(fn("detail.ts"), /industryIdentity: industryResult\.data\?\.identity \?\? null/);
+  assert.match(fn("index.ts"), /\.select\("id, name, slug, is_active, identity"\)/);
+});
