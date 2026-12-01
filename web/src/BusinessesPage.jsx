@@ -2,26 +2,24 @@
 // sorts and pages, and its totals are exact. A server without that function falls back to the edge action
 // businesses_list, and an older one still to dashboard_data (businessList.js). Write
 // buttons show only to roles with businesses.manage; the server checks the permission again on every save.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
 import { Pill } from "./OwnerOverview";
-import { formatDate } from "./ownerFormat";
-import { DotText, friendlyError, Select, num, rpc } from "./admin/adminOps";
+import { friendlyError, Select, num, rpc } from "./admin/adminOps";
 import { isCount } from "./admin/loadStatus";
-import NeedsChips from "./admin/spaces/NeedsChips.jsx";
+import BusinessPreview from "./admin/spaces/BusinessPreview.jsx";
 import IndustryFilterChips from "./admin/spaces/IndustryFilterChips.jsx";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
-  EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters, legacyIgnores,
-  lastCallTitle, legacyList, listRequest, listSummary, ownerCell, pageNeeds, pageNeedsChips, pageNeedsStatus, planCell, problemSummary, readList, rowActions, shortDate, stageCell, unavailableNote,
+  EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, chosenStage, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
+  legacyIgnores, legacyList, listRequest, listSummary, pageNeedsStatus, problemSummary, readList, stageChips, stageCell, unavailableNote,
 } from "./businessList";
 import "./BusinessesPage.css";
 
-const INVITE_TONE = { accepted: "success", sent: "warning", pending: "warning", failed: "danger", expired: "danger", revoked: "neutral" };
 const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 // The list's state lives in OwnerDashboard (through this hook), so going to another page and back shows the last list
@@ -125,9 +123,24 @@ export function useBusinessList({ active, authorized, search }) {
   return { list, loading, error, loadedAt, filters, setFilters, clearFilters, page: list?.page ?? page, setPage, pageable, reload: load };
 }
 
+// The desk (owner decision 1 Dec 2026, "Desk with preview"): stage chips and a compact list on the left; on a wide
+// screen the chosen business comes alive on the right (BusinessPreview), on a narrower one choosing it opens its page.
+const WIDE = "(min-width: 1100px)";
+const wideNow = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(WIDE).matches : false);
+const onWideChange = (cb) => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const m = window.matchMedia(WIDE);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+};
+const useWide = () => useSyncExternalStore(onWideChange, wideNow, () => false);
+// matchMedia("(min-width: 1100px)") decides the split; the stylesheet uses the same width
+
 export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup }) {
   const { list, loading, error, loadedAt, filters, setFilters, clearFilters, setPage, pageable, reload } = state;
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const wide = useWide();
+  const [chosenId, setChosenId] = useState(null);
+  const listBox = useRef(null);
   const stale = Boolean(error && loadedAt);
   const legacy = list?.mode === "legacy";
   const missing = new Set(list?.unavailable ?? []);
@@ -136,15 +149,35 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const filtered = list ? list.filtered : filtering;   // what the rows on screen were asked for
   const refresh = () => reload({ fresh: true });
   const clearAll = () => { clearFilters(); onSearch(""); };
-  // How many filters (not the search) are chosen: the count on the phone's Filters button.
-  const chosen = [filters.stage, filters.plan, filters.problem].filter(Boolean).length;
-  // the page's own Needs you: each chip sets the filter that shows those businesses (not on the older list, which
-  // has no such counts)
-  const needs = legacy ? [] : pageNeedsChips(pageNeeds(stats), filters).map((r) => ({ ...r, onSelect: r.next ? () => setFilters(r.next) : undefined }));
   const summary = listSummary(stats);
+  // the chosen business is always one on screen: otherwise the first row (a new search, filter or page)
+  const shownId = list?.rows?.some((b) => b.id === chosenId) ? chosenId : list?.rows?.[0]?.id ?? null;
+  const shown = list?.rows?.find((b) => b.id === shownId) ?? null;
+  const stageNow = chosenStage(filters);
+  const more = [filters.plan, filters.problem && stageNow !== "need", stageNow === null && filters.stage, filters.sort && filters.sort !== "newest"].filter(Boolean).length;
+  const countsNote = !legacy && loadedAt ? pageNeedsStatus(stats) : null;
+  const choose = (b) => (wide ? setChosenId(b.id) : onOpen(b.id));
+  // Up and Down move the choice through the list (on a wide screen), and focus follows it
+  const move = (e) => {
+    if (!wide || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || !list?.rows?.length) return;
+    e.preventDefault();
+    const at = list.rows.findIndex((b) => b.id === shownId);
+    const next = list.rows[Math.min(list.rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))];
+    setChosenId(next.id);
+    listBox.current?.querySelector(`[data-id="${next.id}"]`)?.focus();
+  };
+  const stageKey = (e) => {
+    if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    const chips = stageChips(stats);
+    const at = Math.max(0, chips.findIndex((c) => c.key === stageNow));
+    const next = chips[(at + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : chips.length - 1)) % chips.length];
+    setFilters(next.filter);
+    e.currentTarget.querySelector(`[data-stage="${next.key}"]`)?.focus();
+  };
 
   return (
-    <section className="owner-page bl-page">
+    <section className="owner-page bl-page sp-desk-page">
       <div className="owner-page-heading">
         <div>
           <h1>Businesses</h1>
@@ -170,36 +203,45 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         </div>
       )}
 
-      {loadedAt && !legacy && <NeedsChips rows={needs} title="Needs you" status={pageNeedsStatus(stats)} />}
+      {!legacy && (
+        <div className="sp-stages" role="radiogroup" aria-label="Stage" onKeyDown={stageKey}>
+          {stageChips(stats).map((c) => {
+            const on = c.key === stageNow;
+            return (
+              <button key={c.key} type="button" role="radio" aria-checked={on} tabIndex={on || (stageNow === null && c.key === "all") ? 0 : -1} data-stage={c.key}
+                className={`sp-stage${on ? " is-on" : ""}${c.key === "need" && c.count ? " is-need" : ""}`} onClick={() => setFilters(c.filter)}>
+                <span>{c.label}</span>{c.count !== null && <b>{num(c.count)}</b>}
+              </button>
+            );
+          })}
+          {countsNote && <span className="op-muted sp-stages-note" role="status">{countsNote}</span>}
+        </div>
+      )}
 
       <IndustryFilterChips industries={list?.industries} value={filters.industryId} onChange={(v) => setFilters({ industryId: v ?? "" })}
         total={isCount(stats?.totalBusinesses) ? stats.totalBusinesses : undefined} />
 
-      <section className="owner-panel">
-<h2 className="bl-sr">All businesses</h2>
-        <div className="bl-filters" data-open={filtersOpen ? "true" : "false"}>
-          <div className="ao-filters bl-filter-row">
-            <div className="bl-search-line">
-              <label className="ao-filter ao-search bl-search">
-                <span>Search</span>
-                <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Name, owner, email or phone" />
-              </label>
-              <button type="button" className="owner-secondary-button bl-filters-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
-                <Icon name="tune" size="sm" /> Filters{chosen ? ` (${chosen})` : ""}
-              </button>
-            </div>
-            <Select label="Stage" value={filters.stage} onChange={(v) => setFilters({ stage: v ?? "" })} any="All stages" options={STAGE_OPTIONS} />
-            {!legacy && (
-              <Select label="Plan" value={filters.plan} onChange={(v) => setFilters({ plan: v ?? "" })} any="All plans" options={PLAN_OPTIONS} />
-            )}
-            <Select label="Sort" value={filters.sort} onChange={(v) => setFilters({ sort: v ?? "newest" })} any={null}
-              options={legacy ? SORT_OPTIONS.filter(([v]) => v !== "problems") : SORT_OPTIONS} />
-            {!legacy && (
-              <button type="button" className="bl-chip" aria-pressed={Boolean(filters.problem)} data-filter="problem"
-                onClick={() => setFilters({ problem: !filters.problem })}>
-                {filters.problem && <Icon name="check" size="sm" />} Has a problem
-              </button>
-            )}
+      <div className="sp-desk" data-wide={wide ? "true" : "false"}>
+        <section className="sp-desk-list" aria-label="Businesses">
+          <div className="sp-desk-tools">
+            <label className="sp-desk-search">
+              <span className="bl-sr">Search</span>
+              <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search name, owner, email or phone" />
+            </label>
+            <details className="sp-more-filters">
+              <summary>More filters{more ? ` (${more})` : ""}</summary>
+              <div className="sp-more-body">
+                <Select label="Stage" value={filters.stage} onChange={(v) => setFilters({ stage: v ?? "" })} any="All stages" options={STAGE_OPTIONS} />
+                {!legacy && <Select label="Plan" value={filters.plan} onChange={(v) => setFilters({ plan: v ?? "" })} any="All plans" options={PLAN_OPTIONS} />}
+                <Select label="Sort" value={filters.sort} onChange={(v) => setFilters({ sort: v ?? "newest" })} any={null}
+                  options={legacy ? SORT_OPTIONS.filter(([v]) => v !== "problems") : SORT_OPTIONS} />
+                {!legacy && (
+                  <button type="button" className="bl-chip" aria-pressed={Boolean(filters.problem)} data-filter="problem" onClick={() => setFilters({ problem: !filters.problem })}>
+                    {filters.problem && <Icon name="check" size="sm" />} Has a problem
+                  </button>
+                )}
+              </div>
+            </details>
             {filtering && <button type="button" className="bl-text-button bl-clear" onClick={clearAll}>Clear filters</button>}
           </div>
           {legacy && (
@@ -214,77 +256,54 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
           {!legacy && missing.size > 0 && (
             <div className="ao-unavailable" role="status">
               <Icon name="info" />
-              <div>
-                <strong>Some details couldn't be loaded</strong>
-                <p>{unavailableNote(missing)}</p>
-              </div>
+              <div><strong>Some details couldn't be loaded</strong><p>{unavailableNote(missing)}</p></div>
             </div>
           )}
-        </div>
 
-        <div className="owner-table-wrap bl-table-wrap" tabIndex={0}>
-          <table className="owner-table ao-table bl-table owner-table--cards">
-            <thead>
-              <tr>
-                <th className="col-business">Business</th>
-                <th className="col-owner">Owner</th>
-                <th className="col-plan">Plan</th>
-                <th className="col-stage">Stage</th>
-                <th className="col-call">Last call</th>
-                <th className="col-problems">Problems</th>
-                <th className="col-actions"><span className="bl-sr">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {error && !loadedAt ? (
-                <tr className="bl-message"><td colSpan={7}>
-                  <div className="owner-empty-state" role="alert">
-                    <strong>Businesses didn't load</strong>
-                    <p>{error}</p>
-                    <button type="button" className="owner-primary-button" onClick={refresh} disabled={loading}>Try again</button>
-                  </div>
-                </td></tr>
-              ) : !loadedAt ? (
-                <tr className="bl-message"><td colSpan={7}>
-                  <div className="owner-empty-state" role="status" aria-busy="true">
-                    <strong>Loading businesses…</strong>
-                    <p>This takes a moment.</p>
-                  </div>
-                </td></tr>
-              ) : list.rows.length ? (
-                list.rows.map((b) => <BusinessRow key={b.id} b={b} canManage={canManage} onOpen={onOpen} onSetup={onSetup} />)
-              ) : (
-                <tr className="bl-message"><td colSpan={7}>
-                  <div className="owner-empty-state">
-                    <div className="owner-empty-icon"><Icon name="storefront" /></div>
-                    <strong>{filtered ? "No matching businesses found" : "No businesses yet"}</strong>
-                    <p>{filtered ? "Try a different search or filter." : canManage ? "Create a business to start building your platform." : "Businesses appear here once a Zella Voice admin creates one."}</p>
-                    {filtered ? (
-                      <button type="button" className="owner-secondary-button" onClick={clearAll}>Clear filters</button>
-                    ) : canManage && (
-                      <button type="button" className="owner-primary-button" onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</button>
-                    )}
-                  </div>
-                </td></tr>
+          {error && !loadedAt ? (
+            <div className="owner-empty-state" role="alert">
+              <strong>Businesses didn't load</strong>
+              <p>{error}</p>
+              <button type="button" className="owner-primary-button" onClick={refresh} disabled={loading}>Try again</button>
+            </div>
+          ) : !loadedAt ? (
+            <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading businesses…</strong><p>This takes a moment.</p></div>
+          ) : list.rows.length ? (
+            <ul className="sp-blist" role="list" ref={listBox} onKeyDown={move}>
+              {list.rows.map((b) => <DeskRow key={b.id} b={b} chosen={wide && b.id === shownId} onChoose={() => choose(b)} />)}
+            </ul>
+          ) : (
+            <div className="owner-empty-state">
+              <div className="owner-empty-icon"><Icon name="storefront" /></div>
+              <strong>{filtered ? "No matching businesses found" : "No businesses yet"}</strong>
+              <p>{filtered ? "Try a different search or filter." : canManage ? "Create a business to start building your platform." : "Businesses appear here once a Zella Voice admin creates one."}</p>
+              {filtered ? (
+                <button type="button" className="owner-secondary-button" onClick={clearAll}>Clear filters</button>
+              ) : canManage && (
+                <button type="button" className="owner-primary-button" onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</button>
               )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="owner-panel-footer owner-table-foot bl-footer">
-          <span className="bl-foot-text">{footerText({ list, loading, loadedAt, filtered, stats, stale })}</span>
-          {loadedAt && list.total > PAGE_SIZE && (
-            <div className="bl-pager">
-              <button type="button" className="owner-secondary-button sm bl-btn-sm" disabled={!pageable || list.page === 0} onClick={() => setPage(list.page - 1)} aria-label="Previous page">
-                <Icon name="chevron_left" size="sm" /><span className="bl-pager-word">Previous</span>
-              </button>
-              <button type="button" className="owner-secondary-button sm bl-btn-sm" disabled={!pageable || (list.page + 1) * PAGE_SIZE >= list.total} onClick={() => setPage(list.page + 1)} aria-label="Next page">
-                <span className="bl-pager-word">Next</span><Icon name="chevron_right" size="sm" />
-              </button>
             </div>
           )}
-        </div>
-      </section>
+
+          <div className="sp-desk-foot">
+            <span className="bl-foot-text">{footerText({ list, loading, loadedAt, filtered, stats, stale })}</span>
+            {loadedAt && list.total > PAGE_SIZE && (
+              <div className="bl-pager">
+                <button type="button" className="owner-secondary-button sm bl-btn-sm" disabled={!pageable || list.page === 0} onClick={() => setPage(list.page - 1)} aria-label="Previous page">
+                  <Icon name="chevron_left" size="sm" /><span className="bl-pager-word">Previous</span>
+                </button>
+                <button type="button" className="owner-secondary-button sm bl-btn-sm" disabled={!pageable || (list.page + 1) * PAGE_SIZE >= list.total} onClick={() => setPage(list.page + 1)} aria-label="Next page">
+                  <span className="bl-pager-word">Next</span><Icon name="chevron_right" size="sm" />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {wide && shown && (
+          <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup} />
+        )}
+      </div>
     </section>
   );
 }
@@ -306,105 +325,23 @@ function footerText({ list, loading, loadedAt, filtered, stats, stale }) {
   return `Showing ${num(first)} to ${num(last)} of ${num(total)}${filtered ? " matches" : ""}${all}${earlier}`;
 }
 
-const EmptyValue = ({ label = "Not set" }) => <span className="empty-value">{label}</span>;
-
-// Clicks on the row open the business; clicks on its own buttons and menu do their own thing.
-const fromControl = (e) => Boolean(e.target.closest("button, a, input, select, [role=menu]"));
-
-function BusinessRow({ b, canManage, onOpen, onSetup }) {
-  const owner = ownerCell(b.owner);
-  const problems = problemSummary(b.problems);
-  const act = rowActions(b, canManage);
+// One business in the desk's list: its industry badge, name, industry, its top problem, and its stage. chosen: shown in
+// the preview (aria-current); on a narrower screen choosing it opens the business.
+function DeskRow({ b, chosen, onChoose }) {
   const stage = stageCell(b);
-  const plan = planCell(b.plan, b.subscription);
-  const industry = b.industry_name ?? "No industry";
-  const created = shortDate(b.created_at);
+  const problems = problemSummary(b.problems);
+  const top = problems.count ? (b.problems?.items?.[0]?.title ?? problems.label) : null;
   return (
-    <tr className="ao-clickable bl-row" onClick={(e) => { if (!fromControl(e)) onOpen(b.id); }}>
-      <td className="col-business">
-        <div className="bl-biz">
-          <IndustryBadge identity={identityOf(b)} name={b.name} />
-          <div className="bl-biz-text">
-            <button type="button" className="bl-name owner-cell-truncate" title={b.name} onClick={() => onOpen(b.id)}>{b.name}</button>
-            <span className="owner-table-secondary" title={created ? `${industry}, created ${formatDate(b.created_at)}` : industry}>
-              {created ? `${industry}, ${created}` : industry}
-            </span>
-          </div>
-        </div>
-      </td>
-      <td className="col-owner" data-label="Owner">
-        {b.owner
-          ? <span className="bl-strong owner-cell-truncate" title={owner.title}>{owner.title}</span>
-          : <EmptyValue label="No owner invited yet" />}
-        {owner.sub && <span className="owner-table-secondary owner-cell-truncate" title={owner.sub}>{owner.sub}</span>}
-        {owner.status && owner.status !== "accepted" && (
-          <DotText className="bl-invite" tone={INVITE_TONE[owner.status] ?? "neutral"}>{`Invitation ${owner.status === "sent" ? "sent" : owner.status}`}</DotText>
-        )}
-      </td>
-      <td className="col-plan" data-label="Plan">
-        {plan.label === null ? <EmptyValue label="Not available" />
-          : plan.none ? <Pill tone="neutral">No plan</Pill>
-          : <span className="bl-strong">{plan.label}</span>}
-        {plan.note && <span className="owner-table-secondary">{plan.note}</span>}
-        {plan.sub && <span className="bl-badge-line"><Pill tone={b.subscription?.status === "active" ? "success" : b.subscription?.status === "past_due" ? "danger" : "neutral"}>{plan.sub}</Pill></span>}
-      </td>
-      <td className="col-stage">
+    <li>
+      <button type="button" className="sp-brow" data-id={b.id} aria-current={chosen ? "true" : undefined} onClick={onChoose}>
+        <IndustryBadge identity={identityOf(b)} name={b.name} />
+        <span className="sp-brow-text">
+          <b>{b.name}</b>
+          <small>{b.industry_name ?? "No industry"}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
+          {top && <small className="sp-brow-problem">{top}</small>}
+        </span>
         {b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
-        {stage.note && <span className="owner-table-secondary" title={stage.note}>{stage.note}</span>}
-      </td>
-      <td className="col-call" data-label="Last call">
-        {b.lastCallAt ? <span className="bl-nowrap" title={lastCallTitle(b.lastCallAt)}>{lastCallLabel(b.lastCallAt)}</span>
-          : <EmptyValue label={lastCallLabel(b.lastCallAt)} />}
-      </td>
-      <td className="col-problems" data-label="Problems" data-empty={problems.count ? undefined : "true"}>
-        {problems.count ? (
-          <>
-            <Pill tone="danger">{problems.label}</Pill>
-            {problems.detail && <span className="owner-table-secondary" title={problems.detail}>{problems.detail}</span>}
-          </>
-        ) : <EmptyValue label={problems.count === 0 ? "No problems" : problems.label} />}
-      </td>
-      <td className="col-actions">
-        <div className="bl-actions">
-          {act.main === "setup"
-            ? <button type="button" className="owner-secondary-button sm bl-btn-sm" onClick={() => onSetup(b.id)}>{act.setup}</button>
-            : <button type="button" className="owner-secondary-button sm bl-btn-sm" onClick={() => onOpen(b.id)} aria-label={`View ${b.name}`}>View</button>}
-          {act.main === "view" && act.setup
-            ? <RowMenu name={b.name} items={[[act.setup, () => onSetup(b.id)]]} />
-            : <span className="bl-menu-spacer" aria-hidden="true" />}
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-// The row's overflow menu (more_horiz): closes on Escape, on a click outside, and after a choice.
-function RowMenu({ name, items }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  const button = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
-    const key = (e) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", key);
-    box.current?.querySelector("[role=menuitem]")?.focus();
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
-  }, [open]);
-  return (
-    <div className="bl-menu" ref={box}>
-      <button ref={button} type="button" className="bl-icon-button" aria-label={`More actions for ${name}`} aria-haspopup="menu" aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}>
-        <Icon name="more_horiz" size="sm" />
       </button>
-      {open && (
-        <div className="bl-menu-list" role="menu">
-          {items.map(([label, run]) => (
-            <button key={label} type="button" role="menuitem" onClick={() => { setOpen(false); run(); }}>{label}</button>
-          ))}
-        </div>
-      )}
-    </div>
+    </li>
   );
 }

@@ -254,3 +254,23 @@ export function pageNeedsStatus(stats) {
   const all = ["withProblems", "drafts", "pendingInvitations"].every((k) => countOk(stats?.[k]));
   return all ? null : "Some counts aren't available right now.";
 }
+
+// The desk's stage chips (owner decision 1 Dec 2026, "Desk with preview"): each with its count from the list's stats
+// and the filter it sets. A count that wasn't read is null (shown as no number, never 0).
+export function stageChips(stats) {
+  const c = (k) => (countOk(stats?.[k]) ? stats[k] : null);
+  return [
+    { key: "all", label: "All", count: c("totalBusinesses"), filter: { stage: "", problem: false } },
+    { key: "draft", label: "Setting up", count: c("drafts"), filter: { stage: "draft", problem: false } },
+    { key: "complete", label: "Ready to go live", count: c("complete"), filter: { stage: "complete", problem: false } },
+    { key: "live", label: "Live", count: c("live"), filter: { stage: "live", problem: false } },
+    { key: "need", label: "Need you", count: c("withProblems"), filter: { stage: "", problem: true } },
+  ];
+}
+
+// Which stage chip is on for these filters; null when another stage is chosen in More filters (suspended and so on).
+export function chosenStage(f) {
+  if (f?.problem) return f.stage ? null : "need";
+  if (!f?.stage) return "all";
+  return ["draft", "complete", "live"].includes(f.stage) ? f.stage : null;
+}

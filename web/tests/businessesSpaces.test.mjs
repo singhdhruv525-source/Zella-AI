@@ -30,7 +30,8 @@ test("the page: one primary action, the summary, Needs you chips, industry chips
   const p = src("BusinessesPage.jsx");
   assert.equal((p.match(/owner-primary-button/g) ?? []).filter(Boolean).length >= 1, true);
   assert.match(p, /listSummary\(stats\)/);
-  assert.match(p, /<NeedsChips rows=\{needs\}/);
+  // Needs you became the stage chips' "Need you" (owner decision, Desk with preview)
+  assert.match(p, /stageChips\(stats\)/);
   assert.match(p, /<IndustryFilterChips/);
   assert.doesNotMatch(p, /<Metric /, "the four number cards are gone");
   assert.doesNotMatch(p, /label="Industry"/, "the industry select is replaced by the chips");
@@ -41,7 +42,8 @@ test("rows carry the industry badge and, for a live business, the live light", (
   const p = src("BusinessesPage.jsx");
   assert.match(p, /<IndustryBadge identity=\{identityOf\(b\)\} name=\{b\.name\}/);
   assert.match(p, /b\.stage === "live" && !b\.cancelling \? <LiveLight live label=\{stage\.label\}/);
-  assert.match(p, /rowActions\(b, canManage\)/);
+  // row actions moved to the preview (its next step and Open full page)
+  assert.match(p, /<BusinessPreview businessId=/);
 });
 
 test("IndustryFilterChips is a keyboard radio group that scrolls in its own row", () => {
@@ -61,8 +63,9 @@ test("NeedsChips: a chip can set a filter (button) or only say a count (no link)
 });
 
 test("the live light keeps its inline layout inside the list's table cells (td > span is block there)", () => {
-  assert.match(src("BusinessesPage.css"), /\.bl-table td > span[^{]*\{[^}]*display: block/);
-  assert.match(src("admin/spaces/spaces.css"), /\.bl-table td > \.sp-live \{ display: inline-flex; \}/);
+  // the table is gone (Desk with preview): the live light sits in a flex row, so nothing can collapse it
+  assert.doesNotMatch(src("BusinessesPage.jsx"), /owner-table/);
+  assert.match(src("admin/spaces/spaces.css"), /\.sp-brow \{[^}]*display: grid/);
 });
 
 // Final review fixes (1 Dec 2026)
@@ -96,7 +99,8 @@ test("Needs you says when a count isn't available, never 'nothing is waiting'", 
   assert.equal(pageNeedsStatus({ drafts: 0, withProblems: 0, pendingInvitations: 0 }), null);
   assert.equal(pageNeedsStatus({ withProblems: 0, pendingInvitations: 0 }), "Some counts aren't available right now.");
   assert.equal(pageNeedsStatus(null), "Some counts aren't available right now.");
-  assert.match(src("BusinessesPage.jsx"), /<NeedsChips rows=\{needs\} title="Needs you" status=\{pageNeedsStatus\(stats\)\}/);
+  // on the desk the counts are on the stage chips: a count that wasn't read shows no number there (stageChips)
+  assert.match(src("BusinessesPage.jsx"), /pageNeedsStatus\(stats\)/);
 });
 
 test("industry chips: always one tab stop, and up and down move too", () => {
@@ -106,4 +110,37 @@ test("industry chips: always one tab stop, and up and down move too", () => {
   assert.match(c, /ArrowUp/);
   // every industry with businesses shows, canceled ones counted (the count the filter returns)
   assert.match(c, /i\.businesses > 0/);
+});
+
+// Desk with preview (owner decision 1 Dec 2026), Task 4
+test("stageChips: All, Setting up, Ready to go live, Live, Need you, with counts and filters", async () => {
+  const { stageChips } = await import("../src/businessList.js");
+  const c = stageChips({ totalBusinesses: 16, drafts: 3, complete: 1, live: 12, withProblems: 3 });
+  assert.deepEqual(c.map((x) => [x.key, x.label, x.count]), [["all", "All", 16], ["draft", "Setting up", 3], ["complete", "Ready to go live", 1], ["live", "Live", 12], ["need", "Need you", 3]]);
+  assert.deepEqual(c[0].filter, { stage: "", problem: false });
+  assert.deepEqual(c[2].filter, { stage: "complete", problem: false });
+  assert.deepEqual(c[4].filter, { stage: "", problem: true });
+  assert.equal(stageChips({ totalBusinesses: 16 })[2].count, null, "a count that wasn't read is no number, never 0");
+});
+
+test("chosenStage: which chip is on for the filters", async () => {
+  const { chosenStage } = await import("../src/businessList.js");
+  assert.equal(chosenStage({ stage: "", problem: false }), "all");
+  assert.equal(chosenStage({ stage: "live", problem: false }), "live");
+  assert.equal(chosenStage({ stage: "", problem: true }), "need");
+  assert.equal(chosenStage({ stage: "suspended", problem: false }), null, "other stages are chosen in More filters");
+});
+
+test("the desk: stage radio group, a list of rows, the preview on wide screens, a page on narrow ones", () => {
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /role="radiogroup" aria-label="Stage"/);
+  assert.match(p, /role="list"/);
+  assert.match(p, /aria-current=\{/);
+  assert.match(p, /matchMedia\("\(min-width: 1100px\)"\)/);
+  assert.match(p, /useSyncExternalStore/);
+  // the chosen business is always one on screen: otherwise the first row
+  assert.match(p, /list\?\.rows\?\.some\(\(b\) => b\.id === chosenId\) \? chosenId : list\?\.rows\?\.\[0\]\?\.id/);
+  assert.match(p, /ArrowDown/);
+  assert.match(p, /ArrowUp/);
+  assert.match(p, /<details className="sp-more-filters"/);
 });

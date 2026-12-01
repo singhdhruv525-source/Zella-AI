@@ -606,7 +606,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onSearch={setSearch}
               canManage={can("businesses.manage")}
               onCreate={() => setWizard({ businessId: null })}
-              onOpen={setDetailId}
+              onOpen={(id, tab) => navigate(tab && tab !== DEFAULT_TAB ? `/businesses/${id}/${tab}` : `/businesses/${id}`)}
               onSetup={(id) => setWizard({ businessId: id })}
             />
           ) : (
