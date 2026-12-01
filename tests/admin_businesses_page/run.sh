@@ -143,9 +143,9 @@ FK=$(KINDS 'Failed Co'); echo "$FK" | grep -q "setup_failed:urgent" && echo "$FK
 [ "$(j '{"page":999}' page)" = 0 ] && [ "$(j '{"page":999}' total)" = 9 ] && ok "a page past the end is the last page; total is exact" || bad "page clamp"
 
 # statistics (all businesses, not the filtered set)
-ST=$(as 1 "select concat_ws('/', s->>'totalBusinesses', s->>'live', s->>'drafts', s->>'activeWorkspaces', s->>'pendingInvitations', s->>'withProblems') from (select public.zella_admin_businesses_page('{\"stage\":\"draft\"}'::jsonb)->'stats' s) x")
+ST=$(as 1 "select concat_ws('/', s->>'totalBusinesses', s->>'live', s->>'drafts', s->>'activeWorkspaces', s->>'pendingInvitations', s->>'withProblems', s->>'complete') from (select public.zella_admin_businesses_page('{\"stage\":\"draft\"}'::jsonb)->'stats' s) x")
 AW=$(q "select count(*) filter (where is_active) from public.businesses")
-[ "$ST" = "9/2/1/$AW/1/4" ] && ok "stats: 9 businesses, 2 live, 1 draft, active workspaces, 1 invitation waiting, 4 with a problem" || bad "stats: $ST (active workspaces $AW)"
+[ "$ST" = "9/2/1/$AW/1/4/2" ] && ok "stats: 9 businesses, 2 live, 1 draft, active workspaces, 1 invitation waiting, 4 with a problem, 2 complete" || bad "stats: $ST (active workspaces $AW)"
 
 # industries: active or used, with identity and how many businesses (not canceled)
 # the chip count is the number of businesses the industry filter returns (canceled ones included), so they agree

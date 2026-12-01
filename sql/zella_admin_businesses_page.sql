@@ -5,7 +5,9 @@
 --     businesses.ts), which stays as the fallback for servers without this function (DB-6, expand then contract).
 --     p: { q, industryId, stage, plan, problem, sort, page, size }; unknown values fall back to their defaults.
 --     Answer: { total, page, size, sort, unavailable: [], industries: [{ id, name, is_active, identity, businesses }] (businesses: what its filter returns),
---       stats: { totalBusinesses, live, drafts, activeWorkspaces, pendingInvitations, withProblems }, rows: [...] }.
+--       stats: { totalBusinesses, live, drafts, activeWorkspaces, pendingInvitations, withProblems, complete }, rows: [...] }.
+--     stats count all businesses, not the filtered set; complete: stage complete (testing or ready, not canceled or
+--     suspended), for the stage chips.
 --     Each row: the business's list fields, its industry name and identity, stage, cancelling, setupDone, owner
 --     ({ name, email, status, expired } or null), saved plan (tier, version, billing interval; no prices), subscription
 --     status, problems ({ count, items: at most 3 }) and lastCallAt. Owner emails come from auth.users, so every owner
@@ -20,7 +22,7 @@ begin;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_businesses_page(jsonb)": "a2da99973e98f71510e7c57b1332d371"
+  "public.zella_admin_businesses_page(jsonb)": "5512f07a4e2ca2faf69108c2ba595f38"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null then
@@ -187,7 +189,7 @@ begin
     'stats', (select jsonb_build_object('totalBusinesses', count(*), 'live', count(*) filter (where fr.stage = 'live'),
                 'drafts', count(*) filter (where fr.stage = 'draft'), 'activeWorkspaces', count(*) filter (where fr.is_active),
                 'pendingInvitations', count(*) filter (where fr.cancelled_at is null and fr.owner ->> 'status' in ('pending','sent') and not (fr.owner ->> 'expired')::boolean),
-                'withProblems', count(*) filter (where fr.problem_count > 0)) from full_rows fr),
+                'withProblems', count(*) filter (where fr.problem_count > 0), 'complete', count(*) filter (where fr.stage = 'complete')) from full_rows fr),
     'rows', (select coalesce(jsonb_agg(jsonb_build_object(
                'id', pr.id, 'name', pr.name, 'industry_id', pr.industry_id, 'industry_name', pr.industry_name, 'identity', pr.identity,
                'phone', pr.phone, 'timezone', pr.timezone, 'onboarding_status', pr.onboarding_status, 'is_active', pr.is_active,
