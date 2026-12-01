@@ -25,7 +25,11 @@ import { UnsavedDialog } from "./wizard/UnsavedDialog";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge, Section, Toggle } from "./wizard/fields";
 import { DAYS, RESUME_STEP, STEP, STEPS } from "./wizard/options";
-import { emptySetup, fromServer, reviewRows } from "./wizard/setupData";
+import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
+import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle } from "./wizard/groups";
+import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
+import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
+import { identityOf } from "./admin/spaces/identity.js";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
 export { callOwnerFunction } from "./wizard/api";
@@ -39,6 +43,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [loading, setLoading] = useState(Boolean(initialBusinessId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
+  const [saveFailed, setSaveFailed] = useState(false); // the header says "Not saved" after a failed save
+  const errorRef = useRef(null);
+  const focusError = useRef(false); // a failed Save moves focus to its message
+  const wrote = useRef(false); // some of this step's writes went through (a failed save then says "only part")
   const [showErrors, setShowErrors] = useState(false);
   const [result, setResult] = useState(null);
   // What was last saved (loaded from or written to the server). The screen is compared with it for unsaved changes,
@@ -46,6 +55,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [saved, setSaved] = useState(() => (initialBusinessId ? null : emptySetup()));
   const [savedKeys, setSavedKeys] = useState(() => new Set());
   const [pending, setPending] = useState(null); // { to: stepIndex | "close" } while asking about unsaved changes
+  // When the server last confirmed a save in this session (UX-2): the header says "Saved 3 minutes ago" only after one.
+  const [savedAt, setSavedAt] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!savedAt) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, [savedAt]);
+  const [previewOpen, setPreviewOpen] = useState(false); // phones: the live preview sits behind a Preview button
   const busy = useRef(false); // a second click before the first save finishes does nothing
   // BIZ-14: one creation key for this wizard session, so a retry of the first save never makes a second business
   const creationKey = useRef(null);
@@ -107,6 +125,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, planStepKey, savedLanguage]);
 
+  // Where the rail is one scrolling row (under 900 px), the current step is scrolled into it; only the row moves.
+  const railRef = useRef(null);
+  useEffect(() => {
+    const rail = railRef.current;
+    const cur = rail?.querySelector('[aria-current="step"]');
+    if (!rail || !cur || rail.scrollWidth <= rail.clientWidth) return;
+    rail.scrollLeft = rail.scrollLeft + cur.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth - cur.offsetWidth) / 2;
+  }, [step, loading]);
+
   // Each step opens at its top, not where the previous step's Save button was.
   useEffect(() => {
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -121,15 +148,29 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     return next;
   }
 
-  useEffect(() => {
+  const loadRequest = useRef(0);   // only the newest load may update the screen
+  function loadDraft() {
     if (!initialBusinessId) return;
-    let active = true;
+    const id = ++loadRequest.current;
+    setLoadError("");
+    setLoading(true);
     reload(initialBusinessId, true)
-      .catch((err) => active && setError(friendlyError(err)))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
+      .catch((err) => id === loadRequest.current && setLoadError(friendlyError(err)))
+      .finally(() => id === loadRequest.current && setLoading(false));
+  }
+  useEffect(() => {
+    loadDraft();
+    return () => { loadRequest.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialBusinessId]);
+
+  // A failed Save moves focus to its message, so the button never seems to do nothing (UX-10, UX-18).
+  useEffect(() => {
+    if (error && focusError.current) {
+      focusError.current = false;
+      errorRef.current?.focus();
+    }
+  }, [error]);
 
   // Changing an answer clears the last "fix this" message, so it never describes a problem that's gone.
   const update = (key) => (value) => { setError(""); setSetup((current) => ({ ...current, [key]: value })); };
@@ -219,6 +260,13 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     return "";
   }
 
+  // a save call; once one goes through, a later failure on this step says only part was saved
+  const write = async (name, body) => {
+    const answer = await callOwnerFunction(name, body);
+    wrote.current = true;
+    return answer;
+  };
+
   async function saveCurrentStep() {
     const key = STEPS[step].key;
 
@@ -233,7 +281,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           return false;   // not saved: the admin chooses Create anyway or changes the details
         }
       }
-      const data = await callOwnerFunction("setup_save_business", { businessId, business: setup.business, creationKey: businessId ? undefined : creationKey.current });
+      const data = await write("setup_save_business", { businessId, business: setup.business, creationKey: businessId ? undefined : creationKey.current });
       setDuplicates(null);
       setBusinessId(data.businessId);
       await reload(data.businessId, false);
@@ -241,7 +289,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "owner") {
-      await callOwnerFunction("setup_save_owner", { businessId, owner: setup.owner });
+      await write("setup_save_owner", { businessId, owner: setup.owner });
       await reload(businessId, false);
       return;
     }
@@ -255,7 +303,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
         })
         .filter((d) => d.value !== "");
-      await callOwnerFunction("setup_save_operations", {
+      await write("setup_save_operations", {
         businessId,
         operations: { hours: o.hours, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments },
       });
@@ -263,17 +311,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "team") {
-      await callOwnerFunction("setup_save_team", { businessId, team: setup.team.filter((m) => m.name.trim()) });
+      await write("setup_save_team", { businessId, team: setup.team.filter((m) => m.name.trim()) });
       await reload(businessId, false); // new team members get their ids
       return;
     }
 
     if (key === "crm") {
-      await callOwnerFunction("setup_save_modules", {
+      await write("setup_save_modules", {
         businessId,
         enabledModuleIds: setup.modules.filter((m) => m.enabled).map((m) => m.id),
       });
-      await callOwnerFunction("setup_save_terminology", { businessId, overrides: setup.terminology.overrides });
+      await write("setup_save_terminology", { businessId, overrides: setup.terminology.overrides });
       return;
     }
 
@@ -284,7 +332,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       // the voice goes only when it differs from what this screen last saved, so a stale screen never puts back an
       // older voice over one chosen since (an explicit change, back to the default too, is always sent)
       const voiceChanged = voiceId !== (saved?.receptionist?.voiceId ?? "");
-      await callOwnerFunction("setup_save_receptionist", {
+      await write("setup_save_receptionist", {
         businessId,
         receptionist: {
           ...rest,
@@ -297,14 +345,14 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "integrations") {
-      await callOwnerFunction("setup_save_integrations", { businessId, integrations: setup.integrations });
-      if (setup.spamAvailable) await callOwnerFunction("setup_save_spam", { businessId, spam: setup.spam });
+      await write("setup_save_integrations", { businessId, integrations: setup.integrations });
+      if (setup.spamAvailable) await write("setup_save_spam", { businessId, spam: setup.spam });
       return;
     }
 
     if (key === "automations") {
       const report = setup.dailyReport;
-      await callOwnerFunction("setup_save_automations", {
+      await write("setup_save_automations", {
         businessId, industryRules: setup.industryRules,
         automations: { ...setup.automations, daily_report: { enabled: report.enabled, hour: report.enabled ? Number(report.hour) : null, roles: report.roles, period: report.period } },
       });
@@ -315,7 +363,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     if (busy.current) return;
     const problem = validate();
     if (problem) {
-      setError(problem);
+      focusError.current = true;
+      setError(saveProblem(problem, { checked: true }));
       setShowErrors(true);
       return;
     }
@@ -324,6 +373,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     busy.current = true;
     setSaving(true);
     setError("");
+    wrote.current = false;
     const onScreen = setup;
     const key = STEPS[step].key;
     try {
@@ -331,10 +381,16 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (await saveCurrentStep() === false) return;
       if (!reloaded) setSaved(onScreen);
       setSavedKeys((keys) => new Set(keys).add(key));
+      const at = Date.now();
+      setSavedAt(at);
+      setNow(at);
+      setSaveFailed(false);
       dirtyRef.current = false;
       after();
     } catch (err) {
-      setError(friendlyError(err));
+      focusError.current = true;
+      setSaveFailed(true);
+      setError(saveProblem(friendlyError(err), { partly: wrote.current }));
     } finally {
       busy.current = false;
       setSaving(false);
@@ -350,6 +406,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       const data = await callOwnerFunction("setup_finish", { businessId });
       setResult(data);
       setSavedKeys((keys) => new Set(keys).add("review"));
+      setSavedAt(Date.now());
     } catch (err) {
       setError(friendlyError(err));
     } finally {
@@ -391,8 +448,26 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   if (loading) {
     return (
+      <section className="wiz" aria-busy="true">
+        <div className="owner-empty-state" role="status"><strong>Loading business setup…</strong></div>
+      </section>
+    );
+  }
+
+  if (loadError) {
+    return (
       <section className="wiz">
-        <div className="owner-empty-state"><strong>Loading business setup…</strong></div>
+        <header className="wiz-head">
+          <div className="wiz-head-title"><h1>Business setup</h1></div>
+          <div className="wiz-head-actions">
+            <button type="button" className="owner-secondary-button" onClick={() => onClose(true)}>Close</button>
+          </div>
+        </header>
+        <div className="owner-empty-state wiz-load-error" role="alert">
+          <strong>Setup for this business didn't load. Nothing was changed.</strong>
+          <p>{loadError}</p>
+          <button type="button" className="owner-primary-button" onClick={loadDraft}>Try again</button>
+        </div>
       </section>
     );
   }
@@ -442,142 +517,206 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const progress = businessId
     ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys)
     : {};
+  // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
+  const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];
+  const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
+  const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
+  const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
+  const headerSaved = saving ? "Saving…" : saveFailed ? "Not saved" : savedWords(savedAt, now);
+  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId));
+  const call = callPreview({
+    greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
+    servicesWord: termFor(terminology, "services"),
+  });
+  const shownName = setup.business.name.trim() || "New business";
 
   return (
-    <section className="wiz" ref={top}>
-      <div className="wiz-header">
-        <div>
-          <div className="owner-eyebrow">{businessId ? "Business setup" : "New business"}</div>
-          <h1>{setup.business.name || "Create a business"}</h1>
-          <p>Set up the CRM, AI receptionist, integrations and automations for this business.</p>
+    <section className="wiz wiz-builder" ref={top}>
+      <header className="wiz-head">
+        <div className="wiz-head-title">
+          <h1>{setupTitle(persisted.business.name, Boolean(businessId))}</h1>
+          {headerSaved && <span className={`wiz-head-saved${saveFailed && !saving ? " is-failed" : ""}`} role="status">{headerSaved}</span>}
         </div>
-        <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
-          Close
-        </button>
-      </div>
-
-      {industryError && <div className="owner-form-error" role="alert">
-        {industryError} <button type="button" className="owner-secondary-button" onClick={onRetryIndustries} disabled={loadingIndustries}>{loadingIndustries ? "Trying again…" : "Try again"}</button>
-      </div>}
-      <div className="wiz-progress" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}>
-        <span style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
-        <small>Step {step + 1} of {STEPS.length}: {STEPS[step].label}</small>
-      </div>
-
-      <ol className="wiz-stepper">
-        {STEPS.map((item, index) => {
-          const state = progress[item.key];
-          const said = state === "done" ? "saved and complete" : state === "optional" ? "optional, not set up" : "not complete";
-          return (
-            <li key={item.key}>
-              <button
-                type="button"
-                className={`${index === step ? "current" : ""} ${state === "done" ? "done" : ""}`}
-                onClick={() => request(index)}
-                disabled={saving || (index > 0 && !businessId)}
-                aria-current={index === step ? "step" : undefined}
-                aria-label={`${item.label}: ${said}`}
-              >
-                <span className="wiz-step-num" aria-hidden="true">{state === "done" ? <Icon name="check" size="sm" /> : index + 1}</span>
-                <span className="wiz-step-label">{item.label}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-
-      <div className="wiz-body" key={step}>
-        {STEPS[step].key === "business" && (
-          <BusinessStep value={setup.business} onChange={changeBusiness} industries={industries} isExisting={Boolean(businessId)} locked={locked} showErrors={showErrors} />
-        )}
-        {STEPS[step].key === "owner" && (
-          <>
-            <OwnerStep value={setup.owner} onChange={update("owner")} invitation={setup.invitation} showErrors={showErrors} />
-            <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} />
-          </>
-        )}
-        {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
-        {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
-        {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} />}
-        {STEPS[step].key === "integrations" && (
-          <>
-            <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} />
-            <SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />
-          </>
-        )}
-        {STEPS[step].key === "automations" && (
-          <>
-            <AutomationsCombinedStep value={setup.automations} onChange={update("automations")} rules={setup.industryRules} onRules={update("industryRules")} terminology={terminology} industryName={industry?.name} />
-            <DailyReportStep value={setup.dailyReport} onChange={update("dailyReport")} timezone={setup.business.timezone} showErrors={showErrors} />
-          </>
-        )}
-        {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
-        {STEPS[step].key === "plan" && (planError
-          ? <div className="owner-form-error" role="alert">The plan couldn't be loaded: {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
-          : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
-        {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} />}
-      </div>
-
-      {duplicates && STEPS[step].key === "business" && !businessId && (
-        <div className="wiz-unsaved wiz-duplicates" role="alert">
-          {duplicates.unchecked ? (
-            <>
-              <strong>We couldn't check whether this business is already on Zella Voice.</strong>
-              <p>The duplicate check isn't available right now. Check the businesses list yourself before making it, or try again later.</p>
-            </>
-          ) : (
-            <>
-              <strong>This business may already be on Zella Voice.</strong>
-              <ul>
-                {duplicates.map((d) => (
-                  <li key={d.id}>{d.name}: {matchedWords(d.matched)} ({duplicateState(d)})</li>
-                ))}
-              </ul>
-              <p>Check the businesses list before making another one. If this is a different business, create it anyway.</p>
-            </>
-          )}
-          <div className="wiz-footer-right">
-            <button type="button" className="owner-secondary-button" onClick={() => setDuplicates(null)}>Change details</button>
-            <button type="button" className="owner-primary-button" disabled={saving}
-              onClick={() => { createAnyway.current = true; run(() => setStep(step + 1)); }}>
-              {duplicates.unchecked ? "Create without the check" : "Create anyway"}
-            </button>
-          </div>
-        </div>
-      )}
-      {error && <div className="owner-form-error wiz-error" role="alert">{error}</div>}
-      {dirty && !error && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
-      {pending && (
-        <UnsavedDialog stepLabel={STEPS[step].label} closing={pending.to === "close"}
-          onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
-      )}
-
-      <div className="wiz-footer">
-        {/* Step 1 has nothing before it: Back stays disabled and is hidden there, keeping the footer's layout (UI-30). */}
-        <button type="button" className={`owner-secondary-button${step === 0 ? " wiz-back-first" : ""}`} onClick={() => request(step - 1)} disabled={saving || step === 0}>
-          <Icon name="arrow_back" size="sm" />Back
-        </button>
-        <div className="wiz-footer-right">
+        <div className="wiz-head-actions">
           {!isLast && businessId && (
             <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
               Save and exit
             </button>
           )}
-          {isLast ? (
-            <button
-              type="button"
-              className="owner-primary-button"
-              onClick={finish}
-              disabled={saving || !persisted.owner.email || !docsReady || dirty || !(planStatus?.state === "ok" && planStatus.saved)}
-            >
-              {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
-            </button>
-          ) : (
-            <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
-              {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
-            </button>
-          )}
+          <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+            Close
+          </button>
         </div>
+      </header>
+
+      {industryError && <div className="owner-form-error" role="alert">
+        {industryError} <button type="button" className="owner-secondary-button" onClick={onRetryIndustries} disabled={loadingIndustries}>{loadingIndustries ? "Trying again…" : "Try again"}</button>
+      </div>}
+
+      <div className="wiz-layout">
+        <nav className="wiz-rail" aria-label="Setup steps" ref={railRef}>
+          <p className="wiz-rail-count">{doneCount(STEPS, progress)}</p>
+          {groups.map((group) => (
+            <div key={group.name} className="wiz-rail-group">
+              <span className="wiz-rail-name" aria-hidden="true">{group.name}</span>
+              <ul>
+                {group.items.map((item) => (
+                  <li key={item.key}>
+                    <button
+                      type="button"
+                      className={`wiz-rail-item is-${item.state}${item.current ? " is-current" : ""}`}
+                      onClick={() => request(item.index)}
+                      disabled={saving || item.disabled}
+                      aria-current={item.current ? "step" : undefined}
+                      aria-label={item.ariaLabel}
+                    >
+                      <span className="wiz-rail-mark" aria-hidden="true">{item.state === "done" ? <Icon name="check" size="sm" /> : item.state === "failed" ? <Icon name="priority_high" size="sm" /> : null}</span>
+                      <span className="wiz-rail-label">{item.label}</span>
+                      {item.word && <small className="wiz-rail-word" aria-hidden="true">{item.word}</small>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        <div className="wiz-main">
+          {duplicates && STEPS[step].key === "business" && !businessId && (
+            <div className="wiz-unsaved wiz-duplicates" role="alert">
+              {duplicates.unchecked ? (
+                <>
+                  <strong>We couldn't check whether this business is already on Zella Voice.</strong>
+                  <p>The duplicate check isn't available right now. Check the businesses list yourself before making it, or try again later.</p>
+                </>
+              ) : (
+                <>
+                  <strong>This business may already be on Zella Voice.</strong>
+                  <ul>
+                    {duplicates.map((d) => (
+                      <li key={d.id}>{d.name}: {matchedWords(d.matched)} ({duplicateState(d)})</li>
+                    ))}
+                  </ul>
+                  <p>Check the businesses list before making another one. If this is a different business, create it anyway.</p>
+                </>
+              )}
+              <div className="wiz-footer-right">
+                <button type="button" className="owner-secondary-button" onClick={() => setDuplicates(null)}>Change details</button>
+                <button type="button" className="owner-primary-button" disabled={saving}
+                  onClick={() => { createAnyway.current = true; run(() => setStep(step + 1)); }}>
+                  {duplicates.unchecked ? "Create without the check" : "Create anyway"}
+                </button>
+              </div>
+            </div>
+          )}
+          {error && <div id="wiz-error" ref={errorRef} tabIndex={-1} className="owner-form-error wiz-error" role="alert">{error}</div>}
+
+          <div className="wiz-body" key={step}>
+            {STEPS[step].key === "business" && (
+              <BusinessStep value={setup.business} onChange={changeBusiness} industries={industries} isExisting={Boolean(businessId)} locked={locked} showErrors={showErrors} />
+            )}
+            {STEPS[step].key === "owner" && (
+              <>
+                <OwnerStep value={setup.owner} onChange={update("owner")} invitation={setup.invitation} showErrors={showErrors} />
+                <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} />
+              </>
+            )}
+            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
+            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
+            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} />}
+            {STEPS[step].key === "integrations" && (
+              <>
+                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} />
+                <SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />
+              </>
+            )}
+            {STEPS[step].key === "automations" && (
+              <>
+                <AutomationsCombinedStep value={setup.automations} onChange={update("automations")} rules={setup.industryRules} onRules={update("industryRules")} terminology={terminology} industryName={industry?.name} />
+                <DailyReportStep value={setup.dailyReport} onChange={update("dailyReport")} timezone={setup.business.timezone} showErrors={showErrors} />
+              </>
+            )}
+            {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
+            {STEPS[step].key === "plan" && (planError
+              ? <div className="owner-form-error" role="alert">The plan couldn't be loaded: {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
+              : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
+            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
+          </div>
+
+          {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
+          {pending && (
+            <UnsavedDialog stepLabel={STEPS[step].label} closing={pending.to === "close"}
+              onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
+          )}
+
+          <div className="wiz-footer">
+            {error && <p className="wiz-footer-error">{error}</p>}
+            {isLast && blockers.length > 0 && (
+              <ul className="wiz-blockers" id="wiz-finish-why">
+                {blockers.map((b) => (
+                  <li key={b.text}>
+                    <span>{b.text}</span>
+                    {b.step && <button type="button" className="wiz-link" onClick={() => request(STEP[b.step])}>Open {railLabel(STEPS[STEP[b.step]])}</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="wiz-footer-row">
+              {/* Step 1 has nothing before it: Back stays disabled and is hidden there, keeping the footer's layout (UI-30). */}
+              <button type="button" className={`owner-secondary-button${step === 0 ? " wiz-back-first" : ""}`} onClick={() => request(step - 1)} disabled={saving || step === 0}>
+                <Icon name="arrow_back" size="sm" />Back
+              </button>
+              <div className="wiz-footer-right">
+                {isLast ? (
+                  <button
+                    type="button"
+                    className="owner-primary-button"
+                    onClick={finish}
+                    disabled={saving || blockers.length > 0}
+                    aria-describedby={blockers.length ? "wiz-finish-why" : undefined}
+                  >
+                    {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
+                  </button>
+                ) : (
+                  <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
+                    {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside className={`wiz-live${previewOpen ? " is-open" : ""}`} aria-label="Live preview">
+          <button type="button" className="owner-secondary-button wiz-live-toggle" aria-expanded={previewOpen} aria-controls="wiz-live-body"
+            onClick={() => setPreviewOpen((open) => !open)}>
+            {previewOpen ? "Hide preview" : "Preview"}
+          </button>
+          <div className="wiz-live-body" id="wiz-live-body">
+            <div className="wiz-live-card" style={{ "--ind-tint": identityOf(industry).tint, "--ind-ink": identityOf(industry).ink }}>
+              <IndustryBadge identity={industry?.identity} name={shownName} />
+              <div>
+                <small>{industry?.name ?? "No industry yet"}</small>
+                <b>{shownName}</b>
+              </div>
+              <span className={`wiz-live-pill is-${status.tone}`}>{status.label}</span>
+            </div>
+            <div className="wiz-live-call">
+              <h2>How a call will sound</h2>
+              <p className="wiz-live-note">A sample, only from what you entered.</p>
+              {call.map((line, i) => (
+                <p key={i} className={`wiz-bubble is-${line.who}`}>
+                  {line.who !== "missing" && <span className="zs-sr-only">{line.who === "ai" ? "AI receptionist: " : "Caller: "}</span>}
+                  {line.text}
+                </p>
+              ))}
+            </div>
+            <div className="wiz-live-checks">
+              <h2>Go live checks</h2>
+              <p>{goLiveCount(checks.map((r) => ({ ok: r.state === "done" })), Boolean(businessId))}</p>
+            </div>
+          </div>
+        </aside>
       </div>
     </section>
   );

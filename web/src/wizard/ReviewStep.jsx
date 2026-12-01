@@ -6,6 +6,7 @@ import { Icon } from "../BusinessUI";
 import { Badge, Section } from "./fields";
 import { RUNGS, STEP } from "./options";
 import { reviewRows } from "./setupData";
+import { agreedRows } from "./groups";
 
 export function Readiness({ businessId }) {
   const [data, setData] = useState(null);
@@ -46,24 +47,28 @@ export function Readiness({ businessId }) {
   );
 }
 
-export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice }) {
-  const { rows, verified } = reviewRows(setup, industries, config, docsReady, voice);
-  const blocking = rows.filter((row) => row.required && !row.ok);
+// progress: stepProgress(...), the same source as the setup rail, so the two agree
+export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice, progress = null }) {
+  const { verified } = reviewRows(setup, industries, config, docsReady, voice);
+  const rows = agreedRows(reviewRows(setup, industries, config, docsReady, voice).rows, progress);
+  const blocking = rows.filter((row) => row.required && row.state !== "done");
 
   return (
     <>
       <Section title="Review setup" description="Required items must be complete. Everything else can be finished later by you or the business owner."
-        aside={<Badge tone={blocking.length ? "danger" : "success"}>{blocking.length ? `${blocking.length} to finish` : "Ready to finish"}</Badge>}>
+        aside={<Badge tone={blocking.length ? "neutral" : "success"}>{blocking.length ? `${blocking.length} to do` : "Ready to finish"}</Badge>}>
         <div className="wiz-review">
           {rows.map((row) => (
             <div key={row.title} className="wiz-review-row">
-              <span className={`wiz-review-dot ${row.ok ? "ok" : row.required ? "missing" : "later"}`}>
-                {(row.ok || row.required) && <Icon name={row.ok ? "check" : "priority_high"} size="sm" />}
-                <span className="zs-sr-only">{row.ok ? "Done" : row.required ? "To finish" : "Optional, not set yet"}</span>
+              <span className={`wiz-review-dot ${({ done: "ok", failed: "failed", notyet: "notyet", optional: "later" })[row.state]}`}>
+                {row.state === "done" && <Icon name="check" size="sm" />}
+                {row.state === "failed" && <Icon name="priority_high" size="sm" />}
+                <span className="zs-sr-only">{row.word}</span>
               </span>
               <div>
                 <strong>{row.title}{row.required ? " *" : ""}</strong>
                 <span>{row.detail}</span>
+                {row.state !== "done" && <small className={`wiz-review-word is-${row.state}`}>{row.word}</small>}
               </div>
               <button type="button" className="wiz-link" onClick={() => goTo(STEP[row.key])}>Edit</button>
             </div>
