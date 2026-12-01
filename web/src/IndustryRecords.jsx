@@ -35,7 +35,9 @@ function forSave(types) {
   }));
 }
 
-export default function IndustryRecords({ industryId, industryName }) {
+// onDirtyChange(changed): unsaved record types, so the page's switch and leave guards include them (UX-5).
+// onState({ types, usesGeneral } | { failed: true }): what loaded, for the page's Ready to sell list.
+export default function IndustryRecords({ industryId, industryName, onDirtyChange, onState }) {
   const [data, setData] = useState(null);
   const [types, setTypes] = useState([]);
   const [open, setOpen] = useState(null);
@@ -51,16 +53,22 @@ export default function IndustryRecords({ industryId, industryName }) {
       const d = await callOwnerFunction("industry_records_get", { industryId });
       setData(d);
       setTypes(withEditState(d.types));
+      onState?.({ types: d.types.length, usesGeneral: Boolean(d.usesGeneral) });
     } catch (err) {
       setError(friendlyError(err));
+      onState?.({ failed: true });
     } finally {
       setLoading(false);
     }
-  }, [industryId]);
+  }, [industryId, onState]);
 
   useEffect(() => { load(); }, [load]);
 
   const dirty = useMemo(() => data && JSON.stringify(forSave(types)) !== JSON.stringify(forSave(withEditState(data.types))), [data, types]);
+  useEffect(() => {
+    onDirtyChange?.(Boolean(dirty));
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const setType = (i, patch) => setTypes(types.map((t, n) => (n === i ? { ...t, ...patch } : t)));
   const setField = (i, j, patch) => setType(i, { fields: types[i].fields.map((f, n) => (n === j ? { ...f, ...patch } : f)) });
   const setStatus = (i, j, patch) => setType(i, { statuses: types[i].statuses.map((s, n) => (n === j ? { ...s, ...patch } : s)) });
@@ -88,7 +96,7 @@ export default function IndustryRecords({ industryId, industryName }) {
           <h3>Industry records</h3>
           <p>What businesses in this industry keep track of besides customers and bookings, with their own fields and statuses.</p>
         </div>
-        {data && <Pill tone={data.usesGeneral ? "warning" : "info"}>{data.usesGeneral ? "Using the general set" : `${types.length} record types`}</Pill>}
+        {data && <Pill tone="neutral">{data.usesGeneral ? "General set" : `${types.length} record ${types.length === 1 ? "type" : "types"}`}</Pill>}
       </div>
 
       {loading && !data && <div className="op-empty">Loading record types…</div>}
@@ -97,7 +105,8 @@ export default function IndustryRecords({ industryId, industryName }) {
 
       {data && (
         <>
-          {data.usesGeneral && <div className="wiz-note">This industry has no record types of its own, so its businesses get the general set shown below. Saving gives {industryName} its own copy to change.</div>}
+          {/* one true statement: "the general set shown below" only when there is a set below (dashboard review M6) */}
+          {data.usesGeneral && types.length > 0 && <div className="wiz-note">{industryName} uses the general record types: {types.map((t) => t.plural).filter(Boolean).join(", ")}. Saving gives {industryName} its own copy to change.</div>}
           {data.sharedWith.length > 0 && <div className="wiz-note"><strong>Shared:</strong> {data.sharedWith.join(", ")} use{data.sharedWith.length === 1 ? "s" : ""} the same record types. Changes here apply to them too.</div>}
           {data.businesses > 0 && <div className="wiz-note">New record types appear for this industry's {data.businesses} business{data.businesses === 1 ? "" : "es"} the next time their CRM opens. Changes to an existing type apply to new businesses; a business's own copy is never overwritten.</div>}
 
@@ -170,7 +179,7 @@ export default function IndustryRecords({ industryId, industryName }) {
                 )}
               </div>
             ))}
-            {!types.length && <div className="wiz-empty">No record types. Businesses in this industry only use customers and bookings.</div>}
+            {!types.length && <div className="wiz-empty">No record types. Businesses in {industryName} use customers and bookings only.</div>}
           </div>
 
           <div className="ir-actions">

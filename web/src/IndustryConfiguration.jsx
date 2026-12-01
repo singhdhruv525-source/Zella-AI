@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { addLeaveGuard } from "./router";
+import { tabKeyTarget } from "./business/tabs.js";
 import "./OwnerPages.css";
 import "./IndustryConfiguration.css";
 import { Icon } from "./BusinessUI";
@@ -11,12 +13,20 @@ import { businessWord, modulesLosingUsers, readIndustriesAnswer, switchesOff } f
 import { CATALOG } from "./automationCatalog";
 import { emptyAutomations } from "./industryAutomations";
 import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
+import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
+import { useMedia } from "./admin/spaces/media.js";
+import {
+  BOOKING_LABELS, SECTIONS, chipKeyTarget, chipOptions, deskState, draftSections, headCount, launchState, listRows, offeredWords, readiness, saveWords,
+} from "./admin/industries.js";
 
-// CFG-05: how each industry books (industries.booking_model), in words.
-const BOOKING_LABELS = {
-  staff_appointment: "Appointments with a team member", class: "Classes", table: "Table reservations", stay: "Stays",
-  consultation: "Consultations", viewing: "Viewings", field_job: "Jobs at the customer's place", none: "No bookings (orders only)", general: "General appointments",
-};
+// The Industries desk (admin redesign, page 4): the list on the left, the chosen industry beside it from 1100 px, or as
+// its own view with Back on a phone. Nothing opens until the admin chooses. Each industry's editing sections sit under
+// tabs; they keep today's components and save calls (one Save for the industry's draft, the colors card its own).
+const BACK = "__list__";   // pendingId when Back was pressed with unsaved changes
+const NEW = "__new__";     // pendingId when Add an industry was pressed with unsaved changes
+const DRAFT_TABS = ["identity", "modules", "automations", "receptionist"];   // sections the Save bar saves
+
+// CFG-05: how each industry books (industries.booking_model), in words: BOOKING_LABELS in admin/industries.js.
 
 const TERM_ROWS = [
   { singular: "customer", plural: "customers", label: "Customers", hint: "People the business serves" },
@@ -117,6 +127,16 @@ export default function IndustryConfiguration() {
   const [industryData, setIndustryData] = useState(false);   // the industry data migration is applied
   const [identityDirty, setIdentityDirty] = useState(false);   // the Colors and picture card has unsaved changes
   const [identityReset, setIdentityReset] = useState(0);       // a new value starts that card afresh (Discard and reload)
+  const wide = useMedia("(min-width: 1100px)");
+  const [chip, setChip] = useState("all");
+  const [loaded, setLoaded] = useState(false);   // a list has loaded once: a failed refresh keeps it (stale)
+  const [section, setSection] = useState("overview");
+  const [recordsDirty, setRecordsDirty] = useState(false);   // the record types card has unsaved changes
+  const [recordsInfo, setRecordsInfo] = useState({ id: null });   // what the record types card loaded, for Ready to sell
+  const [visitedFor, setVisitedFor] = useState({ id: null, keys: [] });   // sections opened for this industry stay mounted
+  const titleRef = useRef(null);
+  const rowRefs = useRef(new Map());
+  const focusRow = useRef(null);
   useEffect(() => {
     let live = true;
     callOwnerFunction("me_admin").then((m) => live && setMe(m)).catch(() => live && setMe(null));
@@ -145,9 +165,11 @@ export default function IndustryConfiguration() {
       setIndustries(data.industries);
       setIndustryData(data.industryData);
       setLoadFailed(false);
+      setLoaded(true);
       // Changed while this was loading: keep the open industry and its draft as they are, if it is still in the list.
       if (changesRef.current !== changesAtStart && data.industries.some((i) => i.id === selectedRef.current)) return;
-      const next = data.industries.find((i) => i.id === keepId) || data.industries[0] || null;
+      // nothing is chosen until the admin chooses: only the industry already open (or just created) stays open
+      const next = data.industries.find((i) => i.id === keepId) || null;
       setSelectedId(next?.id ?? null);
       setDraftState(next ? toDraft(next) : null);
     } catch {
@@ -181,7 +203,25 @@ export default function IndustryConfiguration() {
     return JSON.stringify(toDraft(selected)) !== JSON.stringify(draft);
   }, [selected, draft]);
   // anything unsaved on the page, the colors card included: switching industry or reloading asks first
-  const unsaved = dirty || identityDirty;
+  const unsaved = dirty || identityDirty || recordsDirty;
+  // leaving the page (side menu, Back, a link) with unsaved edits asks first, like the business wizard (UX-5)
+  const unsavedRef = useRef(false);
+  useEffect(() => { unsavedRef.current = unsaved; }, [unsaved]);
+  useEffect(() => addLeaveGuard(() => unsavedRef.current), []);
+  const recordsLoaded = useCallback((info) => setRecordsInfo({ ...info, id: selectedRef.current }), []);
+  const records = recordsInfo.id === selectedId ? recordsInfo : null;
+
+  // focus after the screen changes: to the title when a phone opens an industry, back to the row on Back
+  useEffect(() => {
+    if (!wide && (selectedId || creating)) titleRef.current?.focus();
+  }, [selectedId, creating, wide]);
+  useEffect(() => {
+    if (focusRow.current && !selectedId && !creating) {
+      const id = focusRow.current;
+      focusRow.current = null;
+      rowRefs.current.get(id)?.focus();
+    }
+  });
 
   function select(id) {
     if (id === selectedId) return;
@@ -190,22 +230,56 @@ export default function IndustryConfiguration() {
       setPendingId(id);
       return;
     }
-    const industry = industries.find((i) => i.id === id);
-    changesRef.current += 1;
-    setSelectedId(id);
-    setDraftState(toDraft(industry));
-    setNotice("");
+    open(id);
     setError("");
     setCreating(false);
   }
 
-  function discardAndSwitch() {
-    const industry = industries.find((i) => i.id === pendingId);
+  // id null: back to the list (a phone's Back), focus returning to the row the admin left
+  function open(id) {
+    const industry = id ? industries.find((i) => i.id === id) : null;
+    if (!id && selectedId) focusRow.current = selectedId;
     changesRef.current += 1;
-    setSelectedId(pendingId);
-    setDraftState(toDraft(industry));
-    setPendingId(null);
+    setSelectedId(industry ? id : null);
+    setDraftState(industry ? toDraft(industry) : null);
     setNotice("");
+  }
+
+  function discardAndSwitch() {
+    const to = pendingId;
+    setPendingId(null);
+    if (to === NEW) {
+      open(null);
+      setIdentityReset((n) => n + 1);
+      setCreating(true);
+      return;
+    }
+    open(to === BACK ? null : to);
+  }
+
+  // a phone's Back: unsaved changes are confirmed first, like switching industry (UX-5)
+  function back() {
+    if (creating) { setCreating(false); return; }
+    if (unsaved) { setPendingReload(false); setPendingId(BACK); return; }
+    open(null);
+  }
+
+  function startCreating() {
+    if (unsaved) {
+      setPendingReload(false);
+      setPendingId(NEW);
+      return;
+    }
+    open(null);
+    setPendingId(null);
+    setCreating(true);
+    setNotice("");
+    setError("");
+  }
+
+  function pickSection(key) {
+    setSection(key);
+    setVisitedFor((v) => ({ id: selectedId, keys: [...(v.id === selectedId ? v.keys : []), key] }));
   }
 
   // Try again after a failed refresh: a successful answer replaces the open draft, so unsaved changes are confirmed first.
@@ -305,127 +379,192 @@ export default function IndustryConfiguration() {
     }
   }
 
-  const visible = industries.filter((i) => i.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const chips = chipOptions(industries, { industryData });
+  const chipNow = chips.some((c) => c.key === chip) ? chip : "all";
+  const rows = listRows(industries, { chip: chipNow, q: filter });
+  const state = deskState({ loading, loadFailed, loaded, count: industries.length });
   const terms = draft?.terminology || {};
   const voice = terms.voice || {};
   const activeModules = draft?.modules.filter((m) => m.isActive).length ?? 0;
+  const isOpen = creating || Boolean(selected && draft);
+  const unsavedTabs = selected && draft ? draftSections(toDraft(selected), draft, identityDirty, recordsDirty) : [];
+  // the list is one tab stop (roving): the open row, else the first
+  const rovingId = rows.some((r) => r.id === selectedId) ? selectedId : rows[0]?.id;
+  const rowKeys = (e) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const at = rows.findIndex((r) => r.id === e.target.dataset?.id);
+    if (at < 0) return;
+    e.preventDefault();
+    const n = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : Math.min(rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)));
+    rowRefs.current.get(rows[n].id)?.focus();
+  };
+  const visited = new Set([...(visitedFor.id === selectedId ? visitedFor.keys : []), section]);
+  const panel = (key) => ({ role: "tabpanel", id: `ind-panel-${key}`, "aria-labelledby": `ind-tab-${key}`, className: "ind-panel" });
+
+  const chipKeys = (e) => {
+    const i = chips.findIndex((c) => c.key === chipNow);
+    const n = chipKeyTarget(e.key, i, chips.length);
+    if (n === null) return;
+    e.preventDefault();
+    setChip(chips[n].key);
+    e.currentTarget.querySelectorAll('[role="radio"]')[n]?.focus();
+  };
+
+  const warnings = (
+    <>
+      {pendingId && (
+        <div className="ic-warning">
+          <span>You have unsaved changes to {selected?.name}.</span>
+          <div>
+            <button type="button" className="owner-secondary-button op-small" onClick={() => setPendingId(null)}>
+              Keep editing
+            </button>
+            <button type="button" className="owner-secondary-button op-small ic-discard" onClick={discardAndSwitch}>
+              {pendingId === BACK ? "Discard and go back" : pendingId === NEW ? "Discard and add an industry" : "Discard and switch"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pendingReload && unsaved && (
+        <div className="ic-warning">
+          <span>You have unsaved changes to {selected?.name}. Loading the list again replaces them.</span>
+          <div>
+            <button type="button" className="owner-secondary-button op-small" onClick={() => setPendingReload(false)}>
+              Keep editing
+            </button>
+            <button type="button" className="owner-secondary-button op-small ic-discard" onClick={discardAndReload}>
+              Discard and reload
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  const showList = wide || !isOpen;
 
   return (
-    <section className="owner-page">
-      <div className="owner-page-heading">
-        <div>
-          <div className="owner-eyebrow">Configuration</div>
-          <h1>Industry configuration</h1>
-          <p>Default terminology, AI voice wording and CRM modules each industry starts with.</p>
+    <section className="owner-page ind-desk-page">
+      <div className="sp-bpage-head sp-vdesk-head">
+        <div className="sp-vdesk-title">
+          <h1 className="sp-bpage-title">Industries</h1>
+          {loaded && <span className="op-muted">{headCount(industries)}</span>}
+          <span className="op-muted ind-subtitle">Defaults every business starts from.</span>
         </div>
         <button
           type="button"
-          className="owner-primary-button"
-          onClick={() => {
-            setCreating(true);
-            setNotice("");
-            setError("");
-          }}
-          disabled={saving}
+          className="owner-secondary-button"
+          onClick={startCreating}
+          disabled={saving || state === "error"}
         >
-          <Icon name="add" size="sm" />New industry
+          <Icon name="add" size="sm" />Add an industry
         </button>
       </div>
 
-      {notice && <div className="ic-notice" role="status">{notice}</div>}
+      {notice && <div className="ic-notice op-gap" role="status">{notice}</div>}
       {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
+      {state === "stale" && !loading && (
+        <div className="ic-warning op-gap" role="status">
+          <span>Refresh didn't work. Showing the industries that loaded before.</span>
+          <div><button type="button" className="owner-secondary-button op-small" onClick={retry}>Try again</button></div>
+        </div>
+      )}
 
-      <div className="ic-layout">
-        <aside className="owner-panel ic-list">
-          <div className="ic-list-search">
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter industries"
-              aria-label="Filter industries"
-            />
-          </div>
-          {loading && !industries.length ? (
-            <div className="op-empty">Loading industries…</div>
-          ) : loadFailed && !loading ? (
-            <div className="op-empty" role="alert">
-              Industries didn't load.{" "}
-              <button type="button" className="owner-secondary-button" onClick={retry}>Try again</button>
+      {showList && (
+        <div className="sp-stages" role="radiogroup" aria-label="Show" onKeyDown={chipKeys}>
+          {chips.map((c) => (
+            <button key={c.key} type="button" role="radio" aria-checked={chipNow === c.key} tabIndex={chipNow === c.key ? 0 : -1}
+              className={`sp-stage ind-chip${chipNow === c.key ? " is-on" : ""}`} onClick={() => setChip(c.key)}>
+              <span>{c.label}</span>{loaded && <b>{c.count.toLocaleString("en-US")}</b>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="sp-desk ind-desk" data-wide={wide ? "true" : "false"}>
+        {showList && (
+          <section className="sp-desk-list" aria-label="Industries">
+            <div className="sp-desk-tools">
+              <label className="sp-desk-search ind-search">
+                <span className="bl-sr">Find an industry</span>
+                <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an industry" />
+              </label>
             </div>
-          ) : visible.length ? (
-            <ul>
-              {visible.map((industry) => (
-                <li key={industry.id}>
-                  <button
-                    type="button"
-                    className={industry.id === selectedId && !creating ? "active" : ""}
-                    onClick={() => select(industry.id)}
-                  >
-                    <strong>{industry.name}{!industry.is_active && <> <Pill tone="warning">Inactive</Pill></>}</strong>
-                    <span>
-                      {businessWord(industry.businessCount)},{" "}
-                      {industry.modules.filter((m) => m.is_active).length} modules
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="op-empty">{industries.length ? "No matching industries." : (
-              <>No industries yet.{" "}<button type="button" className="owner-secondary-button op-small" disabled={saving} onClick={() => { setCreating(true); setNotice(""); setError(""); }}>New industry</button></>
-            )}</div>
-          )}
-        </aside>
-
-        <div className="ic-editor">
-          {pendingId && (
-            <div className="ic-warning">
-              <span>You have unsaved changes to {selected?.name}.</span>
-              <div>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPendingId(null)}>
-                  Keep editing
-                </button>
-                <button type="button" className="owner-primary-button op-small" onClick={discardAndSwitch}>
-                  Discard and switch
-                </button>
+            {state === "loading" ? (
+              <ul className="sp-blist ind-skeleton" role="status" aria-busy="true" aria-label="Loading industries">
+                {[0, 1, 2, 3, 4].map((n) => <li key={n}><span className="ind-skel-badge" /><span className="ind-skel-line" /></li>)}
+              </ul>
+            ) : state === "error" ? (
+              <div className="owner-empty-state" role="alert">
+                <strong>Industries didn't load</strong>
+                <p>Nothing was changed. Try again.</p>
+                <button type="button" className="owner-secondary-button" onClick={retry} disabled={loading}>Try again</button>
               </div>
-            </div>
-          )}
-
-          {pendingReload && unsaved && (
-            <div className="ic-warning">
-              <span>You have unsaved changes to {selected?.name}. Loading the list again replaces them.</span>
-              <div>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPendingReload(false)}>
-                  Keep editing
-                </button>
-                <button type="button" className="owner-primary-button op-small" onClick={discardAndReload}>
-                  Discard and reload
-                </button>
+            ) : state === "empty" ? (
+              <div className="owner-empty-state">
+                <strong>No industries yet</strong>
+                <p>Industries are added as reviewed configuration, then show here.</p>
               </div>
-            </div>
-          )}
+            ) : rows.length === 0 ? (
+              <div className="owner-empty-state">
+                <strong>{filter.trim() ? `No industry matches "${filter.trim()}"` : "No industries here"}</strong>
+                <p>Clear the search to see all {industries.length.toLocaleString("en-US")}.</p>
+                <button type="button" className="owner-secondary-button" onClick={() => { setFilter(""); setChip("all"); }}>Clear the search</button>
+              </div>
+            ) : (
+              <ul className="sp-blist" role="list" onKeyDown={rowKeys}>
+                {rows.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      className="sp-brow ind-row"
+                      ref={(el) => (el ? rowRefs.current.set(r.id, el) : rowRefs.current.delete(r.id))}
+                      aria-current={r.id === selectedId && !creating ? "true" : undefined}
+                      tabIndex={r.id === rovingId ? 0 : -1}
+                      data-id={r.id}
+                      onClick={() => select(r.id)}
+                    >
+                      <IndustryBadge identity={r.identity} name={r.name} />
+                      <span className="sp-brow-text">
+                        <b>{r.name}</b>
+                        <small>{[r.using, r.offered ? "" : "Not offered", r.changed].filter(Boolean).join(", ")}</small>
+                      </span>
+                      <span className="ind-row-tags">
+                        {r.regulated && <Pill tone="neutral">Regulated</Pill>}
+                        <Pill tone={r.launch.tone}>{r.launch.word}</Pill>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
 
-          {creating ? (
+        {creating ? (
+          <section className="sp-preview ind-detail" role="region" aria-labelledby="ind-title">
+            <header className="ind-detail-head">
+              {!wide && <button type="button" className="op-back" onClick={back}><Icon name="arrow_back" size="sm" />Back to industries</button>}
+              <h2 id="ind-title" tabIndex={-1} ref={titleRef}>Add an industry</h2>
+            </header>
             <form className="wiz-section" onSubmit={create}>
               <div className="wiz-section-head">
                 <div>
-                  <h3>New industry</h3>
-                  <p>Start from an existing industry's terminology and modules, then adjust them.</p>
+                  <p>Start from an existing industry's words and modules, then adjust them.</p>
                 </div>
               </div>
               <div className="owner-form-grid">
                 <label className="owner-field">
-                  <span>Industry name *</span>
+                  <span>Industry name</span>
                   <input
                     value={newIndustry.name}
                     onChange={(e) => setNewIndustry({ ...newIndustry, name: e.target.value })}
-                    placeholder="e.g. Cleaning Services"
                     required
                   />
                 </label>
                 <label className="owner-field">
-                  <span>Copy setup from</span>
+                  <span>Start from</span>
                   <select
                     value={newIndustry.copyFromId}
                     onChange={(e) => setNewIndustry({ ...newIndustry, copyFromId: e.target.value })}
@@ -447,49 +586,87 @@ export default function IndustryConfiguration() {
                   Cancel
                 </button>
                 <button type="submit" className="owner-primary-button" disabled={saving || !newIndustry.name.trim()}>
-                  {saving ? "Creating…" : "Create industry"}
+                  {saving ? "Adding…" : "Add industry"}
                 </button>
               </div>
             </form>
-          ) : !selected || !draft ? (
-            (loadFailed && !loading ? null : <div className="owner-panel"><div className="op-empty">{loading ? "Loading…" : "Select an industry."}</div></div>)
-          ) : (
-            <>
-              <header className="ic-detail-head">
-                <div className="ic-detail-title">
-                  <h2>
-                    {selected.name}
-                    {!selected.is_active && <Pill tone="warning">Inactive</Pill>}
-                  </h2>
-                  <p className="ic-detail-meta">
-                    {businessWord(selected.businessCount)}
-                    {selected.configUpdatedAt ? `, Updated ${formatDate(selected.configUpdatedAt)}` : ""}
-                    {!selected.is_active && ", Not offered when a business is created"}
-                  </p>
+          </section>
+        ) : selected && draft ? (
+          <section className="sp-preview ind-detail" role="region" aria-labelledby="ind-title">
+            <header className="ind-detail-head ic-detail-head">
+              <div className="ic-detail-title">
+                {!wide && <button type="button" className="op-back" onClick={back}><Icon name="arrow_back" size="sm" />Back to industries</button>}
+                <div className="ind-detail-name">
+                  <IndustryBadge identity={selected.identity} name={selected.name} />
+                  <h2 id="ind-title" tabIndex={-1} ref={titleRef}>{selected.name}</h2>
                 </div>
-                {!selected.is_active && (
-                  <div className="ic-detail-actions">
-                    {dirty && <span className="ic-disabled-reason">Save or discard your changes first</span>}
-                    <button
-                      type="button"
-                      className="owner-secondary-button"
-                      onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "active", active: true }); }}
-                      disabled={saving || dirty}
-                    >
-                      Reactivate
-                    </button>
-                  </div>
-                )}
-              </header>
+                <p className="ic-detail-meta">
+                  {selected.is_active ? "Offered to new businesses" : "Not offered when a business is created"}
+                  {selected.configUpdatedAt ? `, updated ${formatDate(selected.configUpdatedAt)}` : ""}
+                </p>
+              </div>
+              {!selected.is_active && (
+                <div className="ic-detail-actions">
+                  {dirty && <span className="ic-disabled-reason">Save or discard your changes first</span>}
+                  <button
+                    type="button"
+                    className="owner-secondary-button"
+                    onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "active", active: true }); }}
+                    disabled={saving || dirty}
+                  >
+                    Reactivate
+                  </button>
+                </div>
+              )}
+            </header>
 
-              {selected.businessCount > 0 && (
+
+            <div className="ind-tabs" role="tablist" aria-label="Industry sections">
+              {SECTIONS.map((t, i) => {
+                const changed = unsavedTabs.includes(t.key);
+                return (
+                  <button
+                    key={t.key}
+                    id={`ind-tab-${t.key}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={section === t.key}
+                    aria-controls={`ind-panel-${t.key}`}
+                    aria-label={changed ? `${t.label}, unsaved changes` : undefined}
+                    tabIndex={section === t.key ? 0 : -1}
+                    className={`ind-tab${section === t.key ? " is-on" : ""}`}
+                    onClick={() => pickSection(t.key)}
+                    onKeyDown={(event) => {
+                      const next = tabKeyTarget(event.key, i, SECTIONS.length, "horizontal");
+                      if (next === null) return;
+                      event.preventDefault();
+                      pickSection(SECTIONS[next].key);
+                      event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next]?.focus();
+                    }}
+                  >
+                    <span>{t.label}</span>
+                    {changed && <em>Unsaved</em>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {visited.has("overview") && (
+              <div {...panel("overview")} hidden={section !== "overview"}>
+                <dl className="ind-facts">
+                  <div><dt>Businesses using this industry</dt><dd>{Number.isInteger(selected.businessCount) ? selected.businessCount.toLocaleString("en-US") : "Not counted"}</dd></div>
+                  <div><dt>Launch state</dt><dd><Pill tone={launchState(selected).tone}>{launchState(selected).word}</Pill></dd></div>
+                  <div><dt>New businesses</dt><dd>{offeredWords(selected)}</dd></div>
+                              </dl>
+
                 <div className="ic-apply" role="note">
                   <Icon name="info" className="ic-apply-icon" />
                   <div>
                     <p>
-                      <strong>How changes apply.</strong> New words show up straight away for businesses in this
-                      industry, unless a business has customized that word.
-                      Switching a module off removes it from every business that has it on, and you see how many before it saves.
+                      <strong>How changes apply.</strong> Saved changes reach every business in this industry at once.
+                      There is no draft or review step yet. New words show straight away, unless a business has customized
+                      that word. Switching a module off removes it from every business that has it on, and you see how many
+                      before it saves.
                     </p>
                     <details className="ic-apply-more">
                       <summary>More about changes</summary>
@@ -500,270 +677,359 @@ export default function IndustryConfiguration() {
                     </details>
                   </div>
                 </div>
-              )}
 
-              <section className="wiz-section">
-                <div className="wiz-section-head">
-                  <div>
-                    <h3>Description</h3>
-                  </div>
-                </div>
-                <input
-                  className="ic-input"
-                  value={draft.description}
-                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                  placeholder="What kind of businesses this covers"
-                />
-              </section>
-
-              {industryData && (
-                <section className="wiz-section">
-                  <div className="wiz-section-head">
-                    <div>
-                      <h3>Privacy and booking</h3>
-                      <p>Stored for this industry and read by the server, so a new industry gets them too.</p>
-                    </div>
-                  </div>
-                  <div className="ic-module">
-                    <div className="ic-module-fields">
-                      <strong>Sensitive industry</strong>
-                      <span className="op-muted">{selected.sensitive
-                        ? "Staff never see call transcripts in this industry. New industries start sensitive."
-                        : "Staff may see call transcripts where the business owner allows it."}</span>
-                    </div>
-                    <div className="ic-module-side">
-                      <Pill tone={selected.sensitive ? "warning" : "neutral"}>{selected.sensitive ? "Sensitive" : "Not sensitive"}</Pill>
-                      {me?.role === "zella_owner" ? (
-                        <button type="button" className="owner-secondary-button op-small" disabled={saving || dirty}
-                          title={dirty ? "Save or discard your changes first" : undefined}
-                          onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "sensitive", sensitive: !selected.sensitive }); }}>
-                          {selected.sensitive ? "Turn off" : "Turn on"}
-                        </button>
-                      ) : <span className="op-muted">Only a Zella Voice owner can change this</span>}
-                    </div>
-                  </div>
-                  <label className="owner-field op-gap-top">
-                    <span>Booking model</span>
-                    <select value={draft.bookingModel} onChange={(e) => setDraft({ ...draft, bookingModel: e.target.value })}>
-                      <option value="">Not set</option>
-                      {Object.entries(BOOKING_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                    </select>
-                  </label>
+                <section className="wiz-section" aria-labelledby="ind-ready-title">
+                  <h3 id="ind-ready-title">Ready to sell</h3>
+                  <p className="op-muted">An industry launches only when every check passes and a pilot business signs off.</p>
+                  <ul className="ind-checklist">
+                    {readiness(selected, { records }).map((check) => (
+                      <li key={check.label}>
+                        <span><b>{check.label}</b>{check.detail && <small>{check.detail}</small>}</span>
+                        <Pill tone={check.tone}>{check.word}</Pill>
+                      </li>
+                    ))}
+                  </ul>
                 </section>
-              )}
 
-              <section className="wiz-section">
-                <div className="wiz-section-head">
-                  <div>
-                    <h3>CRM terminology</h3>
-                    <p>The default words every business in this industry sees. Empty boxes fall back to generic words.</p>
-                  </div>
-                </div>
-                <div className="wiz-term-table">
-                  <div className="wiz-term-head"><span>Term</span><span>Singular</span><span>Plural</span></div>
-                  {TERM_ROWS.map((row) => (
-                    <div className="wiz-term-row" key={row.singular}>
+                {selected.is_active && (
+                  <section className="wiz-section ic-danger" aria-labelledby="ic-danger-title">
+                    <h3 id="ic-danger-title">Offer to new businesses</h3>
+                    <div className="ic-danger-row">
                       <div>
-                        <strong>{row.label}</strong>
-                        <small>{row.hint}</small>
+                        <strong>Deactivate {selected.name}</strong>
+                        <small>
+                          It stops being offered when a business is created. The {businessWord(selected.businessCount)} already
+                          in it keep working as they are.
+                        </small>
                       </div>
-                      {[row.singular, row.plural].map((key) => (
-                        <input
-                          key={key}
-                          aria-label={`${row.label} ${key === row.singular ? "singular" : "plural"}`}
-                          value={terms[key] || ""}
-                          onChange={(e) => setTerm(key, e.target.value)}
-                        />
-                      ))}
+                      <div className="ic-danger-action">
+                        {dirty && <span className="ic-disabled-reason">Save or discard your changes first</span>}
+                        <button
+                          type="button"
+                          className="owner-secondary-button ic-danger-button"
+                          onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "active", active: false }); }}
+                          disabled={saving || dirty}
+                        >
+                          Deactivate
+                        </button>
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </section>
+                  </section>
+                )}
+              </div>
+            )}
 
-              <section className="wiz-section">
-                <div className="wiz-section-head">
-                  <div>
-                    <h3>AI receptionist defaults</h3>
-                    <p>Starting wording for new businesses' AI receptionists. Each business can change its own greeting.</p>
-                  </div>
-                </div>
-                <div className="owner-form-grid">
-                  <label className="owner-field wiz-field-full">
-                    <span>Default greeting</span>
-                    <textarea
-                      value={voice.greeting || ""}
-                      onChange={(e) => setVoice("greeting", e.target.value)}
-                      placeholder="Thank you for calling. How can I help you today?"
-                    />
-                  </label>
-                  {VOICE_FIELDS.map(([key, label, placeholder]) => (
-                    <label key={key} className="owner-field">
-                      <span>{label}</span>
-                      <input value={voice[key] || ""} placeholder={placeholder} onChange={(e) => setVoice(key, e.target.value)} />
-                    </label>
-                  ))}
-                </div>
-              </section>
-
-              <section className="wiz-section">
-                <div className="wiz-section-head">
-                  <div>
-                    <h3>Modules</h3>
-                    <p>Modules offered to businesses in this industry. Switching one off stops offering it and removes it from every business that has it on. Modules are never deleted.</p>
-                  </div>
-                  <Pill>{activeModules} offered</Pill>
-                </div>
-                <div className="ic-modules">
-                  {draft.modules.length === 0 && <div className="wiz-empty">No modules yet.</div>}
-                  {draft.modules.map((module, index) => (
-                    <ModuleRow
-                      key={module.id || `new-${index}`}
-                      module={module}
-                      users={module.id && usage ? usage[module.id] ?? 0 : undefined}
-                      onChange={(m) => setModule(index, m)}
-                      onRemove={() => setDraft({ ...draft, modules: draft.modules.filter((_, i) => i !== index) })}
-                    />
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="owner-secondary-button op-gap-top"
-                  onClick={() => setDraft({ ...draft, modules: [...draft.modules, { name: "", description: "", isActive: true }] })}
-                >
-                  <Icon name="add" size="sm" />Add module
-                </button>
-              </section>
-
-              {industryData && (
+            {visited.has("identity") && (
+              <div {...panel("identity")} hidden={section !== "identity"}>
                 <section className="wiz-section">
                   <div className="wiz-section-head">
                     <div>
-                      <h3>Default automations</h3>
-                      <p>Which automations a new business in this industry starts with. Each business can still change its own.
-                        {draft.automationDefaults ? "" : " Not set for this industry, so it uses the standard set below."}</p>
+                      <h3>Description</h3>
                     </div>
+                  </div>
+                  <input
+                    className="ic-input"
+                    aria-label="Description"
+                    value={draft.description}
+                    onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                    placeholder="What kind of businesses this covers"
+                  />
+                </section>
+
+                {industryData && (
+                  <section className="wiz-section">
+                    <div className="wiz-section-head">
+                      <div>
+                        <h3>Privacy and booking</h3>
+                        <p>Protections and booking every business in {selected.name} starts with.</p>
+                      </div>
+                    </div>
+                    <div className="ic-module">
+                      <div className="ic-module-fields">
+                        <strong>Hide transcripts from staff</strong>
+                        <span className="op-muted">{selected.sensitive
+                          ? "Only owners, admins and managers read call transcripts."
+                          : "Staff can read transcripts where the business owner allows it."}</span>
+                      </div>
+                      <div className="ic-module-side">
+                        <Pill tone="neutral">{selected.sensitive ? "On" : "Off"}</Pill>
+                        {me?.role === "zella_owner" ? (
+                          <button type="button" className="owner-secondary-button op-small" disabled={saving || dirty}
+                            title={dirty ? "Save or discard your changes first" : undefined}
+                            onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "sensitive", sensitive: !selected.sensitive }); }}>
+                            {selected.sensitive ? "Turn off" : "Turn on"}
+                          </button>
+                        ) : <span className="op-muted">Only the Zella Voice owner can change this.</span>}
+                      </div>
+                    </div>
+                    <label className="owner-field op-gap-top">
+                      <span>Booking model</span>
+                      <select value={draft.bookingModel} onChange={(e) => setDraft({ ...draft, bookingModel: e.target.value })}>
+                        <option value="">Not set</option>
+                        {Object.entries(BOOKING_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                      </select>
+                    </label>
+                  </section>
+                )}
+
+                <IdentityEditor key={`identity-${selected.id}-${identityReset}`} industry={selected} onDirtyChange={setIdentityDirty} canEdit={Boolean(me?.permissions?.includes("platform.configure"))} onSaved={(identity) => setIndustries((list) => list.map((i) => (i.id === selected.id ? { ...i, identity } : i)))} />
+
+              </div>
+            )}
+
+            {visited.has("modules") && (
+              <div {...panel("modules")} hidden={section !== "modules"}>
+                <section className="wiz-section">
+                  <div className="wiz-section-head">
+                    <div>
+                      <h3>Modules</h3>
+                      <p>Modules offered to businesses in this industry. Switching one off stops offering it and removes it from every business that has it on. Modules are never deleted.</p>
+                    </div>
+                    <Pill>{activeModules} offered</Pill>
                   </div>
                   <div className="ic-modules">
-                    {CATALOG.map(([type, title]) => {
-                      const set = draft.automationDefaults ?? emptyAutomations();
-                      const on = Boolean(set[type]?.enabled);
-                      return (
-                        <div key={type} className={`ic-module ${on ? "" : "off"}`}>
-                          <div className="ic-module-fields"><strong>{(([c, ...rest]) => c.toUpperCase() + rest.join(""))(title("Appointment"))}</strong></div>
-                          <div className="ic-module-side">
-                            <span className="op-muted">{on ? "On" : "Off"}</span>
-                            <button type="button" role="switch" aria-checked={on} aria-label={`Start new businesses with ${title("appointment")}`}
-                              className={`wiz-toggle ${on ? "on" : ""}`}
-                              onClick={() => {
-                                const next = structuredClone(set);
-                                next[type] = { enabled: !on, settings: next[type]?.settings ?? {} };
-                                setDraft({ ...draft, automationDefaults: next });
-                              }}>
-                              <span />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                    {draft.modules.length === 0 && <div className="wiz-empty">No modules yet.</div>}
+                    {draft.modules.map((module, index) => (
+                      <ModuleRow
+                        key={module.id || `new-${index}`}
+                        module={module}
+                        users={module.id && usage ? usage[module.id] ?? 0 : undefined}
+                        onChange={(m) => setModule(index, m)}
+                        onRemove={() => setDraft({ ...draft, modules: draft.modules.filter((_, i) => i !== index) })}
+                      />
+                    ))}
                   </div>
-                </section>
-              )}
-
-              <div className="wiz-footer">
-                <span className="op-muted">{dirty ? "Unsaved changes" : "All changes saved"}</span>
-                <div className="wiz-footer-right">
                   <button
                     type="button"
-                    className="owner-secondary-button"
-                    onClick={() => setDraft(toDraft(selected))}
-                    disabled={!dirty || saving}
+                    className="owner-secondary-button op-gap-top"
+                    onClick={() => setDraft({ ...draft, modules: [...draft.modules, { name: "", description: "", isActive: true }] })}
                   >
-                    Discard
+                    <Icon name="add" size="sm" />Add module
                   </button>
-                  <button type="button" className="owner-primary-button" onClick={save} disabled={!dirty || saving}>
-                    {saving ? "Saving…" : "Save changes"}
-                  </button>
-                </div>
-              </div>
+                </section>
 
-              <IdentityEditor key={`identity-${selected.id}-${identityReset}`} industry={selected} onDirtyChange={setIdentityDirty} canEdit={Boolean(me?.permissions?.includes("platform.configure"))} onSaved={(identity) => setIndustries((list) => list.map((i) => (i.id === selected.id ? { ...i, identity } : i)))} />
-
-              <IndustryRecords key={selected.id} industryId={selected.id} industryName={selected.name} />
-
-              {selected.is_active && (
-                <section className="wiz-section ic-danger" aria-labelledby="ic-danger-title">
-                  <h3 id="ic-danger-title">Danger zone</h3>
-                  <div className="ic-danger-row">
+                <section className="wiz-section">
+                  <div className="wiz-section-head">
                     <div>
-                      <strong>Deactivate {selected.name}</strong>
-                      <small>
-                        It stops being offered when a business is created. The {businessWord(selected.businessCount)} already
-                        in it keep working as they are.
-                      </small>
-                    </div>
-                    <div className="ic-danger-action">
-                      {dirty && <span className="ic-disabled-reason">Save or discard your changes first</span>}
-                      <button
-                        type="button"
-                        className="owner-secondary-button ic-danger-button"
-                        onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "active", active: false }); }}
-                        disabled={saving || dirty}
-                      >
-                        Deactivate
-                      </button>
+                      <h3>Words</h3>
+                      <p>The words businesses in {selected.name} see for their customers, bookings and team. Empty boxes fall back to generic words.</p>
+                      <p className="op-muted">English only. Spanish terms come with languages.</p>
                     </div>
                   </div>
+                  <div className="wiz-term-table">
+                    <div className="wiz-term-head"><span>Term</span><span>Singular</span><span>Plural</span></div>
+                    {TERM_ROWS.map((row) => (
+                      <div className="wiz-term-row" key={row.singular}>
+                        <div>
+                          <strong>{row.label}</strong>
+                          <small>{row.hint}</small>
+                        </div>
+                        {[row.singular, row.plural].map((key) => (
+                          <input
+                            key={key}
+                            aria-label={`${row.label} ${key === row.singular ? "singular" : "plural"}`}
+                            value={terms[key] || ""}
+                            onChange={(e) => setTerm(key, e.target.value)}
+                          />
+                        ))}
+                      </div>
+                    ))}
+                  </div>
                 </section>
-              )}
+              </div>
+            )}
 
-              {confirm?.kind === "modules" && (
-                <ReasonDialog
-                  title="Switch modules off for every business?"
-                  icon="toggle_off"
-                  danger
-                  confirmLabel="Switch off and save"
-                  onClose={() => setConfirm(null)}
-                  onConfirm={(reason) => send(confirm.losing.map((m) => m.id), reason)}
-                >
-                  <p>Saving removes these modules at once from the businesses in {selected.name} that have them on:</p>
-                  <ul>
-                    {confirm.losing.map((m) => <li key={m.id}><strong>{businessWord(m.businesses)}</strong> lose {m.name}</li>)}
-                  </ul>
-                  <p>Their data stays. Switching a module back on gives it back to them.</p>
-                </ReasonDialog>
-              )}
-              {confirm?.kind === "sensitive" && (
-                <ReasonDialog
-                  title={confirm.sensitive ? `Make ${selected.name} sensitive?` : `Turn off sensitive for ${selected.name}?`}
-                  icon={confirm.sensitive ? "lock" : "lock_open"}
-                  danger={!confirm.sensitive}
-                  word={confirm.sensitive ? undefined : "TURN OFF"}
-                  confirmLabel={confirm.sensitive ? "Make sensitive" : "Turn off"}
-                  onClose={() => setConfirm(null)}
-                  onConfirm={(reason) => setSensitive(confirm.sensitive, reason)}
-                >
-                  {confirm.sensitive
-                    ? <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} will no longer see call transcripts.</p>
-                    : <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} may then read call transcripts, where each owner allows it. Only do this after checking the industry handles no private health, legal or financial details.</p>}
-                </ReasonDialog>
-              )}
-              {confirm?.kind === "active" && (
-                <ReasonDialog
-                  title={confirm.active ? `Reactivate ${selected.name}?` : `Deactivate ${selected.name}?`}
-                  icon={confirm.active ? "toggle_on" : "toggle_off"}
-                  danger={!confirm.active}
-                  confirmLabel={confirm.active ? "Reactivate" : "Deactivate"}
-                  onClose={() => setConfirm(null)}
-                  onConfirm={(reason) => setActive(confirm.active, reason)}
-                >
-                  {confirm.active
-                    ? <p>{selected.name} will be offered again when a business is created.</p>
-                    : <p>{selected.name} won't be offered when a business is created. The {businessWord(selected.businessCount)} already in it keep working as they are, with their modules and words.</p>}
-                </ReasonDialog>
-              )}
-            </>
-          )}
-        </div>
+            {/* always mounted: its answer feeds Ready to sell and its unsaved edits count for the guards */}
+            <div {...panel("records")} hidden={section !== "records"}>
+              <IndustryRecords key={selected.id} industryId={selected.id} industryName={selected.name} onDirtyChange={setRecordsDirty} onState={recordsLoaded} />
+            </div>
+
+            {visited.has("services") && (
+              <div {...panel("services")} hidden={section !== "services"}>
+                <section className="wiz-section">
+                  <div className="wiz-section-head">
+                    <div>
+                      <h3>Default services</h3>
+                      <p>Each business sets its own services during setup. Industry default services can't be edited on this page yet.</p>
+                    </div>
+                    <Pill tone="neutral">Not built yet</Pill>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {visited.has("automations") && (
+              <div {...panel("automations")} hidden={section !== "automations"}>
+                {industryData ? (
+                  <section className="wiz-section">
+                    <div className="wiz-section-head">
+                      <div>
+                        <h3>Default automations</h3>
+                        <p>Which automations a new business in this industry starts with. Each business can still change its own.
+                          {draft.automationDefaults ? "" : " Not set for this industry, so it uses the standard set below."}</p>
+                      </div>
+                    </div>
+                    <div className="ic-modules">
+                      {CATALOG.map(([type, title]) => {
+                        const set = draft.automationDefaults ?? emptyAutomations();
+                        const on = Boolean(set[type]?.enabled);
+                        return (
+                          <div key={type} className={`ic-module ${on ? "" : "off"}`}>
+                            <div className="ic-module-fields"><strong>{(([c, ...rest]) => c.toUpperCase() + rest.join(""))(title("Appointment"))}</strong></div>
+                            <div className="ic-module-side">
+                              <span className="op-muted">{on ? "On" : "Off"}</span>
+                              <button type="button" role="switch" aria-checked={on} aria-label={`Start new businesses with ${title("appointment")}`}
+                                className={`wiz-toggle ${on ? "on" : ""}`}
+                                onClick={() => {
+                                  const next = structuredClone(set);
+                                  next[type] = { enabled: !on, settings: next[type]?.settings ?? {} };
+                                  setDraft({ ...draft, automationDefaults: next });
+                                }}>
+                                <span />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : (
+                  <section className="wiz-section">
+                    <div className="wiz-section-head">
+                      <div>
+                        <h3>Default automations</h3>
+                        <p>This server doesn't store industry automation defaults yet, so new businesses start with the standard set.</p>
+                      </div>
+                      <Pill tone="neutral">Not available yet</Pill>
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {visited.has("safety") && (
+              <div {...panel("safety")} hidden={section !== "safety"}>
+                <section className="wiz-section">
+                  <div className="wiz-section-head">
+                    <div>
+                      <h3>Safety lines</h3>
+                      <p>What the AI receptionist never says or does in this industry. Only a Zella Voice owner changes them, with legal review for regulated industries.</p>
+                    </div>
+                    <Pill tone="neutral">Read only</Pill>
+                  </div>
+                  {Array.isArray(selected.safetyLines) && selected.safetyLines.length ? (
+                    <ul className="ind-lines">{selected.safetyLines.map((line) => <li key={String(line)}>{String(line)}</li>)}</ul>
+                  ) : (
+                    <p className="op-muted">No safety lines are stored for this industry yet.</p>
+                  )}
+                  <p className="op-muted">Editing comes with industry versions.</p>
+                </section>
+              </div>
+            )}
+
+            {visited.has("receptionist") && (
+              <div {...panel("receptionist")} hidden={section !== "receptionist"}>
+                <section className="wiz-section">
+                  <div className="wiz-section-head">
+                    <div>
+                      <h3>AI receptionist defaults</h3>
+                      <p>Starting wording for new businesses' AI receptionists. Each business can change its own greeting.</p>
+                    </div>
+                  </div>
+                  <div className="owner-form-grid">
+                    <label className="owner-field wiz-field-full">
+                      <span>Default greeting</span>
+                      <textarea
+                        value={voice.greeting || ""}
+                        onChange={(e) => setVoice("greeting", e.target.value)}
+                        placeholder="Thank you for calling. How can I help you today?"
+                      />
+                    </label>
+                    {VOICE_FIELDS.map(([key, label, placeholder]) => (
+                      <label key={key} className="owner-field">
+                        <span>{label}</span>
+                        <input value={voice[key] || ""} placeholder={placeholder} onChange={(e) => setVoice(key, e.target.value)} />
+                      </label>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* the save state and every unsaved warning live here, sticky, so they are always in view (UX-5) */}
+            {(DRAFT_TABS.includes(section) || unsaved || pendingId || pendingReload) && (
+              <div className="wiz-footer ind-savebar" role="group" aria-label="Save">
+                {warnings}
+                <div className="ind-savebar-row">
+                  <span className="op-muted" role="status">{saveWords(unsavedTabs)}</span>
+                  <div className="wiz-footer-right">
+                    <button
+                      type="button"
+                      className="owner-secondary-button"
+                      onClick={() => setDraft(toDraft(selected))}
+                      disabled={!dirty || saving}
+                    >
+                      Discard
+                    </button>
+                    <button type="button" className={DRAFT_TABS.includes(section) ? "owner-primary-button" : "owner-secondary-button"} onClick={save} disabled={!dirty || saving}>
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {confirm?.kind === "modules" && (
+              <ReasonDialog
+                title="Switch modules off for every business?"
+                icon="toggle_off"
+                danger
+                confirmLabel="Switch off and save"
+                onClose={() => setConfirm(null)}
+                onConfirm={(reason) => send(confirm.losing.map((m) => m.id), reason)}
+              >
+                <p>Saving removes these modules at once from the businesses in {selected.name} that have them on:</p>
+                <ul>
+                  {confirm.losing.map((m) => <li key={m.id}><strong>{businessWord(m.businesses)}</strong> lose {m.name}</li>)}
+                </ul>
+                <p>Their data stays. Switching a module back on gives it back to them.</p>
+              </ReasonDialog>
+            )}
+            {confirm?.kind === "sensitive" && (
+              <ReasonDialog
+                title={confirm.sensitive ? `Make ${selected.name} sensitive?` : `Turn off sensitive for ${selected.name}?`}
+                icon={confirm.sensitive ? "lock" : "lock_open"}
+                danger={!confirm.sensitive}
+                word={confirm.sensitive ? undefined : "TURN OFF"}
+                confirmLabel={confirm.sensitive ? "Make sensitive" : "Turn off"}
+                onClose={() => setConfirm(null)}
+                onConfirm={(reason) => setSensitive(confirm.sensitive, reason)}
+              >
+                {confirm.sensitive
+                  ? <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} will no longer see call transcripts.</p>
+                  : <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} may then read call transcripts, where each owner allows it. Only do this after checking the industry handles no private health, legal or financial details.</p>}
+              </ReasonDialog>
+            )}
+            {confirm?.kind === "active" && (
+              <ReasonDialog
+                title={confirm.active ? `Reactivate ${selected.name}?` : `Deactivate ${selected.name}?`}
+                icon={confirm.active ? "toggle_on" : "toggle_off"}
+                danger={!confirm.active}
+                confirmLabel={confirm.active ? "Reactivate" : "Deactivate"}
+                onClose={() => setConfirm(null)}
+                onConfirm={(reason) => setActive(confirm.active, reason)}
+              >
+                {confirm.active
+                  ? <p>{selected.name} will be offered again when a business is created.</p>
+                  : <p>{selected.name} won't be offered when a business is created. The {businessWord(selected.businessCount)} already in it keep working as they are, with their modules and words.</p>}
+              </ReasonDialog>
+            )}
+          </section>
+        ) : wide && state === "ready" ? (
+          <section className="sp-preview sp-preview-empty" aria-label="Industry">
+            <p className="sp-preview-msg">Choose an industry to see its defaults.</p>
+          </section>
+        ) : null}
       </div>
     </section>
   );

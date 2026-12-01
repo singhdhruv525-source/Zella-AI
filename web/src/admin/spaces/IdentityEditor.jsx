@@ -67,7 +67,7 @@ export default function IdentityEditor({ industry, canEdit, onSaved, onDirtyChan
           </p>
           {canEdit ? (
             <div className="ic-actions">
-              <button type="button" className="owner-primary-button" onClick={save} disabled={busy || !changed || !readable}>{busy ? "Saving…" : "Save colors and picture"}</button>
+              <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || !changed || !readable}>{busy ? "Saving…" : "Save colors and picture"}</button>
             </div>
           ) : <p className="op-muted">Only Zella Voice admins who can configure the platform can change these.</p>}
           {notice && <div className="ic-notice" role="status">{notice}</div>}

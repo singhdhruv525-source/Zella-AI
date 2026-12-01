@@ -74,7 +74,7 @@ test("review fixes: unsaved colors are guarded like the rest of the industry for
   const editor = src("admin/spaces/IdentityEditor.jsx");
   assert.match(editor, /onDirtyChange\?\.\(changed\)/);
   assert.match(page, /<IdentityEditor [^>]*onDirtyChange=\{setIdentityDirty\}/);
-  assert.match(page, /const unsaved = dirty \|\| identityDirty;/);
+  assert.match(page, /const unsaved = dirty \|\| identityDirty \|\| recordsDirty;/);   // record types too (UX review)
   // switching industry and Try again ask first when only the colors changed
   assert.match(page, /function select\(id\) \{\s*if \(id === selectedId\) return;\s*if \(unsaved\) \{/);
   assert.match(page, /function retry\(\) \{\s*if \(unsaved\) \{/);
