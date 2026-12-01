@@ -219,7 +219,9 @@
 /* the chosen row: a soft tint with the house bar, never a dark fill */
 .pd-desk .pd-row[aria-current="true"] { background: var(--zella-primary-soft); box-shadow: inset 3px 0 0 var(--zella-primary); }
 .pd-desk .pd-row small { white-space: normal; }
-.pd-panel { min-width: 0; }
+.pd-panel { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.pd-panel h2 { overflow-wrap: anywhere; }
+.pd-panel .ao-facts dd { overflow-wrap: anywhere; }
 .pd-panel .ao-facts > div { grid-template-columns: minmax(120px, 40%) minmax(0, 1fr); column-gap: 12px; }
 .pd-panel .drawer-section h3 { margin: 8px 0 6px; font-size: 16px; color: var(--text-primary); }
 .pd-panel-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
@@ -237,8 +239,10 @@
 
 /* phones: text at least 12 px, every control at least 44 px, no sideways page scroll */
 @media (max-width: 700px) {
-  .pd-page .owner-primary-button, .pd-page .owner-secondary-button, .pd-page .pd-chip, .pd-page .op-back,
-  .pd-page .pd-search, .pd-page .op-tabs button, .pd-page .op-link { min-height: 44px; }
+  .pd-page button, .pd-page select, .pd-page input:not([type="checkbox"]):not([type="radio"]), .pd-page textarea,
+  .pd-page .pd-chip, .pd-page .op-back, .pd-page .pd-search { min-height: 44px; }
+  .pd-page .op-tabs button, .pd-page select { height: auto; min-height: 44px; }
+  .pd-page .owner-field select, .pd-page .owner-field input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; }
   .pd-page .pd-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .pd-page .pd-chip { flex: none; }
   .pd-head-actions { width: 100%; }

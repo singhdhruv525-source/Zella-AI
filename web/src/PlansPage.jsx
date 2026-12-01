@@ -18,7 +18,7 @@ import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
-import { NOT_BUILT, PAYMENTS_OFF, PAYMENTS_ON, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
+import { NOT_BUILT, PAYMENTS_OFF, PAYMENTS_ON, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
 const WIDE = "(min-width: 1100px)";
@@ -59,11 +59,12 @@ export default function PlansPage({ onOpenBusiness }) {
       let next = null;
       if (!legacy.current) {
         try {
-          next = readPlansPage(await callOwnerFunction("plans_page", { offset, limit: PAGE, search: query, status: chip }));
+          // null: this server's database hasn't got plans_page yet (docs/admin/PLANS_BACKEND.md)
+          next = readPlansPage(await callOwnerFunction("plans_page", { view: "business", search: query, page: Math.floor(offset / PAGE), size: PAGE, ...planChipFilter(chip) }));
         } catch (e) {
           if (!isUnknownAction(e)) throw e;
-          legacy.current = true;
         }
+        if (!next) legacy.current = true;
       }
       if (!next) next = readPlansPage(await callOwnerFunction("business_plans_list", { offset, limit: PAGE, search: query }));
       if (mine !== request.current) return;
@@ -153,7 +154,7 @@ export default function PlansPage({ onOpenBusiness }) {
   });
   const back = () => { focusRow.current = chosenId; setChosenId(null); };
   const refresh = () => { reloadList(); load(); };
-  const chips = planChips(answer?.mode === "page" ? answer.counts : null);
+  const chips = planChips(answer?.mode === "page" ? answer.totals : null);
   const pickChip = (k) => { setChip(k); setOffset(0); setChosenId(null); };
   const chipKeys = (e) => {
     const to = chipMove(Math.max(0, chips.findIndex((c) => c.key === chip)), chips.length, e.key);
@@ -374,7 +375,8 @@ function PlanPanel({ row, onBack, onOpenBusiness }) {
   const [attempt, setAttempt] = useState(0);
   const titleRef = useRef(null);
   // on a phone the list is gone once a plan opens: focus its title so the reader starts here
-  useEffect(() => { if (onBack) titleRef.current?.focus(); }, [onBack]);
+  const phone = Boolean(onBack);   // once when it opens, not on every render (onBack is a new function each time)
+  useEffect(() => { if (phone) titleRef.current?.focus(); }, [phone]);
   useEffect(() => {
     if (!business) return undefined;
     let live = true;
@@ -396,16 +398,16 @@ function PlanPanel({ row, onBack, onOpenBusiness }) {
   const alerts = usageAlerts(balances);
   // once loaded, the facts come from the plan just read (another admin may have saved a newer version)
   const current = state.plan ? planFromGet(state.plan.plan, versions.length, listPlan) : listPlan;
-  const summary = [row.plan, row.version, row.price].filter(Boolean).join(", ");
   const currency = current?.currency || listPlan?.currency || "USD";
   return (
     <section className="sp-preview sp-docpanel pd-panel" role="region" aria-labelledby="pd-plan-title">
       <header className="sp-doc-head">
         {onBack && <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Plans</button>}
         <h2 id="pd-plan-title" tabIndex={-1} ref={titleRef}>{row.name}</h2>
-        <div className="pd-panel-status"><Pill tone={row.status.tone}>{row.status.word}</Pill>{row.businesses && <span className="op-muted">{row.businesses} on it</span>}</div>
+        <div className="pd-panel-status"><Pill tone={row.status.tone}>{row.status.word}</Pill>{row.state && <span className="op-muted">{row.state}</span>}</div>
+        {listPlan?.nextPeriod && <p className="op-muted">{row.version}.</p>}
       </header>
-      <Facts rows={current ? planFactRows(current).map(([k, v]) => [k, v === NOT_BUILT ? <EmptyValue key={k} label={NOT_BUILT} /> : v]) : [["Plan", listPlan === null && business ? <EmptyValue key="noplan" label="No plan saved" /> : summary]]} />
+      <Facts rows={(current ? planFactRows(current) : planFactRows(null, { noPlan: true })).map(([k, v]) => [k, v === NOT_BUILT ? <EmptyValue key={k} label={NOT_BUILT} /> : v])} />
       {business && (state.loading ? <p className="op-muted" role="status" aria-busy="true">Loading balances…</p>
         : state.error ? <p className="owner-form-error" role="alert">{state.error} Nothing was changed. <button type="button" className="op-link" onClick={retry}>Try again</button></p>
         : (

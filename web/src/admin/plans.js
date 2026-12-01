@@ -1,10 +1,8 @@
 // The Plans and Offers desks (admin redesign, page 5): their words and rules that need no server. Every money rule is
 // the database's; these only show what it decided. Pure: web/tests/plansDesk.test.mjs.
 //
-// The list reads the edge actions plans_page and offers_page once they land (branch claude/plans-backend), and falls
-// back to today's business_plans_list and zella_offers_list on a server that answers "Unknown action". The shape this
-// file reads from plans_page: { rows: [{ id, name, version, price_minor, currency, interval, setup_minor?, businesses,
-// status, business_id? }], total, counts?: { all, active, trial, attention, no_plan } }.
+// The lists read the edge actions plans_page and offers_page (docs/admin/PLANS_BACKEND.md) and fall back to today's
+// business_plans_list and zella_offers_list when the server answers { available: false } or "Unknown action".
 
 import { planFacts } from "../businessPlans.js";
 import { moneyText } from "../lib/money.js";
@@ -50,50 +48,72 @@ export function planStatus(row) {
 const TIER = { base: "Base", pro: "Pro" };
 // a business that isn't running is still shown, with its state in words
 const BUSINESS_STATE = { suspended: "Business suspended", cancelled: "Business canceled" };
-const businessesText = (n) => (typeof n === "number" ? `${count(n)} ${n === 1 ? "business" : "businesses"}` : "");
 
-// One answer, checked: a list this page can read, or an error (never "no plans").
+// One plans_page row in the shape today's business_plans_list gives, so one set of rules reads both.
+function fromPageRow(r) {
+  const p = r.plan, l = p?.limits ?? {};
+  return {
+    businessId: r.business_id, businessName: r.business_name, businessState: r.business_state,
+    plan: p ? {
+      version: p.current_version, versions: p.versions, inForceVersion: p.in_force_version, nextPeriod: p.status === "next_period",
+      tier: p.tier, billingInterval: p.price?.interval, priceCents: p.price?.amount_minor, currency: p.price?.currency,
+      setupFeeCents: p.setup_fee?.amount_minor, overageCentsPerMinute: p.overage_per_minute?.amount_minor ?? null,
+      minutes: l.minutes, texts: l.texts, emails: l.emails, teamSeats: l.team_seats, phoneNumbers: l.phone_numbers,
+      locations: l.locations, languages: l.languages, trialEnabled: l.trial_enabled,
+    } : null,
+    subscription: r.subscription ?? null,
+  };
+}
+
+// One answer, checked: null when the server hasn't got plans_page yet (use the older read), a list this page can
+// read, or an error (never "no plans").
 export function readPlansPage(answer) {
-  if (answer && Array.isArray(answer.rows) && typeof answer.total === "number") return { ...answer, mode: "page" };
+  if (answer && answer.available === false) return null;
+  if (answer && Array.isArray(answer.rows) && typeof answer.total === "number") return { ...answer, businesses: answer.rows.map(fromPageRow), mode: "page" };
   if (answer && Array.isArray(answer.businesses) && typeof answer.total === "number") return { ...answer, mode: "legacy" };
   throw new Error("Plans didn't load. Try again.");
 }
 
-// The list's rows, the same shape from either answer: name, plan, price from minor units, version, businesses on it and
-// status in words. `row` is what the server sent, for the detail.
+// The list's rows: name, plan, price from minor units, version, businesses on it, status in words and the business's
+// state when it isn't running. `row` is the business as read, for the detail.
 export function planRows(answer) {
-  if (Array.isArray(answer?.rows)) {
-    return answer.rows.map((r) => ({
-      id: r.id, businessId: r.business_id ?? null, name: r.name ?? "Unnamed plan", plan: TIER[r.tier] ?? (r.tier ? words(r.tier) : ""),
-      version: typeof r.version === "number" ? `Version ${r.version}` : "",
-      price: priceWords({ minor: r.price_minor, currency: r.currency, interval: r.interval, setupMinor: r.setup_minor }),
-      businesses: businessesText(r.businesses), status: planWord(r.status), state: BUSINESS_STATE[r.business_state] ?? "", row: r,
-    }));
-  }
   return (answer?.businesses ?? []).map((b) => {
     const p = b.plan;
+    const version = !p ? "" : p.nextPeriod && Number.isInteger(p.inForceVersion)
+      ? `Version ${p.version}, from the next billing date (version ${p.inForceVersion} now)` : `Version ${p.version}`;
     return {
-      id: b.businessId, businessId: b.businessId, name: b.businessName, plan: p ? TIER[p.tier] ?? words(p.tier) : "No plan saved",
-      version: p ? `Version ${p.version}` : "",
+      id: b.businessId, businessId: b.businessId, name: b.businessName, plan: p ? TIER[p.tier] ?? words(p.tier) : "No plan saved", version,
       price: p ? priceWords({ minor: p.priceCents, currency: p.currency || "USD", interval: p.billingInterval, setupMinor: p.setupFeeCents }) : "",
-      businesses: businessesText(1), status: planStatus(b), state: BUSINESS_STATE[b.businessState] ?? "", row: b,
+      // each business has its own plan, so "1 business on it" would say nothing
+      businesses: "", status: planStatus(b), state: BUSINESS_STATE[b.businessState] ?? "", row: b,
     };
   });
 }
 
-// Chips with counts only when the server counted them (plans_page); today's list has none.
-export const PLAN_CHIPS = Object.freeze([["all", "All"], ["active", "Active"], ["trial", "Trial"], ["attention", "Needs attention"], ["no_plan", "No plan"]]);
-export function planChips(counts) {
-  if (!counts || typeof counts !== "object") return [];
-  return PLAN_CHIPS.map(([key, label]) => ({ key, label, count: typeof counts[key] === "number" ? counts[key] : null }));
+// Chips with the server's counts (plans_page totals, for the search before any filter); today's list has none.
+export const PLAN_CHIPS = Object.freeze([
+  ["all", "All", (t) => t.businesses], ["no_plan", "No plan", (t) => t.without_plan], ["base", "Base", (t) => t.by_tier?.base],
+  ["pro", "Pro", (t) => t.by_tier?.pro], ["trial", "Trial", (t) => t.subscriptions_by_status?.trial],
+  ["past_due", "Past due", (t) => t.subscriptions_by_status?.past_due], ["grace_period", "Grace period", (t) => t.subscriptions_by_status?.grace_period],
+]);
+export function planChips(totals) {
+  if (!totals || typeof totals !== "object") return [];
+  return PLAN_CHIPS.map(([key, label, read]) => { const n = read(totals); return { key, label, count: typeof n === "number" ? n : 0 }; });
+}
+// what each chip asks plans_page for
+export function planChipFilter(key) {
+  if (key === "no_plan") return { plan: "none" };
+  if (key === "base" || key === "pro") return { tier: key };
+  if (["trial", "past_due", "grace_period"].includes(key)) return { subscription: key };
+  return {};
 }
 
 export function planCountText(answer) {
   if (!answer || typeof answer.total !== "number") return "";
-  const t = answer.total;
-  if (Array.isArray(answer.rows)) return `${count(t)} ${t === 1 ? "plan" : "plans"}`;
-  const all = `${count(t)} ${t === 1 ? "business" : "businesses"}`;
-  return typeof answer.withPlan === "number" ? `${all}, ${count(answer.withPlan)} with a plan` : all;
+  const all = typeof answer.totals?.businesses === "number" ? answer.totals.businesses : answer.total;
+  const withPlan = typeof answer.totals?.with_plan === "number" ? answer.totals.with_plan : answer.withPlan;
+  const text = `${count(all)} ${all === 1 ? "business" : "businesses"}`;
+  return typeof withPlan === "number" ? `${text}, ${count(withPlan)} with a plan` : text;
 }
 
 // Offers: status in words. Grey for not yet; an offer never fails, so never red.
@@ -141,6 +161,23 @@ export function offerRows(offers, key = "open") {
   }));
 }
 
+// One offers_page answer in the shape zella_offers_list gives: null when the server hasn't got it yet.
+export function readOffersPage(answer) {
+  if (answer && answer.available === false) return null;
+  if (!answer || !Array.isArray(answer.rows)) throw new Error("Offers didn't load. Try again.");
+  const offers = answer.rows.map((r) => ({
+    ...r, claims: (Number(r.redemptions?.pending) || 0) + (Number(r.redemptions?.confirmed) || 0), confirmed: Number(r.redemptions?.confirmed) || 0,
+    problems: Array.isArray(r.problems) ? r.problems : [],
+  }));
+  return { ...answer, offers };
+}
+// the server's counts (offers_page totals), with Current: everything not ended or archived
+export function offerCountsFrom(totals) {
+  const t = { ...(totals ?? {}) };
+  t.open = (Number(t.all) || 0) - (Number(t.expired) || 0) - (Number(t.archived) || 0);
+  return t;
+}
+
 export function offerCountText(offers) {
   const all = offers?.length ?? 0;
   if (!all) return "No offers yet";
@@ -167,6 +204,8 @@ export function deskState({ rows, error, loading }) {
 const DENIED = "Your role can't save this. Nothing was changed.";
 export function saveRefusal(e, message) {
   const raw = String(e?.message ?? "");
+  // owner only refusals carry the page's own words (docs/admin/PLANS_BACKEND.md section 4)
+  if (/OWNER_ONLY/.test(raw) && message) return `${String(message).trim().replace(/\.$/, "")}. Nothing was changed.`;
   if (e?.status === 401 || e?.status === 403 || e?.code === "42501" || /NOT_ALLOWED|OWNER_ONLY/.test(raw)) return DENIED;
   const refused = Boolean(e?.code) || (typeof e?.status === "number" && e.status < 500);
   if (!refused) return "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
@@ -178,8 +217,9 @@ export function saveRefusal(e, message) {
 // (owner decision E8). Each BIL-8 limit a plan doesn't have yet says so in grey: never unlimited, never 0.
 export const NOT_BUILT = "Not built yet";
 const NOT_BUILT_LIMITS = ["Callbacks per period", "Lead call sequences per period", "AI messaging conversations", "AI drafts", "Premium features"];
-export function planFactRows(plan) {
-  if (!plan) return [];
+export const NO_PLAN_LIMIT = "No plan saved, so no limit is enforced";
+export function planFactRows(plan, { noPlan = false } = {}) {
+  if (!plan) return noPlan ? [["Plan", "No plan saved"], ["Limits", NO_PLAN_LIMIT]] : [];
   return [...planFacts(plan).filter(([k]) => k !== "Business locations"), ...NOT_BUILT_LIMITS.map((k) => [k, NOT_BUILT])];
 }
 

@@ -17,7 +17,7 @@ import { isUnknownAction } from "./businessList.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
-import { OFFER_CHIPS, PAYMENTS_OFF, PAYMENTS_ON, blankOffer, offerReady, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
+import { OFFER_CHIPS, PAYMENTS_OFF, PAYMENTS_ON, blankOffer, offerReady, offerCountsFrom, readOffersPage, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -77,7 +77,7 @@ const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America
 
 const ERRORS = {
   NOT_ALLOWED: "Only Zella Voice admins can do this.",
-  OWNER_ONLY: "Only a Zella Voice owner can do this.",
+  OWNER_ONLY: "Only a Zella Voice owner can create or change offers.",
   SECOND_PERSON_NEEDED: "Another Zella Voice owner has to approve an offer you submitted.",
   NOTE_REQUIRED: "Add a short note explaining why.",
   TERMS_LOCKED: "The terms of a submitted offer can't change. Move it back to draft first, or end it and create a new one.",
@@ -179,8 +179,10 @@ export default function OffersPage({ onOpenBusiness }) {
     try {
       let next = null;
       if (!legacy.current) {
-        try { next = await callOwnerFunction("offers_page", {}); }
-        catch (err) { if (!isUnknownAction(err)) throw err; legacy.current = true; }
+        // null: this server's database hasn't got offers_page yet (docs/admin/PLANS_BACKEND.md)
+        try { next = readOffersPage(await callOwnerFunction("offers_page", { status: "all", page: 0, size: 100 })); }
+        catch (err) { if (!isUnknownAction(err)) throw err; }
+        if (!next) legacy.current = true;
       }
       if (!next) next = await rpc("zella_offers_list");
       // an answer without a list of offers is an error, never "no offers"
@@ -196,6 +198,16 @@ export default function OffersPage({ onOpenBusiness }) {
     }
   }, []);
 
+  // who is signed in: a Zella Voice owner creates and changes offers; billing.manage may pause, end and archive
+  const [meAdmin, setMeAdmin] = useState(null);
+  const [userId, setUserId] = useState(null);
+  useEffect(() => {
+    let live = true;
+    callOwnerFunction("me_admin").then((m) => live && setMeAdmin(m)).catch(() => live && setMeAdmin(null));
+    supabase.auth.getSession().then(({ data }) => live && setUserId(data?.session?.user?.id ?? null)).catch(() => {});
+    return () => { live = false; };
+  }, []);
+
   useEffect(() => {
     load();
     callOwnerFunction("dashboard_data")
@@ -207,12 +219,13 @@ export default function OffersPage({ onOpenBusiness }) {
   }, [load]);
 
   const all = list?.offers ?? null;
-  const counts = offerCounts(all ?? []);
+  const counts = list?.totals ? offerCountsFrom(list.totals) : offerCounts(all ?? []);
   const rows = all ? offerRows(all, filter) : null;
   const state = deskState({ rows, error, loading });
   const caps = list?.capabilities ?? {};
   // BIL-1: creating, approving and changing offers is a Zella Voice owner's; the server refuses anyone else too
-  const isOwner = list?.is_owner === true;
+  const isOwner = list?.is_owner === true || meAdmin?.role === "zella_owner";
+  const canManageBilling = isOwner || Boolean(meAdmin?.permissions?.includes("billing.manage"));
   const shown = rows?.find((r) => r.id === openId) ?? null;
   const rowRefs = useRef(new Map());
   const focusRow = useRef(null);
@@ -332,8 +345,9 @@ export default function OffersPage({ onOpenBusiness }) {
               <OfferDetail
                 key={shown.id}
                 offerId={shown.id}
-                me={list?.me}
+                me={list?.me ?? userId}
                 isOwner={isOwner}
+                canManageBilling={canManageBilling}
                 caps={caps}
                 lookups={lookups}
                 onBack={wide ? null : back}
@@ -686,11 +700,14 @@ const REDEMPTION = {
 
 // The chosen offer, in the desk's right column (or on its own with Back on a phone). Every action is the server's
 // (zella_offer_transition, zella_offer_apply_admin, zella_offer_set_redemption) and shows only to a Zella Voice owner.
-function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onChanged, onOpenBusiness }) {
+function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, lookups, onBack, onEdit, onChanged, onOpenBusiness }) {
   const mayChange = isOwner;
+  // pause, end and archive stay open to every billing.manage admin; the rest is a Zella Voice owner's
+  const mayRun = mayChange || canManageBilling;
   const titleRef = useRef(null);
   // on a phone the list is gone once an offer opens: focus its title so the reader starts here
-  useEffect(() => { if (onBack) titleRef.current?.focus(); }, [onBack]);
+  const phone = Boolean(onBack);   // once when it opens, not on every render (onBack is a new function each time)
+  useEffect(() => { if (phone) titleRef.current?.focus(); }, [phone]);
   const [data, setData] = useState(null);
   const [audience, setAudience] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -745,6 +762,7 @@ function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onCh
       // only what the server confirmed; while payments are off nothing is charged, and the words say so (NN-11)
       const later = caps?.billing ? "It waits for the business's next payment." : "Payments aren't connected, so nothing is charged yet.";
       if (res?.ok) setResult(res.repeat ? "This was already applied. Nothing new was recorded." : `Applied and recorded. ${later}`);
+      // one_per_year: the database's own words (one discount a year); anything else in its words too
       else setError(`${res?.message ?? "Couldn't apply this offer"}. Nothing was changed.`.replace("..", "."));
       setApplyTo("");
       setApplyNote("");
@@ -752,7 +770,7 @@ function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onCh
       await load();
       onChanged();
     } catch (err) {
-      setError(saveRefusal(err, friendly(err)));
+      setError(saveRefusal(err, /OWNER_ONLY/.test(String(err?.message)) ? "Only a Zella Voice owner can give a business a discount." : friendly(err)));
     } finally {
       setBusy(false);
     }
@@ -791,6 +809,7 @@ function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onCh
   const s = o.status;
   const ownSubmission = Boolean(o.submitted_by) && o.submitted_by === me;
   const canApprove = mayChange && s === "pending_approval" && !ownSubmission;
+  const OWNER_ACTIONS = new Set(["submit", "approve", "reject", "resume", "back_to_draft"]);
   const actions = [
     s === "draft" && { action: "submit", label: o.needs_approval_now ? "Submit for approval" : "Submit and schedule", primary: true },
     canApprove && { action: "approve", label: "Approve", primary: true },
@@ -800,7 +819,7 @@ function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onCh
     ["scheduled", "pending_approval"].includes(s) && { action: "back_to_draft", label: "Back to draft" },
     ["active", "paused", "scheduled"].includes(s) && { action: "end_now", label: "End now", danger: true },
     ["draft", "paused", "expired"].includes(s) && { action: "archive", label: "Archive" },
-  ].filter(Boolean);
+  ].filter(Boolean).filter((a) => (OWNER_ACTIONS.has(a.action) ? mayChange : mayRun));
 
   return (
     <section className="sp-preview sp-docpanel pd-panel" role="region" aria-labelledby="pd-offer-title">
@@ -836,11 +855,13 @@ function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onCh
         {error && <div className="owner-form-error" role="alert">{error}</div>}
         {result && <div className="owner-form-success" role="status">{result}</div>}
 
-        {isOwner && (
+        {(mayChange || actions.length > 0) && (
         <div className="ic-actions of-actions">
-          <button type="button" className="owner-secondary-button" onClick={() => onEdit(offerId)} disabled={busy || s === "archived"}>
-            {s === "draft" ? "Edit" : "Edit wording"}
-          </button>
+          {mayChange && (
+            <button type="button" className="owner-secondary-button" onClick={() => onEdit(offerId)} disabled={busy || s === "archived"}>
+              {s === "draft" ? "Edit" : "Edit wording"}
+            </button>
+          )}
           {actions.map((a) => (
             <button key={a.action} type="button" disabled={busy}
               className={a.danger ? "owner-secondary-button sp-quiet-danger" : "owner-secondary-button"}
@@ -851,7 +872,7 @@ function OfferDetail({ offerId, me, isOwner, caps, lookups, onBack, onEdit, onCh
         </div>
         )}
 
-        {ask && mayChange && (
+        {ask && mayRun && (
           <div className={`bd-confirm ${ask.danger ? "danger" : ""}`}>
             <h3>{ask.label}?</h3>
             <p>

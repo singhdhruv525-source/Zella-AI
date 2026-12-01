@@ -54,7 +54,7 @@ test("rows from today's business_plans_list: name, plan, price from minor units,
   const rows = planRows(legacy);
   assert.equal(rows.length, 3);
   assert.deepEqual(rows[0], {
-    id: "b1", businessId: "b1", name: "Harbor Law Group", plan: "Pro", version: "Version 3", price: "$399.00 a year", businesses: "1 business",
+    id: "b1", businessId: "b1", name: "Harbor Law Group", plan: "Pro", version: "Version 3", price: "$399.00 a year", businesses: "",
     status: { word: "Active", tone: "success" }, state: "", row: legacy.businesses[0],
   });
   assert.equal(planRows({ ...legacy, businesses: [{ ...legacy.businesses[2], businessState: "suspended" }] })[0].state, "Business suspended");
@@ -64,27 +64,17 @@ test("rows from today's business_plans_list: name, plan, price from minor units,
   assert.equal(rows[2].version, "");
 });
 
-test("rows from the coming plans_page action read the same way", () => {
-  const rows = planRows({ rows: [{ id: "p1", name: "Pro", version: 4, price_minor: 9900, currency: "USD", interval: "monthly", businesses: 12, status: "active" }], total: 1 });
-  assert.equal(rows[0].name, "Pro");
-  assert.equal(rows[0].price, "$99.00 a month");
-  assert.equal(rows[0].version, "Version 4");
-  assert.equal(rows[0].businesses, "12 businesses");
-  assert.deepEqual(rows[0].status, { word: "Active", tone: "success" });
-});
-
 test("an answer without a list is an error, never 'no plans'", () => {
   assert.throws(() => readPlansPage(null));
   assert.throws(() => readPlansPage({ businesses: "x", total: 1 }));
   assert.throws(() => readPlansPage({ rows: [] }));
   assert.equal(readPlansPage(legacy).mode, "legacy");
-  assert.equal(readPlansPage({ rows: [], total: 0, counts: {} }).mode, "page");
+  assert.equal(readPlansPage({ rows: [], total: 0, totals: {} }).mode, "page");
 });
 
 test("chips only when the server counted them; the head count in words", () => {
   assert.deepEqual(planChips(null), []);
-  const chips = planChips({ all: 9, active: 4, trial: 1, attention: 2, no_plan: 2 });
-  assert.deepEqual(chips.map((c) => [c.key, c.count]), PLAN_CHIPS.map(([k]) => [k, { all: 9, active: 4, trial: 1, attention: 2, no_plan: 2 }[k]]));
+  assert.equal(PLAN_CHIPS[0][0], "all");
   assert.equal(planCountText(legacy), "3 businesses, 2 with a plan");
   assert.equal(planCountText({ total: 1, withPlan: null }), "1 business");
   assert.equal(planCountText(null), "");
@@ -287,4 +277,75 @@ test("the CSV gets plain amounts in the currency's own minor units (JPY has none
   assert.equal(decimalText(null, "USD"), "");
   assert.doesNotMatch(src("OffersPage.jsx"), /toFixed\(2\)/);
   assert.match(src("OffersPage.jsx"), /zella-voice-offers-/);
+});
+
+// the backend contract (docs/admin/PLANS_BACKEND.md, branch claude/plans-backend)
+import { offerCountsFrom, planChipFilter, readOffersPage } from "../src/admin/plans.js";
+
+const pageAnswer = {
+  available: true, view: "business", page: 0, size: 25, total: 2,
+  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { base: 400, pro: 612 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
+  rows: [
+    { business_id: "b1", business_name: "Alpha Plumbing", business_state: "active",
+      plan: { id: "p", name: "Pro", tier: "pro", current_version: 3, versions: 3, in_force_version: 2, status: "next_period",
+        price: { amount_minor: 23456, currency: "USD", interval: "monthly" }, setup_fee: { amount_minor: 0, currency: "USD" }, overage_per_minute: null,
+        limits: { minutes: 600, texts: 500, emails: 1000, team_seats: 3, phone_numbers: 1, locations: 1, languages: ["en"], trial_enabled: false } },
+      subscription: { status: "past_due" } },
+    { business_id: "b2", business_name: "Beta Salon", business_state: "cancelled", plan: null, subscription: null },
+  ],
+};
+
+test("plans_page: unavailable means the older read; rows read like today's, with the version in force", () => {
+  assert.equal(readPlansPage({ available: false }), null);
+  const a = readPlansPage(pageAnswer);
+  assert.equal(a.mode, "page");
+  const rows = planRows(a);
+  assert.equal(rows[0].name, "Alpha Plumbing");
+  assert.equal(rows[0].price, "$234.56 a month");
+  assert.equal(rows[0].version, "Version 3, from the next billing date (version 2 now)");
+  assert.deepEqual(rows[0].status, { word: "Payment failed", tone: "danger" });
+  assert.equal(rows[0].row.plan.minutes, 600);
+  assert.equal(rows[1].plan, "No plan saved");
+  assert.equal(rows[1].state, "Business canceled");
+  assert.equal(planCountText(a), "1,240 businesses, 1,012 with a plan");
+});
+
+test("plans_page chips: counts from the server's totals; each chip asks the server for its filter", () => {
+  const chips = planChips(readPlansPage(pageAnswer).totals);
+  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["base", "Base", 400], ["pro", "Pro", 612], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
+  assert.deepEqual(planChipFilter("no_plan"), { plan: "none" });
+  assert.deepEqual(planChipFilter("pro"), { tier: "pro" });
+  assert.deepEqual(planChipFilter("past_due"), { subscription: "past_due" });
+  assert.deepEqual(planChipFilter("all"), {});
+});
+
+test("a business without a plan has no limit, in words, never a number", () => {
+  const rows = Object.fromEntries(planFactRows(null, { noPlan: true }));
+  assert.equal(rows.Limits, "No plan saved, so no limit is enforced");
+});
+
+test("offers_page: unavailable means the older read; rows and counts from the server", () => {
+  assert.equal(readOffersPage({ available: false }), null);
+  const a = readOffersPage({ available: true, total: 1, totals: { all: 3, draft: 1, pending_approval: 0, scheduled: 0, active: 1, paused: 0, expired: 1, archived: 0 },
+    rows: [{ id: "o1", name: "Spring", status: "active", summary: "15% off", code: "SPRING", max_redemptions: 100, redemptions: { pending: 1, confirmed: 1, total: 3 } }] });
+  assert.equal(a.offers[0].claims, 2);
+  assert.equal(offerRows(a.offers, "all")[0].claims, "2 of 100 claimed, 1 paid");
+  assert.equal(offerCountsFrom(a.totals).open, 2);
+  assert.throws(() => readOffersPage({ rows: "x" }));
+});
+
+test("owner only and one discount a year, in words", () => {
+  assert.equal(saveRefusal({ code: "P0001", message: "OWNER_ONLY" }, "Only a Zella Voice owner can create or change offers."), "Only a Zella Voice owner can create or change offers. Nothing was changed.");
+  const o = src("OffersPage.jsx");
+  assert.match(o, /OWNER_ONLY: "Only a Zella Voice owner can create or change offers\."/);
+  assert.match(o, /one_per_year/);
+  // billing admins keep pause, end and archive
+  assert.match(o, /const mayRun = mayChange \|\| canManageBilling/);
+});
+
+test("on a phone the detail takes focus once when it opens, not on every render", () => {
+  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) {
+    assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
+    assert.match(src(f), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/, f);
+  }
 });
