@@ -184,5 +184,46 @@ P2=$(policies); out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_
 printf '%s\n' "$DEF" | "${P[@]}" -f - > /dev/null
 [ "$(policies)" = "$POL_AFTER" ] && [ -z "$(missing)" ] && ok "reapplied state equals the first apply" || bad "reapply"
 
+# ---------- production's backup tables (owner decision S1): optional, protected, restored exactly ----------
+# backup_20261104_presets, _records and _types exist only in production. Fakes here: presets with row security OFF,
+# grants to anon and authenticated (table and column) and a permissive policy; records like production (on, no grants);
+# types missing (the file must skip it without refusing).
+BK="'backup_20261104_presets','backup_20261104_records','backup_20261104_types'"
+state() { policies; q "select coalesce(string_agg(format('%s rls=%s force=%s', relname, relrowsecurity, relforcerowsecurity), E'\n' order by relname), '')
+  from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r','p')"
+  q "select coalesce(string_agg(format('%s %s %s %s %s %s', c.relname, g.col, g.grantee::regrole, g.grantor::regrole, g.privilege_type, g.is_grantable), E'\\n' order by c.relname, g.col, g.grantee::regrole::text, g.privilege_type), '')
+  from pg_class c cross join lateral (select '-'::name col, x.* from aclexplode(c.relacl) x union all
+    select a.attname, x.* from pg_attribute a cross join lateral aclexplode(a.attacl) x where a.attrelid = c.oid and a.attnum > 0) g
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')"; }
+rollback || bad "rollback before the backup table checks"
+q "create table public.backup_20261104_presets (id int primary key, payload text)" > /dev/null
+q "insert into public.backup_20261104_presets values (1, 'x')" > /dev/null
+q "grant select on public.backup_20261104_presets to anon; grant select, insert on public.backup_20261104_presets to authenticated; grant update (payload) on public.backup_20261104_presets to authenticated" > /dev/null
+q "create policy bk_read on public.backup_20261104_presets for select to authenticated using (true)" > /dev/null
+q "create table public.backup_20261104_records (id int primary key); alter table public.backup_20261104_records enable row level security" > /dev/null
+S0=$(state)
+r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets")
+[ "$r" = "1" ] && ok "backups before: a fake backup table with row security off and grants is readable by an aal1 session (the exposure S1 closes)" || bad "backup fixture: $r"
+out=$("${P[@]}" -f "$MIG" 2>&1); code=$?
+[ $code = 0 ] && [[ "$out" == *"protected: backup_20261104_presets, backup_20261104_records"* && "$out" == *"not present: backup_20261104_types"* ]] \
+  && ok "applies with two backup tables present and one missing, and says which were protected" || bad "backup apply ($code): $(echo "$out" | grep -m2 -E 'ERROR|NOTICE')"
+r=$(q "select string_agg(format('%s:%s', c.relname, c.relrowsecurity), ' ' order by c.relname) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname in ($BK)")
+r2=$(q "select count(*) from pg_class c cross join lateral aclexplode(c.relacl) x where c.relname in ($BK) and x.grantee in ('anon'::regrole, 'authenticated'::regrole)")
+r3=$(q "select count(*) from pg_attribute a join pg_class c on c.oid = a.attrelid cross join lateral aclexplode(a.attacl) x where c.relname in ($BK) and x.grantee in ('anon'::regrole, 'authenticated'::regrole)")
+[ "$r" = "backup_20261104_presets:t backup_20261104_records:t" ] && [ "$r2" = 0 ] && [ "$r3" = 0 ] && ok "backups: row security on, no table or column grant left to anon or authenticated" || bad "backups protected: $r / $r2 / $r3"
+r=$(q "select count(*) from pg_policies p join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
+  join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass where p.policyname = 'zella_mfa_required' and p.tablename in ($BK)
+  and p.permissive = 'RESTRICTIVE' and p.roles = '{authenticated}' and d.description like 'zella_mfa_policy_gap:%'")
+[ "$r" = 2 ] && [ -z "$(missing)" ] && ok "backups carry the marked MFA policy; the guard finds no table without it" || bad "backup policies: $r, missing: $(missing)"
+r=$(as "$E" aal2 "select count(*) from public.backup_20261104_presets"); r2=$(as "" anon "select 1")
+[[ "$r" == ERR:*permission* ]] && ok "backups: even an aal2 member is refused now" || bad "backup read after: $r"
+r=$(q "select string_agg(format('%s rls=%s grants=%s', tbl, rls_was_on, coalesce(array_length(prior_grants, 1), 0)), ' ' order by tbl) from public.zella_mfa_policy_gap_prior")
+[ "$r" = "backup_20261104_presets rls=f grants=4 backup_20261104_records rls=t grants=0" ] && ok "the previous state is recorded for the rollback ($r)" || bad "recorded: $r"
+S1=$(state); apply && [ "$(state)" = "$S1" ] && ok "backups: applies again and changes nothing (the recorded previous state isn't overwritten)" || bad "backup second apply"
+rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback restores row security, table and column grants and policies exactly, and removes its record table" || bad "backup rollback: $(diff <(echo "$S0") <(state) | head -6)"
+rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback runs twice" || bad "backup second rollback"
+r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets"); [ "$r" = "1" ] && ok "backups: after rollback the previous access is back exactly (aal1 reads again)" || bad "backup after rollback: $r"
+q "drop table public.backup_20261104_presets, public.backup_20261104_records" > /dev/null
+
 echo; echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

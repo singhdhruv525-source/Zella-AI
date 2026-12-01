@@ -3,6 +3,8 @@
 -- zella_mfa_required policy that was there before the file ran (it skipped those, unmarked) is kept, and so is every
 -- other policy. It refuses (VERSION_MISMATCH) if zella_mfa_satisfied() is not the version the file was written for,
 -- and refuses (DRIFT) if a marked policy no longer has the file's form. No data is touched. Safe to run twice.
+-- Production's backup tables (owner decision S1) are restored from public.zella_mfa_policy_gap_prior: row security on
+-- or off, grants to anon and authenticated, policies, exactly as before; then that record table is dropped.
 -- After it, those 60 tables are back to their previous policies: an aal1 session of a person with two step sign in
 -- set up can again read the nine of them that signed in people may read (see docs/admin/MFA_POLICY_GAP.md).
 begin;
@@ -49,6 +51,48 @@ begin
   for r in select tablename from zt_mfa_gap_ours order by 1 loop
     execute format('drop policy zella_mfa_required on public.%I', r.tablename);
   end loop;
+end $$;
+
+-- Production's backup tables (owner decision S1): put each back exactly as zella_mfa_policy_gap_prior recorded it, its
+-- grants to anon and authenticated (table and column) and row security on or off as it was, drop the marked policy,
+-- then drop the record table. This can turn row security OFF again on a backup table: that is its exact previous state,
+-- restored on purpose by this rollback only (owner decision S1); it needs the owner's approval like every rollback.
+do $$
+declare
+  backups constant text[] := array['backup_20261104_presets', 'backup_20261104_records', 'backup_20261104_types'];
+  r record; g text; f text[]; bad text;
+begin
+  if to_regclass('public.zella_mfa_policy_gap_prior') is null then
+    -- nothing recorded: no backup table may carry this file's marked policy
+    select string_agg(p.tablename, ', ') into bad from pg_policies p
+      join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
+      join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass and d.objsubid = 0
+     where p.schemaname = 'public' and p.policyname = 'zella_mfa_required' and p.tablename = any (backups) and d.description like 'zella_mfa_policy_gap:%';
+    if bad is not null then raise exception 'DRIFT: % carries this file''s policy but no previous state is recorded; roll back by hand', bad; end if;
+    return;
+  end if;
+  if obj_description('public.zella_mfa_policy_gap_prior'::regclass, 'pg_class') is distinct from
+     'zella_mfa_policy_gap: previous state of the backup tables, for sql/rollback/zella_mfa_policy_gap_rollback.sql' then
+    raise exception 'DRIFT: public.zella_mfa_policy_gap_prior is not this file''s record table; roll back by hand';
+  end if;
+  for r in select * from public.zella_mfa_policy_gap_prior where tbl = any (backups) order by tbl loop
+    continue when to_regclass(format('public.%I', r.tbl)) is null;
+    if exists (select 1 from pg_policies p
+                 join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
+                 join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass and d.objsubid = 0
+                where p.schemaname = 'public' and p.tablename = r.tbl and p.policyname = 'zella_mfa_required' and d.description like 'zella_mfa_policy_gap:%') then
+      execute format('drop policy zella_mfa_required on public.%I', r.tbl);
+    end if;
+    foreach g in array r.prior_grants loop
+      f := string_to_array(g, '|');   -- column, privilege, grantee, grantable
+      if f[2] !~ '^[A-Z]+$' or f[3] not in ('anon', 'authenticated') then raise exception 'DRIFT: unexpected recorded grant %', g; end if;
+      execute format('grant %s%s on public.%I to %I%s', f[2], case when f[1] = '' then '' else format(' (%I)', f[1]) end, r.tbl, f[3],
+                     case when f[4] = 'true' then ' with grant option' else '' end);
+    end loop;
+    if not r.rls_was_on then execute format('alter table public.%I disable row level security', r.tbl); end if;
+    raise notice 'zella_mfa_policy_gap rollback: % restored (row security %, % grants)', r.tbl, case when r.rls_was_on then 'on' else 'off' end, coalesce(array_length(r.prior_grants, 1), 0);
+  end loop;
+  drop table public.zella_mfa_policy_gap_prior;
 end $$;
 
 commit;

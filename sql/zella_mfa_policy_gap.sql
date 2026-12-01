@@ -25,9 +25,11 @@
 --   select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
 --   and c.relrowsecurity and not exists (select 1 from pg_policies p where p.schemaname = 'public'
 --   and p.tablename = c.relname and p.policyname = 'zella_mfa_required');
--- (production also has three manual backup tables, backup_20261104_*, which this file doesn't touch).
+-- Production's three backup tables (owner decision S1) are protected in the second block below, when present: row
+-- security on, grants to anon and authenticated revoked, the marked policy; their previous state goes into the new
+-- server only table public.zella_mfa_policy_gap_prior, which the rollback restores from and then drops.
 -- Rollback: sql/rollback/zella_mfa_policy_gap_rollback.sql (drops only the policies this file added).
--- Never disables row security; adds no permissive policy (SEC-8); no grant changes.
+-- Never disables row security; adds no permissive policy (SEC-8); the only grant change is the revoke on the backups.
 begin;
 
 do $$
@@ -78,6 +80,74 @@ begin
     execute format('comment on policy zella_mfa_required on public.%I is %L', t,
       'zella_mfa_policy_gap: two step sign in rule (sql/zella_mfa_enforcement.sql), added by sql/zella_mfa_policy_gap.sql');
   end loop;
+end $$;
+
+-- Production's three manual backup tables (owner decision S1, 1 Dec 2026): kept, and protected like the rest. They
+-- exist only in production, so each missing one is skipped. For each present one: its previous state is recorded in
+-- zella_mfa_policy_gap_prior (row security on or off, every table and column grant to anon and authenticated), then
+-- row security is turned on, those grants are revoked and the marked policy is added. The rollback restores each from
+-- that record exactly and drops the record table. Nothing in the tables' rows is read or changed.
+do $$
+declare
+  backups constant text[] := array['backup_20261104_presets', 'backup_20261104_records', 'backup_20261104_types'];
+  t text; g record; done text[] := '{}'; absent text[] := '{}'; bad text;
+begin
+  select string_agg(x, ', ') into bad from unnest(backups) x join pg_class c on c.relname = x and c.relnamespace = 'public'::regnamespace
+   where c.relkind not in ('r', 'p');
+  if bad is not null then raise exception 'VERSION_MISMATCH: not a table: %', bad; end if;
+  -- a grant made by someone else can't be put back exactly by this file's rollback: stop instead
+  select string_agg(distinct c.relname, ', ') into bad
+    from pg_class c cross join lateral (select ''::name attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable from aclexplode(c.relacl) x
+                   union all
+                   select a.attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable from pg_attribute a cross join lateral aclexplode(a.attacl) x
+                    where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) gr
+   where c.relnamespace = 'public'::regnamespace and c.relname = any (backups)
+     and gr.grantee in ('anon'::regrole, 'authenticated'::regrole) and gr.grantor <> current_user::regrole;
+  if bad is not null then raise exception 'VERSION_MISMATCH: % has grants to anon or authenticated made by another role', bad; end if;
+
+  foreach t in array backups loop
+    if to_regclass(format('public.%I', t)) is null then absent := absent || t; continue; end if;
+    if to_regclass('public.zella_mfa_policy_gap_prior') is null then
+      create table public.zella_mfa_policy_gap_prior (
+        tbl text primary key,
+        rls_was_on boolean not null,
+        prior_grants text[] not null,   -- 'column|privilege|grantee|grantable', column empty for a table grant
+        recorded_at timestamptz not null default now());
+      comment on table public.zella_mfa_policy_gap_prior is 'zella_mfa_policy_gap: previous state of the backup tables, for sql/rollback/zella_mfa_policy_gap_rollback.sql';
+      revoke all on public.zella_mfa_policy_gap_prior from public, anon, authenticated;
+      alter table public.zella_mfa_policy_gap_prior enable row level security;
+      create policy zella_mfa_required on public.zella_mfa_policy_gap_prior as restrictive for all to authenticated
+        using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
+    end if;
+    insert into public.zella_mfa_policy_gap_prior (tbl, rls_was_on, prior_grants)
+    select t, c.relrowsecurity,
+           coalesce((select array_agg(format('%s|%s|%s|%s', gr.attname, gr.privilege_type, gr.grantee::regrole, gr.is_grantable) order by gr.attname, gr.privilege_type, gr.grantee::regrole::text)
+                       from (select ''::name attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable from aclexplode(c.relacl) x
+                   union all
+                   select a.attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable from pg_attribute a cross join lateral aclexplode(a.attacl) x
+                    where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) gr
+                      where gr.grantee in ('anon'::regrole, 'authenticated'::regrole)), '{}')
+      from pg_class c where c.oid = format('public.%I', t)::regclass
+    on conflict (tbl) do nothing;   -- run again: the first record is the previous state
+    execute format('alter table public.%I enable row level security', t);
+    for g in select gr.privilege_type, gr.grantee::regrole::text grantee, gr.attname
+               from pg_class c cross join lateral (select ''::name attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable from aclexplode(c.relacl) x
+                   union all
+                   select a.attname, x.grantor, x.grantee, x.privilege_type, x.is_grantable from pg_attribute a cross join lateral aclexplode(a.attacl) x
+                    where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) gr
+              where c.oid = format('public.%I', t)::regclass and gr.grantee in ('anon'::regrole, 'authenticated'::regrole) loop
+      if g.attname = '' then execute format('revoke %s on public.%I from %I', g.privilege_type, t, g.grantee);
+      else execute format('revoke %s (%I) on public.%I from %I', g.privilege_type, g.attname, t, g.grantee); end if;
+    end loop;
+    if not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t and p.policyname = 'zella_mfa_required') then
+      execute format('create policy zella_mfa_required on public.%I as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))', t);
+      execute format('comment on policy zella_mfa_required on public.%I is %L', t,
+        'zella_mfa_policy_gap: two step sign in rule (sql/zella_mfa_enforcement.sql), added by sql/zella_mfa_policy_gap.sql');
+    end if;
+    done := done || t;
+  end loop;
+  raise notice 'zella_mfa_policy_gap backup tables protected: %; not present: %',
+    coalesce(nullif(array_to_string(done, ', '), ''), 'none'), coalesce(nullif(array_to_string(absent, ', '), ''), 'none');
 end $$;
 
 commit;

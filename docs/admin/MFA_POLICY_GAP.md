@@ -126,7 +126,7 @@ the policy**.
 | `zella_migration_values` | platform | none (no grant, no policy) | definer functions only |
 | `zella_text_archive` | platform | none (no grant, no policy) | definer functions only |
 
-Totals: 34 tenant, 8 mixed, 18 platform. **60 found, 60 fixed, 0 excluded.**
+Totals: 34 tenant, 8 mixed, 18 platform. **60 found, 60 fixed, 0 excluded**, plus production's 3 backup tables (below).
 
 ## Why none is excluded
 
@@ -135,10 +135,30 @@ The architecture's rule is the policy on **every** table with row security (§6.
 a later file adds a grant and a permissive policy and forgets the two step rule. The policy can't widen access, so
 adding it where nothing is granted is harmless.
 
-Not covered by this file: production's three manual backup tables `backup_20261104_presets`, `_records`, `_types`
-(row security on, no policies, no API grants; outside the repo's build, so not tested here). The migration names its
-60 tables explicitly and never loops over "every table", so it can't touch them. Adding the policy to them, or
-dropping them, is the owner's decision.
+## Production's backup tables (owner decision S1)
+
+Production also has three manual backup tables, `backup_20261104_presets`, `_records` and `_types` (data copies made
+on 4 Nov 2026; recorded as row security on, no policies, no API grants). The owner decided to keep them and protect
+them the same way; deleting them needs a separate approval. They are not in the repo's build, so the migration treats
+them as an optional list: each missing one is skipped without refusing, and the file's output says which were
+protected and which were not present. For each present one it:
+
+1. records its previous state in `public.zella_mfa_policy_gap_prior` (row security on or off, and every table and
+   column grant to `anon` and `authenticated`, with grant option), once: a second run keeps the first record;
+2. turns row security on if it was off;
+3. revokes every table and column grant to `anon` and `authenticated`;
+4. adds the marked `zella_mfa_required` policy (unless the table already has one).
+
+It refuses (`VERSION_MISMATCH`) if a backup name is not a table, or if a grant to `anon` or `authenticated` was made by
+another role (the rollback could not put it back exactly). The record table itself has row security on, no grants to
+`anon` or `authenticated`, and the policy. The rollback restores each backup table from the record (grants, row
+security on or off, its other policies untouched, the marked policy dropped) and then drops the record table. No row
+of the backups is read or changed.
+
+Tested with fake backup tables in the isolated database: one with row security off, table and column grants to both
+roles and a permissive policy; one like production; one missing. Apply, apply again, check, roll back, roll back
+again: policies, row security and every grant (with grantor) are exactly as before. The rest of the suite runs
+without them.
 
 ## Observations, not changed here
 
@@ -162,4 +182,4 @@ Rollback `sql/rollback/zella_mfa_policy_gap_rollback.sql` (run with `sql/rollbac
 refuses on a changed helper (`VERSION_MISMATCH`) or a changed policy (`DRIFT`). Tested to restore `pg_policies`
 exactly.
 
-Tests: `tests/mfa_policy_gap/run.sh` (34 checks).
+Tests: `tests/mfa_policy_gap/run.sh` (44 checks: 34 without backup tables, 10 with fake ones).
