@@ -10,6 +10,8 @@ import { vitalTiles } from "./business/vitals";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
+import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
+import { checksOf, journeyOf, nextStepOf } from "./business/journey.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
@@ -203,6 +205,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
   // step: the wizard step to open (wizardProgress.js), or none for where setup resumes
+  // the same journey and next step as the Businesses desk's preview (journey.js, from the server's checks)
+  const checks = checksOf(data);
+  const nextStep = nextStepOf(checks.rows, checks.live);
   const openSetup = (id = b.id, step = null) => {
     setSetupStep(step);
     if (isLive) setPending("editLive"); else onOpenSetup(id, step);
@@ -263,6 +268,13 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           )}
           <ManageMenu items={manageItems} disabled={busy} />
         </div>
+      </div>
+      <div className="sp-page-journey">
+        <JourneyBar steps={journeyOf(checks.rows, checks.live)} />
+        {!isCancelled && (
+          <NextStep step={nextStep} canManage={canManage} noOpen
+            onDo={() => (nextStep.action.tab ? setTab(nextStep.action.tab) : nextStep.action.setup ? openSetup() : null)} />
+        )}
       </div>
       <dl className="bd-vitals">
         {vitalTiles(data).map((t) => (

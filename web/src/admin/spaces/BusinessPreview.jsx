@@ -30,8 +30,9 @@ export function JourneyBar({ steps }) {
 }
 
 // step: nextStepOf(...); onDo: runs its action; canManage: setup is only offered to admins who may manage businesses
-export function NextStep({ step, onDo, canManage }) {
-  const hideButton = step.action.setup && !canManage;
+// noOpen: on the business's own page, where "Open full page" would go nowhere
+export function NextStep({ step, onDo, canManage, noOpen = false }) {
+  const hideButton = (step.action.setup && !canManage) || (noOpen && step.action.open);
   return (
     <div className="sp-next">
       <div><b>{step.title}</b><span>{step.note}</span></div>

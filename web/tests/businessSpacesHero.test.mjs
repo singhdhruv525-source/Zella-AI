@@ -28,3 +28,14 @@ test("the server sends the identity with the business's industry and with the wi
   assert.match(fn("detail.ts"), /industryIdentity: industryResult\.data\?\.identity \?\? null/);
   assert.match(fn("index.ts"), /\.select\("id, name, slug, is_active, identity"\)/);
 });
+
+// Desk with preview (owner decision 1 Dec 2026), Task 5: the page's top says what the preview says
+test("the business page's top: the same journey bar and next step as the desk's preview", () => {
+  const d = src("BusinessDetails.jsx");
+  assert.match(d, /import \{ JourneyBar, NextStep \} from "\.\/admin\/spaces\/BusinessPreview\.jsx";/);
+  assert.match(d, /const checks = checksOf\(data\);/);
+  assert.match(d, /<JourneyBar steps=\{journeyOf\(checks\.rows, checks\.live\)\} \/>/);
+  assert.match(d, /<NextStep step=\{nextStep\} canManage=\{canManage\}/);
+  // its button opens the tab on this page, or setup, or stays (already on the full page)
+  assert.match(d, /nextStep\.action\.tab \? setTab\(nextStep\.action\.tab\) : nextStep\.action\.setup \? openSetup\(\)/);
+});
