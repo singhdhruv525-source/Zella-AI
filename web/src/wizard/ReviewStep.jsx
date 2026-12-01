@@ -15,7 +15,7 @@ export function Readiness({ businessId }) {
     let live = true;
     supabase.rpc("zella_business_readiness", { p_business_id: businessId }).then(({ data: d, error: e }) => {
       if (!live) return;
-      if (e) setError(/could not find the function/i.test(e.message) ? "Readiness needs the latest Zella Voice update." : e.message);
+      if (e) setError(/could not find the function/i.test(e.message) ? "Readiness checks aren't switched on yet. Ask the Zella Voice team." : e.message);
       else setData(d);
     });
     return () => { live = false; };

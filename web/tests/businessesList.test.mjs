@@ -122,10 +122,10 @@ test("only an older server's Unknown action falls back; an odd answer is an erro
   assert.equal(isUnknownAction(Object.assign(new Error("Unknown action"), { status: 500 })), false);
   assert.equal(isUnknownAction(Object.assign(new Error("Something went wrong"), { status: 400 })), false);
   assert.equal(isUnknownAction(new Error("Failed to fetch")), false);
-  assert.throws(() => readList({}), /couldn't be read/);
-  assert.throws(() => readList({ rows: [] }), /couldn't be read/);
-  assert.throws(() => readList({ rows: [], total: 0 }), /couldn't be read/, "a missing industry list is unreadable, not an empty one");
-  assert.throws(() => legacyList({ businesses: [] }, "", EMPTY_FILTERS, 0), /couldn't be read/, "the older list without industries is unreadable too");
+  assert.throws(() => readList({}), /Businesses didn't load\. Try again\./);
+  assert.throws(() => readList({ rows: [] }), /Businesses didn't load\. Try again\./);
+  assert.throws(() => readList({ rows: [], total: 0 }), /Businesses didn't load\. Try again\./, "a missing industry list is unreadable, not an empty one");
+  assert.throws(() => legacyList({ businesses: [] }, "", EMPTY_FILTERS, 0), /Businesses didn't load\. Try again\./, "the older list without industries is unreadable too");
   const ok = readList({ rows: [{ id: "a" }], total: 30, page: 1, industries: [], stats: { totalBusinesses: 30 }, unavailable: ["lastCalls"] });
   assert.deepEqual([ok.mode, ok.total, ok.page, ok.unavailable], ["server", 30, 1, ["lastCalls"]]);
 });
@@ -152,7 +152,7 @@ test("the older server's list is filtered, sorted and paged here, with plans and
   assert.equal(legacyList(data, "", { ...EMPTY_FILTERS, sort: "name" }, 0).rows[0].name, "Shop 00");
   assert.equal(legacyList(data, "dental", EMPTY_FILTERS, 0).total, 15);   // the industry name is searched
   assert.deepEqual(first.unavailable, ["plans", "problems", "lastCalls"]);
-  assert.throws(() => legacyList({}, "", EMPTY_FILTERS, 0), /couldn't be read/);
+  assert.throws(() => legacyList({}, "", EMPTY_FILTERS, 0), /Businesses didn't load\. Try again\./);
 });
 
 test("businesses_list needs businesses.view and is wired in; dashboard_data no longer sends members (BIZ-29)", () => {

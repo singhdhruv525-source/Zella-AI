@@ -253,7 +253,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
               <Icon name="info" />
               <div>
                 <strong>Showing the older list</strong>
-                <p>The server hasn't been updated yet, so plans, problems and last calls aren't shown, and the list holds at most 1,000 businesses. Search and filters work on what was loaded.</p>
+                <p>Plans, problems and last calls aren't switched on for this list yet, and it holds at most 1,000 businesses. Search and filters work on what was loaded.</p>
               </div>
             </div>
           )}

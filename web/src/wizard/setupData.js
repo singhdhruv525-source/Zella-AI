@@ -242,7 +242,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
       detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
     { key: "owner", title: "Verification documents", ok: docsReady, required: setup.documentsAvailable,
-      detail: !setup.documentsAvailable ? "Document storage not set up yet (apply sql/zella_onboarding.sql)"
+      detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
         : docs.map((d) => `${d.label}: ${d.doc ? ({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] : "missing"}`).join(", ") },
     { key: "operations", title: "Hours & services", ok: openDays > 0 && missing.length === 0, required: true,
       detail: `${openDays} open day${openDays === 1 ? "" : "s"}, ${o.services.length} ${termFor(setup.terminology, o.services.length === 1 ? "service" : "services").toLowerCase()}${missing.length ? `, missing ${missing.join(", ")}` : ""}` },

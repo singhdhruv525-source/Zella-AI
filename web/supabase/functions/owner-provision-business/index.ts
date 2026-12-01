@@ -3016,7 +3016,7 @@ async function continuePlanUrl(businessId: string, cancelAt: string) {
 // must not undo the admin's action, but the result is reported back.
 async function sendToN8n(event: string, payload: Json) {
   const url = Deno.env.get("N8N_WEBHOOK_URL");
-  if (!url) return { sent: false, reason: "n8n is not connected yet (N8N_WEBHOOK_URL not set)" };
+  if (!url) return { sent: false, reason: "Email sending isn't switched on yet." };
 
   const secret = Deno.env.get("N8N_WEBHOOK_SECRET");
   try {
@@ -3031,10 +3031,10 @@ async function sendToN8n(event: string, payload: Json) {
     });
     return response.ok
       ? { sent: true, reason: null }
-      : { sent: false, reason: `n8n responded with ${response.status}` };
+      : { sent: false, reason: "The email service didn't accept it." };
   } catch (error) {
     console.error("n8n event failed", event, error);
-    return { sent: false, reason: "n8n could not be reached" };
+    return { sent: false, reason: "The email service couldn't be reached." };
   }
 }
 
@@ -3104,9 +3104,9 @@ async function businessCancel(admin: SupabaseClient, fields: Json) {
   let email = { sent: false, reason: null as string | null };
 
   if (!owner) {
-    email.reason = "This business has no owner email";
+    email.reason = "This business has no owner email.";
   } else if (!continueUrl) {
-    email.reason = "ZELLA_LINK_SECRET or ZELLA_APP_URL is not set";
+    email.reason = "Links to keep a plan aren't switched on yet.";
   } else {
     email = await sendToN8n("business.cancellation_scheduled", {
       business_id: businessId,

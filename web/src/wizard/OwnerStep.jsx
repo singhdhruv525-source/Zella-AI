@@ -48,8 +48,8 @@ export function DocumentsSection({ businessId, documents, available, onChange })
   if (!available) {
     return (
       <Section title="Verification documents" description="The business's registration and the owner's photo ID.">
-        <div className="wiz-note">
-          Document storage isn't set up yet. Apply <strong>sql/zella_onboarding.sql</strong>, then upload the documents here.
+        <div className="wiz-note" title="Needs sql/zella_onboarding.sql">
+          Document storage isn't switched on yet. Ask the Zella Voice team to switch it on, then upload the documents here.
           Until then setup can be finished without them.
         </div>
       </Section>

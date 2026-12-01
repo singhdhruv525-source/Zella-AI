@@ -50,7 +50,7 @@ export const isUnknownAction = (error) => error?.status === 400 && error?.messag
 export function readList(data) {
   // industries is always sent (an empty list is a real answer); a missing one is unreadable, never "no industries".
   if (!data || !Array.isArray(data.rows) || typeof data.total !== "number" || !Array.isArray(data.industries)) {
-    throw new Error("The server's answer couldn't be read. Try again.");
+    throw new Error("Businesses didn't load. Try again.");
   }
   return {
     mode: "server",
@@ -67,7 +67,7 @@ export function readList(data) {
 // Plans, problems and last calls are unknown (undefined), so they read "Not available", never "none".
 export function legacyList(data, search, f, page) {
   // as with readList, a missing industry list is unreadable, never "no industries"
-  if (!data || !Array.isArray(data.businesses) || !Array.isArray(data.industries)) throw new Error("The server's answer couldn't be read. Try again.");
+  if (!data || !Array.isArray(data.businesses) || !Array.isArray(data.industries)) throw new Error("Businesses didn't load. Try again.");
   const industries = data.industries;
   const nameOf = new Map(industries.map((i) => [i.id, i.name]));
   const all = data.businesses.map((b) => {

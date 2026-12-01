@@ -12,7 +12,7 @@ const SOURCE_WORDS = { website: "Website form", meta: "Facebook and Instagram", 
 // the Overview, AI receptionists and Integrations pages read: business_detail's `connections`.
 export function ConnectionsCard({ connections }) {
   if (!connections || !connections.available || !connections.state) {
-    return <Card title="Connections"><Empty>Not available right now. The Zella Voice update with this check isn't live yet.</Empty></Card>;
+    return <Card title="Connections"><Empty>Connection checks aren't switched on yet. Ask the Zella Voice team.</Empty></Card>;
   }
   const c = connections.state;
   const sources = (c.lead_sources ?? []).map((k) => SOURCE_WORDS[k] ?? humanize(k));

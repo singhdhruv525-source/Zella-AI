@@ -4,8 +4,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { callsTile } from "../src/business/vitals.js";
+import { languageError } from "../src/business/languagePlan.js";
+import { readList, legacyList } from "../src/businessList.js";
+import { NEEDS_YOU } from "../src/admin/needsYou.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const edge = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
+const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "VerificationQueue.jsx", "CreateBusinessWizard.jsx",
+  ...["ActionDialog.jsx", "ActivityTab.jsx", "AutomationsTab.jsx", "BillingTab.jsx", "CallsTab.jsx", "ConfigurationTab.jsx",
+    "LanguagesCard.jsx", "ManageMenu.jsx", "NotesCard.jsx", "OverviewCards.jsx", "OverviewTab.jsx", "PeopleTab.jsx", "PhoneTab.jsx",
+    "ReceptionistCards.jsx", "ReceptionistTab.jsx", "SupportTab.jsx", "goLiveReadiness.js", "journey.js", "languagePlan.js",
+    "readiness.js", "vitals.js"].map((f) => `business/${f}`),
+  ...["AutomationsStep.jsx", "BusinessStep.jsx", "IntegrationsStep.jsx", "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx",
+    "ReviewStep.jsx", "TeamStep.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`)];
+// Text people read: the source with comments, hover tips (title="...") and regex tests taken out.
+const shown = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "")
+  .replace(/title="[^"]*"/g, "").replace(/\/[^/\n]+\/[gimsuy]*\.test\(/g, "");   // and regex literals that read an error
 
 test("untrue claims: canceled data, recording, answering, suspended cards and automations", () => {
   const d = src("BusinessDetails.jsx");
@@ -36,4 +50,34 @@ test("untrue claims: canceled data, recording, answering, suspended cards and au
   const auto = src("business/AutomationsTab.jsx");
   assert.match(auto, /Messages go out only while texting and email are switched on for Zella Voice\./);
   assert.doesNotMatch(auto, /starts sending again/);
+});
+
+test("internal words: no settings names, file names, update talk or tool names on the Businesses screens", () => {
+  for (const f of SCREENS) {
+    const text = shown(src(f));
+    for (const bad of [/N8N_WEBHOOK_URL/, /VAPI_TELNYX/, /sql\/zella/, /database update/i, /Zella Voice update/, /through n8n/,
+      /\(Vapi\)/, /server hasn't been updated/, /server's answer/]) {
+      assert.doesNotMatch(text, bad, `${f}: ${bad}`);
+    }
+  }
+  assert.equal(languageError({ message: "Could not find the function" }), "Languages aren't switched on yet. Ask the Zella Voice team.");
+  assert.throws(() => readList({}), /^Error: Businesses didn't load\. Try again\.$/);
+  assert.throws(() => legacyList({}, "", {}, 0), /^Error: Businesses didn't load\. Try again\.$/);
+  assert.equal(NEEDS_YOU.billing_held.label, "Payments waiting for a person");
+  assert.equal(NEEDS_YOU.dead_letter.label, "Automations that stopped after failing");
+  assert.match(src("wizard/OwnerStep.jsx"), /title="Needs sql\/zella_onboarding\.sql"/, "the file name moves to the hover tip");
+});
+
+test("internal words: the edge function's messages to these screens are plain", () => {
+  const index = edge("index.ts");
+  assert.doesNotMatch(index, /reason: "n8n is not connected yet \(N8N_WEBHOOK_URL not set\)"/);
+  assert.doesNotMatch(index, /reason: `n8n responded with/);
+  assert.doesNotMatch(index, /reason: "n8n could not be reached"/);
+  assert.doesNotMatch(index, /email\.reason = "ZELLA_LINK_SECRET/);
+  assert.match(index, /reason: "Email sending isn't switched on yet\."/);
+  assert.match(edge("providers.ts"), /not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up/);
+  assert.doesNotMatch(edge("providers.ts"), /VAPI_TELNYX_CREDENTIAL_ID isn't set/);
+  assert.doesNotMatch(edge("detail.ts"), /MEMBER_ADMIN_MISSING = "[^"]*sql\//);
+  assert.doesNotMatch(edge("onboarding.ts"), /InputError\("[^"]*sql\//);
+  assert.match(src("BusinessDetails.jsx"), /The owner wasn't emailed\. \$\{r\.emailError \? /);
 });

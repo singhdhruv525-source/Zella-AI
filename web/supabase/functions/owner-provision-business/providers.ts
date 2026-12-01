@@ -205,7 +205,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         ? "Telnyx accepted the order and is still processing it. Check the Telnyx dashboard, then record the outcome."
         : "Telnyx's answer couldn't be read. Check the Telnyx dashboard, then record the outcome." }];
     }
-    if (!cfg.vapiCredentialId) return ["completed", { ...out, error: "Bought at Telnyx. Not added to Vapi: VAPI_TELNYX_CREDENTIAL_ID isn't set." }];
+    if (!cfg.vapiCredentialId) return ["completed", { ...out, error: "Bought at Telnyx, but not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up. Link the number once it is." }];
     try {
       const v = await send("vapi", "/phone-number", { method: "POST", body: JSON.stringify({ provider: "telnyx", number: o.e164, credentialId: cfg.vapiCredentialId, name: `Zella Voice ${o.e164}` }) });
       if (!v.ok) return ["completed", { ...out, error: `Bought at Telnyx, but adding it to Vapi failed (${providerMessage(v.body, v.status)})` }];

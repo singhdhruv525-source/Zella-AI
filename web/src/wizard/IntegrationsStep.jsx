@@ -63,7 +63,7 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
         </div>
       </Section>
 
-      <Section title="AI receptionist (Vapi)">
+      <Section title="AI receptionist">
         <div className="wiz-connection">
           <div>
             <strong>AI receptionist</strong>

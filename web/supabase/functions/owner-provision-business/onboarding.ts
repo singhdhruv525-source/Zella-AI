@@ -223,7 +223,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     const path = `${businessId}/${kind}/${crypto.randomUUID()}.${file.ext}`;
     const { data, error } = await admin.storage.from(DOCUMENT_BUCKET).createSignedUploadUrl(path);
     if (error) {
-      if (/not found|bucket/i.test(error.message)) throw new InputError("Document storage isn't set up yet. Apply sql/zella_onboarding.sql first.", 409);
+      if (/not found|bucket/i.test(error.message)) throw new InputError("Document storage isn't switched on yet. Ask the Zella Voice team.", 409);
       throw error;
     }
     return { path, token: data.token };

@@ -258,7 +258,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
         </div>
       )}
       <div className="wiz-note">
-        Automations are saved as <strong>paused</strong> and start running through n8n only when this business
+        Automations are saved as <strong>paused</strong> and start running only when this business
         goes live. Wording uses this business's terms ({appts}).
       </div>
       <div className="wiz-automation-list">

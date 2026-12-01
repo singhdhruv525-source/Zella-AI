@@ -27,7 +27,7 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
       setNotice(r?.changed === false ? "Nothing changed." : "Business size saved.");
       onSaved();
     } catch (err) {
-      setError(/Unknown action/i.test(err?.message ?? "") ? "Not available yet. The Zella Voice update with this change isn't live." : friendlyError(err));
+      setError(/Unknown action/i.test(err?.message ?? "") ? "Business size wasn't saved. Changing it isn't switched on yet. Ask the Zella Voice team." : friendlyError(err));
     } finally {
       setBusy(false);
     }

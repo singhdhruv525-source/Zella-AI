@@ -20,7 +20,7 @@ export default function ActionDialog({ title, body, button, danger, reason, chil
       const result = await onRun(text.trim());
       onDone?.(result);
     } catch (err) {
-      setError(/Unknown action/i.test(err?.message ?? "") ? "Not available yet. The Zella Voice update with this action isn't live." : friendlyError(err));
+      setError(/Unknown action/i.test(err?.message ?? "") ? "Nothing was changed. This action isn't switched on yet. Ask the Zella Voice team." : friendlyError(err));
     } finally {
       setBusy(false);
     }
