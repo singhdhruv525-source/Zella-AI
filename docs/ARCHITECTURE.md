@@ -2073,6 +2073,25 @@ flowchart LR
 | REQ-IND-10 | **Quality per industry**: every industry has its own AI evaluation set and an automated "industry journey" test (§21) that creates a business of that industry and runs intake, booking, records, messages and privacy checks. An industry launches only when both pass and a pilot business signs off. |
 | REQ-IND-11 | **Industry change for an existing business** is a platform-admin action with a preview: modules and record types of the new industry are added; data is never deleted; incompatible items are listed for the owner. |
 
+**Industry versions as built (`sql/zella_admin_industries.sql`, built, not applied; owner decision E3):** the admin
+Industries page edits a **draft** of an industry's configuration, never the live tables. `industry_versions` holds
+drafts and published versions as one document (`details`, `terminology`, `automation_defaults`, `modules`,
+`safety_rules`); version 1 of every industry is the configuration in force when the file ran. One draft per industry,
+with a revision checked on every save (STALE). `zella_admin_industry_draft_save` (platform.configure) and
+`zella_admin_industry_safety_lines_save` (Zella Voice owner only, a reason, legal review confirmed for a regulated
+industry; E5) save into the draft; `zella_admin_industry_draft_diff` shows the change by section with the businesses
+affected, per version and per module switched off; `zella_admin_industry_publish` makes the next version only when a
+passing evaluation result is recorded for that exact revision (`industry_version_evals`, written only by the server
+function `zella_industry_draft_eval_record`, not yet wired to a real evaluation run; AI-15) and, when safety lines
+change, only by a Zella Voice owner. Publishing writes an "update available" record per business
+(`business_industry_updates`) and changes no business: accepting a version per business (REQ-IND-04) and the
+per-business effective configuration (REQ-IND-05) are the next tasks, so until then every business runs the live
+tables. Each function is one transaction with its audit row (DB-13). `industries.key` is the industry's stable key
+(set once), read first by `zella_industry_key_for` so a copied or renamed industry keeps its presets, message policy
+and safety lines; `industries.launch_state` (`not_launched`, `pilot`, `launched`) and `industries.regulated` (separate
+from `sensitive`) are changed only by a Zella Voice owner (`zella_admin_industry_status_set`); nothing is gated on them
+yet. `zella_admin_industries_page` lists industries with exact counts. Contract: docs/admin/INDUSTRIES_BACKEND.md.
+
 ### 22.3 Booking models
 
 | Model | Resource used | What a booking holds | Industries (proposed defaults) |

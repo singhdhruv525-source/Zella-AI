@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Speed at scale for the Industries page (zella_admin_industries_page, zella_admin_industry_draft_diff; SCL-1), on an
+# ISOLATED copy of production's database (tests/lib/build_live.sh). Never production. Loads the 28 industries, 1,000
+# businesses across them, a published version 2 with "update available" records for every business, half of them
+# accepted, a draft on every industry, 20,000 audit rows (2,000 about industries), then times each read and fails any
+# above 100 ms (best of 5).
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZDB:-zella_indbe_scale}
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1"; }
+q "truncate public.industries cascade" > /dev/null 2>&1
+"$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || exit 1
+for f in zella_industry_identity zella_admin_industries; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
+O=d6000000-0000-0000-0000-000000000001
+q "insert into auth.users (id, email, invited_at) values ('$O','o@scale.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('$O','zella_owner')" > /dev/null
+q "alter table public.businesses disable trigger user" > /dev/null
+q "insert into public.businesses (name, industry_id, onboarding_status, created_at, cancelled_at)
+   select 'Scale ' || g, (select id from public.industries order by slug offset (g % 28) limit 1),
+          (array['active','active','owner_setup','testing'])[1 + g % 4], now() - (g || ' hours')::interval,
+          case when g % 50 = 0 then now() end
+     from generate_series(1, 1000) g" > /dev/null
+# version 2 on every industry, with an update record for each business, half accepted; then a draft on each
+q "insert into public.industry_versions (industry_id, status, version_no, base_version, config, published_at)
+   select industry_id, 'published', 2, 1, jsonb_set(config, '{details,description}', '\"Version two\"'), now() from public.industry_versions where version_no = 1" > /dev/null
+q "insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version, status)
+   select b.id, b.industry_id, v.id, 1, 2, case when row_number() over (order by b.id) % 2 = 0 then 'accepted' else 'available' end
+     from public.businesses b join public.industry_versions v on v.industry_id = b.industry_id and v.version_no = 2 where b.cancelled_at is null" > /dev/null
+q "insert into public.industry_versions (industry_id, status, base_version, revision, config)
+   select industry_id, 'draft', 2, 3, jsonb_set(config, '{safety_rules}', '\"Scale safety lines\"') from public.industry_versions where version_no = 2" > /dev/null
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, created_at)
+   select null, '$O', 'industry.draft_saved', 'industry', (select id from public.industries order by slug offset (g % 28) limit 1), now() - (g || ' minutes')::interval
+     from generate_series(1, 2000) g" > /dev/null
+q "insert into public.audit_logs (business_id, action, entity_type, created_at)
+   select (select id from public.businesses offset (g % 1000) limit 1), 'business.updated', 'business', now() - (g || ' minutes')::interval
+     from generate_series(1, 18000) g" > /dev/null
+q "analyze" > /dev/null
+[ "$(q "select count(*) from public.businesses")" = 1000 ] || { echo "FAIL loading 1,000 businesses"; exit 1; }
+time_ms() { # sql expression -> best of 5 in ms, run as the owner
+  "${P[@]}" -c "do \$\$ declare t timestamptz; best numeric := 1e9; i int; begin
+    perform set_config('request.jwt.claims', json_build_object('sub','$O','role','authenticated','aal','aal2')::text, true);
+    for i in 1..5 loop t := clock_timestamp(); perform $1; best := least(best, extract(epoch from clock_timestamp() - t) * 1000); end loop;
+    raise notice 'ms=%', round(best, 1); end \$\$" 2>&1 | sed -n 's/.*ms=\([0-9.]*\).*/\1/p'
+}
+DEN=$(q "select id from public.industries where slug = 'dental'")
+fails=0
+for spec in "page, first 25|public.zella_admin_industries_page('{}'::jsonb)" "page, all 28 at 100|public.zella_admin_industries_page('{\"size\":100}'::jsonb)" \
+            "page, search|public.zella_admin_industries_page('{\"search\":\"care\"}'::jsonb)" "page, launch state|public.zella_admin_industries_page('{\"launchState\":\"not_launched\",\"page\":1}'::jsonb)" \
+            "draft review|public.zella_admin_industry_draft_diff('$DEN')"; do
+  name=${spec%%|*}; expr=${spec#*|}; ms=$(time_ms "$expr")
+  if [ -n "$ms" ] && awk "BEGIN{exit !($ms <= 100)}"; then echo "PASS $name: ${ms} ms (budget 100)"; else echo "FAIL $name: ${ms:-error} ms (budget 100)"; fails=$((fails + 1)); fi
+done
+echo "$fails failed"; [ $fails -eq 0 ]

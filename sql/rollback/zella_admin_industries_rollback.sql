@@ -1,0 +1,94 @@
+-- Undoes sql/zella_admin_industries.sql, only if every function is exactly that file's version (otherwise ROLLBACK_DRIFT
+-- and nothing changes): zella_industry_key_for goes back to production's version (dd3926fa..., the name match only),
+-- the eleven new functions, the key trigger and the audit index are dropped. Data is never deleted (DB-4):
+--   - industry_versions, industry_version_evals and business_industry_updates are dropped only while they hold nothing
+--     but the version 1 baselines this file made; once a draft, a published version, an evaluation result or an
+--     "update available" record exists, all three are kept, with their rows, and a notice says so.
+--   - industries.key, launch_state and regulated are dropped only while they hold the values this file backfilled
+--     (no owner status change in the audit log, every key equal to today's name mapping); otherwise they are kept.
+-- Audit rows are never touched. Safe to run twice. Industry saves then go only through the edge action industry_save.
+begin;
+set local client_min_messages = warning;
+do $$
+declare s text; known constant jsonb := '{
+  "public.zella_industry_live_config(uuid)": "fecbd69a732445b32b59f5d23d4d385c",
+  "public.zella_industry_version_baseline(uuid)": "dea83b2ded8e6d7ad8063e247f0d19bf",
+  "public.zella_industry_section_valid(text,jsonb)": "aa0da4ceddbb8ee490ac3e5d43f837be",
+  "public.zella_industry_config_diff(jsonb,jsonb)": "e20d2a4aded6f4beca5c76ce27d0985f",
+  "public.zella_industry_business_versions(uuid)": "2f8ddd7511c733ade9ba56b1d4e76801",
+  "public.zella_industry_draft_open(uuid,integer)": "3a307670b1e8e4965b8d17ad84394d45",
+  "public.zella_industry_key_lock()": "2aba15487dc0cebdeecf4e2137792a67",
+  "public.zella_admin_industries_page(jsonb)": "8353f56a6427d1f871c21af4ecf065e0",
+  "public.zella_admin_industry_draft_diff(uuid)": "b0ed6d5be3fe4990a7623f7f20504971",
+  "public.zella_admin_industry_draft_save(uuid,jsonb,integer)": "7b4be2dc46ad9a791454cd76f8130dfa",
+  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,text,boolean)": "3fce15e4abdd96b1ec4fab5e08cfd43e",
+  "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
+  "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
+  "public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)": "0a5d03501204630d351d167d4b44c767",
+  "public.zella_industry_key_for(uuid)": "280c2240fd50e89b7a38e025b7c8eaaf"
+}';
+begin
+  for s in select jsonb_object_keys(known) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> known ->> s
+       and not (s = 'public.zella_industry_key_for(uuid)' and md5(pg_get_functiondef(to_regprocedure(s))) = 'dd3926fa5541a9023ba24f9faf58f262') then
+      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    end if;
+  end loop;
+end $$;
+
+-- production's zella_industry_key_for (sql/zella_industry_rule_list.sql), exactly
+create or replace function public.zella_industry_key_for(p_business_id uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare v_name text; v_key text;
+begin
+  select regexp_replace(lower(coalesce(ind.name, '')), '[^a-z]', '', 'g') into v_name
+    from public.businesses b left join public.industries ind on ind.id = b.industry_id where b.id = p_business_id;
+  select k.key into v_key from public.industry_crm_presets k where v_name = any (k.match) order by k.key limit 1;
+  return coalesce(v_key, 'other');
+end $$;
+revoke all on function public.zella_industry_key_for(uuid) from public, anon, authenticated;
+grant execute on function public.zella_industry_key_for(uuid) to service_role;
+
+drop function if exists public.zella_admin_industries_page(jsonb);
+drop function if exists public.zella_admin_industry_draft_diff(uuid);
+drop function if exists public.zella_admin_industry_draft_save(uuid, jsonb, integer);
+drop function if exists public.zella_admin_industry_safety_lines_save(uuid, text, integer, text, boolean);
+drop function if exists public.zella_admin_industry_publish(uuid, integer, text);
+drop function if exists public.zella_admin_industry_status_set(uuid, text, boolean, text, boolean, text);
+drop function if exists public.zella_industry_draft_eval_record(uuid, integer, boolean, jsonb);
+drop function if exists public.zella_industry_draft_open(uuid, integer);
+drop function if exists public.zella_industry_business_versions(uuid);
+drop function if exists public.zella_industry_config_diff(jsonb, jsonb);
+drop function if exists public.zella_industry_section_valid(text, jsonb);
+drop function if exists public.zella_industry_version_baseline(uuid);
+drop function if exists public.zella_industry_live_config(uuid);
+drop trigger if exists industries_key_set_once on public.industries;
+drop function if exists public.zella_industry_key_lock();
+drop index if exists public.audit_logs_industry_changes_idx;
+
+do $$
+begin
+  if to_regclass('public.industry_versions') is not null then
+    if exists (select 1 from public.industry_versions where status = 'draft' or version_no > 1)
+       or exists (select 1 from public.industry_version_evals) or exists (select 1 from public.business_industry_updates) then
+      raise warning 'industry_versions, industry_version_evals and business_industry_updates hold drafts, versions or updates, so they are kept';
+    else
+      drop table public.business_industry_updates;
+      drop table public.industry_version_evals;
+      drop table public.industry_versions;
+    end if;
+  end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'key') then
+    if exists (select 1 from public.audit_logs where action = 'industry.status_changed')
+       or exists (select 1 from public.industries i
+                   where i.key is distinct from (select k.key from public.industry_crm_presets k
+                                                  where regexp_replace(lower(coalesce(i.name, '')), '[^a-z]', '', 'g') = any (k.match) order by k.key limit 1)) then
+      raise warning 'industries.key, launch_state and regulated hold values set after this migration, so they are kept';
+    else
+      alter table public.industries drop constraint if exists industries_key_check;
+      alter table public.industries drop constraint if exists industries_launch_state_check;
+      alter table public.industries drop column key, drop column launch_state, drop column regulated;
+    end if;
+  end if;
+end $$;
+commit;
