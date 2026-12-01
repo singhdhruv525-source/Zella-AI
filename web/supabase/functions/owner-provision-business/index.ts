@@ -3655,7 +3655,7 @@ Deno.serve(withCors(async (req: Request) => {
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
       text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, mergeSetupData, InputError, EMAIL_RE, UUID_RE,
-    });
+    }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
     const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role, callerClient);
     const ops = opsHandlers(adminClient, fields);
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);

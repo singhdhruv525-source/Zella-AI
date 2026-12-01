@@ -1794,7 +1794,12 @@ and reason are stored with the decision and the `business.document_verified` or 
 after, no file contents) is written in the same transaction (DB-13). A rejected required document still counts as a
 failed identity check on the owner's onboarding step (`zella_onboarding_document_rejected`). The edge actions
 `documents_page` and `document_decide` (`owner-provision-business/platform.ts`) call both as the admin; the older
-`documents_queue` and `document_review` stay for older web apps (DB-6). "Ask for a new copy" is the existing
+`documents_queue` and `document_review` stay for older web apps (DB-6). `document_review` (the setup wizard's owner
+step, `onboarding.ts`) keeps its request and answer but decides through `zella_admin_document_decide` too, as the
+admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
+read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
+(CHECKS_INCOMPLETE) and the database writes the audit row. Until the function is applied, the same rules are checked in
+the edge and the write only happens while the status is still the one seen (I8). "Ask for a new copy" is the existing
 `document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
@@ -1870,6 +1875,16 @@ flowchart TD
 | Provider readiness | Numbers, calendar and lead sources are each checked, with a clear "not set up yet" state. |
 | Test call and message readiness | Part of the activation tests before go-live. |
 | Plan & billing (step 11) | The plan, price, setup fee, allowances, caps and trial chosen here are what the owner sees after creating their password, before paying (REQ-BIL-29). Recording and transcripts are chosen here too (REQ-BIL-48). Safeguards: profit warning, sensible limits and a review screen before the invite (REQ-BIL-55–57). Built (not deployed) as the wizard's **Plan & pricing** step (step 9 of today's 10-step wizard, which combines some of the steps above); `owner-provision-business` refuses to finish setup and invite the owner without a saved plan. |
+
+**Setup state in one read (Setup builder, admin redesign screen 3):** `zella_admin_setup_state(p_business_id)`
+(`sql/zella_admin_setup_state.sql`; businesses.view, the permission of `setup_load`, and a two step sign in) returns
+every step's saved values, the progress (onboarding status and provisioning steps), whether a plan is saved (no
+prices), the readiness ladder (`zella_business_readiness`) and the go-live checks `setup_finish` makes from saved data,
+in one read that writes nothing. It never returns file paths, the inbound email token or the creation key. `setup_load`
+stays for older web apps (DB-6). The go-live checks are still decided in the edge when setup is finished
+(`owner_invite.ts`); until `setup_finish` reads them from the database, both must change together (ARC-7). The map of
+every setup action, its permission, audit and where its rules live is `docs/admin/SETUP_BACKEND_MAP.md`. Built, not
+applied.
 
 ---
 

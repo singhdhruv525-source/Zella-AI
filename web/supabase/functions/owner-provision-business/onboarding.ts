@@ -6,6 +6,8 @@
 // here, never through the storage bucket directly.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+// Only used inside handlers, so the two modules importing each other is safe (platform.ts imports this one too).
+import { DOCUMENT_CHECKS, DOCUMENT_ERRORS, DOCUMENT_REASON_MAX } from "./platform.ts";
 
 type Json = Record<string, unknown>;
 
@@ -71,7 +73,14 @@ export function cleanHours(input: Json, kit: OnboardingKit) {
   return { rows, kb };
 }
 
-export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: OnboardingKit) {
+// The columns the wizard shows for one document; never file_path (files open only through document_view).
+const DOCUMENT_COLUMNS = "id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at";
+const shownDocument = (row: Json) => Object.fromEntries(DOCUMENT_COLUMNS.split(", ").map((k) => [k, row[k] ?? null]));
+const REVIEW_STATUSES = ["pending_review", "verified", "rejected"] as const;
+const REASON_MIN = 10;   // zella_admin_document_decide's REASON_REQUIRED: 10 to 500 characters
+
+// caller: the admin's own client (index.ts callerClient), for database functions that check the admin themselves.
+export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: OnboardingKit, caller?: SupabaseClient) {
   const { text, bool, obj, requireId, InputError } = kit;
 
   const saveOperations = async () => {
@@ -262,34 +271,87 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     return { businessId, document: data };
   };
 
-  const documentRow = async () => {
+  const documentRow = async (columns = "id, business_id, kind, file_path, status") => {
     const id = requireId(fields.documentId, "document");
-    const { data, error } = await admin.from("business_verification_documents").select("id, business_id, kind, file_path, status").eq("id", id).maybeSingle();
+    const { data, error } = await admin.from("business_verification_documents").select(columns).eq("id", id).maybeSingle();
     if (error) throw error;
     if (!data) throw new InputError("Document not found", 404);
-    return data;
+    return data as unknown as Json;
   };
 
   const documentView = async () => {
     const doc = await documentRow();
-    const { data, error } = await admin.storage.from(DOCUMENT_BUCKET).createSignedUrl(doc.file_path, 60);
+    const { data, error } = await admin.storage.from(DOCUMENT_BUCKET).createSignedUrl(doc.file_path as string, 60);
     if (error) throw error;
     return { url: data.signedUrl, documentId: doc.id, businessId: doc.business_id, kind: doc.kind };
   };
 
+  // A database refusal (or the same rule checked here) in words, with its stable code kept (DB-12).
+  const refusal = (code: string) => Object.assign(new InputError(DOCUMENT_ERRORS[code][0], DOCUMENT_ERRORS[code][1]), { code });
+  const documentError = (error: { message?: string }) => {
+    const code = Object.keys(DOCUMENT_ERRORS).find((c) => (error.message ?? "").includes(c));
+    return code ? refusal(code) : error;
+  };
+
+  // I8: verify or reject one document, from the wizard's owner step. Request { documentId, status: verified | rejected,
+  // note, expectedStatus?, checks? }; answer { businessId, before, document } as before (DB-6). It decides through the
+  // Verification desk's guarded function, zella_admin_document_decide, as the admin themselves: only while the document
+  // still has the status the admin saw (expectedStatus; an older web app doesn't send it, so the status read just now
+  // is used), verifying needs the three checks (CHECKS_INCOMPLETE: an older web app sends none, so its Mark verified is
+  // refused), rejecting a reason of 10 to 500 characters, and the database writes the audit row in the same transaction.
   const documentReview = async () => {
-    const doc = await documentRow();
     const status = text(fields.status, 20);
     if (!["verified", "rejected"].includes(status)) throw new InputError("Choose verified or rejected");
-    if (doc.status === "replaced") throw new InputError("A newer copy of this document was uploaded. Review that one.", 409);
-    const note = text(fields.note, 500);
-    if (status === "rejected" && !note) throw new InputError("Say why the document was rejected, so it can be fixed");
+    const given = fields.expectedStatus;
+    let expected: string | null = null;
+    if (given !== undefined && given !== null && given !== "") {
+      expected = typeof given === "string" ? given : "";
+      if (!(REVIEW_STATUSES as readonly string[]).includes(expected)) throw new InputError("Reload the document and try again");
+    }
+    if (fields.note !== undefined && fields.note !== null && typeof fields.note !== "string") throw new InputError("The reason must be text");
+    const note = typeof fields.note === "string" ? fields.note.trim() : "";
+    if (note.length > DOCUMENT_REASON_MAX) throw new InputError(`Keep the reason to ${DOCUMENT_REASON_MAX} characters`);
+    const raw = fields.checks ?? {};
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new InputError("The checklist wasn't valid");
+    const checks: Json = {};
+    for (const [k, v] of Object.entries(raw as Json)) {
+      if (!(DOCUMENT_CHECKS as readonly string[]).includes(k) || typeof v !== "boolean") throw new InputError("The checklist wasn't valid");
+      checks[k] = v;
+    }
+
+    const doc = await documentRow(`business_id, ${DOCUMENT_COLUMNS}`);
+    if (expected === null && doc.status === "replaced") throw refusal("REPLACED");
+    const seen = expected ?? String(doc.status);
+    const businessId = doc.business_id;
+    const shown = shownDocument(doc);
+
+    if (!caller) throw new InputError("Not available", 500);
+    const { data, error } = await caller.rpc("zella_admin_document_decide", {
+      p_document_id: doc.id, p_decision: status === "verified" ? "verify" : "reject", p_reason: note || null, p_checks: checks, p_expected_status: seen,
+    });
+    if (!error) {
+      const d = obj(data);
+      return {
+        businessId, before: d.before ?? seen, guarded: true,
+        document: { ...shown, status: d.status, review_note: d.review_note ?? null, review_checks: d.review_checks ?? null, reviewed_at: d.reviewed_at ?? null },
+      };
+    }
+    if (error.code !== "PGRST202") throw documentError(error);
+
+    // Before sql/zella_admin_documents.sql is applied: the same rules here, a write only while the status is still the
+    // one seen, and the edge's audit row as before. Removed once the database function is everywhere (DB-6 contract).
+    if (status === "verified" && !DOCUMENT_CHECKS.every((k) => checks[k] === true)) throw refusal("CHECKS_INCOMPLETE");
+    if (status === "rejected" && note.length < REASON_MIN) throw refusal("REASON_REQUIRED");
+    if (doc.status === "replaced") throw refusal("REPLACED");
+    if (doc.status !== seen) throw refusal("STALE");
+    if (seen === status) throw refusal("NO_CHANGE");
     const now = new Date().toISOString();
-    const { data, error } = await admin.from("business_verification_documents")
-      .update({ status, review_note: note || null, reviewed_by: userId, reviewed_at: now, updated_at: now })
-      .eq("id", doc.id).select("id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at").single();
-    if (error) throw error;
-    return { businessId: doc.business_id, before: doc.status, document: data };
+    const { data: after, error: writeError } = await admin.from("business_verification_documents")
+      .update({ status, review_note: status === "rejected" ? note : null, reviewed_by: userId, reviewed_at: now, updated_at: now })
+      .eq("id", doc.id as string).eq("status", seen).select(DOCUMENT_COLUMNS).maybeSingle();
+    if (writeError) throw writeError;
+    if (!after) throw refusal("STALE");
+    return { businessId, before: seen, document: shownDocument(after as unknown as Json) };
   };
 
   // Spam protection chosen during setup: one row per business in spam_settings (the same row the CRM's Spam
@@ -343,7 +405,8 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     setup_document_confirm: (r) => ({ action: "business.document_uploaded", business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, new_data: { kind: obj(r.document).kind, file_name: obj(r.document).file_name } }),
     setup_save_spam: (r) => (r.saved ? { action: "spam.settings_updated", business_id: r.businessId, entity_type: "business", entity_id: r.businessId, new_data: r.settings } : null) as Json,
     document_view: (r) => ({ action: "business.document_viewed", business_id: r.businessId, entity_type: "verification_document", entity_id: r.documentId, new_data: { kind: r.kind } }),
-    document_review: (r) => ({ action: "business.document_" + obj(r.document).status, business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, old_data: { status: r.before }, new_data: { status: obj(r.document).status, note: obj(r.document).review_note } }),
+    // decided by zella_admin_document_decide: the database wrote the audit row with the decision (no second row here)
+    document_review: (r) => (r.guarded ? null : { action: "business.document_" + obj(r.document).status, business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, old_data: { status: r.before }, new_data: { status: obj(r.document).status, note: obj(r.document).review_note } }) as Json,
   };
 
   return { handlers, audited };
