@@ -1,11 +1,13 @@
 // A business's journey (six steps) and its one next step, for the Businesses preview and the business page
 // (docs/superpowers/plans/2026-12-01-admin-businesses-desk.md, Task 2). Worked out only from the server's go live
-// checks (goLiveRows in goLiveReadiness.js): a step the server sent no checks for is "unknown", never done (UX-1,
-// BIZ-5). Pure: web/tests/businessJourney.test.mjs.
+// checks (goLiveRows in goLiveReadiness.js): a step the server sent no checks for is "unknown", never done, and the
+// next step never says "every check is done" or "all set" while a step wasn't checked (UX-1, BIZ-5, NN-11). The bar's
+// Next and the card always name the same step: both come from firstOpen. Pure: web/tests/businessJourney.test.mjs.
 import { DETAIL_TABS } from "./tabs.js";
 import { goLiveRows } from "./goLiveReadiness.js";
 
-// each step and the go live check keys it is made of (live comes from the server's live flag)
+// each step and the go live check keys it is made of; a check the journey doesn't list (payment, or one the server
+// adds later) belongs to the last step before going live. Live comes from the server's live flag.
 export const JOURNEY = Object.freeze([
   { key: "business", label: "Business", checks: ["steps", "hours", "records", "capabilities"] },
   { key: "owner", label: "Owner", checks: ["owner", "identity"] },
@@ -14,23 +16,31 @@ export const JOURNEY = Object.freeze([
   { key: "test_call", label: "Test call", checks: ["automations", "test_call"] },
   { key: "live", label: "Live", checks: [] },
 ]);
+const LAST = "test_call";
+const stepOf = (key) => JOURNEY.find((s) => s.checks.includes(key))?.key ?? LAST;
+// a check's place in the journey: its step, then its place in that step (checks outside the journey last)
+const rank = (key) => {
+  const i = JOURNEY.findIndex((s) => s.key === stepOf(key));
+  const j = JOURNEY[i].checks.indexOf(key);
+  return i * 100 + (j === -1 ? 99 : j);
+};
+const rowsOf = (rows) => (Array.isArray(rows) ? rows : []);
+// the first check that isn't done, in the journey's order, or null
+const firstOpen = (rows) => rowsOf(rows).filter((r) => !r.ok).sort((a, b) => rank(a.key) - rank(b.key))[0] ?? null;
+const stepStates = (rows) => new Map(JOURNEY.filter((s) => s.key !== "live").map((s) => {
+  const got = rowsOf(rows).filter((r) => stepOf(r.key) === s.key);
+  return [s.key, !got.length ? "unknown" : got.every((r) => r.ok) ? "done" : "todo"];
+}));
 
-// rows: goLiveRows(...).rows or null; live: the server's live flag.
-// Each step: "done", "now" (the first one not done, when nothing before it is unknown), "todo" or "unknown".
+// rows: goLiveRows(...).rows or null; live: the server's live flag (false for a suspended or canceled business,
+// checksOf). Each step: "done", "now" (the step of the next step's check), "todo" or "unknown".
 export function journeyOf(rows, live) {
-  const byKey = new Map((Array.isArray(rows) ? rows : []).map((r) => [r.key, r]));
-  let blocked = false;   // an earlier step is now or unknown: later steps that aren't done are "todo"
-  return JOURNEY.map(({ key, label, checks }) => {
-    let state;
-    if (key === "live") state = live === true ? "done" : "todo";
-    else {
-      const got = checks.map((k) => byKey.get(k)).filter(Boolean);
-      state = !got.length ? "unknown" : got.every((r) => r.ok) ? "done" : "todo";
-    }
-    if (state === "unknown") blocked = true;
-    else if (state === "todo" && !blocked) { state = "now"; blocked = true; }
-    return { key, label, state };
-  });
+  const states = stepStates(rows);
+  states.set("live", live === true ? "done" : "todo");
+  const open = firstOpen(rows);
+  const anyUnknown = [...states.values()].includes("unknown");
+  const nowKey = open ? stepOf(open.key) : !anyUnknown && live !== true ? "live" : null;
+  return JOURNEY.map(({ key, label }) => ({ key, label, state: key === nowKey ? "now" : states.get(key) }));
 }
 
 // the business page tab that fixes each check; setup steps go back to the setup wizard
@@ -39,31 +49,38 @@ const FIX = {
   transfer: "receptionist", knowledge: "receptionist", automations: "automations", payment: "billing",
 };
 const SETUP = new Set(["steps", "hours", "records", "capabilities"]);
-const tabLabel = (slug) => DETAIL_TABS.find((t) => t.slug === slug)?.label ?? "Overview";
+const tabLabel = (slug) => (DETAIL_TABS.find((t) => t.slug === slug)?.label ?? "Overview").replace(" & ", " and ");
 const OPEN = { action: { open: true }, button: "Open full page" };
 
-// The one next step: the first check that isn't done (in the journey's order), in the server's own words, and
-// what fixes it. { title, note, action: { tab } | { setup: true } | { open: true }, button }
-export function nextStepOf(rows, live) {
-  if (!Array.isArray(rows) || !rows.length) return { title: "Not checked yet", note: "The server didn't send this business's checks", ...OPEN };
-  // in the journey's order (the bar and this card always agree), then any check outside the journey
-  const order = JOURNEY.flatMap((step) => step.checks);
-  const rank = (r) => { const i = order.indexOf(r.key); return i === -1 ? order.length : i; };
-  const first = rows.filter((r) => !r.ok).sort((a, b) => rank(a) - rank(b))[0];
-  if (!first) return live === true ? { title: "All set", note: "Answering calls", ...OPEN } : { title: "Ready to go live", note: "Every check is done", ...OPEN };
+// The one next step, in the server's own words, and what fixes it: { title, note, action, button }.
+// ctx: { state: "suspended" | "cancelled" | null, setupDone } from checksOf. A suspended or canceled business gets no
+// fix: it says so and opens its page.
+export function nextStepOf(rows, live, ctx = {}) {
+  if (ctx.state === "cancelled") return { title: "Canceled", note: "This business has ended", ...OPEN };
+  if (ctx.state === "suspended") return { title: "Suspended", note: "Reactivate it from Manage first", ...OPEN };
+  if (!rowsOf(rows).length) return { title: "Not checked yet", note: "Checks aren't available for this business right now", ...OPEN };
+  const first = firstOpen(rows);
+  if (!first) {
+    if ([...stepStates(rows).values()].includes("unknown")) return { title: "Some checks aren't shown", note: "Open the full page to see every check", ...OPEN };
+    return live === true ? { title: "All set", note: "Answering calls", ...OPEN } : { title: "Ready to go live", note: "Every check is done", ...OPEN };
+  }
   const note = first.detail || "Not yet";
-  if (SETUP.has(first.key)) return { title: first.title, note, action: { setup: true }, button: "Continue setup" };
+  if (SETUP.has(first.key)) return { title: first.title, note, action: { setup: true }, button: ctx.setupDone ? "Edit setup" : "Continue setup" };
   const tab = FIX[first.key] ?? "overview";
   return { title: first.title, note, action: { tab }, button: `Open ${tabLabel(tab)}` };
 }
 
-// The go live rows and live flag from a business_detail answer, read the same way as the Overview's Go live readiness
-// card (OverviewCards.jsx): a report this role may not see, or an older server's missing one, gives no rows. Live then
-// comes from the business's own status, never guessed.
+const SETUP_DONE = ["testing", "ready", "active", "paused"];
+
+// The go live rows, live flag and state from a business_detail answer, read the same way as the Overview's Go live
+// readiness card (OverviewCards.jsx): a report this role may not see, or an older server's missing one, gives no rows.
+// A suspended or canceled business is never live here (the server's live flag reads its setup status only).
 export function checksOf(data) {
+  const b = data?.business ?? {};
+  const state = b.cancelled_at ? "cancelled" : b.suspended_at ? "suspended" : null;
   const ladder = data?.readiness?.available ? data.readiness.report : null;
   const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
   const g = goLiveRows(ladder, list);
-  if (!g) return { rows: null, live: data?.business?.onboarding_status === "active" };
-  return { rows: g.rows, live: g.live };
+  const live = (g ? g.live : b.onboarding_status === "active") && !state;
+  return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status) };
 }

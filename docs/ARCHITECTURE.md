@@ -1734,7 +1734,7 @@ Each item links to its source, and the timeline is filterable by type.
 | ID | Page | Job | Permission |
 |---|---|---|---|
 | REQ-ADM-01 | Overview | platform health and growth KPIs | any |
-| REQ-ADM-02 | Businesses (search, filters by status, detail) | find and support a business; pause/suspend; view readiness, numbers, usage, alerts. The list is paged, filtered and sorted on the server (`businesses_list`) with exact totals; write buttons show only to roles with the permission the server checks | `businesses.view/manage` |
+| REQ-ADM-02 | Businesses (search, filters by status, detail) | find and support a business; pause/suspend; view readiness, numbers, usage, alerts. The list is one database read, `zella_admin_businesses_page` (search, filters, sort, pages, exact totals, stage counts including `complete`, owners with emails from the account, plans, problems, last call; under 30 ms at 1,000 businesses), falling back to the edge action `businesses_list` on a server without it. Opening the page first runs `businesses_open`, which finishes due cancellations (BIZ-03) while the scheduled jobs are off. The page is a desk (owner decision 1 Dec 2026): stage chips and a compact list, and on screens 1,100 px and wider a preview of the business the admin chooses, with its journey and one next step worked out from the server's go live checks (`web/src/business/journey.js`); the business page shows the same. Write buttons show only to roles with the permission the server checks | `businesses.view/manage` |
 | REQ-ADM-03 | **Create Business** | §18.6 | `businesses.manage` |
 | REQ-ADM-04 | Users & platform roles | manage platform staff | Zella Voice owner |
 | REQ-ADM-05 | Plans & offers | define plans and promotions | `plans.manage` |
@@ -1785,7 +1785,7 @@ accounts are masked on the page; `business_contacts_reveal` (`businesses.manage`
 characters, writes `support.contacts_revealed` (reason and field names, no values) first and reveals nothing if that
 write fails. Both actions stay out of the business's Activity list and appear in its Support access list for
 `audit.view` holders. Gap: `setup_load` (the wizard's read, `businesses.view`) still returns the owner's email
-unmasked.
+unmasked. The Businesses desk's preview reads `business_detail` too, so it records the same view: it loads only for a business the admin chooses (never one picked automatically), and only once the choice has settled for 400 ms, so rows passed over with the arrow keys are not recorded.
 
 **REQ-LC-19 two step reset for a business member (identity check):** before an admin removes a member's two step
 sign in (`member_mfa_reset`, `businesses.manage`), they confirm who is asking: the request comes from the member's

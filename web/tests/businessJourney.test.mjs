@@ -30,7 +30,7 @@ test("a step the server sent no checks for is not checked, never done", () => {
 
 test("next step: the first failing check, its own words, and the tab that fixes it", () => {
   const rows = ALL_OK.map((r) => (r.key === "phone" ? row("phone", false, "No phone number assigned", "Phone line") : r));
-  assert.deepEqual(nextStepOf(rows, false), { title: "Phone line", note: "No phone number assigned", action: { tab: "phone" }, button: "Open Phone & integrations" });
+  assert.deepEqual(nextStepOf(rows, false), { title: "Phone line", note: "No phone number assigned", action: { tab: "phone" }, button: "Open Phone and integrations" });
   const setup = ALL_OK.map((r) => (r.key === "hours" ? row("hours", false, "Add opening hours", "Opening hours") : r));
   assert.deepEqual(nextStepOf(setup, false).action, { setup: true });
   assert.equal(nextStepOf(setup, false).button, "Continue setup");
@@ -41,7 +41,7 @@ test("next step: the first failing check, its own words, and the tab that fixes 
 test("next step when nothing is left, or nothing was checked", () => {
   assert.deepEqual(nextStepOf(ALL_OK, true), { title: "All set", note: "Answering calls", action: { open: true }, button: "Open full page" });
   assert.deepEqual(nextStepOf(ALL_OK, false), { title: "Ready to go live", note: "Every check is done", action: { open: true }, button: "Open full page" });
-  assert.deepEqual(nextStepOf(null, false), { title: "Not checked yet", note: "The server didn't send this business's checks", action: { open: true }, button: "Open full page" });
+  assert.deepEqual(nextStepOf(null, false), { title: "Not checked yet", note: "Checks aren't available for this business right now", action: { open: true }, button: "Open full page" });
 });
 
 test("a check the server passed as not needed counts as done", () => {
@@ -61,8 +61,8 @@ test("checksOf: the go live rows from a business_detail answer, the same way the
   assert.deepEqual(c.rows.map((r) => [r.key, r.ok]), [["owner", true], ["phone", false]]);
   // a role that may not see the checklist, or an older server: no rows, and live from the business's own status
   const none = checksOf({ business: { onboarding_status: "active" }, activation: { available: true, notAllowed: true } });
-  assert.deepEqual(none, { rows: null, live: true });
-  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false });
+  assert.deepEqual(none, { rows: null, live: true, state: null, setupDone: true });
+  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false, state: null, setupDone: true });
 });
 
 test("the next step follows the journey's order, so the bar and the card always agree", () => {
@@ -74,4 +74,58 @@ test("the next step follows the journey's order, so the bar and the card always 
   // a check outside the journey (payment) comes after every journey step
   const pay = [...ALL_OK, { key: "payment", ok: false, detail: "Not paid yet", title: "First payment" }];
   assert.equal(nextStepOf(pay, false).title, "First payment");
+});
+
+// Final review fixes (1 Dec 2026)
+const ladderOnly = ["steps", "hours", "records", "capabilities", "owner", "phone", "voice", "receptionist"].map((k) => row(k, true));
+
+test("checks the server didn't send never become 'every check is done' or 'all set'", () => {
+  // a role that may not see the go live checklist gets the readiness ladder only: test call and knowledge aren't known
+  assert.equal(journeyOf(ladderOnly, false).find((s) => s.key === "test_call").state, "unknown");
+  for (const live of [false, true]) {
+    const n = nextStepOf(ladderOnly, live);
+    assert.equal(n.title, "Some checks aren't shown");
+    assert.deepEqual(n.action, { open: true });
+  }
+});
+
+test("a suspended or canceled business is never live or all set, and offers no fix", async () => {
+  const { checksOf } = await import("../src/business/journey.js");
+  const base = { readiness: { available: true, report: { checks: ALL_OK } }, activation: { available: true, notAllowed: false, report: { live: true, checks: [] } } };
+  const susp = checksOf({ ...base, business: { onboarding_status: "active", suspended_at: "2026-11-30T10:00:00Z" } });
+  assert.equal(susp.live, false);
+  assert.equal(susp.state, "suspended");
+  assert.equal(journeyOf(susp.rows, susp.live).find((s) => s.key === "live").state === "done", false);
+  assert.deepEqual(nextStepOf(susp.rows, susp.live, { state: "suspended" }).action, { open: true });
+  assert.equal(nextStepOf(susp.rows, susp.live, { state: "suspended" }).title, "Suspended");
+  const canc = checksOf({ ...base, business: { onboarding_status: "active", cancelled_at: "2026-11-30T10:00:00Z" } });
+  assert.equal(canc.state, "cancelled");
+  assert.equal(canc.live, false);
+  assert.equal(nextStepOf(canc.rows, canc.live, { state: "cancelled" }).title, "Canceled");
+});
+
+test("the bar's Next is always the step of the card's check, also after a step that wasn't checked", () => {
+  const agree = (rows, live) => {
+    const now = journeyOf(rows, live).filter((s) => s.state === "now").map((s) => s.key);
+    const n = nextStepOf(rows, live);
+    return [now, n.title];
+  };
+  // no readiness ladder (business steps unknown) and the phone failing: Next is the phone step
+  const noLadder = ALL_OK.filter((r) => !["steps", "hours", "records", "capabilities"].includes(r.key)).map((r) => (r.key === "phone" ? row("phone", false, "No number", "Phone line") : r));
+  assert.deepEqual(agree(noLadder, false), [["phone"], "Phone line"]);
+  // a check outside the journey (payment) belongs to the last step before going live
+  const pay = [...ALL_OK, { key: "payment", ok: false, detail: "Not paid yet", title: "First payment" }];
+  assert.deepEqual(agree(pay, true), [["test_call"], "First payment"]);
+  // everything checked and done, not live yet: Next is going live
+  assert.deepEqual(agree(ALL_OK, false), [["live"], "Ready to go live"]);
+});
+
+test("setup from the next step: 'Edit setup' once setup is done", () => {
+  const rows = ALL_OK.map((r) => (r.key === "hours" ? row("hours", false, "Add opening hours", "Opening hours") : r));
+  assert.equal(nextStepOf(rows, true, { setupDone: true }).button, "Edit setup");
+  assert.equal(nextStepOf(rows, false, { setupDone: false }).button, "Continue setup");
+});
+
+test("plain words when nothing was checked", () => {
+  assert.equal(nextStepOf(null, false).note, "Checks aren't available for this business right now");
 });

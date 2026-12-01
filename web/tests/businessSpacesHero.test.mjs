@@ -39,3 +39,7 @@ test("the business page's top: the same journey bar and next step as the desk's 
   // its button opens the tab on this page, or setup, or stays (already on the full page)
   assert.match(d, /nextStep\.action\.tab \? setTab\(nextStep\.action\.tab\) : nextStep\.action\.setup \? openSetup\(\)/);
 });
+
+test("the page's next step knows the business's state and setup (suspended: no fix offered)", () => {
+  assert.match(src("BusinessDetails.jsx"), /const nextStep = nextStepOf\(checks\.rows, checks\.live, checks\);/);
+});

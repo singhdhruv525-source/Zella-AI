@@ -100,7 +100,7 @@ test("Needs you says when a count isn't available, never 'nothing is waiting'", 
   assert.equal(pageNeedsStatus({ withProblems: 0, pendingInvitations: 0 }), "Some counts aren't available right now.");
   assert.equal(pageNeedsStatus(null), "Some counts aren't available right now.");
   // on the desk the counts are on the stage chips: a count that wasn't read shows no number there (stageChips)
-  assert.match(src("BusinessesPage.jsx"), /pageNeedsStatus\(stats\)/);
+  assert.match(src("BusinessesPage.jsx"), /stageChipsNote\(stats\)/);
 });
 
 test("industry chips: always one tab stop, and up and down move too", () => {
@@ -136,11 +136,31 @@ test("the desk: stage radio group, a list of rows, the preview on wide screens, 
   assert.match(p, /role="radiogroup" aria-label="Stage"/);
   assert.match(p, /role="list"/);
   assert.match(p, /aria-current=\{/);
-  assert.match(p, /matchMedia\("\(min-width: 1100px\)"\)/);
+  assert.match(p, /const WIDE = "\(min-width: 1100px\)";/);
+  assert.doesNotMatch(p, /matchMedia\("\(min-width/, "no comment standing in for the code");
   assert.match(p, /useSyncExternalStore/);
-  // the chosen business is always one on screen: otherwise the first row
-  assert.match(p, /list\?\.rows\?\.some\(\(b\) => b\.id === chosenId\) \? chosenId : list\?\.rows\?\.\[0\]\?\.id/);
+  // nothing is chosen until the admin chooses (opening the preview records a view, BIZ-22); a choice that leaves the
+  // list is dropped, never moved to another business
+  assert.match(p, /const shownId = list\?\.rows\?\.some\(\(b\) => b\.id === chosenId\) \? chosenId : null;/);
+  assert.match(p, /Choose a business to see its journey, next step and latest activity\./);
   assert.match(p, /ArrowDown/);
   assert.match(p, /ArrowUp/);
   assert.match(p, /<details className="sp-more-filters"/);
+});
+
+// Final review fixes (1 Dec 2026)
+test("one status announces the choice, outside the preview that remounts", () => {
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /<p className="bl-sr" role="status" aria-live="polite">\{announce\}<\/p>/);
+});
+
+test("Up and Down move from the row that has focus", () => {
+  assert.match(src("BusinessesPage.jsx"), /document\.activeElement\?\.dataset\?\.id/);
+});
+
+test("stageChipsNote: says so when a stage chip's count wasn't read", async () => {
+  const { stageChipsNote } = await import("../src/businessList.js");
+  assert.equal(stageChipsNote({ totalBusinesses: 1, drafts: 0, complete: 0, live: 1, withProblems: 0 }), null);
+  assert.equal(stageChipsNote({ totalBusinesses: 1, drafts: 0, live: 1, withProblems: 0 }), "Some counts aren't available right now.");
+  assert.match(src("BusinessesPage.jsx"), /stageChipsNote\(stats\)/);
 });

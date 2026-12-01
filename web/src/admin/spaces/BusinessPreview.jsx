@@ -12,6 +12,7 @@ import { checksOf, journeyOf, nextStepOf } from "../../business/journey.js";
 import { vitalTiles } from "../../business/vitals.js";
 import { businessState, timeAgo } from "../../ownerFormat";
 import { actionLabel } from "../../copy/auditActions";
+import { friendlyError } from "../adminOps";
 
 const SETTLE_MS = 400;
 const STEP_WORD = { done: "Done", now: "Next", todo: "To do", unknown: "Not checked" };
@@ -55,7 +56,7 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
       setState({ data, error: "", forId: businessId });
     } catch (e) {
       if (mine !== request.current) return;
-      setState({ data: null, error: String(e?.message ?? "Try again."), forId: businessId });
+      setState({ data: null, error: friendlyError(e), forId: businessId });
     }
   }, [businessId]);
   // load once the choice has settled: business_detail records a view of the business (BIZ-22), so a row passed over
@@ -71,7 +72,7 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
   if (!data) {
     return (
       <section className="sp-preview" role="region" aria-label="Business preview">
-        <p className="sp-preview-msg" aria-live="polite">
+        <p className="sp-preview-msg">
           {current && state.error ? <>This business didn't load: {state.error} <button type="button" className="op-link" onClick={retry}>Try again</button></> : `Loading ${name ?? "this business"}…`}
         </p>
       </section>
@@ -82,15 +83,16 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
   const st = businessState(b);
   const checks = checksOf(data);
   const steps = journeyOf(checks.rows, checks.live);
-  const step = nextStepOf(checks.rows, checks.live);
-  const doStep = () => (step.action.tab ? onOpen(b.id, step.action.tab) : step.action.setup ? onSetup(b.id) : onOpen(b.id));
+  const step = nextStepOf(checks.rows, checks.live, checks);
+  // setup on a live business goes through its page, where editing a live business asks first (COM-04 option B)
+  const doStep = () => (step.action.tab ? onOpen(b.id, step.action.tab) : step.action.setup ? (checks.live ? onOpen(b.id) : onSetup(b.id)) : onOpen(b.id));
   const activity = Array.isArray(data.activity) ? data.activity.slice(0, 3) : [];
   return (
     <section className="sp-preview" role="region" aria-labelledby="sp-preview-name" style={{ "--ind-tint": id.tint, "--ind-deep": id.deep, "--ind-ink": id.ink }}>
       <header className="sp-preview-head">
         <div>
           <small>{data.industryName}</small>
-          <h2 id="sp-preview-name" aria-live="polite">{b.name}</h2>
+          <h2 id="sp-preview-name">{b.name}</h2>
           {st.key === "live" && !st.cancelling ? <LiveLight live label={st.label} /> : <span className="sp-preview-stage">{st.label}</span>}
         </div>
         <IndustryArt identity={id} className="sp-preview-art" />

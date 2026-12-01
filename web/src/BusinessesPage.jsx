@@ -16,7 +16,7 @@ import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, chosenStage, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
-  legacyIgnores, legacyList, listRequest, listSummary, pageNeedsStatus, problemSummary, readList, stageChips, stageCell, unavailableNote,
+  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote,
 } from "./businessList";
 import "./BusinessesPage.css";
 
@@ -125,7 +125,7 @@ export function useBusinessList({ active, authorized, search }) {
 
 // The desk (owner decision 1 Dec 2026, "Desk with preview"): stage chips and a compact list on the left; on a wide
 // screen the chosen business comes alive on the right (BusinessPreview), on a narrower one choosing it opens its page.
-const WIDE = "(min-width: 1100px)";
+const WIDE = "(min-width: 1100px)";   // the split; the stylesheet uses the same width
 const wideNow = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(WIDE).matches : false);
 const onWideChange = (cb) => {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
@@ -134,7 +134,6 @@ const onWideChange = (cb) => {
   return () => m.removeEventListener("change", cb);
 };
 const useWide = () => useSyncExternalStore(onWideChange, wideNow, () => false);
-// matchMedia("(min-width: 1100px)") decides the split; the stylesheet uses the same width
 
 export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup }) {
   const { list, loading, error, loadedAt, filters, setFilters, clearFilters, setPage, pageable, reload } = state;
@@ -150,18 +149,23 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const refresh = () => reload({ fresh: true });
   const clearAll = () => { clearFilters(); onSearch(""); };
   const summary = listSummary(stats);
-  // the chosen business is always one on screen: otherwise the first row (a new search, filter or page)
-  const shownId = list?.rows?.some((b) => b.id === chosenId) ? chosenId : list?.rows?.[0]?.id ?? null;
+  // nothing is chosen until the admin chooses: the preview's read records a view of the business (BIZ-22), so it never
+  // loads one by itself. A choice that leaves the list (a new search, filter or page) is dropped, never moved on.
+  const shownId = list?.rows?.some((b) => b.id === chosenId) ? chosenId : null;
   const shown = list?.rows?.find((b) => b.id === shownId) ?? null;
   const stageNow = chosenStage(filters);
   const more = [filters.plan, filters.problem && stageNow !== "need", stageNow === null && filters.stage, filters.sort && filters.sort !== "newest"].filter(Boolean).length;
-  const countsNote = !legacy && loadedAt ? pageNeedsStatus(stats) : null;
+  const countsNote = !legacy && loadedAt ? stageChipsNote(stats) : null;
+  // one status that changes, outside the preview (which remounts for each business): read out by screen readers
+  const announce = wide && shown ? `${shown.name} chosen` : "";
   const choose = (b) => (wide ? setChosenId(b.id) : onOpen(b.id));
   // Up and Down move the choice through the list (on a wide screen), and focus follows it
   const move = (e) => {
     if (!wide || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || !list?.rows?.length) return;
     e.preventDefault();
-    const at = list.rows.findIndex((b) => b.id === shownId);
+    // from the row that has focus (Tab may have moved it), else the chosen one
+    const from = document.activeElement?.dataset?.id ?? shownId;
+    const at = list.rows.findIndex((b) => b.id === from);
     const next = list.rows[Math.min(list.rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))];
     setChosenId(next.id);
     listBox.current?.querySelector(`[data-id="${next.id}"]`)?.focus();
@@ -300,9 +304,14 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
           </div>
         </section>
 
-        {wide && shown && (
+        {wide && (shown ? (
           <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup} />
-        )}
+        ) : loadedAt && list.rows.length > 0 && (
+          <section className="sp-preview sp-preview-empty" aria-label="Business preview">
+            <p className="sp-preview-msg">Choose a business to see its journey, next step and latest activity.</p>
+          </section>
+        ))}
+        <p className="bl-sr" role="status" aria-live="polite">{announce}</p>
       </div>
     </section>
   );

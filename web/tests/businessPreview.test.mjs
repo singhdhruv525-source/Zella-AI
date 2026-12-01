@@ -16,16 +16,17 @@ test("journey, next step, vitals and activity from the server's answer", () => {
   const s = p();
   assert.match(s, /checksOf\(data\)/);
   assert.match(s, /journeyOf\(checks\.rows, checks\.live\)/);
-  assert.match(s, /nextStepOf\(checks\.rows, checks\.live\)/);
+  assert.match(s, /nextStepOf\(checks\.rows, checks\.live, checks\)/);
   assert.match(s, /vitalTiles\(data\)\.slice\(0, 4\)/);
   assert.match(s, /export function JourneyBar/);
   assert.match(s, /export function NextStep/);
 });
 
-test("a region announced when it changes, and its own failure and loading words", () => {
+test("a labeled region with its own failure and loading words (the page announces the choice)", () => {
   const s = p();
   assert.match(s, /role="region"/);
-  assert.match(s, /aria-live="polite"/);
+  // a live region that arrives already filled isn't read out: the page keeps one status that changes (Task 5 review)
+  assert.doesNotMatch(s, /aria-live/);
   assert.match(s, /didn't load/);
   assert.match(s, /Try again/);
   assert.match(s, /Loading /);
@@ -41,4 +42,13 @@ test("the preview loads only once the choice settles, so passing over a row with
   const s = p();
   assert.match(s, /const SETTLE_MS = 400;/);
   assert.match(s, /const t = setTimeout\(load, SETTLE_MS\);\s*return \(\) => clearTimeout\(t\);/);
+});
+
+// Final review fixes (1 Dec 2026)
+test("the preview passes the business's state and setup to the next step, and words errors for people", () => {
+  const s = p();
+  assert.match(s, /nextStepOf\(checks\.rows, checks\.live, checks\)/);
+  assert.match(s, /friendlyError\(e\)/);
+  // setup on a live business goes through its page, where editing a live business asks first (COM-04)
+  assert.match(s, /step\.action\.setup \? \(checks\.live \? onOpen\(b\.id\) : onSetup\(b\.id\)\)/);
 });

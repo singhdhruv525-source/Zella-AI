@@ -274,3 +274,9 @@ export function chosenStage(f) {
   if (!f?.stage) return "all";
   return ["draft", "complete", "live"].includes(f.stage) ? f.stage : null;
 }
+
+// The desk's note when a stage chip's count wasn't read (an older server): each chip then shows no number, and this
+// says why (UX-1). null when every chip has its count.
+export function stageChipsNote(stats) {
+  return stageChips(stats).every((c) => c.count !== null) ? null : "Some counts aren't available right now.";
+}
