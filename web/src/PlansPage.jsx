@@ -18,7 +18,7 @@ import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
-import { NOT_BUILT, PAYMENTS_OFF, PAYMENTS_ON, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
+import { NOT_BUILT, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
 const WIDE = "(min-width: 1100px)";
@@ -194,7 +194,7 @@ export default function PlansPage({ onOpenBusiness }) {
       </div>
 
       {/* the one payments line; plans_page will say whether payments are on (today's list can't, and they are off) */}
-      <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{answer?.payments === "on" ? PAYMENTS_ON : PAYMENTS_OFF}</p>
+      <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
 
       {editing && (

@@ -245,6 +245,9 @@ export function usageAlerts(balances) {
 // page has one; the words are the same in both areas.
 export const PAYMENTS_OFF = "Payments are off. Nothing is charged, and every amount here is what a business would pay.";
 export const PAYMENTS_ON = "Payments are on. Stripe charges businesses for their plans.";
+export const PAYMENTS_UNKNOWN = "Whether Stripe is charging can't be shown here. Check Platform operations.";
+// Say on or off only when the server said so (UX-1, NN-11); an answer without it never reads as "off"
+export const paymentsNote = (v) => (v === "on" ? PAYMENTS_ON : v === "off" ? PAYMENTS_OFF : PAYMENTS_UNKNOWN);
 
 // A new offer starts with every amount and limit empty (BIZ-7, BIL-1): nobody's 10% discount is chosen for them.
 export const blankOffer = () => ({

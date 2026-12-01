@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   PLAN_CHIPS, OFFER_CHIPS, chipMove, deskState, moneyText, offerCounts, offerRows, offerStatus, planChips, planCountText, planRows,
-  planStatus, readPlansPage, saveRefusal, offerCountText,
+  planStatus, readPlansPage, saveRefusal, offerCountText, paymentsNote, PAYMENTS_ON, PAYMENTS_OFF, PAYMENTS_UNKNOWN,
 } from "../src/admin/plans.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -348,4 +348,13 @@ test("on a phone the detail takes focus once when it opens, not on every render"
     assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
     assert.match(src(f), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/, f);
   }
+});
+
+test("the payments note says on or off only when the server said so; otherwise it says it isn't known here", () => {
+  assert.equal(paymentsNote("on"), PAYMENTS_ON);
+  assert.equal(paymentsNote("off"), PAYMENTS_OFF);
+  assert.equal(paymentsNote(undefined), PAYMENTS_UNKNOWN);
+  assert.equal(paymentsNote(null), PAYMENTS_UNKNOWN);
+  assert.doesNotMatch(PAYMENTS_UNKNOWN, /off|on\b/i);
+  assert.match(readFileSync(new URL("../src/PlansPage.jsx", import.meta.url), "utf8"), /paymentsNote\(answer\?\.payments\)/);
 });
