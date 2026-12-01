@@ -3656,7 +3656,7 @@ Deno.serve(withCors(async (req: Request) => {
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
       text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, mergeSetupData, InputError, EMAIL_RE, UUID_RE,
     });
-    const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
+    const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role, callerClient);
     const ops = opsHandlers(adminClient, fields);
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
@@ -3699,7 +3699,9 @@ Deno.serve(withCors(async (req: Request) => {
       return respond(result);
     } catch (error) {
       if (error instanceof InputError) {
-        return respond({ error: error.message }, error.status);
+        // a database refusal's stable code (DB-12), when a module kept one, goes back with the words
+        const code = (error as { code?: unknown }).code;
+        return respond(typeof code === "string" ? { error: error.message, code } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
       return respond({ error: "The change could not be saved. Please try again." }, 500);
