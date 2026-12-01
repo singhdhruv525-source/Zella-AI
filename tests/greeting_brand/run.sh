@@ -1,0 +1,86 @@
+#!/bin/bash
+# The default greetings say "Zella Voice" in full (sql/zella_greeting_brand.sql; NN-12, BRD-1).
+# Industry defaults and draft businesses' greetings that still equal their industry's old default are rewritten; a
+# greeting anyone customized, a live business's greeting and anything else are left as they are (DB-5). Running it
+# twice changes nothing; the rollback puts the old text back exactly.
+# Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZT_DB:-zt_greeting_brand}
+"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+q() { "${P[@]}" -c "$1"; }
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+F="$REPO/sql/zella_greeting_brand.sql"; RB="$REPO/sql/rollback/zella_greeting_brand_rollback.sql"
+[ -f "$F" ] && [ -f "$RB" ] || { echo "FAIL the migration and its rollback exist"; echo "1 failed"; exit 1; }
+q "truncate public.industries cascade" > /dev/null 2>&1
+"$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }   # production's 28 configurations
+NEW_DENTAL="Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you today?"
+OLD_DENTAL="Thank you for calling. I'm Zella, your virtual dental receptionist. How can I help you today?"
+OLD_SALON="Thank you for calling. I'm Zella, your virtual salon receptionist. How can I help you today?"
+lit() { printf "'%s'" "${1//\'/\'\'}"; }
+ig() { q "select c.terminology #>> '{voice,greeting}' from public.industry_configurations c join public.industries i on i.id = c.industry_id where i.slug = '$1'"; }
+bg() { q "select voice_config ->> 'greeting' from public.ai_agent_configs where business_id = '$1'"; }
+lg() { q "select greeting from public.business_languages where business_id = '$1'"; }
+snap() { q "select md5(string_agg(x, '|' order by x)) from (
+  select i.slug || '=' || coalesce(c.terminology::text, '') as x from public.industry_configurations c join public.industries i on i.id = c.industry_id
+  union all select business_id || '=' || coalesce(voice_config::text, '') from public.ai_agent_configs
+  union all select business_id || '=' || coalesce(greeting, '') from public.business_languages) s"; }
+OLDCOUNT=$(q "select count(*) from public.industry_configurations where terminology #>> '{voice,greeting}' like '%I''m Zella%'")
+[ "$OLDCOUNT" = 28 ] && ok "production's 28 industry defaults say \"I'm Zella\" before" || bad "before: $OLDCOUNT"
+
+# an admin customized the plumbing default (still with the old name): it stays theirs
+q "update public.industry_configurations c set terminology = jsonb_set(terminology, '{voice,greeting}', '\"Plumbing line. I''m Zella, ask me anything.\"') from public.industries i where i.id = c.industry_id and i.slug = 'plumbing'" > /dev/null
+DEN=$(q "select id from public.industries where slug = 'dental'")
+mk() { local b a; b=$(q "insert into public.businesses (name, industry_id, onboarding_status, is_active) values ('$1', '$DEN', '$2', $3) returning id" | head -1)
+  a=$(q "insert into public.ai_agents (business_id, name, agent_type) values ('$b', 'Receptionist', 'receptionist') returning id" | head -1)
+  q "insert into public.ai_agent_configs (agent_id, business_id, voice_config) values ('$a', '$b', jsonb_build_object('greeting', $(lit "$4"), 'language', 'en-US'))" > /dev/null
+  q "insert into public.business_languages (business_id, primary_language, extra_languages, greeting) values ('$b', 'en-US', '{}', $(lit "$4"))" > /dev/null
+  echo "$b"; }
+BA=$(mk 'Draft Default Dental' ai_setup false "$OLD_DENTAL")            # draft with the untouched default: fixed
+BB=$(mk 'Draft Custom Dental' ai_setup false "Hi, I'm Zella at Smile Dental. How can I help?")   # customized: untouched
+BC=$(mk 'Live Default Dental' active true "$OLD_DENTAL")                 # live: never changed here (NN-3)
+BD=$(mk 'Draft Other Default' owner_setup false "$OLD_SALON")            # another industry's default text: not this one's
+BEFORE=$(snap)
+
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+[ "$(ig dental)" = "$NEW_DENTAL" ] && ok "dental default: the brand phrase replaced, the rest kept" || bad "dental: $(ig dental)"
+[ "$(ig automotive)" = "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you with your vehicle today?" ] && ok "automotive keeps its own closing question" || bad "automotive: $(ig automotive)"
+[ "$(ig legal)" = "Thank you for contacting our office. You're speaking with the Zella Voice AI receptionist. How can I assist you today?" ] && ok "legal keeps its own opening" || bad "legal: $(ig legal)"
+[ "$(ig landscaping-lawn-care)" = "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help?" ] && ok "landscaping's different wording is matched too" || bad "landscaping: $(ig landscaping-lawn-care)"
+LEFT=$(q "select string_agg(i.slug, ',') from public.industry_configurations c join public.industries i on i.id = c.industry_id where c.terminology #>> '{voice,greeting}' ~ 'I''m Zella|Zella AI|Zella,'")
+[ "$LEFT" = plumbing ] && ok "27 industry defaults fixed; only the admin's customized plumbing greeting still has its own words" || bad "left: $LEFT"
+[ "$(ig plumbing)" = "Plumbing line. I'm Zella, ask me anything." ] && ok "a customized industry greeting is untouched" || bad "plumbing: $(ig plumbing)"
+FIXED=$(q "select count(*) from public.industry_configurations where terminology #>> '{voice,greeting}' like '%the Zella Voice AI receptionist%'")
+[ "$FIXED" = 27 ] && ok "27 industries now say \"the Zella Voice AI receptionist\"" || bad "fixed: $FIXED"
+[ "$(bg "$BA")|$(lg "$BA")" = "$NEW_DENTAL|$NEW_DENTAL" ] && ok "a draft still on its industry's default: receptionist and language greeting fixed" || bad "draft A: $(bg "$BA") / $(lg "$BA")"
+[ "$(bg "$BB")|$(lg "$BB")" = "Hi, I'm Zella at Smile Dental. How can I help?|Hi, I'm Zella at Smile Dental. How can I help?" ] && ok "a customized draft greeting is untouched (DB-5)" || bad "draft B: $(bg "$BB")"
+[ "$(bg "$BC")|$(lg "$BC")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "a live business is untouched (its assistant changes only with the owner's approval)" || bad "live C: $(bg "$BC")"
+[ "$(bg "$BD")" = "$OLD_SALON" ] && ok "a draft holding another industry's default is untouched" || bad "draft D: $(bg "$BD")"
+[ "$(q "select voice_config ->> 'language' from public.ai_agent_configs where business_id = '$BA'")" = en-US ] && ok "the rest of the voice settings stay" || bad "voice_config other keys"
+AUD=$(q "select count(*) filter (where action = 'industry.greeting_rebranded') || '/' || count(*) filter (where action = 'receptionist.greeting_rebranded' and business_id = '$BA') from public.audit_logs")
+[ "$AUD" = "27/1" ] && ok "audited: one row per industry and per draft changed, before and after" || bad "audit: $AUD"
+
+AFTER=$(snap); ROWS=$(q "select count(*) from public.audit_logs")
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && [ "$(q "select count(*) from public.audit_logs")" = "$ROWS" ] && ok "running it twice changes and records nothing" || bad "second run"
+
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "the rollback restores the old text exactly (industries, drafts, languages)" || bad "rollback: $(ig dental)"
+[ "$(ig dental)" = "$OLD_DENTAL" ] && [ "$(bg "$BA")" = "$OLD_DENTAL" ] && ok "dental and the draft say the old text again" || bad "rollback text"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "the rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same result" || bad "re-apply"
+
+# a greeting changed to something else after the migration: the rollback leaves it (never rewrites a customization)
+q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{greeting}', '\"Our own words now.\"') where business_id = '$BA'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1; [ "$(bg "$BA")" = "Our own words now." ] && ok "the rollback leaves a greeting customized since" || bad "rollback rewrote: $(bg "$BA")"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
+# the not-yet-applied Hotels seed now writes the new wording
+"${P[@]}" -f "$REPO/sql/zella_industry_hotels.sql" > /dev/null 2>&1
+HOT=$(ig hotels)
+[ "$HOT" = "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help with your stay today?" ] && ok "the Hotels seed's default says Zella Voice" || bad "hotels: $HOT"
+
+# no seed or migration that isn't applied yet still says "I'm Zella" in a greeting (applied ones are fixed by this migration)
+STATIC=$(grep -rlE "I'{1,2}m Zella" "$REPO/sql" "$REPO/n8n/src" | grep -v -e "/zella_more_industries.sql$" -e "/zella_greeting_brand.sql$" -e "/rollback/zella_greeting_brand_rollback.sql$" | sed "s|$REPO/||")
+[ -z "$STATIC" ] && ok "no other file in sql/ or n8n/src/ says \"I'm Zella\"" || bad "still in: $STATIC"
+echo "$fails failed"; [ $fails -eq 0 ]
