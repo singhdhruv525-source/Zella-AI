@@ -9,6 +9,9 @@ import { callOwnerFunction } from "./api";
 import { Badge, Field, Section } from "./fields";
 import { DOC_STATUS } from "./options";
 
+// The invitation's stored status, in words people read
+const INVITATION_WORDS = { pending: "Not sent yet", sent: "Sent", accepted: "Accepted", failed: "Not sent", revoked: "Canceled", cancelled: "Canceled", expired: "Expired" };
+
 export function OwnerStep({ value, onChange, invitation, showErrors }) {
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const sent = invitation && ["sent", "accepted"].includes(invitation.status);
@@ -17,7 +20,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
     <Section
       title="Business owner"
       description="The owner gets their own login to this business's workspace."
-      aside={invitation && <Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {invitation.status}</Badge>}
+      aside={invitation && <Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {INVITATION_WORDS[invitation.status] ?? "Not sent yet"}</Badge>}
     >
       <div className="owner-form-grid">
         <Field label="Owner full name" required>
@@ -50,7 +53,7 @@ export function DocumentsSection({ businessId, documents, available, onChange })
       <Section title="Verification documents" description="The business's registration and the owner's photo ID.">
         <div className="wiz-note" title="Needs sql/zella_onboarding.sql">
           Document storage isn't switched on yet. Ask the Zella Voice team to switch it on, then upload the documents here.
-          Until then setup can be finished without them.
+          Until then, setup can be finished without them.
         </div>
       </Section>
     );
@@ -59,8 +62,8 @@ export function DocumentsSection({ businessId, documents, available, onChange })
   async function upload(kind, file) {
     setProblem("");
     if (!file) return;
-    if (!DOCUMENT_TYPES.includes(file.type)) return setProblem("Upload a PDF, JPG, PNG, WEBP or HEIC file.");
-    if (file.size > DOCUMENT_MAX_BYTES) return setProblem("Files must be 10 MB or smaller.");
+    if (!DOCUMENT_TYPES.includes(file.type)) return setProblem("This file type can't be uploaded. Nothing was saved. Upload a PDF, JPG, PNG, WEBP or HEIC file.");
+    if (file.size > DOCUMENT_MAX_BYTES) return setProblem("This file is larger than 10 MB. Nothing was saved. Upload a smaller file.");
     setBusy(kind);
     try {
       const meta = { businessId, kind, fileName: file.name, mimeType: file.type, size: file.size };
@@ -136,7 +139,7 @@ export function DocumentsSection({ businessId, documents, available, onChange })
               </div>
               {rejecting === doc?.id && (
                 <div className="wiz-doc-reject">
-                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? e.g. the name doesn't match the business" aria-label="Reason for rejecting" />
+                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? For example, the name doesn't match the business" aria-label="Reason for rejecting" />
                   <button type="button" className="owner-secondary-button" onClick={() => setRejecting(null)}>Cancel</button>
                   <button type="button" className="owner-primary-button" disabled={!note.trim() || Boolean(busy)} onClick={() => review(doc, "rejected")}>Reject</button>
                 </div>

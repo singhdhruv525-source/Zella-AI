@@ -3,7 +3,7 @@
 import { supabase } from "../supabase";
 
 export async function callOwnerFunction(action, payload = {}) {
-  const fallback = "That didn't work. Check your connection and try again.";
+  const fallback = "That didn't work. Reload the page to see what was saved, then try again.";
   const { data, error } = await supabase.functions.invoke(
     "owner-provision-business",
     { body: { action, ...payload } }

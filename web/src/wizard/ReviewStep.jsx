@@ -72,12 +72,12 @@ export function ReviewStep({ businessId, setup, industries, goTo, config, docsRe
       </Section>
       {setup.planStatus?.state === "error" && (
         <div className="owner-form-error" role="alert">
-          The saved plan couldn't be checked, so the owner can't be invited yet. <button type="button" className="owner-secondary-button" onClick={onRetryPlan}>Try again</button>
+          The saved plan couldn't be checked, so the owner can't be invited yet. Nothing was changed. <button type="button" className="owner-secondary-button" onClick={onRetryPlan}>Try again</button>
         </div>
       )}
       <Readiness businessId={businessId} />
       <div className="wiz-note">
-        Finishing makes the workspace active with its industry's modules and words, and emails the owner their invitation.
+        Finishing sends the owner their invitation email. Once it's sent, the workspace becomes active with its industry's modules and words.
         {setup.documentsAvailable && !verified && <> The documents stay <strong>waiting for review</strong> until an admin marks them verified.</>}
         {" "}The AI receptionist stays <strong>off</strong> until its phone number and voice connection are set up and tested,
         and automations stay paused until the business goes live.
