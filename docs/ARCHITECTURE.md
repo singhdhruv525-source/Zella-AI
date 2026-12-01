@@ -2085,9 +2085,16 @@ affected, per version and per module switched off; `zella_admin_industry_publish
 passing evaluation result is recorded for that exact revision (`industry_version_evals`, written only by the server
 function `zella_industry_draft_eval_record`, not yet wired to a real evaluation run; AI-15) and, when safety lines
 change, only by a Zella Voice owner. Publishing writes an "update available" record per business
-(`business_industry_updates`) and changes no business: accepting a version per business (REQ-IND-04) and the
-per-business effective configuration (REQ-IND-05) are the next tasks, so until then every business runs the live
-tables. Each function is one transaction with its audit row (DB-13). `industries.key` is the industry's stable key
+(`business_industry_updates`, due 90 days later) and changes no business. The business's owner
+(`zella_business_industry_update_accept`) or a Zella Voice admin with a reason (`zella_admin_industry_update_accept`)
+accepts it: the business moves to that version and its own changes stay on top (`zella_industry_effective_config`:
+version document, then the business's words and module switches; ARC-6), undo within 30 days (owner decision I1).
+Reminder records at 30, 14 and 3 days left, then automatic acceptance after 90 days, run from the pg_cron job
+`zella_industry_updates_due` (`zella_industry_updates_due_batch`, batches of 200, created switched off; records only,
+never messages; I3). Only safety lines reach every business at once: the owner's "apply to all now"
+(`zella_admin_industry_safety_apply_all`, typed APPLY TO ALL, audited; I2) writes them into the live lines. The
+receptionist and the app still read the live tables; moving them to the effective configuration (REQ-IND-05) is the
+next task. Each function is one transaction with its audit row (DB-13). `industries.key` is the industry's stable key
 (set once), read first by `zella_industry_key_for` so a copied or renamed industry keeps its presets, message policy
 and safety lines; `industries.launch_state` (`not_launched`, `pilot`, `launched`) and `industries.regulated` (separate
 from `sensitive`) are changed only by a Zella Voice owner (`zella_admin_industry_status_set`); nothing is gated on them

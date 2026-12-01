@@ -30,6 +30,8 @@ Deno.test("permissions: reads need businesses.view, changes platform.configure; 
   const want: Record<string, string> = {
     industry_page: "businesses.view", industry_draft_diff: "businesses.view", industry_safety_lines: "businesses.view", industry_draft_save: "platform.configure",
     industry_publish: "platform.configure", industry_safety_lines_save: "platform.configure", industry_status_set: "platform.configure",
+    business_industry: "businesses.view", industry_update_accept: "businesses.manage", industry_update_undo: "businesses.manage",
+    industry_safety_apply_all: "platform.configure",
   };
   assertEquals(INDUSTRY_PERMISSIONS, want);
   for (const [action, permission] of Object.entries(want)) assertEquals(permissionFor(action), permission);
@@ -145,4 +147,39 @@ Deno.test("without the caller's client nothing runs", async () => {
 Deno.test("moduleSlug: like the old industry_save, unique within the list", () => {
   const used = new Set<string>(["recalls"]);
   assertEquals([moduleSlug("Recalls", used), moduleSlug("Smile & Plans!", used), moduleSlug("***", used)], ["recalls-2", "smile-and-plans", "item"]);
+});
+
+const UPD = "3e000000-0000-0000-0000-0000000000a1";
+const BIZ = "3e000000-0000-0000-0000-00000000b001";
+
+Deno.test("I1 and I2: business_industry, accept, undo and apply to all send exactly the cleaned fields", async () => {
+  let c = caller({ data: { version: 1 } });
+  assertEquals(await run("business_industry", { businessId: BIZ }, c.client), { version: 1 });
+  assertEquals(c.calls, [["zella_business_industry", { p_business_id: BIZ }]]);
+  c = caller({ data: {} });
+  await run("industry_update_accept", { updateId: UPD, expectedVersion: 1, reason: " The owner asked by phone " }, c.client);
+  assertEquals(c.calls, [["zella_admin_industry_update_accept", { p_update_id: UPD, p_expected_version: 1, p_reason: "The owner asked by phone" }]]);
+  c = caller({ data: {} });
+  await run("industry_update_undo", { updateId: UPD, expectedVersion: 3, reason: "The owner changed their mind" }, c.client);
+  assertEquals(c.calls, [["zella_admin_industry_update_undo", { p_update_id: UPD, p_expected_version: 3, p_reason: "The owner changed their mind" }]]);
+  c = caller({ data: {} });
+  await run("industry_safety_apply_all", { industryId: IND, version: 3, reason: "Urgent fix from counsel", confirm: "APPLY TO ALL" }, c.client);
+  assertEquals(c.calls, [["zella_admin_industry_safety_apply_all", { p_industry_id: IND, p_section: "safety_rules", p_version: 3, p_reason: "Urgent fix from counsel", p_confirm: "APPLY TO ALL" }]]);
+  for (const [action, fields] of [
+    ["business_industry", { businessId: "x" }],
+    ["industry_update_accept", { updateId: UPD, expectedVersion: 0, reason: "The owner asked by phone" }],
+    ["industry_update_accept", { updateId: UPD, expectedVersion: 1 }],
+    ["industry_update_undo", { updateId: "x", expectedVersion: 1, reason: "The owner changed their mind" }],
+    ["industry_safety_apply_all", { industryId: IND, version: 3, reason: "Urgent fix from counsel", confirm: "APPLY TO ALL", section: "terminology" }],
+    ["industry_safety_apply_all", { industryId: IND, version: 0, reason: "Urgent fix from counsel", confirm: "APPLY TO ALL" }],
+    ["industry_safety_apply_all", { industryId: IND, version: 3, reason: "Urgent fix from counsel", confirm: 5 }],
+  ] as [string, Record<string, unknown>][]) {
+    const d = caller({ data: {} });
+    await assertRejects(() => run(action, fields, d.client), InputError);
+    assertEquals(d.calls, []);
+  }
+});
+
+Deno.test("the new refusals have words", () => {
+  for (const code of ["UNDO_EXPIRED", "SAFETY_LINES_ONLY", "CONFIRMATION_REQUIRED"]) assertEquals(typeof INDUSTRY_ERRORS[code]?.[0], "string");
 });

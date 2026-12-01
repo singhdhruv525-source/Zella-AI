@@ -46,11 +46,18 @@ time_ms() { # sql expression -> best of 5 in ms, run as the owner
     raise notice 'ms=%', round(best, 1); end \$\$" 2>&1 | sed -n 's/.*ms=\([0-9.]*\).*/\1/p'
 }
 DEN=$(q "select id from public.industries where slug = 'dental'")
+BIZ=$(q "select business_id from public.business_industry_updates where status = 'available' limit 1")
 fails=0
 for spec in "page, first 25|public.zella_admin_industries_page('{}'::jsonb)" "page, all 28 at 100|public.zella_admin_industries_page('{\"size\":100}'::jsonb)" \
             "page, search|public.zella_admin_industries_page('{\"search\":\"care\"}'::jsonb)" "page, launch state|public.zella_admin_industries_page('{\"launchState\":\"not_launched\",\"page\":1}'::jsonb)" \
-            "draft review|public.zella_admin_industry_draft_diff('$DEN')"; do
+            "draft review|public.zella_admin_industry_draft_diff('$DEN')" "one business's industry|public.zella_business_industry('$BIZ')"; do
   name=${spec%%|*}; expr=${spec#*|}; ms=$(time_ms "$expr")
   if [ -n "$ms" ] && awk "BEGIN{exit !($ms <= 100)}"; then echo "PASS $name: ${ms} ms (budget 100)"; else echo "FAIL $name: ${ms:-error} ms (budget 100)"; fails=$((fails + 1)); fi
 done
+# the update job: every waiting update overdue, one batch of 200 (SCL-2), timed once
+q "update public.business_industry_updates set due_at = now() - interval '1 minute' where status = 'available'" > /dev/null
+ms=$("${P[@]}" -c "do \$\$ declare t timestamptz := clock_timestamp(); r jsonb; begin r := public.zella_industry_updates_due_batch(200);
+  raise notice 'ms=% applied=%', round(extract(epoch from clock_timestamp() - t) * 1000, 1), r->>'applied'; end \$\$" 2>&1 | sed -n 's/.*ms=\([0-9.]*\) applied=\([0-9]*\).*/\1 \2/p')
+set -- $ms
+if [ "${2:-0}" = 200 ] && awk "BEGIN{exit !(${1:-99999} <= 5000)}"; then echo "PASS update job: 200 applied in $1 ms (budget 5,000)"; else echo "FAIL update job: ${ms:-error}"; fails=$((fails + 1)); fi
 echo "$fails failed"; [ $fails -eq 0 ]
