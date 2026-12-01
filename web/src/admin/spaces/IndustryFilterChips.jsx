@@ -9,7 +9,7 @@ export default function IndustryFilterChips({ industries, value, onChange, total
   const box = useRef(null);
   // every industry with businesses (its count is what its filter returns), the chosen one always
   const shown = (industries ?? []).filter((i) => i.id === value || !Number.isInteger(i.businesses) || i.businesses > 0);
-  const options = [{ id: "", name: "All", businesses: total }, ...shown];
+  const options = [{ id: "", name: "All industries", businesses: total }, ...shown];
   // one tab stop always, even when the chosen industry isn't in the list yet (a link opened before it loaded)
   const anyChecked = options.some((o) => o.id === value);
   const move = (e) => {

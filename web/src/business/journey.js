@@ -42,11 +42,14 @@ const SETUP = new Set(["steps", "hours", "records", "capabilities"]);
 const tabLabel = (slug) => DETAIL_TABS.find((t) => t.slug === slug)?.label ?? "Overview";
 const OPEN = { action: { open: true }, button: "Open full page" };
 
-// The one next step: the first check that isn't done (in the go live list's order), in the server's own words, and
+// The one next step: the first check that isn't done (in the journey's order), in the server's own words, and
 // what fixes it. { title, note, action: { tab } | { setup: true } | { open: true }, button }
 export function nextStepOf(rows, live) {
   if (!Array.isArray(rows) || !rows.length) return { title: "Not checked yet", note: "The server didn't send this business's checks", ...OPEN };
-  const first = rows.find((r) => !r.ok);
+  // in the journey's order (the bar and this card always agree), then any check outside the journey
+  const order = JOURNEY.flatMap((step) => step.checks);
+  const rank = (r) => { const i = order.indexOf(r.key); return i === -1 ? order.length : i; };
+  const first = rows.filter((r) => !r.ok).sort((a, b) => rank(a) - rank(b))[0];
   if (!first) return live === true ? { title: "All set", note: "Answering calls", ...OPEN } : { title: "Ready to go live", note: "Every check is done", ...OPEN };
   const note = first.detail || "Not yet";
   if (SETUP.has(first.key)) return { title: first.title, note, action: { setup: true }, button: "Continue setup" };

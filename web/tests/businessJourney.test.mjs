@@ -64,3 +64,14 @@ test("checksOf: the go live rows from a business_detail answer, the same way the
   assert.deepEqual(none, { rows: null, live: true });
   assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false });
 });
+
+test("the next step follows the journey's order, so the bar and the card always agree", () => {
+  // the server lists the owner check first, but opening hours belong to the earlier Business step
+  const rows = ALL_OK.map((r) => (r.key === "owner" ? row("owner", false, "Invite the owner", "Owner") : r.key === "hours" ? row("hours", false, "Add opening hours", "Opening hours") : r));
+  const now = journeyOf(rows, false).find((s) => s.state === "now");
+  assert.equal(now.key, "business");
+  assert.equal(nextStepOf(rows, false).title, "Opening hours");
+  // a check outside the journey (payment) comes after every journey step
+  const pay = [...ALL_OK, { key: "payment", ok: false, detail: "Not paid yet", title: "First payment" }];
+  assert.equal(nextStepOf(pay, false).title, "First payment");
+});
