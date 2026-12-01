@@ -44,7 +44,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
 
   return (
     <>
-      <Section title="Identity & voice" description="How the AI receptionist introduces itself and speaks.">
+      <Section title="Identity and voice" description="How the AI receptionist introduces itself and speaks.">
         <div className="owner-form-grid">
           <Field label="AI receptionist name"><input value={value.name} onChange={set("name")} /></Field>
           <Field label="Language" hint="Within the business's plan. Voices in a newly chosen language appear once this step is saved.">

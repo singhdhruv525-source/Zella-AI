@@ -12,7 +12,7 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
   return (
     <div className="op-stack">
       <div className="op-grid">
-        <Card title="Identity & voice" action={edit("receptionist")}>
+        <Card title="Identity and voice" action={edit("receptionist")}>
           <Facts items={[
             ["Status", r.status === "active" ? "Live" : "Off (not connected)"],
             ["Name", r.name],

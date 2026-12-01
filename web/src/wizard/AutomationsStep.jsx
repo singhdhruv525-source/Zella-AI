@@ -140,7 +140,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     },
     {
       type: "appointment_confirmation",
-      title: "Confirmation & check in",
+      title: "Confirmation and check in",
       description: `Ask customers to confirm their ${appt}.`,
       body: (
         <label className="wiz-inline">
@@ -150,7 +150,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     },
     {
       type: "no_show_follow_up",
-      title: "no show follow up",
+      title: "No show follow up",
       description: `Reach out when someone misses their ${appt} and offer to rebook.`,
       body: (
         <label className="wiz-inline">

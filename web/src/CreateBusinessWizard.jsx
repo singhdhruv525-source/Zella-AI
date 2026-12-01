@@ -186,7 +186,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (bad) return `${bad.label}: enter a number from ${bad.min} to ${bad.max}.`;
     }
     if (key === "team") {
-      if (setup.team.length > 50) return "The team limit is 50 members. Remove members explicitly before saving.";
+      if (setup.team.length > 50) return "The team limit is 50 members. Remove members before saving.";
       for (const m of setup.team) {
         if (!m.name.trim() && (m.title || m.phone || m.email)) return "Every team member needs a name, or remove the empty row.";
         if (checkEmail(m.email)) return `${m.name || "Team member"} email: ${checkEmail(m.email)}`;
@@ -560,7 +560,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         <div className="wiz-footer-right">
           {!isLast && businessId && (
             <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
-              Save & exit
+              Save and exit
             </button>
           )}
           {isLast ? (
@@ -570,11 +570,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               onClick={finish}
               disabled={saving || !persisted.owner.email || !docsReady || dirty || !(planStatus?.state === "ok" && planStatus.saved)}
             >
-              {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save & finish" : "Finish & send invitation"}
+              {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
             </button>
           ) : (
             <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
-              {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft & continue" : "Save & continue"}<Icon name="arrow_forward" size="sm" /></>}
+              {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
             </button>
           )}
         </div>

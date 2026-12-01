@@ -162,3 +162,22 @@ test("one label per state, US spelling", () => {
   assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /Enquir/);
   assert.match(edge("member_support.ts"), /"Choose Deactivate or Reactivate\."/);
 });
+
+test("internal ids and keys stay off screen; wording follows the house style", () => {
+  const cards = src("business/ReceptionistCards.jsx");
+  assert.doesNotMatch(cards, /`Configuration \$\{/, "a configuration hash is an internal id");
+  assert.match(cards, /st\.current_config_hash \? "Ready" : "Not ready yet"/);
+  assert.doesNotMatch(src("wizard/setupData.js"), /calendar \$\{setup\.integrations\.calendar\}/, "the stored key is not a word");
+  const wiz = src("CreateBusinessWizard.jsx");
+  for (const s of ["Save and exit", '"Save and finish"', '"Finish and send invitation"', '"Create draft and continue"', '"Save and continue"']) assert.ok(wiz.includes(s), s);
+  assert.doesNotMatch(wiz, /Save & |Finish & |explicitly/);
+  assert.doesNotMatch(src("wizard/TeamStep.jsx"), /explicitly/);
+  assert.match(src("wizard/AutomationsStep.jsx"), /title: "No show follow up"/);
+  assert.match(src("wizard/AutomationsStep.jsx"), /title: "Confirmation and check in"/);
+  assert.match(src("wizard/ReceptionistStep.jsx"), /title="Identity and voice"/);
+  assert.match(src("wizard/BusinessStep.jsx"), /label="ZIP code"/);
+  assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email \(used to sign in\)"/);
+  assert.doesNotMatch(src("business/PeopleTab.jsx"), /Reset two step"|Reset two step</);
+  assert.doesNotMatch(src("wizard/ReviewStep.jsx"), /phone number and AI receptionist are connected/);
+  assert.doesNotMatch(src("business/goLiveReadiness.js") + src("business/readiness.js"), /Switched on features/);
+});

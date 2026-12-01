@@ -23,7 +23,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
         <Field label="Owner full name" required>
           <input value={value.name} onChange={set("name")} placeholder="Full name" />
         </Field>
-        <Field label="Owner email / login" required bare hint={sent ? "Already invited, so the email can't be changed here." : undefined}>
+        <Field label="Owner email (used to sign in)" required bare hint={sent ? "Already invited, so the email can't be changed here." : undefined}>
           <EmailField label="Owner email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="owner@business.com" disabled={sent} required showErrors={showErrors} />
         </Field>
         <Field label="Owner phone" bare>

@@ -17,7 +17,7 @@
 | 8 | CRM setup (optional) | `business_modules`, `businesses.terminology_overrides` | - |
 | 9 | Review | finish: workspace active, owner invited | owner, both required documents uploaded and not rejected |
 
-Back navigation keeps answers; every step saves on "Save & continue"; "Save & exit" keeps a draft that reopens at
+Back navigation keeps answers; every step saves on "Save and continue"; "Save and exit" keeps a draft that reopens at
 the step after the last one completed (`RESUME_STEP`).
 
 ## Industry-specific questions

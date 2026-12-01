@@ -79,7 +79,7 @@ export function ReviewStep({ businessId, setup, industries, goTo, config, docsRe
       <div className="wiz-note">
         Finishing makes the workspace active with its industry's modules and words, and emails the owner their invitation.
         {setup.documentsAvailable && !verified && <> The documents stay <strong>waiting for review</strong> until an admin marks them verified.</>}
-        {" "}The AI receptionist stays <strong>off</strong> until its phone number and AI receptionist are connected and tested,
+        {" "}The AI receptionist stays <strong>off</strong> until its phone number and voice connection are set up and tested,
         and automations stay paused until the business goes live.
       </div>
     </>
