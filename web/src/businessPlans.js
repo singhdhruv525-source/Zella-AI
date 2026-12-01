@@ -1,9 +1,11 @@
 // CFG-14: words for each business's own plan (business_plans), as the Plans page shows them.
 // Prices are stored in US cents. Payments aren't connected, so these are what the business would be charged.
 
+import { moneyText } from "./lib/money.js";
+
+// Exactly from integer cents (BIL-7): no floating point division (lib/money.js).
 export function money(cents, currency = "USD") {
-  if (typeof cents !== "number" || !Number.isFinite(cents)) return "Not set";
-  return (cents / 100).toLocaleString("en-US", { style: "currency", currency: currency || "USD" });
+  return moneyText(cents, currency || "USD");
 }
 
 const PER = { monthly: "a month", yearly: "a year", annual: "a year" };

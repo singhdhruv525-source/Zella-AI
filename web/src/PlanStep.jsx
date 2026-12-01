@@ -4,6 +4,7 @@ import { trapTab } from "./useDialogFocus";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
+import { decimalText, moneyText } from "./lib/money.js";
 
 // Create Business > Plan & pricing (ARCHITECTURE §17.1a, REQ-BIL-01, REQ-BIL-55–57). Every value is typed by hand for
 // this business; nothing is preset. The profit and limit checks run in the database (zella_plan_evaluate) and the
@@ -22,8 +23,16 @@ const FIELD_TEXT = { tier: "label", billing_interval: "billing", price_cents: "p
   emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "trial",
   overage_cents_per_minute: "pay as you go rate" };
 
-const money = (cents) => (cents == null ? "None" : `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`);
-const dollarsToCents = (v) => (String(v).trim() === "" || !/^\d+(\.\d{1,2})?$/.test(String(v).trim()) ? NaN : Math.round(Number(v) * 100));
+// one money formatter for the admin (lib/money.js): exactly from integer cents, "Not set" when unknown; plans are in US
+// dollars. Estimates may carry part of a cent, so they are rounded to whole cents first.
+const money = (cents) => moneyText(typeof cents === "number" && Number.isFinite(cents) ? Math.round(cents) : cents, "USD");
+// "19.99" -> 1999, read as text so no floating point rounding
+const dollarsToCents = (v) => {
+  const t = String(v).trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return NaN;
+  const [w, f = ""] = t.split(".");
+  return Number(w) * 100 + Number((f + "00").slice(0, 2));
+};
 const whole = (v) => (String(v).trim() === "" || !/^\d+$/.test(String(v).trim()) ? NaN : Number(v));
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
@@ -32,10 +41,10 @@ const EMPTY = { tier: "", billing_interval: "monthly", price: "", setup_fee: "0"
 
 function fromPlan(p) {
   if (!p) return EMPTY;
-  return { tier: p.tier, billing_interval: p.billing_interval, price: String(p.price_cents / 100), setup_fee: String(p.setup_fee_cents / 100),
+  return { tier: p.tier, billing_interval: p.billing_interval, price: decimalText(p.price_cents, "USD"), setup_fee: decimalText(p.setup_fee_cents, "USD"),
     minutes: String(p.minutes), texts: String(p.texts), emails: String(p.emails), team_seats: String(p.team_seats), phone_numbers: String(p.phone_numbers),
     locations: String(p.locations), languages: p.languages, trial_enabled: p.trial_enabled,
-    overage: p.overage_cents_per_minute == null ? "" : String(p.overage_cents_per_minute / 100) };
+    overage: p.overage_cents_per_minute == null ? "" : decimalText(p.overage_cents_per_minute, "USD") };
 }
 
 function toValues(f) {
@@ -148,8 +157,8 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           <div className="bp-grid">
             <Seg label="Label" value={form.tier} options={[["base", "Base"], ["pro", "Pro"]]} onPick={set("tier")} disabled={readOnly} />
             <Seg label="Billing" value={form.billing_interval} options={[["monthly", "Monthly"], ["yearly", "Yearly"]]} onPick={set("billing_interval")} disabled={readOnly} />
-            {num(yearly ? "Price per year" : "Price per month", "price", { prefix: "$", suffix: yearly ? "/ year" : "/ month", errKey: "price_cents" })}
-            {num("Setup fee", "setup_fee", { prefix: "$", suffix: "once", errKey: "setup_fee_cents" })}
+            {num(yearly ? "Price per year" : "Price per month", "price", { prefix: "USD", suffix: yearly ? "/ year" : "/ month", errKey: "price_cents" })}
+            {num("Setup fee", "setup_fee", { prefix: "USD", suffix: "once", errKey: "setup_fee_cents" })}
           </div>
           {yearly && <p className="bp-muted" style={{ marginTop: 12 }}>Charged once a year. Minutes, texts and emails still refresh every month.</p>}
         </section>
@@ -163,7 +172,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           </div>
           <div className="bp-grid" style={{ marginTop: 16 }}>
             <div>
-              {num("pay as you go rate", "overage", { prefix: "$", suffix: "/ extra min", errKey: "overage_cents_per_minute" })}
+              {num("Rate for extra minutes", "overage", { prefix: "USD", suffix: "/ extra min", errKey: "overage_cents_per_minute" })}
               <p className="bp-muted" style={{ marginTop: 6 }}>Optional. Saved with the plan: the owner can choose pay as you go at this rate. Nothing is charged and calls are not kept going past the allowance until online payments and usage limits are switched on. Leave empty to not offer it.</p>
             </div>
           </div>
@@ -174,7 +183,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           <div className="bp-grid three">
             {num("Users", "team_seats")}
             {num("Phone numbers", "phone_numbers")}
-            {num("Locations", "locations")}
+            {/* Locations stays hidden until Locations is built (owner decision E8); the saved value is kept */}
           </div>
           <div className="bp-grid" style={{ marginTop: 16 }}>
             <div className="bp-field">
@@ -242,7 +251,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
         )}
       </aside>
 
-      {review && !readOnly && <ReviewDialog review={review} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
+      {review && !readOnly && <ReviewDialog review={review} trialDays={s.trial_days} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
     </div>
   );
 }
@@ -281,7 +290,7 @@ function PlanRow({ label, value, note }) {
   );
 }
 
-function ReviewDialog({ review, setReview, onConfirm, onClose, error }) {
+function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error }) {
   const v = review.values, est = review.result.estimate, warnings = review.result.warnings ?? [];
   const [busy, setBusy] = useState(false);
   const ref = useRef(null);
@@ -302,8 +311,9 @@ function ReviewDialog({ review, setReview, onConfirm, onClose, error }) {
   }, []);   // once, when the dialog opens: typing a reason never moves the focus
   const rows = [["Label", v.tier === "pro" ? "Pro" : "Base"], ["Price", `${money(v.price_cents)} ${v.billing_interval === "yearly" ? "a year" : "a month"}`],
     ["Setup fee", money(v.setup_fee_cents)], ["Each month", `${v.minutes.toLocaleString("en-US")} minutes, ${v.texts.toLocaleString("en-US")} texts, ${v.emails.toLocaleString("en-US")} emails`],
-    ["Users, numbers, locations", `${v.team_seats}, ${v.phone_numbers}, ${v.locations}`], ["Languages", v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ")],
-    ["Trial", v.trial_enabled ? "On (5 days)" : "Off"],
+    ["Users and phone numbers", `${v.team_seats}, ${v.phone_numbers}`], ["Languages", v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ")],
+    // the trial length from the same settings the step shows, never a fixed number
+    ["Trial", v.trial_enabled ? (Number.isInteger(trialDays) ? `On, ${trialDays} ${trialDays === 1 ? "day" : "days"}` : "On") : "Off"],
     ["Pay as you go", v.overage_cents_per_minute == null ? "Not offered" : `${money(v.overage_cents_per_minute)} per extra minute`], ["Estimated margin", est.margin_percent == null ? "None" : `${est.margin_percent}%`]];
   return (
     <div className="owner-modal-overlay">

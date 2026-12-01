@@ -208,3 +208,42 @@
   .pp-drawer .pp-versions th,
   .pp-drawer .pp-versions td { padding: 8px var(--zella-space-2); font-size: var(--zella-text-xs); }
 }
+
+/* Plans and offers desks (admin redesign page 5), on the desk pattern of admin/spaces/spaces.css. Tokens only. */
+.pd-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pd-payments { margin: 8px 0 0; padding: 8px 14px; border-radius: 12px; background: var(--bg-surface-alt); color: var(--text-primary); font-size: 13px; }
+.pd-payments.is-on { background: var(--status-success-bg); }
+.pd-note { margin: 8px 0 0; font-size: 13px; }
+.pd-desk { margin-top: 12px; }
+.pd-desk .pd-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 56px; }
+/* the chosen row: a soft tint with the house bar, never a dark fill */
+.pd-desk .pd-row[aria-current="true"] { background: var(--zella-primary-soft); box-shadow: inset 3px 0 0 var(--zella-primary); }
+.pd-desk .pd-row small { white-space: normal; }
+.pd-panel { min-width: 0; }
+.pd-panel .ao-facts > div { grid-template-columns: minmax(120px, 40%) minmax(0, 1fr); column-gap: 12px; }
+.pd-panel .drawer-section h3 { margin: 8px 0 6px; font-size: 16px; color: var(--text-primary); }
+.pd-panel-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.pd-panel-note { margin: 0; font-size: 13px; }
+.pd-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pd-panel .pp-versions { width: 100%; min-width: 0; }
+.pd-panel .pp-versions th, .pd-panel .pp-versions td { padding: 8px 10px; font-size: 13px; }
+.pd-usage { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.pd-usage li { display: grid; grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.pd-unsaved { margin-right: auto; font-size: 13px; }
+.pd-payments-records > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--text-primary); }
+.pd-tabs { overflow-x: auto; }
+.pd-page .of-detail { min-width: 0; }
+.pd-page .owner-table-wrap { max-width: 100%; overflow-x: auto; }
+
+/* phones: text at least 12 px, every control at least 44 px, no sideways page scroll */
+@media (max-width: 700px) {
+  .pd-page .owner-primary-button, .pd-page .owner-secondary-button, .pd-page .pd-chip, .pd-page .op-back,
+  .pd-page .pd-search, .pd-page .op-tabs button, .pd-page .op-link { min-height: 44px; }
+  .pd-page .pd-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .pd-page .pd-chip { flex: none; }
+  .pd-head-actions { width: 100%; }
+  .pd-head-actions .owner-primary-button { margin-left: auto; }
+  .pd-usage li { grid-template-columns: minmax(0, 1fr) auto; }
+  .pd-usage li > span.op-muted { grid-column: 1 / -1; grid-row: 2; }
+  .pd-page .pl-foot, .pd-page .owner-panel-heading { flex-wrap: wrap; }
+}
