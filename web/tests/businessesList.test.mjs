@@ -203,9 +203,13 @@ test("the business detail page uses the list's setup done rule, so a paused busi
   assert.doesNotMatch(detail, /\["testing", "ready", "active"\]\.includes/);
 });
 
-test("stat cards format counts like the footer", () => {
-  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
-  assert.match(page, /isCount\(v\) \? num\(v\)/);
+// The four number cards became the summary line and Needs you chips (owner decision, 1 Dec 2026): their counts still
+// read with the thousands separator, like the footer.
+test("the summary's counts format like the footer", async () => {
+  const { listSummary } = await import("../src/businessList.js");
+  assert.equal(listSummary({ totalBusinesses: 1200, live: 1000 }), "1,200 businesses, 1,000 live.");
+  const chips = readFileSync(new URL("../src/admin/spaces/NeedsChips.jsx", import.meta.url), "utf8");
+  assert.match(chips, /row\.count\.toLocaleString\(\)/);
 });
 
 test("relative times and short dates read in words", () => {

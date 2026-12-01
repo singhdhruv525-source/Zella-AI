@@ -215,3 +215,25 @@ export function rowActions(row, canManage) {
   const setup = canManage && row.stage !== "cancelled" ? (finished ? "Edit setup" : "Continue setup") : null;
   return { main: setup && !finished ? "setup" : "view", setup };
 }
+
+const countOk = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const n = (v) => v.toLocaleString("en-US");
+
+// The Businesses page's summary line from real counts: "16 businesses, 12 live." A count that wasn't read is left out
+// (never shown as 0); with no total there is no sentence.
+export function listSummary(stats) {
+  if (!countOk(stats?.totalBusinesses)) return "";
+  const total = `${n(stats.totalBusinesses)} ${stats.totalBusinesses === 1 ? "business" : "businesses"}`;
+  return countOk(stats.live) ? `${total}, ${n(stats.live)} live.` : `${total}.`;
+}
+
+// The page's own Needs you chips: what waits for a person here, each with the filter that shows it (null: no filter
+// exists for it, so the chip only says the count). A count of 0 or one that wasn't read shows no chip.
+export function pageNeeds(stats) {
+  const rows = [
+    { kind: "problems", label: "With a problem", count: stats?.withProblems, filter: { problem: true, sort: "problems" } },
+    { kind: "drafts", label: "Drafts to finish", count: stats?.drafts, filter: { stage: "draft" } },
+    { kind: "invitations", label: "Owner invitations waiting", count: stats?.pendingInvitations, filter: null },
+  ];
+  return rows.filter((r) => countOk(r.count) && r.count > 0);
+}

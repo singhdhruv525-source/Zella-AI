@@ -163,3 +163,7 @@
 
 /* Hover is a quiet tint only: no left bar (the bar marks a selected row) */
 .owner-table.bl-table tbody tr.bl-row:hover { box-shadow: none; }
+
+/* industry spaces (admin redesign page 2): the business cell carries its industry badge */
+.bl-biz { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bl-biz-text { display: flex; flex-direction: column; min-width: 0; }

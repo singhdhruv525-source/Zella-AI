@@ -7,12 +7,17 @@ import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
 import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
-import { DotText, friendlyError, Metric, Select, num, rpc, statValueClass } from "./admin/adminOps";
+import { DotText, friendlyError, Select, num, rpc } from "./admin/adminOps";
 import { isCount } from "./admin/loadStatus";
+import NeedsChips from "./admin/spaces/NeedsChips.jsx";
+import IndustryFilterChips from "./admin/spaces/IndustryFilterChips.jsx";
+import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
+import LiveLight from "./admin/spaces/LiveLight.jsx";
+import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters, legacyIgnores,
-  lastCallTitle, legacyList, listRequest, ownerCell, planCell, problemSummary, readList, rowActions, shortDate, stageCell, unavailableNote,
+  lastCallTitle, legacyList, listRequest, listSummary, ownerCell, pageNeeds, planCell, problemSummary, readList, rowActions, shortDate, stageCell, unavailableNote,
 } from "./businessList";
 import "./BusinessesPage.css";
 
@@ -127,20 +132,24 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const stats = list?.stats;
   const filtering = hasFilters(search, filters);   // what is typed or chosen now
   const filtered = list ? list.filtered : filtering;   // what the rows on screen were asked for
-  const statValue = (v) => (!loadedAt ? (loading ? "…" : "Not available") : isCount(v) ? num(v) : "Not available");
   const refresh = () => reload({ fresh: true });
   const clearAll = () => { clearFilters(); onSearch(""); };
   // How many filters (not the search) are chosen: the count on the phone's Filters button.
-  const chosen = [filters.industryId, filters.stage, filters.plan, filters.problem].filter(Boolean).length;
-  const attention = !legacy && isCount(stats?.withProblems) && stats.withProblems > 0;
+  const chosen = [filters.stage, filters.plan, filters.problem].filter(Boolean).length;
+  // the page's own Needs you: each chip sets the filter that shows those businesses (not on the older list, which
+  // has no such counts)
+  const needs = legacy ? [] : pageNeeds(stats).map((r) => ({
+    ...r, pressed: r.filter ? Object.entries(r.filter).every(([k, v]) => filters[k] === v) : undefined,
+    onSelect: r.filter ? () => setFilters(r.filter.problem && filters.problem ? { problem: false } : r.filter) : undefined,
+  }));
+  const summary = listSummary(stats);
 
   return (
     <section className="owner-page bl-page">
       <div className="owner-page-heading">
         <div>
-          <div className="owner-eyebrow">Businesses</div>
           <h1>Businesses</h1>
-          <p>Find a business, see how it's doing and open it.</p>
+          <p className="sp-page-summary" aria-live="polite">{summary || "Find a business, see how it's doing and open it."}</p>
         </div>
         <div className="op-heading-actions bl-heading-actions">
           {loadedAt && <span className="op-muted op-updated" data-load-updated>{stale ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
@@ -162,32 +171,13 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         </div>
       )}
 
-      <div className="owner-stat-grid bl-stats">
-        <Metric label="Total businesses" value={statValue(stats?.totalBusinesses)} note="Registered businesses" />
-        <Metric label="Active workspaces" value={statValue(stats?.activeWorkspaces)} note="Currently active" />
-        <Metric label="Pending invitations" value={statValue(stats?.pendingInvitations)} note="Owners yet to accept" />
-        {legacy ? (
-          <Metric label="Provisioning issues" value={statValue(stats?.provisioningIssues)} note="Failed invitations" />
-        ) : attention ? (
-          <button type="button" className="owner-stat-card bl-stat-link" aria-pressed={Boolean(filters.problem)}
-            onClick={() => setFilters(filters.problem ? { problem: false } : { problem: true, sort: "problems" })}>
-            <div className="owner-stat-top"><span>With a problem</span><Icon name="chevron_right" size="sm" /></div>
-            <div className={statValueClass(statValue(stats.withProblems))}>{statValue(stats.withProblems)}</div>
-            <div className="owner-stat-note">{filters.problem ? "Showing only these" : "Open alerts, failed invitations or errors"}</div>
-          </button>
-        ) : (
-          <Metric label="With a problem" value={statValue(stats?.withProblems)} note="Open alerts, failed invitations or errors" />
-        )}
-      </div>
+      {loadedAt && !legacy && <NeedsChips rows={needs} title="Needs you" />}
+
+      <IndustryFilterChips industries={list?.industries} value={filters.industryId} onChange={(v) => setFilters({ industryId: v ?? "" })}
+        total={isCount(stats?.totalBusinesses) ? stats.totalBusinesses : undefined} />
 
       <section className="owner-panel">
-        <div className="owner-panel-heading">
-          <div>
-            <h2>All businesses</h2>
-            <p>Search, filter and open any business on Zella Voice.</p>
-          </div>
-        </div>
-
+<h2 className="bl-sr">All businesses</h2>
         <div className="bl-filters" data-open={filtersOpen ? "true" : "false"}>
           <div className="ao-filters bl-filter-row">
             <div className="bl-search-line">
@@ -199,8 +189,6 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
                 <Icon name="tune" size="sm" /> Filters{chosen ? ` (${chosen})` : ""}
               </button>
             </div>
-            <Select label="Industry" value={filters.industryId} onChange={(v) => setFilters({ industryId: v ?? "" })} any="All industries"
-              options={(list?.industries ?? []).map((i) => [i.id, i.is_active === false ? `${i.name} (retired)` : i.name])} />
             <Select label="Stage" value={filters.stage} onChange={(v) => setFilters({ stage: v ?? "" })} any="All stages" options={STAGE_OPTIONS} />
             {!legacy && (
               <Select label="Plan" value={filters.plan} onChange={(v) => setFilters({ plan: v ?? "" })} any="All plans" options={PLAN_OPTIONS} />
@@ -335,10 +323,15 @@ function BusinessRow({ b, canManage, onOpen, onSetup }) {
   return (
     <tr className="ao-clickable bl-row" onClick={(e) => { if (!fromControl(e)) onOpen(b.id); }}>
       <td className="col-business">
-        <button type="button" className="bl-name owner-cell-truncate" title={b.name} onClick={() => onOpen(b.id)}>{b.name}</button>
-        <span className="owner-table-secondary" title={created ? `${industry}, created ${formatDate(b.created_at)}` : industry}>
-          {created ? `${industry}, ${created}` : industry}
-        </span>
+        <div className="bl-biz">
+          <IndustryBadge identity={identityOf(b)} name={b.name} />
+          <div className="bl-biz-text">
+            <button type="button" className="bl-name owner-cell-truncate" title={b.name} onClick={() => onOpen(b.id)}>{b.name}</button>
+            <span className="owner-table-secondary" title={created ? `${industry}, created ${formatDate(b.created_at)}` : industry}>
+              {created ? `${industry}, ${created}` : industry}
+            </span>
+          </div>
+        </div>
       </td>
       <td className="col-owner" data-label="Owner">
         {b.owner
@@ -357,7 +350,7 @@ function BusinessRow({ b, canManage, onOpen, onSetup }) {
         {plan.sub && <span className="bl-badge-line"><Pill tone={b.subscription?.status === "active" ? "success" : b.subscription?.status === "past_due" ? "danger" : "neutral"}>{plan.sub}</Pill></span>}
       </td>
       <td className="col-stage">
-        <Pill tone={stage.tone}>{stage.label}</Pill>
+        {b.stage === "live" ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
         {stage.note && <span className="owner-table-secondary" title={stage.note}>{stage.note}</span>}
       </td>
       <td className="col-call" data-label="Last call">
