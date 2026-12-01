@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   NOT_AVAILABLE_YET, billingAccess, closureDays, closureHours, closureReady, inviteOutcome, lastActiveOwner, limitLine,
-  changeWords, manageError, nextSteps, planChangeOutcome, readManage, roleChoices, roleWord, statusWord,
+  changeWords, manageError, nextSteps, planChangeOutcome, readManage, readOnlyFact, requestOutcome, roleChoices, roleWord, statusWord,
 } from "../src/business/manage.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -145,7 +145,7 @@ test("the business app says OVERLAPS in words", async () => {
 test("Phone: the plan card asks for a number through the order flow; moving one is its own flow with a transfer reason", () => {
   const card = src("business/NumbersManage.jsx");
   assert.match(card, /useManageRead\("business_limits", businessId\)/);
-  assert.match(card, /callOwnerFunction\("number_order_request", \{ kind: "purchase", confirm: "BUY"/);
+  assert.match(card, /callOwnerFunction\("number_order_request", \{ kind: "purchase", confirm: "REQUEST"/);
   assert.match(card, /callOwnerFunction\("number_assign", \{ businessId, e164: found\.e164, transferReason/);
   assert.match(card, /Move a number from another business/);
   assert.match(src("business/PhoneTab.jsx"), /<PlanNumbersCard /);
@@ -187,4 +187,29 @@ test("each manage card has a not available yet state from the shared read, and s
   assert.match(parts, /Try again/);
   const css = src("business/businessDetail.css");
   assert.match(css, /\.bd-choice:has\(input:checked\) \{[^}]*--zella-primary-soft[^}]*--zella-primary-border/);
+});
+
+// owner decisions A1, A3, A4 (1 Dec 2026)
+test("A1: the request is confirmed with REQUEST, never BUY", () => {
+  const n = readFileSync(new URL("../src/business/NumbersManage.jsx", import.meta.url), "utf8");
+  const o = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(n + o, /"BUY"|Type BUY/);
+  assert.match(n, /confirm: "REQUEST"/);
+  assert.match(n, /Type REQUEST to confirm the request/);
+  assert.match(o, /confirm: buy \? "REQUEST" : "RELEASE"/);
+});
+
+test("A4: a request made while ordering is off says it was recorded and nothing is ordered yet", () => {
+  assert.equal(requestOutcome({ order: {}, ordering: { live: false, message: "Ordering is off." } }, "+15555550100"),
+    "Request recorded for (555) 555 0100. Number ordering is off, so nothing is ordered until it's on and a Zella Voice owner approves.");
+  assert.match(requestOutcome({ order: {}, ordering: { live: true } }, "+15555550100"), /^Request sent for \(555\) 555 0100\./);
+  assert.match(requestOutcome({ order: { repeated: true } }, "+15555550100"), /already sent/);
+});
+
+test("A3: the read-only stage reads as a step and a fact, in words", () => {
+  const steps = nextSteps({ payments_live: true, next: [{ step: "read_only", at: "2026-12-04T15:00:00Z", automatic: true }] });
+  assert.equal(steps[0].text, "The account becomes read only");
+  assert.equal(readOnlyFact({ read_only: { active: true, since: "2026-12-04T15:00:00Z" } }).startsWith("Read only since "), true);
+  assert.equal(readOnlyFact({ read_only: { active: false } }), "No");
+  assert.equal(readOnlyFact({}), null);
 });

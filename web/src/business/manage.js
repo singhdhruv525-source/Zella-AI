@@ -3,6 +3,8 @@
 // truthfully (UX-1, UX-2, NN-11). Pure: web/tests/businessManage.test.mjs.
 import { isUnknownAction } from "../businessList.js";
 import { humanize } from "../copy/labels.js";
+import { formatPhone } from "../lib/format.js";
+import { formatDateTime } from "../ownerFormat.js";
 
 export const NOT_AVAILABLE_YET = "Not available on this server yet.";
 export const NEEDS_UPDATE = "This needs the latest Zella Voice update.";
@@ -121,6 +123,7 @@ export const statusTone = (s) => (["active", "trial", "trialing"].includes(s) ? 
   : ["past_due", "grace_period", "paused_nonpayment", "suspended_dispute", "renewal_due"].includes(s) ? "warning" : "neutral");
 
 const STEP = {
+  read_only: "The account becomes read only",
   paused_nonpayment: "Service pauses for nonpayment",
   person_decides: "A person decides what happens next",
   grace_period: "The grace period starts",
@@ -176,4 +179,21 @@ export const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.r
 export function changeWords(err) {
   const e = manageError(err, { change: true });
   return e.kind === "unavailable" ? `${e.text} Nothing was changed.` : e.text;
+}
+
+// A number request's outcome (A1, A4): recorded even while ordering is off; nothing is bought until a Zella Voice owner
+// who didn't ask approves it, and never while ordering is off.
+export function requestOutcome(r, e164) {
+  const n = formatPhone(e164);
+  if (r?.order?.repeated) return `This request for ${n} was already sent. It is waiting for a Zella Voice owner.`;
+  if (r?.ordering && r.ordering.live === false) return `Request recorded for ${n}. Number ordering is off, so nothing is ordered until it's on and a Zella Voice owner approves.`;
+  return `Request sent for ${n}. It waits for a Zella Voice owner who didn't ask. Nothing is bought until they approve.`;
+}
+
+// The read-only stage for nonpayment (A3, BIL-6) as a billing fact, or null when the server doesn't report it
+export function readOnlyFact(state) {
+  const ro = state?.read_only;
+  if (!ro || typeof ro !== "object") return null;
+  if (ro.active !== true) return "No";
+  return ro.since ? `Read only since ${formatDateTime(ro.since)}. Members can read and export; calls are still answered` : "Read only. Members can read and export; calls are still answered";
 }

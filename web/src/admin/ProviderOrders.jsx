@@ -113,12 +113,12 @@ function OrderDialog({ dialog, onClose, onDone }) {
     catch (e) { setSearching(e.message); }
   }
   return (
-    <ReasonDialog title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "BUY" : "RELEASE"} danger={!buy}
+    <ReasonDialog title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "REQUEST" : "RELEASE"} danger={!buy}
       confirmLabel="Send to an owner" onClose={onClose}
       onConfirm={async (reason) => {
         const e164 = f.e164.replace(/[\s()-]/g, "");
         if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error(buy ? "Search and choose a number first." : "Enter the number with its country code, like +15551234567.");
-        await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "BUY" : "RELEASE", key: dialog.key });
+        await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "REQUEST" : "RELEASE", key: dialog.key });
         onDone("Sent. A Zella Voice owner who didn't ask approves it before anything is bought or released.");
       }}>
       <div className="ao-form">

@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format";
 import ActionDialog from "./ActionDialog";
 import { ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { changeWords, limitLine, newKey } from "./manage";
+import { changeWords, limitLine, newKey, requestOutcome } from "./manage";
 import { Card } from "./shared";
 
 const clean = (v) => v.replace(/[\s().-]/g, "");
@@ -33,12 +33,10 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
   return (
     <ActionDialog title="Ask for a new number" button="Send the request"
       body="This sends a request. A Zella Voice owner who didn't ask decides on it, and nothing is bought until they approve."
-      reason={{ min: 5, max: 300, label: "The business's request" }} ready={Boolean(e164) && typed.trim() === "BUY"}
+      reason={{ min: 5, max: 300, label: "The business's request" }} ready={Boolean(e164) && typed.trim() === "REQUEST"}
       sayError={changeWords}
-      onRun={(reason) => callOwnerFunction("number_order_request", { kind: "purchase", confirm: "BUY", e164, businessId, reason, key })}
-      onDone={(r) => onDone({ tone: "ok", text: r?.order?.repeated
-        ? `This request for ${formatPhone(e164)} was already sent. It is waiting for a Zella Voice owner.`
-        : `Request sent for ${formatPhone(e164)}. It waits for a Zella Voice owner who didn't ask. Nothing is bought until they approve.` })}
+      onRun={(reason) => callOwnerFunction("number_order_request", { kind: "purchase", confirm: "REQUEST", e164, businessId, reason, key })}
+      onDone={(r) => onDone({ tone: "ok", text: requestOutcome(r, e164) })}
       onClose={onClose}>
       <div className="bd-form">
         <label className="owner-field"><span>Area code</span>
@@ -56,7 +54,7 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
             </select>
           </label>
         )}
-        <label className="owner-field"><span>Type BUY to confirm the request</span>
+        <label className="owner-field"><span>Type REQUEST to confirm the request</span>
           <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         </label>
       </div>

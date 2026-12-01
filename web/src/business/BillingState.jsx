@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { billingAccess, changeWords, newKey, nextSteps, planChangeOutcome, statusTone, statusWord } from "./manage";
+import { billingAccess, changeWords, newKey, nextSteps, planChangeOutcome, readOnlyFact, statusTone, statusWord } from "./manage";
 import { Card, Facts } from "./shared";
 
 const PER = { monthly: "a month", yearly: "a year", annual: "a year" };
@@ -86,6 +86,7 @@ export default function BillingStateCard({ businessId, can, isCancelled }) {
             ["Renewal", !sub?.current_period_end ? "None" : sub.cancel_at_period_end ? `Ends ${formatDate(sub.current_period_end)}, won't renew` : ["active", "renewal_due"].includes(sub.status) ? `Renews ${formatDate(sub.current_period_end)}` : "None"],
             ["Grace ends", s.grace_ends_at ? `${formatDateTime(s.grace_ends_at)}${s.grace_end_source === "computed" ? ", worked out from the billing rules" : ""}` : "Not in a grace period"],
             ["Payments", s.payments_live ? "Live" : "Off. Nothing is charged"],
+            ...(readOnlyFact(s) ? [["Read only", readOnlyFact(s)]] : []),
           ]} />
           {s.plan_change && (
             <p className="bd-hint"><Pill tone="neutral">Open</Pill> A plan change from version {s.plan_change.from_version ?? "none"} to {s.plan_change.to_version}, {statusWord(s.plan_change.status).toLowerCase()} since {formatDate(s.plan_change.created_at)}.</p>
