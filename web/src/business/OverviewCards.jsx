@@ -104,7 +104,9 @@ export function UsageCard({ usage, action }) {
 }
 
 // fallback: on the Phone & integrations tab, the fallback number ("Not set" when empty) is the card's last row.
-export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback }) {
+// New numbers are asked for on the Phone tab's "Numbers on the plan" card (NumbersManage.jsx: the order flow), never
+// through the old manual assign (owner controls review P1).
+export function NumbersCard({ numbers, title = "Phone numbers", fallback }) {
   if (!numbers) return null;
   const fallbackRow = fallback !== undefined && (
     <li className="op-fallback-row"><div><strong>Fallback number: {fallback || "Not set"}</strong><span>Where calls go when the AI receptionist can't take them</span></div></li>
@@ -113,8 +115,7 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
     return <Card title={title}><Empty>{NOT_AVAILABLE}</Empty>{fallbackRow && <ul className="op-list">{fallbackRow}</ul>}</Card>;
   }
   return (
-    <Card title={title} description="Numbers Zella Voice assigned to this business."
-      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/voice/numbers?assign=${businessId}`)}>Assign a number</button>}>
+    <Card title={title} description="Numbers Zella Voice assigned to this business.">
       {numbers.rows.length ? (
         <ul className="op-list">
           {numbers.rows.map((n) => (

@@ -41,8 +41,9 @@ const TAB_COMPONENTS = {
 // businesses.manage (setup, documents, invitations, size, modules, record types) or businesses.lifecycle (suspend,
 // reactivate, cancel); the server checks the same permission again. Without it, nothing is offered (fails closed).
 // tab: the tab slug from the address (business/tabs.js); onTab(slug) changes the address. Without them (an older
-// shell) the page keeps its own tab.
-export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab }) {
+// shell) the page keeps its own tab. platformRole: the admin's platform role (only a zella_owner is offered the owner
+// role; the server decides).
+export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab, platformRole }) {
   const canManage = can("businesses.manage");
   const canLifecycle = can("businesses.lifecycle");
   // the side rail runs down the left from 900 px; below that it stacks and the sections run across (sections.js)
@@ -238,6 +239,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const panelProps = {
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
+    platformRole,
   };
 
   return (

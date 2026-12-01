@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import ActionDialog from "./ActionDialog";
+import { RoleDialog, SeatsCard } from "./PeopleManage";
+import { roleChoices } from "./manage";
 import { resendAt } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 
-export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load }) {
+export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, platformRole }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
   const signIn = data.signInFactsAllowed === true;
   const [dialog, setDialog] = useState(null);
@@ -46,6 +48,8 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         onDone: async (r) => { setChecked(false); await done("Two step sign in reset.")(r); } };
   const [checked, setChecked] = useState(false);
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
+  const [roleFor, setRoleFor] = useState(null);   // the member whose role is being changed (PeopleManage.jsx)
+  const manage = canManage && !isCancelled;
   return (
     <div className="op-stack">
       {notice && <div className="ic-notice" role="status">{notice}</div>}
@@ -55,6 +59,12 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
             : <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog("reveal")}>Show contact details</button>}
         </div>
       )}
+      <SeatsCard businessId={businessId} canManage={manage} onChanged={load} />
+      {roleFor && (
+        <RoleDialog member={roleFor} members={data.members} businessId={businessId} platformRole={platformRole}
+          onClose={() => setRoleFor(null)} onStale={load}
+          onDone={async (o) => { setRoleFor(null); setNotice(o.text); await load(); }} />
+      )}
       {d && (
         <ActionDialog title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
           onRun={d.run} onDone={d.onDone} onClose={() => { setDialog(null); setChecked(false); }}>
@@ -63,7 +73,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
           )}
         </ActionDialog>
       )}
-      <Card title="Members" description="People with access to this business's workspace.">
+      <Card title="Members" description={manage ? "People with access to this business's workspace. Only a Zella Voice owner can make or remove an owner, and the business always keeps one active owner." : "People with access to this business's workspace."}>
         {data.members.length ? (
           <div className="owner-table-wrap" tabIndex={0}>
             <table className="owner-table">
@@ -84,6 +94,9 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                       <td className="bd-row-actions">
                         {["active", "suspended"].includes(m.status) && (
                           <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog(memberDialog(m, "status"))}>{m.status === "active" ? "Deactivate" : "Reactivate"}</button>
+                        )}
+                        {manage && m.status === "active" && roleChoices(m.role, platformRole).length > 0 && (
+                          <button type="button" className="owner-secondary-button op-small bd-act" onClick={() => setRoleFor({ ...m, email: emailOf("members", m.user_id, m.email) })}>Change role</button>
                         )}
                         {m.two_step === true && <button type="button" className="owner-secondary-button op-small" onClick={() => { setChecked(false); setDialog(memberDialog(m, "mfa")); }}>Reset two step sign in</button>}
                       </td>
@@ -130,7 +143,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     </td>
                     <td>{formatDateTime(i.invited_at)}</td>
                     <td>{formatDate(i.expires_at)}</td>
-                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Resend invitation to try again." : "No problems"}</td>
+                    <td className="op-muted">{i.last_error ? (i.role === "owner" || !i.role ? "Didn't go through. Use Resend invitation to try again." : "The email didn't go out.") : "No problems"}</td>
                   </tr>
                 ))}
               </tbody>

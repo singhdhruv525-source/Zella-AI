@@ -20,6 +20,7 @@ export const SAY = {
   HOURS_OVERLAP: "Two time ranges on the same day overlap.",
   BAD_DATES: "Check the dates: the last day can't be before the first, and at most a year apart.",
   IN_THE_PAST: "That date has already passed.",
+  OVERLAPS: "These days overlap a closed day you already have. Remove that one first, or choose other days.",
   NO_PHONE: "Add your mobile number under My account first.",
 };
 export const say = (error) => {

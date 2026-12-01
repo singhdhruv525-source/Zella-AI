@@ -1,0 +1,179 @@
+// "Manage after setup" on the admin's business page (docs/admin/MANAGE_BACKEND.md): the words and small rules the
+// numbers, people, billing and closed days cards share. The server decides everything; these only show its answers
+// truthfully (UX-1, UX-2, NN-11). Pure: web/tests/businessManage.test.mjs.
+import { isUnknownAction } from "../businessList.js";
+import { humanize } from "../copy/labels.js";
+
+export const NOT_AVAILABLE_YET = "Not available on this server yet.";
+export const NEEDS_UPDATE = "This needs the latest Zella Voice update.";
+
+// A read's answer: { available: false } until the database update is applied; anything unreadable is an error, never
+// an empty list.
+export function readManage(answer) {
+  if (!answer || typeof answer !== "object") return { kind: "error" };
+  if (answer.available === false) return { kind: "update" };
+  return { kind: "ready", data: answer };
+}
+
+// What a failed call means. kind: unavailable (an older server), update (database update not applied), stale (reload),
+// refused (the server said no, with its own words; nothing changed) or failed (no answer). A change with no answer may
+// or may not have saved, so it says so (UX-10).
+export function manageError(err, { change = false } = {}) {
+  if (isUnknownAction(err)) return { kind: "unavailable", text: NOT_AVAILABLE_YET };
+  const text = String(err?.message ?? "");
+  if (err?.code === "NOT_INSTALLED") return { kind: "update", text: `${NEEDS_UPDATE} Nothing was changed.` };
+  if (err?.code === "STALE") return { kind: "stale", code: "STALE", text };
+  if (err?.code) return { kind: "refused", code: err.code, text };
+  if (typeof err?.status === "number" && err.status >= 400 && err.status < 500 && text) return { kind: "refused", text };
+  return change
+    ? { kind: "failed", text: "No answer came back, so it isn't known whether this saved. Reload to check before trying again." }
+    : { kind: "failed", text: "This didn't load. Check your connection and try again." };
+}
+
+const NOUNS = { number: ["number", "numbers"], seat: ["seat", "seats"] };
+const count = (n, noun) => `${n} ${NOUNS[noun][n === 1 ? 0 : 1]}`;
+
+// One line of business_limits: "2 of 3 numbers on the plan", "4 of 5 seats", or the count in use and "No limit set by
+// the plan" when the plan sets none. notes: requested numbers, open invitations, not enforced.
+export function limitLine(part, noun) {
+  if (!part || typeof part.used !== "number") return null;
+  const notes = [];
+  if (part.requested > 0) notes.push(`+${part.requested} requested`);
+  if (part.pending_invitations > 0) notes.push(`Includes ${part.pending_invitations} open invitation${part.pending_invitations === 1 ? "" : "s"}`);
+  if (part.limit === null || part.limit === undefined || part.status === "no_limit") {
+    return { text: `${count(part.used, noun)} in use`, limit: "No limit set by the plan", notes, state: null };
+  }
+  if (!part.enforced) notes.push("Not enforced until the subscription starts");
+  const text = noun === "number" ? `${part.used} of ${part.limit} numbers on the plan` : `${part.used} of ${count(part.limit, noun)}`;
+  const state = part.status === "at_limit" ? "Plan limit reached" : part.status === "over_limit" ? "Over the plan limit" : null;
+  return { text, limit: null, notes, state };
+}
+
+export const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
+export const INVITE_ROLES = ["admin", "manager", "staff", "viewer"];
+export const ROLE_HELP = {
+  owner: "Billing, ownership and everything else",
+  admin: "Settings, team and automations",
+  manager: "Money records, transcripts and approvals",
+  staff: "Daily work on assigned items",
+  viewer: "Read only, no amounts",
+};
+export const roleWord = (role) => (role ? role[0].toUpperCase() + role.slice(1) : "");
+
+// The roles this admin may offer for a member now holding `current`. Only a Zella Voice owner makes or removes an owner
+// (OWNER_CHANGE_NOT_ALLOWED); the server checks again.
+export function roleChoices(current, platformRole) {
+  const owner = platformRole === "zella_owner";
+  if (current === "owner" && !owner) return [];
+  return ROLES.filter((r) => r !== current && (r !== "owner" || owner));
+}
+
+// The business must keep one active owner (LAST_OWNER): shown before asking, decided by the server.
+export function lastActiveOwner(members, member) {
+  if (member?.role !== "owner" || member.status !== "active") return false;
+  return (members ?? []).filter((m) => m.role === "owner" && m.status === "active").length === 1;
+}
+
+// member_invite's answer. The email is only ever handed to the email service; nothing here knows it arrived (BIZ-5).
+export function inviteOutcome(answer) {
+  const email = answer?.invitation?.email ?? "this address";
+  if (answer?.email?.sent) {
+    return {
+      tone: "ok",
+      text: answer.email.existingAccount
+        ? `Invitation saved for ${email}. They already have a Zella Voice account, so the email service was given a sign in link for them.`
+        : `Invitation saved for ${email}. The email was handed to the email service. It shows below as ${answer.invitation?.status ?? "pending"} until they accept.`,
+    };
+  }
+  const why = answer?.email?.error ? ` ${answer.email.error}` : "";
+  return { tone: "warning", text: `Invitation saved, email not sent.${why} The invitation is listed below with its status.` };
+}
+
+// plan_change_start's answer. A dry run changes nothing; a started change is never "changed" (ARC-8, UX-2).
+export function planChangeOutcome(answer) {
+  const again = answer?.repeated ? " This request was already recorded, so this is its first answer." : "";
+  if (answer?.status === "dry_run") return `Recorded as a test. No charge was made and the plan didn't change.${again}`;
+  const to = answer?.to_version ? ` to version ${answer.to_version}` : "";
+  const what = answer?.direction === "down"
+    ? "The downgrade is scheduled for the end of the billing period."
+    : "The upgrade waits for a Zella Voice owner to confirm the amount Stripe shows.";
+  return `Plan change${to} started. ${what}${again}`;
+}
+
+// Billing needs billing.view to read and billing.manage to change; each missing one has its own words.
+export function billingAccess(can) {
+  return {
+    view: Boolean(can?.("billing.view")),
+    manage: Boolean(can?.("billing.manage")),
+    viewText: "Billing state is shown to admins who can see billing. Ask a Zella Voice owner for billing access.",
+    manageText: "You can see billing but not change the plan. Changing it needs billing management access.",
+  };
+}
+
+const STATUS = {
+  trial: "Trial", trialing: "Trial", active: "Active", renewal_due: "Renewal due", past_due: "Payment overdue",
+  grace_period: "Grace period", paused_nonpayment: "Paused for nonpayment", pending_payment: "Waiting for first payment",
+  suspended_dispute: "Suspended for a payment dispute", cancelled: "Canceled", canceled: "Canceled", expired: "Ended",
+};
+export const statusWord = (s) => STATUS[s] ?? humanize(s ?? "unknown");
+// grey for not yet or ended, amber while money is overdue, green when fine; red is kept for failures
+export const statusTone = (s) => (["active", "trial", "trialing"].includes(s) ? "success"
+  : ["past_due", "grace_period", "paused_nonpayment", "suspended_dispute", "renewal_due"].includes(s) ? "warning" : "neutral");
+
+const STEP = {
+  paused_nonpayment: "Service pauses for nonpayment",
+  person_decides: "A person decides what happens next",
+  grace_period: "The grace period starts",
+  suspended: "Service is suspended",
+  renews: "The plan renews",
+  cancels: "The subscription ends",
+  trial_ends: "The trial ends",
+  first_payment: "The first payment is due",
+  dispute_review: "A person reviews the payment dispute",
+};
+
+// billing_state.next as plain steps: what, when (at), and whether it happens on its own.
+export function nextSteps(state) {
+  return (state?.next ?? []).map((s) => ({
+    text: STEP[s.step] ?? humanize(s.step ?? ""),
+    at: s.at ?? null,
+    how: s.by === "person" ? "A person does this"
+      : s.automatic === true ? "Happens automatically"
+        : s.automatic === false ? (state.payments_live ? "Won't happen automatically. Its switch is off" : "Won't happen automatically while payments are off")
+          : "Not known whether this runs on its own",
+  }));
+}
+
+// Closed days are calendar days in the business's own time zone: shown as written, never shifted (DB-10).
+const DAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+export const calendarDay = (d) => DAY.format(new Date(`${d}T12:00:00Z`));
+export function closureDays(row) {
+  const first = calendarDay(row.starts_on);
+  return row.ends_on && row.ends_on !== row.starts_on ? `${first} to ${calendarDay(row.ends_on)}` : first;
+}
+const clock = (t) => {
+  const [h, m] = String(t).split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+export function closureHours(row) {
+  return row.opens && row.closes ? `Open ${clock(row.opens)} to ${clock(row.closes)}` : "Closed all day";
+}
+
+// Whether the add form can be sent; the server checks every rule again (IN_THE_PAST, BAD_DATES, BAD_HOURS, OVERLAPS).
+export function closureReady(f) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.startsOn ?? "")) return false;
+  if (f.endsOn && f.endsOn < f.startsOn) return false;
+  if (f.special && !(f.opens && f.closes && f.closes > f.opens)) return false;
+  const reason = (f.reason ?? "").trim().length;
+  return reason >= 5 && reason <= 300;
+}
+
+// A new key per dialog, reused when the same dialog retries (BE-4).
+export const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID()
+  : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
+
+// The words for a refused or lost change inside a dialog: each says whether anything changed (UX-10).
+export function changeWords(err) {
+  const e = manageError(err, { change: true });
+  return e.kind === "unavailable" ? `${e.text} Nothing was changed.` : e.text;
+}

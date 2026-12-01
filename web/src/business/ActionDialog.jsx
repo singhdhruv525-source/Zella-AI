@@ -1,5 +1,6 @@
 // A confirm dialog for one support action on a business's page: a title, what will happen, an optional reason (with
-// its length rule), optional extra fields, and the action itself. Errors stay in the dialog.
+// its length rule), optional extra fields, and the action itself. Errors stay in the dialog. sayError(err): the words for
+// a refusal, when the caller has its own (manage.js manageError); otherwise the house words.
 import { useState } from "react";
 import { SheetGrip } from "../navigation/SheetGrip";
 import { createPortal } from "react-dom";
@@ -7,7 +8,7 @@ import { DialogFocus } from "../useDialogFocus";
 import { Icon } from "../BusinessUI";
 import { friendlyError } from "../admin/adminOps";
 
-export default function ActionDialog({ title, body, button, danger, reason, children, ready = true, onRun, onDone, onClose }) {
+export default function ActionDialog({ title, body, button, danger, reason, children, ready = true, onRun, onDone, onClose, sayError }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -20,7 +21,7 @@ export default function ActionDialog({ title, body, button, danger, reason, chil
       const result = await onRun(text.trim());
       onDone?.(result);
     } catch (err) {
-      setError(/Unknown action/i.test(err?.message ?? "") ? "Nothing was changed. This action isn't switched on yet. Ask the Zella Voice team." : friendlyError(err));
+      setError(sayError ? sayError(err) : /Unknown action/i.test(err?.message ?? "") ? "Nothing was changed. This action isn't switched on yet. Ask the Zella Voice team." : friendlyError(err));
     } finally {
       setBusy(false);
     }

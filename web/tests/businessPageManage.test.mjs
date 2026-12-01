@@ -45,7 +45,7 @@ test("Edit buttons: only with businesses.manage, once setup is finished, never o
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }
-  assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Change plan"\)/);
+  assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Edit saved plan"\)/);
 });
 
 test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {

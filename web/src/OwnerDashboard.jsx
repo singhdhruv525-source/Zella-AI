@@ -551,6 +551,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onBack={() => navigate("/businesses")}
               onOpenSetup={(id, step) => setWizard({ businessId: id, step })}
               can={can}
+              platformRole={me?.role}
               tab={detailTab}
               onTab={(slug) => navigate(slug === DEFAULT_TAB ? `/businesses/${detailId}` : `/businesses/${detailId}/${slug}`, { replace: true })}
             />

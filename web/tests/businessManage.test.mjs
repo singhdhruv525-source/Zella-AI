@@ -1,0 +1,190 @@
+// "Manage after setup" on the admin's business page: numbers, people, billing and closed days
+// (docs/admin/MANAGE_BACKEND.md). The pure rules (business/manage.js) and how the screens use them.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  NOT_AVAILABLE_YET, billingAccess, closureDays, closureHours, closureReady, inviteOutcome, lastActiveOwner, limitLine,
+  changeWords, manageError, nextSteps, planChangeOutcome, readManage, roleChoices, roleWord, statusWord,
+} from "../src/business/manage.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const unknown = Object.assign(new Error("Unknown action"), { status: 400 });
+
+test("an older server that doesn't know the action reads as not available yet, never an error or a 0", () => {
+  assert.equal(NOT_AVAILABLE_YET, "Not available on this server yet.");
+  assert.deepEqual(manageError(unknown), { kind: "unavailable", text: NOT_AVAILABLE_YET });
+  // a read answered { available: false } until the database update is applied
+  assert.deepEqual(readManage({ available: false }), { kind: "update" });
+  assert.equal(readManage({ available: true, total: 0 }).kind, "ready");
+  assert.equal(readManage(null).kind, "error");
+});
+
+test("refusals keep the server's words and code; NOT_INSTALLED and STALE are told apart", () => {
+  const refused = manageError(Object.assign(new Error("This business already has that number. Nothing was changed."), { status: 409, code: "ALREADY_ASSIGNED" }));
+  assert.deepEqual(refused, { kind: "refused", code: "ALREADY_ASSIGNED", text: "This business already has that number. Nothing was changed." });
+  assert.equal(manageError(Object.assign(new Error("x"), { status: 503, code: "NOT_INSTALLED" })).kind, "update");
+  const stale = manageError(Object.assign(new Error("Someone changed this."), { status: 409, code: "STALE" }));
+  assert.equal(stale.kind, "stale");
+  // words only (the order flow's refusals have no code) are still a refusal
+  assert.equal(manageError(Object.assign(new Error("Number orders are switched off."), { status: 409 })).kind, "refused");
+});
+
+test("in a dialog, a refused change always says nothing was changed", () => {
+  assert.equal(changeWords(unknown), "Not available on this server yet. Nothing was changed.");
+  assert.equal(changeWords(Object.assign(new Error("These days overlap. Nothing was changed."), { status: 409, code: "OVERLAPS" })), "These days overlap. Nothing was changed.");
+  assert.match(changeWords(new Error("x")), /isn't known whether this saved/);
+});
+
+test("a lost answer on a change says it isn't known whether it saved; on a read, that it didn't load", () => {
+  const lost = new Error("That didn't work. Check your connection and try again.");
+  const change = manageError(lost, { change: true });
+  assert.equal(change.kind, "failed");
+  assert.match(change.text, /isn't known whether/);
+  assert.match(change.text, /Reload/);
+  assert.match(manageError(lost).text, /didn't load/);
+});
+
+test("numbers and seats: used of the plan's limit, or no limit, never a made up number", () => {
+  const numbers = limitLine({ used: 2, limit: 3, enforced: true, status: "within", requested: 1 }, "number");
+  assert.equal(numbers.text, "2 of 3 numbers on the plan");
+  assert.deepEqual(numbers.notes, ["+1 requested"]);
+  const none = limitLine({ used: 1, limit: null, enforced: false, status: "no_limit", requested: 0 }, "number");
+  assert.equal(none.text, "1 number in use");
+  assert.equal(none.limit, "No limit set by the plan");
+  assert.doesNotMatch(JSON.stringify(none), /of \d|of null|undefined/);
+  const seats = limitLine({ used: 4, limit: 5, enforced: false, status: "within", pending_invitations: 1 }, "seat");
+  assert.equal(seats.text, "4 of 5 seats");
+  assert.deepEqual(seats.notes, ["Includes 1 open invitation", "Not enforced until the subscription starts"]);
+  assert.equal(limitLine({ used: 3, limit: 3, enforced: true, status: "at_limit" }, "seat").state, "Plan limit reached");
+  assert.equal(limitLine({ used: 4, limit: 3, enforced: true, status: "over_limit" }, "number").state, "Over the plan limit");
+  assert.equal(limitLine(null, "seat"), null);
+});
+
+test("roles: owner offered only to a Zella Voice owner; the current role is never offered", () => {
+  assert.deepEqual(roleChoices("staff", "platform_admin"), ["admin", "manager", "viewer"]);
+  assert.deepEqual(roleChoices("staff", "zella_owner"), ["owner", "admin", "manager", "viewer"]);
+  // only a Zella Voice owner makes or removes an owner
+  assert.deepEqual(roleChoices("owner", "platform_admin"), []);
+  assert.deepEqual(roleChoices("owner", "zella_owner"), ["admin", "manager", "staff", "viewer"]);
+  assert.equal(roleWord("manager"), "Manager");
+  const members = [{ user_id: "a", role: "owner", status: "active" }, { user_id: "b", role: "owner", status: "suspended" }, { user_id: "c", role: "staff", status: "active" }];
+  assert.equal(lastActiveOwner(members, members[0]), true);
+  assert.equal(lastActiveOwner(members, members[2]), false);
+  assert.equal(lastActiveOwner([...members, { user_id: "d", role: "owner", status: "active" }], members[0]), false);
+});
+
+test("an invitation is saved, and the email is only ever said to be handed over, never delivered", () => {
+  const sent = inviteOutcome({ invitation: { email: "person@example.com", status: "pending" }, email: { sent: true, existingAccount: false } });
+  assert.equal(sent.tone, "ok");
+  assert.match(sent.text, /^Invitation saved for person@example\.com\./);
+  assert.doesNotMatch(sent.text, /delivered|received/i);
+  const notSent = inviteOutcome({ invitation: { email: "person@example.com", status: "failed" }, email: { sent: false, status: 502, error: "The email service didn't answer." } });
+  assert.equal(notSent.tone, "warning");
+  assert.match(notSent.text, /^Invitation saved, email not sent\. The email service didn't answer\./);
+  assert.doesNotMatch(notSent.text, /^Invited/);
+});
+
+test("a plan change while payments are off is a test: never 'Plan changed'", () => {
+  const dry = planChangeOutcome({ status: "dry_run", payments_live: false, change_id: null, to_version: 2, repeated: false });
+  assert.equal(dry, "Recorded as a test. No charge was made and the plan didn't change.");
+  const up = planChangeOutcome({ status: "started", payments_live: true, direction: "up", change_status: "preparing", to_version: 2 });
+  assert.match(up, /^Plan change to version 2 started\./);
+  assert.match(planChangeOutcome({ status: "started", direction: "down", to_version: 1 }), /end of the billing period/);
+  for (const a of [dry, up]) assert.doesNotMatch(a, /Plan changed/);
+  assert.match(planChangeOutcome({ status: "dry_run", repeated: true }), /already recorded/);
+});
+
+test("billing: a different message for a missing billing.view and a missing billing.manage", () => {
+  const none = billingAccess(() => false);
+  assert.equal(none.view, false);
+  const viewOnly = billingAccess((p) => p === "billing.view");
+  assert.equal(viewOnly.view, true);
+  assert.equal(viewOnly.manage, false);
+  assert.notEqual(none.viewText, viewOnly.manageText);
+  assert.match(none.viewText, /see billing/);
+  assert.match(viewOnly.manageText, /change/);
+});
+
+test("what happens next, as plain steps with who does it", () => {
+  const state = { payments_live: false, next: [
+    { step: "paused_nonpayment", at: "2026-12-06T15:00:00Z", by: "system", automatic: false },
+    { step: "person_decides", at: "2026-12-31T15:00:00Z", by: "person", automatic: false },
+    { step: "grace_period", at: null, by: "system", automatic: null },
+    { step: "renews", at: "2027-01-01T00:00:00Z", by: "system", automatic: true },
+  ] };
+  const steps = nextSteps(state);
+  assert.deepEqual(steps.map((s) => s.text), ["Service pauses for nonpayment", "A person decides what happens next", "The grace period starts", "The plan renews"]);
+  assert.equal(steps[0].how, "Won't happen automatically while payments are off");
+  assert.equal(steps[1].how, "A person does this");
+  assert.equal(steps[2].how, "Not known whether this runs on its own");
+  assert.equal(steps[3].how, "Happens automatically");
+  assert.deepEqual(nextSteps({ next: [] }), []);
+  assert.equal(statusWord("past_due"), "Payment overdue");
+  assert.equal(statusWord("paused_nonpayment"), "Paused for nonpayment");
+});
+
+test("closed days: calendar days as written, never shifted by a time zone, and their hours", () => {
+  assert.equal(closureDays({ starts_on: "2026-12-24", ends_on: "2026-12-24" }), "Thu, Dec 24, 2026");
+  assert.equal(closureDays({ starts_on: "2026-12-24", ends_on: "2026-12-26" }), "Thu, Dec 24, 2026 to Sat, Dec 26, 2026");
+  assert.equal(closureHours({ opens: null, closes: null }), "Closed all day");
+  assert.equal(closureHours({ opens: "10:00:00", closes: "14:00:00" }), "Open 10:00 AM to 2:00 PM");
+  const ok = { startsOn: "2026-12-24", endsOn: "", special: false, reason: "Owner called" };
+  assert.equal(closureReady(ok), true);
+  assert.equal(closureReady({ ...ok, startsOn: "" }), false);
+  assert.equal(closureReady({ ...ok, reason: "abc" }), false);
+  assert.equal(closureReady({ ...ok, endsOn: "2026-12-20" }), false);
+  assert.equal(closureReady({ ...ok, special: true, opens: "10:00", closes: "" }), false);
+});
+
+test("the business app says OVERLAPS in words", async () => {
+  const hours = src("BusinessHours.jsx");
+  assert.match(hours, /OVERLAPS: "These days overlap a closed day you already have\./);
+});
+
+test("Phone: the plan card asks for a number through the order flow; moving one is its own flow with a transfer reason", () => {
+  const card = src("business/NumbersManage.jsx");
+  assert.match(card, /useManageRead\("business_limits", businessId\)/);
+  assert.match(card, /callOwnerFunction\("number_order_request", \{ kind: "purchase", confirm: "BUY"/);
+  assert.match(card, /callOwnerFunction\("number_assign", \{ businessId, e164: found\.e164, transferReason/);
+  assert.match(card, /Move a number from another business/);
+  assert.match(src("business/PhoneTab.jsx"), /<PlanNumbersCard /);
+  // the old manual assign is no longer reached from the business page
+  assert.doesNotMatch(src("business/OverviewCards.jsx"), /voice\/numbers\?assign=/);
+});
+
+test("People: a role change sends the role the page showed and asks twice; invites go through member_invite", () => {
+  const people = src("business/PeopleManage.jsx");
+  assert.match(people, /callOwnerFunction\("member_role_set", \{ businessId, userId: member\.user_id, role, expectedRole: member\.role, reason \}\)/);
+  assert.match(people, /callOwnerFunction\("member_invite"/);
+  assert.match(people, /ready=\{Boolean\(role\) && confirmed\}/);
+  assert.match(src("business/PeopleTab.jsx"), /<SeatsCard /);
+});
+
+test("Billing: the state card is first, and a plan change carries one key per dialog", () => {
+  const billing = src("business/BillingState.jsx");
+  assert.match(billing, /useManageRead\("billing_state", businessId, \{ enabled: access\.view \}\)/);
+  assert.match(billing, /callOwnerFunction\("plan_change_start", \{ businessId, planId, reason, key \}\)/);
+  assert.match(billing, /const \[key\] = useState\(newKey\)/);
+  const tab = src("business/BillingTab.jsx");
+  assert.ok(tab.indexOf("<BillingStateCard") < tab.indexOf("<PlanCard"), "the state comes first");
+});
+
+test("Closed days: listed, added and removed through the admin actions, beside the hours", () => {
+  const card = src("business/ClosedDaysCard.jsx");
+  assert.match(card, /useManageRead\("closures_list", businessId, \{ page \}\)/);
+  for (const a of ["closure_add", "closure_remove"]) assert.match(card, new RegExp(`callOwnerFunction\\("${a}"`), a);
+  assert.match(card, /time zone/);
+  assert.match(src("business/ReceptionistTab.jsx"), /<ClosedDaysCard /);
+});
+
+test("each manage card has a not available yet state from the shared read, and selected states use the soft tokens", () => {
+  for (const f of ["business/NumbersManage.jsx", "business/PeopleManage.jsx", "business/BillingState.jsx", "business/ClosedDaysCard.jsx"]) {
+    assert.match(src(f), /useManageRead\(/, f);
+  }
+  const parts = src("business/ManageParts.jsx");
+  assert.match(parts, /NOT_AVAILABLE_YET/);
+  assert.match(parts, /Try again/);
+  const css = src("business/businessDetail.css");
+  assert.match(css, /\.bd-choice:has\(input:checked\) \{[^}]*--zella-primary-soft[^}]*--zella-primary-border/);
+});

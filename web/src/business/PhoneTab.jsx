@@ -4,6 +4,7 @@ import { Pill } from "../OwnerOverview";
 import { formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { NumbersCard } from "./OverviewCards";
+import PlanNumbersCard from "./NumbersManage";
 import { Card, Check, Facts, Empty, label } from "./shared";
 
 const SOURCE_WORDS = { website: "Website form", meta: "Facebook and Instagram", google: "Google" };
@@ -33,7 +34,7 @@ export function ConnectionsCard({ connections }) {
   );
 }
 
-export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null }) {
+export default function PhoneTab({ data, b, setupData, phone, esc, can, businessId, load, isCancelled, edit = () => null }) {
   return (
     <div className="op-stack">
       <Card title="Setup choices" description="What the business asked for during setup." action={edit("integrations")}>
@@ -54,7 +55,9 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
       </Card>
 
       {/* the fallback number is the Phone numbers card's last row; without the card (an older server) it stays a line */}
-      <NumbersCard numbers={data.numbers} canAssign={can?.("telephony.manage")} businessId={businessId} fallback={esc ? esc.fallback_number ?? "" : undefined} />
+      {/* numbers on the plan, Add a number (a request) and moving a number (docs/admin/MANAGE_BACKEND.md §1) */}
+      <PlanNumbersCard businessId={businessId} businessName={b?.name ?? "this business"} can={isCancelled ? () => false : can} onChanged={load} />
+      <NumbersCard numbers={data.numbers} fallback={esc ? esc.fallback_number ?? "" : undefined} />
       {esc && !data.numbers && <p className="op-muted">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
       <ConnectionsCard connections={data.connections} />
       {data.integrations.length > 0 && (

@@ -5,9 +5,10 @@ import { useState } from "react";
 import { VoicePanel } from "../settings/VoicePanel";
 import { LanguagesCard } from "./LanguagesCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
+import ClosedDaysCard from "./ClosedDaysCard";
 import { Card, Facts, Empty, label, DAYS, POLICY_LABELS } from "./shared";
 
-export default function ReceptionistTab({ data, r, kb, esc, voice, term, businessId, edit = () => null }) {
+export default function ReceptionistTab({ data, r, kb, esc, voice, term, businessId, canManage, isCancelled, edit = () => null }) {
   const [languagesSaved, setLanguagesSaved] = useState(0);
   return (
     <div className="op-stack">
@@ -33,6 +34,9 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
           ]} />
         </Card>
       </div>
+
+      {/* closed days sit right under the hours (docs/admin/MANAGE_BACKEND.md §4) */}
+      <ClosedDaysCard businessId={businessId} canManage={canManage && !isCancelled} />
 
       <div className="op-grid">
         <RoutingCard routing={data?.routing} />
