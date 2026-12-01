@@ -144,7 +144,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const ACTIONS = {
     suspend: {
       title: "Suspend this business now?",
-      body: "The workspace, AI receptionist and running automations stop immediately. Reactivating restores exactly what was running.",
+      body: "The workspace, AI receptionist and running automations stop immediately. Reactivating starts again what was running before.",
       button: "Suspend now",
       danger: true,
       reason: true,
@@ -158,7 +158,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     },
     cancel: {
       title: "Cancel this business's membership?",
-      body: "Nothing changes until the end of their current month. The owner is emailed a link to continue their plan. If they don't, on that date the workspace is deactivated, the AI receptionist is turned off, automations stop and any subscription is canceled. You can undo this until then.",
+      body: "Nothing changes until the end of their current month. Zella Voice emails the owner a link to keep their plan, and this page shows whether the email was sent. If they don't, on that date the workspace is deactivated, the AI receptionist is turned off, automations stop and any subscription is canceled. You can undo this until then.",
       button: "Cancel at end of month",
       danger: true,
       reason: true,
@@ -167,7 +167,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         // emailSent: the email workflow accepted the request (the send itself happens there)
         (r.emailSent
           ? `The "continue my plan" email was handed to the email service for ${invitation?.email ?? "the owner"}.`
-          : `The owner was not emailed: ${r.emailError}.`)
+          : `The owner wasn't emailed. ${r.emailError ? `${r.emailError} ` : ""}Tell them yourself before that date.`)
       ),
     },
     undo: {
@@ -189,7 +189,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       run: () => runAction("invitation_resend", (r) =>
         r.invitationStatus === "sent"
           ? (r.existingAccount ? `${r.email} already has a Zella Voice account, so a sign in link was sent instead. Signing in through it adds this business.` : `Invitation resent to ${r.email}.`)
-          : `Invitation not sent: ${r.invitationError}`
+          : `The invitation wasn't sent. ${r.invitationError ?? "Try again."}`
       ),
     },
   };
@@ -388,7 +388,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       {isCancelled && (
         <div className="wiz-note op-gap">
           Canceled on {formatDate(b.cancelled_at)}{b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}.
-          This business's data is kept, but its workspace, AI receptionist and automations are off.
+          Its workspace, AI receptionist and automations are off. Under the retention policy, its data is deleted 30 days after cancellation.
         </div>
       )}
 

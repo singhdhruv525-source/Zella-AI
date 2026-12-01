@@ -271,16 +271,16 @@ async function sendOwnerEmail(admin: SupabaseClient, email: string, name: string
   if (!error && data?.user) return { userId: data.user.id };
   if (!/already|registered|exists/i.test(error?.message ?? "")) {
     console.error("Owner invitation failed", error?.name ?? "unknown", error?.status ?? "");
-    return { error: error?.message ?? "Invitation email could not be sent" };
+    return { error: "The invitation email wasn't sent. Check the owner's email address and try again. If it still fails, check Platform operations." };
   }
   const existing = await findUserByEmail(admin, email.toLowerCase());
-  if (!existing) return { error: "This email already has a Zella Voice account, but it couldn't be found. Please try again." };
+  if (!existing) return { error: "This email has a Zella Voice account, but the account couldn't be looked up. Try again." };
   const publicClient = createClient(Deno.env.get("SUPABASE_URL") ?? "",
     Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false } });
   const { error: linkError } = await publicClient.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: ownerWelcomeUrl(appUrl) } });
   if (linkError) {
     console.error("Owner sign in link failed", linkError.name ?? "unknown", linkError.status ?? "");
-    return { error: "The sign in link could not be sent. Please try again." };
+    return { error: "This email has a Zella Voice account, and the sign in link to it couldn't be sent. Try again." };
   }
   return { userId: existing.id, existingAccount: true };
 }
@@ -1208,8 +1208,8 @@ async function finishSetup(admin: SupabaseClient, fields: Json) {
         const problem = sentError ?? memberError;
         if (!problem) return null;
         console.error("Invitation bookkeeping failed", problem);
-        await admin.from("business_invitations").update({ last_error: problem.message, updated_at: iso() }).eq("id", id);
-        return problem.message;
+        await admin.from("business_invitations").update({ last_error: "The owner couldn't be linked to the business.", updated_at: iso() }).eq("id", id);
+        return "The owner couldn't be linked to the business.";
       },
       async activate() {
         // the AI receptionist stays disabled until the phone number and voice agent are connected and tested.
@@ -3016,7 +3016,7 @@ async function continuePlanUrl(businessId: string, cancelAt: string) {
 // must not undo the admin's action, but the result is reported back.
 async function sendToN8n(event: string, payload: Json) {
   const url = Deno.env.get("N8N_WEBHOOK_URL");
-  if (!url) return { sent: false, reason: "n8n is not connected yet (N8N_WEBHOOK_URL not set)" };
+  if (!url) return { sent: false, reason: "Email sending isn't switched on yet." };
 
   const secret = Deno.env.get("N8N_WEBHOOK_SECRET");
   try {
@@ -3031,10 +3031,10 @@ async function sendToN8n(event: string, payload: Json) {
     });
     return response.ok
       ? { sent: true, reason: null }
-      : { sent: false, reason: `n8n responded with ${response.status}` };
+      : { sent: false, reason: "The email service didn't accept it." };
   } catch (error) {
     console.error("n8n event failed", event, error);
-    return { sent: false, reason: "n8n could not be reached" };
+    return { sent: false, reason: "The email service couldn't be reached." };
   }
 }
 
@@ -3104,9 +3104,9 @@ async function businessCancel(admin: SupabaseClient, fields: Json) {
   let email = { sent: false, reason: null as string | null };
 
   if (!owner) {
-    email.reason = "This business has no owner email";
+    email.reason = "This business has no owner email.";
   } else if (!continueUrl) {
-    email.reason = "ZELLA_LINK_SECRET or ZELLA_APP_URL is not set";
+    email.reason = "Links to keep a plan aren't switched on yet.";
   } else {
     email = await sendToN8n("business.cancellation_scheduled", {
       business_id: businessId,
@@ -3245,7 +3245,7 @@ async function invitationResend(admin: SupabaseClient, fields: Json) {
     if (memberError) {
       // BIZ-02: the email went out but the owner has no seat to accept, so say so and keep it on the invitation
       console.error("Owner membership insert failed", memberError);
-      await admin.from("business_invitations").update({ last_error: `Seat not created: ${memberError.message}`.slice(0, 500) }).eq("id", invitation.id);
+      await admin.from("business_invitations").update({ last_error: "The owner's seat couldn't be created." }).eq("id", invitation.id);
       return withBefore({ businessId, email: invitation.email, invitationStatus: "sent", warning: "The invitation was sent, but the owner's seat could not be created. Check the invitation before they sign in.",
         ...(sent.existingAccount ? { existingAccount: true } : {}) }, { status: invitation.status });
     }
@@ -3395,7 +3395,7 @@ Deno.serve(withCors(async (req: Request) => {
     if (!supabaseUrl || !publishableKey || !serverSecretKey) {
       console.error("Required server configuration is missing");
       return respond(
-        { error: "Server configuration is incomplete" },
+        { error: "Nothing was changed. This isn't switched on yet. Ask the Zella Voice team." },
         500,
       );
     }
@@ -3403,7 +3403,7 @@ Deno.serve(withCors(async (req: Request) => {
     const authorization = req.headers.get("Authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
-      return respond({ error: "Please sign in first" }, 401);
+      return respond({ error: "Sign in first." }, 401);
     }
 
     // Verify the caller's own access token.
@@ -3427,7 +3427,7 @@ Deno.serve(withCors(async (req: Request) => {
     } = await callerClient.auth.getUser();
 
     if (userError || !user) {
-      return respond({ error: "Please sign in first" }, 401);
+      return respond({ error: "Sign in first." }, 401);
     }
 
     // Server-side client, used only after the caller's role is known.
@@ -3546,7 +3546,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (queryError) {
         console.error("Dashboard data query failed", queryError);
         return respond(
-          { error: "Unable to load platform dashboard data" },
+          { error: "The businesses didn't load. Try again." },
           500,
         );
       }
@@ -3702,10 +3702,10 @@ Deno.serve(withCors(async (req: Request) => {
         return respond({ error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
-      return respond({ error: "The change could not be saved. Please try again." }, 500);
+      return respond({ error: "The change wasn't saved. Try again." }, 500);
     }
   } catch (error) {
     console.error("Platform dashboard function failed", error);
-    return respond({ error: "Unexpected server error" }, 500);
+    return respond({ error: "That didn't work, and it isn't clear whether anything was saved. Reload the page to check, then try again." }, 500);
   }
 }));

@@ -63,7 +63,7 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
         </div>
       </Section>
 
-      <Section title="AI receptionist (Vapi)">
+      <Section title="AI receptionist">
         <div className="wiz-connection">
           <div>
             <strong>AI receptionist</strong>
@@ -96,7 +96,7 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
         <ConnectionRow name="Meta lead ads" detail="Facebook and Instagram lead forms">
           <Toggle checked={value.leadSources.meta} label="Meta lead ads" onChange={(on) => setLead("meta", on)} />
         </ConnectionRow>
-        <ConnectionRow name="Website form" detail="Enquiries from the business's website">
+        <ConnectionRow name="Website form" detail="Inquiries from the business's website">
           <Toggle checked={value.leadSources.website} label="Website form" onChange={(on) => setLead("website", on)} />
         </ConnectionRow>
         <ConnectionRow name="Google" detail="Google Ads lead forms and Business Profile">

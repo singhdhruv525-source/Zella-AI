@@ -9,7 +9,7 @@ export const RUNG_LABELS = {
 };
 const TITLES = {
   owner: "Owner", steps: "Setup steps", hours: "Opening hours", records: "Industry records", phone: "Phone number",
-  voice: "Voice connection", capabilities: "Switched on features", receptionist: "AI receptionist", live: "Live",
+  voice: "Voice connection", capabilities: "Features switched on", receptionist: "AI receptionist", live: "Live",
 };
 const ORDER = ["setup_complete", "integrations_verified", "ready", "live"];
 

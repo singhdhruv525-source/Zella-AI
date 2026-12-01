@@ -241,7 +241,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
                   options={legacy ? SORT_OPTIONS.filter(([v]) => v !== "problems") : SORT_OPTIONS} />
                 {!legacy && (
                   <button type="button" className="bl-chip" aria-pressed={Boolean(filters.problem)} data-filter="problem" onClick={() => setFilters({ problem: !filters.problem })}>
-                    {filters.problem && <Icon name="check" size="sm" />} Has a problem
+                    {filters.problem && <Icon name="check" size="sm" />} With a problem
                   </button>
                 )}
               </div>
@@ -253,7 +253,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
               <Icon name="info" />
               <div>
                 <strong>Showing the older list</strong>
-                <p>The server hasn't been updated yet, so plans, problems and last calls aren't shown, and the list holds at most 1,000 businesses. Search and filters work on what was loaded.</p>
+                <p>Plans, problems and last calls aren't switched on for this list yet, and it holds at most 1,000 businesses. Search and filters work on what was loaded.</p>
               </div>
             </div>
           )}
@@ -280,7 +280,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
             <div className="owner-empty-state">
               <div className="owner-empty-icon"><Icon name="storefront" /></div>
               <strong>{filtered ? "No matching businesses found" : "No businesses yet"}</strong>
-              <p>{filtered ? "Try a different search or filter." : canManage ? "Create a business to start building your platform." : "Businesses appear here once a Zella Voice admin creates one."}</p>
+              <p>{filtered ? "Try a different search or filter." : canManage ? "Each business you create shows here with its stage, plan and last call." : "Businesses appear here once a Zella Voice admin creates one."}</p>
               {filtered ? (
                 <button type="button" className="owner-secondary-button" onClick={clearAll}>Clear filters</button>
               ) : canManage && (

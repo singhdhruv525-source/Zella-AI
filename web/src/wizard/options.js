@@ -67,7 +67,7 @@ export const CAPABILITIES = [
 
 export const ESCALATION_TRIGGERS = [
   ["customer_requests_human", "Customer asks for a person"],
-  ["unknown_answer", "AI doesn't know the answer"],
+  ["unknown_answer", "AI receptionist doesn't know the answer"],
   ["upset_customer", "Customer is upset"],
   ["emergency", "Emergency"],
   ["sensitive_issue", "Sensitive issue"],
@@ -123,4 +123,4 @@ export const REPORT_HOURS = Array.from({ length: 24 }, (_, h) => [h, new Date(20
 export const REPORT_ROLES = [["owner", "Owners"], ["admin", "Admins"], ["manager", "Managers"]];
 
 // Readiness from the server (zella_business_readiness): each rung only when everything below it passes.
-export const RUNGS = [["saved", "Saved"], ["setup_complete", "Setup complete"], ["integrations_verified", "Integrations verified"], ["ready", "Ready"], ["live", "Live"]];
+export const RUNGS = [["saved", "Saved"], ["setup_complete", "Setup complete"], ["integrations_verified", "Connections verified"], ["ready", "Ready"], ["live", "Live"]];

@@ -23,7 +23,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
         <Field label="Owner full name" required>
           <input value={value.name} onChange={set("name")} placeholder="Full name" />
         </Field>
-        <Field label="Owner email / login" required bare hint={sent ? "Already invited, so the email can't be changed here." : undefined}>
+        <Field label="Owner email (used to sign in)" required bare hint={sent ? "Already invited, so the email can't be changed here." : undefined}>
           <EmailField label="Owner email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="owner@business.com" disabled={sent} required showErrors={showErrors} />
         </Field>
         <Field label="Owner phone" bare>
@@ -32,7 +32,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
       </div>
       <div className="wiz-note">
         The invitation email is sent when you finish setup on the Review step, not now.
-        {invitation?.last_error && <><br />Last error: {invitation.last_error}</>}
+        {invitation?.last_error && <><br />The last invitation didn't go through. Finishing setup sends it again.</>}
       </div>
     </Section>
   );
@@ -48,8 +48,8 @@ export function DocumentsSection({ businessId, documents, available, onChange })
   if (!available) {
     return (
       <Section title="Verification documents" description="The business's registration and the owner's photo ID.">
-        <div className="wiz-note">
-          Document storage isn't set up yet. Apply <strong>sql/zella_onboarding.sql</strong>, then upload the documents here.
+        <div className="wiz-note" title="Needs sql/zella_onboarding.sql">
+          Document storage isn't switched on yet. Ask the Zella Voice team to switch it on, then upload the documents here.
           Until then setup can be finished without them.
         </div>
       </Section>
@@ -66,7 +66,7 @@ export function DocumentsSection({ businessId, documents, available, onChange })
       const meta = { businessId, kind, fileName: file.name, mimeType: file.type, size: file.size };
       const { path, token } = await callOwnerFunction("setup_document_upload_url", meta);
       const { error } = await supabase.storage.from("business-documents").uploadToSignedUrl(path, token, file, { contentType: file.type });
-      if (error) throw new Error(error.message || "The upload didn't finish.");
+      if (error) { console.error("Document upload failed", error); throw new Error("The file didn't upload. Nothing was saved. Try again."); }
       const { document } = await callOwnerFunction("setup_document_confirm", { ...meta, path });
       onChange([document, ...documents.filter((d) => d.kind !== kind)]);
     } catch (err) {

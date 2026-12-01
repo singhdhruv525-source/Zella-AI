@@ -27,7 +27,7 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
       setNotice(r?.changed === false ? "Nothing changed." : "Business size saved.");
       onSaved();
     } catch (err) {
-      setError(/Unknown action/i.test(err?.message ?? "") ? "Not available yet. The Zella Voice update with this change isn't live." : friendlyError(err));
+      setError(/Unknown action/i.test(err?.message ?? "") ? "Business size wasn't saved. Changing it isn't switched on yet. Ask the Zella Voice team." : friendlyError(err));
     } finally {
       setBusy(false);
     }
@@ -85,7 +85,7 @@ export default function OverviewTab({ data, b, r, kb, term, invitation, phone, e
             title="Phone number connected"
             detail={telnyx ? `Connected${telnyx.account_email ? `, ${telnyx.account_email}` : ""}` : "Not connected yet"}
           />
-          <Check ok={r.status === "active"} later title="AI receptionist live" detail={r.status === "active" ? "Answering calls" : "Off until the phone number and AI receptionist are connected"} />
+          <Check ok={r.status === "active"} later title="AI receptionist live" detail={r.status === "active" ? "Switched on. Phone and integrations shows whether calls are answered." : "Off until the phone number and voice connection are set up"} />
           <Check ok={invitation?.status === "accepted"} later title="Owner accepted invitation" detail={invitation?.status === "accepted" ? `Accepted ${formatDate(invitation.accepted_at)}` : "Not yet"} />
         </ul>
       </Card>
@@ -120,7 +120,7 @@ export default function OverviewTab({ data, b, r, kb, term, invitation, phone, e
           ["Website", b.website],
           ["Address", address],
           ["Created", formatDate(b.created_at)],
-          ["Calls recorded", String(data.callCount)],
+          ["Calls", String(data.callCount)],
           ["Support tickets", String(data.tickets.length)],
         ]} />
       </Card>

@@ -40,7 +40,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
               </span>
             )}
           </Field>
-          <Field label="Timezone" required bare>
+          <Field label="Time zone" required bare>
             <TimeZoneSelect label="Time zone" value={value.timezone} onChange={(timezone) => onChange({ ...value, timezone })} />
           </Field>
           <Field label="Business email" bare>
@@ -65,7 +65,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
           </Field>
           <Field label="City"><input value={value.city} onChange={set("city")} /></Field>
           <Field label="State"><input value={value.state} onChange={set("state")} /></Field>
-          <Field label="ZIP / postal code"><input value={value.postalCode} onChange={set("postalCode")} /></Field>
+          <Field label="ZIP code"><input value={value.postalCode} onChange={set("postalCode")} /></Field>
           <Field label="Country">
             <select value={value.country} onChange={set("country")}>
               {COUNTRIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}

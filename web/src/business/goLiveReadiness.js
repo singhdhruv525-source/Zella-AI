@@ -10,7 +10,7 @@ const ROWS = [
   ["steps", "Setup steps", "setup", ["steps"], []],
   ["hours", "Opening hours", "setup", ["hours"], []],
   ["records", "Industry records", "setup", ["records"], []],
-  ["capabilities", "Switched on features", "setup", ["capabilities"], []],
+  ["capabilities", "Features switched on", "setup", ["capabilities"], []],
   ["identity", "Owner identity verified", "setup", [], ["identity"]],
   ["phone", "Phone line", "phone", ["phone"], ["phone"]],
   ["voice", "Voice connection", "phone", ["voice"], ["assistant"]],
@@ -73,5 +73,5 @@ export function goLiveSummary(g) {
   if (g.live && open) return `Marked live, but ${open} ${open === 1 ? "check isn't" : "checks aren't"} done yet.`;
   if (g.live) return "Live, and every check is done.";
   if (!open) return "Everything needed to go live is in place.";
-  return `${g.done} of ${g.total} done. What's left before this business can take calls.`;
+  return `${g.done} of ${g.total} done. These are left before this business can take calls.`;
 }

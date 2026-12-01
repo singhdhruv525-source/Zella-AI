@@ -39,7 +39,7 @@ export function TeamStep({ value, onChange, config, terminology, showErrors }) {
           <Icon name="add" size="sm" />Add {staffWord.toLowerCase()}
         </button>
       </div>
-      {value.length >= 50 && <p role="alert">The team limit is 50 members. {value.length > 50 ? "All existing members are shown. Remove members explicitly to save this list." : "Remove a member before adding another."}</p>}
+      {value.length >= 50 && <p role="alert">The team limit is 50 members. {value.length > 50 ? "All existing members are shown. Remove members to save this list." : "Remove a member before adding another."}</p>}
       <p className="wiz-hint">Each person works the opening hours until their own hours are set in the CRM. Removing someone here switches them off; past bookings keep their name.</p>
     </Section>
   );

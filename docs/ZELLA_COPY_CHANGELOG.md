@@ -1,5 +1,31 @@
 # Zella Voice: copy changelog
 
+## 1 December 2026: admin Businesses screens content fixes (branch `claude/businesses-content-fixes`)
+
+From the read only content review of the Businesses screens. Words only: no check, permission or flow changed.
+Proposed on the branch; the owner's review of the pull request approves them. Tests: `web/tests/businessesContent.test.mjs`.
+
+| Where | Before | After | Rule |
+|---|---|---|---|
+| Business page, canceled note (BusinessDetails.jsx:390) | This business's data is kept, but its workspace, AI receptionist and automations are off. | Its workspace, AI receptionist and automations are off. Under the retention policy, its data is deleted 30 days after cancellation. | NN-11, BIZ-5, PRV-4 |
+| Suspend dialog (BusinessDetails.jsx:147) | Reactivating restores exactly what was running. | Reactivating starts again what was running before. | BRD-5 |
+| Cancel dialog (BusinessDetails.jsx:161) | The owner is emailed a link to continue their plan. | Zella Voice emails the owner a link to keep their plan, and this page shows whether the email was sent. | BIZ-5 |
+| Cancel notice (BusinessDetails.jsx:170, index.ts:3019 to 3109) | The owner was not emailed: n8n is not connected yet (N8N_WEBHOOK_URL not set). | The owner wasn't emailed. Email sending isn't switched on yet. Tell them yourself before that date. (Other reasons: "The email service didn't accept it.", "The email service couldn't be reached.", "Links to keep a plan aren't switched on yet.") | UX-10, SEC-14 |
+| Industry card (IndustrySpaceCard.jsx:28) | Setting up (for every business that isn't live) | Not live | BIZ-5 |
+| Overview checklist (OverviewTab.jsx:88) | Answering calls | Switched on. Phone and integrations shows whether calls are answered. | BIZ-5 |
+| Calls tile and facts (vitals.js:37, OverviewTab.jsx:123, CallsTab.jsx:24) | Calls recorded; (N recorded in all) | Calls; (N in all) | BIZ-5, PRV-4 |
+| Setup, missed call recovery (AutomationsStep.jsx:165) | Call back anyone whose call was missed. | Call back callers who didn't get through, unless the call was already handled or the business's contact rules say no. | BIZ-5, COM-13 |
+| Setup, win back (AutomationsStep.jsx:224) | Reach out to people you haven't heard from in a while. | Message customers you haven't heard from in a while. Only those who agreed to marketing messages get one. | COM-2 |
+| Automations tab (AutomationsTab.jsx:27, 35) | Turning one on starts it. / It starts sending again for this live business. | Turning one on starts it. Messages go out only while texting and email are switched on for Zella Voice. / It starts again for this live business. | BIZ-5, ARC-8 |
+| Setup and business page, internal words | sql/zella_onboarding.sql, "latest Zella Voice update", "database update", n8n, (Vapi), VAPI_TELNYX_CREDENTIAL_ID, "The server's answer couldn't be read" | What isn't switched on and who to ask; file names only in hover tips; "Businesses didn't load. Try again." | UX-10, SEC-14 |
+| Needs you (needsYou.js:10, 18) | Payment commands held for a person; Automation dead letters | Payments waiting for a person; Automations that stopped after failing | UX-10 |
+| Raw server and provider text | Invitation not sent: <server text>; Last error: <last_error>; <provider error_message>; (<voice error>); <upload error>; <readiness error>; <notes error>; colors editor's server text | A plain sentence in each place (for example "The invitation wasn't sent. Try again in a moment.", "The colors weren't saved. ...") | UX-10, SEC-14 |
+| Edge function errors (index.ts:3398, 3406, 3430, 3549, 3705, 3709) | Server configuration is incomplete; Please sign in first; Unable to load platform dashboard data; The change could not be saved. Please try again.; Unexpected server error | Nothing was changed. This isn't switched on yet. Ask the Zella Voice team.; Sign in first.; The businesses didn't load. Try again.; The change wasn't saved. Try again.; That didn't work, and it isn't clear whether anything was saved. Reload the page to check, then try again. | UX-10 |
+| Empty states (HappeningNow.jsx:11, BusinessesPage.jsx:283, ActivityTab.jsx:38, 40, OverviewCards.jsx:15, ReceptionistCards.jsx:31) | Nothing has happened yet...; Create a business to start building your platform.; Nobody has opened this business yet.; Not available right now. The Zella Voice team can check why. | What appears there, or "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations." | UX-10, UX-11, BIZ-5 |
+| One label per state | Without a plan / No plan saved; Not sent; Integrations verified; Has a problem; Retry invitation; Use Retry below; Timezone; (retired); The AI; this client; Choose active or suspended | No plan; Not available; Connections verified; With a problem; Resend invitation; Select Try again below; Time zone; (inactive); The AI receptionist; this business; Choose Deactivate or Reactivate. | BRD-4 |
+| Spelling (IntegrationsStep.jsx:99, owner_invite.ts:118) | Enquiries; cancelled | Inquiries; canceled | BRD-3 |
+| Style (setup wizard, business page) | Save & exit / finish / continue, Confirmation & check in, Identity & voice, no show follow up, ZIP / postal code, Owner email / login, Reset two step, Switched on features, Configuration <hash>, calendar <key> | "and" for "&", No show follow up, ZIP code, Owner email (used to sign in), Reset two step sign in, Features switched on, Ready / Not ready yet, the calendar's name | Writing guide |
+
 ## 25 November 2026: phone navigation (both apps)
 
 New words on phones (under 768 wide), except the "Needs you now" notes in the notification bell, which show on phones

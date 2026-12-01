@@ -41,7 +41,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         // from the status this page showed and when it was read: the server refuses a change made from a stale page
         run: call("member_set_status", { userId: m.user_id, status: m.status === "active" ? "suspended" : "active", expected: m.status, seenAt: data.readAt }), onDone: done("Member access updated.") }
     : { title: "Reset this member's two step sign in?", body: "Their authenticator is removed and they set a new one up at their next sign in. Do this only after the identity check (call back the business's number on record).",
-        button: "Reset two step", danger: true, reason: { min: 10, max: 300 }, needsCheck: true,
+        button: "Reset two step sign in", danger: true, reason: { min: 10, max: 300 }, needsCheck: true,
         run: (reason) => callOwnerFunction("member_mfa_reset", { businessId, userId: m.user_id, reason, identityChecked: true }),
         onDone: async (r) => { setChecked(false); await done("Two step sign in reset.")(r); } };
   const [checked, setChecked] = useState(false);
@@ -85,7 +85,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                         {["active", "suspended"].includes(m.status) && (
                           <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog(memberDialog(m, "status"))}>{m.status === "active" ? "Deactivate" : "Reactivate"}</button>
                         )}
-                        {m.two_step === true && <button type="button" className="owner-secondary-button op-small" onClick={() => { setChecked(false); setDialog(memberDialog(m, "mfa")); }}>Reset two step</button>}
+                        {m.two_step === true && <button type="button" className="owner-secondary-button op-small" onClick={() => { setChecked(false); setDialog(memberDialog(m, "mfa")); }}>Reset two step sign in</button>}
                       </td>
                     )}
                   </tr>
@@ -130,7 +130,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     </td>
                     <td>{formatDateTime(i.invited_at)}</td>
                     <td>{formatDate(i.expires_at)}</td>
-                    <td className="op-muted">{i.last_error || "No problems"}</td>
+                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Resend invitation to try again." : "No problems"}</td>
                   </tr>
                 ))}
               </tbody>

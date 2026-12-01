@@ -8,7 +8,7 @@ export default function HappeningNow({ events, status, onOpenBusiness }) {
     <section className="sp-now" aria-labelledby="sp-now-title">
       <h2 id="sp-now-title" className="sp-now-title"><span className="sp-live-dot" aria-hidden="true" />Happening now</h2>
       {status ? <p className="sp-now-empty" role="status">{status}</p>
-        : !events.length ? <p className="sp-now-empty">Nothing has happened yet. Events show here as businesses work.</p>
+        : !events.length ? <p className="sp-now-empty">Nothing yet. New businesses, go lives, suspensions, uploaded documents and answered calls show here as they happen.</p>
         : (
           <ul className="sp-now-list">
             {events.map((e, i) => (

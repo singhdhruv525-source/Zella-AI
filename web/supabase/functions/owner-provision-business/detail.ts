@@ -414,7 +414,7 @@ async function people(admin: SupabaseClient, ids: (string | null)[]) {
 
 // the database functions for these actions (sql/zella_business_member_admin.sql) aren't applied yet
 const memberAdminMissing = (m: string) => /zella_admin_member_set_status|zella_admin_invitation_cancel|PGRST202|does not exist/i.test(m);
-const MEMBER_ADMIN_MISSING = "This needs the latest database update (sql/zella_business_member_admin.sql).";
+const MEMBER_ADMIN_MISSING = "Nothing was changed. Managing team members here isn't switched on yet. Ask the Zella Voice team.";
 
 // One business's page. `can` is the signed in admin's permission set (detail.ts adminPermissions): the activity list
 // and who did each action are returned only with audit.view (BIZ-04); without it activity is [] and

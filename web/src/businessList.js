@@ -18,7 +18,7 @@ export const STAGE_OPTIONS = [
   ["suspended", "Suspended"],
   ["cancelled", "Canceled"],
 ];
-export const PLAN_OPTIONS = [["pro", "Pro"], ["base", "Base"], ["none", "Without a plan"]];
+export const PLAN_OPTIONS = [["pro", "Pro"], ["base", "Base"], ["none", "No plan"]];
 export const SORT_OPTIONS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name, A to Z"], ["problems", "Most problems"]];
 export const PAGE_SIZE = 25;
 export const EMPTY_FILTERS = { industryId: "", stage: "", plan: "", problem: false, sort: "newest" };
@@ -50,7 +50,7 @@ export const isUnknownAction = (error) => error?.status === 400 && error?.messag
 export function readList(data) {
   // industries is always sent (an empty list is a real answer); a missing one is unreadable, never "no industries".
   if (!data || !Array.isArray(data.rows) || typeof data.total !== "number" || !Array.isArray(data.industries)) {
-    throw new Error("The server's answer couldn't be read. Try again.");
+    throw new Error("Businesses didn't load. Try again.");
   }
   return {
     mode: "server",
@@ -67,7 +67,7 @@ export function readList(data) {
 // Plans, problems and last calls are unknown (undefined), so they read "Not available", never "none".
 export function legacyList(data, search, f, page) {
   // as with readList, a missing industry list is unreadable, never "no industries"
-  if (!data || !Array.isArray(data.businesses) || !Array.isArray(data.industries)) throw new Error("The server's answer couldn't be read. Try again.");
+  if (!data || !Array.isArray(data.businesses) || !Array.isArray(data.industries)) throw new Error("Businesses didn't load. Try again.");
   const industries = data.industries;
   const nameOf = new Map(industries.map((i) => [i.id, i.name]));
   const all = data.businesses.map((b) => {
@@ -111,10 +111,10 @@ export function legacyList(data, search, f, page) {
 
 const TIER = { base: "Base", pro: "Pro" };
 
-// "Pro, v2" or "No plan saved". undefined means the plan couldn't be looked up.
+// "Pro, v2" or "No plan". undefined means the plan couldn't be looked up.
 export function planLabel(plan) {
   if (plan === undefined) return "Not available";
-  if (!plan) return "No plan saved";
+  if (!plan) return "No plan";
   const tier = TIER[plan.tier] ?? humanize(plan.tier);
   return plan.version ? `${tier}, v${plan.version}` : tier;
 }
