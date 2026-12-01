@@ -14,7 +14,7 @@
 --     needs_you, then name. others: active industries with no business.
 --   zella_admin_happening_now(p_limit): the newest events, at most 20: { code, at, business_id, business_name,
 --     industry_slug, action }. Codes: business.created, business.went_live, business.suspended, business.reactivated
---     (from zella_audit_privileged's records), document.uploaded, admin.action (audit rows a Zella Voice admin made,
+--     (from zella_audit_privileged's records), document.uploaded (only for roles with businesses.manage, who can open the Verification desk), admin.action (audit rows a Zella Voice admin made,
 --     action holds its name; only for roles with audit.view). Calls are left out: at scale they would fill every slot.
 --     No personal data.
 -- Speed: tests/admin_industry_reads/scale.sh (1,000 businesses, 300,000 calls): each read within its budget. Adds two
@@ -30,7 +30,7 @@ do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_attention_by_business()": "a11dc6259471f65cd1d67e3969ebc4f5",
   "public.zella_admin_industry_summary()": "771fb8fa8101544c0bf7605a1ceef6a0",
-  "public.zella_admin_happening_now(integer)": "74e4a3132dd9de343d59dea197b7ecda"
+  "public.zella_admin_happening_now(integer)": "aaf09c04bedc7503c8d7fa96a8075e4d"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_admin_can(text)') is null then
@@ -163,7 +163,9 @@ begin
     union all
     (select 'business.created', b.created_at, b.id, null from public.businesses b order by b.created_at desc limit v_n)
     union all
-    (select 'document.uploaded', d.created_at, d.business_id, null from public.business_verification_documents d order by d.created_at desc limit v_n)
+    -- document uploads only for admins who can open the Verification desk (businesses.manage; owner, 1 Dec 2026)
+    (select 'document.uploaded', d.created_at, d.business_id, null from public.business_verification_documents d
+      where public.zella_admin_can('businesses.manage') order by d.created_at desc limit v_n)
     union all
     -- actions by Zella Voice admins only (a business's own members write far more), shown only to roles that may read
     -- the audit log; calls are left out, since at scale they would fill every slot
