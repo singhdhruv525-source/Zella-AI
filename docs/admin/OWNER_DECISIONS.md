@@ -43,3 +43,19 @@ until the owner edits `ZELLA_VOICE_RULES.md`. Production changes still need the 
 | E9 | "Document uploaded" events on the Overview show only to admins who can open the Verification desk. |
 | E10 | The identity migration goes live before the edge functions that read `industries.identity`. |
 | E11 | Overdue cancellations run from a database scheduled job, not from someone opening a page. |
+
+## Industries (PR #170), approved the same way
+
+| # | Decision |
+|---|---|
+| I1 | An industry update is accepted for a business by its owner, or by a Zella Voice admin with a written reason. |
+| I2 | An owner-only "apply to all now" path exists for safety lines only, audited, for urgent safety fixes. |
+| I3 | A business may stay on an old industry version for 90 days, with reminders; then the update applies automatically, keeping the business's own changes. |
+| I4 | Regulated industries are the BIZ-8 list: healthcare, dental, legal, financial services, insurance and childcare. |
+| I5 | The Pilot launch state shows grey, like Not launched. |
+
+## Security (PR #171)
+
+| # | Decision |
+|---|---|
+| S1 | Production's three `backup_20261104_*` tables are protected the same way (row security and the two-step sign-in rule) and kept. Deleting them needs a separate, explicit owner approval. |
