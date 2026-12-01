@@ -1,0 +1,378 @@
+# Manage after setup: backend contract
+
+This is the backend for the four "Manage after setup" controls on the admin's business page: numbers, users, plan and
+billing, and closed days. The frontend builds on it. Owner controls review rows P1, W3, B1 and R1, the People section,
+and run a business audit §2 #13, §2 #14 and risk #1.
+
+**State:** built on branch `claude/business-manage-backend`, **not applied and not deployed.** Applying needs the
+owner's approval (`NN-4`). Until the database update is applied, read actions answer `{ "available": false }` and
+change actions answer `NOT_INSTALLED` (HTTP 503). The screen should say "This needs the latest Zella Voice update"
+and never show a failed read as empty (`UX-1`).
+
+## How every action works
+
+Every action is a POST to the edge function `owner-provision-business`. The body is JSON with an `action` field and
+the fields below. The sequence:
+
+1. `index.ts` checks the sign-in, the platform role, two step sign in and the permission listed below.
+2. The action calls **one** database function **as the admin**, using the caller's own session, never the server key.
+3. The function checks the permission and two step sign in again, decides, and writes the audit row in the same
+   transaction (`DB-13`). The edge never writes an audit row for these actions.
+
+**Refusals.** A refused request answers an HTTP error with `{ "error": "<words>", "code": "<CODE>" }`.
+- The words are ready to show. Each one says whether anything changed.
+- The code is stable (`DB-12`). Act on it, for example: STALE means reload.
+- Input with the wrong shape is refused before the database is asked, with words only (HTTP 400).
+
+**Codes every action can return:**
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `NOT_PERMITTED` | 403 | The admin's role lacks the permission (from `index.ts`). |
+| `MFA_REQUIRED` | 403 | Two step sign in is needed (from `index.ts` or the database). |
+| `NOT_ALLOWED` | 403 | The database refused the permission. |
+| `NOT_FOUND` | 404 | The business, member, number, closed day or plan version doesn't exist, or belongs to another business. |
+| `NOT_INSTALLED` | 503 | The database update isn't applied yet. |
+
+**Reasons.** Every change except `number_assign` needs `reason`: the business's request, 5 to 300 characters
+(`REASON_REQUIRED`). `plan_change_start` allows up to 500. The audit row keeps the reason.
+
+## 1. Numbers
+
+### `business_limits` (businesses.view)
+
+Shows "2 of 3 numbers on the plan" and "4 of 5 seats" (P1, W3).
+
+Request: `{ "action": "business_limits", "businessId": "<uuid>" }`
+
+Answer:
+```json
+{ "available": true, "business_id": "<uuid>", "subscription": true,
+  "numbers": { "used": 2, "limit": 3, "enforced": true, "status": "within", "requested": 1 },
+  "seats":   { "used": 4, "limit": 5, "enforced": true, "status": "within", "pending_invitations": 1 } }
+```
+- `used`: what the enforcing rule counts. For numbers, active numbers. For seats, active members plus open non-owner
+  invitations.
+- `limit`: the plan's limit, worked out by the database (`zella_plan_limits`). It is `null` when no plan sets one, and
+  then `status` is `no_limit`. Show "No limit set on the plan", never a number.
+- `enforced`: true only with a limit **and** a current subscription. With no subscription, the database allows any
+  number. Say so ("Not enforced until the subscription starts").
+- `status`: `no_limit`, `within`, `at_limit` or `over_limit`.
+- `requested`: open purchase orders for this business. Show "+1 requested".
+- If the database update isn't applied, the answer is `{ "available": false }`.
+
+### Add a number: `number_order_request` (existing, telephony.manage)
+
+Use the existing order flow, unchanged (`providers.ts`; `web/src/admin/ProviderOrders.jsx`). It records a request;
+a Zella Voice owner who didn't ask decides (`number_order_decide`). It never buys a number by itself (`NN-3`).
+
+Request:
+```json
+{ "action": "number_order_request", "kind": "purchase", "confirm": "BUY", "e164": "+15550100123",
+  "businessId": "<uuid>", "reason": "Second line for the front desk", "key": "<uuid, new per dialog>" }
+```
+
+Answer: `{ "order": { "id", "kind", "e164", "business_id", "status": "requested", "repeated": false, ... } }`.
+
+Refusals (words only, no `code` field):
+- 409 while orders are switched off: "Number orders are switched off..." (`number_orders_enabled`).
+- 409 while the provider keys are missing.
+- The database's `REASON_REQUIRED`, `KEY_REQUIRED`, `KEY_REUSED`, `INVALID_NUMBER`, `BUSINESS_NOT_FOUND`,
+  `ALREADY_OURS` and `ORDER_OPEN`, put into words by `providers.ts`.
+
+### `number_assign` (telephony.manage, changed)
+
+This is the manual assign, now decided in the database (`zella_admin_number_assign`). It never writes the table
+directly any more, and on a database without the update it answers `NOT_INSTALLED`; it never falls back to the old
+direct write.
+
+Request:
+```json
+{ "action": "number_assign", "businessId": "<uuid>", "e164": "+15550100123",
+  "vapiPhoneNumberId": "<optional>", "label": "<optional, 60>", "id": "<optional number uuid, to edit>",
+  "reason": "<optional, 300>", "transferReason": "<only to move another business's number, 10 to 300>" }
+```
+
+Answer:
+```json
+{ "id": "<uuid>", "business_id": "<uuid>", "e164": "+15550100123", "status": "active",
+  "before": null, "after": { "business_id", "e164", "vapi_phone_number_id", "label", "status" }, "transferred": false }
+```
+- New number: added as active. `before` is null.
+- Same business: an edit. `vapiPhoneNumberId` and `label` replace the stored values, so send them all.
+- **Another business's number** (by `id` or by `e164`): refused with `TRANSFER_REASON_REQUIRED` unless
+  `transferReason` is given.
+  - Show the other business's name. Warn that its calls start coming to this business at once.
+  - Ask for the transfer reason, then send it.
+  - The answer has `transferred: true`. Both businesses get a `telephony.number_transferred` audit row.
+
+Refusals:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `INVALID_NUMBER` | 400 | No country code, or not a phone number. |
+| `ALREADY_ASSIGNED` | 409 | This business already has it. |
+| `TRANSFER_REASON_REQUIRED` | 409 | It belongs to another business; give a transfer reason. |
+| `PHONE_NUMBER_LIMIT_REACHED` | 409 | The receiving plan has no room. |
+| `NUMBER_RELEASE_OPEN` | 409 | An open release order holds it. |
+| `NUMBER_IN_USE` | 409 | Another row already has that number or provider id. |
+| `BUSINESS_CLOSED` | 409 | The business is cancelled. |
+| `REASON_TOO_LONG` | 400 | A reason is longer than 300 characters. |
+
+`web/src/admin/VoiceNumbersPage.jsx` and `settings/AdminPanels.jsx` call this action today. They keep working, and
+they should handle `TRANSFER_REASON_REQUIRED` by asking for the reason. The business page's "Add a number" button
+should open the order flow, not this action (P1).
+
+## 2. Users
+
+Deactivate, reactivate and cancelling the owner invitation are unchanged (`member_set_status`,
+`invitation_cancel`).
+
+### `member_role_set` (businesses.manage)
+
+Request:
+```json
+{ "action": "member_role_set", "businessId": "<uuid>", "userId": "<member's user uuid>",
+  "role": "manager", "expectedRole": "staff", "reason": "Owner asked by email" }
+```
+`role` and `expectedRole` are each one of `owner`, `admin`, `manager`, `staff` or `viewer`. Send `expectedRole` as
+the role the page showed.
+
+Answer: `{ "business_id": "<uuid>", "user_id": "<uuid>", "role": "manager", "before": "staff" }`
+
+Refusals:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `INVALID_ROLE` | 400 | Not one of the five roles. |
+| `STALE` | 409 | The role isn't the one the page showed. Reload. |
+| `NO_CHANGE` | 409 | It already has that role. |
+| `NOT_ACTIVE` | 409 | Suspended or invited members aren't changed here. |
+| `OWNER_CHANGE_NOT_ALLOWED` | 403 | Only a Zella Voice owner (platform role `zella_owner`) makes or removes an owner. |
+| `LAST_OWNER` | 409 | The business must keep one active owner. |
+
+Role changes are sensitive (`SEC-18`): ask for a second confirmation before sending. Show the change "from → to"
+and the reason. Offer the owner role only to Zella Voice owners.
+
+### `member_invite` (businesses.manage)
+
+Request:
+```json
+{ "action": "member_invite", "businessId": "<uuid>", "email": "person@example.com",
+  "name": "<optional>", "role": "staff", "reason": "Owner asked by phone" }
+```
+`role` is one of `admin`, `manager`, `staff` or `viewer`. Owners are invited by the owner invitation, so `owner` is
+refused.
+
+The database writes the invitation with the business app's rules:
+- Bound to the lower case email (`SEC-19`).
+- Expires in 14 days.
+- Shares the business app's rate limits.
+- Counts against the plan's seats.
+
+Then the email is sent through the one staff-invite path, in its platform admin mode.
+
+Answer:
+```json
+{ "invitation": { "id", "business_id", "email", "role", "status": "pending", "expires_at" },
+  "email": { "sent": true, "existingAccount": false } }
+```
+If the email didn't go out, the invitation still exists (status `failed` or `pending`), and the answer says so:
+`"email": { "sent": false, "status": 502, "error": "<words>", "code": null }`. Show "Invitation saved, email not
+sent". Never show "Invited" alone (`BIZ-5`).
+
+Refusals:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `APP_URL_MISSING` | 503 | `ZELLA_APP_URL` isn't set. Nothing was written. |
+| `OWNER_INVITE_NOT_HERE` | 400 | Owners are invited elsewhere. |
+| `INVALID_ROLE` | 400 | Not one of the four roles. |
+| `BAD_EMAIL` | 400 | Not a valid email address. |
+| `ALREADY_A_MEMBER` | 409 | Already an active member. |
+| `ALREADY_INVITED` | 409 | An open invitation exists for this email. |
+| `TOO_MANY_INVITES` | 429 | The rate limit was reached. |
+| `TEAM_LIMIT_REACHED` | 409 | No seat left on the plan. |
+| `BUSINESS_CLOSED` | 409 | The business is cancelled. |
+
+Seats: use `business_limits` → `seats`.
+
+## 3. Plan and billing
+
+### `billing_state` (billing.view)
+
+Request: `{ "action": "billing_state", "businessId": "<uuid>" }`
+
+Answer:
+```json
+{ "available": true, "business_id": "<uuid>", "payments_live": false,
+  "plan": { "id", "version": 1, "tier": "base", "billing_interval": "monthly", "price_cents": 29900, "currency": "USD", "effective_from" },
+  "latest_saved_version": 2,
+  "subscription": { "id", "status": "past_due", "provider": "stripe", "billing_interval", "current_period_start",
+                    "current_period_end", "cancel_at_period_end": false, "trial_end_at", "past_due_since",
+                    "grace_period_end_at", "cancelled_at", "expired_at" },
+  "grace_ends_at": "<timestamptz or null>", "grace_end_source": "computed",
+  "next": [ { "step": "paused_nonpayment", "at": "<ts>", "by": "system", "automatic": false },
+            { "step": "person_decides", "at": "<ts>", "by": "person", "automatic": false } ],
+  "policy": { "kind": "stripe", "pause_after_days": 5, "person_decides_after_days": 30, "sweep_live": false },
+  "read_only_stage": false,
+  "plan_change": null }
+```
+
+`plan` is the version in effect. `latest_saved_version` may be newer: a downgrade applies from the next billing date.
+`plan` and `subscription` are `null` when there is none.
+
+`next` lists, in order, what the database's own rules do next:
+- **Stripe** (`zella_billing_nonpayment_sweep`): `paused_nonpayment` after `pause_after_days`, then `person_decides`
+  at 30 days. Nothing is cancelled automatically.
+- **Other providers** (`zella_apply_payment_policy`): `grace_period`, then `suspended` when `auto_suspend` is on,
+  otherwise `person_decides`.
+- **Otherwise:** `renews`, `cancels` (at the period end), `trial_ends`, `first_payment` or `dispute_review`.
+- An ended subscription has nothing next.
+
+`automatic` says whether the step will happen without a person:
+- `false`: it won't, or the switch is off.
+- `true`: the switch is on.
+- `null`: the database can't tell (the other providers' policy runs from a scheduled job whose state isn't stored).
+
+Show `false` as "Won't happen automatically while payments are off".
+
+`grace_ends_at` is when nonpayment first affects service. `grace_end_source` is `recorded` (stored on the
+subscription) or `computed` (from the rule).
+
+`read_only_stage: false`: BIL-6 lists a read only stage, and none is built. Don't show one.
+
+`plan_change` is the open change, or `null`: `{ id, direction, status, from_version, to_version, created_at,
+preview_expires_at, reason }`.
+
+There is never card data, a Stripe id or metadata in the answer (`NN-9`).
+
+### `plan_change_start` (billing.manage)
+
+This is the existing `zella_admin_plan_change_start`, behind its switch (`payments_live`) and permission.
+
+Request:
+```json
+{ "action": "plan_change_start", "businessId": "<uuid>", "planId": "<a saved business_plans version of this business>",
+  "reason": "More minutes needed", "key": "<uuid, new per dialog, reused on retry>" }
+```
+
+Answer while payments are off (a dry run, recorded as `billing.plan_change_dry_run`; `ARC-8`):
+`{ "status": "dry_run", "payments_live": false, "change_id": null, "to_version": 2, "repeated": false }`.
+Say "Recorded as a dry run. Payments are off, so nothing changed at Stripe."
+
+Answer while payments are on:
+`{ "status": "started", "payments_live": true, "change_id": "<uuid>", "direction": "up", "change_status": "preparing", "to_version": 2, "repeated": false }`.
+- An upgrade then waits for the owner to confirm Stripe's amount.
+- A downgrade is scheduled for the period end.
+- Say "Started", never "Changed".
+
+The same `key` returns the first answer with `repeated: true`. The same key sent for another plan version is
+refused with `KEY_REUSED`.
+
+Refusals:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `KEY_REUSED` | 409 | The key was used for another change. |
+| `NO_ACTIVE_SUBSCRIPTION` | 409 | No active Stripe subscription. |
+| `INVALID_INPUT` | 400 | The version is the current one, or unknown. |
+| `INTERVAL_CHANGE_NOT_BUILT` | 409 | Monthly to yearly, or the other way, isn't built. |
+| `SAME_PRICE` | 409 | The new version has the same price. |
+| `DOWNGRADE_SCHEDULED` | 409 | A downgrade is already scheduled. |
+| `NO_STRIPE_PRODUCT` | 409 | The business has no Stripe product. |
+| `IDEMPOTENCY_CONFLICT` | 409 | A different request is already queued. |
+
+A new plan version is saved first with the existing `zella_admin_plan_save` (Plan & pricing). Prices are the owner's
+(`BIL-1`).
+
+## 4. Closed days
+
+One rule, `zella_closure_check`, covers both the business app and the admin. Dates are in the business's own time
+zone (`DB-10`).
+
+### `closures_list` (businesses.view)
+
+Request: `{ "action": "closures_list", "businessId": "<uuid>", "page": 0 }`
+
+Answer:
+```json
+{ "available": true, "business_id": "<uuid>", "timezone": "America/Chicago", "today": "2026-12-01",
+  "total": 3, "page": 0, "size": 50,
+  "rows": [ { "id", "starts_on": "2026-12-24", "ends_on": "2026-12-26", "label": "Holidays", "opens": null, "closes": null, "created_at" } ] }
+```
+The rows are closed days not yet over, earliest first, 50 a page. `opens` and `closes` (`"10:00:00"`) mean special
+hours on those days; when both are `null` the business is closed all day. Show the dates as calendar days in
+`timezone`.
+
+### `closure_add` (businesses.manage)
+
+Request:
+```json
+{ "action": "closure_add", "businessId": "<uuid>", "startsOn": "2026-12-24", "endsOn": "<optional, YYYY-MM-DD; default startsOn>",
+  "label": "<optional, 80; default Closed>", "opens": "<optional HH:MM>", "closes": "<optional HH:MM>",
+  "reason": "Owner called to close for the holidays" }
+```
+
+Answer: `{ "id", "business_id", "starts_on", "ends_on", "label", "opens", "closes" }`
+
+Refusals:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `IN_THE_PAST` | 400 | The first day is before the business's today. |
+| `BAD_DATES` | 400 | The last day is before the first, or they are more than 366 days apart. |
+| `BAD_HOURS` | 400 | Special hours need both times, closing after opening. |
+| `OVERLAPS` | 409 | A day is already covered by another closed day of this business. |
+| `BUSINESS_CLOSED` | 409 | The business is cancelled. |
+| `BAD_TIMEZONE` | 409 | The business's time zone is invalid. |
+
+A retry after a lost answer gets `OVERLAPS`. Reload the list to see whether the first one was saved.
+
+### `closure_remove` (businesses.manage)
+
+Request: `{ "action": "closure_remove", "businessId": "<uuid>", "closureId": "<uuid>", "reason": "Owner reopened" }`
+
+Answer: `{ "id", "business_id", "removed": true }`.
+
+A closed day of another business answers `NOT_FOUND`, and so does one that is already removed.
+
+**Business app change:** the business app's own add (`zella_add_business_closure`) now refuses overlaps and uses the
+business's today. `web/src/BusinessHours.jsx` needs words for `OVERLAPS`, for example "These days overlap a closed
+day you already have."
+
+## Audit rows written by the database
+
+| Action | When | Data |
+|---|---|---|
+| `telephony.number_assigned` | add or edit | `old_data`: the number before, or null. `new_data`: after, plus `reason`. |
+| `telephony.number_transferred` | move between businesses (one row per business) | `old_data` before. `new_data` after, plus `reason` and `transfer_reason`. |
+| `member.role_changed` | role change | `old_data` `{ role }`. `new_data` `{ role, member, reason, by }`. |
+| `staff_invited` | invitation written | `{ email, role, reason, by: "platform_admin" }` |
+| `staff_invitation.sent` | email sent | `{ email, role, existing_account, by }` |
+| `billing.plan_change_dry_run` | switch off | `{ to_plan_id, to_version, reason, answer }`. `entity_id` is the request key. |
+| `billing.plan_change_requested` | switch on | the same, plus `change_id`. `billing.plan_change_started` is still written by the start itself. |
+| `business.closure_added` | closed day added | `{ starts_on, ends_on, label, opens, closes, reason, by }` |
+| `business.closure_removed` | closed day removed | `old_data`: what was removed. `new_data` `{ reason, by }`. |
+
+## Deploy order (each step needs the owner's approval)
+
+1. Apply `sql/zella_admin_numbers.sql`, `zella_admin_members.sql`, `zella_admin_billing_state.sql` and
+   `zella_admin_closures.sql`. They don't depend on each other.
+2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`; the business
+   app's staff-invite behavior is unchanged.
+3. Deploy the web app with the new screens.
+
+Rollbacks: `sql/rollback/zella_admin_*_rollback.sql`. Roll the edge function back with the numbers rollback:
+without the function, `number_assign` answers `NOT_INSTALLED`.
+
+## Control map updates
+
+`docs/admin/CONTROL_MAP.md` is on `claude/nice-cannon-7c0lcu` and not on this branch. When the branches meet, change:
+
+| Area | Change to |
+|---|---|
+| Voice & numbers | ⚠️ Assign moves a number between businesses only with a transfer reason (audit risk #1 closed once applied). Plan limits are shown as used of limit. The add-on price (G8) is still the owner's decision. |
+| Businesses, People | ✅ Change a member's role. ✅ Invite a staff login. Ownership transfer (G4) is still missing; a Zella Voice owner can add a second owner and then move the first. |
+| Billing | ✅ Subscription state and next steps on the business page (B1). ⚠️ Plan change through Stripe: wired, records a dry run while payments are off. |
+| Businesses, hours | ✅ Closed days on the business's request (R1). |

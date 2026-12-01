@@ -1799,6 +1799,35 @@ failed identity check on the owner's onboarding step (`zella_onboarding_document
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
 
+**REQ-ADM-02 manage after setup (numbers, users, billing state, closed days):** four controls on the admin's business
+page run in the database (NN-6, ARC-2), each through an `owner-provision-business` action in `manage.ts` that calls
+one function as the admin (never the server key); the function checks the permission and two step sign in again,
+decides, and writes its audit row in the same transaction (DB-13). Request and answer shapes and every refusal code:
+`docs/admin/MANAGE_BACKEND.md`. Built, not applied.
+- **Numbers (`sql/zella_admin_numbers.sql`, COM-11, TEN-5, NN-1):** `business_limits` (`zella_admin_business_limits`)
+  gives numbers and seats as used, the plan's limit (null and `no_limit` when no plan sets one; never invented),
+  whether it is enforced (a limit and a current subscription) and open purchase orders. Adding a number is the order
+  flow (`number_order_request`, the owner decides; never a purchase). The manual `number_assign` is now
+  `zella_admin_number_assign`: a number of another business moves only with a transfer reason of 10 to 300 characters,
+  within the receiving plan's limit, audited `telephony.number_transferred` for both businesses. The trigger
+  `zella_number_move_guard` refuses any other write that changes a number's business (audit risk #1).
+- **Users (`sql/zella_admin_members.sql`, TEN-9, SEC-18, SEC-19):** `member_role_set` (`zella_admin_member_set_role`)
+  changes a role from the one the page showed (STALE); only a Zella Voice owner makes or removes an owner, never the
+  last active one. `member_invite` (`zella_admin_staff_invite`, then the staff-invite email in its `platform_admin`
+  mode and `zella_admin_staff_invite_finalize`) invites admin, manager, staff or viewer with the business app's rules:
+  bound to the email, 14 days, shared rate limits, the plan's seats.
+- **Plan and billing state (`sql/zella_admin_billing_state.sql`, BIL-6, ARC-8, NN-9):** `billing_state`
+  (`zella_admin_billing_state`) reads the plan in effect, the subscription's status, period, renewal, grace end and
+  the next steps the database's own rules will take (§17.8), with no card data or Stripe ids. No read only stage exists
+  for nonpayment yet, and the answer says so. `plan_change_start` (`zella_admin_plan_change_request`) runs the existing
+  `zella_admin_plan_change_start` only while `payments_live` is on and records `billing.plan_change_dry_run` while it
+  is off; an idempotency key makes a retry return the first answer.
+- **Closed days (`sql/zella_admin_closures.sql`, DB-10):** one rule, `zella_closure_check`, for the business app's
+  `zella_add_business_closure` and the admin's `closure_add`: dates in the business's time zone, no past first day, no
+  overlap with another closed day of the same business (under a per-business lock), at most 366 days, special hours
+  with both times. `closures_list`, `closure_add` and `closure_remove` need the business's request as a reason, which
+  the audit row keeps.
+
 **REQ-LC-19 audited support access (admin Business page):** each open of a business writes one `business.viewed`
 row per admin and business in 30 minutes (`VIEW_DEDUPE_MINUTES`). People's emails, caller numbers and connection
 accounts are masked on the page; `business_contacts_reveal` (`businesses.manage`) needs a reason of 10 to 300
