@@ -12,6 +12,8 @@ import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
 import { checksOf, journeyOf, nextStepOf } from "./business/journey.js";
+import { groupedTabs, sectionHints } from "./business/sections.js";
+import { useMedia } from "./admin/spaces/media.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
@@ -43,6 +45,8 @@ const TAB_COMPONENTS = {
 export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab }) {
   const canManage = can("businesses.manage");
   const canLifecycle = can("businesses.lifecycle");
+  // the side rail runs down the left from 900 px; below that it stacks and the sections run across (sections.js)
+  const wide = useMedia("(min-width: 900px)");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -201,6 +205,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // BIZ-04: Activity only when this admin has audit.view now AND the server said so for this response (fails closed;
   // the server checks again on its own).
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true));
+  // the sections in the rail's order (keyboard moves through them as shown) and what each is missing
+  const flat = groupedTabs(tabs).flatMap((g) => g.tabs);
+  const hints = sectionHints(data);
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
@@ -235,15 +242,13 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     <section className="owner-page">
       <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Businesses</button>
 
-      {/* the business's hero (30 Nov 2026 redesign): badge, name and status, actions, then its vital tiles */}
-      <section className="owner-panel bd-hero" aria-label={`${b.name} at a glance`}>
-      <div className="owner-page-heading bd-hero-top">
-        <div className="bd-hero-id">
-          {/* the industry's picture in its own colors (industry spaces); the default identity when it has none */}
-          <span className="sp-hero-art" aria-hidden="true" style={heroColors}>
-            <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-hero-art-svg" />
-          </span>
-          <div>
+      {/* The business page (owner approved the redesign mock-up, 1 Dec 2026): a side rail with the business in its industry's
+          colors, the page's actions and its sections grouped as Run it, Set up, Money and support; the open section's
+          work starts at the top of the main column. Below 900 px the rail stacks and the sections run across. */}
+      <div className="sp-bpage">
+      <aside className="sp-brail" aria-label={`${b.name}`} style={heroColors}>
+        <div className="sp-brail-id">
+          <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-brail-art" />
           <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
           <div className="op-header-pills">
@@ -251,12 +256,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
             <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
             <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
           </div>
-          </div>
         </div>
-        <div className="op-heading-actions">
-          <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>
-            {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
-          </button>
+        <div className="sp-brail-actions">
           {!isCancelled && canManage && (
             // BIZ-06: setup can't be finished while suspended (the server refuses too). COM-04 option B: on a live
             // business, changes reach the next call, so the admin confirms first.
@@ -266,16 +267,62 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
               {setupDone ? "Edit setup" : "Continue setup"}
             </button>
           )}
+          <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>
+            {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
+          </button>
           <ManageMenu items={manageItems} disabled={busy} />
         </div>
-      </div>
-      <div className="sp-page-journey">
+        {/* Sections (WAI-ARIA tabs): arrow keys, Home and End move between them, one tab stop, each panel labelled by
+            its tab. The group names are only visual; each tab's name carries what's missing ("People, No owner"). */}
+        <div className="sp-brail-tabs" role="tablist" aria-label="Business sections" aria-orientation={wide ? "vertical" : "horizontal"}>
+          {groupedTabs(tabs).map((g) => (
+            <div key={g.key} className="sp-brail-group" role="none">
+              <span className="sp-brail-group-name" aria-hidden="true">{g.label}</span>
+              {g.tabs.map((t) => {
+                const i = flat.findIndex((x) => x.slug === t.slug);
+                const hint = hints[t.slug];
+                return (
+                  <button
+                    key={t.slug}
+                    ref={(el) => { tabRefs.current[i] = el; }}
+                    id={`bd-tab-${t.slug}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={shown === t.slug}
+                    aria-controls={`bd-panel-${t.slug}`}
+                    aria-label={hint ? `${t.label}, ${hint}` : undefined}
+                    tabIndex={shown === t.slug ? 0 : -1}
+                    className={`sp-brail-tab${shown === t.slug ? " is-on" : ""}`}
+                    onClick={() => setTab(t.slug)}
+                    onKeyDown={(event) => {
+                      const next = tabKeyTarget(event.key, i, flat.length);
+                      if (next === null) return;
+                      event.preventDefault();
+                      setTab(flat[next].slug);
+                      tabRefs.current[next]?.focus();
+                    }}
+                  >
+                    <span>{t.label}</span>
+                    {hint && <em>{hint}</em>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </aside>
+
+      <div className="sp-bmain">
+      <div className="sp-bpage-head">
+        <h2 className="sp-bpage-title">{tabs.find((t) => t.slug === shown)?.label}</h2>
         <JourneyBar steps={journeyOf(checks.rows, checks.live)} />
-        {!isCancelled && (
-          <NextStep step={nextStep} canManage={canManage} noOpen
-            onDo={() => (nextStep.action.tab ? setTab(nextStep.action.tab) : nextStep.action.setup ? openSetup() : null)} />
-        )}
       </div>
+      {shown === "overview" && (
+        <>
+          {!isCancelled && (
+            <NextStep step={nextStep} canManage={canManage} noOpen
+              onDo={() => (nextStep.action.tab ? setTab(nextStep.action.tab) : nextStep.action.setup ? openSetup() : null)} />
+          )}
       <dl className="bd-vitals">
         {vitalTiles(data).map((t) => (
           <div key={t.label} className={`bd-vital${t.tone ? ` bd-vital--${t.tone}` : ""}`}>
@@ -292,7 +339,11 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           </div>
         ))}
       </dl>
-      </section>
+        </>
+      )}
+      {shown !== "overview" && !isCancelled && nextStep.action.tab !== shown && (
+        <p className="sp-bpage-next">Next for this business: <b>{nextStep.title}</b>. {nextStep.note}.</p>
+      )}
       {!isCancelled && canManage && isSuspended && !setupDone && (
         <p className="op-muted bd-hint">Continue setup is off while this business is suspended. Reactivate it first.</p>
       )}
@@ -368,35 +419,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         document.body
       )}
 
-      {/* Tabs (WAI-ARIA): arrow keys, Home and End move between them, one tab stop, each panel labelled by its tab. */}
-      <div className="bd-tabs-wrap">
-        <div className="op-tabs bd-tabs" role="tablist" aria-label="Business sections">
-          {tabs.map((t, i) => (
-            <button
-              key={t.slug}
-              ref={(el) => { tabRefs.current[i] = el; }}
-              id={`bd-tab-${t.slug}`}
-              type="button"
-              role="tab"
-              aria-selected={shown === t.slug}
-              aria-controls={`bd-panel-${t.slug}`}
-              tabIndex={shown === t.slug ? 0 : -1}
-              className={shown === t.slug ? "active" : ""}
-              onClick={() => setTab(t.slug)}
-              onKeyDown={(event) => {
-                const next = tabKeyTarget(event.key, i, tabs.length);
-                if (next === null) return;
-                event.preventDefault();
-                setTab(tabs[next].slug);
-                tabRefs.current[next]?.focus();
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* a panel for every tab (each tab's aria-controls has a target); only the open one is shown and mounted, so the
           others start no reads. The panel is a tab stop, so a panel with no controls can still be reached. */}
       {tabs.map((t) => (
@@ -404,6 +426,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {t.slug === shown && <Panel {...panelProps} />}
         </div>
       ))}
+      </div>
+      </div>
     </section>
   );
 }

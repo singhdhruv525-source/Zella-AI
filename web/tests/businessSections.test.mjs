@@ -1,0 +1,51 @@
+// The business page's side rail (owner approved the redesign mock-up, 1 Dec 2026): sections grouped as Run it, Set up,
+// Money and support, each with what's missing beside its name, worked out from what business_detail already sent.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { SECTION_GROUPS, groupedTabs, sectionHints } from "../src/business/sections.js";
+import { DETAIL_TABS, tabKeyTarget } from "../src/business/tabs.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("three groups hold every section exactly once", () => {
+  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money and support"]);
+  const all = SECTION_GROUPS.flatMap((g) => g.tabs);
+  assert.deepEqual([...all].sort(), DETAIL_TABS.map((t) => t.slug).sort());
+});
+
+test("groupedTabs keeps only the sections this admin may open, and drops empty groups", () => {
+  const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity");
+  const g = groupedTabs(tabs);
+  assert.deepEqual(g[0].tabs.map((t) => t.slug), ["overview", "calls", "automations"]);
+  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing", "support"].includes(t.slug))).map((x) => x.label), ["Money and support"]);
+});
+
+test("sectionHints: what's missing, only from what the server sent", () => {
+  const empty = { members: [], invitation: null, numbers: { available: true, rows: [] }, plan: { available: true, plan: null }, receptionist: { status: "disabled" } };
+  assert.deepEqual(sectionHints(empty), { people: "No owner", phone: "No number", billing: "No plan", receptionist: "Off" });
+  const ok = { members: [{ role: "owner", status: "active", email: "o@x.test" }], numbers: { available: true, rows: [{ e164: "+15555550100" }] }, plan: { available: true, plan: { tier: "pro" } }, receptionist: { status: "active" } };
+  assert.deepEqual(sectionHints(ok), {});
+  // a read that wasn't sent or failed gives no hint, never a guess
+  assert.deepEqual(sectionHints({ members: [], invitation: { status: "sent" }, numbers: { available: false }, plan: undefined, receptionist: undefined }), {});
+  // an owner invitation that failed or expired is worth a hint
+  assert.equal(sectionHints({ members: [], invitation: { status: "expired" } }).people, "Invitation expired");
+});
+
+test("vertical sections: up and down move too", () => {
+  assert.equal(tabKeyTarget("ArrowDown", 2, 8), 3);
+  assert.equal(tabKeyTarget("ArrowUp", 0, 8), 7);
+});
+
+test("the page: a side rail with the grouped sections, a slim header, the full summary only on Overview", () => {
+  const d = src("BusinessDetails.jsx");
+  assert.match(d, /className="sp-bpage"/);
+  assert.match(d, /<aside className="sp-brail"/);
+  assert.match(d, /groupedTabs\(tabs\)/);
+  assert.match(d, /aria-orientation=\{wide \? "vertical" : "horizontal"\}/);
+  assert.match(d, /sectionHints\(data\)/);
+  assert.match(d, /<h2 className="sp-bpage-title"/);
+  assert.match(d, /\{shown === "overview" && \(/);
+  // one tab stop and every panel labelled by its tab, as before (WAI-ARIA tabs)
+  assert.match(d, /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
+});
