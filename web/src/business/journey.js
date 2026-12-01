@@ -33,12 +33,15 @@ const stepStates = (rows) => new Map(JOURNEY.filter((s) => s.key !== "live").map
 }));
 
 // rows: goLiveRows(...).rows or null; live: the server's live flag (false for a suspended or canceled business,
-// checksOf). Each step: "done", "now" (the step of the next step's check), "todo" or "unknown".
+// checksOf). Each step: "done", "now" (the step of the next step's check), "todo", "unknown" or, for Live,
+// "marked" (the server marks it live while checks are open or unseen).
 export function journeyOf(rows, live) {
   const states = stepStates(rows);
-  states.set("live", live === true ? "done" : "todo");
   const open = firstOpen(rows);
   const anyUnknown = [...states.values()].includes("unknown");
+  // the server marks a business live from its setup status alone: Live is done only once every check is done too,
+  // otherwise "marked" (Marked live), so the bar never shows Live done ahead of open steps (design review, UX-1)
+  states.set("live", live !== true ? "todo" : open || anyUnknown ? "marked" : "done");
   const nowKey = open ? stepOf(open.key) : !anyUnknown && live !== true ? "live" : null;
   return JOURNEY.map(({ key, label }) => ({ key, label, state: key === nowKey ? "now" : states.get(key) }));
 }
@@ -83,4 +86,18 @@ export function checksOf(data) {
   const g = goLiveRows(ladder, list);
   const live = (g ? g.live : b.onboarding_status === "active") && !state;
   return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status) };
+}
+
+// One honest status for a business marked live (design review, 1 Dec 2026): the coral Live only when every check is
+// done and the AI receptionist answers; otherwise it says what's unfinished, in the warning tone. Not live: null (the
+// page shows its stage). checks: checksOf(data); receptionist: the AI receptionist's status ("active" answers).
+export function statusOf(checks, receptionist) {
+  if (checks?.state === "cancelled") return { label: "Canceled", tone: "neutral" };
+  if (checks?.state === "suspended") return { label: "Suspended", tone: "danger" };
+  if (checks?.live !== true) return null;
+  const rows = rowsOf(checks.rows);
+  const unseen = !rows.length || [...stepStates(rows).values()].includes("unknown");
+  if (firstOpen(rows) || unseen) return { label: "Live, setup unfinished", tone: "warning" };
+  if (receptionist !== "active") return { label: "Live, AI receptionist off", tone: "warning" };
+  return { label: "Live", tone: "live" };
 }

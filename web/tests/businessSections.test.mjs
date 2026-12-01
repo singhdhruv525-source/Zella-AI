@@ -49,3 +49,36 @@ test("the page: a side rail with the grouped sections, a slim header, the full s
   // one tab stop and every panel labelled by its tab, as before (WAI-ARIA tabs)
   assert.match(d, /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
 });
+
+// Design review (1 Dec 2026)
+test("one honest status on the page and in the preview; coral only when Zella Voice answers", () => {
+  const d = src("BusinessDetails.jsx"), pv = src("admin/spaces/BusinessPreview.jsx");
+  for (const s of [d, pv]) assert.match(s, /statusOf\(checks, (r|data\.receptionist)\?\.status\)/);
+  assert.match(d, /status\?\.tone === "live" \? <LiveLight live label=\{status\.label\} \/>/);
+});
+
+test("one primary button per screen: setup in the rail is secondary; the next step card is the primary", () => {
+  const d = src("BusinessDetails.jsx");
+  assert.match(d, /<button type="button" className="owner-secondary-button" disabled=\{isSuspended && !setupDone\}/);
+});
+
+test("go live checks not done yet are grey 'to do', red stays for failures", () => {
+  assert.match(src("business/shared.jsx"), /export function Check\(\{ ok, later, notNeeded, pending, title, detail \}\)/);
+  assert.match(src("business/OverviewCards.jsx"), /<Check key=\{r\.key\} ok=\{r\.ok\} notNeeded=\{r\.notNeeded\} pending title=/);
+});
+
+test("selected chips and tabs: the soft tint with a hairline, never a midnight fill (DESIGN_SYSTEM.md, Tabs)", () => {
+  const css = src("admin/spaces/spaces.css");
+  for (const sel of [".sp-stage.is-on", ".sp-ind-chip.is-on", ".sp-brail-tab.is-on"]) {
+    const rule = css.match(new RegExp(sel.replace(/\./g, "\\.") + " \\{([^}]*)\\}"))?.[1] ?? "";
+    assert.match(rule, /background: var\(--zella-primary-soft\)/, sel);
+    assert.doesNotMatch(rule, /background: var\(--zella-primary\)/, sel);
+  }
+});
+
+test("no admin text under 12 px in the spaces styles, no middle dots in labels", () => {
+  const css = src("admin/spaces/spaces.css");
+  const small = [...css.matchAll(/font-size: (\d+(\.\d+)?)px/g)].map((m) => Number(m[1])).filter((n) => n < 12);
+  assert.deepEqual(small, []);
+  assert.doesNotMatch(src("OwnerPages.css"), /content: " · needs action"/);
+});

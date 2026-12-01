@@ -11,7 +11,7 @@ import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
-import { checksOf, journeyOf, nextStepOf } from "./business/journey.js";
+import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js";
 import { groupedTabs, sectionHints } from "./business/sections.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
@@ -215,6 +215,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // the same journey and next step as the Businesses desk's preview (journey.js, from the server's checks)
   const checks = checksOf(data);
   const nextStep = nextStepOf(checks.rows, checks.live, checks);
+  // one honest status: coral Live only when every check is done and the AI receptionist answers
+  const status = statusOf(checks, r?.status);
   const openSetup = (id = b.id, step = null) => {
     setSetupStep(step);
     if (isLive) setPending("editLive"); else onOpenSetup(id, step);
@@ -252,7 +254,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
           <div className="op-header-pills">
-            {state.key === "live" && !state.cancelling ? <LiveLight live label={state.label} /> : <Pill tone={state.tone}>{state.label}</Pill>}
+            {status?.tone === "live" ? <LiveLight live label={status.label} /> : status ? <Pill tone={status.tone}>{status.label}</Pill> : <Pill tone={state.tone}>{state.label}</Pill>}
             <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
             <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
           </div>
@@ -261,7 +263,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {!isCancelled && canManage && (
             // BIZ-06: setup can't be finished while suspended (the server refuses too). COM-04 option B: on a live
             // business, changes reach the next call, so the admin confirms first.
-            <button type="button" className="owner-primary-button" disabled={isSuspended && !setupDone}
+            // secondary: the screen's one primary action is the next step card (design review, UX-7)
+            <button type="button" className="owner-secondary-button" disabled={isSuspended && !setupDone}
               title={isSuspended && !setupDone ? "Reactivate the business before finishing setup" : undefined}
               onClick={() => openSetup()}>
               {setupDone ? "Edit setup" : "Continue setup"}

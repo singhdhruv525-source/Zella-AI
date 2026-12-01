@@ -52,7 +52,7 @@
   font-size: 16px; font-weight: 600; color: var(--ind-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-card-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 12px 14px 4px; }
 .sp-card-nums div { margin: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-.sp-card-nums dt { font-size: 11.5px; color: var(--text-muted); }
+.sp-card-nums dt { font-size: 12px; color: var(--text-muted); }
 .sp-card-nums dd { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .sp-card-nums .is-warn dd { color: var(--status-danger); }
 .sp-card-biz { list-style: none; margin: 0; padding: 8px 14px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -64,8 +64,8 @@
 .sp-more { display: grid; place-items: center; text-align: center; padding: 20px; border: 1.5px dashed var(--border-strong, var(--border-subtle)); border-radius: 18px;
   color: var(--text-muted); font-size: 13px; }
 .sp-more b { display: block; font-size: 22px; color: var(--text-primary); }
-.sp-badge { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; background: var(--ind-tint); color: var(--ind-ink);
-  font-size: 9.5px; font-weight: 700; }
+.sp-badge { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; flex: none; background: var(--ind-tint); color: var(--ind-ink);
+  font-size: 12px; font-weight: 700; }
 
 /* happening now */
 .sp-now { padding: 16px 20px; border-radius: var(--zella-radius-panel, 16px); background: var(--bg-surface); border: 1px solid var(--border-subtle); margin-bottom: 24px; }
@@ -93,7 +93,7 @@ span.sp-now-item { cursor: default; }
 .sp-ind-chip { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px;
   border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
 .sp-ind-chip b { font-variant-numeric: tabular-nums; color: var(--text-muted); font-weight: 600; }
-.sp-ind-chip.is-on { background: var(--ind-tint, var(--zella-primary)); color: var(--ind-ink, var(--zella-on-primary)); border-color: var(--ind-deep, var(--zella-primary)); }
+.sp-ind-chip.is-on { background: var(--zella-primary-soft); color: var(--text-primary); border-color: var(--zella-primary-border); font-weight: 600; }
 .sp-ind-chip.is-on b { color: inherit; }
 .sp-ind-chip:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .sp-ind-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ind-deep); flex: none; }
@@ -127,8 +127,9 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-step.is-done i { background: var(--zella-primary); }
 .sp-step.is-now i { background: var(--zella-live); }
 .sp-step.is-now span { color: var(--text-primary); font-weight: 600; }
+.sp-step.is-marked i { background: var(--status-warning); }
 .sp-step.is-unknown i { background: repeating-linear-gradient(90deg, var(--bg-surface-alt) 0 6px, transparent 6px 10px); }
-.sp-step small { font-size: 11px; }
+.sp-step small { font-size: 12px; }
 .sp-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--bg-surface-alt); }
 .sp-next b { display: block; color: var(--text-primary); }
 .sp-next span { color: var(--text-muted); font-size: 13px; }
@@ -148,7 +149,7 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-stage { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--border-subtle);
   background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
 .sp-stage b { font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.sp-stage.is-on { background: var(--zella-primary); border-color: var(--zella-primary); color: var(--zella-on-primary); }
+.sp-stage.is-on { background: var(--zella-primary-soft); border-color: var(--zella-primary-border); color: var(--text-primary); font-weight: 600; }
 .sp-stage.is-on b { color: inherit; }
 .sp-stage.is-need:not(.is-on) b { color: var(--status-danger); }
 .sp-stage:focus-visible, .sp-brow:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
@@ -189,12 +190,12 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-brail-tabs { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
 .sp-brail-group { display: grid; gap: 2px; }
 .sp-brail-group + .sp-brail-group { margin-top: 6px; }
-.sp-brail-group-name { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.sp-brail-group-name { padding: 6px 10px 2px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .sp-brail-tab { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 10px;
   background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .sp-brail-tab:hover { background: var(--bg-surface-alt); }
-.sp-brail-tab.is-on { background: var(--bg-surface-alt); box-shadow: inset 3px 0 0 var(--zella-primary); font-weight: 600; }
-.sp-brail-tab em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--status-danger); white-space: nowrap; }
+.sp-brail-tab.is-on { background: var(--zella-primary-soft); box-shadow: inset 3px 0 0 var(--zella-primary); font-weight: 600; }
+.sp-brail-tab em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--status-warning); white-space: nowrap; }
 .sp-brail-tab:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .sp-bmain { display: grid; gap: 14px; align-content: start; min-width: 0; }
 .sp-bpage-head { display: grid; gap: 10px; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }

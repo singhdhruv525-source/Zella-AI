@@ -47,7 +47,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
             <div key={key} className="bd-golive-group">
               <h3>{label} <span>{rows.filter((r) => r.ok).length} of {rows.length}</span></h3>
               <ul className="op-checks">
-                {rows.map((r) => <Check key={r.key} ok={r.ok} notNeeded={r.notNeeded} title={r.title} detail={r.detail} />)}
+                {rows.map((r) => <Check key={r.key} ok={r.ok} notNeeded={r.notNeeded} pending title={r.title} detail={r.detail} />)}
               </ul>
             </div>
           );

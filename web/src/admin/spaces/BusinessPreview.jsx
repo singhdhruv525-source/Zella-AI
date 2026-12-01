@@ -8,14 +8,14 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import IndustryArt from "./IndustryArt.jsx";
 import LiveLight from "./LiveLight.jsx";
 import { identityOf } from "./identity.js";
-import { checksOf, journeyOf, nextStepOf } from "../../business/journey.js";
+import { checksOf, journeyOf, nextStepOf, statusOf } from "../../business/journey.js";
 import { vitalTiles } from "../../business/vitals.js";
 import { businessState, timeAgo } from "../../ownerFormat";
 import { actionLabel } from "../../copy/auditActions";
 import { friendlyError } from "../adminOps";
 
 const SETTLE_MS = 400;
-const STEP_WORD = { done: "Done", now: "Next", todo: "To do", unknown: "Not checked" };
+const STEP_WORD = { done: "Done", now: "Next", todo: "To do", unknown: "Not checked", marked: "Marked live" };
 
 export function JourneyBar({ steps }) {
   return (
@@ -84,6 +84,7 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
   const checks = checksOf(data);
   const steps = journeyOf(checks.rows, checks.live);
   const step = nextStepOf(checks.rows, checks.live, checks);
+  const status = statusOf(checks, data.receptionist?.status);
   // setup on a live business goes through its page, where editing a live business asks first (COM-04 option B)
   const doStep = () => (step.action.tab ? onOpen(b.id, step.action.tab) : step.action.setup ? (checks.live ? onOpen(b.id) : onSetup(b.id)) : onOpen(b.id));
   const activity = Array.isArray(data.activity) ? data.activity.slice(0, 3) : [];
@@ -93,7 +94,7 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
         <div>
           <small>{data.industryName}</small>
           <h2 id="sp-preview-name">{b.name}</h2>
-          {st.key === "live" && !st.cancelling ? <LiveLight live label={st.label} /> : <span className="sp-preview-stage">{st.label}</span>}
+          {status?.tone === "live" ? <LiveLight live label={status.label} /> : <span className="sp-preview-stage">{status ? status.label : st.label}</span>}
         </div>
         <IndustryArt identity={id} className="sp-preview-art" />
       </header>

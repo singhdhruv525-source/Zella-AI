@@ -129,3 +129,26 @@ test("setup from the next step: 'Edit setup' once setup is done", () => {
 test("plain words when nothing was checked", () => {
   assert.equal(nextStepOf(null, false).note, "Checks aren't available for this business right now");
 });
+
+// Design review (1 Dec 2026): Live is honest
+test("a business marked live with open checks is 'Marked live', never Live done, and Next stays on the open step", () => {
+  const rows = ALL_OK.map((r) => (r.key === "owner" ? row("owner", false, "Invite the owner", "Owner") : r));
+  const j = journeyOf(rows, true);
+  assert.equal(j.find((s) => s.key === "live").state, "marked");
+  assert.equal(j.find((s) => s.key === "owner").state, "now");
+  // all checks done and live: Live is done
+  assert.equal(journeyOf(ALL_OK, true).find((s) => s.key === "live").state, "done");
+  // some checks unseen and live: marked, not done
+  assert.equal(journeyOf(ALL_OK.filter((r) => r.key !== "owner" && r.key !== "identity"), true).find((s) => s.key === "live").state, "marked");
+});
+
+test("statusOf: coral Live only when every check is done and the AI receptionist answers", async () => {
+  const { statusOf } = await import("../src/business/journey.js");
+  const rows = ALL_OK.map((r) => (r.key === "phone" ? row("phone", false) : r));
+  assert.deepEqual(statusOf({ rows: ALL_OK, live: true, state: null }, "active"), { label: "Live", tone: "live" });
+  assert.deepEqual(statusOf({ rows, live: true, state: null }, "active"), { label: "Live, setup unfinished", tone: "warning" });
+  assert.deepEqual(statusOf({ rows: ALL_OK, live: true, state: null }, "disabled"), { label: "Live, AI receptionist off", tone: "warning" });
+  assert.deepEqual(statusOf({ rows: null, live: true, state: null }, "active"), { label: "Live, setup unfinished", tone: "warning" });
+  assert.equal(statusOf({ rows: ALL_OK, live: false, state: null }, "active"), null, "not live: the stage word stays");
+  assert.deepEqual(statusOf({ rows: ALL_OK, live: false, state: "suspended" }, "active"), { label: "Suspended", tone: "danger" });
+});
