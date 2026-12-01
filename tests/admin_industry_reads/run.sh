@@ -65,7 +65,7 @@ S1=$(sum 1)
 q "insert into public.automation_dead_letters (business_id, source_table, source_id, reason, status) values ('$A','t',gen_random_uuid(),'r','open')" > /dev/null
 # the helper is server only, so this check runs as the server with the owner's claims (no switch to the signed in role)
 server() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', 'c3000000-0000-0000-0000-00000000000$1', 'role', 'authenticated', 'aal', 'aal2')::text, true); $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep . | head -1; }
-AGREE=$(server 1 "select count(*) from (select e->>'kind' k, (e->>'count')::bigint n from jsonb_array_elements(public.zella_admin_attention()) e) a full join (select kind k, sum(n) n from public.zella_admin_attention_by_business() where kind <> 'blocked' group by kind) h using (k) where a.k not in ('incident_open') and a.n is distinct from h.n")
+AGREE=$(server 1 "select count(*) from (select e->>'kind' k, (e->>'count')::bigint n from jsonb_array_elements(public.zella_admin_attention()) e) a full join (select kind k, sum(n) n from public.zella_admin_attention_by_business() where kind <> 'blocked' group by kind) h using (k) where coalesce(a.k, h.k) not in ('incident_open') and a.n is distinct from h.n")
 [ "$AGREE" = 0 ] && ok "per business helper agrees with zella_admin_attention for every business linked kind" || bad "helper disagrees on $AGREE kind(s)"
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_admin_attention_by_business()', 'execute')")" = f ] && ok "the helper is server only" || bad "helper grant"
 # happening now

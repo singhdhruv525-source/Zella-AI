@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ART_KEYS, DEFAULT_IDENTITY, contrastRatio, identityOf } from "../src/admin/spaces/identity.js";
+import { ART_KEYS, DEFAULT_IDENTITY, contrastLabel, contrastRatio, identityOf } from "../src/admin/spaces/identity.js";
 
 const sql = readFileSync(new URL("../../sql/zella_industry_identity.sql", import.meta.url), "utf8");
 
@@ -22,10 +22,20 @@ test("the default is the database's default", () => {
   assert.deepEqual(DEFAULT_IDENTITY, JSON.parse(m[1]));
 });
 
-test("contrast matches zella_contrast_ratio (WCAG 2.2, 2 places)", () => {
-  assert.equal(contrastRatio("#000000", "#FFFFFF"), 21);
-  assert.equal(contrastRatio("#777777", "#FFFFFF"), 4.48);
-  assert.equal(contrastRatio("#FFFFFF", "#777777"), 4.48);
+test("contrast matches zella_contrast_ratio (WCAG 2.2)", () => {
+  const two = (n) => Math.round(n * 100) / 100;
+  assert.equal(two(contrastRatio("#000000", "#FFFFFF")), 21);
+  assert.equal(two(contrastRatio("#777777", "#FFFFFF")), 4.48);
+  assert.equal(two(contrastRatio("#FFFFFF", "#777777")), 4.48);
+});
+
+test("contrast is checked unrounded and never shown as passing when it fails", () => {
+  // 4.496:1 is under 4.5:1: rounding it to 4.50 first would let unreadable text through (WCAG, zella_contrast_ratio)
+  assert.ok(contrastRatio("#767776", "#FFFFFF") < 4.5);
+  assert.equal(contrastLabel(contrastRatio("#767776", "#FFFFFF")), "4.49");
+  assert.equal(contrastLabel(21), "21.00");
+  assert.equal(contrastLabel(contrastRatio("#767676", "#FFFFFF")), "4.54");
+  assert.doesNotMatch(sql, /select round\(\(\(max\(y\)/, "the database doesn't round before the check");
 });
 
 test("the pictures are exactly the database's list", () => {

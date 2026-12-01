@@ -2,6 +2,7 @@
 // (src/admin/spaces/greeting.js, src/admin/spaces/happening.js).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { celebrationOf, daySentence, greetingFor } from "../src/admin/spaces/greeting.js";
 import { happeningWords } from "../src/admin/spaces/happening.js";
 
@@ -28,8 +29,14 @@ test("a celebration is only a real event from the last 24 hours", () => {
   assert.equal(celebrationOf([], now), null);
   assert.equal(celebrationOf([{ code: "business.went_live", at: "2026-11-29T10:00:00Z", business_name: "Old" }], now), null);
   assert.equal(celebrationOf([{ code: "admin.action", at: "2026-12-01T14:00:00Z", business_name: "Glow Studio" }], now), null);
-  assert.equal(celebrationOf([{ code: "business.went_live", at: "2026-12-01T14:00:00Z", business_name: "Glow Studio" }], now), "Glow Studio went live today");
+  assert.equal(celebrationOf([{ code: "business.went_live", at: "2026-12-01T14:00:00Z", business_name: "Glow Studio" }], now), "Glow Studio went live in the last 24 hours");
   assert.equal(celebrationOf([{ code: "business.went_live", at: "2026-12-01T14:00:00Z", business_name: null }], now), null);
+});
+
+test("the celebration's words match its 24 hour window, never \"today\" for yesterday's event", () => {
+  // 09:00 UTC on 1 Dec: an event from 17:00 UTC on 30 Nov is inside the window but wasn't today
+  assert.equal(celebrationOf([{ code: "business.went_live", at: "2026-11-30T17:00:00Z", business_name: "Glow Studio" }], new Date("2026-12-01T09:00:00Z")),
+    "Glow Studio went live in the last 24 hours");
 });
 
 test("every event code has words; an unknown one says something changed", () => {
@@ -45,7 +52,7 @@ test("every event code has words; an unknown one says something changed", () => 
 test("spaces.css class names belong to it alone (all stylesheets ship in one bundle)", async () => {
   const { readdirSync, readFileSync: read } = await import("node:fs");
   const { join } = await import("node:path");
-  const root = new URL("../src/", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../src/", import.meta.url));
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
   const names = (css) => new Set(css.match(/\.sp-[a-z0-9-]+/g) ?? []);
   const mine = names(read(join(root, "admin/spaces/spaces.css"), "utf8"));

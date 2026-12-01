@@ -42,7 +42,7 @@ test("an industry space opens the Businesses list filtered to that industry, als
 test("review fixes: the greeting counts only a complete Needs you list, and each panel says when it is out of date", () => {
   const o = src("OwnerOverview.jsx");
   // a failed or loading attention read is never "Nothing is waiting for you" (UX-1, NN-11)
-  assert.match(o, /waiting=\{att\.status === "ok" \? needsYouCount : null\}/);
+  assert.match(o, /waiting=\{needsComplete \? needsYouCount : null\}/);
   // the last good data after a failed refresh is labeled, in the industries, Happening now and Needs you (UX-1)
   assert.match(o, /function staleNote\(r\)/);
   assert.match(o, /The latest refresh failed/);
@@ -56,4 +56,29 @@ test("review fixes: saving colors keeps the rest of the industry form as the adm
   assert.doesNotMatch(page, /onSaved=\{\(\) => load\(/);
   assert.match(page, /onSaved=\{\(identity\) => setIndustries\(\(list\) => list\.map\(\(i\) => \(i\.id === selected\.id \? \{ \.\.\.i, identity \} : i\)\)\)\}/);
   assert.match(src("admin/spaces/IdentityEditor.jsx"), /onSaved\?\.\(r\?\.identity \?\? draft\)/);
+});
+
+test("review fixes: a missing answer is never an empty list or today's count (UX-1, NN-11)", () => {
+  const o = src("OwnerOverview.jsx");
+  // Happening now: an answer that isn't a list goes to the failed state, never "Nothing has happened yet"
+  assert.match(o, /const loadHappening = async \(\) => \{[\s\S]{0,120}?Array\.isArray\(rows\)\) throw /);
+  // Needs you is complete only with both reads current: the attention list and the overview's blocked count
+  assert.match(o, /const needsComplete = att\.status === "ok" && r\.status === "ok" && blocked !== null;/);
+  assert.match(o, /blocked === null \? "Only part of this list could be loaded: businesses blocked from going live couldn't be counted\."/);
+  // the greeting's "today" count comes only from a current industry read, never yesterday's kept after a failed refresh
+  assert.match(o, /callsToday=\{ind\.status === "ok" \? callsToday : null\}/);
+});
+
+test("review fixes: unsaved colors are guarded like the rest of the industry form (UX-5)", () => {
+  const page = src("IndustryConfiguration.jsx");
+  const editor = src("admin/spaces/IdentityEditor.jsx");
+  assert.match(editor, /onDirtyChange\?\.\(changed\)/);
+  assert.match(page, /<IdentityEditor [^>]*onDirtyChange=\{setIdentityDirty\}/);
+  assert.match(page, /const unsaved = dirty \|\| identityDirty;/);
+  // switching industry and Try again ask first when only the colors changed
+  assert.match(page, /function select\(id\) \{\s*if \(id === selectedId\) return;\s*if \(unsaved\) \{/);
+  assert.match(page, /function retry\(\) \{\s*if \(unsaved\) \{/);
+  assert.match(page, /\{pendingReload && unsaved && \(/);
+  // Discard and reload throws the colors draft away too (a fresh editor)
+  assert.match(page, /key=\{`identity-\$\{selected\.id\}-\$\{identityReset\}`\}/);
 });
