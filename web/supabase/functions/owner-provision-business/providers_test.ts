@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
-import { CONFIRM_WORD, NOT_CONNECTED, ORDERS_OFF, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
+import { CONFIRM_WORD, NOT_CONNECTED, ORDERING_OFF_RECORDED, ORDERS_OFF, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const kit: PlatformKit = {
@@ -84,12 +84,11 @@ Deno.test("only https or this machine is used as a provider address; anything el
   assertEquals(providerBase(undefined, "https://x"), "https://x");
 });
 
-Deno.test("with a key unset, every order and search is refused as Not connected yet, and nothing is sent or recorded", async () => {
+Deno.test("with a key unset, searches and purchases are refused as Not connected yet, and nothing is sent", async () => {
   for (const missing of ["TELNYX_API_KEY", "VAPI_API_KEY"]) {
     reset(); const d = db();
     const e = env({ [missing]: "" });
-    for (const [action, fields] of [["number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "BUY", key: KEY }],
-      ["number_search", { areaCode: "415" }], ["number_order_decide", { id: "o1", approve: true, reason: "ok", confirm: "+14155550123" }]] as [string, Json][]) {
+    for (const [action, fields] of [["number_search", { areaCode: "415" }], ["number_order_decide", { id: "o1", approve: true, reason: "ok", confirm: "+14155550123" }]] as [string, Json][]) {
       const err = await assertRejects(() => run(d, action, fields, "zella_owner", e), InputError);
       assertEquals([err.message, (err as InputError).status], [NOT_CONNECTED, 409]);
     }
@@ -99,19 +98,44 @@ Deno.test("with a key unset, every order and search is refused as Not connected 
   }
 });
 
-Deno.test("with the keys set but number orders switched off, orders are refused and nothing is sent", async () => {
+// Owner decision A4 (1 Dec 2026): a request made while ordering is off is recorded as a request; nothing is bought.
+Deno.test("with a key unset, a request is still recorded, and the answer says ordering is off", async () => {
+  reset(); const d = db();
+  const r = await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "REQUEST", key: KEY }, "zella_owner", env({ VAPI_API_KEY: "" })) as Json;
+  assertEquals((r.order as Json).status, "requested");
+  assertEquals(r.ordering, { live: false, enabled: true, connected: false, message: ORDERING_OFF_RECORDED });
+  assertEquals(d.calls.map(([f]) => f), ["zella_number_order_request"]);
+  assertEquals(seen, [], "nothing reaches a provider");
+});
+
+Deno.test("with number orders switched off, a request is recorded and nothing is bought; approving to buy stays refused", async () => {
   reset(); const d = db({ enabled: false });
-  const err = await assertRejects(() => request(d), InputError);
+  const r = await request(d) as unknown as Json;
+  assertEquals((r.order as Json).status, "requested");
+  assertEquals(r.ordering, { live: false, enabled: false, connected: true, message: ORDERING_OFF_RECORDED });
+  const err = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "ok", confirm: "+14155550123" }), InputError);
   assertEquals(err.message, ORDERS_OFF);
-  assertEquals(seen, []); assertEquals(d.calls, []);
+  assertEquals(d.calls.map(([f]) => f), ["zella_number_order_request"]);
+  assertEquals(seen, []);
+});
+
+Deno.test("with ordering on, the answer says so and the request is still only a request", async () => {
+  reset(); const d = db();
+  const r = await request(d) as unknown as Json;
+  assertEquals(r.ordering, { live: true, enabled: true, connected: true, message: null });
+  assertEquals(seen, []);
+});
+
+Deno.test("owner decision A1: the word typed to ask for a number is REQUEST (release stays RELEASE)", () => {
+  assertEquals(CONFIRM_WORD, { purchase: "REQUEST", release: "RELEASE" });
 });
 
 Deno.test("a request needs the typed confirmation and a key, checked on the server", async () => {
   reset(); const d = db();
-  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "buy", key: KEY }), InputError, "Type BUY");
-  await assertRejects(() => run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Old line", confirm: "BUY", key: KEY }), InputError, "Type RELEASE");
-  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "BUY", key: "1" }), InputError);
-  await assertRejects(() => run(d, "number_order_request", { kind: "steal", e164: "+14155550123", reason: "x", confirm: "BUY", key: KEY }), InputError);
+  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "BUY", key: KEY }), InputError, "Type REQUEST");
+  await assertRejects(() => run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Old line", confirm: "REQUEST", key: KEY }), InputError, "Type RELEASE");
+  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "REQUEST", key: "1" }), InputError);
+  await assertRejects(() => run(d, "number_order_request", { kind: "steal", e164: "+14155550123", reason: "x", confirm: "REQUEST", key: KEY }), InputError);
   assertEquals(d.calls, []); assertEquals(seen, []);
   const { order } = await request(d);
   assertEquals(order.status, "requested");

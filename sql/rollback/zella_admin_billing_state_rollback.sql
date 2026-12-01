@@ -6,7 +6,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_state(uuid)": "bb83ee6ee3cd56be51559b5559ddcb78",
+    "public.zella_admin_billing_state(uuid)": "b88ab66e62bf805e6c30109f66136917",
     "public.zella_admin_plan_change_request(uuid,uuid,text,uuid)": "a34fdc43f60a7e901a816578cf44e354"
   }';
 begin

@@ -63,22 +63,35 @@ Answer:
 
 ### Add a number: `number_order_request` (existing, telephony.manage)
 
-Use the existing order flow, unchanged (`providers.ts`; `web/src/admin/ProviderOrders.jsx`). It records a request;
-a Zella Voice owner who didn't ask decides (`number_order_decide`). It never buys a number by itself (`NN-3`).
+Use the existing order flow (`providers.ts`; `web/src/admin/ProviderOrders.jsx`). It records a request; a second
+Zella Voice owner, not the one who asked, decides (`number_order_decide`) and confirms the purchase by typing the
+number. Only then is the provider called (`NN-3`). Owner decisions of 1 Dec 2026: A1 (the word is REQUEST) and A4
+(requests are recorded while ordering is off).
 
-Request:
+Request (the screen must send `"confirm": "REQUEST"` for `kind: "purchase"`; a release still sends `"RELEASE"`):
 ```json
-{ "action": "number_order_request", "kind": "purchase", "confirm": "BUY", "e164": "+15550100123",
+{ "action": "number_order_request", "kind": "purchase", "confirm": "REQUEST", "e164": "+15550100123",
   "businessId": "<uuid>", "reason": "Second line for the front desk", "key": "<uuid, new per dialog>" }
 ```
+The words are also in `provider_overview` → `confirmWords` (`{ "purchase": "REQUEST", "release": "RELEASE" }`); read
+them from there rather than hard-coding.
 
-Answer: `{ "order": { "id", "kind", "e164", "business_id", "status": "requested", "repeated": false, ... } }`.
+Answer:
+```json
+{ "order": { "id", "kind", "e164", "business_id", "status": "requested", "repeated": false, "ordering_enabled": false, ... },
+  "ordering": { "live": false, "enabled": false, "connected": true,
+                "message": "Recorded as a request. Number ordering is off, so nothing is bought until a Zella Voice owner switches it on and approves the request." } }
+```
+- The request is recorded whether ordering is on or off (A4). `ordering.live` is true only with the provider keys
+  set (`connected`) and `number_orders_enabled` on (`enabled`). When it is false, show `ordering.message` and say
+  "Requested", never "Ordered" or "Bought".
+- `order.ordering_enabled` comes from the database (after `sql/zella_number_order_requests_off.sql`).
+- Approving with `number_order_decide` while ordering is off is refused (409, "Number orders are switched off...").
+  The database also refuses to place an order while the switch is off (`ORDERS_OFF`).
 
-Refusals (words only, no `code` field):
-- 409 while orders are switched off: "Number orders are switched off..." (`number_orders_enabled`).
-- 409 while the provider keys are missing.
-- The database's `REASON_REQUIRED`, `KEY_REQUIRED`, `KEY_REUSED`, `INVALID_NUMBER`, `BUSINESS_NOT_FOUND`,
-  `ALREADY_OURS` and `ORDER_OPEN`, put into words by `providers.ts`.
+Refusals (words only, no `code` field): "Type REQUEST to confirm." (400), and the database's `REASON_REQUIRED`,
+`KEY_REQUIRED`, `KEY_REUSED`, `INVALID_NUMBER`, `BUSINESS_NOT_FOUND`, `ALREADY_OURS` and `ORDER_OPEN`, put into words
+by `providers.ts`.
 
 ### `number_assign` (telephony.manage, changed)
 
@@ -212,35 +225,48 @@ Answer:
                     "current_period_end", "cancel_at_period_end": false, "trial_end_at", "past_due_since",
                     "grace_period_end_at", "cancelled_at", "expired_at" },
   "grace_ends_at": "<timestamptz or null>", "grace_end_source": "computed",
-  "next": [ { "step": "paused_nonpayment", "at": "<ts>", "by": "system", "automatic": false },
+  "next": [ { "step": "read_only", "at": "<ts>", "by": "system", "automatic": true },
+            { "step": "paused_nonpayment", "at": "<ts>", "by": "system", "automatic": false },
             { "step": "person_decides", "at": "<ts>", "by": "person", "automatic": false } ],
   "policy": { "kind": "stripe", "pause_after_days": 5, "person_decides_after_days": 30, "sweep_live": false },
-  "read_only_stage": false,
+  "read_only_stage": true,
+  "read_only": { "active": false, "since": "<ts or null>" },
   "plan_change": null }
 ```
 
 `plan` is the version in effect. `latest_saved_version` may be newer: a downgrade applies from the next billing date.
 `plan` and `subscription` are `null` when there is none.
 
-`next` lists, in order, what the database's own rules do next:
-- **Stripe** (`zella_billing_nonpayment_sweep`): `paused_nonpayment` after `pause_after_days`, then `person_decides`
-  at 30 days. Nothing is cancelled automatically.
-- **Other providers** (`zella_apply_payment_policy`): `grace_period`, then `suspended` when `auto_suspend` is on,
-  otherwise `person_decides`.
+`next` lists, in order, what happens next. Nonpayment is warnings (past due), then read only, then suspension
+(owner decision A3, `BIL-6`):
+- **Stripe:** `read_only` after `billing_rules.read_only_after_days` (default 3, never after the pause), then
+  `paused_nonpayment` after `pause_after_days` (5; `zella_billing_nonpayment_sweep`), then `person_decides` at 30 days.
+  Nothing is cancelled automatically.
+- **Other providers:** `read_only` after `payment_grace_days` (7), then `suspended` when `auto_suspend` is on,
+  otherwise `person_decides`, after `payment_suspend_after_days` (14).
 - **Otherwise:** `renews`, `cancels` (at the period end), `trial_ends`, `first_payment` or `dispute_review`.
-- An ended subscription has nothing next.
+- An ended subscription has nothing next. `read_only` is listed only while it is still ahead; once it has started,
+  `read_only.active` is true and `read_only.since` says when.
 
 `automatic` says whether the step will happen without a person:
-- `false`: it won't, or the switch is off.
-- `true`: the switch is on.
-- `null`: the database can't tell (the other providers' policy runs from a scheduled job whose state isn't stored).
+- `read_only` is always `true`: it is worked out from billing data, nothing switches it.
+- `false`: it won't, or the switch is off. `null`: the database can't tell (the other providers' suspension runs from
+  a scheduled job whose state isn't stored).
 
 Show `false` as "Won't happen automatically while payments are off".
 
-`grace_ends_at` is when nonpayment first affects service. `grace_end_source` is `recorded` (stored on the
-subscription) or `computed` (from the rule).
+`grace_ends_at` is when the business becomes read only. `grace_end_source` is `recorded` (stored on the subscription)
+or `computed` (from the rule).
 
-`read_only_stage: false`: BIL-6 lists a read only stage, and none is built. Don't show one.
+**What read only means (A3, `sql/zella_billing_read_only.sql`):** the business's people can sign in, read and export.
+Their writes to customers, appointments, records, tasks, callbacks, quotes, blocked times and knowledge are refused
+with `READ_ONLY_NONPAYMENT` (the database error's message; HTTP 400 from PostgREST, `code` `P0001`, hint "This
+business is read only until its overdue payment is made."). Turning on an opt-out on a customer (`do_not_call`,
+`do_not_sms`, `do_not_email`, `do_not_contact`, email suppression) is always recorded. The AI receptionist and other
+server paths keep writing, so calls are still answered and booked. Zella Voice admins are not blocked. Paying ends
+it at once. The business app should show, for `READ_ONLY_NONPAYMENT`: "Your account is read only until the overdue
+payment is made. Nothing was saved. Pay in Settings, Billing." A read for the business app's own banner isn't built
+yet (follow-up).
 
 `plan_change` is the open change, or `null`: `{ id, direction, status, from_version, to_version, created_at,
 preview_expires_at, reason }`.
@@ -365,6 +391,8 @@ day you already have."
 
 1. Apply `sql/zella_admin_numbers.sql`, `zella_admin_members.sql`, `zella_admin_billing_state.sql` and
    `zella_admin_closures.sql`. They don't depend on each other.
+   `zella_billing_read_only.sql` goes before `zella_admin_billing_state.sql` (it needs it; roll back in reverse).
+   Then `zella_number_order_requests_off.sql` (roll it back before `zella_number_orders_rollback.sql`).
    Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
    before the guard).
 2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`; the business
