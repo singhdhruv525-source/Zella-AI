@@ -482,7 +482,19 @@ Opened from Businesses. It is where the Zella Voice team runs one business after
 2026). Each tab has its own address (`/businesses/<id>/billing`, `/support`, `/people`, `/receptionist`, `/phone`,
 `/automations`, `/calls`, `/activity`, `/configuration`; Overview is the plain address), so a reload or a link keeps
 it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
-scrolls (BIZ-30, UI-34). What each tab shows and what an admin can do there:
+scrolls (BIZ-30, UI-34).
+
+The page is laid out as a side rail and a main column (owner approved redesign, 1 Dec 2026). The rail shows the business
+in its industry's colors and picture, one honest status (Live only when every go live check is done and the AI
+receptionist answers), the page's actions (Continue setup or Edit setup, Refresh, Manage) and the sections in three
+groups: **Run it** (Overview, Calls, Automations, Activity), **Set up** (AI receptionist, Phone, People, Configuration)
+and **Money and support** (Billing, Support). A section missing something the business needs carries a short hint beside
+its name, only from what the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People,
+"No number" on Phone, "No plan" on Billing, "Not set up" or "Off" on AI receptionist. The main column starts with the
+journey bar. The next step card (the screen's one primary button) and the vital tiles show only on Overview; the other
+sections show the next step as one line unless they are where it is fixed. Below 900 px the rail stacks and the
+sections run across: Left and Right move between them and Up and Down scroll the page; in the wide rail Up and Down
+move too. What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row

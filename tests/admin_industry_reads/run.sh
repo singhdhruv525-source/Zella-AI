@@ -65,7 +65,7 @@ S1=$(sum 1)
 q "insert into public.automation_dead_letters (business_id, source_table, source_id, reason, status) values ('$A','t',gen_random_uuid(),'r','open')" > /dev/null
 # the helper is server only, so this check runs as the server with the owner's claims (no switch to the signed in role)
 server() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', 'c3000000-0000-0000-0000-00000000000$1', 'role', 'authenticated', 'aal', 'aal2')::text, true); $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep . | head -1; }
-AGREE=$(server 1 "select count(*) from (select e->>'kind' k, (e->>'count')::bigint n from jsonb_array_elements(public.zella_admin_attention()) e) a full join (select kind k, sum(n) n from public.zella_admin_attention_by_business() where kind <> 'blocked' group by kind) h using (k) where a.k not in ('incident_open') and a.n is distinct from h.n")
+AGREE=$(server 1 "select count(*) from (select e->>'kind' k, (e->>'count')::bigint n from jsonb_array_elements(public.zella_admin_attention()) e) a full join (select kind k, sum(n) n from public.zella_admin_attention_by_business() where kind <> 'blocked' group by kind) h using (k) where coalesce(a.k, h.k) not in ('incident_open') and a.n is distinct from h.n")
 [ "$AGREE" = 0 ] && ok "per business helper agrees with zella_admin_attention for every business linked kind" || bad "helper disagrees on $AGREE kind(s)"
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_admin_attention_by_business()', 'execute')")" = f ] && ok "the helper is server only" || bad "helper grant"
 # happening now
@@ -80,6 +80,8 @@ echo "$H" | grep -q "business.went_live" && echo "$H" | grep -q "admin.action" &
 H20=$(as 1 "select string_agg(coalesce(e->>'action', e->>'code'), ',') from jsonb_array_elements(public.zella_admin_happening_now(20)) e")
 echo "$H20" | grep -qv "customer.updated" && ! echo "$H20" | grep -q "call.answered" && ok "only platform admins' actions, and no call events" || bad "happening sources: $H20"
 [ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'admin.action'")" = 0 ] && ok "a role without audit.view sees no admin actions" || bad "billing admin sees admin actions"
+# document uploads are for admins who can open the Verification desk (businesses.manage; owner decision E9, 1 Dec 2026)
+[ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'document.uploaded'")" = 0 ] && [ "$(as 2 "select jsonb_array_length(public.zella_admin_happening_now(20))")" -gt 0 ] && ok "a view only admin (no businesses.manage) gets no document uploads, but still other events" || bad "view only admin sees document uploads"
 [ "$(as 1 "select jsonb_array_length(public.zella_admin_happening_now(100))")" -le 20 ] && [ "$(as 1 "select jsonb_array_length(public.zella_admin_happening_now(2))")" = 2 ] && ok "limit clamped to 20, honoured below" || bad "limit"
 [ "$(as 1 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e ? 'email' or e ? 'phone' or e ? 'from_number'")" = 0 ] && ok "no personal data in events" || bad "personal data"
 # who may call
