@@ -24,5 +24,6 @@ test("each sheet dialog in the app has a drag strip as its first child", () => {
       assert.match(lines[i + 1] ?? "", /^\s*<SheetGrip \/>\s*$/, `${f.slice(SRC.length + 1)}:${i + 1} has no SheetGrip as its first child`);
     });
   }
-  assert.equal(found.length, 17, `sheet dialogs found: ${found.join(", ")}`);
+  // 18: the Verification desk's reject dialog (admin/VerificationDesk.jsx, 1 Dec 2026)
+  assert.equal(found.length, 18, `sheet dialogs found: ${found.join(", ")}`);
 });

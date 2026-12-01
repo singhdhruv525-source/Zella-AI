@@ -3704,7 +3704,7 @@ Deno.serve(withCors(async (req: Request) => {
         return respond(typeof code === "string" ? { error: error.message, code } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
-      return respond({ error: "The change wasn't saved. Try again." }, 500);
+      return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
     }
   } catch (error) {
     console.error("Platform dashboard function failed", error);

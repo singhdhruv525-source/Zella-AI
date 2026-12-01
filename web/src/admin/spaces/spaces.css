@@ -214,3 +214,21 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
   .sp-brail-tab { width: auto; white-space: nowrap; }
   .sp-brail-tab.is-on { box-shadow: inset 0 -3px 0 var(--zella-primary); }
 }
+
+/* The Verification desk (owner approved the mock-up, 1 Dec 2026, screen 2) */
+.sp-vdesk-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.sp-vdesk-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sp-docpanel { display: grid; gap: 14px; padding: 16px 20px 20px; }
+.sp-doc-head h2 { margin: 6px 0 2px; font-size: 22px; letter-spacing: -0.02em; color: var(--text-primary); }
+.sp-doc-head p { margin: 0; }
+.sp-doc-view { display: grid; place-items: center; min-height: 220px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface-alt); }
+.sp-doc-view img { max-width: 100%; max-height: 520px; border-radius: 8px; }
+.sp-doc-checks { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.sp-doc-checks legend { margin-bottom: 4px; font-weight: 600; color: var(--text-primary); }
+.sp-doc-checks label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.sp-doc-checks input { width: 20px; height: 20px; }
+.sp-doc-decide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bg-surface-alt); }
+.sp-doc-buttons { display: flex; gap: 8px; }
+.sp-quiet-danger { color: var(--status-danger); }
+.sp-doc-done { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sp-doc-done p { margin: 0; width: 100%; color: var(--text-primary); }
