@@ -423,7 +423,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           <div className="wiz-done-actions">
             {!sent && (
               <button type="button" className="owner-secondary-button" onClick={finish} disabled={saving}>
-                {saving ? "Trying again…" : completed ? "Retry invitation" : "Try again"}
+                {saving ? "Trying again…" : completed ? "Resend invitation" : "Try again"}
               </button>
             )}
             <button type="button" className="owner-primary-button" onClick={() => onClose(true)}>
@@ -449,7 +449,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         <div>
           <div className="owner-eyebrow">{businessId ? "Business setup" : "New business"}</div>
           <h1>{setup.business.name || "Create a business"}</h1>
-          <p>Set up the CRM, AI receptionist, integrations and automations for this client.</p>
+          <p>Set up the CRM, AI receptionist, integrations and automations for this business.</p>
         </div>
         <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
           Close

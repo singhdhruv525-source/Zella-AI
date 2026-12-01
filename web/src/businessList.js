@@ -18,7 +18,7 @@ export const STAGE_OPTIONS = [
   ["suspended", "Suspended"],
   ["cancelled", "Canceled"],
 ];
-export const PLAN_OPTIONS = [["pro", "Pro"], ["base", "Base"], ["none", "Without a plan"]];
+export const PLAN_OPTIONS = [["pro", "Pro"], ["base", "Base"], ["none", "No plan"]];
 export const SORT_OPTIONS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name, A to Z"], ["problems", "Most problems"]];
 export const PAGE_SIZE = 25;
 export const EMPTY_FILTERS = { industryId: "", stage: "", plan: "", problem: false, sort: "newest" };
@@ -111,10 +111,10 @@ export function legacyList(data, search, f, page) {
 
 const TIER = { base: "Base", pro: "Pro" };
 
-// "Pro, v2" or "No plan saved". undefined means the plan couldn't be looked up.
+// "Pro, v2" or "No plan". undefined means the plan couldn't be looked up.
 export function planLabel(plan) {
   if (plan === undefined) return "Not available";
-  if (!plan) return "No plan saved";
+  if (!plan) return "No plan";
   const tier = TIER[plan.tier] ?? humanize(plan.tier);
   return plan.version ? `${tier}, v${plan.version}` : tier;
 }

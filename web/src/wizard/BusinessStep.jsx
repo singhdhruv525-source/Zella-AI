@@ -40,7 +40,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
               </span>
             )}
           </Field>
-          <Field label="Timezone" required bare>
+          <Field label="Time zone" required bare>
             <TimeZoneSelect label="Time zone" value={value.timezone} onChange={(timezone) => onChange({ ...value, timezone })} />
           </Field>
           <Field label="Business email" bare>

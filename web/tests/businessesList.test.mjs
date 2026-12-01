@@ -78,7 +78,7 @@ test("the web app and the server put every business in the same stage", () => {
 test("plan, subscription, last call and problems read plainly (BIZ-16, UI-03)", () => {
   assert.equal(planLabel({ tier: "pro", version: 2 }), "Pro, v2");
   assert.equal(planLabel({ tier: "base", version: 1 }), "Base, v1");
-  assert.equal(planLabel(null), "No plan saved");
+  assert.equal(planLabel(null), "No plan");
   assert.equal(planLabel(undefined), "Not available");
   assert.equal(subscriptionLabel({ status: "past_due" }), "Subscription: Past due");
   assert.equal(subscriptionLabel(null), "No subscription");

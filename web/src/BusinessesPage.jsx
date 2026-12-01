@@ -241,7 +241,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
                   options={legacy ? SORT_OPTIONS.filter(([v]) => v !== "problems") : SORT_OPTIONS} />
                 {!legacy && (
                   <button type="button" className="bl-chip" aria-pressed={Boolean(filters.problem)} data-filter="problem" onClick={() => setFilters({ problem: !filters.problem })}>
-                    {filters.problem && <Icon name="check" size="sm" />} Has a problem
+                    {filters.problem && <Icon name="check" size="sm" />} With a problem
                   </button>
                 )}
               </div>

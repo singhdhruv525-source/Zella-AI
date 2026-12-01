@@ -3,9 +3,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { callsTile } from "../src/business/vitals.js";
+import { callsTile, numberTile, planTile } from "../src/business/vitals.js";
 import { languageError } from "../src/business/languagePlan.js";
-import { readList, legacyList } from "../src/businessList.js";
+import { PLAN_OPTIONS, planLabel, readList, legacyList, pageNeeds } from "../src/businessList.js";
+import { RUNG_LABELS } from "../src/business/readiness.js";
 import { NEEDS_YOU } from "../src/admin/needsYou.js";
 import { identitySaveError } from "../src/admin/spaces/identity.js";
 
@@ -137,4 +138,27 @@ test("errors and empty states say what happened, whether anything was saved and 
   assert.doesNotMatch(act, /Nobody has opened this business yet/, "admins open it all the time; what is recorded is support access");
   assert.match(act, /No support access recorded\./);
   assert.doesNotMatch(act, /Try again later/);
+});
+
+test("one label per state, US spelling", () => {
+  assert.equal(PLAN_OPTIONS.find(([k]) => k === "none")[1], "No plan");
+  assert.equal(planLabel(null), "No plan");
+  assert.equal(planTile({}).value, "Not available");
+  assert.equal(numberTile({}).value, "Not available");
+  assert.match(src("wizard/options.js"), /\["integrations_verified", "Connections verified"\]/);
+  assert.equal(RUNG_LABELS.integrations_verified, "connections verified");
+  const wiz = src("CreateBusinessWizard.jsx");
+  assert.doesNotMatch(wiz, /Retry invitation/, "the action is Resend invitation everywhere");
+  assert.match(wiz, /"Resend invitation"/);
+  assert.doesNotMatch(wiz, /this client/);
+  assert.doesNotMatch(src("wizard/setupData.js"), /Use Retry below|planStatus\.error/);
+  assert.match(src("BusinessesPage.jsx"), /\} With a problem/);
+  assert.doesNotMatch(src("BusinessesPage.jsx"), /Has a problem/);
+  assert.equal(pageNeeds({ withProblems: 1 })[0].label, "With a problem");
+  assert.match(src("wizard/options.js"), /"AI receptionist doesn't know the answer"/);
+  assert.doesNotMatch(src("wizard/OperationsStep.jsx"), /The AI (repeats|won't)/);
+  assert.match(src("wizard/BusinessStep.jsx"), /label="Time zone"/);
+  assert.doesNotMatch(src("admin/spaces/IndustryFilterChips.jsx"), /\(retired\)/);
+  assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /Enquir/);
+  assert.match(edge("member_support.ts"), /"Choose Deactivate or Reactivate\."/);
 });

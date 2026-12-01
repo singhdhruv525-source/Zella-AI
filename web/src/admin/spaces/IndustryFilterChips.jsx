@@ -30,7 +30,7 @@ export default function IndustryFilterChips({ industries, value, onChange, total
             className={`sp-ind-chip${checked ? " is-on" : ""}`} onClick={() => onChange(o.id)}
             style={id ? { "--ind-tint": id.tint, "--ind-deep": id.deep, "--ind-ink": id.ink } : undefined}>
             {id && <span className="sp-ind-dot" aria-hidden="true" />}
-            <span>{o.is_active === false ? `${o.name} (retired)` : o.name}</span>
+            <span>{o.is_active === false ? `${o.name} (inactive)` : o.name}</span>
             {Number.isInteger(o.businesses) && <b>{o.businesses.toLocaleString("en-US")}</b>}
           </button>
         );

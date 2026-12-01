@@ -260,7 +260,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
     { key: "plan", title: "Plan & pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
       detail: !setup.planStatus || setup.planStatus.state === "loading" ? "Checking the saved plan…"
-        : setup.planStatus.state === "error" ? `Couldn't check the plan (${setup.planStatus.error}). Use Retry below.`
+        : setup.planStatus.state === "error" ? "The saved plan couldn't be checked. Select Try again below."
         : setup.planStatus.saved ? `Version ${setup.planStatus.version} saved` : "Not saved yet: a billing admin reviews and saves it" },
   ];
   return { rows, verified };
