@@ -242,7 +242,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
-    if (key === "plan" && planDirty) return "Review and save the plan (Review changes), or discard the changes.";
+    if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Review changes to save them, or discard them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
       const fallbackProblem = validatePhone(setup.integrations.fallbackNumber, { required: true });
@@ -473,7 +473,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   }
 
   if (result) {
-    const INVITATION_WORDS = { sent: "Sent", accepted: "Accepted", failed: "Not sent", closed: "Canceled meanwhile" };
+    const INVITATION_WORDS = { sent: "Sent", accepted: "Accepted", failed: "Not sent", closed: "Canceled" };
     const sent = result.invitationStatus === "sent" || result.invitationStatus === "accepted";
     // completed is false when the owner's email couldn't go out (or the invitation was cancelled meanwhile): the
     // server then leaves the workspace inactive, so nothing here may say it's set up.
@@ -484,8 +484,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           <div className={`wiz-done-icon ${completed && sent ? "" : "warn"}`}><Icon name={completed && sent ? "check" : "priority_high"} /></div>
           <h2>{completed ? `${setup.business.name} is set up` : `${setup.business.name} isn't finished yet`}</h2>
           <p>{completed
-            ? "The workspace is active. The AI receptionist stays off until its phone number and voice provider are connected."
-            : "The owner's invitation couldn't be sent, so the workspace was not activated. Everything you entered is saved. Fix the problem below and choose Try again."}</p>
+            ? "The workspace is active. The AI receptionist stays off until its phone number and voice connection are set up."
+            : "The owner's invitation wasn't sent, so the workspace isn't active yet. Everything you entered is saved. Fix the problem below, then select Try again."}</p>
           <div className="wiz-done-grid">
             <div><span>Workspace</span><Badge tone={completed ? "success" : "neutral"}>{completed ? "Active" : "Not active yet"}</Badge></div>
             <div><span>Owner invitation</span><Badge tone={sent ? "success" : "danger"}>{INVITATION_WORDS[result.invitationStatus] ?? "Not sent"}</Badge></div>
@@ -493,7 +493,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             <div><span>Automations</span><Badge>Paused until go live</Badge></div>
           </div>
           {result.invitationError && <div className="owner-form-error">The invitation wasn't sent. {result.invitationError}</div>}
-          {result.existingAccount && <p>The owner already has a Zella Voice account, so they were sent a sign in link instead. Signing in through it adds this business to their account.</p>}
+          {result.existingAccount && <p>The owner already has a Zella Voice account, so the invitation is a sign in link. Signing in through it adds this business to their account.</p>}
           {result.warning && <div className="owner-form-error">{result.warning}</div>}
           <div className="wiz-done-actions">
             {!sent && (
@@ -586,8 +586,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             <div className="wiz-unsaved wiz-duplicates" role="alert">
               {duplicates.unchecked ? (
                 <>
-                  <strong>We couldn't check whether this business is already on Zella Voice.</strong>
-                  <p>The duplicate check isn't available right now. Check the businesses list yourself before making it, or try again later.</p>
+                  <strong>Zella Voice couldn't check whether this business already exists.</strong>
+                  <p>Nothing was saved. The duplicate check isn't available right now. Check the businesses list yourself before you create it, or try again later.</p>
                 </>
               ) : (
                 <>
@@ -597,7 +597,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                       <li key={d.id}>{d.name}: {matchedWords(d.matched)} ({duplicateState(d)})</li>
                     ))}
                   </ul>
-                  <p>Check the businesses list before making another one. If this is a different business, create it anyway.</p>
+                  <p>Nothing was saved. Check the businesses list before you create another one. If this is a different business, select Create anyway.</p>
                 </>
               )}
               <div className="wiz-footer-right">
@@ -638,7 +638,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
             {STEPS[step].key === "plan" && (planError
-              ? <div className="owner-form-error" role="alert">The plan couldn't be loaded: {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
+              ? <div className="owner-form-error" role="alert">The plan didn't load. Nothing was changed. {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
               : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
           </div>
