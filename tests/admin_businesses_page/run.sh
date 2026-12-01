@@ -160,7 +160,9 @@ q "insert into auth.users (id, email, invited_at) select ('c4100000-0000-0000-00
 q "insert into public.businesses (name, industry_id, onboarding_status, created_at) select 'Many ' || lpad(g::text, 3, '0'), '$DEN', 'active', now() - interval '1 day' - g * interval '1 second' from generate_series(1, 150) g" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) select b.id, ('c4100000-0000-0000-0000-' || lpad(substr(b.name, 6)::int::text, 12, '0'))::uuid, 'owner', 'active' from public.businesses b where b.name like 'Many %'" > /dev/null
 [ "$(as 1 "select r->'owner'->>'email' from jsonb_array_elements(public.zella_admin_businesses_page('{\"q\":\"Many 150\"}'::jsonb)->'rows') r")" = many150@biz.test ] && ok "the 150th owner shows its email" || bad "150th owner"
-[ "$(as 1 "select count(*) from jsonb_array_elements(public.zella_admin_businesses_page('{\"q\":\"many\",\"size\":100,\"page\":1}'::jsonb)->'rows') r where r->'owner'->>'email' is null")" = 0 ] && ok "every owner on page 2 shows an email" || bad "owners without email"
+P2="select count(*) || '/' || count(*) filter (where r->'owner'->>'email' is null) from jsonb_array_elements(public.zella_admin_businesses_page('{\"q\":\"many\",\"size\":100,\"page\":1}'::jsonb)->'rows') r"
+# page 2 holds the last 50 of the 150, every one with its email (an empty page would prove nothing)
+[ "$(as 1 "$P2")" = "50/0" ] && ok "every owner on page 2 (50 rows) shows an email" || bad "page 2 owners: $(as 1 "$P2") (rows/without email)"
 
 # drift
 q "create or replace function public.zella_admin_businesses_page(p jsonb default '{}'::jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null

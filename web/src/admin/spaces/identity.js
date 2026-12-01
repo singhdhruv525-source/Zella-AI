@@ -30,11 +30,15 @@ const luminance = (hex) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-// WCAG 2.2 contrast ratio of two #RRGGBB colours, rounded to 2 places (as zella_contrast_ratio)
+// WCAG 2.2 contrast ratio of two #RRGGBB colours, unrounded (as zella_contrast_ratio): compare this with 4.5, never a
+// rounded copy, or 4.496:1 would pass as 4.50
 export function contrastRatio(a, b) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  return (hi + 0.05) / (lo + 0.05);
 }
+
+// The ratio as shown, to 2 places and cut rather than rounded up, so a failing ratio never reads as 4.50
+export const contrastLabel = (ratio) => (Math.floor(ratio * 100) / 100).toFixed(2);
 
 // A failed save of an industry's colors, in words, from the database's error code (sql/zella_industry_identity.sql and
 // zella_admin_require). Anything else gets one plain line, never the server's own text (UX-10, SEC-14).
