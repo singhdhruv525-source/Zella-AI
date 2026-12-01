@@ -3611,6 +3611,12 @@ Deno.serve(withCors(async (req: Request) => {
       setup_save_automations: () => saveAutomations(adminClient, fields, user.id),
       setup_finish: () => finishSetup(adminClient, fields),
       overview_data: () => overviewData(adminClient),
+      // The Businesses page opening (it then reads zella_admin_businesses_page): due cancellations take effect first,
+      // as businesses_list and dashboard_data did (BIZ-03), while the scheduled jobs are off in production.
+      businesses_open: async () => {
+        await processCancellations(adminClient);
+        return { ok: true };
+      },
       businesses_list: async () => {
         await processCancellations(adminClient);   // as dashboard_data did when Businesses opened (BIZ-03)
         return businessesList(adminClient, fields, { text, InputError, UUID_RE });

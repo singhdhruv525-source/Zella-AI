@@ -4,7 +4,7 @@
 --     statistics, the same rules as the edge action businesses_list (web/supabase/functions/owner-provision-business/
 --     businesses.ts), which stays as the fallback for servers without this function (DB-6, expand then contract).
 --     p: { q, industryId, stage, plan, problem, sort, page, size }; unknown values fall back to their defaults.
---     Answer: { total, page, size, sort, unavailable: [], industries: [{ id, name, is_active, identity, businesses }],
+--     Answer: { total, page, size, sort, unavailable: [], industries: [{ id, name, is_active, identity, businesses }] (businesses: what its filter returns),
 --       stats: { totalBusinesses, live, drafts, activeWorkspaces, pendingInvitations, withProblems }, rows: [...] }.
 --     Each row: the business's list fields, its industry name and identity, stage, cancelling, setupDone, owner
 --     ({ name, email, status, expired } or null), saved plan (tier, version, billing interval; no prices), subscription
@@ -20,7 +20,7 @@ begin;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_businesses_page(jsonb)": "25c6c28f5bd22906379c25a2fa1089da"
+  "public.zella_admin_businesses_page(jsonb)": "a2da99973e98f71510e7c57b1332d371"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null then
@@ -182,7 +182,7 @@ begin
   select jsonb_build_object(
     'total', (select total from paging), 'page', (select pg from paging), 'size', v_size, 'sort', v_sort, 'unavailable', '[]'::jsonb,
     'industries', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name, 'is_active', i.is_active, 'identity', i.identity,
-                     'businesses', (select count(*) from base bs where bs.industry_id = i.id and bs.cancelled_at is null)) order by i.name), '[]'::jsonb)
+                     'businesses', (select count(*) from base bs where bs.industry_id = i.id)) order by i.name), '[]'::jsonb)
                      from public.industries i where i.is_active or exists (select 1 from base bs where bs.industry_id = i.id)),
     'stats', (select jsonb_build_object('totalBusinesses', count(*), 'live', count(*) filter (where fr.stage = 'live'),
                 'drafts', count(*) filter (where fr.stage = 'draft'), 'activeWorkspaces', count(*) filter (where fr.is_active),

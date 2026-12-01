@@ -40,7 +40,7 @@ test("the page: one primary action, the summary, Needs you chips, industry chips
 test("rows carry the industry badge and, for a live business, the live light", () => {
   const p = src("BusinessesPage.jsx");
   assert.match(p, /<IndustryBadge identity=\{identityOf\(b\)\} name=\{b\.name\}/);
-  assert.match(p, /b\.stage === "live" \? <LiveLight live label=\{stage\.label\}/);
+  assert.match(p, /b\.stage === "live" && !b\.cancelling \? <LiveLight live label=\{stage\.label\}/);
   assert.match(p, /rowActions\(b, canManage\)/);
 });
 
@@ -63,4 +63,47 @@ test("NeedsChips: a chip can set a filter (button) or only say a count (no link)
 test("the live light keeps its inline layout inside the list's table cells (td > span is block there)", () => {
   assert.match(src("BusinessesPage.css"), /\.bl-table td > span[^{]*\{[^}]*display: block/);
   assert.match(src("admin/spaces/spaces.css"), /\.bl-table td > \.sp-live \{ display: inline-flex; \}/);
+});
+
+// Final review fixes (1 Dec 2026)
+test("opening the list still finishes due cancellations first (BIZ-03), without blocking the list", () => {
+  const p = src("BusinessesPage.jsx");
+  const open = p.indexOf('callOwnerFunction("businesses_open")');
+  assert.ok(open > 0 && open < p.indexOf('rpc("zella_admin_businesses_page"'));
+  assert.match(p.slice(open - 200, open + 200), /\.catch\(/);
+  const fn = readFileSync(new URL("../supabase/functions/owner-provision-business/index.ts", import.meta.url), "utf8");
+  assert.match(fn, /businesses_open: async \(\) => \{\s*await processCancellations\(adminClient\);/);
+  assert.match(readFileSync(new URL("../supabase/functions/owner-provision-business/settings.ts", import.meta.url), "utf8"), /businesses_open: "businesses\.view"/);
+});
+
+test("a cancelling business doesn't get the plain live light", () => {
+  assert.match(src("BusinessesPage.jsx"), /b\.stage === "live" && !b\.cancelling \? <LiveLight live/);
+});
+
+test("Needs you chips: pressed means that filter is on, and pressing again turns it off", async () => {
+  const { pageNeedsChips } = await import("../src/businessList.js");
+  const rows = pageNeeds({ drafts: 3, withProblems: 2, pendingInvitations: 1 });
+  const off = pageNeedsChips(rows, { problem: false, stage: "", sort: "name" });
+  assert.deepEqual(off.map((r) => [r.kind, r.pressed, r.next]), [
+    ["problems", false, { problem: true, sort: "problems" }], ["drafts", false, { stage: "draft" }], ["invitations", undefined, null]]);
+  const on = pageNeedsChips(rows, { problem: true, stage: "draft", sort: "name" });
+  assert.deepEqual(on.map((r) => [r.kind, r.pressed, r.next]), [
+    ["problems", true, { problem: false }], ["drafts", true, { stage: "" }], ["invitations", undefined, null]]);
+});
+
+test("Needs you says when a count isn't available, never 'nothing is waiting'", async () => {
+  const { pageNeedsStatus } = await import("../src/businessList.js");
+  assert.equal(pageNeedsStatus({ drafts: 0, withProblems: 0, pendingInvitations: 0 }), null);
+  assert.equal(pageNeedsStatus({ withProblems: 0, pendingInvitations: 0 }), "Some counts aren't available right now.");
+  assert.equal(pageNeedsStatus(null), "Some counts aren't available right now.");
+  assert.match(src("BusinessesPage.jsx"), /<NeedsChips rows=\{needs\} title="Needs you" status=\{pageNeedsStatus\(stats\)\}/);
+});
+
+test("industry chips: always one tab stop, and up and down move too", () => {
+  const c = src("admin/spaces/IndustryFilterChips.jsx");
+  assert.match(c, /tabIndex=\{checked \|\| \(!anyChecked && i === 0\) \? 0 : -1\}/);
+  assert.match(c, /ArrowDown/);
+  assert.match(c, /ArrowUp/);
+  // every industry with businesses shows, canceled ones counted (the count the filter returns)
+  assert.match(c, /i\.businesses > 0/);
 });

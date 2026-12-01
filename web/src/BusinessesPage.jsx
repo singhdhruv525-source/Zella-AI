@@ -17,7 +17,7 @@ import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters, legacyIgnores,
-  lastCallTitle, legacyList, listRequest, listSummary, ownerCell, pageNeeds, planCell, problemSummary, readList, rowActions, shortDate, stageCell, unavailableNote,
+  lastCallTitle, legacyList, listRequest, listSummary, ownerCell, pageNeeds, pageNeedsChips, pageNeedsStatus, planCell, problemSummary, readList, rowActions, shortDate, stageCell, unavailableNote,
 } from "./businessList";
 import "./BusinessesPage.css";
 
@@ -55,6 +55,8 @@ export function useBusinessList({ active, authorized, search }) {
     try {
       let next;
       if (!legacy.current && !noFunction.current) {
+        // opening the page: due cancellations take effect first (BIZ-03); the list never waits on a failure of it
+        if (fresh) await callOwnerFunction("businesses_open").catch((e) => console.error("Cancellation check failed:", e));
         try {
           next = readList(await rpc("zella_admin_businesses_page", { p: listRequest(q, f, p) }));
         } catch (err) {
@@ -138,10 +140,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const chosen = [filters.stage, filters.plan, filters.problem].filter(Boolean).length;
   // the page's own Needs you: each chip sets the filter that shows those businesses (not on the older list, which
   // has no such counts)
-  const needs = legacy ? [] : pageNeeds(stats).map((r) => ({
-    ...r, pressed: r.filter ? Object.entries(r.filter).every(([k, v]) => filters[k] === v) : undefined,
-    onSelect: r.filter ? () => setFilters(r.filter.problem && filters.problem ? { problem: false } : r.filter) : undefined,
-  }));
+  const needs = legacy ? [] : pageNeedsChips(pageNeeds(stats), filters).map((r) => ({ ...r, onSelect: r.next ? () => setFilters(r.next) : undefined }));
   const summary = listSummary(stats);
 
   return (
@@ -171,7 +170,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         </div>
       )}
 
-      {loadedAt && !legacy && <NeedsChips rows={needs} title="Needs you" />}
+      {loadedAt && !legacy && <NeedsChips rows={needs} title="Needs you" status={pageNeedsStatus(stats)} />}
 
       <IndustryFilterChips industries={list?.industries} value={filters.industryId} onChange={(v) => setFilters({ industryId: v ?? "" })}
         total={isCount(stats?.totalBusinesses) ? stats.totalBusinesses : undefined} />
@@ -350,7 +349,7 @@ function BusinessRow({ b, canManage, onOpen, onSetup }) {
         {plan.sub && <span className="bl-badge-line"><Pill tone={b.subscription?.status === "active" ? "success" : b.subscription?.status === "past_due" ? "danger" : "neutral"}>{plan.sub}</Pill></span>}
       </td>
       <td className="col-stage">
-        {b.stage === "live" ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
+        {b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
         {stage.note && <span className="owner-table-secondary" title={stage.note}>{stage.note}</span>}
       </td>
       <td className="col-call" data-label="Last call">

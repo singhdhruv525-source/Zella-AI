@@ -84,6 +84,11 @@ q "insert into public.calls (business_id, direction, status, created_at, answere
 # who may read it
 [ "$(as 4 "select public.zella_admin_businesses_page('{}'::jsonb)")" = NOT_ALLOWED ] && ok "a signed in user who isn't an admin is refused" || bad "non admin"
 [ "$(q "select has_function_privilege('anon','public.zella_admin_businesses_page(jsonb)','execute')")" = f ] && ok "signed out callers can't run it" || bad "anon"
+# an admin whose role doesn't have businesses.view is refused too (TEN-7)
+q "insert into auth.users (id, email, invited_at) values ('c4000000-0000-0000-0000-000000000005','billing@bp.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('c4000000-0000-0000-0000-000000000005','billing_admin')" > /dev/null
+q "delete from public.platform_role_permissions where role = 'billing_admin' and permission = 'businesses.view'" > /dev/null
+[ "$(as 5 "select public.zella_admin_businesses_page('{}'::jsonb)")" = NOT_ALLOWED ] && ok "an admin role without businesses.view is refused" || bad "role without businesses.view: $(as 5 "select public.zella_admin_businesses_page('{}'::jsonb)")"
 
 # stages and newest first
 [ "$(names '{}')" = "Cancelling Co,Canc Co,Susp Co,Failed Co,Paused Co,Live Co,ready co,Complete Co,Draft Co" ] && ok "newest first" || bad "newest: $(names '{}')"
@@ -143,7 +148,8 @@ AW=$(q "select count(*) filter (where is_active) from public.businesses")
 [ "$ST" = "9/2/1/$AW/1/4" ] && ok "stats: 9 businesses, 2 live, 1 draft, active workspaces, 1 invitation waiting, 4 with a problem" || bad "stats: $ST (active workspaces $AW)"
 
 # industries: active or used, with identity and how many businesses (not canceled)
-[ "$(as 1 "select i->>'businesses' from jsonb_array_elements(public.zella_admin_businesses_page('{}'::jsonb)->'industries') i where i->>'id' = '$DEN'")" = 7 ] && ok "industry counts leave out canceled businesses" || bad "industry count"
+# the chip count is the number of businesses the industry filter returns (canceled ones included), so they agree
+[ "$(as 1 "select i->>'businesses' from jsonb_array_elements(public.zella_admin_businesses_page('{}'::jsonb)->'industries') i where i->>'id' = '$DEN'")" = "$(j "{\"industryId\":\"$DEN\"}" total)" ] && [ "$(j "{\"industryId\":\"$DEN\"}" total)" = 8 ] && ok "an industry's count is what its filter shows (8, canceled included)" || bad "industry count"
 [ "$(as 1 "select i->'identity'->>'art' from jsonb_array_elements(public.zella_admin_businesses_page('{}'::jsonb)->'industries') i where i->>'id' = '$SAL'")" = salon ] && [ "$(row 'Live Co' identity,art)" = salon ] && ok "industries and rows carry the identity" || bad "identity"
 
 # last call

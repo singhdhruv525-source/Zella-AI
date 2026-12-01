@@ -41,7 +41,7 @@ export const PERMISSIONS: Record<string, string> = {
   // settings actions (this file)
   me_admin: "businesses.view", roles_get: "security.view", roles_save: "roles.manage", admins_security: "security.view",
   platform_profile_get: "businesses.view", platform_profile_save: "platform.configure", maintenance_save: "platform.configure",
-  tenants_search: "businesses.view", businesses_list: "businesses.view", tenant_summary: "businesses.view", onboarding_overview: "businesses.view",
+  tenants_search: "businesses.view", businesses_list: "businesses.view", businesses_open: "businesses.view", tenant_summary: "businesses.view", onboarding_overview: "businesses.view",
   billing_overview: "billing.view", payments_list: "billing.view", subscriptions_list: "billing.view",
   plan_entitlements_save: "plans.manage", voice_pricing_list: "billing.view", voice_pricing_add: "billing.manage",
   usage_summary: "analytics.view", numbers_list: "businesses.view", number_assign: "telephony.manage", number_set_status: "telephony.manage",

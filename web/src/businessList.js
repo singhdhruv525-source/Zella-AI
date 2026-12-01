@@ -237,3 +237,20 @@ export function pageNeeds(stats) {
   ];
   return rows.filter((r) => countOk(r.count) && r.count > 0);
 }
+
+// Each chip's state for the page: pressed when its filter is on (undefined for a chip with no filter), and what
+// pressing it sets next: the filter, or clearing it when it is already on.
+export function pageNeedsChips(rows, filters) {
+  return rows.map((r) => {
+    if (!r.filter) return { ...r, pressed: undefined, next: null };
+    const on = r.kind === "problems" ? Boolean(filters?.problem) : filters?.stage === r.filter.stage;
+    return { ...r, pressed: on, next: on ? (r.kind === "problems" ? { problem: false } : { stage: "" }) : r.filter };
+  });
+}
+
+// What Needs you says when one of its counts wasn't read (an older server, or problems unavailable): never that
+// nothing is waiting (UX-1). null when all three counts are there.
+export function pageNeedsStatus(stats) {
+  const all = ["withProblems", "drafts", "pendingInvitations"].every((k) => countOk(stats?.[k]));
+  return all ? null : "Some counts aren't available right now.";
+}
