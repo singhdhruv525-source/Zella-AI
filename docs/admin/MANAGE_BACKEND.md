@@ -63,22 +63,35 @@ Answer:
 
 ### Add a number: `number_order_request` (existing, telephony.manage)
 
-Use the existing order flow, unchanged (`providers.ts`; `web/src/admin/ProviderOrders.jsx`). It records a request;
-a Zella Voice owner who didn't ask decides (`number_order_decide`). It never buys a number by itself (`NN-3`).
+Use the existing order flow (`providers.ts`; `web/src/admin/ProviderOrders.jsx`). It records a request; a second
+Zella Voice owner, not the one who asked, decides (`number_order_decide`) and confirms the purchase by typing the
+number. Only then is the provider called (`NN-3`). Owner decisions of 1 Dec 2026: A1 (the word is REQUEST) and A4
+(requests are recorded while ordering is off).
 
-Request:
+Request (the screen must send `"confirm": "REQUEST"` for `kind: "purchase"`; a release still sends `"RELEASE"`):
 ```json
-{ "action": "number_order_request", "kind": "purchase", "confirm": "BUY", "e164": "+15550100123",
+{ "action": "number_order_request", "kind": "purchase", "confirm": "REQUEST", "e164": "+15550100123",
   "businessId": "<uuid>", "reason": "Second line for the front desk", "key": "<uuid, new per dialog>" }
 ```
+The words are also in `provider_overview` → `confirmWords` (`{ "purchase": "REQUEST", "release": "RELEASE" }`); read
+them from there rather than hard-coding.
 
-Answer: `{ "order": { "id", "kind", "e164", "business_id", "status": "requested", "repeated": false, ... } }`.
+Answer:
+```json
+{ "order": { "id", "kind", "e164", "business_id", "status": "requested", "repeated": false, "ordering_enabled": false, ... },
+  "ordering": { "live": false, "enabled": false, "connected": true,
+                "message": "Recorded as a request. Number ordering is off, so nothing is bought until a Zella Voice owner switches it on and approves the request." } }
+```
+- The request is recorded whether ordering is on or off (A4). `ordering.live` is true only with the provider keys
+  set (`connected`) and `number_orders_enabled` on (`enabled`). When it is false, show `ordering.message` and say
+  "Requested", never "Ordered" or "Bought".
+- `order.ordering_enabled` comes from the database (after `sql/zella_number_order_requests_off.sql`).
+- Approving with `number_order_decide` while ordering is off is refused (409, "Number orders are switched off...").
+  The database also refuses to place an order while the switch is off (`ORDERS_OFF`).
 
-Refusals (words only, no `code` field):
-- 409 while orders are switched off: "Number orders are switched off..." (`number_orders_enabled`).
-- 409 while the provider keys are missing.
-- The database's `REASON_REQUIRED`, `KEY_REQUIRED`, `KEY_REUSED`, `INVALID_NUMBER`, `BUSINESS_NOT_FOUND`,
-  `ALREADY_OURS` and `ORDER_OPEN`, put into words by `providers.ts`.
+Refusals (words only, no `code` field): "Type REQUEST to confirm." (400), and the database's `REASON_REQUIRED`,
+`KEY_REQUIRED`, `KEY_REUSED`, `INVALID_NUMBER`, `BUSINESS_NOT_FOUND`, `ALREADY_OURS` and `ORDER_OPEN`, put into words
+by `providers.ts`.
 
 ### `number_assign` (telephony.manage, changed)
 
@@ -365,6 +378,7 @@ day you already have."
 
 1. Apply `sql/zella_admin_numbers.sql`, `zella_admin_members.sql`, `zella_admin_billing_state.sql` and
    `zella_admin_closures.sql`. They don't depend on each other.
+   Then `zella_number_order_requests_off.sql` (roll it back before `zella_number_orders_rollback.sql`).
    Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
    before the guard).
 2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`; the business

@@ -7,8 +7,10 @@
 // approves, and only then is the provider called, once (claim), with the answer recorded (finish). Every step is
 // audited by those functions in the same transaction.
 //
-// Switched off until the owner adds both keys and turns on number_orders_enabled: until then every order and search
-// is refused with "Not connected yet", and nothing is sent anywhere. The provider addresses can be changed with
+// Switched off until the owner adds both keys and turns on number_orders_enabled: until then every search and every
+// purchase or release is refused ("Not connected yet" or "switched off"), and nothing is sent anywhere. A request is
+// still recorded while ordering is off (owner decision A4, 1 Dec 2026): it buys nothing, and the answer says ordering
+// is off; the database also refuses to place an order while the switch is off (sql/zella_number_order_requests_off.sql). The provider addresses can be changed with
 // TELNYX_API_BASE and VAPI_API_BASE (tests point them at local fakes); only https is accepted, except for a local
 // address. Keys never leave the server.
 
@@ -30,7 +32,10 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
 export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
 export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner switches them on in Platform settings (number_orders_enabled).";
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
-export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
+// Owner decision A1 (1 Dec 2026): asking for a number is typed as REQUEST; the purchase itself is confirmed later by a
+// second Zella Voice owner typing the number (number_order_decide).
+export const CONFIRM_WORD: Record<string, string> = { purchase: "REQUEST", release: "RELEASE" };
+export const ORDERING_OFF_RECORDED = "Recorded as a request. Number ordering is off, so nothing is bought until a Zella Voice owner switches it on and approves the request.";
 export const PROVIDER_TIMEOUT_MS = 10_000;
 
 const DEFAULT_TELNYX = "https://api.telnyx.com/v2";
@@ -80,6 +85,7 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_FOUND: ["Order not found.", 404],
   NOT_PENDING: ["This order has already been decided.", 409],
   NOT_APPROVED: ["This order isn't approved, or is already being placed.", 409],
+  ORDERS_OFF: [ORDERS_OFF, 409],   // the database refuses to place an order while ordering is off (A4)
   NOT_PLACING: ["This order isn't being placed.", 409],
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
@@ -180,12 +186,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (text(fields.confirm, 20) !== CONFIRM_WORD[kind]) throw new InputError(`Type ${CONFIRM_WORD[kind]} to confirm.`);
     const key = text(fields.key, 40);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
-    await requireLive();
+    // recorded whether or not ordering is on (A4); nothing here calls a provider
+    const isOn = await enabled();
+    const live = connected && isOn;
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
       p_vapi_id: kind === "release" ? text(fields.vapiPhoneNumberId, 100) || null : null, p_reason: text(fields.reason, 300), p_key: key,
     });
-    return { order };
+    return { order, ordering: { live, enabled: isOn, connected, message: live ? null : ORDERING_OFF_RECORDED } };
   };
 
   const placePurchase = async (o: Json): Promise<[string, Json]> => {
