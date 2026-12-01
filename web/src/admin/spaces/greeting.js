@@ -32,5 +32,5 @@ export function celebrationOf(events, now = new Date()) {
   const good = (Array.isArray(events) ? events : [])
     .filter((e) => e && e.code === "business.went_live" && e.business_name && Date.parse(e.at) >= dayAgo)
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
-  return good ? `${good.business_name} went live today` : null;
+  return good ? `${good.business_name} went live in the last 24 hours` : null;
 }
