@@ -34,8 +34,8 @@ export function numberTile(data) {
 export function callsTile(data) {
   const c = data?.callCount;
   return typeof c === "number"
-    ? { label: "Calls recorded", value: c.toLocaleString("en-US"), note: c ? "All time" : "No calls yet" }
-    : { label: "Calls recorded", value: "Not available", note: "" };
+    ? { label: "Calls", value: c.toLocaleString("en-US"), note: c ? "All time" : "No calls yet" }
+    : { label: "Calls", value: "Not available", note: "" };
 }
 
 // go live progress from the same two server reports as the Go live readiness panel

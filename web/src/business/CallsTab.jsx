@@ -21,7 +21,7 @@ export default function CallsTab({ data, businessId }) {
   // to_number is often not recorded; the business's own number is what callers dialled
   const own = data.numbers?.rows?.[0]?.e164 ?? null;
   return (
-    <Card title="Calls" description={`Calls from the last year (${data.callCount} recorded in all). Callers' numbers are masked.`}
+    <Card title="Calls" description={`Calls from the last year (${data.callCount} in all). Callers' numbers are masked.`}
       action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/voice/calls")}>See all in Voice &amp; numbers</button>}>
       <ErrorNote error={list.error} onRetry={list.reload} />
       <DataTable error={list.error} loading={list.loading} rows={list.data?.rows}

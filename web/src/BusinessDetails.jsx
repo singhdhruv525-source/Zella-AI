@@ -144,7 +144,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const ACTIONS = {
     suspend: {
       title: "Suspend this business now?",
-      body: "The workspace, AI receptionist and running automations stop immediately. Reactivating restores exactly what was running.",
+      body: "The workspace, AI receptionist and running automations stop immediately. Reactivating starts again what was running before.",
       button: "Suspend now",
       danger: true,
       reason: true,
@@ -158,7 +158,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     },
     cancel: {
       title: "Cancel this business's membership?",
-      body: "Nothing changes until the end of their current month. The owner is emailed a link to continue their plan. If they don't, on that date the workspace is deactivated, the AI receptionist is turned off, automations stop and any subscription is canceled. You can undo this until then.",
+      body: "Nothing changes until the end of their current month. Zella Voice emails the owner a link to keep their plan, and this page shows whether the email was sent. If they don't, on that date the workspace is deactivated, the AI receptionist is turned off, automations stop and any subscription is canceled. You can undo this until then.",
       button: "Cancel at end of month",
       danger: true,
       reason: true,
@@ -387,7 +387,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       {isCancelled && (
         <div className="wiz-note op-gap">
           Canceled on {formatDate(b.cancelled_at)}{b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}.
-          This business's data is kept, but its workspace, AI receptionist and automations are off.
+          Its workspace, AI receptionist and automations are off. Under the retention policy, its data is deleted 30 days after cancellation.
         </div>
       )}
 

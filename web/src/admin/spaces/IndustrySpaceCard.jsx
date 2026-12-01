@@ -25,7 +25,7 @@ export default function IndustrySpaceCard({ industry, onOpenIndustry, onOpenBusi
             <button type="button" className="sp-biz" onClick={() => onOpenBusiness?.(b.id)}>
               <IndustryBadge identity={id} name={b.name} />
               <span className="sp-biz-name">{b.name}</span>
-              <LiveLight live={b.live} label={b.live ? "Live" : "Setting up"} />
+              <LiveLight live={b.live} label={b.live ? "Live" : "Not live"} />
             </button>
           </li>
         ))}
