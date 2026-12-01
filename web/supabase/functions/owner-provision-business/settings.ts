@@ -150,10 +150,6 @@ async function emails(admin: SupabaseClient, ids: string[]) {
   return out;
 }
 
-// sql/zella_plan_limits_closed.sql: a business with no saved plan and no subscription has no number or seat limit, so the
-// database refuses (PLAN_REQUIRED) instead of treating it as unlimited (SEC-9).
-export const PLAN_REQUIRED_WORDS = "Save this business's plan first (Plan & pricing). Until then no phone number or team member can be added. Nothing was changed.";
-
 const since = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
 export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; aal: string; mfa: boolean }, k: Kit) {
@@ -511,8 +507,6 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
         if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
-        // sql/zella_plan_limits_closed.sql: no saved plan and no subscription means no number limit is known, so none is added
-        if (m.includes("PLAN_REQUIRED")) throw new k.InputError(PLAN_REQUIRED_WORDS, 409);
         if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
         // sql/zella_number_orders.sql: a number with an open release order can't be given to a business
         if (m.includes("NUMBER_RELEASE_OPEN")) throw new k.InputError("This number has an open release order, so it can't be given to a business.", 409);
@@ -532,7 +526,6 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const res = await admin.from("business_phone_numbers").update({ status }).eq("id", id);
       if (res.error) {
         if (String((res.error as { message?: string }).message).includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another active number", 409);
-        if (String((res.error as { message?: string }).message).includes("PLAN_REQUIRED")) throw new k.InputError(PLAN_REQUIRED_WORDS, 409);
         throw res.error;
       }
       return { id, before, after: { status }, reason };

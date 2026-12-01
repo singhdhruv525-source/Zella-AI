@@ -143,7 +143,16 @@ no `code`), then again in the database.
 `pause`, `end_now` and `archive` stay open to every `billing.manage` admin. Hide the create, edit, submit, approve,
 resume and apply buttons for non-owners (`UX-3`: the database refuses them anyway).
 
-`sql/zella_plan_limits_closed.sql` (built, not applied): assigning or switching on a number for a business with no
-saved plan and no subscription is refused `PLAN_REQUIRED` (the edge says "Save this business's plan first (Plan &
-pricing). Until then no phone number or team member can be added. Nothing was changed.", 409). Staff invitations for
-such a business get `PLAN_REQUIRED` from the database too.
+`sql/zella_plan_limits_closed.sql` (built, not applied): a business with a saved plan is held to its seats and numbers
+whether or not it has a subscription (`TEAM_LIMIT_REACHED`, `PHONE_NUMBER_LIMIT_REACHED`, as today). A business with no
+saved plan has no plan-based limit. Read what is enforced with `rpc("zella_plan_limit_state", { p_business_id })`
+(a member of that business, or an admin with `billing.view`):
+
+```json
+{ "status": "plan | shared_plan | no_plan", "plan_version": 1,
+  "team_seats": { "limit": 2, "used": 1 }, "phone_numbers": { "limit": 1, "used": 1 },
+  "languages": { "limit": 2, "allowed": ["en", "es"] } }
+```
+
+With `no_plan`, `team_seats.limit` and `phone_numbers.limit` are `null`: show "No plan saved, so no limit is enforced",
+never a number. Refusal: `NOT_ALLOWED`.

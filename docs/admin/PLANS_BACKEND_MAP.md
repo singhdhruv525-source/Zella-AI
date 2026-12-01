@@ -93,8 +93,8 @@ Limits stored on `business_plans` (A:57-85). "After this branch" means `sql/zell
 | Texts, emails | `texts`, `emails` | Yes, at message prepare, behind `usage_enforcement.messages` | `zella_message_allowance` (A:845) → `zella_message_gate` (`zella_usage_enforcement.sql:90`) → `zella_prepare_sms`, `zella_prepare_email` | — |
 | Pay as you go rate | `overage_cents_per_minute` | Used by the call gate; nothing is charged | `zella_call_gate` | — |
 | Trial | `trial_enabled` | Checkout (payments off) | `zella_owner_billing_checkout_start` | no one-trial-per-business rule (D-48) |
-| Team seats | `team_seats` | Trigger on `business_invitations` insert. **Before: only with a subscription. After: from the plan always; no plan and no subscription = PLAN_REQUIRED** | `zella_team_capacity_trg` → `zella_entitlement_allows` | counts active members only, not pending invitations; members added directly to `business_members` aren't checked |
-| Phone numbers | `phone_numbers` | Trigger on `business_phone_numbers`. **Before: only with a subscription, and moving a number by `business_id` skipped it. After: both fixed** | `zella_phone_capacity_trg` | — |
+| Team seats | `team_seats` | Trigger on `business_invitations` insert. **Before: only with a subscription. After: a saved plan limits it with or without a subscription; no saved plan = no plan-based limit (BIL-8)** | `zella_team_capacity_trg` → `zella_entitlement_allows` | counts active members only, not pending invitations; members added directly to `business_members` aren't checked |
+| Phone numbers | `phone_numbers` | Trigger on `business_phone_numbers`. **Before: only with a subscription, and moving a number by `business_id` skipped it. After: a saved plan limits it always, and a move is counted; no saved plan = no plan-based limit (BIL-8)** | `zella_phone_capacity_trg` | — |
 | Locations | `locations` | **Nowhere**; no locations table (owner decision E8: field hidden) | — | not enforced |
 | Languages | `languages` (`en`, `es`) | Save path: which languages, from the business plan (`zella_language_plan_refusal`, `zella_admin_languages.sql:81`). **Before: count only and unlimited without a plan or subscription; a shared plan allowing 2 allowed Hindi. After: always which ones; no plan = English and Spanish (E2); call time drops languages the plan lacks** | `zella_language_plan_info`, `zella_language_allowance`, `zella_business_language_plan` | a primary language outside the plan is still spoken (only extras are dropped) |
 | Contact limits | `contact_limits` (free JSON) | **Nothing reads it** (only `zella_plan_limits` merges it; no caller uses those keys) | — | dead data until typed fields exist |
@@ -118,8 +118,11 @@ Listed only; nothing here was changed (`BIZ-7`, `NN-4`).
    If the web app with that line is deployed first, no plan can be saved. Applying the guard needs its own approval.
 4. **Offer report value** reads the shared plan's dollar price (O:740-748, reported by O:1043): null for every per-business plan, and
    discounts are recorded but not taken off any charge (no Stripe file uses redemptions).
-5. **New behavior to approve** (built, not applied): seats and numbers refused without a saved plan (PLAN_REQUIRED);
-   offers owner only (billing admins keep pause, end now, archive); one discount a year counts every offer, including
+5. **New behavior to approve** (built, not applied): a business with a saved plan is held to its seats and numbers
+   without a subscription; a business with no saved plan is not limited (BIL-8) and `zella_plan_limit_state` says
+   `no_plan` with `limit: null`. **Once plans are rolled out, the owner decides whether to require a plan** (seats and
+   numbers have no documented default). Offers owner only; **owner call:** billing admins keep pause, end now and
+   archive, so any of them can stop an offer fast; one discount a year counts every offer, including
    custom negotiated deals (owner question 4); with no plan, languages are held to English and Spanish (E2).
 6. **Decisions this pass did not make:** the spending limit on the plan, the contact ceiling values (D-38), the
    approval thresholds for offers, who may cancel or reverse a claim (`billing.manage` today), and whether shared plans
