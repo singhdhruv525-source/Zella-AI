@@ -33,15 +33,28 @@ export const ageTone = (seconds) => (seconds < 86400 ? "neutral" : seconds <= 3 
 export const previewKind = (mime) => (String(mime ?? "").startsWith("image/") ? "image" : "link");
 
 const REFUSAL = {
-  STALE: "Someone else decided this document while you were looking. It's been reloaded with their decision.",
-  REPLACED: "The owner uploaded a newer copy. It's been reloaded so you review the newest one.",
+  STALE: "Someone else decided this document while you were looking. Nothing was changed. The list shows their decision.",
+  REPLACED: "The owner uploaded a newer copy. Nothing was changed. Review the newest copy in the list.",
   NO_CHANGE: "This document already has that decision. Nothing was changed.",
   CHECKS_INCOMPLETE: "Tick all three checks before verifying. Nothing was changed.",
   REASON_REQUIRED: "Write a reason of 10 to 500 characters. The owner sees it. Nothing was changed.",
   NOT_ALLOWED: "Your role can't decide documents. Nothing was changed.",
   MFA_REQUIRED: "Sign in again with two step sign in, then try again. Nothing was changed.",
-  NOT_FOUND: "This document no longer exists. The list has been reloaded.",
+  NOT_FOUND: "This document no longer exists. Nothing was changed.",
   INVALID_INPUT: "That decision couldn't be read. Nothing was changed. Try again.",
 };
+// The answer to a decision was lost (no connection, or the server failed before it answered): the decision may or may
+// not have been saved, so the words claim neither (NN-11). A refusal has a code or a 4xx status and changed nothing.
+export const outcomeUnknown = (e) => !e?.code && !(typeof e?.status === "number" && e.status < 500);
+const UNKNOWN = "We couldn't confirm the decision. It may or may not have been saved. Check the document's status in the list before deciding again.";
 // the server's code in words; anything else keeps the server's own words (already plain)
-export const decideError = (e) => REFUSAL[e?.code] ?? (e?.message || "That didn't work. Nothing was changed. Try again.");
+export const decideError = (e) => REFUSAL[e?.code] ?? (outcomeUnknown(e) ? UNKNOWN : e?.message || "That didn't work. Nothing was changed. Try again.");
+
+// What the list shows (UX-1): a first load that failed is an error, never an empty list; a refresh that failed keeps
+// the last list with a warning.
+export function deskState({ answer, error, loading }) {
+  const rows = Array.isArray(answer?.rows) ? answer.rows : null;
+  if (!rows) return error && !loading ? "error" : "loading";
+  if (error) return "stale";
+  return rows.length ? "ready" : "empty";
+}

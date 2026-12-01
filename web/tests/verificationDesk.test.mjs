@@ -61,3 +61,68 @@ test("a document that can't be shown says so in its own words, with Try again (n
   assert.doesNotMatch(d, /The document can't be shown: \{view\.error\}/);
   assert.match(d, /onClick=\{showAgain\}>Try again<\/button>/);
 });
+
+// review fix pass (screen 2): I1 to I7, M1 to M5
+import { deskState, outcomeUnknown } from "../src/admin/verification.js";
+
+test("I1: a failed first load is an error, never 'Nothing is waiting'; an older server's Unknown action is the fallback", () => {
+  assert.equal(deskState({ answer: null, error: "x", loading: false }), "error");
+  assert.equal(deskState({ answer: null, error: "", loading: true }), "loading");
+  assert.equal(deskState({ answer: { rows: [] }, error: "", loading: false }), "empty");
+  assert.equal(deskState({ answer: { rows: [{ id: 1 }] }, error: "x", loading: false }), "stale");
+  assert.equal(deskState({ answer: { rows: [{ id: 1 }] }, error: "", loading: false }), "ready");
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /isUnknownAction\(e\)\) \{ setAnswer\(\{ available: false \}\)/);
+});
+
+test("M1: rows from the previous list can't be opened while the next one loads", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /const current = answer\?\.status === undefined \|\| answer\.status === asked;/);
+  assert.match(d, /const rows = current && Array\.isArray\(answer\?\.rows\) \? answer\.rows : \[\];/);
+});
+
+test("I2: the list chips move with the arrow keys, Home and End", () => {
+  assert.match(src("admin/VerificationDesk.jsx"), /onKeyDown=\{chipKeys\}/);
+});
+
+test("I3: the panel isn't sticky; the decision bar stays in view", () => {
+  const css = src("admin/spaces/spaces.css");
+  assert.match(css, /\.sp-docpanel \{[^}]*position: relative;[^}]*\}/);
+  assert.match(css, /\.sp-doc-decide \{[^}]*position: sticky;[^}]*bottom: 0;/);
+});
+
+test("I4: focus moves to the document on open, back to its row on Back, to the notice after a decision", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /<h2 id="sp-doc-title" tabIndex=\{-1\} ref=\{titleRef\}>/);
+  assert.match(d, /rowRefs\.current\.get\(id\)\?\.focus\(\)/);
+  assert.match(d, /noticeRef\.current\?\.focus\(\)/);
+});
+
+test("I5: a decision whose answer was lost says so, and never claims either outcome", () => {
+  assert.equal(outcomeUnknown({ status: 400, message: "x" }), false);
+  assert.equal(outcomeUnknown({ code: "STALE" }), false);
+  assert.equal(outcomeUnknown(new TypeError("Failed to fetch")), true);
+  assert.equal(outcomeUnknown({ status: 502 }), true);
+  assert.match(decideError(new TypeError("Failed to fetch")), /couldn't confirm/);
+  assert.doesNotMatch(decideError(new TypeError("Failed to fetch")), /Nothing was changed/);
+});
+
+test("I6: a file that isn't an image asks for its one minute link only when the admin opens it", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /if \(kind !== "image"\) return undefined;/);
+  assert.match(d, /window\.open\("", "_blank"\)/);
+});
+
+test("I7: a rejected document can ask the owner for a new copy, as Missing documents does", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /callOwnerFunction\("document_request", \{ businessId: doc\.business_id \}\)/);
+  assert.match(d, /documentRequestNotice\(r\)/);
+  assert.match(d, /"Ask for a new copy"/);
+});
+
+test("M2, M3, M5: Refresh reaches Missing documents; no claimed reload; a broken image says it can't be shown", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /<MissingDocuments key=\{refreshKey\}/);
+  assert.match(d, /onError=\{\(\) => setView\(\{ url: "", error: "failed", loading: false \}\)\}/);
+  for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.doesNotMatch(decideError({ code }), /been reloaded|has been reloaded/, code);
+});
