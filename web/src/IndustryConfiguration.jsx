@@ -983,7 +983,7 @@ export default function IndustryConfiguration() {
             {visited.has("safety") && (
               <div {...panel("safety")} hidden={section !== "safety"}>
                 {paged ? (
-                  <SafetyLines key={selected.id} industryId={selected.id} name={selected.name} read={versionsRead} isOwner={isOwner}
+                  <SafetyLines key={selected.id} industryId={selected.id} name={selected.name} isOwner={isOwner}
                     onDirtyChange={setSafetyDirty} onSaved={(words) => { setNotice(words); refreshAll(); }} />
                 ) : (
                   <section className="wiz-section">

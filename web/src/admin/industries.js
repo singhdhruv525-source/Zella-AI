@@ -256,3 +256,25 @@ export function draftSections(saved, draft, identityDirty, recordsDirty = false,
   }
   return SECTIONS.map((s) => s.key).filter((k) => out.has(k));
 }
+
+// industry_safety_lines, read for the Safety lines tab: the lines in force (the current version's), what the AI
+// receptionist reads today when that differs (a published version no business has accepted yet), the draft's lines,
+// where the editor starts (the draft's, else the current ones, never blank by accident), and the version the save must
+// name (expectedRevision and expectedVersion), so a save based on lines the editor never loaded is refused. null: the
+// answer can't be read.
+export function safetyView(answer) {
+  if (!answer || typeof answer !== "object" || !Number.isInteger(answer.current_version)) return null;
+  const inForce = answer.current_safety_lines ?? null;
+  const live = answer.live_safety_lines ?? null;
+  const d = answer.draft && typeof answer.draft === "object" ? answer.draft : null;
+  return {
+    inForce, liveDiffers: live !== inForce, live, draft: d ? d.safety_lines ?? null : null,
+    start: (d ? d.safety_lines : inForce) ?? "",
+    expected: d ? { expectedRevision: d.revision, expectedVersion: d.base_version } : { expectedRevision: 0, expectedVersion: answer.current_version },
+  };
+}
+
+export function safetyError(error) {
+  if (error?.code === "STALE") return "Someone changed these safety lines while you were editing. Nothing was saved. Reload to see their version.";
+  return industryError(error);
+}

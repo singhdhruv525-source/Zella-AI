@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SECTIONS, PAGE_SIZE, chipOptions, diffLines, industryError, launchChips, pageRequest, publishedWords, statusCheck, versionsWords, readiness, offeredWords, saveWords, deskState, draftSections, headCount, launchState, listRows, readIndustryPage, rowOf, chipKeyTarget,
+  SECTIONS, PAGE_SIZE, safetyError, safetyView, chipOptions, diffLines, industryError, launchChips, pageRequest, publishedWords, statusCheck, versionsWords, readiness, offeredWords, saveWords, deskState, draftSections, headCount, launchState, listRows, readIndustryPage, rowOf, chipKeyTarget,
 } from "../src/admin/industries.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -332,4 +332,35 @@ test("the backend wired in: industry_page first with the fallback, versions, sta
   // the direct save tabs keep saving through industry_save, and their note stays true
   assert.match(page, /callOwnerFunction\("industry_save"/);
   assert.match(page, /reach every business in this industry at once/);
+});
+
+test("safety lines: what is in force, what the receptionist reads today, the draft, and the version the save checks", () => {
+  const noDraft = safetyView({ industry_id: "d", current_version: 2, current_safety_lines: "Never advise.", live_safety_lines: "Never advise.", draft: null });
+  assert.deepEqual(noDraft, { inForce: "Never advise.", liveDiffers: false, live: "Never advise.", draft: null, start: "Never advise.",
+    expected: { expectedRevision: 0, expectedVersion: 2 } });
+  const drafted = safetyView({ current_version: 2, current_safety_lines: "B", live_safety_lines: "A",
+    draft: { id: "x", revision: 4, base_version: 2, safety_lines: "C" } });
+  assert.equal(drafted.liveDiffers, true);
+  assert.equal(drafted.draft, "C");
+  assert.equal(drafted.start, "C");
+  assert.deepEqual(drafted.expected, { expectedRevision: 4, expectedVersion: 2 });
+  // a draft that clears the lines starts empty on purpose; no lines anywhere is empty, never invented
+  assert.equal(safetyView({ current_version: 1, current_safety_lines: "B", live_safety_lines: "B", draft: { revision: 1, base_version: 1, safety_lines: null } }).start, "");
+  assert.equal(safetyView({ current_version: 1, current_safety_lines: null, live_safety_lines: null, draft: null }).start, "");
+  assert.equal(safetyView(null), null);
+  assert.equal(safetyView({ draft: null }), null);   // no version: unreadable
+});
+
+test("safety lines refusals: STALE says someone changed them and nothing was saved", () => {
+  assert.equal(safetyError({ code: "STALE", message: "x" }), "Someone changed these safety lines while you were editing. Nothing was saved. Reload to see their version.");
+  assert.equal(safetyError({ code: "OWNER_ONLY", message: "Only a Zella Voice owner can do this. Nothing was changed." }), "Only a Zella Voice owner can do this. Nothing was changed.");
+});
+
+test("the safety lines tab reads industry_safety_lines, saves the version it loaded, and knows an older server", () => {
+  const v = src("admin/IndustryVersions.jsx");
+  assert.match(v, /callOwnerFunction\("industry_safety_lines", \{ industryId \}\)/);
+  assert.match(v, /\.\.\.view\.expected/);
+  assert.match(v, /isUnknownAction\(/);
+  assert.match(v, /What the AI receptionist reads today/);
+  assert.doesNotMatch(v, /what you save replaces them in the draft/);
 });

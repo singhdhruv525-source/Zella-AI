@@ -8,7 +8,8 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Pill } from "../OwnerOverview";
 import { useDialogFocus } from "../useDialogFocus";
 import { SheetGrip } from "../navigation/SheetGrip";
-import { diffLines, industryError, launchState, publishedWords, statusCheck, versionsWords } from "./industries.js";
+import { isUnknownAction } from "../businessList.js";
+import { diffLines, industryError, launchState, publishedWords, safetyError, safetyView, statusCheck, versionsWords } from "./industries.js";
 
 const when = (v) => (v ? new Date(v).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "");
 
@@ -203,70 +204,101 @@ function PublishDialog({ industryId, name, diff, onClose, onPublished }) {
   );
 }
 
-// Safety lines: read only for everyone but a Zella Voice owner, who edits them inside a draft
-// (industry_safety_lines_save, with a reason and, for a regulated industry, counsel's review confirmed).
-export function SafetyLines({ industryId, name, read, isOwner, onSaved, onDirtyChange }) {
-  const { diff, state } = read;
-  const section = (diff?.sections ?? []).find((x) => x.section === "safety_rules");
-  const inDraft = section ? section.after ?? "" : null;   // null: no draft, so the text isn't on this page
+// Safety lines: read through industry_safety_lines (the lines in force, what the receptionist reads today, the draft's).
+// Read only for everyone but a Zella Voice owner, who edits them inside a draft (industry_safety_lines_save, with a
+// reason, counsel's review for a regulated industry, and the version the editor loaded, so a save never overwrites
+// lines it didn't show). An older server without the read can't show them, so editing is off there.
+export function SafetyLines({ industryId, name, isOwner, onSaved, onDirtyChange }) {
+  const [read, setRead] = useState({ status: "loading", answer: null, error: "" });
+  const [tick, setTick] = useState(0);
   const [text, setText] = useState(null);
   const [reason, setReason] = useState("");
   const [legal, setLegal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const shown = text ?? inDraft ?? "";
-  const changed = text !== null && text !== (inDraft ?? "");
+  useEffect(() => {
+    let live = true;
+    callOwnerFunction("industry_safety_lines", { industryId })
+      .then((a) => live && setRead(safetyView(a) ? { status: "ready", answer: a, error: "" } : { status: "error", answer: null, error: "The answer couldn't be read." }))
+      .catch((e) => live && setRead(isUnknownAction(e) ? { status: "older", answer: null, error: "" } : { status: "error", answer: null, error: industryError(e) }));
+    return () => { live = false; };
+  }, [industryId, tick]);
+  const reload = () => { setRead({ status: "loading", answer: null, error: "" }); setText(null); setProblem(""); setTick((t) => t + 1); };
+  const view = read.status === "ready" ? safetyView(read.answer) : null;
+  const shown = text ?? view?.start ?? "";
+  const changed = Boolean(view) && text !== null && text !== view.start;
   useEffect(() => {
     onDirtyChange?.(changed);
     return () => onDirtyChange?.(false);
   }, [changed, onDirtyChange]);
+  const hasDraft = Boolean(view) && view.expected.expectedRevision > 0;
+  const regulated = Boolean(read.answer?.regulated);
 
   async function save() {
     const why = reason.trim();
-    if (why.length < 10 || why.length > 500) return setProblem("Say why, in 10 to 500 characters. It goes in the audit log. Nothing was changed.");
-    if (diff.regulated && !legal) return setProblem("This industry is regulated. Confirm that counsel reviewed the safety lines. Nothing was changed.");
+    if (why.length < 10 || why.length > 500) return setProblem("Say why, in 10 to 500 characters. It goes in the audit log. Nothing was saved.");
+    if (regulated && !legal) return setProblem("This industry is regulated. Confirm that counsel reviewed the safety lines. Nothing was saved.");
     setBusy(true); setProblem("");
     try {
       await callOwnerFunction("industry_safety_lines_save", {
-        industryId, expectedRevision: diff.draft?.revision ?? 0, safetyLines: shown.trim() ? shown : null, reason: why, legalReviewConfirmed: legal,
+        industryId, ...view.expected, safetyLines: shown.trim() ? shown : null, reason: why, legalReviewConfirmed: legal,
       });
-      setText(null); setReason(""); setLegal(false);
+      setReason(""); setLegal(false);
       onSaved(`Safety lines saved in the draft of ${name}. No business has changed.`);
-    } catch (e) { setProblem(industryError(e)); }
+      reload();
+    } catch (e) { setProblem(safetyError(e)); }
     finally { setBusy(false); }
   }
 
+  const lines = (value, empty) => <pre className="ind-lines-text">{value || empty}</pre>;
   return (
-    <section className="wiz-section">
+    <section className="wiz-section" aria-busy={read.status === "loading"}>
       <div className="wiz-section-head">
         <div>
           <h3>Safety lines</h3>
           <p>What the AI receptionist never says or does in {name}. Only a Zella Voice owner changes them, with legal review for regulated industries.</p>
         </div>
-        <Pill tone="neutral">{isOwner ? "Saved in a draft" : "Read only"}</Pill>
+        <Pill tone="neutral">{isOwner && view ? "Saved in a draft" : "Read only"}</Pill>
       </div>
-      {state === "loading" && !diff ? <p className="op-muted" role="status">Loading safety lines…</p>
-        : !diff ? <p className="owner-form-error" role="alert">Safety lines didn't load. Nothing was changed.</p>
-        : !isOwner ? (
-          inDraft !== null ? <pre className="ind-lines-text">{inDraft || "None in the draft."}</pre>
-            : <p className="op-muted">The published safety lines aren't shown on this page yet.</p>
+      {read.status === "loading" ? <p className="op-muted" role="status">Loading safety lines…</p>
+        : read.status === "older" ? <p className="op-muted">Safety lines can't be shown on this page yet. This server needs the latest Zella Voice update. Editing is off until then.</p>
+        : read.status === "error" ? (
+          <p className="owner-form-error" role="alert">Safety lines didn't load. {read.error} <button type="button" className="op-link" onClick={reload}>Try again</button></p>
         ) : (
           <>
-            {inDraft === null && <p className="op-muted">No draft yet. Saving starts one. The published safety lines aren't shown on this page yet, so what you save replaces them in the draft; check "What changes" on Overview before publishing.</p>}
-            <label className="owner-field"><span>Safety lines</span>
-              <textarea rows={8} maxLength={4000} value={shown} disabled={busy} onChange={(e) => setText(e.target.value)} />
-            </label>
-            <label className="owner-field"><span>Reason</span>
-              <input value={reason} maxLength={500} disabled={busy} onChange={(e) => setReason(e.target.value)} />
-            </label>
-            {diff.regulated && (
-              <label className="ind-check"><input type="checkbox" checked={legal} disabled={busy} onChange={(e) => setLegal(e.target.checked)} /> Counsel reviewed these safety lines</label>
+            <h4 className="ind-lines-head">In force, version {read.answer.current_version}</h4>
+            {lines(view.inForce, "No safety lines in this version.")}
+            {view.liveDiffers && (
+              <>
+                <h4 className="ind-lines-head">What the AI receptionist reads today</h4>
+                <p className="op-muted">Businesses haven't accepted version {read.answer.current_version} yet, so the receptionist still reads these.</p>
+                {lines(view.live, "No safety lines.")}
+              </>
             )}
-            {problem && <p className="owner-form-error" role="alert">{problem}</p>}
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" disabled={busy || !changed} onClick={() => { setText(null); setProblem(""); }}>Discard</button>
-              <button type="button" className="owner-primary-button" disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : "Save to draft"}</button>
-            </div>
+            {hasDraft && !isOwner && (
+              <>
+                <h4 className="ind-lines-head">In the draft</h4>
+                {lines(view.draft, "The draft removes the safety lines.")}
+              </>
+            )}
+            {isOwner && (
+              <>
+                <label className="owner-field"><span>{hasDraft ? "Safety lines in the draft" : "Safety lines for a new draft"}</span>
+                  <textarea rows={8} maxLength={4000} value={shown} disabled={busy} onChange={(e) => setText(e.target.value)} />
+                </label>
+                <label className="owner-field"><span>Reason</span>
+                  <input value={reason} maxLength={500} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+                </label>
+                {regulated && (
+                  <label className="ind-check"><input type="checkbox" checked={legal} disabled={busy} onChange={(e) => setLegal(e.target.checked)} /> Counsel reviewed these safety lines</label>
+                )}
+                {problem && <p className="owner-form-error" role="alert">{problem} {/Reload/.test(problem) && <button type="button" className="op-link" onClick={reload}>Reload</button>}</p>}
+                <div className="ic-actions">
+                  <button type="button" className="owner-secondary-button" disabled={busy || !changed} onClick={() => { setText(null); setProblem(""); }}>Discard</button>
+                  <button type="button" className="owner-primary-button" disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : "Save to draft"}</button>
+                </div>
+              </>
+            )}
           </>
         )}
       <p className="op-muted">Saving here changes no business. A draft reaches businesses only as a published version they accept, and accepting isn't built yet.</p>

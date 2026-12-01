@@ -222,3 +222,4 @@
 }
 .ind-draft > * { min-width: 0; }
 .ind-eval .op-pill { white-space: normal; }
+.ind-lines-head { margin: var(--zella-space-2) 0 0; font-size: 14px; color: var(--zella-text); }
