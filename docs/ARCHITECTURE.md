@@ -1512,9 +1512,9 @@ Each business's plan is set by the Zella Voice team in Create Business (§18.6, 
 
 **Where the limits are checked (built, not applied: `sql/zella_plan_limits_closed.sql`, 1 Dec 2026).** Seats, phone
 numbers and languages are read from the business's own saved plan whether or not a subscription exists; a shared plan
-applies only through a subscription to a business without a plan of its own. A business with no saved plan and no
-subscription can't invite staff or add a number (`PLAN_REQUIRED`: these limits have no default, §9.3 item 8) and is held
-to English and Spanish (E2). Languages are checked by which ones, not only how many. A number moved to another business
+applies only through a subscription to a business without a plan of its own. A business with no saved plan has no
+plan-based seat or number limit (`BIL-8`; `zella_plan_limit_state` reports `no_plan` with a null limit) and is held to
+English and Spanish (E2). Whether to require a plan once plans are rolled out is the owner's decision. Languages are checked by which ones, not only how many. A number moved to another business
 is counted there. Locations, contact limits, the spending limit and the other `BIL-8` quantities are not enforced yet
 (`docs/admin/PLANS_BACKEND_MAP.md` §5).
 

@@ -5,14 +5,17 @@
 -- business_id skipped the check, and languages were counted (a two-language plan allowed Hindi) and unlimited without a
 -- subscription.
 -- After:
---   zella_entitlement_allows(business, key, add): the limit is the plan in force (zella_plan_limits: the business's own
---     plan version, else a shared plan through its subscription). No limit known (no plan of its own, no subscription,
---     a shared plan without that key, or an unreadable value) = refused. Usage is counted in the subscription's period,
---     or the calendar month without one (seats and numbers are current counts either way).
---   zella_team_capacity_trg / zella_phone_capacity_trg: refuse PLAN_REQUIRED when the business has no plan of its own
---     and no subscription (seats and numbers have no documented default: ARCHITECTURE §9.3 item 8, REQ-BIL-01), else
---     TEAM_LIMIT_REACHED / PHONE_NUMBER_LIMIT_REACHED as before. Owner invitations are still never counted. The phone
---     trigger now also runs when business_id changes (an active number moved to another business is counted there).
+--   zella_entitlement_allows(business, key, add): a business with a saved plan of its own is limited by that plan (the
+--     version in force, zella_plan_limits) whether or not a subscription exists; a missing or unreadable value there is
+--     refused (SEC-9). A business with no saved plan keeps today's behavior: no plan-based limit (BIL-8: "until plans
+--     exist, the documented defaults apply and no plan-based limit is enforced"), or its shared plan's through a
+--     subscription. Usage is counted in the subscription's period, or the calendar month without one.
+--   zella_phone_capacity_trg: also runs when business_id changes (an active number moved to another business is counted
+--     there). Refusal codes are unchanged (TEAM_LIMIT_REACHED, PHONE_NUMBER_LIMIT_REACHED).
+--   zella_plan_limit_state(business) (new, read only; a member of that business or an admin with billing.view): what is
+--     enforced, so screens never show a number that isn't: { status: plan | shared_plan | no_plan, plan_version,
+--     team_seats: { limit, used }, phone_numbers: { limit, used }, languages: { limit, allowed } }. With no_plan, the
+--     seat and number limits are null ("No plan saved, so no limit is enforced").
 --   zella_language_plan_info: every source names its languages. Own plan: its languages (unchanged). Shared plan: English
 --     and Spanish (E2) up to its count; an unreadable count is English only. No plan and no subscription: English and
 --     Spanish, 2 (E2, the platform's own limit until plans add more). allowance is never null.
@@ -23,8 +26,8 @@
 -- existing shared plan. Each function must be production's version (md5 below, read from the isolated copy built by
 -- tests/lib/build_live.sh) or exactly this file's, otherwise VERSION_MISMATCH and nothing changes; the originals are
 -- archived in zella_function_archive. Safe to run twice.
--- Who is affected: a business with no saved plan can't invite staff or activate a number until its plan is saved; a
--- business over its own plan's seats or numbers can't add more (nothing existing is removed or switched off).
+-- Who is affected: only a business with a saved plan and no subscription that is over its plan's seats or numbers (it
+-- can't add more; nothing existing is removed or switched off). Businesses with no saved plan are not limited.
 -- Needs the owner's approval before it is applied to production. Rollback: sql/rollback/zella_plan_limits_closed_rollback.sql.
 -- Tests: tests/plan_limits_closed/run.sh.
 begin;
@@ -32,9 +35,8 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "71a1b5e02bec12fd51cec23cc9dde8b6"],
-    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "bb23e60619175afd02f825d045c7a8c0"],
-    "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "9741183e12b470c6ea8a4b699b9c5d56"],
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "bc8c784d985dce043ad09aae75063518"],
+    "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "67edf31ddc3fba7f23bdd8e32aca42bd"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
     "public.zella_business_language_plan(uuid)": ["199aa9a1b62fb2ef519e04e1b6547ac4", "4eb32357c9ce4356d05fb8b7174c8921"]
@@ -43,6 +45,10 @@ begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_language_family(text)') is null
      or to_regprocedure('public.zella_plan_limits(uuid)') is null then
     raise exception 'VERSION_MISMATCH: zella_function_archive, zella_language_family or zella_plan_limits is missing';
+  end if;
+  if to_regprocedure('public.zella_plan_limit_state(uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '66bd323578005c04d362f121ad1f7dca' then
+    raise exception 'VERSION_MISMATCH: a different zella_plan_limit_state already exists';
   end if;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
@@ -62,34 +68,23 @@ create or replace function public.zella_entitlement_allows(p_business_id uuid, p
  stable security definer
  set search_path to 'public'
 as $function$
-declare s public.subscriptions; v_raw text; v_limit numeric; v_used numeric;
+declare b public.business_plans; s public.subscriptions; v_raw text; v_limit numeric; v_used numeric;
 begin
-  -- the plan in force: the business's own saved plan, else a shared plan through its subscription (zella_plan_limits);
-  -- no limit known = refused, never unlimited (SEC-9, BIL-8) /* zella_plan_limits_closed */
-  v_raw := public.zella_plan_limits(p_business_id) ->> p_key;
-  if v_raw is null or v_raw !~ '^\s*[0-9]{1,9}(\.[0-9]+)?\s*$' then return false; end if;
-  v_limit := v_raw::numeric;
+  b := public.zella_billing_plan_current(p_business_id);
   s := public.zella_current_subscription(p_business_id);
+  v_raw := public.zella_plan_limits(p_business_id) ->> p_key;
+  if b.id is not null then
+    -- a saved plan of its own limits the business with or without a subscription; a missing or unreadable value is
+    -- refused, never unlimited (SEC-9) /* zella_plan_limits_closed */
+    if v_raw is null or v_raw !~ '^\s*[0-9]{1,9}(\.[0-9]+)?\s*$' then return false; end if;
+  else
+    -- no saved plan: no plan-based limit (BIL-8), or the shared plan's through a subscription, as before
+    if s.id is null or v_raw is null or v_raw !~ '^\s*[0-9]{1,9}(\.[0-9]+)?\s*$' then return true; end if;
+  end if;
+  v_limit := v_raw::numeric;
   v_used := coalesce((public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
                        coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month')) ->> p_key)::numeric, 0);
   return v_used + coalesce(p_add, 0) <= v_limit;
-end $function$;
-
-create or replace function public.zella_team_capacity_trg()
- returns trigger
- language plpgsql
- security definer
- set search_path to 'public'
-as $function$
-begin
-  if new.role <> 'owner' and not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
-    -- no plan of its own and no subscription: seats have no default (ARCHITECTURE §9.3 item 8) /* zella_plan_limits_closed */
-    if public.zella_billing_plan_current(new.business_id) is null and public.zella_current_subscription(new.business_id) is null then
-      raise exception 'PLAN_REQUIRED';
-    end if;
-    raise exception 'TEAM_LIMIT_REACHED';
-  end if;
-  return new;
 end $function$;
 
 create or replace function public.zella_phone_capacity_trg()
@@ -102,9 +97,6 @@ begin
   -- also when an active number is moved to another business: it is counted there /* zella_plan_limits_closed */
   if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active' or old.business_id is distinct from new.business_id)
      and not public.zella_entitlement_allows(new.business_id, 'phone_numbers', 1) then
-    if public.zella_billing_plan_current(new.business_id) is null and public.zella_current_subscription(new.business_id) is null then
-      raise exception 'PLAN_REQUIRED';
-    end if;
     raise exception 'PHONE_NUMBER_LIMIT_REACHED';
   end if;
   return new;
@@ -165,18 +157,44 @@ begin
   execute replace(d, v_old, v_new);
 end $$;
 
+create or replace function public.zella_plan_limit_state(p_business_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric;
+begin
+  if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner','admin','manager','staff','viewer'])
+                                or public.zella_admin_can('billing.view')) then raise exception 'NOT_ALLOWED'; end if;
+  b := public.zella_billing_plan_current(p_business_id);
+  s := public.zella_current_subscription(p_business_id);
+  l := public.zella_plan_limits(p_business_id);
+  i := public.zella_language_plan_info(p_business_id);
+  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
+                                 coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month'));
+  v_status := case when b.id is not null then 'plan' when s.id is not null then 'shared_plan' else 'no_plan' end;
+  -- the limit the database enforces, or null when none is (never a number that isn't enforced)
+  if v_status <> 'no_plan' and l ->> 'team_members' ~ '^\s*[0-9]{1,9}\s*$' then v_seat := (l ->> 'team_members')::numeric;
+  elsif v_status = 'plan' then v_seat := 0; end if;   -- a saved plan without a value refuses every seat
+  if v_status <> 'no_plan' and l ->> 'phone_numbers' ~ '^\s*[0-9]{1,9}\s*$' then v_num := (l ->> 'phone_numbers')::numeric;
+  elsif v_status = 'plan' then v_num := 0; end if;
+  return jsonb_build_object('status', v_status, 'plan_version', b.version,
+    'team_seats', jsonb_build_object('limit', v_seat, 'used', coalesce((u ->> 'team_members')::int, 0)),
+    'phone_numbers', jsonb_build_object('limit', v_num, 'used', coalesce((u ->> 'phone_numbers')::int, 0)),
+    'languages', jsonb_build_object('limit', (i ->> 'allowance')::int, 'allowed', i -> 'plan_languages'));
+end $$;
+revoke all on function public.zella_plan_limit_state(uuid) from public, anon;
+grant execute on function public.zella_plan_limit_state(uuid) to authenticated, service_role;
+
 drop trigger if exists zella_phone_capacity_trg on public.business_phone_numbers;
 create trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_phone_capacity_trg();
 
 do $$
 declare s text; known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": "71a1b5e02bec12fd51cec23cc9dde8b6",
-    "public.zella_team_capacity_trg()": "bb23e60619175afd02f825d045c7a8c0",
-    "public.zella_phone_capacity_trg()": "9741183e12b470c6ea8a4b699b9c5d56",
+    "public.zella_entitlement_allows(uuid,text,numeric)": "bc8c784d985dce043ad09aae75063518",
+    "public.zella_phone_capacity_trg()": "67edf31ddc3fba7f23bdd8e32aca42bd",
     "public.zella_language_plan_info(uuid)": "7307826cf5a789171541815e319d73b8",
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
-    "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921"
+    "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",
+    "public.zella_plan_limit_state(uuid)": "66bd323578005c04d362f121ad1f7dca"
   }';
 begin
   for s in select jsonb_object_keys(known) loop
