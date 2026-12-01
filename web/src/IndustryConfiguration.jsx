@@ -15,8 +15,12 @@ import { emptyAutomations } from "./industryAutomations";
 import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import { useMedia } from "./admin/spaces/media.js";
+import { isUnknownAction } from "./businessList.js";
+import { IndustryStatus, SafetyLines, VersionsPanel } from "./admin/IndustryVersions.jsx";
+import { useDraftDiff } from "./admin/useDraftDiff.js";
 import {
-  BOOKING_LABELS, SECTIONS, chipKeyTarget, chipOptions, deskState, draftSections, headCount, launchState, listRows, offeredWords, readiness, saveWords,
+  BOOKING_LABELS, SECTIONS, chipKeyTarget, chipOptions, deskState, draftSections, headCount, launchChips, launchState, listRows, offeredWords, pageRequest,
+  readIndustryPage, readiness, saveWords,
 } from "./admin/industries.js";
 
 // The Industries desk (admin redesign, page 4): the list on the left, the chosen industry beside it from 1100 px, or as
@@ -132,6 +136,13 @@ export default function IndustryConfiguration() {
   const [loaded, setLoaded] = useState(false);   // a list has loaded once: a failed refresh keeps it (stale)
   const [section, setSection] = useState("overview");
   const [recordsDirty, setRecordsDirty] = useState(false);   // the record types card has unsaved changes
+  const [safetyDirty, setSafetyDirty] = useState(false);     // the safety lines editor has unsaved changes
+  // industry_page (docs/admin/INDUSTRIES_BACKEND.md): the list from the server, paged, with exact counts. mode null
+  // while the first answer is awaited, false on a server or database without it (then today's list is used).
+  const [pageRead, setPageRead] = useState({ mode: null, answer: null, error: "", key: "" });
+  const [launchChip, setLaunchChip] = useState("all");
+  const [pageNo, setPageNo] = useState(0);
+  const [pageTick, setPageTick] = useState(0);
   const [recordsInfo, setRecordsInfo] = useState({ id: null });   // what the record types card loaded, for Ready to sell
   const [visitedFor, setVisitedFor] = useState({ id: null, keys: [] });   // sections opened for this industry stay mounted
   const titleRef = useRef(null);
@@ -144,6 +155,37 @@ export default function IndustryConfiguration() {
   }, []);
 
   const selected = industries.find((i) => i.id === selectedId) || null;
+
+  // the list read: industry_page first; a server without the action, or a database without the function, falls back
+  // to industries_list (isUnknownAction, available false). Search waits a moment after typing.
+  const pageKey = JSON.stringify(pageRequest({ chip: launchChip, q: filter, page: pageNo }));
+  useEffect(() => {
+    if (pageRead.mode === false) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      callOwnerFunction("industry_page", pageRequest({ chip: launchChip, q: filter, page: pageNo }))
+        .then((a) => {
+          if (!live) return;
+          const read = readIndustryPage(a);
+          if (read?.available === false) return setPageRead({ mode: false, answer: null, error: "", key: pageKey });
+          if (!read) return setPageRead((r) => ({ ...r, mode: r.mode ?? true, error: "The list answer couldn't be read.", key: pageKey }));
+          setPageRead({ mode: true, answer: read, error: "", key: pageKey });
+        })
+        .catch((e) => {
+          if (!live) return;
+          if (isUnknownAction(e)) return setPageRead({ mode: false, answer: null, error: "", key: pageKey });
+          setPageRead((r) => ({ ...r, mode: r.mode ?? true, error: friendlyError(e), key: pageKey }));
+        });
+    }, pageRead.answer ? 250 : 0);
+    return () => { live = false; clearTimeout(timer); };
+    // pageRead.mode and answer are read only to choose the delay; the request depends on the filters and the tick
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageKey, pageTick]);
+  const paged = pageRead.mode === true;
+  const versionsRead = useDraftDiff(selectedId, paged);
+  const isOwner = me?.role === "zella_owner";
+  const canConfigure = Boolean(me?.permissions?.includes("platform.configure"));
+  const refreshAll = () => { setPageTick((t) => t + 1); versionsRead.reload(); };
 
   // Counts what the person does in the editor (edits and switching industry), so a list answer that arrives after
   // they changed something never replaces their work.
@@ -203,7 +245,7 @@ export default function IndustryConfiguration() {
     return JSON.stringify(toDraft(selected)) !== JSON.stringify(draft);
   }, [selected, draft]);
   // anything unsaved on the page, the colors card included: switching industry or reloading asks first
-  const unsaved = dirty || identityDirty || recordsDirty;
+  const unsaved = dirty || identityDirty || recordsDirty || safetyDirty;
   // leaving the page (side menu, Back, a link) with unsaved edits asks first, like the business wizard (UX-5)
   const unsavedRef = useRef(false);
   useEffect(() => { unsavedRef.current = unsaved; }, [unsaved]);
@@ -240,7 +282,8 @@ export default function IndustryConfiguration() {
     const industry = id ? industries.find((i) => i.id === id) : null;
     if (!id && selectedId) focusRow.current = selectedId;
     changesRef.current += 1;
-    setSelectedId(industry ? id : null);
+    // a row from industry_page whose settings didn't come with industries_list opens as "didn't load", not nothing
+    setSelectedId(id || null);
     setDraftState(industry ? toDraft(industry) : null);
     setNotice("");
   }
@@ -289,6 +332,7 @@ export default function IndustryConfiguration() {
       setPendingReload(true);
       return;
     }
+    refreshAll();
     load(selectedId);
   }
 
@@ -296,6 +340,7 @@ export default function IndustryConfiguration() {
     setPendingReload(false);
     setIdentityReset((n) => n + 1);
     setNotice("");
+    refreshAll();
     load(selectedId);
   }
 
@@ -343,7 +388,8 @@ export default function IndustryConfiguration() {
         reason,
         ...(industryData ? { bookingModel: draft.bookingModel || null, automationDefaults: draft.automationDefaults } : {}),
       });
-      setNotice(`${selected.name} saved.`);
+      setNotice(`${selected.name} saved. It reached every business in ${selected.name} at once.`);
+      refreshAll();
       await load(selectedId);
     } finally {
       setSaving(false);
@@ -370,7 +416,8 @@ export default function IndustryConfiguration() {
       const data = await callOwnerFunction("industry_create", newIndustry);
       setCreating(false);
       setNewIndustry({ name: "", description: "", copyFromId: "" });
-      setNotice(`${data.name} created${data.modules ? ` with ${data.modules} modules` : ""}.`);
+      setNotice(`${data.name} added${data.modules ? ` with ${data.modules} modules` : ""}.`);
+      refreshAll();
       await load(data.industryId);
     } catch (err) {
       setError(friendlyError(err));
@@ -379,15 +426,24 @@ export default function IndustryConfiguration() {
     }
   }
 
-  const chips = chipOptions(industries, { industryData });
-  const chipNow = chips.some((c) => c.key === chip) ? chip : "all";
-  const rows = listRows(industries, { chip: chipNow, q: filter });
-  const state = deskState({ loading, loadFailed, loaded, count: industries.length });
+  const pageAnswer = paged ? pageRead.answer : null;
+  const chips = paged ? launchChips(pageAnswer?.totals) : chipOptions(industries, { industryData });
+  const chipNow = paged ? launchChip : chips.some((c) => c.key === chip) ? chip : "all";
+  const setChipNow = (key) => { if (paged) { setLaunchChip(key); setPageNo(0); } else setChip(key); };
+  const rows = paged ? pageAnswer?.rows ?? [] : listRows(industries, { chip: chipNow, q: filter });
+  const state = paged
+    ? deskState({ loading: !pageAnswer || pageRead.key !== pageKey, loadFailed: Boolean(pageRead.error), loaded: Boolean(pageAnswer), count: pageAnswer?.totals?.all ?? pageAnswer?.total ?? 0 })
+    : pageRead.mode === null ? "loading" : deskState({ loading, loadFailed, loaded, count: industries.length });
+  const pageRow = paged ? pageAnswer?.rows.find((r) => r.id === selectedId) : null;
+  const businessesFact = pageRow?.businesses != null ? pageRow.using
+    : versionsRead.diff?.businesses_affected ? `${versionsRead.diff.businesses_affected.total.toLocaleString("en-US")}, ${versionsRead.diff.businesses_affected.live.toLocaleString("en-US")} live`
+    : Number.isInteger(selected?.businessCount) ? selected.businessCount.toLocaleString("en-US") : "Not counted";
+  const total = paged ? pageAnswer?.totals?.all ?? null : industries.length;
   const terms = draft?.terminology || {};
   const voice = terms.voice || {};
   const activeModules = draft?.modules.filter((m) => m.isActive).length ?? 0;
   const isOpen = creating || Boolean(selected && draft);
-  const unsavedTabs = selected && draft ? draftSections(toDraft(selected), draft, identityDirty, recordsDirty) : [];
+  const unsavedTabs = selected && draft ? draftSections(toDraft(selected), draft, identityDirty, recordsDirty, safetyDirty) : [];
   // the list is one tab stop (roving): the open row, else the first
   const rovingId = rows.some((r) => r.id === selectedId) ? selectedId : rows[0]?.id;
   const rowKeys = (e) => {
@@ -406,7 +462,7 @@ export default function IndustryConfiguration() {
     const n = chipKeyTarget(e.key, i, chips.length);
     if (n === null) return;
     e.preventDefault();
-    setChip(chips[n].key);
+    setChipNow(chips[n].key);
     e.currentTarget.querySelectorAll('[role="radio"]')[n]?.focus();
   };
 
@@ -449,7 +505,7 @@ export default function IndustryConfiguration() {
       <div className="sp-bpage-head sp-vdesk-head">
         <div className="sp-vdesk-title">
           <h1 className="sp-bpage-title">Industries</h1>
-          {loaded && <span className="op-muted">{headCount(industries)}</span>}
+          {Number.isInteger(total) && <span className="op-muted">{headCount({ length: total })}</span>}
           <span className="op-muted ind-subtitle">Defaults every business starts from.</span>
         </div>
         <button
@@ -475,8 +531,8 @@ export default function IndustryConfiguration() {
         <div className="sp-stages" role="radiogroup" aria-label="Show" onKeyDown={chipKeys}>
           {chips.map((c) => (
             <button key={c.key} type="button" role="radio" aria-checked={chipNow === c.key} tabIndex={chipNow === c.key ? 0 : -1}
-              className={`sp-stage ind-chip${chipNow === c.key ? " is-on" : ""}`} onClick={() => setChip(c.key)}>
-              <span>{c.label}</span>{loaded && <b>{c.count.toLocaleString("en-US")}</b>}
+              className={`sp-stage ind-chip${chipNow === c.key ? " is-on" : ""}`} onClick={() => setChipNow(c.key)}>
+              <span>{c.label}</span>{(paged || loaded) && Number.isInteger(c.count) && <b>{c.count.toLocaleString("en-US")}</b>}
             </button>
           ))}
         </div>
@@ -488,7 +544,7 @@ export default function IndustryConfiguration() {
             <div className="sp-desk-tools">
               <label className="sp-desk-search ind-search">
                 <span className="bl-sr">Find an industry</span>
-                <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an industry" />
+                <input type="search" value={filter} onChange={(e) => { setFilter(e.target.value); setPageNo(0); }} placeholder="Find an industry" />
               </label>
             </div>
             {state === "loading" ? (
@@ -510,7 +566,7 @@ export default function IndustryConfiguration() {
               <div className="owner-empty-state">
                 <strong>{filter.trim() ? `No industry matches "${filter.trim()}"` : "No industries here"}</strong>
                 <p>Clear the search to see all {industries.length.toLocaleString("en-US")}.</p>
-                <button type="button" className="owner-secondary-button" onClick={() => { setFilter(""); setChip("all"); }}>Clear the search</button>
+                <button type="button" className="owner-secondary-button" onClick={() => { setFilter(""); setChipNow("all"); }}>Clear the search</button>
               </div>
             ) : (
               <ul className="sp-blist" role="list" onKeyDown={rowKeys}>
@@ -528,16 +584,23 @@ export default function IndustryConfiguration() {
                       <IndustryBadge identity={r.identity} name={r.name} />
                       <span className="sp-brow-text">
                         <b>{r.name}</b>
-                        <small>{[r.using, r.offered ? "" : "Not offered", r.changed].filter(Boolean).join(", ")}</small>
+                        <small>{[r.using, r.version, r.offered ? "" : "Not offered", r.changed].filter(Boolean).join(", ")}</small>
+                        {r.tags.length > 0 && <span className="ind-row-tags">{r.tags.map((t) => <Pill key={t} tone="neutral">{t}</Pill>)}</span>}
                       </span>
-                      <span className="ind-row-tags">
-                        {r.regulated && <Pill tone="neutral">Regulated</Pill>}
-                        <Pill tone={r.launch.tone}>{r.launch.word}</Pill>
-                      </span>
+                      <span className="ind-row-launch"><Pill tone={r.launch.tone}>{r.launch.word}</Pill></span>
                     </button>
                   </li>
                 ))}
               </ul>
+            )}
+            {paged && pageAnswer && pageAnswer.total > pageAnswer.size && (
+              <div className="sp-desk-foot">
+                <span>Showing {(pageAnswer.page * pageAnswer.size + 1).toLocaleString("en-US")} to {Math.min(pageAnswer.total, (pageAnswer.page + 1) * pageAnswer.size).toLocaleString("en-US")} of {pageAnswer.total.toLocaleString("en-US")}</span>
+                <div className="bl-pager">
+                  <button type="button" className="owner-secondary-button sm" disabled={pageAnswer.page === 0} onClick={() => setPageNo(pageAnswer.page - 1)}>Previous</button>
+                  <button type="button" className="owner-secondary-button sm" disabled={(pageAnswer.page + 1) * pageAnswer.size >= pageAnswer.total} onClick={() => setPageNo(pageAnswer.page + 1)}>Next</button>
+                </div>
+              </div>
             )}
           </section>
         )}
@@ -654,19 +717,29 @@ export default function IndustryConfiguration() {
             {visited.has("overview") && (
               <div {...panel("overview")} hidden={section !== "overview"}>
                 <dl className="ind-facts">
-                  <div><dt>Businesses using this industry</dt><dd>{Number.isInteger(selected.businessCount) ? selected.businessCount.toLocaleString("en-US") : "Not counted"}</dd></div>
-                  <div><dt>Launch state</dt><dd><Pill tone={launchState(selected).tone}>{launchState(selected).word}</Pill></dd></div>
+                  <div><dt>Businesses using this industry</dt><dd>{businessesFact}</dd></div>
+                  {!paged && <div><dt>Launch state</dt><dd><Pill tone={launchState(selected).tone}>{launchState(selected).word}</Pill></dd></div>}
                   <div><dt>New businesses</dt><dd>{offeredWords(selected)}</dd></div>
-                              </dl>
+                </dl>
+
+                {paged && (
+                  <>
+                    <IndustryStatus industryId={selected.id} name={selected.name} diff={versionsRead.diff} isOwner={isOwner}
+                      onChanged={(words) => { setNotice(words); refreshAll(); }} />
+                    <VersionsPanel industryId={selected.id} name={selected.name} read={versionsRead} canConfigure={canConfigure} isOwner={isOwner}
+                      onPublished={(words) => { setNotice(words); setPageTick((t) => t + 1); }} />
+                  </>
+                )}
 
                 <div className="ic-apply" role="note">
                   <Icon name="info" className="ic-apply-icon" />
                   <div>
                     <p>
-                      <strong>How changes apply.</strong> Saved changes reach every business in this industry at once.
-                      There is no draft or review step yet. New words show straight away, unless a business has customized
-                      that word. Switching a module off removes it from every business that has it on, and you see how many
-                      before it saves.
+                      <strong>How changes apply.</strong> Saved changes on Identity, Modules and terms, Records,
+                      Automations and AI receptionist reach every business in this industry at once. New words show straight
+                      away, unless a business has customized that word. Switching a module off removes it from every business
+                      that has it on, and you see how many before it saves.
+                      {paged ? " Safety lines are different: they save into a draft, and publishing a draft changes no business until accepting updates is built." : ""}
                     </p>
                     <details className="ic-apply-more">
                       <summary>More about changes</summary>
@@ -909,21 +982,26 @@ export default function IndustryConfiguration() {
 
             {visited.has("safety") && (
               <div {...panel("safety")} hidden={section !== "safety"}>
-                <section className="wiz-section">
-                  <div className="wiz-section-head">
-                    <div>
-                      <h3>Safety lines</h3>
-                      <p>What the AI receptionist never says or does in this industry. Only a Zella Voice owner changes them, with legal review for regulated industries.</p>
+                {paged ? (
+                  <SafetyLines key={selected.id} industryId={selected.id} name={selected.name} read={versionsRead} isOwner={isOwner}
+                    onDirtyChange={setSafetyDirty} onSaved={(words) => { setNotice(words); refreshAll(); }} />
+                ) : (
+                  <section className="wiz-section">
+                    <div className="wiz-section-head">
+                      <div>
+                        <h3>Safety lines</h3>
+                        <p>What the AI receptionist never says or does in this industry. Only a Zella Voice owner changes them, with legal review for regulated industries.</p>
+                      </div>
+                      <Pill tone="neutral">Read only</Pill>
                     </div>
-                    <Pill tone="neutral">Read only</Pill>
-                  </div>
-                  {Array.isArray(selected.safetyLines) && selected.safetyLines.length ? (
-                    <ul className="ind-lines">{selected.safetyLines.map((line) => <li key={String(line)}>{String(line)}</li>)}</ul>
-                  ) : (
-                    <p className="op-muted">No safety lines are stored for this industry yet.</p>
-                  )}
-                  <p className="op-muted">Editing comes with industry versions.</p>
-                </section>
+                    {Array.isArray(selected.safetyLines) && selected.safetyLines.length ? (
+                      <ul className="ind-lines">{selected.safetyLines.map((line) => <li key={String(line)}>{String(line)}</li>)}</ul>
+                    ) : (
+                      <p className="op-muted">No safety lines are stored for this industry yet.</p>
+                    )}
+                    <p className="op-muted">Editing comes with industry versions.</p>
+                  </section>
+                )}
               </div>
             )}
 
@@ -1024,6 +1102,18 @@ export default function IndustryConfiguration() {
                   : <p>{selected.name} won't be offered when a business is created. The {businessWord(selected.businessCount)} already in it keep working as they are, with their modules and words.</p>}
               </ReasonDialog>
             )}
+          </section>
+        ) : selectedId ? (
+          <section className="sp-preview ind-detail" role="region" aria-labelledby="ind-title">
+            <header className="ind-detail-head">
+              {!wide && <button type="button" className="op-back" onClick={back}><Icon name="arrow_back" size="sm" />Back to industries</button>}
+              <h2 id="ind-title" tabIndex={-1} ref={titleRef}>{rows.find((r) => r.id === selectedId)?.name ?? "Industry"}</h2>
+            </header>
+            <div className="owner-empty-state" role="alert">
+              <strong>{loading ? "Loading its settings…" : "Its settings didn't load"}</strong>
+              <p>Nothing was changed.</p>
+              {!loading && <button type="button" className="owner-secondary-button" onClick={retry}>Try again</button>}
+            </div>
           </section>
         ) : wide && state === "ready" ? (
           <section className="sp-preview sp-preview-empty" aria-label="Industry">

@@ -5,7 +5,12 @@
 // and a server without it answers 400 "Unknown action" (isUnknownAction in businessList.js), where the page keeps
 // industries_list.
 
+import { moduleName } from "../industryModules.js";
+
 const num = (n) => Number(n).toLocaleString("en-US");
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+
+export const PAGE_SIZE = 50;
 
 // The sections of an industry, in the order the admin works through them (the business page rail's pattern).
 export const SECTIONS = Object.freeze([
@@ -115,13 +120,22 @@ function changedWords(at) {
   return `Changed ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`;
 }
 
-// One row of the list, from industries_list (businessCount) or industry_page (businesses).
+// One row of the list, from industries_list (businessCount) or industry_page (businesses, live, versions). Only what
+// the server sent is said: today's list has no versions, so a row from it says nothing about them.
 export function rowOf(industry) {
   const businesses = Number.isInteger(industry.businessCount) ? industry.businessCount : Number.isInteger(industry.businesses) ? industry.businesses : null;
+  let using = usingWords(businesses);
+  if (businesses > 0 && Number.isInteger(industry.live)) using += `, ${industry.live ? `${num(industry.live)} live` : "none live"}`;
+  const paged = Object.hasOwn(industry, "current_version");
+  const tags = [];
+  if (industry.regulated === true) tags.push("Regulated");
+  if (industry.draft_pending === true) tags.push("Draft waiting");
+  if (Number.isInteger(industry.updates_waiting) && industry.updates_waiting > 0) tags.push(`${plural(industry.updates_waiting, "update", "updates")} waiting`);
   return {
-    id: industry.id, name: industry.name, identity: industry.identity ?? null, businesses, using: usingWords(businesses),
+    id: industry.id ?? industry.industry_id, name: industry.name, identity: industry.identity ?? null, businesses, using,
     sensitive: industry.sensitive === true, regulated: industry.regulated === true, offered: industry.is_active !== false,
-    launch: launchState(industry), changed: changedWords(industry.configUpdatedAt ?? industry.updated_at),
+    launch: launchState(industry), changed: changedWords(industry.configUpdatedAt ?? industry.last_changed_at ?? industry.updated_at),
+    version: !paged ? "" : Number.isInteger(industry.current_version) ? `Version ${industry.current_version}` : "No version yet", tags,
   };
 }
 
@@ -139,20 +153,98 @@ export function deskState({ loading, loadFailed, loaded, count }) {
   return count ? "ready" : "empty";
 }
 
-// industry_page's answer, checked: { rows, total, totals } or null. A row without an id or name makes the answer
-// unreadable, never a shorter list.
+// industry_page's answer, checked: { available: true, rows, total, totals, page, size }, { available: false } for a
+// database without it, or null. A row without an id or name makes the answer unreadable, never a shorter list.
 export function readIndustryPage(answer) {
+  if (answer && answer.available === false) return { available: false };
   if (!answer || typeof answer !== "object" || !Array.isArray(answer.rows) || typeof answer.total !== "number") return null;
-  if (!answer.rows.every((r) => r && r.id && typeof r.name === "string")) return null;
-  return { rows: answer.rows.map(rowOf), total: answer.total, totals: answer.totals && typeof answer.totals === "object" ? answer.totals : {} };
+  if (!answer.rows.every((r) => r && (r.id || r.industry_id) && typeof r.name === "string")) return null;
+  return {
+    available: true, rows: answer.rows.map(rowOf), total: answer.total,
+    totals: answer.totals && typeof answer.totals === "object" ? answer.totals : {},
+    page: Number.isInteger(answer.page) ? answer.page : 0, size: Number.isInteger(answer.size) ? answer.size : PAGE_SIZE,
+  };
+}
+
+// The launch state chips industry_page filters by, with its exact totals (a missing total is null, never 0).
+const LAUNCH_CHIPS = [["all", "All"], ["not_launched", "Not launched"], ["pilot", "Pilot"], ["launched", "Launched"]];
+export function launchChips(totals) {
+  return LAUNCH_CHIPS.map(([key, label]) => ({ key, label, count: Number.isInteger(totals?.[key]) ? totals[key] : null }));
+}
+
+// What industry_page is asked for.
+export function pageRequest({ chip, q, page }) {
+  const out = { launchState: LAUNCH_CHIPS.some(([k]) => k === chip) ? chip : "all" };
+  const search = String(q ?? "").trim().slice(0, 80);
+  if (search) out.search = search;
+  out.page = page;
+  out.size = PAGE_SIZE;
+  return out;
+}
+
+// A refusal in words. The server's words say nothing changed; the evaluation codes are said plainly here so a draft
+// never reads as evaluated or passed when it wasn't (NN-11).
+const EVAL_WORDS = "The AI evaluation for this draft hasn't passed, so it can't be published. Nothing was published.";
+export function industryError(error) {
+  if (error?.code === "EVAL_REQUIRED" || error?.code === "EVAL_FAILED") return EVAL_WORDS;
+  const raw = String(error?.message ?? "");
+  if (/failed to fetch|network/i.test(raw)) return "Couldn't reach the server. Nothing was changed. Check your connection and try again.";
+  return raw || "That didn't work. Nothing was changed. Try again.";
+}
+
+// After a publish: what it did, and that no business changed (accepting updates isn't built).
+export function publishedWords(answer) {
+  const n = Number.isInteger(answer?.businesses_notified) ? answer.businesses_notified : 0;
+  if (!n) return `Version ${answer.version} published. No business has an update waiting, because no business uses this industry. No business has changed.`;
+  return `Version ${answer.version} published. ${plural(n, "business now has", "businesses now have")} an update waiting. No business has changed: accepting updates isn't built yet.`;
+}
+
+// What a draft changes, by section, in words (industry_draft_diff).
+const SECTION_WORDS = { details: "Details", terminology: "Words", automation_defaults: "Automations", modules: "Modules", safety_rules: "Safety lines" };
+const DETAIL_WORDS = { description: "Description", booking_model: "booking model" };
+const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+export function diffLines(diff) {
+  const usage = new Map((diff?.module_usage ?? []).map((m) => [m.slug, m.businesses]));
+  return (diff?.sections ?? []).filter((x) => x.changed).map((x) => {
+    const label = SECTION_WORDS[x.section] ?? x.section;
+    if (x.section === "details") {
+      const keys = (x.changed_keys ?? []).map((k) => DETAIL_WORDS[k] ?? k);
+      return { section: label, words: keys.length ? `${andList(keys).replace(/^./, (c) => c.toUpperCase())} changed` : "Changed" };
+    }
+    if (x.section === "safety_rules" || x.section === "automation_defaults") return { section: label, words: "Changed" };
+    const name = x.section === "modules" ? moduleName : (k) => k;
+    const parts = [];
+    if (x.added?.length) parts.push(`Added ${x.added.map(name).join(", ")}`);
+    if (x.removed?.length) parts.push(`Removed ${x.removed.map(name).join(", ")}`);
+    if (x.switched_off?.length) parts.push(`Switched off ${x.switched_off.map((k) => (usage.has(k) ? `${name(k)} (${plural(usage.get(k), "business uses", "businesses use")} it)` : name(k))).join(", ")}`);
+    if (x.switched_on?.length) parts.push(`Switched on ${x.switched_on.map(name).join(", ")}`);
+    if (x.changed_keys?.length) parts.push(`Changed ${x.changed_keys.map(name).join(", ")}`);
+    return { section: label, words: parts.join(". ") || "Changed" };
+  });
+}
+
+// Businesses per version, in words.
+export function versionsWords(byVersion) {
+  if (!Array.isArray(byVersion)) return "";
+  if (!byVersion.length) return "No businesses use this industry";
+  return byVersion.map((v) => `Version ${v.version}: ${plural(v.businesses, "business", "businesses")}`).join(". ");
+}
+
+// Before "Change launch state" is sent: something changes and the reason is 10 to 500 characters ("" when fine).
+export function statusCheck({ from, to, reason }) {
+  if (from.launch_state === to.launch_state && from.regulated === to.regulated) return "Change the launch state or regulated first.";
+  const n = String(reason ?? "").trim().length;
+  if (n < 10 || n > 500) return "Say why, in 10 to 500 characters. It goes in the audit log.";
+  return "";
 }
 
 // Which sections hold unsaved changes: the industry's draft (one Save for all of them), the colors card and the record
 // types, which save on their own.
-export function draftSections(saved, draft, identityDirty, recordsDirty = false) {
+export function draftSections(saved, draft, identityDirty, recordsDirty = false, safetyDirty = false) {
   const out = new Set();
   if (identityDirty) out.add("identity");
   if (recordsDirty) out.add("records");
+  if (safetyDirty) out.add("safety");
   if (saved && draft) {
     const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     const { voice: savedVoice, ...savedTerms } = saved.terminology ?? {};

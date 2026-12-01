@@ -25,5 +25,6 @@ test("each sheet dialog in the app has a drag strip as its first child", () => {
     });
   }
   // 18: the Verification desk's reject dialog (admin/VerificationDesk.jsx, 1 Dec 2026)
-  assert.equal(found.length, 18, `sheet dialogs found: ${found.join(", ")}`);
+  // 19: the Industries desk's dialog for launch state and publishing (admin/IndustryVersions.jsx, 1 Dec 2026)
+  assert.equal(found.length, 19, `sheet dialogs found: ${found.join(", ")}`);
 });

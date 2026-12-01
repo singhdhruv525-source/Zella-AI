@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SECTIONS, chipOptions, readiness, offeredWords, saveWords, deskState, draftSections, headCount, launchState, listRows, readIndustryPage, rowOf, chipKeyTarget,
+  SECTIONS, PAGE_SIZE, chipOptions, diffLines, industryError, launchChips, pageRequest, publishedWords, statusCheck, versionsWords, readiness, offeredWords, saveWords, deskState, draftSections, headCount, launchState, listRows, readIndustryPage, rowOf, chipKeyTarget,
 } from "../src/admin/industries.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -95,7 +95,7 @@ test("the head count, in words", () => {
 test("a list row: badge identity, name, businesses using it and launch state", () => {
   assert.deepEqual(rowOf(salon), {
     id: "s", name: "Salon", identity: null, businesses: 12, using: "12 businesses", sensitive: false, regulated: false,
-    offered: true, launch: { key: "untracked", word: "Not tracked yet", tone: "neutral" }, changed: "",
+    offered: true, launch: { key: "untracked", word: "Not tracked yet", tone: "neutral" }, changed: "", version: "", tags: [],
   });
   // last change, when the list knows it
   assert.match(rowOf({ ...salon, configUpdatedAt: "2026-11-30T12:00:00Z" }).changed, /^Changed Nov 30, 2026$/);
@@ -128,16 +128,99 @@ test("desk states: loading, error, stale, empty and ready are different", () => 
   assert.equal(deskState({ loading: true, loadFailed: false, loaded: true, count: 3 }), "ready");
 });
 
-test("industry_page answers: rows, total and totals, or null (never an empty list)", () => {
-  const ok = readIndustryPage({ rows: [{ id: "s", name: "Salon", is_active: true, businesses: 2 }], total: 1, totals: { offered: 1 } });
+test("industry_page answers: rows, total and totals, available false, or null (never an empty list)", () => {
+  const ok = readIndustryPage({ available: true, total: 1, totals: { all: 1, pilot: 1 }, page: 0, size: 25,
+    rows: [{ industry_id: "s", name: "Salon", is_active: true, businesses: 2, live: 1, launch_state: "pilot" }] });
+  assert.equal(ok.available, true);
   assert.equal(ok.rows.length, 1);
-  assert.equal(ok.rows[0].using, "2 businesses");
+  assert.equal(ok.rows[0].id, "s");
+  assert.equal(ok.rows[0].using, "2 businesses, 1 live");
+  assert.equal(ok.rows[0].launch.word, "Pilot");
   assert.equal(ok.total, 1);
-  assert.deepEqual(ok.totals, { offered: 1 });
+  assert.deepEqual(ok.totals, { all: 1, pilot: 1 });
+  assert.equal(ok.page, 0);
+  assert.equal(ok.size, 25);
+  assert.deepEqual(readIndustryPage({ available: false }), { available: false });
   assert.equal(readIndustryPage(null), null);
   assert.equal(readIndustryPage({ rows: "x", total: 1 }), null);
   assert.equal(readIndustryPage({ rows: [] }), null);
   assert.equal(readIndustryPage({ rows: [{ name: "No id" }], total: 1 }), null);
+});
+
+test("a page row: version, Regulated, Draft waiting and updates waiting, from the server's own counts", () => {
+  const r = rowOf({ industry_id: "d", name: "Dental", is_active: true, regulated: true, launch_state: "not_launched", businesses: 2, live: 0,
+    current_version: 2, draft_pending: true, updates_waiting: 2, last_changed_at: "2026-11-30T12:00:00Z" });
+  assert.equal(r.using, "2 businesses, none live");
+  assert.equal(r.version, "Version 2");
+  assert.deepEqual(r.tags, ["Regulated", "Draft waiting", "2 updates waiting"]);
+  assert.equal(r.changed, "Changed Nov 30, 2026");
+  assert.deepEqual(rowOf({ industry_id: "x", name: "X", businesses: 1, live: 1, updates_waiting: 1 }).tags, ["1 update waiting"]);
+  assert.equal(rowOf({ industry_id: "x", name: "X", businesses: 0, live: 0, current_version: null }).version, "No version yet");
+  // today's list has no versions: nothing is said about them
+  assert.equal(rowOf(salon).version, "");
+  assert.deepEqual(rowOf(salon).tags, []);
+});
+
+test("launch state chips from the server's totals, and the request each one sends", () => {
+  assert.deepEqual(launchChips({ all: 28, not_launched: 27, pilot: 1, launched: 0 }).map((c) => [c.key, c.label, c.count]), [
+    ["all", "All", 28], ["not_launched", "Not launched", 27], ["pilot", "Pilot", 1], ["launched", "Launched", 0],
+  ]);
+  // a missing total is not zero
+  assert.equal(launchChips({ all: 3 })[1].count, null);
+  assert.deepEqual(pageRequest({ chip: "pilot", q: "  den ", page: 2 }), { launchState: "pilot", search: "den", page: 2, size: PAGE_SIZE });
+  assert.deepEqual(pageRequest({ chip: "all", q: "", page: 0 }), { launchState: "all", page: 0, size: PAGE_SIZE });
+  assert.equal(pageRequest({ chip: "x".repeat(3), q: "a".repeat(200), page: 0 }).search.length, 80);
+  assert.equal(pageRequest({ chip: "bogus", q: "", page: 0 }).launchState, "all");
+});
+
+test("refusals in words: the evaluation never reads as passed, and nothing changed is said", () => {
+  for (const code of ["EVAL_REQUIRED", "EVAL_FAILED"]) {
+    const w = industryError({ code, message: "server words" });
+    assert.match(w, /AI evaluation for this draft hasn't passed/);
+    assert.match(w, /can't be published/);
+    assert.match(w, /Nothing was published\./);
+    assert.doesNotMatch(w, /passed\./);
+  }
+  assert.equal(industryError({ code: "OWNER_ONLY", message: "Only a Zella Voice owner can do this. Nothing was changed." }), "Only a Zella Voice owner can do this. Nothing was changed.");
+  assert.match(industryError({ message: "Failed to fetch" }), /Couldn't reach the server/);
+});
+
+test("published: says what it did and that no business changed", () => {
+  assert.equal(publishedWords({ version: 2, businesses_notified: 5, live_businesses: 3 }),
+    "Version 2 published. 5 businesses now have an update waiting. No business has changed: accepting updates isn't built yet.");
+  assert.equal(publishedWords({ version: 3, businesses_notified: 0 }),
+    "Version 3 published. No business has an update waiting, because no business uses this industry. No business has changed.");
+  assert.equal(publishedWords({ version: 2, businesses_notified: 1 }).startsWith("Version 2 published. 1 business now has an update waiting."), true);
+});
+
+test("what a draft changes, by section, with the businesses that would lose a module", () => {
+  const lines = diffLines({ sections: [
+    { section: "details", changed: true, changed_keys: ["description", "booking_model"] },
+    { section: "terminology", changed: true, added: ["guest"], removed: [], changed_keys: ["customer"] },
+    { section: "automation_defaults", changed: false },
+    { section: "modules", changed: true, added: ["smile-plans"], removed: [], changed_keys: ["recalls"], switched_off: ["recalls"], switched_on: [] },
+    { section: "safety_rules", changed: true },
+  ], module_usage: [{ slug: "recalls", businesses: 1 }] });
+  assert.deepEqual(lines, [
+    { section: "Details", words: "Description and booking model changed" },
+    { section: "Words", words: "Added guest. Changed customer" },
+    { section: "Modules", words: "Added Smile plans. Switched off Recalls (1 business uses it). Changed Recalls" },
+    { section: "Safety lines", words: "Changed" },
+  ]);
+  assert.deepEqual(diffLines({ sections: [] }), []);
+  assert.deepEqual(diffLines(null), []);
+});
+
+test("businesses per version, in words", () => {
+  assert.equal(versionsWords([{ version: 1, businesses: 2 }, { version: 2, businesses: 1 }]), "Version 1: 2 businesses. Version 2: 1 business");
+  assert.equal(versionsWords([]), "No businesses use this industry");
+  assert.equal(versionsWords(null), "");
+});
+
+test("launch state change: the reason is 10 to 500 characters, and something must change", () => {
+  assert.equal(statusCheck({ from: { launch_state: "not_launched", regulated: false }, to: { launch_state: "pilot", regulated: false }, reason: "Pilot with one salon" }), "");
+  assert.match(statusCheck({ from: { launch_state: "pilot", regulated: true }, to: { launch_state: "pilot", regulated: true }, reason: "Nothing at all here" }), /Change the launch state or regulated first/);
+  assert.match(statusCheck({ from: { launch_state: "pilot", regulated: true }, to: { launch_state: "launched", regulated: true }, reason: "short" }), /10 to 500 characters/);
 });
 
 test("the sections, in the order the brief sets, after an Overview (dashboard review)", () => {
@@ -158,6 +241,8 @@ test("which sections hold unsaved changes", () => {
   assert.deepEqual(draftSections(null, null, false), []);
   // unsaved record types count too
   assert.deepEqual(draftSections(saved, saved, false, true), ["records"]);
+  // and unsaved safety lines
+  assert.deepEqual(draftSections(saved, saved, false, false, true), ["safety"]);
 });
 
 test("the page: a desk with chips as a radiogroup, nothing chosen first, focus to the title and back to the row", () => {
@@ -224,10 +309,27 @@ test("UX and content review: guards, records, words and the transcripts switch",
   assert.match(page, /function startCreating\(\) \{\s*if \(unsaved\) \{/);
   // unsaved record types guard switching and leaving
   assert.match(page, /<IndustryRecords [^>]*onDirtyChange=\{setRecordsDirty\}/);
-  assert.match(page, /const unsaved = dirty \|\| identityDirty \|\| recordsDirty;/);
+  assert.match(page, /const unsaved = dirty \|\| identityDirty \|\| recordsDirty \|\| safetyDirty;/);
   assert.match(src("IndustryRecords.jsx"), /onDirtyChange\?\.\(Boolean\(dirty\)\)/);
   assert.match(page, /saveWords\(unsavedTabs\)/);
   assert.doesNotMatch(page, /\{dirty \? "Unsaved changes" : "All changes saved"\}/);
   assert.match(page, /Hide transcripts from staff/);
   assert.match(page, /Spanish terms come with languages/);
+});
+
+test("the backend wired in: industry_page first with the fallback, versions, status and safety lines", () => {
+  const page = src("IndustryConfiguration.jsx");
+  const versions = src("admin/IndustryVersions.jsx");
+  assert.match(page, /callOwnerFunction\("industry_page", pageRequest\(/);
+  assert.match(page, /isUnknownAction\(/);
+  assert.match(src("admin/useDraftDiff.js"), /callOwnerFunction\("industry_draft_diff"/);
+  assert.match(versions, /callOwnerFunction\("industry_publish"/);
+  assert.match(versions, /callOwnerFunction\("industry_status_set"/);
+  assert.match(versions, /callOwnerFunction\("industry_safety_lines_save"/);
+  // owner only controls are hidden for everyone else (the server refuses them too: OWNER_ONLY)
+  assert.match(versions, /isOwner &&/);
+  assert.match(page, /<SafetyLines [^>]*onDirtyChange=\{setSafetyDirty\}/);
+  // the direct save tabs keep saving through industry_save, and their note stays true
+  assert.match(page, /callOwnerFunction\("industry_save"/);
+  assert.match(page, /reach every business in this industry at once/);
 });
