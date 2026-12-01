@@ -295,3 +295,11 @@ test("saved steps come from the server, and a draft reopens at the first step no
   assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
+
+test("the preview's next step is the step the wizard opens at, not the status ladder's guess", () => {
+  assert.deepEqual(previewStatus("owner_setup", true, "Owner & verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
+  // a finished setup keeps its own words
+  assert.deepEqual(previewStatus("active", true, "Review"), { label: "Live", tone: "success" });
+  assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
+    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeKey\(STEPS, progress\)\]\]\?\.label\)/);
+});

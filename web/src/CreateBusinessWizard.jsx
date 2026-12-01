@@ -533,7 +533,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
   const headerSaved = saving ? "Saving…" : saveFailed ? "Not saved" : savedWords(savedAt, now);
-  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId));
+  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeKey(STEPS, progress)]]?.label);
   const call = callPreview({
     greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
     servicesWord: termFor(terminology, "services"),

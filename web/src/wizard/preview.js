@@ -54,8 +54,12 @@ export function goLiveCount(rows, saved) {
   return `${rows.filter((r) => r.ok).length} of ${rows.length} checks done`;
 }
 
-// The pill on the business card, from the saved onboarding status
-export function previewStatus(status, saved) {
+// The pill on the business card, from the saved onboarding status. A draft names the step the wizard opens at (nextLabel,
+// from resumeKey on what is saved), so the card and the rail never disagree; without it, the status ladder's guess.
+const FINISHED = ["testing", "ready", "active"];
+export function previewStatus(status, saved, nextLabel) {
   if (!saved) return { label: "Not saved yet", tone: "neutral" };
-  return { label: stageLabel(status).replace(/ & /g, " and "), tone: stageTone(status) };
+  const tone = stageTone(status);
+  if (nextLabel && !FINISHED.includes(status) && tone === "warning") return { label: `Draft, next step: ${nextLabel.replace(/ & /g, " and ")}`, tone };
+  return { label: stageLabel(status).replace(/ & /g, " and "), tone };
 }
