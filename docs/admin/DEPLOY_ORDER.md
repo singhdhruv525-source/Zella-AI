@@ -25,12 +25,15 @@ from there would replace the seeded colors.
 2. Apply `sql/zella_admin_industry_reads.sql` (#163). It refuses to run without step 1 (`VERSION_MISMATCH`).
 3. Apply `sql/zella_admin_businesses_page.sql` (#164). The Businesses list falls back to the edge list until it is
    applied.
-4. Apply `sql/zella_admin_documents.sql` (#166). Until it is applied, the Verification desk says it needs the update
+4. Apply `sql/zella_cancellations_job.sql` (#164). It needs `sql/zella_cancellations_scheduled.sql` (applied). Its
+   job `zella_cancellations_due` is created switched off; switching it on is a separate owner approval, one change on
+   its own, after this step. The page open path keeps cancelling due businesses until then.
+5. Apply `sql/zella_admin_documents.sql` (#166). Until it is applied, the Verification desk says it needs the update
    (the edge answers `NOT_INSTALLED`).
-5. Deploy `owner-provision-business` (#163, #164 and #166 change it). Its `identity` selects need step 1.
-6. Deploy the web app (#163 to #166; #165 is web only).
+6. Deploy `owner-provision-business` (#163, #164 and #166 change it). Its `identity` selects need step 1.
+7. Deploy the web app (#163 to #166; #165 is web only).
 
-Before steps 2 to 4, the pages that need them say they need the latest Zella Voice update; nothing shows a false zero.
+Before steps 2, 3 and 5, the pages that need them say they need the latest Zella Voice update; nothing shows a false zero.
 
 ## Rollback
 
