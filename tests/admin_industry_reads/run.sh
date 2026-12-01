@@ -80,6 +80,8 @@ echo "$H" | grep -q "business.went_live" && echo "$H" | grep -q "admin.action" &
 H20=$(as 1 "select string_agg(coalesce(e->>'action', e->>'code'), ',') from jsonb_array_elements(public.zella_admin_happening_now(20)) e")
 echo "$H20" | grep -qv "customer.updated" && ! echo "$H20" | grep -q "call.answered" && ok "only platform admins' actions, and no call events" || bad "happening sources: $H20"
 [ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'admin.action'")" = 0 ] && ok "a role without audit.view sees no admin actions" || bad "billing admin sees admin actions"
+# document uploads are for admins who can open the Verification desk (businesses.manage; owner decision E9, 1 Dec 2026)
+[ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'document.uploaded'")" = 0 ] && [ "$(as 2 "select jsonb_array_length(public.zella_admin_happening_now(20))")" -gt 0 ] && ok "a view only admin (no businesses.manage) gets no document uploads, but still other events" || bad "view only admin sees document uploads"
 [ "$(as 1 "select jsonb_array_length(public.zella_admin_happening_now(100))")" -le 20 ] && [ "$(as 1 "select jsonb_array_length(public.zella_admin_happening_now(2))")" = 2 ] && ok "limit clamped to 20, honoured below" || bad "limit"
 [ "$(as 1 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e ? 'email' or e ? 'phone' or e ? 'from_number'")" = 0 ] && ok "no personal data in events" || bad "personal data"
 # who may call

@@ -5,7 +5,7 @@ do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_attention_by_business()": "a11dc6259471f65cd1d67e3969ebc4f5",
   "public.zella_admin_industry_summary()": "771fb8fa8101544c0bf7605a1ceef6a0",
-  "public.zella_admin_happening_now(integer)": "74e4a3132dd9de343d59dea197b7ecda"
+  "public.zella_admin_happening_now(integer)": "aaf09c04bedc7503c8d7fa96a8075e4d"
 }';
 begin
   for s in select jsonb_object_keys(known) loop
