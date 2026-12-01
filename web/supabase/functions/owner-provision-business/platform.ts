@@ -22,7 +22,9 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   industry_records_save: "platform.configure",
   business_records_get: "businesses.view",
   business_records_save: "businesses.manage",
-  documents_queue: "businesses.manage",
+  documents_queue: "businesses.manage",     // kept for older web apps (DB-6); the Verification desk uses documents_page
+  documents_page: "businesses.manage",
+  document_decide: "businesses.manage",
   spam_admin_rules: "security.view",
   spam_admin_overview: "security.view",
   spam_admin_incidents: "security.view",
@@ -32,6 +34,29 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   spam_admin_rule_remove: "security.manage",
   spam_admin_automation_save: "platform.configure",
 };
+
+// ---- The Verification desk (sql/zella_admin_documents.sql) ----
+// documents_page and document_decide run as the admin themselves (the caller's own client): the database checks
+// businesses.manage and the two step sign in again, decides, and writes the decision's audit row in its own
+// transaction, so this module only checks the shape of the request and puts the database's codes into words (ARC-3).
+export const DOCUMENT_PAGE_STATUSES = ["pending_review", "rejected", "verified", "all", "missing"] as const;
+export const DOCUMENT_PAGE_SIZES = [25, 50, 100] as const;
+export const DOCUMENT_CHECKS = ["name_matches", "current", "readable"] as const;
+export const DOCUMENT_REASON_MAX = 500;
+// The database's refusals from zella_admin_document_decide and zella_admin_documents_page: [words, HTTP status].
+// The code itself goes back too (response field `code`), so the screen can act on it (STALE: reload the document).
+export const DOCUMENT_ERRORS: Record<string, [string, number]> = {
+  NOT_ALLOWED: ["Your admin role can't review documents (it needs businesses.manage).", 403],
+  MFA_REQUIRED: ["Enter the code from your authenticator app to continue.", 403],
+  INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again. Nothing was changed.", 400],
+  NOT_FOUND: ["That document no longer exists. Reload the list. Nothing was changed.", 404],
+  REPLACED: ["A newer copy of this document was uploaded. Review that one. Nothing was changed.", 409],
+  STALE: ["Someone else decided this document while you had it open. Reload to see their decision. Nothing was changed.", 409],
+  NO_CHANGE: ["This document already has that decision. Nothing was changed.", 409],
+  CHECKS_INCOMPLETE: ["Confirm all three checks (the name matches, it is current, it is readable) before verifying. Nothing was changed.", 400],
+  REASON_REQUIRED: ["Say why the document was rejected, in 10 to 500 characters, so the owner can fix it. Nothing was changed.", 400],
+};
+const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
 
 // Spam: what platform admins see. Masked senders, reasons and decisions; never message bodies, transcripts,
 // recordings or the text of a business's internal notes.
@@ -50,7 +75,7 @@ const TONES = ["", "info", "success", "warning", "danger"] as const;
 // The same normalised name zella_apply_crm_preset matches presets on.
 export const normalise = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
 
-export function platformHandlers(admin: SupabaseClient, fields: Json, kit: PlatformKit, kitUser: string | null = null, kitRole: string | null = null) {
+export function platformHandlers(admin: SupabaseClient, fields: Json, kit: PlatformKit, kitUser: string | null = null, kitRole: string | null = null, caller?: SupabaseClient) {
   const { text, bool, obj, requireId, InputError } = kit;
 
   const industryOf = async (id: string) => {
@@ -261,6 +286,60 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     };
   };
 
+  // The database's code, in words, with the code kept on the error (index.ts sends it as `code`).
+  const documentError = (error: { message?: string; code?: string }) => {
+    const code = Object.keys(DOCUMENT_ERRORS).find((c) => (error.message ?? "").includes(c));
+    if (!code) return error;
+    return Object.assign(new InputError(DOCUMENT_ERRORS[code][0], DOCUMENT_ERRORS[code][1]), { code });
+  };
+  const needCaller = () => {
+    if (!caller) throw new InputError("Not available", 500);
+    return caller;
+  };
+
+  // One page of documents (or of businesses missing one) with exact totals. A database without the function answers
+  // { available: false }, so the screen can read documents_queue instead.
+  const documentsPage = async () => {
+    const status = fields.status === undefined || fields.status === "" ? "pending_review" : text(fields.status, 20);
+    if (!(DOCUMENT_PAGE_STATUSES as readonly string[]).includes(status)) throw new InputError("Unknown status filter");
+    const p: Json = { status };
+    if (fields.businessId !== undefined && fields.businessId !== null && fields.businessId !== "") p.businessId = requireId(fields.businessId);
+    const page = Math.floor(Number(fields.page));
+    p.page = Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0;
+    const size = Number(fields.size);
+    p.size = (DOCUMENT_PAGE_SIZES as readonly number[]).includes(size) ? size : 25;
+    const { data, error } = await needCaller().rpc("zella_admin_documents_page", { p });
+    if (error?.code === "PGRST202") return { available: false };
+    if (error) throw documentError(error);
+    return { available: true, ...obj(data) };
+  };
+
+  // Verify or reject one document, against the status the reviewer saw. The rules (all three checks to verify, a
+  // reason of 10 to 500 characters to reject, STALE, REPLACED) are the database's; here only the shape is checked.
+  const documentDecide = async () => {
+    const documentId = requireId(fields.documentId, "document");
+    const decision = text(fields.decision, 10);
+    if (!["verify", "reject"].includes(decision)) throw new InputError("Choose verify or reject");
+    const expected = text(fields.expectedStatus, 20);
+    if (!["pending_review", "verified", "rejected"].includes(expected)) throw new InputError("Reload the document and try again");
+    if (fields.reason !== undefined && fields.reason !== null && typeof fields.reason !== "string") throw new InputError("The reason must be text");
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    if (reason.length > DOCUMENT_REASON_MAX) throw new InputError(`Keep the reason to ${DOCUMENT_REASON_MAX} characters`);
+    const raw = fields.checks ?? {};
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new InputError("The checklist wasn't valid");
+    const checks: Json = {};
+    for (const [k, v] of Object.entries(raw as Json)) {
+      if (!(DOCUMENT_CHECKS as readonly string[]).includes(k) || typeof v !== "boolean") throw new InputError("The checklist wasn't valid");
+      checks[k] = v;
+    }
+    const { data, error } = await needCaller().rpc("zella_admin_document_decide", {
+      p_document_id: documentId, p_decision: decision, p_reason: reason || null, p_checks: checks, p_expected_status: expected,
+    });
+    if (error?.code === "PGRST202") throw Object.assign(new InputError(NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
+    if (error) throw documentError(error);
+    return data;
+  };
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -467,6 +546,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     business_records_get: businessRecordsGet,
     business_records_save: businessRecordsSave,
     documents_queue: documentsQueue,
+    documents_page: documentsPage,
+    document_decide: documentDecide,
   };
 
   const audited: Record<string, (r: Json) => Json> = {

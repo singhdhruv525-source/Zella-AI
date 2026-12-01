@@ -1779,6 +1779,26 @@ urgent `audit_write_failed` platform alert (deduplicated per action) and the res
 Suspensions, reactivations and cancellations are also recorded by the database trigger `zella_audit_privileged` on the
 businesses row, so they are never unrecorded.
 
+**REQ-ADM-02 verification documents (the Verification desk):** each business's registration and owner ID (and any
+tax registration or professional license) are reviewed by a Zella Voice admin with `businesses.manage`, in the
+database (`sql/zella_admin_documents.sql`, NN-6, ARC-2). `zella_admin_documents_page(p)` lists waiting (oldest first),
+rejected, verified or all documents, or the businesses still missing a required one, for one business or all, in
+pages of 25, 50 or 100, with exact totals for every filter and the oldest waiting upload (SCL-1, UX-1: no row cap
+undercounts). Rows carry the business, its industry and identity, kind, file name, size, upload time, age, status,
+reason, checklist and the last documents request, never file contents, paths or links: the file opens only through
+`document_view`, a signed link that works for 60 seconds and is audited. `zella_admin_document_decide` verifies or
+rejects one document only if its status is still the one the reviewer saw (STALE otherwise, under the row lock, so a
+second reviewer never overwrites the first); verifying needs the three checks (the name matches, it is current, it is
+readable), rejecting a reason of 10 to 500 characters. The checklist (`business_verification_documents.review_checks`)
+and reason are stored with the decision and the `business.document_verified` or `_rejected` audit row (before and
+after, no file contents) is written in the same transaction (DB-13). A rejected required document still counts as a
+failed identity check on the owner's onboarding step (`zella_onboarding_document_rejected`). The edge actions
+`documents_page` and `document_decide` (`owner-provision-business/platform.ts`) call both as the admin; the older
+`documents_queue` and `document_review` stay for older web apps (DB-6). "Ask for a new copy" is the existing
+`document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
+once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
+applied.
+
 **REQ-LC-19 audited support access (admin Business page):** each open of a business writes one `business.viewed`
 row per admin and business in 30 minutes (`VIEW_DEDUPE_MINUTES`). People's emails, caller numbers and connection
 accounts are masked on the page; `business_contacts_reveal` (`businesses.manage`) needs a reason of 10 to 300
