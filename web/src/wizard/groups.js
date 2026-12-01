@@ -4,7 +4,7 @@
 // web/tests/setupBuilder.test.mjs.
 import { formatRelative } from "../lib/format.js";
 
-// Journey groups, by WIZARD_STEPS key. Save and continue still follows the WIZARD_STEPS order.
+// Journey groups, by WIZARD_STEPS key, in the same order as WIZARD_STEPS (and Save and continue).
 export const SETUP_GROUPS = Object.freeze([
   { name: "Business", steps: ["business"] },
   { name: "Owner", steps: ["owner"] },

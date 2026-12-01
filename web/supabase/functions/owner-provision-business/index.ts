@@ -25,6 +25,7 @@ import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
+import { recordSavedStep } from "./saved_steps.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -3669,6 +3670,7 @@ Deno.serve(withCors(async (req: Request) => {
 
     try {
       const result = await trackSetup(adminClient, action, fields, handler);   // SET-ONB-RETRY: setup steps are recorded
+      await recordSavedStep(adminClient, action, fields, result);   // which wizard step was saved (saved_steps.ts)
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from
       // their result only (passing the request there recorded empty before/after values).

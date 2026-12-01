@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { hasUnsavedChanges, stepProgress, voicesNeedLoading } from "./wizardProgress";
+import { hasUnsavedChanges, resumeKey, stepProgress, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -33,6 +33,10 @@ import { identityOf } from "./admin/spaces/identity.js";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
 export { callOwnerFunction } from "./wizard/api";
+
+// The required verification documents are uploaded and none was rejected (or document storage isn't switched on).
+const docsReadyOf = (s) => !s.documentsAvailable
+  || DOCUMENT_KINDS.filter((k) => k.required).every((k) => s.documents.some((d) => d.kind === k.kind && d.status !== "rejected"));
 
 // startStep: a step key (wizardProgress.js) to open a saved business at, from an Edit button on its page; without it a
 // saved business opens where its setup resumes.
@@ -144,7 +148,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const next = fromServer(data, industries);
     setSetup(next);
     setSaved(next);
-    if (jump) setStep(STEP[startStep] ?? RESUME_STEP[next.onboardingStatus] ?? 0);
+    // An Edit button's step wins; a finished setup opens at Review; a draft at its first step not done, in the journey
+    // order, from what the server says was saved (setup_data.saved_steps).
+    if (jump) setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeKey(STEPS, progressOf(next))]) ?? 0);
     return next;
   }
 
@@ -193,8 +199,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   const industry = industries.find((i) => i.id === setup.business.industryId);
   const config = onboardingFor(industry?.slug);
-  const requiredDocs = DOCUMENT_KINDS.filter((k) => k.required);
-  const docsReady = !setup.documentsAvailable || requiredDocs.every((k) => setup.documents.some((d) => d.kind === k.kind && d.status !== "rejected"));
+  const docsReady = docsReadyOf(setup);
+  // Each step's state from saved data (wizardProgress.js stepProgress): the rail, Review and where a draft reopens.
+  function progressOf(s) {
+    const cfg = onboardingFor(industries.find((i) => i.id === s.business.industryId)?.slug);
+    return stepProgress(STEPS, reviewRows({ ...s, planStatus }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps);
+  }
 
   function validate() {
     const key = STEPS[step].key;
@@ -515,7 +525,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const persisted = { ...(saved ?? setup), planStatus };
   const persistedConfig = onboardingFor(industries.find((i) => i.id === persisted.business.industryId)?.slug);
   const progress = businessId
-    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys)
+    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps)
     : {};
   // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
   const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];

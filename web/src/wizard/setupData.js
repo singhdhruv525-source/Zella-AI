@@ -207,6 +207,8 @@ export function fromServer(data, industries = []) {
     : { ...SPAM_DEFAULTS, booking_daily_limit: cfg.spamBookingLimit ?? SPAM_DEFAULTS.booking_daily_limit };
 
   setup.onboardingStatus = b.onboarding_status;
+  // which steps the server recorded as saved, each by itself (owner-provision-business saved_steps.ts)
+  setup.savedSteps = setupData.saved_steps && typeof setupData.saved_steps === "object" ? setupData.saved_steps : {};
   return setup;
 }
 

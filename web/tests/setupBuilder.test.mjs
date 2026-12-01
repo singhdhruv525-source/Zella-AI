@@ -199,7 +199,7 @@ test("the go-live count comes from the review rows, and says Not checked yet bef
 
 test("the status pill reads the real onboarding status", () => {
   assert.deepEqual(previewStatus("owner_setup", false), { label: "Not saved yet", tone: "neutral" });
-  assert.deepEqual(previewStatus("owner_setup", true), { label: "Draft, next step: Hours and services", tone: "warning" });
+  assert.deepEqual(previewStatus("owner_setup", true), { label: "Draft, next step: Phone and integrations", tone: "warning" });
   assert.deepEqual(previewStatus("active", true), { label: "Live", tone: "success" });
 });
 
@@ -285,4 +285,13 @@ test("on narrow screens the rail scrolls the current step into view, without mov
   const wiz = src("CreateBusinessWizard.jsx");
   assert.match(wiz, /<nav className="wiz-rail" aria-label="Setup steps" ref=\{railRef\}>/);
   assert.match(wiz, /rail\.scrollLeft = /);
+});
+
+test("saved steps come from the server, and a draft reopens at the first step not done in the journey order", () => {
+  const data = src("wizard/setupData.js");
+  assert.match(data, /setup\.savedSteps = setupData\.saved_steps && typeof setupData\.saved_steps === "object" \? setupData\.saved_steps : \{\};/);
+  const wiz = src("CreateBusinessWizard.jsx");
+  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps\)/);
+  assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
+  assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });

@@ -223,3 +223,24 @@ to `owner_invite.ts` `setupProblems` must change this function too.
 3. S1: a light industries read for the builder (active industries only).
 4. F7: a unique index on `business_verification_documents (business_id, file_path)`.
 5. F8: `zella_mfa_satisfied()` in `zella_setup_plan_saved`, `zella_admin_plan_get`, `zella_admin_plan_save`.
+
+## 7. Saved steps: the wizard follows the journey order (owner decision, 1 Dec 2026)
+
+The wizard's order is now business, owner, integrations, receptionist, operations, team, automations, crm, plan, review.
+`onboarding_status` stays the one way ladder in the older order (`advance()` unchanged; other screens and the go live
+rules read it), so a status no longer says which steps were saved.
+
+- **Edge:** after every successful `setup_save_*` action, `recordSavedStep` (`saved_steps.ts`, called in `index.ts`
+  right after `trackSetup`) merges `{ <stepKey>: <ISO time> }` into `businesses.setup_data.saved_steps`. Read and write
+  are one compare and set on `businesses.updated_at`: a write that landed in between is read again and kept (3 tries,
+  then logged; the save itself stands). Spam maps to `integrations`, modules and terminology to `crm`. Tests:
+  `saved_steps_test.ts`. A database function doing the merge in one statement would close the last race with writers
+  that don't move `updated_at`; not added here (no migration).
+- **App:** `setup_load` returns `setup_data`, so `fromServer` reads `savedSteps`. `stepProgress` counts a step saved
+  when it was saved in this session or is in `saved_steps`; a draft with no `saved_steps` (older, old order) still uses
+  the ladder. A draft reopens at `resumeKey` (the first step not done, else Review); an Edit button's step wins.
+- **List label (`RESUME_AT`, from status only):** `owner_setup`, `industry_setup` and `ai_setup` name Phone and
+  integrations. `communications_setup` is ambiguous (journey order: Phone saved; older order: everything through Phone
+  saved) and names AI receptionist, the earlier of the two.
+- `zella_admin_setup_state` returns `operations` and `integrations`, not the whole `setup_data`, so it doesn't carry
+  `saved_steps` yet. Left unchanged.
