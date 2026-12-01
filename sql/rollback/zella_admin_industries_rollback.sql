@@ -1,6 +1,6 @@
 -- Undoes sql/zella_admin_industries.sql, only if every function is exactly that file's version (otherwise ROLLBACK_DRIFT
 -- and nothing changes): zella_industry_key_for goes back to production's version (dd3926fa..., the name match only),
--- the eleven new functions, the key trigger and the audit index are dropped. Data is never deleted (DB-4):
+-- the new functions, the key trigger and the audit index are dropped. Data is never deleted (DB-4):
 --   - industry_versions, industry_version_evals and business_industry_updates are dropped only while they hold nothing
 --     but the version 1 baselines this file made; once a draft, a published version, an evaluation result or an
 --     "update available" record exists, all three are kept, with their rows, and a notice says so.
@@ -21,7 +21,8 @@ declare s text; known constant jsonb := '{
   "public.zella_admin_industries_page(jsonb)": "8353f56a6427d1f871c21af4ecf065e0",
   "public.zella_admin_industry_draft_diff(uuid)": "b0ed6d5be3fe4990a7623f7f20504971",
   "public.zella_admin_industry_draft_save(uuid,jsonb,integer)": "7b4be2dc46ad9a791454cd76f8130dfa",
-  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,text,boolean)": "3fce15e4abdd96b1ec4fab5e08cfd43e",
+  "public.zella_admin_industry_safety_lines(uuid)": "fc75025e43ea62c195e5c388be35e2b7",
+  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)": "561ef2d2dfb71acd042d4e2f26775b12",
   "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
   "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
   "public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)": "0a5d03501204630d351d167d4b44c767",
@@ -52,7 +53,8 @@ grant execute on function public.zella_industry_key_for(uuid) to service_role;
 drop function if exists public.zella_admin_industries_page(jsonb);
 drop function if exists public.zella_admin_industry_draft_diff(uuid);
 drop function if exists public.zella_admin_industry_draft_save(uuid, jsonb, integer);
-drop function if exists public.zella_admin_industry_safety_lines_save(uuid, text, integer, text, boolean);
+drop function if exists public.zella_admin_industry_safety_lines_save(uuid, text, integer, integer, text, boolean);
+drop function if exists public.zella_admin_industry_safety_lines(uuid);
 drop function if exists public.zella_admin_industry_publish(uuid, integer, text);
 drop function if exists public.zella_admin_industry_status_set(uuid, text, boolean, text, boolean, text);
 drop function if exists public.zella_industry_draft_eval_record(uuid, integer, boolean, jsonb);

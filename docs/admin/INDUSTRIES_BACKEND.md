@@ -86,10 +86,30 @@ refused here.
 
 Answer: `{ industry_id, draft_id, revision, base_version, changed: ["terminology", …], created }`.
 
+## `industry_safety_lines` (businesses.view)
+
+Read this before showing or editing an industry's safety lines. Request: `{ industryId }`. Answer:
+
+```json
+{ "industry_id": "uuid", "name": "Dental", "regulated": true,
+  "current_version": 1,
+  "current_safety_lines": "text or null",
+  "live_safety_lines": "text or null",
+  "draft": null | { "id": "uuid", "revision": 4, "base_version": 1, "safety_lines": "text or null",
+                    "safety_review": { "by": "uuid", "at": "…", "reason": "…", "legal_review_confirmed": true } | null } }
+```
+
+`current_safety_lines` are the current version's lines (for version 1, the lines in force when versions began).
+`live_safety_lines` are what the receptionist reads today; they differ from the current version's only after a
+version is published, because no business has accepted it yet. Show the draft's lines when `draft` is set, otherwise
+the current version's. Refusals: `NOT_ALLOWED`, `MFA_REQUIRED`, `INVALID_INPUT`, `NOT_FOUND`.
+
 ## `industry_safety_lines_save` (zella_owner only)
 
-Request: `{ industryId, expectedRevision, safetyLines: string | null (≤ 4,000), reason: string (10 to 500),
-legalReviewConfirmed: boolean }`. A regulated industry needs `legalReviewConfirmed: true`. Saves into the draft
+Request: `{ industryId, expectedRevision, expectedVersion, safetyLines: string | null (≤ 4,000), reason: string (10 to
+500), legalReviewConfirmed: boolean }`. Send `expectedRevision: draft.revision` and `expectedVersion:
+draft.base_version` from `industry_safety_lines` when a draft exists, otherwise `expectedRevision: 0` and
+`expectedVersion: current_version`. A save based on lines the editor never loaded is refused `STALE`. A regulated industry needs `legalReviewConfirmed: true`. Saves into the draft
 (starting one when there is none). Answer as `industry_draft_save`, with `changed: ["safety_rules"]`.
 
 ## `industry_publish` (platform.configure; zella_owner when the draft changes safety lines)
@@ -114,7 +134,7 @@ state yet.
 | `OWNER_ONLY` | 403 | safety lines, launch state, regulated, or publishing a safety change, by someone who isn't a Zella Voice owner |
 | `INVALID_INPUT` | 400 | a value fails the allow-list |
 | `NOT_FOUND` | 404 | unknown industry |
-| `STALE` | 409 | `expectedRevision` (or expected launch state) isn't the current one |
+| `STALE` | 409 | `expectedRevision`, `expectedVersion` (safety lines) or the expected launch state isn't the current one |
 | `NO_CHANGE` | 409 | the save changes nothing |
 | `NO_DRAFT` | 409 | publish with no draft |
 | `MODULE_REMOVED` | 400 | a published module left out of `modules` |

@@ -2079,7 +2079,8 @@ drafts and published versions as one document (`details`, `terminology`, `automa
 `safety_rules`); version 1 of every industry is the configuration in force when the file ran. One draft per industry,
 with a revision checked on every save (STALE). `zella_admin_industry_draft_save` (platform.configure) and
 `zella_admin_industry_safety_lines_save` (Zella Voice owner only, a reason, legal review confirmed for a regulated
-industry; E5) save into the draft; `zella_admin_industry_draft_diff` shows the change by section with the businesses
+industry, refused STALE unless the draft revision and the version the editor loaded with
+`zella_admin_industry_safety_lines` are still current; E5) save into the draft; `zella_admin_industry_draft_diff` shows the change by section with the businesses
 affected, per version and per module switched off; `zella_admin_industry_publish` makes the next version only when a
 passing evaluation result is recorded for that exact revision (`industry_version_evals`, written only by the server
 function `zella_industry_draft_eval_record`, not yet wired to a real evaluation run; AI-15) and, when safety lines

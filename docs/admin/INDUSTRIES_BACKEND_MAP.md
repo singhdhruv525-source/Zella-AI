@@ -38,6 +38,7 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | **`zella_admin_industries_page(p)`** | `sql/zella_admin_industries.sql:388` | businesses.view + MFA | DB |
 | **`zella_admin_industry_draft_diff(industry)`** | `:464` | businesses.view + MFA | DB |
 | **`zella_admin_industry_draft_save(industry, changes, expected)`** | `:522` | platform.configure + MFA | DB, audited in the same transaction |
+| **`zella_admin_industry_safety_lines(industry)`** | `sql/zella_admin_industries.sql` (after the safety save) | businesses.view + MFA | DB |
 | **`zella_admin_industry_safety_lines_save(...)`** | `:602` | zella_owner + MFA | DB, audited |
 | **`zella_industry_draft_eval_record(draft, revision, passed, summary)`** | `:654` | service role only | DB, audited; not wired to a real run |
 | **`zella_admin_industry_publish(industry, expected, note)`** | `:676` | platform.configure + MFA; owner when safety lines change | DB, audited |
@@ -58,6 +59,7 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | **`industry_page`** | `OPB/industries.ts:95` | businesses.view | DB (caller's client) |
 | **`industry_draft_diff`** | `OPB/industries.ts:115` | businesses.view | DB |
 | **`industry_draft_save`** | `OPB/industries.ts:119` | platform.configure | DB |
+| **`industry_safety_lines`** | `OPB/industries.ts` | businesses.view | DB |
 | **`industry_safety_lines_save`** | `OPB/industries.ts:146` | platform.configure (DB: owner) | DB |
 | **`industry_publish`** | `OPB/industries.ts:158` | platform.configure (DB: owner for safety) | DB |
 | **`industry_status_set`** | `OPB/industries.ts:167` | platform.configure (DB: owner) | DB |

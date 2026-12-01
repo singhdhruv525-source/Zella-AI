@@ -28,7 +28,7 @@ Deno.test("permissions: reads need businesses.view, changes platform.configure; 
   (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
   const { permissionFor } = await import("./index.ts");
   const want: Record<string, string> = {
-    industry_page: "businesses.view", industry_draft_diff: "businesses.view", industry_draft_save: "platform.configure",
+    industry_page: "businesses.view", industry_draft_diff: "businesses.view", industry_safety_lines: "businesses.view", industry_draft_save: "platform.configure",
     industry_publish: "platform.configure", industry_safety_lines_save: "platform.configure", industry_status_set: "platform.configure",
   };
   assertEquals(INDUSTRY_PERMISSIONS, want);
@@ -89,10 +89,10 @@ Deno.test("industry_draft_save: sections only, safety lines refused, new modules
 
 Deno.test("industry_safety_lines_save, industry_publish, industry_status_set, industry_draft_diff: exact arguments", async () => {
   let c = caller({ data: {} });
-  await run("industry_safety_lines_save", { industryId: IND, expectedRevision: 3, safetyLines: "  Never advise. ", reason: " Counsel wording ", legalReviewConfirmed: true }, c.client);
-  assertEquals(c.calls, [["zella_admin_industry_safety_lines_save", { p_industry_id: IND, p_safety_lines: "Never advise.", p_expected_revision: 3, p_reason: "Counsel wording", p_legal_review_confirmed: true }]]);
+  await run("industry_safety_lines_save", { industryId: IND, expectedRevision: 3, expectedVersion: 2, safetyLines: "  Never advise. ", reason: " Counsel wording ", legalReviewConfirmed: true }, c.client);
+  assertEquals(c.calls, [["zella_admin_industry_safety_lines_save", { p_industry_id: IND, p_safety_lines: "Never advise.", p_expected_revision: 3, p_expected_version: 2, p_reason: "Counsel wording", p_legal_review_confirmed: true }]]);
   c = caller({ data: {} });
-  await run("industry_safety_lines_save", { industryId: IND, expectedRevision: 0, safetyLines: "x", reason: "Counsel wording", legalReviewConfirmed: "yes" }, c.client);
+  await run("industry_safety_lines_save", { industryId: IND, expectedRevision: 0, expectedVersion: 1, safetyLines: "x", reason: "Counsel wording", legalReviewConfirmed: "yes" }, c.client);
   assertEquals((c.calls[0][1] as Record<string, unknown>).p_legal_review_confirmed, false);
   c = caller({ data: {} });
   await run("industry_publish", { industryId: IND, expectedRevision: 4, note: " v2 " }, c.client);
@@ -100,14 +100,19 @@ Deno.test("industry_safety_lines_save, industry_publish, industry_status_set, in
   c = caller({ data: {} });
   await run("industry_status_set", { industryId: IND, launchState: "pilot", regulated: true, expectedLaunchState: "not_launched", expectedRegulated: false, reason: "First pilot signed" }, c.client);
   assertEquals(c.calls, [["zella_admin_industry_status_set", { p_industry_id: IND, p_launch_state: "pilot", p_regulated: true, p_expected_launch_state: "not_launched", p_expected_regulated: false, p_reason: "First pilot signed" }]]);
+  c = caller({ data: { current_version: 1 } });
+  assertEquals(await run("industry_safety_lines", { industryId: IND }, c.client), { current_version: 1 });
+  assertEquals(c.calls, [["zella_admin_industry_safety_lines", { p_industry_id: IND }]]);
   c = caller({ data: { changed: true } });
   assertEquals(await run("industry_draft_diff", { industryId: IND }, c.client), { changed: true });
   assertEquals(c.calls, [["zella_admin_industry_draft_diff", { p_industry_id: IND }]]);
   for (const [action, fields] of [
     ["industry_publish", { industryId: IND, expectedRevision: 0 }],
     ["industry_publish", { industryId: IND, expectedRevision: 1, note: "x".repeat(501) }],
-    ["industry_safety_lines_save", { industryId: IND, expectedRevision: 0, safetyLines: "x".repeat(4001), reason: "Counsel wording" }],
-    ["industry_safety_lines_save", { industryId: IND, expectedRevision: 0, safetyLines: "x" }],
+    ["industry_safety_lines_save", { industryId: IND, expectedRevision: 0, expectedVersion: 1, safetyLines: "x".repeat(4001), reason: "Counsel wording" }],
+    ["industry_safety_lines_save", { industryId: IND, expectedRevision: 0, expectedVersion: 1, safetyLines: "x" }],
+    ["industry_safety_lines_save", { industryId: IND, expectedRevision: 0, safetyLines: "x", reason: "Counsel wording" }],
+    ["industry_safety_lines", { industryId: "nope" }],
     ["industry_status_set", { industryId: IND, launchState: "live", regulated: true, expectedLaunchState: "pilot", expectedRegulated: true, reason: "x" }],
     ["industry_status_set", { industryId: IND, launchState: "pilot", regulated: "yes", expectedLaunchState: "pilot", expectedRegulated: true, reason: "x" }],
     ["industry_draft_diff", { industryId: "nope" }],

@@ -19,6 +19,7 @@ export type IndustryKit = {
 export const INDUSTRY_PERMISSIONS: Record<string, string> = {
   industry_page: "businesses.view",
   industry_draft_diff: "businesses.view",
+  industry_safety_lines: "businesses.view",
   industry_draft_save: "platform.configure",
   industry_publish: "platform.configure",               // a draft that changes safety lines: zella_owner only (database)
   industry_safety_lines_save: "platform.configure",     // zella_owner only (database, E5)
@@ -143,14 +144,19 @@ export function industryHandlers(fields: Json, kit: IndustryKit, caller?: Supaba
     return call("zella_admin_industry_draft_save", { p_industry_id: industryId, p_changes: changes, p_expected_revision: expected });
   };
 
+  // The safety lines in force (current version), the live ones and the draft's, to show before anyone edits them.
+  const industrySafetyLines = async () => await call("zella_admin_industry_safety_lines", { p_industry_id: requireId(fields.industryId, "industry") });
+
+  // expectedRevision: the draft's revision (0: no draft); expectedVersion: the current_version the editor loaded.
   const industrySafetyLinesSave = async () => {
     const industryId = requireId(fields.industryId, "industry");
     const expected = revision(fields.expectedRevision, 0);
+    const version = revision(fields.expectedVersion, 1);
     if (fields.safetyLines !== null && typeof fields.safetyLines !== "string") throw new InputError("Safety lines must be text");
     const lines = typeof fields.safetyLines === "string" ? fields.safetyLines.trim() : "";
     if (lines.length > SAFETY_LINES_MAX) throw new InputError(`Keep the safety lines to ${SAFETY_LINES_MAX} characters`);
     return call("zella_admin_industry_safety_lines_save", {
-      p_industry_id: industryId, p_safety_lines: lines || null, p_expected_revision: expected,
+      p_industry_id: industryId, p_safety_lines: lines || null, p_expected_revision: expected, p_expected_version: version,
       p_reason: reason(fields.reason), p_legal_review_confirmed: fields.legalReviewConfirmed === true,
     });
   };
@@ -180,6 +186,7 @@ export function industryHandlers(fields: Json, kit: IndustryKit, caller?: Supaba
     industry_page: industryPage,
     industry_draft_diff: industryDraftDiff,
     industry_draft_save: industryDraftSave,
+    industry_safety_lines: industrySafetyLines,
     industry_safety_lines_save: industrySafetyLinesSave,
     industry_publish: industryPublish,
     industry_status_set: industryStatusSet,
