@@ -253,11 +253,12 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-brail-art" />
           <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
-          <div className="op-header-pills">
-            {status?.tone === "live" ? <LiveLight live label={status.label} /> : status ? <Pill tone={status.tone}>{status.label}</Pill> : <Pill tone={state.tone}>{state.label}</Pill>}
-            <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
-            <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
-          </div>
+        </div>
+        {/* the status sits on the page's surface, not the industry tint, so it reads in every theme (Glass) */}
+        <div className="op-header-pills sp-brail-status">
+          {status?.tone === "live" ? <LiveLight live label={status.label} /> : status ? <Pill tone={status.tone}>{status.label}</Pill> : <Pill tone={state.tone}>{state.label}</Pill>}
+          <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
+          <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
         </div>
         <div className="sp-brail-actions">
           {!isCancelled && canManage && (

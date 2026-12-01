@@ -82,3 +82,19 @@ test("no admin text under 12 px in the spaces styles, no middle dots in labels",
   assert.deepEqual(small, []);
   assert.doesNotMatch(src("OwnerPages.css"), /content: " · needs action"/);
 });
+
+// Review of screen 1 (1 Dec 2026)
+test("an AI receptionist that doesn't exist is 'Not set up', not 'Off'", () => {
+  assert.equal(sectionHints({ receptionist: { status: "missing" } }).receptionist, "Not set up");
+  assert.equal(sectionHints({ receptionist: { status: "paused" } }).receptionist, "Off");
+});
+
+test("the status pills sit on the surface, not the industry tint (Glass contrast), and the rail scrolls within the window", () => {
+  const d = src("BusinessDetails.jsx");
+  const card = d.slice(d.indexOf('<div className="sp-brail-id">'), d.indexOf('<div className="sp-brail-actions">'));
+  assert.ok(d.indexOf('className="op-header-pills sp-brail-status"') > d.indexOf('<div className="sp-brail-id">'));
+  assert.doesNotMatch(card.split('className="op-header-pills')[0], /<Pill /, "no pill inside the tinted card");
+  const css = src("admin/spaces/spaces.css");
+  assert.match(css, /\.sp-brail \{ position: sticky; top: 12px; max-height: calc\(100vh - 24px\); overflow-y: auto; \}/);
+  assert.match(css, /\.sp-brail-tab\.is-on em \{ color: var\(--text-primary\); \}/);
+});

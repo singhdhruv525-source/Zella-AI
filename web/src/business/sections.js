@@ -26,6 +26,7 @@ export function sectionHints(data) {
   }
   if (data?.numbers?.available && Array.isArray(data.numbers.rows) && !data.numbers.rows.length) out.phone = "No number";
   if (data?.plan?.available && !data.plan.plan) out.billing = "No plan";
-  if (data?.receptionist && typeof data.receptionist.status === "string" && data.receptionist.status !== "active") out.receptionist = "Off";
+  const rs = data?.receptionist?.status;
+  if (typeof rs === "string" && rs !== "active") out.receptionist = rs === "missing" ? "Not set up" : "Off";
   return out;
 }
