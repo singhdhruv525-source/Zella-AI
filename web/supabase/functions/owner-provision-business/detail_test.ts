@@ -108,6 +108,40 @@ Deno.test("business_detail: a failed read refuses instead of returning part of t
   assert(threw);
 });
 
+// A server without industries.identity (sql/zella_industry_identity.sql not applied, or rolled back): the page still
+// loads, with the industry's name and no identity; any other failure still refuses (CodeRabbit, PR 164).
+function withoutIdentityColumn(base: SupabaseClient, error = { code: "42703", message: "column industries.identity does not exist" }) {
+  return {
+    ...base,
+    from(table: string) {
+      const chain = base.from(table) as unknown as Record<string, (...a: unknown[]) => unknown>;
+      if (table !== "industries") return chain;
+      const select = chain.select;
+      chain.select = (cols: unknown) => {
+        if (!String(cols).includes("identity")) return select(cols);
+        const missing: Record<string, unknown> = { maybeSingle: () => Promise.resolve({ data: null, error }) };
+        missing.eq = () => missing;
+        return missing;
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+}
+
+Deno.test("business_detail: without the identity column the page loads with the industry name and no identity", async () => {
+  const { client } = fakeAdmin(ROWS);
+  const out = await businessDetail(withoutIdentityColumn(client), BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(out.industryName, "Dental");
+  assertEquals(out.industryIdentity, null);
+});
+
+Deno.test("business_detail: any other failed industry read still refuses", async () => {
+  const { client } = fakeAdmin(ROWS);
+  let threw = false;
+  try { await businessDetail(withoutIdentityColumn(client, { code: "57014", message: "canceling statement due to statement timeout" }), BIZ, new Set(["businesses.view"]), deps); } catch { threw = true; }
+  assert(threw);
+});
+
 // The permission set must be the one the web app is told (me_admin) and the one index.ts applies to each action.
 const ROLES = ["zella_owner", "super_admin", ...RESTRICTED_ROLES, "not_a_role"];
 const GRANTS: Record<string, string[]> = {

@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PERMISSION_CATALOG, RESTRICTED_ROLES } from "./settings.ts";
 import { mask, maskText } from "./mask.ts";
 import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.ts";
+import { missingColumn } from "./config.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
@@ -398,6 +399,16 @@ export function routingFrom(rules: Row, extra: { timezone: string | null; hasAge
   };
 }
 
+// The business's industry: its name, and its colors and picture where the server has industries.identity
+// (sql/zella_industry_identity.sql). Without that column the name still loads and identity is null; any other failure
+// is returned as the error, so the page refuses.
+async function industryOf(admin: SupabaseClient, industryId: unknown) {
+  const full = await admin.from("industries").select("id, name, identity").eq("id", industryId).maybeSingle();
+  if (!missingColumn(full.error)) return full;
+  const named = await admin.from("industries").select("id, name").eq("id", industryId).maybeSingle();
+  return { ...named, data: named.data ? { ...named.data, identity: null } : null };
+}
+
 // The signed in accounts behind member and actor ids: email, last sign in, whether two step sign in is set up.
 async function people(admin: SupabaseClient, ids: (string | null)[]) {
   const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))].slice(0, DETAIL_LIMITS.members);
@@ -431,7 +442,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     industryResult, invitationsResult, membersResult, integrationsResult,
     _calls, callCountResult, logsResult, ticketsResult,
   ] = await Promise.all([
-    admin.from("industries").select("id, name, identity").eq("id", setup.business.industry_id).maybeSingle(),
+    industryOf(admin, setup.business.industry_id),
     admin.from("business_invitations")
       .select("id, email, owner_name, role, status, invited_at, accepted_at, expires_at, last_error, created_at")
       .eq("business_id", businessId)
