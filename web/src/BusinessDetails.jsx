@@ -299,7 +299,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
                     className={`sp-brail-tab${shown === t.slug ? " is-on" : ""}`}
                     onClick={() => setTab(t.slug)}
                     onKeyDown={(event) => {
-                      const next = tabKeyTarget(event.key, i, flat.length);
+                      const next = tabKeyTarget(event.key, i, flat.length, wide ? "vertical" : "horizontal");
                       if (next === null) return;
                       event.preventDefault();
                       setTab(flat[next].slug);

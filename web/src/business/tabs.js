@@ -16,7 +16,10 @@ export const DEFAULT_TAB = "overview";
 export const isDetailTab = (slug) => DETAIL_TABS.some((t) => t.slug === slug);
 
 // Where focus goes from tab `index` of `count` for a key (roving tabindex, WAI-ARIA tabs), or null for other keys.
-export function tabKeyTarget(key, index, count) {
+// orientation: "horizontal" when the tabs run across (a narrow screen): Up and Down are then left alone, so the page
+// still scrolls with them (WAI-ARIA tabs pattern). "vertical" or none: both pairs move.
+export function tabKeyTarget(key, index, count, orientation) {
+  if (orientation === "horizontal" && (key === "ArrowUp" || key === "ArrowDown")) return null;
   // Right and Down move on, Left and Up move back: the tabs run across on a narrow screen and down the side rail on a wide one
   if (key === "ArrowRight" || key === "ArrowDown") return (index + 1) % count;
   if (key === "ArrowLeft" || key === "ArrowUp") return (index - 1 + count) % count;
