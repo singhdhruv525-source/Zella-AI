@@ -48,3 +48,19 @@ test("a check the server passed as not needed counts as done", () => {
   const rows = [...ALL_OK, { key: "payment", ok: true, notNeeded: true, detail: "Not needed until payments are live", title: "First payment" }];
   assert.equal(nextStepOf(rows, true).title, "All set");
 });
+
+test("checksOf: the go live rows from a business_detail answer, the same way the Overview card reads them", async () => {
+  const { checksOf } = await import("../src/business/journey.js");
+  const data = {
+    business: { onboarding_status: "active" },
+    readiness: { available: true, report: { checks: [{ key: "owner", ok: true, detail: "Owner accepted" }] } },
+    activation: { available: true, notAllowed: false, report: { live: true, checks: [{ key: "phone", ok: false, label: "Phone" }] } },
+  };
+  const c = checksOf(data);
+  assert.equal(c.live, true);
+  assert.deepEqual(c.rows.map((r) => [r.key, r.ok]), [["owner", true], ["phone", false]]);
+  // a role that may not see the checklist, or an older server: no rows, and live from the business's own status
+  const none = checksOf({ business: { onboarding_status: "active" }, activation: { available: true, notAllowed: true } });
+  assert.deepEqual(none, { rows: null, live: true });
+  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false });
+});

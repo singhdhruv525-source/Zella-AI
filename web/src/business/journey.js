@@ -3,6 +3,7 @@
 // checks (goLiveRows in goLiveReadiness.js): a step the server sent no checks for is "unknown", never done (UX-1,
 // BIZ-5). Pure: web/tests/businessJourney.test.mjs.
 import { DETAIL_TABS } from "./tabs.js";
+import { goLiveRows } from "./goLiveReadiness.js";
 
 // each step and the go live check keys it is made of (live comes from the server's live flag)
 export const JOURNEY = Object.freeze([
@@ -51,4 +52,15 @@ export function nextStepOf(rows, live) {
   if (SETUP.has(first.key)) return { title: first.title, note, action: { setup: true }, button: "Continue setup" };
   const tab = FIX[first.key] ?? "overview";
   return { title: first.title, note, action: { tab }, button: `Open ${tabLabel(tab)}` };
+}
+
+// The go live rows and live flag from a business_detail answer, read the same way as the Overview's Go live readiness
+// card (OverviewCards.jsx): a report this role may not see, or an older server's missing one, gives no rows. Live then
+// comes from the business's own status, never guessed.
+export function checksOf(data) {
+  const ladder = data?.readiness?.available ? data.readiness.report : null;
+  const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
+  const g = goLiveRows(ladder, list);
+  if (!g) return { rows: null, live: data?.business?.onboarding_status === "active" };
+  return { rows: g.rows, live: g.live };
 }
