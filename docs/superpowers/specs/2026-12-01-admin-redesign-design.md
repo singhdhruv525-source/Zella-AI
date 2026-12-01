@@ -206,6 +206,21 @@ Every gap found becomes an entry in the control map, for the owner to decide. Kn
 2. Businesses: the list, the business page and the create wizard. This restyles the work on
    `claude/admin-businesses`; it isn't a redo. *Builder's call:* new pull requests stack on that branch (and #160,
    #162) until those merge.
+   - **Owner decision, 1 Dec 2026: page 2 is redesigned as "Desk with preview"** (direction B of
+     https://claude.ai/artifact/Hyzat18AUhUarpEyZuszXa; A "Industry lanes" and C "Journey board" were not chosen). The
+     first restyle (#164) kept the old table, which the owner said was not a redesign.
+     - **The desk:** on a wide screen, a compact list of businesses sits on the left. Above it are stage chips: All,
+       Setting up, Ready to go live, Live and Need you, each with its count. The industry chips and search stay.
+     - **The preview:** selecting a business shows it on the right, without leaving the list:
+       - its industry's picture and colors, its name and stage;
+       - a journey bar of six steps (Business, Owner, Phone number, AI receptionist, Test call, Live), worked out from
+         the server's go-live checks (`goLiveRows`), never invented;
+       - its one next step with the button that does it;
+       - its vital numbers and its latest activity;
+       - Open full page.
+     - **The business page:** the same header, journey bar and next step become the top of the full page.
+     - **Phone:** no split. Selecting a business opens its full page.
+     - *Builder's call:* the redesign continues on #164's branch, as one page, one pull request (`REL-5`).
 3. Industries (configuration, modules, identity editor).
 4. Plans & offers.
 5. AI & phone.
