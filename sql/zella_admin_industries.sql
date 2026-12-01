@@ -26,8 +26,11 @@
 --   zella_admin_industries_page(p jsonb)                    businesses.view + two step sign in
 --   zella_admin_industry_draft_diff(p_industry_id)          businesses.view + two step sign in
 --   zella_admin_industry_draft_save(p_industry_id, p_changes, p_expected_revision)        platform.configure
---   zella_admin_industry_safety_lines_save(p_industry_id, p_safety_lines, p_expected_revision, p_reason,
---     p_legal_review_confirmed)                             platform.configure and the zella_owner role (E5)
+--   zella_admin_industry_safety_lines(p_industry_id)       businesses.view + two step sign in: the current version's
+--     safety lines (version 1: the lines in force), the live lines, and the draft's when there is one
+--   zella_admin_industry_safety_lines_save(p_industry_id, p_safety_lines, p_expected_revision, p_expected_version,
+--     p_reason, p_legal_review_confirmed)                   platform.configure and the zella_owner role (E5); STALE
+--     unless the draft revision and the version the editor loaded are still current
 --   zella_admin_industry_publish(p_industry_id, p_expected_revision, p_note)              platform.configure;
 --     a draft that changes safety lines needs the zella_owner role; refused EVAL_REQUIRED unless an evaluation
 --     result is recorded for that exact draft revision (EVAL_FAILED when it failed)
@@ -60,7 +63,8 @@ declare s text; d text; known constant jsonb := '{
   "public.zella_admin_industries_page(jsonb)": "8353f56a6427d1f871c21af4ecf065e0",
   "public.zella_admin_industry_draft_diff(uuid)": "b0ed6d5be3fe4990a7623f7f20504971",
   "public.zella_admin_industry_draft_save(uuid,jsonb,integer)": "7b4be2dc46ad9a791454cd76f8130dfa",
-  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,text,boolean)": "3fce15e4abdd96b1ec4fab5e08cfd43e",
+  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)": "561ef2d2dfb71acd042d4e2f26775b12",
+  "public.zella_admin_industry_safety_lines(uuid)": "fc75025e43ea62c195e5c388be35e2b7",
   "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
   "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
   "public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)": "0a5d03501204630d351d167d4b44c767"
@@ -600,7 +604,7 @@ grant execute on function public.zella_admin_industry_draft_save(uuid, jsonb, in
 
 -- ---- safety lines inside a draft: Zella Voice owner only (E5), audited
 create or replace function public.zella_admin_industry_safety_lines_save(p_industry_id uuid, p_safety_lines text,
-  p_expected_revision integer, p_reason text, p_legal_review_confirmed boolean)
+  p_expected_revision integer, p_expected_version integer, p_reason text, p_legal_review_confirmed boolean)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_actor uuid;
@@ -616,7 +620,8 @@ begin
   v_actor := public.zella_admin_require('platform.configure');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   if public.zella_admin_role() is distinct from 'zella_owner' then raise exception 'OWNER_ONLY'; end if;
-  if p_industry_id is null or p_expected_revision is null or p_expected_revision < 0 or length(coalesce(v_text, '')) > 4000 then
+  if p_industry_id is null or p_expected_revision is null or p_expected_revision < 0 or p_expected_version is null
+     or p_expected_version < 1 or length(coalesce(v_text, '')) > 4000 then
     raise exception 'INVALID_INPUT';
   end if;
   if v_reason is null or length(v_reason) not between 10 and 500 then raise exception 'REASON_REQUIRED'; end if;
@@ -625,6 +630,8 @@ begin
   if v_regulated and p_legal_review_confirmed is not true then raise exception 'LEGAL_REVIEW_REQUIRED'; end if;
 
   d := public.zella_industry_draft_open(p_industry_id, p_expected_revision);
+  -- the version the editor loaded (zella_admin_industry_safety_lines) must still be the one the draft is based on
+  if d.base_version is distinct from p_expected_version then raise exception 'STALE'; end if;
   if (d.config ->> 'safety_rules') is not distinct from v_text then raise exception 'NO_CHANGE'; end if;
   v_new := jsonb_set(d.config, '{safety_rules}', coalesce(to_jsonb(v_text), 'null'::jsonb));
   v_review := jsonb_build_object('by', v_actor, 'at', now(), 'reason', v_reason, 'legal_review_confirmed', coalesce(p_legal_review_confirmed, false));
@@ -647,8 +654,34 @@ begin
   return jsonb_build_object('industry_id', p_industry_id, 'draft_id', v_id, 'revision', v_rev, 'base_version', d.base_version,
                             'changed', jsonb_build_array('safety_rules'), 'created', d.id is null);
 end $$;
-revoke all on function public.zella_admin_industry_safety_lines_save(uuid, text, integer, text, boolean) from public, anon;
-grant execute on function public.zella_admin_industry_safety_lines_save(uuid, text, integer, text, boolean) to authenticated, service_role;
+revoke all on function public.zella_admin_industry_safety_lines_save(uuid, text, integer, integer, text, boolean) from public, anon;
+grant execute on function public.zella_admin_industry_safety_lines_save(uuid, text, integer, integer, text, boolean) to authenticated, service_role;
+
+-- ---- an industry's safety lines, to show before anyone edits them
+create or replace function public.zella_admin_industry_safety_lines(p_industry_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare i public.industries; pub public.industry_versions; d public.industry_versions; v_live text;
+begin
+  perform public.zella_admin_require('businesses.view');
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if p_industry_id is null then raise exception 'INVALID_INPUT'; end if;
+  select * into i from public.industries where id = p_industry_id;
+  if i.id is null then raise exception 'NOT_FOUND'; end if;
+  select c.safety_rules into v_live from public.industry_configurations c where c.industry_id = i.id;
+  select * into pub from public.industry_versions where industry_id = i.id and status = 'published' order by version_no desc limit 1;
+  select * into d from public.industry_versions where industry_id = i.id and status = 'draft';
+  -- an industry without a version yet (created after this file) runs its live lines, which become its version 1
+  return jsonb_build_object(
+    'industry_id', i.id, 'name', i.name, 'regulated', i.regulated,
+    'current_version', coalesce(pub.version_no, 1),
+    'current_safety_lines', case when pub.id is null then v_live else pub.config ->> 'safety_rules' end,
+    'live_safety_lines', v_live,
+    'draft', case when d.id is null then null else jsonb_build_object(
+               'id', d.id, 'revision', d.revision, 'base_version', d.base_version,
+               'safety_lines', d.config ->> 'safety_rules', 'safety_review', d.safety_review) end);
+end $$;
+revoke all on function public.zella_admin_industry_safety_lines(uuid) from public, anon;
+grant execute on function public.zella_admin_industry_safety_lines(uuid) to authenticated, service_role;
 
 -- ---- an evaluation result for one draft revision (server only; not wired to a real run yet)
 create or replace function public.zella_industry_draft_eval_record(p_draft_id uuid, p_revision integer, p_passed boolean, p_summary jsonb)

@@ -24,7 +24,7 @@ q "insert into public.industry_crm_presets (key, match, config) values ('dental'
 FN="('zella_industry_live_config','zella_industry_version_baseline','zella_industry_section_valid','zella_industry_config_diff',
   'zella_industry_business_versions','zella_industry_draft_open','zella_industry_key_lock','zella_admin_industries_page',
   'zella_admin_industry_draft_diff','zella_admin_industry_draft_save','zella_admin_industry_safety_lines_save',
-  'zella_admin_industry_publish','zella_admin_industry_status_set','zella_industry_draft_eval_record')"
+  'zella_admin_industry_publish','zella_admin_industry_status_set','zella_industry_draft_eval_record','zella_admin_industry_safety_lines')"
 state() { q "select (select count(*) from pg_proc where proname in $FN) || '/' ||
   (select count(*) from pg_tables where schemaname = 'public' and tablename in ('industry_versions','industry_version_evals','business_industry_updates')) || '/' ||
   (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name in ('key','launch_state','regulated')) || '/' ||
@@ -34,16 +34,16 @@ NEWK=$(grep -o "'dd3926fa5541a9023ba24f9faf58f262', '[0-9a-f]*'" "$F" | cut -d"'
 
 # ---- apply, again, roll back, again, apply again (DB-2, DB-4)
 [ "$(state)" = "0/0/0/$PROD" ] || bad "a clean database to start with: $(state)"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "14/3/3/$NEWK" ] && ok "applies (14 functions, 3 tables, 3 columns, zella_industry_key_for replaced)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && ok "applies (15 functions, 3 tables, 3 columns, zella_industry_key_for replaced)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; echo "$fails failed"; exit 1; }
 [ "$(q "select count(*) from public.industry_versions where version_no = 1 and status = 'published'")" = "$(q "select count(*) from public.industries")" ] && ok "every industry gets version 1 (the configuration in force)" || bad "baselines"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "14/3/3/$NEWK" ] && [ "$(q "select count(*) from public.industry_versions")" = 28 ] && ok "applies again, adds nothing" || bad "second apply"
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && [ "$(q "select count(*) from public.industry_versions")" = 28 ] && ok "applies again, adds nothing" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && ok "rollback removes all of it and restores production's zella_industry_key_for exactly" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && ok "rollback runs twice" || bad "second rollback"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "14/3/3/$NEWK" ] && ok "applies again after the rollback" || bad "re-apply"
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && ok "applies again after the rollback" || bad "re-apply"
 q "create or replace function public.zella_admin_industry_publish(p_industry_id uuid, p_expected_revision integer, p_note text) returns jsonb language sql as 'select null::jsonb'" > /dev/null
 [ -n "$("${P[@]}" -f "$F" 2>&1 | grep VERSION_MISMATCH)" ] && ok "a different function of the same name stops the file (VERSION_MISMATCH)" || bad "version guard"
-[ -n "$("${P[@]}" -f "$RB" 2>&1 | grep ROLLBACK_DRIFT)" ] && [ "$(state | cut -d/ -f1)" = 14 ] && ok "the rollback refuses on drift and changes nothing" || bad "rollback drift"
-q "drop function public.zella_admin_industry_publish(uuid, integer, text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "14/3/3/$NEWK" ] || bad "restore after drift test"
+[ -n "$("${P[@]}" -f "$RB" 2>&1 | grep ROLLBACK_DRIFT)" ] && [ "$(state | cut -d/ -f1)" = 15 ] && ok "the rollback refuses on drift and changes nothing" || bad "rollback drift"
+q "drop function public.zella_admin_industry_publish(uuid, integer, text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] || bad "restore after drift test"
 
 # ---- people: 1 Zella Voice owner, 2 support admin with businesses.view only, 3 owner of business A (a member, not an
 # admin), 4 a signed in user who isn't an admin, 5 platform operations with platform.configure and businesses.view,
@@ -62,7 +62,8 @@ page() { as "${2:-1}" "select public.zella_admin_industries_page('$1'::jsonb)"; 
 row() { as 1 "select r #>> '{$2}' from jsonb_array_elements(public.zella_admin_industries_page('{\"search\":\"$1\"}'::jsonb)->'rows') r where r->>'slug' = '$1'"; }
 diffj() { as 1 "select public.zella_admin_industry_draft_diff('$1') #>> '{$2}'"; }
 save() { as "$1" "select public.zella_admin_industry_draft_save('$2', \$j\$$3\$j\$::jsonb, $4)"; }
-safety() { as "$1" "select public.zella_admin_industry_safety_lines_save('$2', $3, $4, $5, $6)"; }
+safety() { as "$1" "select public.zella_admin_industry_safety_lines_save('$2', $3, $4, $5, $6, $7)"; }
+lines() { as "${2:-1}" "select public.zella_admin_industry_safety_lines('$1')" "${3:-aal2}"; }
 publish() { as "$1" "select public.zella_admin_industry_publish('$2', $3, $4)"; }
 evalrec() { svc "select public.zella_industry_draft_eval_record('$1', $2, $3, '{\"cases\":8}'::jsonb)"; }
 
@@ -100,9 +101,9 @@ q "delete from public.businesses where id in ('$BE','$BF'); delete from public.i
 [ "$(as 5 "select public.zella_admin_industry_draft_save('$DEN', '{\"terminology\":{}}'::jsonb, 0)" aal1)" = MFA_REQUIRED ] && ok "draft save: without two step sign in, refused" || bad "save aal1"
 PRIV=$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon','public']) r,
   unnest(array['public.zella_admin_industries_page(jsonb)','public.zella_admin_industry_draft_diff(uuid)','public.zella_admin_industry_draft_save(uuid,jsonb,integer)',
-   'public.zella_admin_industry_safety_lines_save(uuid,text,integer,text,boolean)','public.zella_admin_industry_publish(uuid,integer,text)',
+   'public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)','public.zella_admin_industry_safety_lines(uuid)','public.zella_admin_industry_publish(uuid,integer,text)',
    'public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)','public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)']) f")
-[ "$PRIV" = "$(printf 'false,%.0s' $(seq 1 13))false" ] && ok "signed out callers can run none of them" || bad "anon execute: $PRIV"
+[ "$PRIV" = "$(printf 'false,%.0s' $(seq 1 15))false" ] && ok "signed out callers can run none of them" || bad "anon execute: $PRIV"
 [ "$(q "select string_agg(has_function_privilege('authenticated', f, 'execute')::text, ',') from unnest(array['public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)',
    'public.zella_industry_draft_open(uuid,integer)','public.zella_industry_live_config(uuid)','public.zella_industry_version_baseline(uuid)']) f")" = false,false,false,false ] \
   && ok "eval recording and the helpers are server only (SEC-7)" || bad "server only"
@@ -149,16 +150,30 @@ q "insert into public.business_modules (business_id, module_id) select '$BA', id
 sleep 0.5; RACE=$(save 1 "$DEN" '{"details":{"booking_model":"consultation"}}' 2); wait
 [ "$RACE" = STALE ] && [ "$(q "select config->'details'->>'booking_model' || revision from public.industry_versions where industry_id = '$DEN' and status = 'draft'")" = general3 ] && ok "two saves at once: the first wins, the second is STALE" || bad "race: $RACE"
 
+# ---- reading the safety lines before editing them
+SAL1=$(q "select config->>'safety_rules' from public.industry_versions where industry_id = '$SAL' and version_no = 1")
+[ "$(lines "$SAL" | jq -r '[.current_version, (.current_safety_lines == .live_safety_lines), (.draft == null), .regulated] | map(tostring) | join("/")')" = "1/true/true/false" ] \
+  && [ "$(lines "$SAL" | jq -r '.current_safety_lines // ""')" = "$SAL1" ] && ok "safety lines read: version 1's lines, no draft" || bad "lines read: $(lines "$SAL")"
+[ "$(lines "$DEN" | jq -r '[.draft.revision, .draft.base_version, .draft.safety_lines == .current_safety_lines] | map(tostring) | join("/")')" = "3/1/true" ] && ok "safety lines read: the draft's revision and lines when a draft exists" || bad "lines with draft: $(lines "$DEN")"
+[ "$(lines "$SAL" 2 | jq -r .current_version)" = 1 ] && ok "safety lines read: businesses.view is enough" || bad "lines support"
+[ "$(lines "$SAL" 3)" = NOT_ALLOWED ] && [ "$(lines "$DEN" 3)" = NOT_ALLOWED ] && [ "$(lines "$SAL" 6)" = NOT_ALLOWED ] && [ "$(lines "$SAL" 4)" = NOT_ALLOWED ] \
+  && ok "safety lines read: business owners (of this industry's business or another's) and non admins are refused" || bad "lines refusals"
+[ "$(lines "$SAL" 1 aal1)" = MFA_REQUIRED ] && [ "$(lines c6ffffff-0000-0000-0000-000000000000)" = NOT_FOUND ] && ok "safety lines read: two step sign in needed; unknown industry NOT_FOUND" || bad "lines mfa/not found"
+[ "$(safety 1 "$SAL" "'Never comment on allergies or skin conditions.'" 0 2 "'Salon safety wording'" false)" = STALE ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$SAL' and status = 'draft'")" = 0 ] \
+  && ok "a first safety save based on another version than the current one is refused (STALE), nothing written" || bad "safety version stale"
+[ "$(safety 1 "$DEN" "'Never give clinical advice.'" 3 2 "'New wording from counsel'" true)" = STALE ] && ok "a safety save on a draft started from another version: STALE" || bad "draft base stale"
+[ "$(safety 1 "$DEN" "'Never give clinical advice.'" 3 null "'New wording from counsel'" true)" = INVALID_INPUT ] && ok "the expected version is required" || bad "version required"
+
 # ---- safety lines (E5)
-[ "$(safety 5 "$DEN" "'Never give clinical advice.'" 3 "'New wording from counsel'" true)" = OWNER_ONLY ] && ok "safety lines: an admin with platform.configure who isn't the owner is refused (OWNER_ONLY)" || bad "safety non owner"
-[ "$(safety 1 "$DEN" "'Never give clinical advice.'" 3 "'short'" true)" = REASON_REQUIRED ] && ok "safety lines: a reason of 10 to 500 characters" || bad "safety reason"
-[ "$(safety 1 "$DEN" "'Never give clinical advice.'" 3 "'New wording from counsel'" false)" = LEGAL_REVIEW_REQUIRED ] && ok "safety lines of a regulated industry need the legal review confirmed" || bad "legal review"
-[ "$(safety 1 "$DEN" "'$(printf 'x%.0s' $(seq 1 4001))'" 3 "'New wording from counsel'" true)" = INVALID_INPUT ] && ok "safety lines over 4,000 characters are refused" || bad "safety length"
-[ "$(safety 1 "$DEN" "'Never give clinical advice. Send emergencies to 911.'" 3 "'New wording from counsel'" true | jq -r .revision)" = 4 ] && ok "the owner edits safety lines inside the draft: revision 4" || bad "safety save"
+[ "$(safety 5 "$DEN" "'Never give clinical advice.'" 3 1 "'New wording from counsel'" true)" = OWNER_ONLY ] && ok "safety lines: an admin with platform.configure who isn't the owner is refused (OWNER_ONLY)" || bad "safety non owner"
+[ "$(safety 1 "$DEN" "'Never give clinical advice.'" 3 1 "'short'" true)" = REASON_REQUIRED ] && ok "safety lines: a reason of 10 to 500 characters" || bad "safety reason"
+[ "$(safety 1 "$DEN" "'Never give clinical advice.'" 3 1 "'New wording from counsel'" false)" = LEGAL_REVIEW_REQUIRED ] && ok "safety lines of a regulated industry need the legal review confirmed" || bad "legal review"
+[ "$(safety 1 "$DEN" "'$(printf 'x%.0s' $(seq 1 4001))'" 3 1 "'New wording from counsel'" true)" = INVALID_INPUT ] && ok "safety lines over 4,000 characters are refused" || bad "safety length"
+[ "$(safety 1 "$DEN" "'Never give clinical advice. Send emergencies to 911.'" 3 1 "'New wording from counsel'" true | jq -r .revision)" = 4 ] && ok "the owner edits safety lines inside the draft: revision 4" || bad "safety save"
 SA=$(q "select (old_data->>'safety_rules' is not distinct from (select config->>'safety_rules' from public.industry_versions where industry_id = '$DEN' and version_no = 1)) || '|' || (new_data->>'safety_rules') || '|' || (new_data->>'legal_review_confirmed') || '|' || user_id from public.audit_logs where entity_id = '$DEN' and action = 'industry.safety_lines_edited'")
 [ "$SA" = "true|Never give clinical advice. Send emergencies to 911.|true|${U}1" ] && ok "the safety edit is audited with the lines before and after" || bad "safety audit: $SA"
 [ "$(LIVE)" = "$L0" ] && ok "the live safety lines are unchanged" || bad "live safety changed"
-[ "$(safety 1 "$SAL" "'Never comment on allergies or skin conditions.'" 0 "'Salon safety wording'" false | jq -r .revision)" = 1 ] && ok "a non regulated industry needs no legal confirmation" || bad "salon safety"
+[ "$(safety 1 "$SAL" "'Never comment on allergies or skin conditions.'" 0 1 "'Salon safety wording'" false | jq -r .revision)" = 1 ] && ok "a non regulated industry needs no legal confirmation" || bad "salon safety"
 
 # ---- the review read
 [ "$(diffj "$DEN" changed)/$(diffj "$DEN" safety_lines_changed)/$(diffj "$DEN" publish_needs_owner)/$(diffj "$DEN" can_publish)/$(diffj "$DEN" draft,revision)" = "true/true/true/false/4" ] && ok "review: changed, safety lines changed, needs the owner, can't publish before an evaluation" || bad "diff flags"
@@ -207,6 +222,9 @@ D2=$(q "select id from public.industry_versions where industry_id = '$DEN' and s
 [ "$(publish 5 "$DEN" 1 null | jq -r .updates_superseded)" = 2 ] && ok "a draft without safety changes is published by platform.configure; the earlier waiting records are superseded" || bad "second publish"
 [ "$(q "select string_agg(to_version || ':' || status, ',' order by to_version) from public.business_industry_updates where business_id = '$BA'")" = "2:superseded,3:available" ] && ok "one waiting update per business" || bad "supersede"
 
+[ "$(lines "$DEN" | jq -r '[.current_version, .current_safety_lines, (.draft == null)] | map(tostring) | join("/")')" = "3/Never give clinical advice. Send emergencies to 911./true" ] \
+  && [ "$(lines "$DEN" | jq -r .live_safety_lines)" != "Never give clinical advice. Send emergencies to 911." ] && ok "safety lines read after publishing: the current version's lines; the live lines are still version 1's" || bad "lines after publish: $(lines "$DEN")"
+
 # ---- launch state and regulated (owner only, audited)
 [ "$(as 5 "select public.zella_admin_industry_status_set('$SAL', 'pilot', false, 'not_launched', false, 'First pilot business signed')")" = OWNER_ONLY ] && ok "launch state: owner only" || bad "status non owner"
 [ "$(as 1 "select public.zella_admin_industry_status_set('$SAL', 'pilot', false, 'not_launched', false, 'short')")" = REASON_REQUIRED ] && ok "launch state: a reason is needed" || bad "status reason"
@@ -221,6 +239,6 @@ D2=$(q "select id from public.industry_versions where industry_id = '$DEN' and s
 "${P[@]}" -f "$RB" > /dev/null 2>&1
 [ "$(state)" = "0/3/3/$PROD" ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$DEN'")" = 3 ] && [ "$(q "select count(*) from public.audit_logs where entity_id = '$DEN'")" -ge 6 ] \
   && ok "rollback with drafts and versions: functions go, tables, columns and rows stay (DB-4), key_for restored" || bad "rollback with data: $(state)"
-"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "14/3/3/$NEWK" ] && [ "$(row dental current_version)" = 3 ] && ok "re-apply after that rollback picks the kept versions up" || bad "re-apply with data"
+"${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "15/3/3/$NEWK" ] && [ "$(row dental current_version)" = 3 ] && ok "re-apply after that rollback picks the kept versions up" || bad "re-apply with data"
 
 echo "$passes passed, $fails failed"; [ $fails -eq 0 ]
