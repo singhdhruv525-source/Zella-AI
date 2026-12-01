@@ -5,9 +5,10 @@
 --   - industries.identity jsonb: { tint, deep, ink, art }, never null, default the neutral identity; checked by
 --     zella_industry_identity_valid (three #RRGGBB colors and one picture key from the list below, nothing else).
 --   - the 28 industries production has get a seeded identity by slug (zella_industry_identity_seed); a slug that isn't
---     there is skipped, and a row an owner has already edited is never overwritten (only rows still on the default are
---     seeded, so running the file again keeps edits).
---   - zella_contrast_ratio(a, b): the WCAG 2.2 contrast ratio of two colors, rounded to 2 places.
+--     there is skipped. Seeding happens only when this file adds the column, so running the file again never touches
+--     an owner's choice, even one that equals the neutral default.
+--   - zella_contrast_ratio(a, b): the WCAG 2.2 contrast ratio of two colors, unrounded (the 4.5:1 check compares it
+--     as it is; screens round only what they show).
 --   - zella_admin_industry_identity_save(industry, identity): platform.configure; refuses INVALID_IDENTITY, NOT_FOUND
 --     and CONTRAST_TOO_LOW (ink on tint under 4.5:1, NN-6); writes one industry.identity_updated audit row; returns
 --     { identity, changed }.
@@ -26,7 +27,7 @@ do $$
 declare s text; known constant jsonb := '{
   "public.zella_industry_identity_valid(jsonb)": "68c3b977a2037ab9aa4a060ae3238810",
   "public.zella_industry_identity_seed(text)": "e6c5aaae1a0ac4a383ebf7439f5cc545",
-  "public.zella_contrast_ratio(text,text)": "4ef1d37236013130d394f4b48fc62b9b",
+  "public.zella_contrast_ratio(text,text)": "f54b3c77e0324e1d3e6874bbb5aa31c7",
   "public.zella_admin_industry_identity_save(uuid,jsonb)": "401eec69d8c36b8de920aabfb30fa23e"
 }';
 begin
@@ -86,28 +87,30 @@ language sql immutable set search_path = '' as $$
   ) v(slug, t, d, i, a) where v.slug = p_slug), '{"tint":"#F1EFEA","deep":"#C9C5BC","ink":"#3B3F4C","art":"generic"}'::jsonb);
 $$;
 
--- WCAG 2.2 contrast ratio of two #RRGGBB colors, rounded to 2 places
+-- WCAG 2.2 contrast ratio of two #RRGGBB colors, unrounded (rounding first would let 4.496:1 pass as 4.50)
 create or replace function public.zella_contrast_ratio(p_a text, p_b text) returns numeric
 language sql immutable set search_path = '' as $$
   with c(x, n) as (values (p_a, 1), (p_b, 2)),
   ch as (select n, ('x' || substr(x, k, 2))::bit(8)::int / 255.0 v, k from c, (values (2), (4), (6)) s(k)),
   lin as (select n, k, case when v <= 0.04045 then v / 12.92 else power((v + 0.055) / 1.055, 2.4) end l from ch),
   lum as (select n, sum(l * case k when 2 then 0.2126 when 4 then 0.7152 else 0.0722 end) y from lin group by n)
-  select round(((max(y) + 0.05) / (min(y) + 0.05))::numeric, 2) from lum;
+  select ((max(y) + 0.05) / (min(y) + 0.05))::numeric from lum;
 $$;
 
-alter table public.industries add column if not exists identity jsonb not null
-  default '{"tint":"#F1EFEA","deep":"#C9C5BC","ink":"#3B3F4C","art":"generic"}'::jsonb;
+-- the column, seeded only when this file adds it: a later run never overwrites an owner's choice (neutral or not)
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'identity') then
+    alter table public.industries add column identity jsonb not null
+      default '{"tint":"#F1EFEA","deep":"#C9C5BC","ink":"#3B3F4C","art":"generic"}'::jsonb;
+    update public.industries set identity = public.zella_industry_identity_seed(slug)
+     where public.zella_industry_identity_seed(slug) <> identity;
+  end if;
+end $$;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'industries_identity_shape' and conrelid = 'public.industries'::regclass) then
     alter table public.industries add constraint industries_identity_shape check (public.zella_industry_identity_valid(identity));
   end if;
 end $$;
-
--- seed: only rows still on the default, so an owner's edit is never overwritten
-update public.industries set identity = public.zella_industry_identity_seed(slug)
- where identity = '{"tint":"#F1EFEA","deep":"#C9C5BC","ink":"#3B3F4C","art":"generic"}'::jsonb
-   and public.zella_industry_identity_seed(slug) <> identity;
 
 create or replace function public.zella_admin_industry_identity_save(p_industry_id uuid, p_identity jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$

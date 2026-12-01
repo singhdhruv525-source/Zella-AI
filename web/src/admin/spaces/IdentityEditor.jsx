@@ -2,11 +2,11 @@
 // and picture, with a live preview of its space card. Saved through zella_admin_industry_identity_save, which checks
 // the shape, platform.configure and ink on tint contrast (4.5:1) and writes the audit row; this card only shows the
 // same contrast so the admin sees the problem before saving.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./spaces.css";
 import { supabase } from "../../supabase";
 import IndustrySpaceCard from "./IndustrySpaceCard.jsx";
-import { ART_KEYS, contrastRatio, identityOf, identitySaveError } from "./identity.js";
+import { ART_KEYS, contrastLabel, contrastRatio, identityOf, identitySaveError } from "./identity.js";
 
 const ART_WORDS = {
   salon: "Salon", spa: "Spa", dental: "Dental", health: "Health", plumbing: "Plumbing", electrical: "Electrical", hvac: "Heating and cooling",
@@ -16,7 +16,9 @@ const ART_WORDS = {
   retail: "Retail", professional: "Professional services", generic: "General",
 };
 
-export default function IdentityEditor({ industry, canEdit, onSaved }) {
+// onDirtyChange(changed): told whether the colors differ from what is saved, so the page's switch and reload guards
+// include them (UX-5)
+export default function IdentityEditor({ industry, canEdit, onSaved, onDirtyChange }) {
   const saved = identityOf(industry);
   const [draft, setDraft] = useState(saved);
   const [busy, setBusy] = useState(false);
@@ -26,6 +28,10 @@ export default function IdentityEditor({ industry, canEdit, onSaved }) {
   const ratio = contrastRatio(draft.ink, draft.tint);
   const readable = ratio >= 4.5;
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  useEffect(() => {
+    onDirtyChange?.(changed);
+    return () => onDirtyChange?.(false);
+  }, [changed, onDirtyChange]);
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: key === "art" ? e.target.value : e.target.value.toUpperCase() }));
 
   async function save() {
@@ -57,7 +63,7 @@ export default function IdentityEditor({ industry, canEdit, onSaved }) {
             </select>
           </label>
           <p className={readable ? "op-muted" : "owner-form-error"} role={readable ? undefined : "alert"}>
-            Text contrast is {ratio.toFixed(2)} to 1. {readable ? "That's easy to read." : "It needs at least 4.5 to 1 to be easy to read."}
+            Text contrast is {contrastLabel(ratio)} to 1. {readable ? "That's easy to read." : "It needs at least 4.5 to 1 to be easy to read."}
           </p>
           {canEdit ? (
             <div className="ic-actions">
