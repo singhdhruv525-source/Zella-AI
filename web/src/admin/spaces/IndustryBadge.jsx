@@ -1,7 +1,6 @@
 // A business's badge, tinted with its industry's identity: its initials in the industry's ink on its tint.
 import { identityOf } from "./identity.js";
-
-const initialsOf = (name) => String(name ?? "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase() || "?";
+import { initialsOf } from "./initials.js";
 
 export default function IndustryBadge({ identity, name }) {
   const id = identityOf({ identity });
