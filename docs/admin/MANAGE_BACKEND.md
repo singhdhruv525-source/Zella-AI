@@ -376,3 +376,16 @@ without the function, `number_assign` answers `NOT_INSTALLED`.
 | Businesses, People | ✅ Change a member's role. ✅ Invite a staff login. Ownership transfer (G4) is still missing; a Zella Voice owner can add a second owner and then move the first. |
 | Billing | ✅ Subscription state and next steps on the business page (B1). ⚠️ Plan change through Stripe: wired, records a dry run while payments are off. |
 | Businesses, hours | ✅ Closed days on the business's request (R1). |
+
+## Screens (branch `claude/business-manage-ui`)
+
+The business page builds on this contract: `web/src/business/NumbersManage.jsx` (Phone tab), `PeopleManage.jsx`
+(People tab), `BillingState.jsx` (top of Billing) and `ClosedDaysCard.jsx` (AI receptionist tab, under the hours).
+Shared: `manage.js` (words and rules, tested in `web/tests/businessManage.test.mjs`), `useManageRead.js` and
+`ManageParts.jsx`. An older server's `Unknown action` and `{ "available": false }` both show as not available yet,
+never as an error or a 0.
+
+**Open gap:** `plan_change_start` needs a plan version's `id`, but no read sends one: `zella_admin_plan_get` lists
+`versions` without `id`, and `billing_state` sends only the id of the version in effect. Change plan lists the saved
+versions and offers only those with an `id`, so today it says a version can't be chosen yet and sends nothing. Adding
+`id` to `zella_admin_plan_get`'s `versions` closes it.
