@@ -118,3 +118,23 @@ test("IdentityEditor maps the database's code itself, so its own words show", ()
       "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.");
   }
 });
+
+test("errors and empty states say what happened, whether anything was saved and what to do next", () => {
+  const index = edge("index.ts");
+  for (const old of ["Unexpected server error", "Server configuration is incomplete", "Unable to load platform dashboard data",
+    "Please sign in first", "The change could not be saved. Please try again."]) assert.ok(!index.includes(old), old);
+  assert.match(index, /it isn't clear whether anything was saved\. Reload the page to check, then try again\./);
+  assert.match(index, /"The change wasn't saved\. Try again\."/);
+
+  for (const f of ["business/OverviewCards.jsx", "business/ReceptionistCards.jsx"]) {
+    assert.doesNotMatch(src(f), /The Zella Voice team can check why/, f);
+    assert.match(src(f), /This didn't load\. Reload the page to try again\. If it keeps happening, check Platform operations\./, f);
+  }
+  assert.match(src("admin/spaces/HappeningNow.jsx"), /New businesses, go lives, suspensions, uploaded documents and answered calls show here/);
+  assert.doesNotMatch(src("BusinessesPage.jsx"), /start building your platform/);
+  assert.match(src("BusinessesPage.jsx"), /Each business you create shows here with its stage, plan and last call\./);
+  const act = src("business/ActivityTab.jsx");
+  assert.doesNotMatch(act, /Nobody has opened this business yet/, "admins open it all the time; what is recorded is support access");
+  assert.match(act, /No support access recorded\./);
+  assert.doesNotMatch(act, /Try again later/);
+});

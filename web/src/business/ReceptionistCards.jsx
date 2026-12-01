@@ -28,7 +28,7 @@ export function RoutingCard({ routing }) {
 
 export function CallersGetCard({ deliveries }) {
   if (!deliveries) return null;
-  if (!deliveries.available) return <Card title="What callers get"><Empty>Not available right now. The Zella Voice team can check why.</Empty></Card>;
+  if (!deliveries.available) return <Card title="What callers get"><Empty>This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.</Empty></Card>;
   // the status facts only from a status read that answered (statusAvailable); otherwise they are unknown, never "no
   // call served yet". Older servers without the flag: a status object counts as answered.
   const statusOk = deliveries.statusAvailable ?? (deliveries.status != null);

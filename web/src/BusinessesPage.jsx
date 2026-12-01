@@ -280,7 +280,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
             <div className="owner-empty-state">
               <div className="owner-empty-icon"><Icon name="storefront" /></div>
               <strong>{filtered ? "No matching businesses found" : "No businesses yet"}</strong>
-              <p>{filtered ? "Try a different search or filter." : canManage ? "Create a business to start building your platform." : "Businesses appear here once a Zella Voice admin creates one."}</p>
+              <p>{filtered ? "Try a different search or filter." : canManage ? "Each business you create shows here with its stage, plan and last call." : "Businesses appear here once a Zella Voice admin creates one."}</p>
               {filtered ? (
                 <button type="button" className="owner-secondary-button" onClick={clearAll}>Clear filters</button>
               ) : canManage && (

@@ -12,7 +12,7 @@ import { Card, Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
 
-const NOT_AVAILABLE = "Not available right now. The Zella Voice team can check why.";
+const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
 
 // The one "Go live readiness" panel (admin dashboard review, 30 Nov 2026): the readiness ladder and the go live
 // checklist as one list in three groups, with progress. Every row is the server's answer (goLiveReadiness.js).

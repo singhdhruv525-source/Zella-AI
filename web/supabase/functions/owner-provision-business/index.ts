@@ -3395,7 +3395,7 @@ Deno.serve(withCors(async (req: Request) => {
     if (!supabaseUrl || !publishableKey || !serverSecretKey) {
       console.error("Required server configuration is missing");
       return respond(
-        { error: "Server configuration is incomplete" },
+        { error: "Nothing was changed. This isn't switched on yet. Ask the Zella Voice team." },
         500,
       );
     }
@@ -3403,7 +3403,7 @@ Deno.serve(withCors(async (req: Request) => {
     const authorization = req.headers.get("Authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
-      return respond({ error: "Please sign in first" }, 401);
+      return respond({ error: "Sign in first." }, 401);
     }
 
     // Verify the caller's own access token.
@@ -3427,7 +3427,7 @@ Deno.serve(withCors(async (req: Request) => {
     } = await callerClient.auth.getUser();
 
     if (userError || !user) {
-      return respond({ error: "Please sign in first" }, 401);
+      return respond({ error: "Sign in first." }, 401);
     }
 
     // Server-side client, used only after the caller's role is known.
@@ -3546,7 +3546,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (queryError) {
         console.error("Dashboard data query failed", queryError);
         return respond(
-          { error: "Unable to load platform dashboard data" },
+          { error: "The businesses didn't load. Try again." },
           500,
         );
       }
@@ -3702,10 +3702,10 @@ Deno.serve(withCors(async (req: Request) => {
         return respond({ error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
-      return respond({ error: "The change could not be saved. Please try again." }, 500);
+      return respond({ error: "The change wasn't saved. Try again." }, 500);
     }
   } catch (error) {
     console.error("Platform dashboard function failed", error);
-    return respond({ error: "Unexpected server error" }, 500);
+    return respond({ error: "That didn't work, and it isn't clear whether anything was saved. Reload the page to check, then try again." }, 500);
   }
 }));
