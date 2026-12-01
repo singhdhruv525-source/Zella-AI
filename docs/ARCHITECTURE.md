@@ -1282,7 +1282,8 @@ Every attempt stores:
 hours in 15 minute steps, checked by the database trigger `zella_reminder_hours_check`; an empty list means none).
 Without a choice, the industry's default applies (`industry_configurations.automation_defaults`), then the platform
 default below (`ARC-6`). The `COM-15` wording that matches this is proposed in `docs/admin/RULE_PROPOSALS.md`
-(P-2026-12-01-1), pending the owner. Built in `sql/zella_reminder_times.sql` (not applied yet):
+(P-2026-12-01-1); the owner decided its open points on 1 Dec 2026 (T1-T4: at most 3, 15 and 30 minutes kept,
+moved to 20:00, waiting reminders recalculated when applied); the rulebook edit is the owner's. Built in `sql/zella_reminder_times.sql` (not applied yet):
 `zella_reminder_plan` works out every reminder time in one place, `zella_schedule_reminders` queues them, and
 `zella_claim_reminders` checks the window again when it hands a reminder to the sender.
 
@@ -1580,6 +1581,7 @@ Pack prices are fixed for every business. Packs are charged when bought. Unused 
 | REQ-BIL-14 | **Calls:** counted per call, rounded up to the next full minute. Calls under 15 seconds and calls flagged as spam are not counted. |
 | REQ-BIL-15 | **Texts:** counted by message part, as carriers count them: GSM-7 text (the GSM character set, which includes common accented letters such as é, è, ñ and ü; ^ { } \\ [ ] ~ \| € take two places) is 160 characters in one part or 153 per part when longer; any other text (other accented or non-Latin letters, emoji) is UCS-2, 70 in one part or 67 per part, with most emoji taking two places. |
 | REQ-BIL-16 | **Emails:** one per email sent, regardless of language. |
+| REQ-BIL-16a | **Usage month without a subscription** (owner decision T5, 1 Dec 2026): the business's own calendar month in its time zone (`zella_business_month`, `sql/zella_usage_month.sql`, not applied yet); with a subscription, its billing period. |
 | REQ-BIL-17 | **Billing date:** without a trial, the day the business owner first signs in through the invite link (creates their password); with a trial (REQ-BIL-12), the day the trial ends, which is also the first charge. Later charges fall on the same day each month (or year); in a month without that day, on its last day. **Monthly plans** reset allowances on each billing date. **Yearly plans** are charged once a year, but allowances still **reset monthly** on the same day each month (D-46), with the same 20% rollover (REQ-BIL-19) and 5% buffer (REQ-BIL-22). |
 
 ### 17.5 Order of use, rollover and expiry

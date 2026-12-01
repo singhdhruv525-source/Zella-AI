@@ -25,7 +25,7 @@ Fixed on this branch (built, not applied): items marked **fixed**. Everything el
 | `sql/zella_message_settings_fix.sql:87-90` | `zella_resync_reminders` (the reminder automation changed) does the same. |
 
 **Answer: honored, but not kept safe.** Proven by `BEFORE=1 tests/timezones/run.sh` (18 of the 80 behavior checks
-pass on production's state, 62 fail; with this branch all 88 checks pass). On production today:
+pass on production's state, 62 fail; with this branch all 94 checks pass). On production today:
 
 1. **No 07:00-21:00 window at all (breaks `COM-3`, `COM-15`).** `sql/baseline/05_functions_3.sql:3700-3702`: the due
    time is `start_time - hours`, whatever the hour. A business that chose 4 hours gets its 9:00 customers texted at
@@ -120,10 +120,11 @@ five to ten hours every evening in US zones. Fix: the business's local date.
 ### Usage periods and billing
 - With a subscription, usage periods are the provider's timestamps (`zella_billing_period_bounds`), correct.
 - Without one, `zella_business_entitlements` (`sql/baseline/05_functions_1.sql:4007`) and `zella_entitlement_allows`
-  use the **UTC calendar month**; so do the auto-reload count (`sql/zella_stripe_packs.sql:151`,
+  use the **UTC calendar month** (**fixed** for the entitlement functions by `sql/zella_usage_month.sql`, owner
+  decision T5); so do the auto-reload count (`sql/zella_stripe_packs.sql:151`,
   `sql/zella_call_limits.sql:101`), AI insight caps (`sql/baseline/05_functions_2.sql:443`) and the spam AI cap
   (`sql/baseline/05_functions_4.sql:1767`). A month boundary at 19:00 EST on the last day. Decide whether plan months
-  are UTC (simplest, one rule for billing) or the business's month, and write it in §17.
+  are UTC or the business's month: decided T5, the business's month.
 
 ### Retention jobs
 `zella_retention_auto_run` (`sql/zella_privacy_retention.sql:128`) and the purge functions measure ages as
@@ -155,14 +156,18 @@ preference), otherwise the business's".
 4. *Callbacks and follow-ups.* Switch the claims in section 3 to `zella_recipient_timezone`, with the call window
    from opening hours (`COM-3`), one change at a time.
 
-## 5. Owner decisions needed
+## 5. Owner decisions (decided 1 Dec 2026, `docs/admin/OWNER_DECISIONS.md` T1-T5) and what is still open
 
-1. **Maximum number of reminder times.** The database check allows at most 3 (owner's brief). The wizard and the edge
-   function allow 7, so a save of 4 or more would be refused once `sql/zella_reminder_times.sql` is applied: the
-   frontend must cap at 3 first, or choose another maximum.
-2. **Range of offsets.** Allowed: 15 minutes to 7 days in 15 minute steps. The wizard offers 15 and 30 minutes; the
-   old `COM-15` said no reminder under 1 hour of notice. Keep 15 and 30 minutes as a business choice?
-3. **Moved-earlier time.** A reminder outside 07:00-21:00 moves to 20:00 (the architecture's example). 20:00 or 20:59?
-4. **Re-plan existing reminders** after applying (one statement in the migration header), or let them age out.
-5. **Plan months** for businesses without a subscription: UTC or the business's month (section 3).
-6. **Area code inference** (section 4): data source and the narrowing rule.
+1. **T1, at most 3 reminder times.** Built: the database check (`zella_reminder_hours_check`), the setup wizard and the
+   automations screen (`web/src/automationOptions.js`: once 3 are chosen the other chips are disabled, "Up to 3
+   reminder times"), and the edge save (`owner-provision-business/reminder_times.ts`: a 4th is refused with "Choose up
+   to 3 reminder times", never dropped silently). Tests: `web/src/reminderTimes.test.mjs`,
+   `owner-provision-business/reminder_times_test.ts`.
+2. **T2, 15 and 30 minutes stay.** Allowed by the check (0.25 to 168 hours) and still offered on every screen.
+3. **T3, 20:00.** A reminder moved out of the night goes at 20:00 (`zella_reminder_window`), as built.
+4. **T4, recalculate waiting reminders.** Built into `sql/zella_reminder_times.sql` itself (its last block), only where
+   the waiting reminders differ from the new plan; a second run changes nothing (tests/timezones/run.sh, T4 checks).
+5. **T5, the business's own month.** Built: `sql/zella_usage_month.sql` (`zella_business_month`; the three entitlement
+   functions). Tests: `tests/usage_month/run.sh`. The auto-reload count, call gate and AI caps (section 3) still use
+   the UTC month; they concern subscription businesses and platform caps and were not part of T5.
+6. **Still open: area code inference** (section 4): data source and the narrowing rule.

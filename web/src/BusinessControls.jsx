@@ -5,7 +5,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { RUN_LABEL, RUN_TONE, RunsPanel, describe } from "./BusinessAutomationRuns";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
 import { useRoster } from "./BusinessLeads";
-import { AUTOMATION_OPTIONS } from "./automationOptions";
+import { AUTOMATION_OPTIONS, REMINDER_LIMIT_HINT, reminderChip, toggleReminderTime } from "./automationOptions";
 import { OwnRuleButton } from "./BusinessOwnRule";
 import { CATALOG, NOTIFY_OPTIONS, isPreferred, orderTypes } from "./automationCatalog";
 
@@ -142,17 +142,21 @@ function AutomationCard({ row, role, live, canManage, recommended, runs, audits,
                 <div key={f.key} className="ba-auto-field">
                   <span>{f.label}</span>
                   {f.kind === "chips" ? (
+                    <>
                     <div className="ba-chips">
                       {f.options.map(([value, label]) => {
-                        const picked = (draft[f.key] ?? []).includes(value);
+                        const chip = reminderChip(draft[f.key] ?? [], value, f.max ?? Infinity);
                         return (
-                          <button key={value} type="button" aria-pressed={picked} className={`ba-chip ${picked ? "on" : ""}`}
-                            onClick={() => set(f.key, picked ? (draft[f.key] ?? []).filter((x) => x !== value) : [...(draft[f.key] ?? []), value])}>
+                          <button key={value} type="button" aria-pressed={chip.picked} className={`ba-chip ${chip.picked ? "on" : ""}`}
+                            disabled={chip.disabled} title={chip.hint || undefined}
+                            onClick={() => set(f.key, toggleReminderTime(draft[f.key] ?? [], value, !chip.picked, f.max ?? Infinity))}>
                             {label}
                           </button>
                         );
                       })}
                     </div>
+                    {f.max && <p className="ba-muted">{REMINDER_LIMIT_HINT}.</p>}
+                    </>
                   ) : f.kind === "check" ? (
                     <label className="ba-check"><input type="checkbox" checked={Boolean(draft[f.key])} onChange={(e) => set(f.key, e.target.checked)} /><span>{f.text}</span></label>
                   ) : (

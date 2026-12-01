@@ -40,13 +40,13 @@
 -- Who: every function is server only (security definer called from triggers and the scheduler; none callable by
 -- signed-in or signed-out callers, SEC-7). Nothing reads another business's rows: each works from one appointment and
 -- its own business and customer (TEN-3).
--- Data: no existing row is rewritten (DB-5). Waiting reminders keep their times until their appointment, settings or a
--- time zone changes; to re-plan all waiting reminders at once after applying (owner's choice, not done here):
---   select public.zella_resync_reminders(id) from public.businesses where cancelled_at is null;
+-- Data (owner decision T4, 1 Dec 2026): the reminders already waiting are recalculated when this file is applied (the
+-- last block): those of an upcoming confirmed appointment whose waiting reminders differ from the new plan are canceled
+-- ('reminder_times_applied') and queued again; nothing is deleted, nothing else is rewritten (DB-5); a second run
+-- finds nothing to change.
 -- Needs sql/zella_customer_timezone.sql (zella_recipient_timezone). Safe to run twice (DB-2).
--- Before production: the setup wizard (web/src/wizard/AutomationsStep.jsx) and owner-provision-business let an owner
--- pick up to 7 times; with this check a save of more than 3 is refused, so they must offer at most 3 first (owner
--- decision on the maximum: docs/admin/RULE_PROPOSALS.md).
+-- At most 3 times (owner decision T1): the setup wizard, the automations screen and owner-provision-business cap at 3
+-- on this branch (web/src/automationOptions.js, owner-provision-business/reminder_times.ts); deploy them first.
 -- Verify: select * from public.zella_reminder_plan(timestamptz '2027-03-14 14:00Z', timestamptz '2027-03-01 14:00Z',
 --   '{24}', 'America/New_York', null);  -> 24, 2027-03-13 15:00 UTC (10:00 EST), not moved.
 -- Needs the owner's approval before it is applied to production. Rollback: sql/rollback/zella_reminder_times_rollback.sql.
@@ -346,6 +346,36 @@ begin
              'public.zella_reminder_hours_trg()', 'public.zella_reminder_timezone_trg()']) loop
     execute format('revoke all on function %s from public, anon, authenticated', s);
   end loop;
+end $$;
+
+-- ---- reminders already waiting are recalculated now (owner decision T4, 1 Dec 2026). Only an upcoming, confirmed
+-- appointment of a business whose reminder automation is on, and only when its waiting reminders differ from the new
+-- plan, so a second run changes nothing (DB-2). Overdue waiting reminders (due already) are left to the sender, which
+-- now checks the window itself. Each replaced reminder is canceled with error 'reminder_times_applied', never deleted.
+do $$
+declare a record; n integer := 0;
+begin
+  for a in
+    select x.id, x.business_id, x.customer_id, x.start_time, au.trigger_config, b.timezone
+      from public.appointments x
+      join public.businesses b on b.id = x.business_id
+      join lateral (select y.trigger_config from public.automations y where y.business_id = x.business_id and y.trigger_type = 'appointment_reminder'
+                     and y.status = 'active' limit 1) au on true
+     where x.start_time > now() and x.status in ('scheduled', 'confirmed') and coalesce(x.booking_state, 'confirmed') = 'confirmed'
+       and public.zella_channel_supported('appointment_reminder', au.trigger_config ->> 'channel')
+       and exists (select 1 from public.appointment_reminders r where r.appointment_id = x.id and r.kind = 'reminder' and r.status = 'pending' and r.due_at > now())
+  loop
+    if (select coalesce(array_agg(r.hours_before::text || '@' || r.due_at::text order by r.due_at, r.hours_before), '{}')
+          from public.appointment_reminders r where r.appointment_id = a.id and r.kind = 'reminder' and r.status = 'pending' and r.due_at > now())
+       is distinct from
+       (select coalesce(array_agg(pl.hours_before::text || '@' || pl.due_at::text order by pl.due_at, pl.hours_before), '{}')
+          from public.zella_reminder_plan(a.start_time, now(), public.zella_reminder_offsets(a.business_id, a.trigger_config), a.timezone,
+                                          public.zella_recipient_timezone(a.customer_id, a.business_id)) pl) then
+      perform public.zella_replan_reminders(a.id, 'reminder_times_applied');
+      n := n + 1;
+    end if;
+  end loop;
+  raise notice 'zella_reminder_times: % appointments had their waiting reminders recalculated', n;
 end $$;
 
 commit;

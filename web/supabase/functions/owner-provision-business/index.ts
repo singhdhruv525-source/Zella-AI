@@ -18,6 +18,7 @@ import {
   resendAllowedAt, withBefore,
 } from "./detail.ts";
 import { MODULE_DEPENDENCIES, businessModuleProblems } from "./module_deps.ts";
+import { reminderHours } from "./reminder_times.ts";
 import { mask, maskText } from "./mask.ts";
 import { START_ON_SAVE_SWITCH, savedStatus, startOnSave, type LiveBusiness } from "./live.ts";
 import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, missingColumn, configHandlers, connectionCounts, connectionsFor, deliveriesFor, moduleUsage, switchOffCheck, switchOffMessage } from "./config.ts";
@@ -143,9 +144,7 @@ const AUTOMATIONS = {
     description: "Reminds customers before their appointment.",
     actions: [{ type: "send_reminder" }],
     settings: (s: Json) => ({
-      hours_before: list(s.hours_before, 7)
-        .map(Number)
-        .filter((n) => [0.25, 0.5, 1, 2, 4, 24, 48].includes(n)),
+      hours_before: reminderHours(s.hours_before, (m) => new InputError(m)),   // at most 3 (reminder_times.ts)
       // by text: AI reminder calls aren't built (a call was never sent; sql/zella_message_settings_fix.sql)
       channel: "sms" as const,
     }),

@@ -214,5 +214,27 @@ t "claim: a late reminder at night for a visit before 07:00 is skipped with a re
   "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}72' and reason = 'late'" "skipped/outside_contact_hours"
 case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'"),"*) bad "the night reminder was handed to the sender";; *) ok "the sender was never given the night reminders";; esac
 
+# ---- reminders already waiting when the migration is applied are recalculated (owner decision T4), once
+if [ "${BEFORE:-}" != 1 ]; then
+  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "T4 fixture"; exit 1; }
+  setrem 1 '{"hours_before": [4], "channel": "sms"}' > /dev/null
+  book 81 1 1 '2027-01-13 09:00' > /dev/null      # production's code queues it at 5:00
+  book 82 2 2 '2027-01-13 09:00' > /dev/null      # Chicago, 24 h and 2 h: 9:00 and 7:00, already right
+  book 83 3 3 '2027-01-13 09:00' > /dev/null
+  q "update public.automations set status = 'paused' where business_id = '${B}3' and trigger_type = 'appointment_reminder'" > /dev/null
+  q "insert into public.appointment_reminders (business_id, appointment_id, customer_id, kind, hours_before, reason, due_at, channel)
+     values ('${B}3', '${A}83', '${K}3', 'reminder', 4, 'booked', timestamp '2027-01-13 05:00' at time zone 'America/Denver', 'sms')" > /dev/null
+  [ "$(pending 81 $NY)" = "4@2027-01-13 05:00" ] && ok "T4 setup: production's code left a reminder waiting at 5:00" || bad "T4 setup: $(pending 81 $NY)"
+  ROWS="select count(*) || '/' || count(*) filter (where status = 'pending') from public.appointment_reminders"
+  r0=$(q "$ROWS"); run "$C"; run "$R" || bad "T4 apply"
+  [ "$(pending 81 $NY)" = "4@2027-01-12 20:00" ] && ok "T4: applying the migration recalculates it to 20:00 the evening before" || bad "T4 recalc: $(pending 81 $NY)"
+  t "T4: the old one is canceled with a reason, not deleted" "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}81' and due_at = timestamp '2027-01-13 05:00' at time zone '$NY'" "cancelled/reminder_times_applied"
+  t "T4: reminders that were already right are left alone" "select count(*) from public.appointment_reminders where appointment_id = '${A}82' and status = 'cancelled'" 0
+  t "T4: a business whose reminders are paused is left alone" "select status from public.appointment_reminders where appointment_id = '${A}83' and hours_before = 4" pending
+  r1=$(q "$ROWS"); run "$R" || bad "T4 second apply"
+  [ "$(q "$ROWS")" = "$r1" ] && [ "$(pending 81 $NY)" = "4@2027-01-12 20:00" ] && ok "T4: applying again changes no row ($r0 before, $r1 after both runs)" || bad "T4 second run: $r1 -> $(q "$ROWS")"
+fi
+
 echo "$passes passed, $fails failed"
 [ $fails -eq 0 ]

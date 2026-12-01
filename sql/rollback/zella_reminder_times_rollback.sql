@@ -3,7 +3,8 @@
 -- and drops the triggers zella_reminder_hours_check, zella_customer_timezone_replan and zella_business_timezone_replan
 -- and the eight functions the file added. Only if every function is that file's version or already gone (otherwise
 -- ROLLBACK_DRIFT and nothing changes). No row is changed or deleted (DB-4): waiting reminders keep the times they were
--- given; a reminder skipped as outside_contact_hours stays skipped. Afterwards reminders are planned as before (no
+-- given (including those recalculated when the file was applied, error 'reminder_times_applied' on the replaced ones);
+-- a reminder skipped as outside_contact_hours stays skipped. Afterwards reminders are planned as before (no
 -- 07:00-21:00 window, 24 real hours a day, a flat 24 hours when a business has no times) and any number of times
 -- from 0.25 to 48 is accepted again. Then sql/rollback/zella_customer_timezone_rollback.sql can run. Safe to run twice.
 begin;
