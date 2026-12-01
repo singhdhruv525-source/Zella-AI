@@ -271,16 +271,16 @@ async function sendOwnerEmail(admin: SupabaseClient, email: string, name: string
   if (!error && data?.user) return { userId: data.user.id };
   if (!/already|registered|exists/i.test(error?.message ?? "")) {
     console.error("Owner invitation failed", error?.name ?? "unknown", error?.status ?? "");
-    return { error: error?.message ?? "Invitation email could not be sent" };
+    return { error: "Check the owner's email address, then try again." };
   }
   const existing = await findUserByEmail(admin, email.toLowerCase());
-  if (!existing) return { error: "This email already has a Zella Voice account, but it couldn't be found. Please try again." };
+  if (!existing) return { error: "This email has a Zella Voice account, but the account couldn't be looked up. Try again." };
   const publicClient = createClient(Deno.env.get("SUPABASE_URL") ?? "",
     Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false } });
   const { error: linkError } = await publicClient.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: ownerWelcomeUrl(appUrl) } });
   if (linkError) {
     console.error("Owner sign in link failed", linkError.name ?? "unknown", linkError.status ?? "");
-    return { error: "The sign in link could not be sent. Please try again." };
+    return { error: "This email has a Zella Voice account, and the sign in link to it couldn't be sent. Try again." };
   }
   return { userId: existing.id, existingAccount: true };
 }
@@ -1208,8 +1208,8 @@ async function finishSetup(admin: SupabaseClient, fields: Json) {
         const problem = sentError ?? memberError;
         if (!problem) return null;
         console.error("Invitation bookkeeping failed", problem);
-        await admin.from("business_invitations").update({ last_error: problem.message, updated_at: iso() }).eq("id", id);
-        return problem.message;
+        await admin.from("business_invitations").update({ last_error: "The owner couldn't be linked to the business.", updated_at: iso() }).eq("id", id);
+        return "The owner couldn't be linked to the business.";
       },
       async activate() {
         // the AI receptionist stays disabled until the phone number and voice agent are connected and tested.
@@ -3245,7 +3245,7 @@ async function invitationResend(admin: SupabaseClient, fields: Json) {
     if (memberError) {
       // BIZ-02: the email went out but the owner has no seat to accept, so say so and keep it on the invitation
       console.error("Owner membership insert failed", memberError);
-      await admin.from("business_invitations").update({ last_error: `Seat not created: ${memberError.message}`.slice(0, 500) }).eq("id", invitation.id);
+      await admin.from("business_invitations").update({ last_error: "The owner's seat couldn't be created." }).eq("id", invitation.id);
       return withBefore({ businessId, email: invitation.email, invitationStatus: "sent", warning: "The invitation was sent, but the owner's seat could not be created. Check the invitation before they sign in.",
         ...(sent.existingAccount ? { existingAccount: true } : {}) }, { status: invitation.status });
     }

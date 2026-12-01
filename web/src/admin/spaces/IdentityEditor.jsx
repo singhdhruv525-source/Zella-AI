@@ -4,9 +4,9 @@
 // same contrast so the admin sees the problem before saving.
 import { useState } from "react";
 import "./spaces.css";
-import { rpc } from "../adminOps";
+import { supabase } from "../../supabase";
 import IndustrySpaceCard from "./IndustrySpaceCard.jsx";
-import { ART_KEYS, contrastRatio, identityOf } from "./identity.js";
+import { ART_KEYS, contrastRatio, identityOf, identitySaveError } from "./identity.js";
 
 const ART_WORDS = {
   salon: "Salon", spa: "Spa", dental: "Dental", health: "Health", plumbing: "Plumbing", electrical: "Electrical", hvac: "Heating and cooling",
@@ -14,12 +14,6 @@ const ART_WORDS = {
   legal: "Legal", finance: "Finance", insurance: "Insurance", realestate: "Real estate", property: "Property", restaurant: "Restaurant",
   hospitality: "Hospitality", travel: "Travel", auto: "Automotive", education: "Education", childcare: "Childcare", photo: "Photography",
   retail: "Retail", professional: "Professional services", generic: "General",
-};
-const ERRORS = {
-  CONTRAST_TOO_LOW: "The text color is too light on this background to read. Choose a darker text color or a lighter background.",
-  INVALID_IDENTITY: "A color or the picture isn't valid. Check them and try again.",
-  NOT_ALLOWED: "Only Zella Voice admins who can configure the platform can change an industry's colors.",
-  NOT_FOUND: "This industry no longer exists. Reload the page.",
 };
 
 export default function IdentityEditor({ industry, canEdit, onSaved }) {
@@ -37,11 +31,14 @@ export default function IdentityEditor({ industry, canEdit, onSaved }) {
   async function save() {
     setBusy(true); setNotice(""); setError("");
     try {
-      const r = await rpc("zella_admin_industry_identity_save", { p_industry_id: industry.id, p_identity: draft });
+      // the raw answer, so the database's error code is mapped here (adminOps' rpc rewords it first)
+      const { data: r, error: rpcError } = await supabase.rpc("zella_admin_industry_identity_save", { p_industry_id: industry.id, p_identity: draft });
+      if (rpcError) throw rpcError;
       setNotice(r?.changed === false ? "Nothing changed." : "Colors and picture saved.");
       onSaved?.(r?.identity ?? draft);
     } catch (e) {
-      setError(ERRORS[e?.message] ?? ERRORS[String(e?.message ?? "").split(":")[0]] ?? String(e?.message ?? "That didn't work. Try again."));
+      console.error("Industry colors weren't saved", e);
+      setError(identitySaveError(e));
     } finally { setBusy(false); }
   }
 

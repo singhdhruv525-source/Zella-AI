@@ -7,6 +7,7 @@ import { callsTile } from "../src/business/vitals.js";
 import { languageError } from "../src/business/languagePlan.js";
 import { readList, legacyList } from "../src/businessList.js";
 import { NEEDS_YOU } from "../src/admin/needsYou.js";
+import { identitySaveError } from "../src/admin/spaces/identity.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const edge = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
@@ -80,4 +81,40 @@ test("internal words: the edge function's messages to these screens are plain", 
   assert.doesNotMatch(edge("detail.ts"), /MEMBER_ADMIN_MISSING = "[^"]*sql\//);
   assert.doesNotMatch(edge("onboarding.ts"), /InputError\("[^"]*sql\//);
   assert.match(src("BusinessDetails.jsx"), /The owner wasn't emailed\. \$\{r\.emailError \? /);
+});
+
+test("raw server and provider text: never on screen, a plain sentence instead", () => {
+  const d = src("BusinessDetails.jsx");
+  assert.doesNotMatch(d, /Invitation not sent: /);
+  assert.match(d, /`The invitation wasn't sent\. \$\{r\.invitationError \?\? "Try again\."\}`/);
+  assert.match(src("CreateBusinessWizard.jsx"), /The invitation wasn't sent\. \{result\.invitationError\}/);
+  assert.doesNotMatch(src("wizard/OwnerStep.jsx"), /\{invitation\.last_error\}/, "last_error can hold raw server text");
+  assert.match(src("wizard/OwnerStep.jsx"), /The last invitation didn't go through\. Finishing setup sends it again\./);
+  assert.doesNotMatch(src("wizard/OwnerStep.jsx"), /new Error\(error\.message/);
+  assert.doesNotMatch(src("business/PeopleTab.jsx"), /\{i\.last_error \|\|/);
+  assert.doesNotMatch(src("business/PhoneTab.jsx"), /\{i\.error_message \|\|/, "provider error text stays off screen");
+  assert.doesNotMatch(src("wizard/ReceptionistStep.jsx"), /\$\{voice\.error\}/);
+  assert.doesNotMatch(src("wizard/ReviewStep.jsx"), /: e\.message\)/);
+  assert.doesNotMatch(src("business/NotesCard.jsx"), /\{list\.error \|\|/);
+
+  const index = edge("index.ts");
+  assert.doesNotMatch(index, /error: error\?\.message \?\?/, "the auth service's own text is not sent to the screen");
+  assert.doesNotMatch(index, /last_error: `Seat not created: \$\{memberError\.message\}`/);
+  assert.doesNotMatch(index, /last_error: problem\.message/);
+  assert.doesNotMatch(edge("owner_invite.ts"), /was cancelled or accepted/, "US spelling");
+});
+
+test("IdentityEditor maps the database's code itself, so its own words show", () => {
+  const editor = src("admin/spaces/IdentityEditor.jsx");
+  assert.match(editor, /supabase\.rpc\("zella_admin_industry_identity_save"/);
+  assert.match(editor, /setError\(identitySaveError\(e\)\)/);
+  assert.doesNotMatch(editor, /String\(e\?\.message/);
+  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The colors weren't saved\. The text color is too light/);
+  assert.match(identitySaveError({ message: "NOT_ALLOWED" }), /Only Zella Voice admins who can configure the platform/);
+  assert.match(identitySaveError({ message: "NOT_FOUND" }), /This industry no longer exists\. Reload the page\.$/);
+  assert.match(identitySaveError({ message: "INVALID_IDENTITY" }), /isn't valid/);
+  for (const raw of ['relation "industries" does not exist', "Failed to fetch", "", undefined]) {
+    assert.equal(identitySaveError(raw === undefined ? undefined : { message: raw }),
+      "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.");
+  }
 });

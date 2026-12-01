@@ -100,7 +100,7 @@ Deno.test("finish: thrown email error releases the claim", async () => {
   w.deps.release = async (id, reason) => { released = reason; await release(id, reason); };
   const r = await finishSetupWith(w.deps);
   assertEquals([r.completed, r.invitationStatus, w.st.inv.status, w.st.activated], [false, "failed", "failed", 0]);
-  assertEquals(r.invitationError, "The invitation could not be sent. Please try again.");
+  assertEquals(r.invitationError, "Try again in a moment.");
   assertEquals(released, r.invitationError);
 });
 

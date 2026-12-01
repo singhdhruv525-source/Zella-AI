@@ -417,7 +417,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             <div><span>AI receptionist</span><Badge>Off until connected</Badge></div>
             <div><span>Automations</span><Badge>Paused until go live</Badge></div>
           </div>
-          {result.invitationError && <div className="owner-form-error">Invitation not sent: {result.invitationError}</div>}
+          {result.invitationError && <div className="owner-form-error">The invitation wasn't sent. {result.invitationError}</div>}
           {result.existingAccount && <p>The owner already has a Zella Voice account, so they were sent a sign in link instead. Signing in through it adds this business to their account.</p>}
           {result.warning && <div className="owner-form-error">{result.warning}</div>}
           <div className="wiz-done-actions">

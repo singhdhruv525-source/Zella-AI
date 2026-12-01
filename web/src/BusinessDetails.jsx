@@ -189,7 +189,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       run: () => runAction("invitation_resend", (r) =>
         r.invitationStatus === "sent"
           ? (r.existingAccount ? `${r.email} already has a Zella Voice account, so a sign in link was sent instead. Signing in through it adds this business.` : `Invitation resent to ${r.email}.`)
-          : `Invitation not sent: ${r.invitationError}`
+          : `The invitation wasn't sent. ${r.invitationError ?? "Try again."}`
       ),
     },
   };

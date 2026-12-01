@@ -130,7 +130,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     </td>
                     <td>{formatDateTime(i.invited_at)}</td>
                     <td>{formatDate(i.expires_at)}</td>
-                    <td className="op-muted">{i.last_error || "No problems"}</td>
+                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Resend invitation to try again." : "No problems"}</td>
                   </tr>
                 ))}
               </tbody>

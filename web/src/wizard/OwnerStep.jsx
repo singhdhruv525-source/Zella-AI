@@ -32,7 +32,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
       </div>
       <div className="wiz-note">
         The invitation email is sent when you finish setup on the Review step, not now.
-        {invitation?.last_error && <><br />Last error: {invitation.last_error}</>}
+        {invitation?.last_error && <><br />The last invitation didn't go through. Finishing setup sends it again.</>}
       </div>
     </Section>
   );
@@ -66,7 +66,7 @@ export function DocumentsSection({ businessId, documents, available, onChange })
       const meta = { businessId, kind, fileName: file.name, mimeType: file.type, size: file.size };
       const { path, token } = await callOwnerFunction("setup_document_upload_url", meta);
       const { error } = await supabase.storage.from("business-documents").uploadToSignedUrl(path, token, file, { contentType: file.type });
-      if (error) throw new Error(error.message || "The upload didn't finish.");
+      if (error) { console.error("Document upload failed", error); throw new Error("The file didn't upload. Nothing was saved. Try again."); }
       const { document } = await callOwnerFunction("setup_document_confirm", { ...meta, path });
       onChange([document, ...documents.filter((d) => d.kind !== kind)]);
     } catch (err) {

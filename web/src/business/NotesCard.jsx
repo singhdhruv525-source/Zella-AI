@@ -40,7 +40,7 @@ export default function NotesCard({ businessId }) {
         : list.error || !Array.isArray(rows) ? (
           notSetUp(list.error) ? <Empty>Staff notes aren't switched on yet. They appear here once they are.</Empty> : (
             <div className="owner-form-error" role="alert">
-              {list.error || "Staff notes are unavailable."} <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
+              Staff notes didn't load. <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
             </div>
           ))
         : (

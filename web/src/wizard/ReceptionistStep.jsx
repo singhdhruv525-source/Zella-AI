@@ -19,7 +19,7 @@ function VoiceField({ value, onChange, voice }) {
   if (voice.state === "error") {
     // unavailable, not the default: a saved voice stays as it is and isn't sent again while the list can't be read
     return (
-      <Field label="Voice" full bare hint={`Couldn't load the voices (${voice.error}). ${value.voiceId ? "The saved voice is kept" : "Nothing is changed"}; open this step again to choose.`}>
+      <Field label="Voice" full bare hint={`The voices didn't load. ${value.voiceId ? "The saved voice is kept" : "Nothing is changed"}; open this step again to choose.`}>
         <div className="wiz-empty">{value.voiceId ? "Saved voice, list unavailable" : "Voice list unavailable"}</div>
       </Field>
     );
