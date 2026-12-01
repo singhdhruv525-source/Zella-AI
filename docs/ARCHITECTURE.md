@@ -1794,7 +1794,12 @@ and reason are stored with the decision and the `business.document_verified` or 
 after, no file contents) is written in the same transaction (DB-13). A rejected required document still counts as a
 failed identity check on the owner's onboarding step (`zella_onboarding_document_rejected`). The edge actions
 `documents_page` and `document_decide` (`owner-provision-business/platform.ts`) call both as the admin; the older
-`documents_queue` and `document_review` stay for older web apps (DB-6). "Ask for a new copy" is the existing
+`documents_queue` and `document_review` stay for older web apps (DB-6). `document_review` (the setup wizard's owner
+step, `onboarding.ts`) keeps its request and answer but decides through `zella_admin_document_decide` too, as the
+admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
+read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
+(CHECKS_INCOMPLETE) and the database writes the audit row. Until the function is applied, the same rules are checked in
+the edge and the write only happens while the status is still the one seen (I8). "Ask for a new copy" is the existing
 `document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
