@@ -225,35 +225,48 @@ Answer:
                     "current_period_end", "cancel_at_period_end": false, "trial_end_at", "past_due_since",
                     "grace_period_end_at", "cancelled_at", "expired_at" },
   "grace_ends_at": "<timestamptz or null>", "grace_end_source": "computed",
-  "next": [ { "step": "paused_nonpayment", "at": "<ts>", "by": "system", "automatic": false },
+  "next": [ { "step": "read_only", "at": "<ts>", "by": "system", "automatic": true },
+            { "step": "paused_nonpayment", "at": "<ts>", "by": "system", "automatic": false },
             { "step": "person_decides", "at": "<ts>", "by": "person", "automatic": false } ],
   "policy": { "kind": "stripe", "pause_after_days": 5, "person_decides_after_days": 30, "sweep_live": false },
-  "read_only_stage": false,
+  "read_only_stage": true,
+  "read_only": { "active": false, "since": "<ts or null>" },
   "plan_change": null }
 ```
 
 `plan` is the version in effect. `latest_saved_version` may be newer: a downgrade applies from the next billing date.
 `plan` and `subscription` are `null` when there is none.
 
-`next` lists, in order, what the database's own rules do next:
-- **Stripe** (`zella_billing_nonpayment_sweep`): `paused_nonpayment` after `pause_after_days`, then `person_decides`
-  at 30 days. Nothing is cancelled automatically.
-- **Other providers** (`zella_apply_payment_policy`): `grace_period`, then `suspended` when `auto_suspend` is on,
-  otherwise `person_decides`.
+`next` lists, in order, what happens next. Nonpayment is warnings (past due), then read only, then suspension
+(owner decision A3, `BIL-6`):
+- **Stripe:** `read_only` after `billing_rules.read_only_after_days` (default 3, never after the pause), then
+  `paused_nonpayment` after `pause_after_days` (5; `zella_billing_nonpayment_sweep`), then `person_decides` at 30 days.
+  Nothing is cancelled automatically.
+- **Other providers:** `read_only` after `payment_grace_days` (7), then `suspended` when `auto_suspend` is on,
+  otherwise `person_decides`, after `payment_suspend_after_days` (14).
 - **Otherwise:** `renews`, `cancels` (at the period end), `trial_ends`, `first_payment` or `dispute_review`.
-- An ended subscription has nothing next.
+- An ended subscription has nothing next. `read_only` is listed only while it is still ahead; once it has started,
+  `read_only.active` is true and `read_only.since` says when.
 
 `automatic` says whether the step will happen without a person:
-- `false`: it won't, or the switch is off.
-- `true`: the switch is on.
-- `null`: the database can't tell (the other providers' policy runs from a scheduled job whose state isn't stored).
+- `read_only` is always `true`: it is worked out from billing data, nothing switches it.
+- `false`: it won't, or the switch is off. `null`: the database can't tell (the other providers' suspension runs from
+  a scheduled job whose state isn't stored).
 
 Show `false` as "Won't happen automatically while payments are off".
 
-`grace_ends_at` is when nonpayment first affects service. `grace_end_source` is `recorded` (stored on the
-subscription) or `computed` (from the rule).
+`grace_ends_at` is when the business becomes read only. `grace_end_source` is `recorded` (stored on the subscription)
+or `computed` (from the rule).
 
-`read_only_stage: false`: BIL-6 lists a read only stage, and none is built. Don't show one.
+**What read only means (A3, `sql/zella_billing_read_only.sql`):** the business's people can sign in, read and export.
+Their writes to customers, appointments, records, tasks, callbacks, quotes, blocked times and knowledge are refused
+with `READ_ONLY_NONPAYMENT` (the database error's message; HTTP 400 from PostgREST, `code` `P0001`, hint "This
+business is read only until its overdue payment is made."). Turning on an opt-out on a customer (`do_not_call`,
+`do_not_sms`, `do_not_email`, `do_not_contact`, email suppression) is always recorded. The AI receptionist and other
+server paths keep writing, so calls are still answered and booked. Zella Voice admins are not blocked. Paying ends
+it at once. The business app should show, for `READ_ONLY_NONPAYMENT`: "Your account is read only until the overdue
+payment is made. Nothing was saved. Pay in Settings, Billing." A read for the business app's own banner isn't built
+yet (follow-up).
 
 `plan_change` is the open change, or `null`: `{ id, direction, status, from_version, to_version, created_at,
 preview_expires_at, reason }`.
@@ -378,6 +391,7 @@ day you already have."
 
 1. Apply `sql/zella_admin_numbers.sql`, `zella_admin_members.sql`, `zella_admin_billing_state.sql` and
    `zella_admin_closures.sql`. They don't depend on each other.
+   `zella_billing_read_only.sql` goes before `zella_admin_billing_state.sql` (it needs it; roll back in reverse).
    Then `zella_number_order_requests_off.sql` (roll it back before `zella_number_orders_rollback.sql`).
    Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
    before the guard).

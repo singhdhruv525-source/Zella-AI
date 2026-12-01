@@ -10,16 +10,19 @@
 --     subscription: null | { id, status, provider, billing_interval, current_period_start, current_period_end,
 --       cancel_at_period_end, trial_end_at, past_due_since, grace_period_end_at, cancelled_at, expired_at } (the current
 --       one, else the latest),
---     grace_ends_at, grace_end_source (recorded | computed | null): when nonpayment first affects service,
---     next: [{ step, at, by: system | person, automatic }] in order, from the rules the database runs:
---       Stripe (zella_billing_nonpayment_sweep): past_due -> paused_nonpayment after billing_rules.pause_after_days (5)
---         -> person_decides at 30 days (nothing is cancelled automatically); automatic = payments_live.
---       Other providers (zella_apply_payment_policy): past_due -> grace_period after payment_grace_days (7) -> suspended
---         after payment_suspend_after_days (14) when payment_auto_suspend, else person_decides; automatic is null (the
---         scheduled job's state isn't stored in the database).
+--     grace_ends_at, grace_end_source (recorded | computed | null): when the business becomes read only,
+--     next: [{ step, at, by: system | person, automatic }] in order, from the rules the database runs. Nonpayment is
+--     warnings (past due), then read_only (sql/zella_billing_read_only.sql: worked out from billing data, so automatic
+--     is true; listed while still ahead), then suspension:
+--       Stripe (zella_billing_nonpayment_sweep): read_only after billing_rules.read_only_after_days (3) ->
+--         paused_nonpayment after billing_rules.pause_after_days (5) -> person_decides at 30 days (nothing is cancelled
+--         automatically); the pause's automatic = payments_live.
+--       Other providers (zella_apply_payment_policy): read_only after payment_grace_days (7) -> suspended after
+--         payment_suspend_after_days (14) when payment_auto_suspend, else person_decides; the suspension's automatic
+--         is null (the scheduled job's state isn't stored in the database).
 --       Otherwise: trial_ends, renews or cancels at the period end, first_payment, dispute_review; nothing when ended.
---     policy: { kind: stripe | manual, ...its days }, read_only_stage: false (BIL-6's read only step is not built; this
---     says so rather than inventing it), plan_change: null | { id, direction, status, from_version, to_version,
+--     policy: { kind: stripe | manual, ...its days }, read_only_stage: true, read_only: { active, since },
+--     plan_change: null | { id, direction, status, from_version, to_version,
 --     created_at, preview_expires_at, reason } (the open one) }.
 --   zella_admin_plan_change_request(business, plan version, reason, key) (billing.manage): KEY_REQUIRED,
 --     REASON_REQUIRED (5 to 500 characters), NOT_FOUND (the version isn't this business's). The key makes it safe to
@@ -36,13 +39,13 @@
 -- existing is replaced. Safe to run twice.
 -- Verify: tests/admin_billing_state/run.sh. Rollback: sql/rollback/zella_admin_billing_state_rollback.sql (drops the two
 -- functions; keeps every change and audit row).
--- Needs the owner's approval before it is applied to production.
+-- Needs sql/zella_billing_read_only.sql first. Needs the owner's approval before it is applied to production.
 begin;
 
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_state(uuid)": "bb83ee6ee3cd56be51559b5559ddcb78",
+    "public.zella_admin_billing_state(uuid)": "b88ab66e62bf805e6c30109f66136917",
     "public.zella_admin_plan_change_request(uuid,uuid,text,uuid)": "a34fdc43f60a7e901a816578cf44e354"
   }';
 begin
@@ -53,6 +56,9 @@ begin
      or to_regprocedure('public.zella_billing_plan_current(uuid)') is null or to_regprocedure('public.zella_current_subscription(uuid)') is null
      or to_regclass('public.billing_plan_changes') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  if to_regprocedure('public.zella_billing_read_only_at(uuid)') is null or to_regprocedure('public.zella_billing_read_only(uuid)') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_billing_read_only.sql first';
   end if;
   if to_regprocedure('public.zella_admin_plan_change_start(uuid,uuid,text)') is null
      or md5(pg_get_functiondef('public.zella_admin_plan_change_start(uuid,uuid,text)'::regprocedure)) <> '613fbf10d8d84d39afac99a905f21a5e' then
@@ -69,7 +75,7 @@ create or replace function public.zella_admin_billing_state(p_business_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare s public.subscriptions; p public.business_plans; bnd jsonb; v_latest int; v_live boolean := public.zella_payments_live();
   v_stripe boolean; v_pause int; v_grace int; v_susp int; v_auto boolean; v_next jsonb := '[]'::jsonb; v_policy jsonb;
-  v_grace_end timestamptz; v_grace_src text; v_change jsonb; v_end timestamptz;
+  v_grace_end timestamptz; v_grace_src text; v_change jsonb; v_end timestamptz; v_ro timestamptz;
 begin
   perform public.zella_admin_require('billing.view');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -96,20 +102,21 @@ begin
 
   if s.id is not null then
     if s.status in ('past_due', 'grace_period', 'paused_nonpayment') and s.past_due_since is not null then
+      -- warnings (past due), then read only (zella_billing_read_only.sql, BIL-6), then suspension
+      v_ro := public.zella_billing_read_only_at(p_business_id);
+      if v_ro is not null and v_ro > now() then
+        v_next := v_next || jsonb_build_object('step', 'read_only', 'at', v_ro, 'by', 'system', 'automatic', true);
+      end if;
+      v_grace_end := v_ro;
       if v_stripe then
         if s.status = 'past_due' then
           v_next := v_next || jsonb_build_object('step', 'paused_nonpayment', 'at', s.past_due_since + make_interval(days => v_pause), 'by', 'system', 'automatic', v_live);
         end if;
         v_next := v_next || jsonb_build_object('step', 'person_decides', 'at', s.past_due_since + interval '30 days', 'by', 'person', 'automatic', false);
-        v_grace_end := s.past_due_since + make_interval(days => v_pause);
       else
-        if s.status = 'past_due' then
-          v_next := v_next || jsonb_build_object('step', 'grace_period', 'at', s.past_due_since + make_interval(days => v_grace), 'by', 'system', 'automatic', null);
-        end if;
         v_next := v_next || case when v_auto
           then jsonb_build_object('step', 'suspended', 'at', s.past_due_since + make_interval(days => v_susp), 'by', 'system', 'automatic', null)
           else jsonb_build_object('step', 'person_decides', 'at', s.past_due_since + make_interval(days => v_susp), 'by', 'person', 'automatic', false) end;
-        v_grace_end := s.past_due_since + make_interval(days => v_susp);
       end if;
       v_grace_src := 'computed';
       if s.grace_period_end_at is not null then v_grace_end := s.grace_period_end_at; v_grace_src := 'recorded'; end if;
@@ -149,7 +156,8 @@ begin
     'grace_ends_at', v_grace_end, 'grace_end_source', v_grace_src,
     'next', v_next,
     'policy', case when s.id is null then null else v_policy end,
-    'read_only_stage', false,
+    'read_only_stage', true,
+    'read_only', jsonb_build_object('active', public.zella_billing_read_only(p_business_id), 'since', public.zella_billing_read_only_at(p_business_id)),
     'plan_change', v_change);
 end $$;
 

@@ -1807,7 +1807,8 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
 - **Numbers (`sql/zella_admin_numbers.sql`, COM-11, TEN-5, NN-1):** `business_limits` (`zella_admin_business_limits`)
   gives numbers and seats as used, the plan's limit (null and `no_limit` when no plan sets one; never invented),
   whether it is enforced (a limit and a current subscription) and open purchase orders. Adding a number is the order
-  flow (`number_order_request`, the owner decides; never a purchase). The manual `number_assign` is now
+  flow (`number_order_request`, typed REQUEST, recorded even while ordering is off; a second Zella Voice owner decides,
+  and the database refuses to place an order while `number_orders_enabled` is off; owner decisions A1 and A4). The manual `number_assign` is now
   `zella_admin_number_assign`: a number of another business moves only with a transfer reason of 10 to 300 characters,
   within the receiving plan's limit, audited `telephony.number_transferred` for both businesses. The trigger
   `zella_number_move_guard` refuses any other write that changes a number's business (audit risk #1).
@@ -1818,8 +1819,13 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   bound to the email, 14 days, shared rate limits, the plan's seats.
 - **Plan and billing state (`sql/zella_admin_billing_state.sql`, BIL-6, ARC-8, NN-9):** `billing_state`
   (`zella_admin_billing_state`) reads the plan in effect, the subscription's status, period, renewal, grace end and
-  the next steps the database's own rules will take (§17.8), with no card data or Stripe ids. No read only stage exists
-  for nonpayment yet, and the answer says so. `plan_change_start` (`zella_admin_plan_change_request`) runs the existing
+  the next steps the database's own rules will take (§17.8), with no card data or Stripe ids.
+- **Read only for nonpayment (`sql/zella_billing_read_only.sql`, BIL-6, owner decision A3):** warnings, then read only,
+  then suspension. `zella_billing_read_only_at` works the start out from billing data alone (Stripe:
+  `billing_rules.read_only_after_days`, default 3, never after the 5 day pause; other providers: `payment_grace_days`).
+  The trigger `zella_read_only_guard` refuses a signed in member's writes to customers, appointments, records, tasks,
+  callbacks, quotes, blocked times and knowledge with READ_ONLY_NONPAYMENT; the AI receptionist and other server paths,
+  Zella Voice admins and customer opt-outs (NN-8) are never refused. Reads and exports are untouched. `plan_change_start` (`zella_admin_plan_change_request`) runs the existing
   `zella_admin_plan_change_start` only while `payments_live` is on and records `billing.plan_change_dry_run` while it
   is off; an idempotency key makes a retry return the first answer.
 - **Closed days (`sql/zella_admin_closures.sql`, DB-10):** one rule, `zella_closure_check`, for the business app's

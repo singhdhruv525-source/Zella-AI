@@ -41,6 +41,7 @@ q "select public.zella_stripe_link_add('cus_T1', 'customer', '$BS', false); sele
    insert into public.subscriptions (business_id, status, billing_interval, provider, current_period_start, current_period_end, past_due_since)
    values ('$BM', 'past_due', 'monthly', 'manual', now() - interval '33 days', now() - interval '3 days', now() - interval '3 days')" > /dev/null
 
+"${P[@]}" -f "$REPO/sql/zella_billing_read_only.sql" > /dev/null 2>&1 || { echo "FAIL needs zella_billing_read_only"; exit 1; }
 [ "$(fns)" = 0 ] && ok "before: no billing state read and no edge path to a plan change (the gap)" || bad "before: $(fns)"
 [ "$(as 1 "select public.zella_admin_plan_change_start('$BS', '$S2', 'More minutes needed')")" = PAYMENTS_NOT_LIVE ] && [ "$(q "select count(*) from public.audit_logs where action like 'billing.plan_change%'")" = 0 ] && ok "before: with payments off the change is refused and nothing records the attempt" || bad "before start"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies (two functions)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
@@ -56,14 +57,21 @@ S=$(st $BS)
 [ "$(echo "$S" | jq -r .payments_live)" = false ] && [ "$(echo "$S" | jq -r .policy.kind)" = stripe ] && ok "S: payments are off, the Stripe policy applies" || bad "S policy"
 ! echo "$S" | grep -qE 'si_|price_T|cus_|sub_T|metadata' && ok "no Stripe ids, item or card data in the answer (NN-9)" || bad "leaks: $S"
 D=$(st $BD)
-[ "$(echo "$D" | jq -r '[.next[].step] | join(",")')" = "paused_nonpayment,person_decides" ] && ok "D (Stripe, past due): paused after the rule's days, then a person decides" || bad "D next: $D"
-[ "$(q "select ('$(echo "$D" | jq -r '.next[0].at')'::timestamptz - '$(echo "$D" | jq -r .subscription.past_due_since)'::timestamptz) = interval '5 days'")" = t ] && ok "D: the pause is 5 days after past due (billing_rules default)" || bad "D pause day"
-[ "$(echo "$D" | jq -r '.grace_ends_at')" = "$(echo "$D" | jq -r '.next[0].at')" ] && [ "$(echo "$D" | jq -r '.grace_end_source')" = computed ] && ok "D: grace ends at the pause, computed (no recorded grace end)" || bad "D grace"
-[ "$(echo "$D" | jq -r '.next[0].automatic')" = false ] && ok "D: the pause isn't automatic while payments are off" || bad "D automatic"
+[ "$(echo "$D" | jq -r '[.next[].step] | join(",")')" = "read_only,paused_nonpayment,person_decides" ] && ok "D (Stripe, 2 days past due): read only, then paused, then a person decides" || bad "D next: $D"
+[ "$(q "select ('$(echo "$D" | jq -r '.next[0].at')'::timestamptz - '$(echo "$D" | jq -r .subscription.past_due_since)'::timestamptz) = interval '3 days'")" = t ] && ok "D: read only 3 days after past due (billing_rules default)" || bad "D read only day"
+[ "$(q "select ('$(echo "$D" | jq -r '.next[1].at')'::timestamptz - '$(echo "$D" | jq -r .subscription.past_due_since)'::timestamptz) = interval '5 days'")" = t ] && ok "D: the pause is 5 days after past due (billing_rules default)" || bad "D pause day"
+[ "$(echo "$D" | jq -r '.grace_ends_at')" = "$(echo "$D" | jq -r '.next[0].at')" ] && [ "$(echo "$D" | jq -r '.grace_end_source')" = computed ] && ok "D: grace ends when it becomes read only, computed" || bad "D grace"
+[ "$(echo "$D" | jq -r '.next[0].automatic')/$(echo "$D" | jq -r '.next[1].automatic')" = true/false ] && ok "D: read only follows from billing data; the pause isn't automatic while payments are off" || bad "D automatic"
+[ "$(echo "$D" | jq -r '.read_only.active')" = false ] && ok "D: not read only yet" || bad "D active"
 M=$(st $BM)
-[ "$(echo "$M" | jq -r '[.next[].step] | join(",")')" = "grace_period,person_decides" ] && [ "$(echo "$M" | jq -r .policy.kind)" = manual ] && ok "M (manual, past due): grace period, then a person decides (auto suspend off)" || bad "M next: $M"
+[ "$(echo "$M" | jq -r '[.next[].step] | join(",")')" = "read_only,person_decides" ] && [ "$(echo "$M" | jq -r .policy.kind)" = manual ] && ok "M (manual, past due): read only, then a person decides (auto suspend off)" || bad "M next: $M"
+[ "$(q "select ('$(echo "$M" | jq -r '.next[0].at')'::timestamptz - '$(echo "$M" | jq -r .subscription.past_due_since)'::timestamptz) = interval '7 days'")" = t ] && ok "M: read only at payment_grace_days (7)" || bad "M read only day"
 [ "$(q "select ('$(echo "$M" | jq -r '.next[1].at')'::timestamptz - '$(echo "$M" | jq -r .subscription.past_due_since)'::timestamptz) = interval '14 days'")" = t ] && ok "M: suspension day is 14 days after past due (payment_suspend_after_days default)" || bad "M suspend day"
-[ "$(echo "$M" | jq -r '.read_only_stage')" = false ] && ok "says no read only stage is built (BIL-6 gap, not invented)" || bad "read only"
+[ "$(echo "$M" | jq -r '.read_only_stage')" = true ] && ok "the read only stage exists (BIL-6)" || bad "read only stage"
+q "update public.subscriptions set past_due_since = now() - interval '4 days' where business_id = '$BD'" > /dev/null
+D=$(st $BD)
+[ "$(echo "$D" | jq -r '.read_only.active')" = true ] && [ "$(echo "$D" | jq -r '[.next[].step] | join(",")')" = "paused_nonpayment,person_decides" ] && ok "D at 4 days: read only now, said as current, not as next" || bad "D active: $D"
+q "update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BD'" > /dev/null
 N=$(st $BN)
 [ "$(echo "$N" | jq -r .subscription)" = null ] && [ "$(echo "$N" | jq -r .plan)" = null ] && [ "$(echo "$N" | jq -r '.next | length')" = 0 ] && ok "N: no plan and no subscription, said as nothing" || bad "N: $N"
 [ "$(st $BS 4)" = NOT_ALLOWED ] && ok "businesses.view without billing.view can't read billing" || bad "support read"
