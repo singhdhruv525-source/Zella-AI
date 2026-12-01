@@ -1277,7 +1277,16 @@ Every attempt stores:
 | Knowledge notices | gaps, conflicts | internal | email + in-app | weekly | resolved | — |
 | Invitation, password, sign-in | auth | transactional | email | immediately | — | — |
 
-**REQ-MSG-30 Reminder schedule** (business time zone), computed from the notice between booking and appointment:
+**REQ-MSG-30 Reminder times.** Owner decision of 1 Dec 2026: **each business chooses its reminder times**
+(`automations.trigger_config.hours_before` of its `appointment_reminder` automation: at most 3, each from 0.25 to 168
+hours in 15 minute steps, checked by the database trigger `zella_reminder_hours_check`; an empty list means none).
+Without a choice, the industry's default applies (`industry_configurations.automation_defaults`), then the platform
+default below (`ARC-6`). The `COM-15` wording that matches this is proposed in `docs/admin/RULE_PROPOSALS.md`
+(P-2026-12-01-1), pending the owner. Built in `sql/zella_reminder_times.sql` (not applied yet):
+`zella_reminder_plan` works out every reminder time in one place, `zella_schedule_reminders` queues them, and
+`zella_claim_reminders` checks the window again when it hands a reminder to the sender.
+
+Platform default (business time zone), computed from the notice between booking and appointment:
 
 | Booked | Reminders |
 |---|---|
@@ -1288,11 +1297,19 @@ Every attempt stores:
 
 Rules for reminders:
 - Reminders are sent only between **07:00 and 21:00** in the customer's local time (business time if unknown). A
-  reminder that would fall outside that window moves **earlier**, never later. If no earlier time remains after the
-  booking was made, that reminder is dropped and the confirmation stands.
+  reminder that would fall outside that window moves **earlier**, never later: to 20:00 the same evening, or the
+  evening before when it fell before 07:00. If no earlier time remains after the booking was made, that reminder is
+  dropped and the confirmation stands.
+- The customer's local time zone is `customers.timezone` when the business has recorded it, otherwise the business's
+  (`zella_recipient_timezone`, `sql/zella_customer_timezone.sql`). Changing either re-plans waiting reminders.
+- Whole-day offsets (24 h, 48 h, ...) keep the appointment's clock time in the business's zone across daylight-saving
+  changes (23 or 25 real hours); other offsets are real hours (`DB-10`).
+- When the sender claims a reminder outside the window (it was late), it waits for the next 07:00 if that is still
+  before the appointment, otherwise it is skipped with the reason `outside_contact_hours`.
 - Rescheduling cancels pending reminders and recalculates from the new time.
 - Cancelling cancels them.
-- Never a duplicate: one dedupe key per appointment, version and offset.
+- Never a duplicate: one dedupe key per appointment, version and offset; two offsets that the window moves to the
+  same time make one reminder.
 - Reminders are informational and need no reply, but replies are understood (REQ-MSG-40).
 - **Confirmations** go by text **and** email (each where consent and address exist).
 - Every booking also appears in the business's CRM calendar at once.
@@ -2449,7 +2466,7 @@ Conventions for every tenant table:
 | | `business_invitations` | email, role, token_hash, expires_at, status | one open invite per (business_id, email) |
 | | `business_settings` | key, value jsonb | unique (business_id, key) |
 | | `transfer_destinations` | location_id, label, phone, member_id, hours, priority, active | phone never returned to clients below admin |
-| Customers | `customers` | first/last name, lifecycle, lead_status, source, owner_member_id, time_zone, language, do_not_contact | index (business_id, lifecycle, lead_status) |
+| Customers | `customers` | first/last name, lifecycle, lead_status, source, owner_member_id, time_zone (built as `timezone`, optional, `sql/zella_customer_timezone.sql`), language, do_not_contact | index (business_id, lifecycle, lead_status) |
 | | `customer_contacts` | customer_id, kind (phone, email), value_normalised, is_primary, valid | unique (business_id, kind, value_normalised) |
 | | `contact_consents` | customer_id or address, channel, purpose, status, evidence jsonb, source, recorded_at | append-only |
 | | `suppressions` | channel, address_normalised, reason | unique (business_id, channel, address_normalised) |
