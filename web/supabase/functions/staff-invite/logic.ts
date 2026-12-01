@@ -42,7 +42,13 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   NOT_FOUND: [404, "Invitation not found"],
 };
 
-export async function sendInvitation(deps: Deps, callerId: string, invitationId: string): Promise<Result> {
+// mode "member": a business owner or admin in the business app (this function's own endpoint).
+// mode "platform_admin": a Zella Voice admin from the admin's business page (owner-provision-business member_invite).
+// The caller isn't a member there; deps.finalize is zella_admin_staff_invite_finalize run as the caller, which checks
+// businesses.manage and two step sign in in the database. Every other check below applies to both.
+export type InviteMode = "member" | "platform_admin";
+
+export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: InviteMode = "member"): Promise<Result> {
   // Two-step sign-in comes first: everything after this runs with the service role, which the database's MFA rules
   // do not cover. An error checking it refuses (fails closed).
   let mfaOk = false;
@@ -53,10 +59,12 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   if (!invitation) return err(404, "Invitation not found");
 
   // The caller must run this business, checked here and never taken from the request (and again when finishing).
-  const role = await deps.callerRole(invitation.business_id, callerId);
-  if (!role || !["owner", "admin"].includes(role)) return err(403, "You don't have permission to do that in this workspace.");
+  if (mode === "member") {
+    const role = await deps.callerRole(invitation.business_id, callerId);
+    if (!role || !["owner", "admin"].includes(role)) return err(403, "You don't have permission to do that in this workspace.");
+    if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
+  }
   if (invitation.role === "owner") return err(403, "Owner invitations are sent by the Zella Voice team.");
-  if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
   if (!["pending", "sent", "failed"].includes(invitation.status)) return err(409, "This invitation is already closed.");
   if (invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
   if (!(await deps.businessOpen(invitation.business_id))) return err(409, "This workspace is closed.");

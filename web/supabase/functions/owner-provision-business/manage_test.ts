@@ -1,0 +1,179 @@
+// "Manage after setup" edge actions (manage.ts): input checks before the database is asked, the caller's own session for
+// every call (the server key is never used), the database's codes in words with the code kept, and NOT_INSTALLED (never
+// an older path) when a function isn't in the database yet. Fake clients only: no Supabase, no Stripe, no email.
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { MANAGE_ERRORS, MANAGE_PERMISSIONS, manageHandlers, type ManageKit } from "./manage.ts";
+
+class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const kit: ManageKit = {
+  text: (v, max = 300) => typeof v === "string" ? v.trim().slice(0, max) : "",
+  requireId: (v, label = "business") => {
+    const id = typeof v === "string" ? v.trim() : "";
+    if (!UUID_RE.test(id)) throw new InputError(`A valid ${label} is required`);
+    return id;
+  },
+  InputError,
+};
+const BIZ = "3e000000-0000-0000-0000-00000000b000";
+const USER = "3e000000-0000-0000-0000-00000000a001";
+const NUM = "3e000000-0000-0000-0000-00000000c001";
+const PLAN = "3e000000-0000-0000-0000-00000000d001";
+const KEY = "3e000000-0000-0000-0000-00000000e001";
+const CLO = "3e000000-0000-0000-0000-00000000f001";
+const INV = "3e000000-0000-0000-0000-000000000101";
+
+function caller(answer: { data?: unknown; error?: { message?: string; code?: string } | null }) {
+  const calls: [string, unknown][] = [];
+  const client = { rpc: async (name: string, args: unknown) => { calls.push([name, args]); return { data: answer.data ?? null, error: answer.error ?? null }; } } as unknown as SupabaseClient;
+  return { client, calls };
+}
+type Sent = { status: number; body: Record<string, unknown> };
+const run = (action: string, fields: Record<string, unknown>, c: SupabaseClient, send?: (id: string) => Promise<Sent>, appUrlReady = true) =>
+  manageHandlers(fields, kit, c, { sendInvitation: send ?? (async () => ({ status: 200, body: { sent: true, existingAccount: false } })), appUrlReady }).handlers[action]();
+const refused = async (action: string, fields: Record<string, unknown>) => {
+  const c = caller({ data: {} });
+  await assertRejects(() => run(action, fields, c.client), InputError);
+  assertEquals(c.calls, [], `${action} ${JSON.stringify(fields)}`);
+};
+
+Deno.test("permissions: reads need the view permission, changes the manage permission of their area", async () => {
+  (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+  const { permissionFor } = await import("./index.ts");
+  const want: Record<string, string> = {
+    business_limits: "businesses.view", number_assign: "telephony.manage",
+    member_role_set: "businesses.manage", member_invite: "businesses.manage",
+    billing_state: "billing.view", plan_change_start: "billing.manage",
+    closures_list: "businesses.view", closure_add: "businesses.manage", closure_remove: "businesses.manage",
+  };
+  assertEquals(MANAGE_PERMISSIONS, want);
+  for (const [a, p] of Object.entries(want)) assertEquals(permissionFor(a), p, a);
+});
+
+Deno.test("every handler calls exactly one database function as the caller, with exactly the cleaned fields", async () => {
+  const cases: [string, Record<string, unknown>, string, Record<string, unknown>][] = [
+    ["business_limits", { businessId: BIZ, extra: 1 }, "zella_admin_business_limits", { p_business_id: BIZ }],
+    ["number_assign", { businessId: BIZ, e164: " +1 (555) 010-0001 ", label: " Front ", reason: " Owner asked ", id: NUM, transferReason: " B sold it to A " },
+      "zella_admin_number_assign", { p_business_id: BIZ, p_e164: "+1 (555) 010-0001", p_vapi_id: null, p_label: "Front", p_number_id: NUM, p_reason: "Owner asked", p_transfer_reason: "B sold it to A" }],
+    ["number_assign", { businessId: BIZ, e164: "+15550100001" }, "zella_admin_number_assign",
+      { p_business_id: BIZ, p_e164: "+15550100001", p_vapi_id: null, p_label: null, p_number_id: null, p_reason: null, p_transfer_reason: null }],
+    ["member_role_set", { businessId: BIZ, userId: USER, role: "manager", expectedRole: "staff", reason: " Owner asked " }, "zella_admin_member_set_role",
+      { p_business_id: BIZ, p_user_id: USER, p_role: "manager", p_expected_role: "staff", p_reason: "Owner asked" }],
+    ["billing_state", { businessId: BIZ }, "zella_admin_billing_state", { p_business_id: BIZ }],
+    ["plan_change_start", { businessId: BIZ, planId: PLAN, reason: " More minutes ", key: KEY }, "zella_admin_plan_change_request",
+      { p_business_id: BIZ, p_plan_id: PLAN, p_reason: "More minutes", p_key: KEY }],
+    ["closures_list", { businessId: BIZ, page: 2 }, "zella_admin_closures", { p_business_id: BIZ, p_page: 2 }],
+    ["closures_list", { businessId: BIZ, page: -3 }, "zella_admin_closures", { p_business_id: BIZ, p_page: 0 }],
+    ["closure_add", { businessId: BIZ, startsOn: "2026-12-24", reason: " Owner called " }, "zella_admin_closure_add",
+      { p_business_id: BIZ, p_starts_on: "2026-12-24", p_ends_on: "2026-12-24", p_label: null, p_opens: null, p_closes: null, p_reason: "Owner called" }],
+    ["closure_add", { businessId: BIZ, startsOn: "2026-12-24", endsOn: "2026-12-26", label: "Holidays", opens: "10:00", closes: "14:00", reason: "Owner called" },
+      "zella_admin_closure_add", { p_business_id: BIZ, p_starts_on: "2026-12-24", p_ends_on: "2026-12-26", p_label: "Holidays", p_opens: "10:00", p_closes: "14:00", p_reason: "Owner called" }],
+    ["closure_remove", { businessId: BIZ, closureId: CLO, reason: "Owner reopened" }, "zella_admin_closure_remove", { p_business_id: BIZ, p_closure_id: CLO, p_reason: "Owner reopened" }],
+  ];
+  for (const [action, fields, fn, args] of cases) {
+    const c = caller({ data: { ok: true } });
+    await run(action, fields, c.client);
+    assertEquals(c.calls, [[fn, args]], action);
+  }
+});
+
+Deno.test("reads answer available: true with the database's answer", async () => {
+  for (const a of ["business_limits", "billing_state", "closures_list"]) {
+    const c = caller({ data: { rows: [] } });
+    assertEquals(await run(a, { businessId: BIZ }, c.client), { available: true, rows: [] });
+  }
+});
+
+Deno.test("malformed input is refused before the database is asked", async () => {
+  for (const f of [{}, { businessId: "nope" }]) {
+    for (const a of ["business_limits", "billing_state", "closures_list"]) await refused(a, f);
+  }
+  await refused("number_assign", { businessId: BIZ });
+  await refused("number_assign", { businessId: BIZ, e164: "+15550100001", id: "x" });
+  await refused("number_assign", { businessId: BIZ, e164: "+15550100001", transferReason: 42 });
+  await refused("member_role_set", { businessId: BIZ, userId: USER, role: "boss", expectedRole: "staff", reason: "Owner asked" });
+  await refused("member_role_set", { businessId: BIZ, userId: USER, role: "manager", reason: "Owner asked" });
+  await refused("member_role_set", { businessId: BIZ, userId: "x", role: "manager", expectedRole: "staff", reason: "Owner asked" });
+  await refused("member_invite", { businessId: BIZ, email: "a@b.test", role: "chief", reason: "Owner asked" });
+  await refused("member_invite", { businessId: BIZ, email: "", role: "staff", reason: "Owner asked" });
+  await refused("plan_change_start", { businessId: BIZ, planId: PLAN, reason: "More minutes" });
+  await refused("plan_change_start", { businessId: BIZ, planId: "x", reason: "More minutes", key: KEY });
+  await refused("closure_add", { businessId: BIZ, startsOn: "24/12/2026", reason: "Owner called" });
+  await refused("closure_add", { businessId: BIZ, startsOn: "2026-12-24", opens: "9am", closes: "14:00", reason: "Owner called" });
+  await refused("closure_remove", { businessId: BIZ, closureId: "x", reason: "Owner called" });
+});
+
+Deno.test("the rules stay in the database: short reasons, owner roles and past days reach it", async () => {
+  for (const [action, fields] of [
+    ["member_role_set", { businessId: BIZ, userId: USER, role: "owner", expectedRole: "staff", reason: "x" }],
+    ["closure_add", { businessId: BIZ, startsOn: "2000-01-01", reason: "" }],
+    ["plan_change_start", { businessId: BIZ, planId: PLAN, reason: "", key: KEY }],
+    ["number_assign", { businessId: BIZ, e164: "12345" }],
+  ] as [string, Record<string, unknown>][]) {
+    const c = caller({ data: {} });
+    await run(action, fields, c.client);
+    assertEquals(c.calls.length, 1, action);
+  }
+});
+
+Deno.test("database refusals come back in words with their stable code", async () => {
+  for (const code of ["NOT_ALLOWED", "MFA_REQUIRED", "TRANSFER_REASON_REQUIRED", "PHONE_NUMBER_LIMIT_REACHED", "LAST_OWNER", "STALE", "OWNER_CHANGE_NOT_ALLOWED",
+    "TEAM_LIMIT_REACHED", "OVERLAPS", "IN_THE_PAST", "KEY_REUSED", "NO_ACTIVE_SUBSCRIPTION", "DOWNGRADE_SCHEDULED"]) {
+    const c = caller({ error: { message: `${code}`, code: "P0001" } });
+    const e = await assertRejects(() => run("number_assign", { businessId: BIZ, e164: "+15550100001" }, c.client), InputError) as InputError & { code?: string };
+    assertEquals(e.code, code);
+    assertEquals(e.message, MANAGE_ERRORS[code][0]);
+    assertEquals(e.status, MANAGE_ERRORS[code][1]);
+    // words, never the code or SQL alone (SEC-14, UX-10)
+    assertEquals(/^[A-Z]/.test(e.message) && !e.message.includes("_"), true, code);
+  }
+});
+
+Deno.test("a database without the update: reads say available: false, changes NOT_INSTALLED (never the old direct write)", async () => {
+  const missing = { error: { code: "PGRST202", message: "Could not find the function" } };
+  for (const a of ["business_limits", "billing_state", "closures_list"]) assertEquals(await run(a, { businessId: BIZ }, caller(missing).client), { available: false });
+  for (const [a, f] of [
+    ["number_assign", { businessId: BIZ, e164: "+15550100001" }],
+    ["member_role_set", { businessId: BIZ, userId: USER, role: "manager", expectedRole: "staff", reason: "Owner asked" }],
+    ["member_invite", { businessId: BIZ, email: "a@b.test", role: "staff", reason: "Owner asked" }],
+    ["plan_change_start", { businessId: BIZ, planId: PLAN, reason: "More minutes", key: KEY }],
+    ["closure_add", { businessId: BIZ, startsOn: "2026-12-24", reason: "Owner called" }],
+    ["closure_remove", { businessId: BIZ, closureId: CLO, reason: "Owner called" }],
+  ] as [string, Record<string, unknown>][]) {
+    const e = await assertRejects(() => run(a, f, caller(missing).client), InputError) as InputError & { code?: string };
+    assertEquals([e.code, e.status], ["NOT_INSTALLED", 503], a);
+  }
+});
+
+Deno.test("member_invite: the database writes the invitation, then the staff-invite path sends it (platform admin mode)", async () => {
+  const c = caller({ data: { id: INV, email: "new@example.test", role: "staff", status: "pending", expires_at: "2026-12-15T00:00:00Z" } });
+  const sent: string[] = [];
+  const r = await run("member_invite", { businessId: BIZ, email: " New@Example.test ", name: " Pat ", role: "staff", reason: " Owner asked " }, c.client,
+    async (id) => { sent.push(id); return { status: 200, body: { sent: true, existingAccount: true } }; }) as Record<string, unknown>;
+  assertEquals(c.calls, [["zella_admin_staff_invite", { p_business_id: BIZ, p_email: "New@Example.test", p_name: "Pat", p_role: "staff", p_reason: "Owner asked" }]]);
+  assertEquals(sent, [INV]);
+  assertEquals(r, { invitation: { id: INV, email: "new@example.test", role: "staff", status: "pending", expires_at: "2026-12-15T00:00:00Z" },
+    email: { sent: true, existingAccount: true } });
+});
+
+Deno.test("member_invite: an email that didn't go out is said as not sent, with the invitation kept (never claimed as sent)", async () => {
+  const c = caller({ data: { id: INV, email: "new@example.test", role: "staff", status: "pending" } });
+  const r = await run("member_invite", { businessId: BIZ, email: "new@example.test", role: "staff", reason: "Owner asked" }, c.client,
+    async () => ({ status: 502, body: { error: "The invitation email could not be sent. Please try again." } })) as Record<string, unknown>;
+  assertEquals(r, { invitation: { id: INV, email: "new@example.test", role: "staff", status: "pending" },
+    email: { sent: false, status: 502, error: "The invitation email could not be sent. Please try again.", code: null } });
+});
+
+Deno.test("member_invite: without the app address nothing is written or sent", async () => {
+  const c = caller({ data: { id: INV } });
+  let sent = 0;
+  const e = await assertRejects(() => run("member_invite", { businessId: BIZ, email: "new@example.test", role: "staff", reason: "Owner asked" }, c.client,
+    async () => { sent++; return { status: 200, body: {} }; }, false), InputError) as InputError & { code?: string };
+  assertEquals([e.status, e.code, c.calls.length, sent], [503, "APP_URL_MISSING", 0, 0]);
+});
+
+Deno.test("nothing here writes its own audit row: each database function writes it in its own transaction", () => {
+  const { audited } = manageHandlers({}, kit, caller({}).client, { sendInvitation: async () => ({ status: 200, body: {} }), appUrlReady: true });
+  for (const a of Object.keys(MANAGE_PERMISSIONS)) assertEquals(audited[a]({}), null, a);
+});

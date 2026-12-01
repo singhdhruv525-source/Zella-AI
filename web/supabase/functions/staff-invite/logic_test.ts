@@ -147,3 +147,36 @@ Deno.test("a refused second send of a delivered invitation keeps it sent", async
   const { deps, calls } = fake({ rateLimit: async () => false }, { status: "sent" });
   assertEquals([(await sendInvitation(deps, OWNER, "i1")).status, calls], [429, []]);
 });
+
+// A Zella Voice admin inviting for a business from the admin (owner-provision-business member_invite): the caller isn't a
+// member, so the membership check is the database's instead (zella_admin_staff_invite_finalize, businesses.manage).
+Deno.test("platform admin mode: no membership needed here, the database's finalize decides", async () => {
+  const { deps, calls } = fake({ callerRole: async () => { throw new Error("membership must not be asked"); } });
+  const r = await sendInvitation(deps, "u-platform", "i1", "platform_admin");
+  assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
+  assertEquals(calls, ["invite:person@example.com", "finalize:u-platform:u-new:false"]);
+});
+
+Deno.test("platform admin mode keeps every other check: two step sign in, owner invitations, closed, expired, limits", async () => {
+  const cases: [Partial<Deps>, Partial<Invitation>, number][] = [
+    [{ mfaSatisfied: async () => false }, {}, 403],
+    [{}, { role: "owner" }, 403],
+    [{}, { status: "accepted" }, 409],
+    [{}, { expires_at: "2026-11-01T00:00:00Z" }, 409],
+    [{ businessOpen: async () => false }, {}, 409],
+    [{ rateLimit: async () => false }, {}, 429],
+  ];
+  for (const [over, inv, status] of cases) {
+    const { deps, calls } = fake(over, inv);
+    const r = await sendInvitation(deps, "u-platform", "i1", "platform_admin");
+    assertEquals(r.status, status, JSON.stringify(inv));
+    assertEquals(calls, []);
+  }
+});
+
+Deno.test("member mode is unchanged: a platform admin who isn't a member is refused", async () => {
+  const { deps, calls } = fake();
+  const r = await sendInvitation(deps, "u-platform", "i1");
+  assertEquals(r.status, 403);
+  assertEquals(calls, []);
+});

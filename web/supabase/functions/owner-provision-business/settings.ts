@@ -44,7 +44,7 @@ export const PERMISSIONS: Record<string, string> = {
   tenants_search: "businesses.view", businesses_list: "businesses.view", businesses_open: "businesses.view", tenant_summary: "businesses.view", onboarding_overview: "businesses.view",
   billing_overview: "billing.view", payments_list: "billing.view", subscriptions_list: "billing.view",
   plan_entitlements_save: "plans.manage", voice_pricing_list: "billing.view", voice_pricing_add: "billing.manage",
-  usage_summary: "analytics.view", numbers_list: "businesses.view", number_assign: "telephony.manage", number_set_status: "telephony.manage",
+  usage_summary: "analytics.view", numbers_list: "businesses.view", number_set_status: "telephony.manage",
   comms_overview: "businesses.view", automation_overview: "businesses.view", security_overview: "security.view",
   alerts_list: "businesses.view", alert_set: "support.manage", analytics_overview: "analytics.view", data_quality: "analytics.view",
   legal_list: "businesses.view", legal_save: "legal.manage", legal_transition: "legal.manage", dev_overview: "businesses.view",
@@ -490,30 +490,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       return { rows: rows.map((r) => ({ ...r, business_name: n[r.business_id] ?? null })), telnyx: Boolean(Deno.env.get("TELNYX_API_KEY")), vapi: Boolean(Deno.env.get("VAPI_API_KEY")) };
     },
 
-    number_assign: async () => {
-      const businessId = k.requireId(fields.businessId);
-      const e164 = k.text(fields.e164, 20).replace(/[\s()-]/g, "");
-      if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
-      const vapi = k.text(fields.vapiPhoneNumberId, 100) || null;
-      const id = k.text(fields.id, 64);
-      const row = { business_id: businessId, e164, vapi_phone_number_id: vapi, label: k.text(fields.label, 60) || null };
-      let before = null;
-      if (id) {
-        before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
-        if (!before) throw new k.InputError("Number not found", 404);
-      }
-      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).select("id").single()
-        : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
-      if (res.error) {
-        const m = String((res.error as { message?: string }).message ?? "");
-        if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
-        if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
-        // sql/zella_number_orders.sql: a number with an open release order can't be given to a business
-        if (m.includes("NUMBER_RELEASE_OPEN")) throw new k.InputError("This number has an open release order, so it can't be given to a business.", 409);
-        throw res.error;
-      }
-      return { id: res.data.id, before, after: row, reason: k.text(fields.reason, 300) || null };
-    },
+    // number_assign moved to manage.ts: the database decides (sql/zella_admin_numbers.sql, audit risk #1)
 
     number_set_status: async () => {
       const id = k.requireId(fields.id, "number");
@@ -746,7 +723,6 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
     maintenance_save: (r) => ({ action: "platform.maintenance_updated", entity_type: "platform_setting", old_data: r.before as Json, new_data: { ...(r.value as Json), reason: r.reason } }),
     plan_entitlements_save: (r) => ({ action: "plan.entitlements_updated", entity_type: "plan", entity_id: r.planId, old_data: r.before as Json, new_data: r.after as Json }),
     voice_pricing_add: (r) => ({ action: "billing.voice_pricing_added", entity_type: "voice_pricing", entity_id: (r.row as Json)?.id, new_data: r.row as Json }),
-    number_assign: (r) => ({ action: "telephony.number_assigned", entity_type: "phone_number", entity_id: r.id, business_id: (r.after as Json)?.business_id, old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason } }),
     number_set_status: (r) => ({ action: "telephony.number_status", entity_type: "phone_number", entity_id: r.id, business_id: (r.before as Json)?.business_id, old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason } }),
     alert_set: (r) => ({ action: "platform.alert_" + r.status, entity_type: "platform_alert", entity_id: r.id }),
     legal_save: (r) => ({ action: r.created ? "legal.draft_created" : "legal.draft_updated", entity_type: "legal_document", entity_id: r.id, new_data: { kind: r.kind, version: r.version } }),

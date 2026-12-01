@@ -24,6 +24,9 @@ import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, m
 import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
+import { MANAGE_PERMISSIONS, manageHandlers } from "./manage.ts";
+import { sendInvitation } from "../staff-invite/logic.ts";
+import { invitationDeps } from "../staff-invite/deps.ts";
 import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
 
 const corsHeaders = {
@@ -1249,7 +1252,7 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? MANAGE_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -3664,7 +3667,16 @@ Deno.serve(withCors(async (req: Request) => {
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action];
+    // Manage after setup (manage.ts): as the caller; the invitation email goes through the staff-invite path
+    const appUrl = appUrlUsable(Deno.env.get("ZELLA_APP_URL"));
+    const manage = manageHandlers(fields, { text, requireId, InputError }, callerClient, {
+      appUrlReady: appUrl !== null,
+      sendInvitation: (invitationId) => sendInvitation(invitationDeps({
+        admin: adminClient, caller: callerClient, appUrl: appUrl ?? "", mode: "platform_admin",
+        publicClient: createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } }),
+      }), user.id, invitationId, "platform_admin"),
+    });
+    const handler = manage.handlers[action] ?? handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
@@ -3672,7 +3684,7 @@ Deno.serve(withCors(async (req: Request) => {
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from
       // their result only (passing the request there recorded empty before/after values).
-      const later = extra.audited[action] ?? onboarding.audited[action] ?? platform.audited[action] ?? config.audited[action] ?? detail.audited[action] ?? access.audited[action] ?? lifecycle.audited[action] ?? ops.audited[action] ?? providers.audited[action] ?? retention.audited[action];
+      const later = manage.audited[action] ?? extra.audited[action] ?? onboarding.audited[action] ?? platform.audited[action] ?? config.audited[action] ?? detail.audited[action] ?? access.audited[action] ?? lifecycle.audited[action] ?? ops.audited[action] ?? providers.audited[action] ?? retention.audited[action];
       const entry = AUDITED[action] ? AUDITED[action](fields, result) : later ? (later(result as Json) as AuditEntry) : null;
       const unchanged = action === "ticket_update" &&
         Object.keys(obj((result as Json).changes)).length === 0;
