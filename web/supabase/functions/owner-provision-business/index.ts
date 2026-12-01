@@ -10,6 +10,7 @@ import { resolveUsers } from "./users.ts";
 import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
 import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
 import { PLATFORM_PERMISSIONS, platformHandlers } from "./platform.ts";
+import { INDUSTRY_PERMISSIONS, industryHandlers } from "./industries.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
@@ -1249,7 +1250,7 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? INDUSTRY_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -1996,8 +1997,9 @@ async function industryCreate(admin: SupabaseClient, fields: Json) {
     // CFG-05: a copy also takes the booking model, default automations and safety lines. A new industry always starts
     // sensitive (the column's default) until a Zella Voice owner turns that off. Skipped before the migration.
     if (copyFromId) {
-      const [src, srcConfig] = await Promise.all([
+      const [src, srcConfig, srcKey] = await Promise.all([
         admin.from("industries").select("booking_model").eq("id", copyFromId).maybeSingle(),
+        admin.from("industries").select("key").eq("id", copyFromId).maybeSingle(),
         admin.from("industry_configurations").select("automation_defaults, safety_rules").eq("industry_id", copyFromId).maybeSingle(),
       ]);
       if (!missingColumn(src.error) && !missingColumn(srcConfig.error)) {
@@ -2009,6 +2011,16 @@ async function industryCreate(admin: SupabaseClient, fields: Json) {
           }).eq("industry_id", industry.id),
         ]);
         if (a.error ?? b.error) throw a.error ?? b.error;
+      }
+      // the source's stable key, so the copy keeps its message policy, presets and safety lines (skipped before
+      // sql/zella_admin_industries.sql adds the column)
+      if (!missingColumn(srcKey.error)) {
+        if (srcKey.error) throw srcKey.error;
+        const key = obj(srcKey.data).key;
+        if (typeof key === "string" && key) {
+          const { error: keyError } = await admin.from("industries").update({ key }).eq("id", industry.id);
+          if (keyError) throw keyError;
+        }
       }
     }
   } catch (error) {
@@ -3664,7 +3676,8 @@ Deno.serve(withCors(async (req: Request) => {
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action];
+    const industries = industryHandlers(fields, { text, requireId, InputError }, callerClient);   // the database audits these
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? industries.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
