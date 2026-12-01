@@ -35,3 +35,10 @@ test("the next step's button: setup only for admins who may manage businesses", 
   const s = p();
   assert.match(s, /step\.action\.setup && !canManage/);
 });
+
+test("the preview loads only once the choice settles, so passing over a row with the arrow keys records no view", () => {
+  // business_detail records 'business.viewed' (BIZ-22): moving through the list must not log every row passed over
+  const s = p();
+  assert.match(s, /const SETTLE_MS = 400;/);
+  assert.match(s, /const t = setTimeout\(load, SETTLE_MS\);\s*return \(\) => clearTimeout\(t\);/);
+});

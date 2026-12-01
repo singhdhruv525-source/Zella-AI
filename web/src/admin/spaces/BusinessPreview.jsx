@@ -13,6 +13,7 @@ import { vitalTiles } from "../../business/vitals.js";
 import { businessState, timeAgo } from "../../ownerFormat";
 import { actionLabel } from "../../copy/auditActions";
 
+const SETTLE_MS = 400;
 const STEP_WORD = { done: "Done", now: "Next", todo: "To do", unknown: "Not checked" };
 
 export function JourneyBar({ steps }) {
@@ -57,7 +58,12 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
       setState({ data: null, error: String(e?.message ?? "Try again."), forId: businessId });
     }
   }, [businessId]);
-  useEffect(() => { load(); }, [load]);
+  // load once the choice has settled: business_detail records a view of the business (BIZ-22), so a row passed over
+  // with the arrow keys is never loaded or logged
+  useEffect(() => {
+    const t = setTimeout(load, SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [load]);
   const retry = () => { setState((s) => ({ ...s, error: "", forId: null })); load(); };
 
   const current = state.forId === businessId;
