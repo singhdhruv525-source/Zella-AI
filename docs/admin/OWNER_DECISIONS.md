@@ -85,3 +85,10 @@ internal costs, margins and vendor rates never go into code, screens or the repo
 | L4 | Custom is for businesses with at least 10 users and either 4 or more locations or 3,000 or more minutes a month. |
 | L5 | Email overage ($0.003) is stored in thousandths of a cent so no amount is rounded (DB-11). |
 | L6 | Legal and financial services launch only after legal review (BIZ-8); healthcare and dental stay not launched until HIPAA is solved. |
+
+## Pricing follow-ups (2 Dec 2026)
+
+| # | Decision |
+|---|---|
+| P7 | Rollover is for yearly plans only, as the price list says: up to 20% of unused minutes, texts and emails carries into the next month, used first, lasting one month. Monthly plans carry nothing over. |
+| P8 | The default spend cap ($100, $300, $600) is shown with a note that each business can change its own. |
