@@ -90,5 +90,5 @@ internal costs, margins and vendor rates never go into code, screens or the repo
 
 | # | Decision |
 |---|---|
-| P7 | Rollover is for monthly and yearly plans (corrected by the owner on 2 Dec 2026; the price list said yearly only): up to 20% of unused minutes, texts and emails carries into the next month, used first, lasting one month. |
+| P7 | Rollover is for minutes only, on monthly and yearly plans (corrected by the owner on 2 Dec 2026; the price list said yearly only and included texts and emails): up to 20% of unused minutes carries into the next month, used first, lasting one month. Caps: Core 40, Nova 120, Apex 350. Texts, emails and everything else never roll over. |
 | P8 | The default spend cap ($100, $300, $600) is shown with a note that each business can change its own. |
