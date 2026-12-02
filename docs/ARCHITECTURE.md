@@ -932,8 +932,10 @@ put `customer.timezone` in the payload). The receptionist says an order's day in
 (`zella_store_lookup_begin` returns `timezone`; `voice-rules/orders.ts`). A business's zone must be one Postgres knows
 (trigger `zella_business_timezone_check`, `BAD_TIMEZONE`).
 
-Replies (`reply_*`) and booking confirmations still go at once with no night check; the overlap of `COM-3` "replies
-immediately" with AA20 "nothing before 07:00" is with the owner.
+Replies to the customer's own message and confirmations of a booking they just made go at once, at any hour (AA25).
+When a business's allowed hours never overlap the customer's 07:00–21:00, `zella_contact_next` finds no time: the
+claim ends the item as skipped (a callback: `needs_review`, no automated call) with the reason `no_allowed_time`, and
+`zella_contact_no_time` opens one staff task for it (AA26, `AUT-4`).
 
 **Locations merge (`claude/locations-backend`).** That branch's `zella_appointment_time_zone(appointment)` is not
 merged here and its logic is not copied. At merge:

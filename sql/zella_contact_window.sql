@@ -18,7 +18,10 @@
 --     business open 24/7 or with no hours set; reminders 07:00-21:00; service and marketing 09:00-19:00, or an
 --     automation's own narrower window; prompt: at once) and, when the customer's own zone is known, inside 07:00-21:00
 --     there (calls: 08:00-21:00 in the called person's zone, the customer's else the business's: US calling-time
---     rules, counsel confirms scope). It only moves later and never returns null: nothing is dropped.
+--     rules, counsel confirms scope). It only moves later. zella_contact_next is the same but returns null when the
+--     business's hours never overlap the customer's 07:00-21:00: the claims then end the item as skipped (callbacks:
+--     needs_review) with the reason 'no_allowed_time' and one staff task, zella_contact_no_time (AA26, AUT-4).
+--     Replies to the customer's own message and confirmations of a booking they just made go at once, any hour (AA25).
 --   zella_reminder_plan: dropped and created again with one more column, skipped: a reminder time is now inside
 --     07:00-21:00 on the business's clock AND the recipient's (moved earlier until both hold); one that can't land
 --     before the visit comes back with skipped = 'no_time_before_visit' (AA22).
@@ -49,8 +52,7 @@
 --                                   time (DB decides, ARC-3) and returns 'moved': never dropped (row 15, AUT-4)
 --   zella_schedule_reminders        the business zone through zella_subject_time_zone; a time the plan can't fit is
 --                                   kept as a skipped reminder with error 'no_time_before_visit' (once per time)
--- Not changed: replies (reply_*) and booking confirmations still go at once with no night check (COM-3 "replies ...
--- immediately"; the owner is asked about the overlap with AA20). Rows already queued keep their due time until their
+-- Not changed: replies (reply_*) and booking confirmations still go at once with no night check (AA25, COM-3). Rows already queued keep their due time until their
 -- claim, which applies the new window (nothing is rewritten, DB-5).
 -- Who: every function is server only (no grant to signed-in or signed-out callers, SEC-7); each reads one business's
 -- rows and the customer only when it belongs to that business (TEN-3).
@@ -69,27 +71,27 @@ declare s text;
     ],
     "public.zella_claim_callbacks(integer)": [
         "f461b104451734eb97ab673d9dcce9e0",
-        "47ad1334ee5cb3fd301cc81140d7da9b"
+        "2a98ff873bfb7c01b9b61dc403dde9a1"
     ],
     "public.zella_claim_followup_calls(integer,text[])": [
         "d9c7b21d02cc49765aadeea1a54a2a4d",
-        "a65b2c2765df452d163c45374af1218b"
+        "83c71c59fe05455fbfca37a1604ff155"
     ],
     "public.zella_claim_followup_tasks(integer,text[])": [
         "62c4fae4bb407e09eda7c875e92ddf1b",
-        "d5697590f22f0477879622c55585cf6f"
+        "b449c138956a9ce2f01b544a90f9579a"
     ],
     "public.zella_claim_followup_texts_base(integer,text[])": [
         "32705f9a7db5640db270154141e95acd",
-        "9021b83b19ef48bd141c1bbcfe9cadc2"
+        "c757cd5a11fd9eee022ee626936006e2"
     ],
     "public.zella_claim_followup_emails_base(integer,text[])": [
         "ce80e97811a22937ea241bef660586a8",
-        "b7b5017ffd8f38256b70b872dedf27dd"
+        "9d356761d4a2737b0f55d9ff57557062"
     ],
     "public.zella_claim_reminders(integer,text)": [
         "cbe05693c4237422400b37b7abe4dff2",
-        "c4da4d261f38fe8b6b820170d1cda60a"
+        "3ce0d4dfe138512909a25df98c192c0d"
     ],
     "public.zella_schedule_reminders(uuid,jsonb,text)": [
         "e4e668e44e1997f202be4e6ac86ed923",
@@ -141,17 +143,19 @@ declare s text;
     ],
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": [
         "8d7704f5f3400e7242fe00caede48b90",
-        "35251738083a040abdb3cecb124a118a"
+        "3faea500f407e153918dc1ddf7cb45b8"
     ],
     "public.zella_skip_followup_task(uuid,text)": [
         "f663e9bb18c506febde05266dcaff389",
-        "81435037cfe25ef2f34ed346479e0aa4"
+        "b66436561f8548b7eeda6b3a92ca82c9"
     ]
 }';
   added constant jsonb := '{
     "public.zella_subject_time_zone(uuid,uuid)": "2807ee58552e0d33dd84c1eab7ed3663",
     "public.zella_contact_class(text,text)": "290ee35b01898286aa2339ff38ab1866",
-    "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "031fcfb800a19591f689a389c4022172"
+    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "64c6b8bdc3889ec8dd9e64632a518577",
+    "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
+    "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'customers' and column_name = 'timezone') then
@@ -215,9 +219,12 @@ $$;
 --        immediate            at once, no check (replies)
 --   2. the night check on top (AA20): when the customer's own zone is known, 07:00-21:00 there. A call also meets US
 --      calling-time rules: 08:00-21:00 in the called person's zone (the customer's, else the business's).
---   Both are applied until one moment satisfies both: it only ever moves later, never earlier, and never returns null,
---   so nothing is dropped (AUT-4). Every step is local wall-clock time, so a daylight-saving change moves nothing.
-create or replace function public.zella_contact_window(p_class text, p_business uuid, p_customer uuid, p_at timestamptz,
+--   Both are applied until one moment satisfies both: it only ever moves later, never earlier. Every step is local
+--   wall-clock time, so a daylight-saving change moves nothing. zella_contact_next returns null when the business's
+--   hours never overlap the customer's 07:00-21:00 (60 tries): the claims then end the item as "no allowed time" with
+--   one staff task (owner decision AA26, AUT-4). zella_contact_window is the planners' form: the same answer, or p_at
+--   when nothing fits (the claim catches it).
+create or replace function public.zella_contact_next(p_class text, p_business uuid, p_customer uuid, p_at timestamptz,
   p_location uuid default null, p_start time default null, p_end time default null) returns timestamptz
 language plpgsql stable security definer set search_path = public as $$
 declare v_btz text := public.zella_subject_time_zone(p_business, p_location); v_ctz text; v_rtz text;
@@ -256,7 +263,25 @@ begin
     if v_r = v_b then return v_b; end if;
     v := v_r;
   end loop;
-  return v;   -- no moment fits both in 60 tries (hours that never overlap the night check): the latest one tried
+  return null;   -- no moment fits both (AA26)
+end $$;
+
+create or replace function public.zella_contact_window(p_class text, p_business uuid, p_customer uuid, p_at timestamptz,
+  p_location uuid default null, p_start time default null, p_end time default null) returns timestamptz
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.zella_contact_next(p_class, p_business, p_customer, p_at, p_location, p_start, p_end), coalesce(p_at, now()));
+$$;
+
+-- ---- AA26: no allowed time. One open staff task per item (entity), never a second one for the same item.
+create or replace function public.zella_contact_no_time(p_business uuid, p_customer uuid, p_entity uuid, p_what text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v uuid;
+begin
+  select t.id into v from public.crm_tasks t where t.business_id = p_business and t.kind = 'no_allowed_time' and t.entity_id = p_entity and t.status = 'open' limit 1;
+  if v is not null then return v; end if;
+  return public.zella_create_task(p_business, p_customer, 'no_allowed_time', 'Contact by hand: ' || left(coalesce(p_what, 'a message'), 80),
+    'The business''s allowed hours never overlap 07:00 to 21:00 in this customer''s time zone, so nothing was sent automatically. Contact them yourself or check their time zone.',
+    'normal', now(), null, 'automation', p_entity);
 end $$;
 
 -- ---- the reminder plan (sql/zella_reminder_times.sql), now on the business's clock with the night check on top
@@ -363,7 +388,11 @@ begin
     if coalesce(v_cust.dnc, false) then
       update public.callbacks set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now() where id = v_cb.id; continue;
     end if;
-    v_next := /* zella_contact_window */ public.zella_contact_window('call', v_cb.business_id, v_cb.customer_id, now());
+    v_next := /* zella_contact_window */ public.zella_contact_next('call', v_cb.business_id, v_cb.customer_id, now());
+    if v_next is null then   /* AA26: hours never overlap the customer's: no automated call, one staff task */
+      update public.callbacks set status = 'needs_review', outcome = 'no_allowed_time', auto_call = false, updated_at = now() where id = v_cb.id;
+      perform public.zella_contact_no_time(v_cb.business_id, v_cb.customer_id, v_cb.id, 'callback'); continue;
+    end if;
     if v_next > now() + interval '1 minute' then
       update public.callbacks set due_at = v_next, updated_at = now() where id = v_cb.id; continue;
     end if;
@@ -413,7 +442,11 @@ begin
       end if;
       continue;
     end if;
-    v_next := /* zella_contact_window */ public.zella_contact_window('call', v_task.business_id, v_task.customer_id, now());
+    v_next := /* zella_contact_window */ public.zella_contact_next('call', v_task.business_id, v_task.customer_id, now());
+    if v_next is null then   /* AA26: hours never overlap the customer's: skipped, one staff task */
+      update public.followup_tasks set status = 'skipped', outcome = 'no_allowed_time', completed_at = now(), updated_at = now() where id = v_task.id;
+      perform public.zella_contact_no_time(v_task.business_id, v_task.customer_id, v_task.id, replace(v_task.kind, '_', ' ')); continue;
+    end if;
     if v_next > now() + interval '1 minute' then
       update public.followup_tasks set due_at = v_next, updated_at = now() where id = v_task.id;
       continue;
@@ -470,7 +503,11 @@ begin
     end if;
 
     -- Outside the calling window: try again when it opens.
-    v_next := /* zella_contact_window */ public.zella_contact_window(public.zella_contact_class(v_task.channel, v_task.kind), v_task.business_id, v_task.customer_id, now());
+    v_next := /* zella_contact_window */ public.zella_contact_next(public.zella_contact_class(v_task.channel, v_task.kind), v_task.business_id, v_task.customer_id, now());
+    if v_next is null then   /* AA26: hours never overlap the customer's: skipped, one staff task */
+      update public.followup_tasks set status = 'skipped', outcome = 'no_allowed_time', completed_at = now(), updated_at = now() where id = v_task.id;
+      perform public.zella_contact_no_time(v_task.business_id, v_task.customer_id, v_task.id, replace(v_task.kind, '_', ' ')); continue;
+    end if;
     if v_next > now() + interval '1 minute' then
       update public.followup_tasks set due_at = v_next, updated_at = now() where id = v_task.id;
       continue;
@@ -545,11 +582,15 @@ begin
     end if;
     /* zella_contact_window: each kind keeps its window on the business's clock, the customer's night check on top
        (AA20, AA21, COM-3); a waitlist offer for a slot within 24 hours goes at once; replies go at once */
-    v_next := public.zella_contact_window(
+    v_next := public.zella_contact_next(
       case when v_task.kind = 'waitlist_offer' then coalesce((select case when e.offered_start <= now() + interval '24 hours' then 'prompt' else 'service' end
                                                                 from public.waitlist_entries e where e.id = v_task.entity_ref and e.business_id = v_task.business_id), 'prompt')
            else public.zella_contact_class('sms', v_task.kind) end,
       v_task.business_id, v_task.customer_id, now());
+    if v_next is null then   /* AA26: hours never overlap the customer's: skipped, one staff task */
+      update public.followup_tasks set status = 'skipped', outcome = 'no_allowed_time', completed_at = now(), updated_at = now() where id = v_task.id;
+      perform public.zella_contact_no_time(v_task.business_id, v_task.customer_id, v_task.id, replace(v_task.kind, '_', ' ')); continue;
+    end if;
     if v_next > now() + interval '1 minute' then
       update public.followup_tasks set due_at = v_next, updated_at = now() where id = v_task.id;
       if v_task.kind = 'waitlist_offer' then   -- the time to answer moves with the text: the offer never expires unsent
@@ -627,7 +668,11 @@ begin
       continue;
     end if;
     /* zella_contact_window: the same window as texts (COM-3, AA20, AA21); before this, emails went at any hour */
-    v_next := public.zella_contact_window(public.zella_contact_class('email', v_task.kind), v_task.business_id, v_task.customer_id, now());
+    v_next := public.zella_contact_next(public.zella_contact_class('email', v_task.kind), v_task.business_id, v_task.customer_id, now());
+    if v_next is null then   /* AA26: hours never overlap the customer's: skipped, one staff task */
+      update public.followup_tasks set status = 'skipped', outcome = 'no_allowed_time', completed_at = now(), updated_at = now() where id = v_task.id;
+      perform public.zella_contact_no_time(v_task.business_id, v_task.customer_id, v_task.id, replace(v_task.kind, '_', ' ')); continue;
+    end if;
     if v_next > now() + interval '1 minute' then
       update public.followup_tasks set due_at = v_next, updated_at = now() where id = v_task.id;
       continue;
@@ -671,7 +716,11 @@ begin
     /* zella_reminder_times: a reminder goes only between 07:00 and 21:00 in the recipient's time (COM-3); a late one
        waits for the next 07:00 if that is still before the visit, otherwise it is skipped, never sent at night */
     if r.kind = 'reminder' then
-      v_next := public.zella_contact_window('reminder', r.business_id, r.customer_id, now());   /* zella_contact_window: the business's clock, the night check on top (AA21) */
+      v_next := public.zella_contact_next('reminder', r.business_id, r.customer_id, now());   /* zella_contact_window: the business's clock, the night check on top (AA21) */
+      if v_next is null then   /* AA26: no allowed time before or after: skipped, one staff task */
+        update public.appointment_reminders set status = 'skipped', error = 'no_allowed_time' where id = r.id;
+        perform public.zella_contact_no_time(r.business_id, r.customer_id, r.id, 'appointment reminder'); continue;
+      end if;
       if v_next > now() then
         if v_next < a.start_time then
           update public.appointment_reminders set due_at = v_next where id = r.id;
@@ -1249,6 +1298,9 @@ begin
   end if;
   /* zella_contact_window: marketing goes 09:00-19:00 on the business's clock, the customer's night check on top (COM-3);
      outside it the text is moved by zella_skip_followup_task, never dropped */
+  if v_purpose = 'marketing' and public.zella_contact_next('marketing', p_business_id, p_customer_id, now()) is null then   /* AA26 */
+    return jsonb_build_object('allowed', false, 'reason', 'no_allowed_time', 'live', v_live);
+  end if;
   if v_purpose = 'marketing' and public.zella_contact_window('marketing', p_business_id, p_customer_id, now()) > now() then
     return jsonb_build_object('allowed', false, 'reason', 'outside_contact_hours', 'live', v_live,
       'retry_at', public.zella_contact_window('marketing', p_business_id, p_customer_id, now()));
@@ -1284,6 +1336,13 @@ CREATE OR REPLACE FUNCTION public.zella_skip_followup_task(p_task_id uuid, p_rea
  SET search_path TO 'public'
 AS $function$
 begin
+  if p_reason = 'outside_contact_hours' and exists (select 1 from public.followup_tasks t where t.id = p_task_id and t.status = 'in_progress'
+       and public.zella_contact_next(public.zella_contact_class(t.channel, t.kind), t.business_id, t.customer_id, now()) is null) then
+    p_reason := 'no_allowed_time';   -- no later time would fit either (AA26)
+  end if;
+  if p_reason = 'no_allowed_time' then   /* AA26: one staff task, then skipped below */
+    perform public.zella_contact_no_time(t.business_id, t.customer_id, t.id, replace(t.kind, '_', ' ')) from public.followup_tasks t where t.id = p_task_id and t.status = 'in_progress';
+  end if;
   if p_reason = 'outside_contact_hours' then   /* zella_contact_window: moved to its next allowed time, never dropped (AUT-4) */
     update public.followup_tasks t
        set status = 'pending', claimed_at = null, attempts = greatest(t.attempts - 1, 0), updated_at = now(),
@@ -1303,7 +1362,7 @@ end $function$;
 do $$
 declare s text;
 begin
-  for s in select unnest(array['public.zella_subject_time_zone(uuid,uuid)', 'public.zella_contact_class(text,text)', 'public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)', 'public.zella_reminder_plan(timestamp with time zone,timestamp with time zone,numeric[],text,text)']) loop
+  for s in select unnest(array['public.zella_subject_time_zone(uuid,uuid)', 'public.zella_contact_class(text,text)', 'public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)', 'public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)', 'public.zella_contact_no_time(uuid,uuid,uuid,text)', 'public.zella_reminder_plan(timestamp with time zone,timestamp with time zone,numeric[],text,text)']) loop
     execute format('revoke all on function %s from public, anon, authenticated', s::regprocedure);
   end loop;
 end $$;

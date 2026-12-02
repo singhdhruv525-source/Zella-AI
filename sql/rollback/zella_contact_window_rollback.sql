@@ -1,6 +1,7 @@
 -- Undoes sql/zella_contact_window.sql: puts back the 21 functions it replaced exactly as they were (production's of
 -- 2 Dec 2026, and sql/zella_reminder_times.sql's zella_claim_reminders, zella_schedule_reminders and
--- zella_reminder_plan), and drops zella_subject_time_zone, zella_contact_class and zella_contact_window. Only if every
+-- zella_reminder_plan), and drops zella_subject_time_zone, zella_contact_class, zella_contact_next, zella_contact_window
+-- and zella_contact_no_time; staff tasks it created stay. Only if every
 -- function is that file's version or already back (otherwise ROLLBACK_DRIFT and nothing changes). No row is changed
 -- or deleted (DB-4): due times already moved stay as they are; reminders skipped with 'no_time_before_visit' stay
 -- skipped. Roll this back before sql/zella_reminder_times.sql. Safe to run twice.
@@ -10,12 +11,12 @@ do $$
 declare s text;
   replaced constant jsonb := '{
     "public.zella_next_call_time(timestamp with time zone,text,time without time zone,time without time zone)": "cb8fadf93fb9dab87547ea1e055373c0",
-    "public.zella_claim_callbacks(integer)": "47ad1334ee5cb3fd301cc81140d7da9b",
-    "public.zella_claim_followup_calls(integer,text[])": "a65b2c2765df452d163c45374af1218b",
-    "public.zella_claim_followup_tasks(integer,text[])": "d5697590f22f0477879622c55585cf6f",
-    "public.zella_claim_followup_texts_base(integer,text[])": "9021b83b19ef48bd141c1bbcfe9cadc2",
-    "public.zella_claim_followup_emails_base(integer,text[])": "b7b5017ffd8f38256b70b872dedf27dd",
-    "public.zella_claim_reminders(integer,text)": "c4da4d261f38fe8b6b820170d1cda60a",
+    "public.zella_claim_callbacks(integer)": "2a98ff873bfb7c01b9b61dc403dde9a1",
+    "public.zella_claim_followup_calls(integer,text[])": "83c71c59fe05455fbfca37a1604ff155",
+    "public.zella_claim_followup_tasks(integer,text[])": "b449c138956a9ce2f01b544a90f9579a",
+    "public.zella_claim_followup_texts_base(integer,text[])": "c757cd5a11fd9eee022ee626936006e2",
+    "public.zella_claim_followup_emails_base(integer,text[])": "9d356761d4a2737b0f55d9ff57557062",
+    "public.zella_claim_reminders(integer,text)": "3ce0d4dfe138512909a25df98c192c0d",
     "public.zella_schedule_reminders(uuid,jsonb,text)": "373e5586e6e45137b6a05b153f64f0ad",
     "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": "d64861c5e50e9318f02336baebd4c7e8",
     "public.zella_record_callback_attempt(uuid,text,text,text,text)": "27cd1c73299d6a92ea83394910abcc52",
@@ -28,13 +29,15 @@ declare s text;
     "public.zella_queue_quote_followups()": "16b2330b86057fca2ce6702ca76c63b9",
     "public.zella_queue_lead_reactivation(integer)": "055ed70e25443b1030e3546885cbbaef",
     "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": "9ed0a4fcf48320888f177e8e2a107677",
-    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "35251738083a040abdb3cecb124a118a",
-    "public.zella_skip_followup_task(uuid,text)": "81435037cfe25ef2f34ed346479e0aa4"
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "3faea500f407e153918dc1ddf7cb45b8",
+    "public.zella_skip_followup_task(uuid,text)": "b66436561f8548b7eeda6b3a92ca82c9"
 }';
   added constant jsonb := '{
     "public.zella_subject_time_zone(uuid,uuid)": "2807ee58552e0d33dd84c1eab7ed3663",
     "public.zella_contact_class(text,text)": "290ee35b01898286aa2339ff38ab1866",
-    "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "031fcfb800a19591f689a389c4022172"
+    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "64c6b8bdc3889ec8dd9e64632a518577",
+    "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
+    "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop
@@ -1042,6 +1045,8 @@ begin
 end $function$;
 revoke all on function public.zella_reminder_plan(timestamptz, timestamptz, numeric[], text, text) from public, anon, authenticated;
 drop function if exists public.zella_contact_window(text, uuid, uuid, timestamptz, uuid, time, time);
+drop function if exists public.zella_contact_next(text, uuid, uuid, timestamptz, uuid, time, time);
+drop function if exists public.zella_contact_no_time(uuid, uuid, uuid, text);
 drop function if exists public.zella_contact_class(text, text);
 drop function if exists public.zella_subject_time_zone(uuid, uuid);
 

@@ -18,7 +18,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${ZTEST_DB:-ztzf_contact_window}
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
-q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
+q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|SQL function\|NOTICE\)' | tail -1; }
 fails=0; passes=0
 ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
@@ -30,10 +30,10 @@ done
 M="$REPO/sql/zella_contact_window.sql"; MRB="$REPO/sql/rollback/zella_contact_window_rollback.sql"
 FP="select md5(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text))
       from pg_proc p where p.pronamespace = 'public'::regnamespace"
-NEW="select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_subject_time_zone', 'zella_contact_class', 'zella_contact_window')"
+NEW="select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_subject_time_zone', 'zella_contact_class', 'zella_contact_next', 'zella_contact_window', 'zella_contact_no_time')"
 if [ "${BEFORE:-}" != 1 ]; then
   before=$(q "$FP")
-  run "$M" && [ "$(q "$NEW")" = 3 ] && ok "migration: applies (3 functions added, 21 replaced, the reminder plan widened)" || { bad "apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
+  run "$M" && [ "$(q "$NEW")" = 5 ] && ok "migration: applies (5 functions added, 21 replaced, the reminder plan widened)" || { bad "apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
   after=$(q "$FP")
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: a second run changes nothing (DB-2)" || bad "second apply"
   run "$MRB" && [ "$(q "$FP")" = "$before" ] && ok "migration: the rollback puts back every function exactly (md5 of every public function, DB-4)" || bad "rollback: $("${P[@]}" -f "$MRB" 2>&1 | grep -m1 ERROR)"
@@ -282,8 +282,41 @@ q "insert into public.appointments (id, business_id, customer_id, title, start_t
 q "select public.zella_claim_reminders(50, 'sms')" > /dev/null
 t "appointment reminder, night on the business's clock: waits for 07:00 there, not sent" "select status || '/' || to_char(due_at at time zone '$NIGHT', 'HH24:MI') from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'" "pending/07:00"
 
+# ---- AA25: replies to the customer's own message and confirmations of a booking they just made go at once, any hour
+q "update public.customers set timezone = '$NIGHT' where id = '${K}72'" > /dev/null
+r=$(task 72 reply_help sms)
+t "reply (AA25): the customer texts at $(q "select to_char(now() at time zone '$NIGHT', 'HH24:MI')") their time (zone known, night): the reply goes at once" \
+  "select public.zella_claim_followup_texts_base(50, array['reply_help']); select status from public.followup_tasks where id = '$r'" in_progress
+q "insert into public.automations (business_id, name, trigger_type, status, trigger_config) values ('${B}7', 'Confirmations', 'appointment_confirmation', 'active', '{\"channel\": \"sms\"}')
+   on conflict do nothing;
+   insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values ('${A}72', '${B}7', '${K}72', 'Night booking', now() + interval '2 days', now() + interval '2 days 1 hour', 'scheduled');
+   update public.appointment_reminders set status = 'cancelled' where appointment_id = '${A}72';
+   insert into public.appointment_reminders (business_id, appointment_id, customer_id, kind, reason, due_at, channel) values ('${B}7', '${A}72', '${K}72', 'confirmation', 'booked', now() - interval '1 minute', 'sms')" > /dev/null
+t "booking confirmation (AA25): booked by the customer at night their time: confirmed at once" \
+  "select public.zella_claim_reminders(50, 'sms'); select status from public.appointment_reminders where appointment_id = '${A}72' and kind = 'confirmation' and reason = 'booked'" sending
+
+# ---- AA26: hours that never overlap the customer's 07:00-21:00: no automated contact, skipped "no allowed time", one staff task
+q "update public.businesses set timezone = 'Etc/GMT+12' where id = '${B}7'; update public.customers set timezone = 'Etc/GMT' where id = '${K}71'" > /dev/null
+t "no allowed time (AA26): service hours 09:00-19:00 at UTC-12 never meet 07:00-21:00 in UTC: zella_contact_next says none" \
+  "select public.zella_contact_next('service', '${B}7', '${K}71', timestamptz '2027-01-12 13:00+00') is null and public.zella_contact_window('service', '${B}7', '${K}71', timestamptz '2027-01-12 13:00+00') = timestamptz '2027-01-12 13:00+00'" t
+n=$(task 71 welcome_new_customer sms); e=$(task 71 service_due email)
+q "select public.zella_claim_followup_texts_base(50, array['welcome_new_customer']); select public.zella_claim_followup_emails_base(50, array['service_due'])" > /dev/null
+t "no allowed time (AA26): the text and the email end as skipped 'no_allowed_time', never sent" \
+  "select string_agg(status || '/' || outcome, ',' order by kind desc) from public.followup_tasks where id in ('$n', '$e')" "skipped/no_allowed_time,skipped/no_allowed_time"
+t "no allowed time (AA26): one staff task for each item" "select count(*) from public.crm_tasks where kind = 'no_allowed_time' and entity_id in ('$n', '$e') and status = 'open'" 2
+t "no allowed time (AA26): asking again never makes a second task" \
+  "select public.zella_contact_no_time('${B}7', '${K}71', '$n', 'welcome'); select count(*) from public.crm_tasks where kind = 'no_allowed_time' and entity_id = '$n'" 1
+q "update public.customers set timezone = 'Asia/Tokyo' where id = '${K}52'" > /dev/null
+c=$(q "insert into public.callbacks (business_id, customer_id, reason, priority, status, contact_number, due_at, auto_call, max_attempts, retry_delay_minutes, created_by)
+       values ('${B}5', '${K}52', 'missed_call', 'normal', 'scheduled', '+15555550152', now() - interval '1 minute', true, 3, 120, 'ai') returning id")
+t "no allowed time (AA26): open 10:00-18:00 in New York, customer in Tokyo (calls 08:00-21:00 there): no automated call, handed to staff with one task" \
+  "select public.zella_claim_callbacks(50); select status || '/' || outcome || '/' || auto_call || '/' || (select count(*) from public.crm_tasks where entity_id = '$c' and kind = 'no_allowed_time') from public.callbacks where id = '$c'" "needs_review/no_allowed_time/false/1"
+m=$(task 71 lead_reactivation sms); q "update public.followup_tasks set status = 'in_progress' where id = '$m'" > /dev/null
+t "no allowed time (AA26): a marketing text n8n hands back as outside_contact_hours is skipped with the reason and a task, not moved forever" \
+  "select public.zella_skip_followup_task('$m', 'outside_contact_hours'); select status || '/' || outcome || '/' || (select count(*) from public.crm_tasks where entity_id = '$m') from public.followup_tasks where id = '$m'" "skipped/no_allowed_time/1"
+
 PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
-  and p.proname in ('zella_subject_time_zone','zella_contact_class','zella_contact_window','zella_reminder_plan') and has_function_privilege(r, p.oid, 'execute')")
+  and p.proname in ('zella_subject_time_zone','zella_contact_class','zella_contact_next','zella_contact_window','zella_contact_no_time','zella_reminder_plan') and has_function_privilege(r, p.oid, 'execute')")
 [ "$PRIV" = 0 ] && ok "signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "execute grants: $PRIV"
 echo "$passes passed, $fails failed"
 [ $fails -eq 0 ]
