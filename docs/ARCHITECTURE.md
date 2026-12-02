@@ -968,6 +968,7 @@ UTC and Pacific/Honolulu). Generated from `sql/generators/datetime/` (exact text
 | `zella_owner_dates.sql` | time-off notices, note stamps, a day's end at the next local midnight (daily report, Your day, table board), order lookup days |
 | `zella_date_cosmetics.sql` | `appointments.timezone` set from the business and follows it (trigger `zella_appointment_timezone`, `zella_business_timezone_follow`); labelled double-booking note; `zella_rate_limit_day` (60 invitations a business day) |
 | `zella_display_timezone.sql` | `profiles.display_timezone` (nullable, checked, `BAD_TIMEZONE`), `zella_save_my_display_timezone`, `zella_my_profile` returns it. **Display only** (AA23, `PRV-1`): no rule reads it |
+| `zella_american_dates.sql` | the last day-before-month texts (milestones, the moments notice, the dispute alert) in American order (AA27); no public function formats a date day first |
 
 In the web app, `web/src/lib/time.js` is the one formatter: every moment is formatted with an explicit zone
 (`formatInstant`, `formatWords`, `formatCalendarDate` for date-only values, `zoneMidnight`, `dayRangeOf`,

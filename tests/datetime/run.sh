@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -254,6 +254,17 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'display_timezone'" \
     "zella_my_profile,zella_profile_timezone_trg,zella_save_my_display_timezone"
   t "[$1] AA23: signed-out callers can't save one" "select has_function_privilege('anon', 'public.zella_save_my_display_timezone(text)', 'execute')" f
+
+  # ---- AA27: no text a person reads puts the day before the month (keys like YYYY-MM-DD are not text)
+  t "[$1] AA27: no function writes a date day-before-month ('15 Mar 2027', '14 December')" \
+    "select coalesce(string_agg(proname, ',' order by proname), 'none') from pg_proc where pronamespace = 'public'::regnamespace
+       and prosrc ~* 'to_char\([^;]*''(FM)?DD[ ,./-]*(FM)?(Mon|Month|MM)'" none
+  t "[$1] AA27: a milestone note reads '(due Mar 15, 2027)'" \
+    "select count(*) from pg_proc where proname in ('zella_milestone_save', 'zella_milestone_done') and prosrc ~ 'Mon FMDD, YYYY'" 2
+  t "[$1] AA27: the dispute alert's respond-by is on the business's clock, the place named" \
+    "select count(*) from pg_proc where proname = 'zella_stripe_dispute_record' and prosrc ~ 'zella_when_words\(d.respond_by, public.zella_subject_time_zone' and prosrc !~ 'at time zone ''UTC'''" 1
+  t "[$1] AA27: the moments notice says 'since Dec 14, 2026'" \
+    "select count(*) from pg_proc where proname = 'zella_check_business_moments' and prosrc ~ 'zella_local_words\(v_since::timestamp, b.tz, false\)'" 1
 
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
     and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent','zella_appointment_timezone_trg','zella_business_timezone_follow_trg','zella_rate_limit_day','zella_profile_timezone_trg') and has_function_privilege(r, p.oid, 'execute')")
