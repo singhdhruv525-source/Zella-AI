@@ -8,6 +8,7 @@ import { ReasonConfirm } from "../ui/ConfirmPopup";
 import { Alert, ApprovalSlot, Approvals, Box, Done, Field, IconRow, IconRows, Mini, Minis, Receipt, Slots, StepTitle, Tag, Timeline, TimelineItem, What } from "../ui/PopupParts";
 import { Icon } from "../BusinessUI";
 import { moneyText } from "../lib/money.js";
+import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { errorWords, hoursText, pauseLines, planName, weekdayIn, zoneAbbr, zoneDiffers, zoneWord } from "./locations.js";
 
@@ -140,7 +141,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           <div className="lc-card-chips"><span className="lc-chips">{sent?.requested ? <span className="lc-tag is-warning">Sent for approval</span> : <span className="lc-tag is-plain-mute">{sent ? "Setting up" : "Preview, not added yet"}</span>}</span>
             {f.city.trim() && <span className="lc-tag is-plain">{zoneWord(f.zone)}</span>}</div>
           {name ? <div className="lc-ghost-name">{name}</div> : <div className="lc-ghost-name is-ph">Its name shows up here as you type</div>}
-          {i >= 2 && <div className="lc-card-num"><span>{f.num === "new" ? "New Zella Voice number" : `Forwards ${f.fwd.trim() || "its own number"}`}</span></div>}
+          {i >= 2 && <div className="lc-card-num"><span>{f.num === "new" ? "New Zella Voice number" : `Forwards ${formatPhone(f.fwd.trim()) || "its own number"}`}</span></div>}
         </div>
         <dl className="lc-rows">
           {f.line1.trim() && f.city.trim() && <div className="lc-row"><dt>Address</dt><dd>{f.line1.trim()}, {f.city.trim()}</dd></div>}
@@ -216,7 +217,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
             <input type="radio" name="num" checked={f.num === "forward"} onChange={() => setF((x) => ({ ...x, num: "forward" }))} />
             <small>A setup test call checks the forwarding before it goes live.</small></label>
         </div></fieldset>
-      {f.num === "forward" && <Field label="Its number" icon="call" hint="A US number with its country code."><input inputMode="tel" placeholder="+1 555 555 0190" value={f.fwd} onChange={set("fwd")} /></Field>}
+      {f.num === "forward" && <Field label="Its number" icon="call" hint="A US number."><input inputMode="tel" placeholder="(555) 555 0190" value={f.fwd} onChange={set("fwd")} /></Field>}
     </div>
   );
   else {
@@ -229,7 +230,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           <Mini tint="biz" label="Name" value={Nm} />
           <Mini tint="biz" label="Address" value={`${f.line1.trim() || "Not entered"}${f.city.trim() ? `, ${f.city.trim()}` : ""}`} />
           <Mini label="Settings" value={f.copy ? `Copied from ${source?.name}` : "The business's"} />
-          <Mini label="Number" value={f.num === "new" ? "New Zella Voice number" : "Its own, forwarded"} />
+          <Mini label="Number" value={f.num === "new" ? "New Zella Voice number" : formatPhone(f.fwd.trim()) || "Its own, forwarded"} />
         </Minis></div>
         <Slots label={`${plan} includes ${inc} locations, ${used} used. ${Nm} ${paid ? "is a paid extra location" : "is included"}.`}
           items={[...names.map((n, k) => ({ name: n, note: k < inc ? "Included" : `Paid, ${price(al)} a month` })),
@@ -247,7 +248,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           )}
           {paid ? (
             <Box title="How it gets approved">
-              <Approvals><ApprovalSlot name="Owner" note="Zella Voice owner" /><ApprovalSlot name="Partner" note="The owner's partner" alt /></Approvals>
+              <Approvals><ApprovalSlot name="Zella Voice owner" note="Approves paid locations" /><ApprovalSlot name="Partner" note="The owner's partner, also approves" alt /></Approvals>
               <Timeline label="How it gets approved">
                 <TimelineItem state="now" icon="send" title="You send it for approval" note="With what the business asked for" tag={<Tag tone="c">Now</Tag>} />
                 <TimelineItem icon="person" title="The owner or the partner approves" note="Nothing is added or charged before this" />

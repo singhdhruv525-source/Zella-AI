@@ -377,7 +377,7 @@ html[data-zella-theme="glass"] :is(.zp-layer, .zp-parts) {
 .zp code { font-family: var(--zella-font-mono); font-size: var(--zella-text-sm); background: var(--zp-alt); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
 
 /* a long name or email in an approval slot stays on one line */
-.zp-appr b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zp-appr b { overflow-wrap: break-word; }   /* names are never cut short (UX-1) */
 /* a text box keeps its icon at the first line; no theme paints a second well inside the field */
 .zp-inp:has(textarea) { align-items: flex-start; }
 .zp-inp:has(textarea) > .ba-icon { margin-top: 13px; }

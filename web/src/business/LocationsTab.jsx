@@ -508,7 +508,7 @@ function ChooseNumberDialog({ l, terms, onClose, onDone }) {
             <input type="radio" name="cn" checked={mode === "forward"} onChange={() => setMode("forward")} /><small>A setup test call verifies it.</small></label>
         </div>
       </fieldset>
-      {mode === "forward" && <Field label="Its number" icon="call"><input inputMode="tel" placeholder="+1 555 555 0190" value={fwd} onChange={(e) => setFwd(e.target.value)} /></Field>}
+      {mode === "forward" && <Field label="Its number" icon="call"><input inputMode="tel" placeholder="(555) 555 0190" value={fwd} onChange={(e) => setFwd(e.target.value)} /></Field>}
     </LocConfirm>
   );
 }

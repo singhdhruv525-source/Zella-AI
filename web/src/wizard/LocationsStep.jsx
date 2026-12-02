@@ -91,7 +91,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) 
             <fieldset className="lc-choice is-row"><legend className="lc-legend">Number</legend>
               <label className="lc-check"><input type="radio" name={`wn${i}`} checked={f.num === "new"} onChange={() => set(i, "num", "new")} /> New Zella Voice number</label>
               <label className="lc-check"><input type="radio" name={`wn${i}`} checked={f.num === "forward"} onChange={() => set(i, "num", "forward")} /> Forward its own</label>
-              {f.num === "forward" && <input className="lc-select" aria-label={`Location ${i + 2}, its number`} inputMode="tel" placeholder="+1 555 555 0190" value={f.fwd} onChange={(e) => set(i, "fwd", e.target.value)} />}
+              {f.num === "forward" && <input className="lc-select" aria-label={`Location ${i + 2}, its number`} inputMode="tel" placeholder="(555) 555 0190" value={f.fwd} onChange={(e) => set(i, "fwd", e.target.value)} />}
             </fieldset>
             <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owner or partner for approval.` : ""}</p>
           </div>
