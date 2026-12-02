@@ -28,8 +28,12 @@ export function decimalText(minor, currency) {
   return `${minor < 0 ? "-" : ""}${whole}${digits ? `.${String(frac).padStart(digits, "0")}` : ""}`;
 }
 
-// A money object from the server ({ amount_minor, currency }, docs/admin/PRICING_BUILD.md section 7), exactly.
-export const amountText = (m) => moneyText(m?.amount_minor, m?.currency);
+// A money object from the server ({ amount_minor, currency }, docs/admin/PRICING_BUILD.md section 7), exactly. With
+// { whole: true } a whole amount drops its zero cents ("$239"), for a price list; any other amount keeps them.
+export function amountText(m, { whole = false } = {}) {
+  const text = moneyText(m?.amount_minor, m?.currency);
+  return whole && text !== "Not set" ? text.replace(/\.0+$/, "") : text;
+}
 
 // A rate below a cent, exactly, from the server's { amount_millicents, currency }: thousandths of a cent (owner
 // decision L5: the $0.003 email rate is 300). Written with at least the currency's own digits and only the extra

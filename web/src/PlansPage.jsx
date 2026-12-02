@@ -14,6 +14,7 @@ import { formatDate } from "./ownerFormat";
 import { Facts, PAGE, can, friendlyError, rpc } from "./admin/adminOps";
 import BillingRecords from "./admin/BillingRecords";
 import PriceList from "./admin/PriceList";
+import { SECTION_KEYS } from "./admin/priceList.js";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
@@ -35,7 +36,8 @@ const VIEWS = [["businesses", "Businesses"], ["prices", "Price list"]];
 
 export default function PlansPage({ onOpenBusiness }) {
   const wide = useMedia(WIDE);
-  const [view, setView] = useState("businesses");
+  // a link to a price list section (/plans#limits) opens the Price list tab there
+  const [view, setView] = useState(() => { try { return SECTION_KEYS.includes(window.location.hash.slice(1)) ? "prices" : "businesses"; } catch { return "businesses"; } });
   const viewKeys = (e) => {
     const to = chipMove(VIEWS.findIndex(([k]) => k === view), VIEWS.length, e.key);
     if (to === null) return;
@@ -193,7 +195,8 @@ export default function PlansPage({ onOpenBusiness }) {
       <div className="sp-bpage-head sp-vdesk-head">
         <div className="sp-vdesk-title">
           <h1 className="sp-bpage-title">Plans and offers</h1>
-          <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>
+          {/* the business count and the payments line belong to the Businesses view, not the price list */}
+          {!prices && <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>}
         </div>
         {!prices && <div className="pd-head-actions">
           {loadedAt && <span className="pp-updated">{state === "stale" ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
@@ -207,7 +210,7 @@ export default function PlansPage({ onOpenBusiness }) {
       </div>
 
       {/* the one payments line; plans_page will say whether payments are on (today's list can't, and they are off) */}
-      <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>
+      {!prices && <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>}
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
 
       <div className="op-tabs op-gap pd-tabs" role="tablist" aria-label="Plans area" onKeyDown={viewKeys}>
@@ -382,10 +385,10 @@ export default function PlansPage({ onOpenBusiness }) {
       </div>}
 
       {/* Payments (invoices, refunds, disputes) stays reachable here until Stripe is connected, folded away */}
-      <details className="owner-panel op-gap pd-payments-records">
+      {!prices && <details className="owner-panel op-gap pd-payments-records">
         <summary>Payment records from Stripe</summary>
         <BillingRecords onOpenBusiness={onOpenBusiness} me={me} />
-      </details>
+      </details>}
     </section>
   );
 }
