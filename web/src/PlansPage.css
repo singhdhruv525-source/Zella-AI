@@ -208,3 +208,115 @@
   .pp-drawer .pp-versions th,
   .pp-drawer .pp-versions td { padding: 8px var(--zella-space-2); font-size: var(--zella-text-xs); }
 }
+
+/* Plans and offers desks (admin redesign page 5), on the desk pattern of admin/spaces/spaces.css. Tokens only. */
+.pd-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pd-payments { margin: 8px 0 0; padding: 8px 14px; border-radius: 12px; background: var(--bg-surface-alt); color: var(--text-primary); font-size: 13px; }
+.pd-payments.is-on { background: var(--status-success-bg); }
+.pd-note { margin: 8px 0 0; font-size: 13px; }
+.pd-desk { margin-top: 12px; }
+.pd-desk .pd-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 56px; }
+/* the chosen row: a soft tint with the house bar, never a dark fill */
+.pd-desk .pd-row[aria-current="true"] { background: var(--zella-primary-soft); box-shadow: inset 3px 0 0 var(--zella-primary); }
+.pd-desk .pd-row small { white-space: normal; }
+.pd-panel { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.pd-panel h2 { overflow-wrap: anywhere; }
+.pd-panel .ao-facts dd { overflow-wrap: anywhere; }
+.pd-panel .ao-facts > div { grid-template-columns: minmax(120px, 40%) minmax(0, 1fr); column-gap: 12px; }
+.pd-panel .drawer-section h3 { margin: 8px 0 6px; font-size: 16px; color: var(--text-primary); }
+.pd-panel-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.pd-panel-note { margin: 0; font-size: 13px; }
+.pd-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pd-panel .pp-versions { width: 100%; min-width: 0; }
+.pd-panel .pp-versions th, .pd-panel .pp-versions td { padding: 8px 10px; font-size: 13px; }
+.pd-usage { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.pd-usage li { display: grid; grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.pd-unsaved { margin-right: auto; font-size: 13px; }
+.pd-payments-records > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--text-primary); }
+.pd-tabs { overflow-x: auto; }
+.pd-page .of-detail { min-width: 0; }
+.pd-page .owner-table-wrap { max-width: 100%; overflow-x: auto; }
+
+/* phones: text at least 12 px, every control at least 44 px, no sideways page scroll */
+@media (max-width: 700px) {
+  .pd-page button, .pd-page select, .pd-page input:not([type="checkbox"]):not([type="radio"]), .pd-page textarea,
+  .pd-page .pd-chip, .pd-page .op-back, .pd-page .pd-search { min-height: 44px; }
+  .pd-page .op-tabs button, .pd-page select { height: auto; min-height: 44px; }
+  .pd-page .owner-field select, .pd-page .owner-field input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; }
+  .pd-page .pd-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .pd-page .pd-chip { flex: none; }
+  .pd-head-actions { width: 100%; }
+  .pd-head-actions .owner-primary-button { margin-left: auto; }
+  .pd-usage li { grid-template-columns: minmax(0, 1fr) auto; }
+  .pd-usage li > span.op-muted { grid-column: 1 / -1; grid-row: 2; }
+  .pd-page .pl-foot, .pd-page .owner-panel-heading { flex-wrap: wrap; }
+}
+
+/* Price list tab (admin/PriceList.jsx): plan chips, the business page's rail and one plan's facts, on the
+   patterns of admin/spaces/spaces.css. Read only. Tokens only. No card uses the selection tint unless it is chosen. */
+.pr-page { display: grid; gap: 12px; margin-top: 12px; min-width: 0; }
+.pr-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.pr-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.pr-head-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pr-chips { margin: 0; }
+.pr-bpage { margin-top: 4px; }
+/* the identity card on paper: plans have no identity color */
+.pr-id { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-subtle); }
+.pr-id h3 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; color: var(--text-primary); }
+.pr-id p { margin: 0; font-size: 13px; color: var(--text-muted); }
+.pr-id .pr-id-price { font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.pr-hint { color: var(--text-muted) !important; }
+.pr-main { display: grid; gap: 10px; min-width: 0; padding: 16px 20px 20px; }
+@media (max-width: 700px) { .pr-main { padding: 14px; } }
+.pr-main > h2 { margin: 0; font-size: 20px; color: var(--text-primary); }
+.pr-main > h2:focus { outline: none; }
+.pr-main > h2:focus-visible { outline: 2px solid var(--zella-primary-border); outline-offset: 2px; border-radius: 4px; }
+.pr-lead { margin: 0; font-size: 13px; }
+.pr-facts { margin: 0; }
+.pr-facts > div { grid-template-columns: minmax(0, 1fr) auto; }
+.pr-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.pr-note { display: block; margin-top: 2px; font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.pr-pill { display: inline-block; margin-left: 8px; vertical-align: middle; }
+.pr-included { display: inline-flex; align-items: center; gap: 4px; }
+.pr-included .ba-icon { color: var(--status-success); }
+.pr-fold { border: 1px solid var(--border-subtle); border-radius: 12px; padding: 0 12px; }
+.pr-fold > summary, .pr-names > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; font-weight: 600; color: var(--text-primary); }
+.pr-fold > summary .op-muted { font-weight: 400; font-size: 13px; }
+.pr-fold > summary:focus-visible, .pr-names > summary:focus-visible, .pr-pack > summary:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: 8px; }
+.pr-names > summary { min-height: 32px; font-weight: 500; font-size: 13px; color: var(--text-muted); }
+.pr-packs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pr-pack { border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface); }
+.pr-pack > summary { list-style: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; padding: 8px 12px; cursor: pointer; font-size: 14px; color: var(--text-primary); }
+.pr-pack > summary::-webkit-details-marker { display: none; }
+.pr-pack-name { font-weight: 600; }
+.pr-pack > .pr-note { margin: 0 12px; }
+.pr-pack-list { margin: 0; padding: 4px 12px 10px 30px; display: grid; gap: 4px; font-size: 13px; font-weight: 400; color: var(--text-primary); }
+.pr-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pr-card { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); min-width: 0; }
+.pr-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.pr-card-head h3 { margin: 0; font-size: 18px; color: var(--text-primary); }
+.pr-card .pr-facts > div { grid-template-columns: minmax(0, 1fr); }
+.pr-card .pr-facts dd { text-align: left; }
+.pr-see { justify-self: start; }
+.pr-scroll-hint { display: none; margin: 0; font-size: 13px; }
+/* one table: the header row and the first column stay in place while it scrolls inside its own box */
+.pr-table-wrap { position: relative; max-width: 100%; max-height: 70vh; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 12px; }
+.pr-table { width: 100%; min-width: 520px; border-collapse: separate; border-spacing: 0; }
+.pr-table th, .pr-table td { padding: 8px 12px; font-size: 13px; text-align: left; vertical-align: top; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); }
+.pr-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-surface-alt); color: var(--text-muted); font-weight: 600; }
+.pr-table tbody th { position: sticky; left: 0; z-index: 1; min-width: 160px; max-width: 260px; font-weight: 600; color: var(--text-primary); }
+.pr-table thead th:first-child { left: 0; z-index: 3; }
+.pr-table td.num, .pr-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-table .pr-pill { margin: 4px 0 0; display: block; }
+@media (max-width: 1100px) { .pr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 899px) {
+  .pr-scroll-hint { display: block; }
+  .pr-table tbody th { min-width: 130px; max-width: 150px; }
+}
+@media (max-width: 700px) {
+  /* every plan reachable, never off the edge: the chips wrap */
+  .pd-page .pr-chips { flex-wrap: wrap; overflow-x: visible; }
+  .pr-head { grid-template-columns: minmax(0, 1fr); }
+  .pr-cards { grid-template-columns: minmax(0, 1fr); }
+  .pr-names > summary { min-height: 44px; }
+}

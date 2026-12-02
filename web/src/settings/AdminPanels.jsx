@@ -383,7 +383,7 @@ export function AuthPolicies() {
 /* ---------------- 4. Plans ---------------- */
 
 const NUMBER_LIMITS = [["voice_minutes", "AI voice minutes per period"], ["sms_messages", "Texts per period"], ["phone_numbers", "Phone numbers"], ["team_members", "Team seats (including the owner)"],
-  ["locations", "Business locations"], ["automations", "Active automations"], ["integrations", "Connected integrations"]];
+  ["automations", "Active automations"], ["integrations", "Connected integrations"]];
 const CHOICE_LIMITS = [["reporting", "Reporting", ["standard", "advanced"]], ["support_level", "Support level", ["standard", "priority", "dedicated"]], ["onboarding", "Onboarding service", ["self", "guided", "done_for_you"]]];
 
 export function PlanManagement({ me, onNavigate }) {
