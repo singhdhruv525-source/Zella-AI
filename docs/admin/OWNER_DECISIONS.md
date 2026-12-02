@@ -221,3 +221,22 @@ The owner accepted every recommendation below and approved the Plans and offers 
 | LO13 | A closed location's number is held 30 days with a "this location has closed" message, then the business owner chooses keep, move or release. |
 | LO14 | Pilot: one Apex business with two locations in different time zones, after the migration runs silently for 2 weeks with no change to what any receptionist knows; switched on by two people. |
 | LO15 | The double-booking guard (resource exclusion constraint, DB-9) is built as part of Locations. |
+
+## Architecture alignment (2 Dec 2026)
+
+Standing instruction from the owner: every design and build follows `docs/ARCHITECTURE.md` and `ZELLA_VOICE_RULES.md`.
+When anything collides with them, the team stops and asks the owner; nobody picks a side.
+
+| # | Conflict | Decision |
+|---|---|---|
+| AA1 | R1, R2, AP4 against `NN-3` and Part 3 (owner approves live switches and money) | The owner and the owner's partner are both "owner" under the rulebook. **Only the two of them approve:** switching on, number orders, discounts above 10%, anything that costs money. Other platform admins can ask and do daily work, never approve. Replaces R1's "admins the owner adds can approve". |
+| AA2 | R2 two-person switch on | Switching on needs **the owner and the partner**: one asks, the other approves. Neither switches on alone. Anyone may still switch off (R2). |
+| AA3 | LO9 against `TEN-9` (only the business owner changes billing) | A business admin adds locations the plan already includes. A paid extra location needs the **business owner**. |
+| AA4 | AP11 against Part 3 ("one business first") and `AI-15` | A platform AI change passes evaluation and is approved by the owner, goes to **one pilot business**, then 5% of live non-regulated businesses for 48 hours with an automatic hold on regression, then needs the **owner's approval again** before it reaches every business. |
+| AA5 | AP12 against `SUP-1` and `PRV-3` | Call samples are masked (names and numbers), opening a transcript asks for a reason and is audited under a named permission, and regulated industries are never sampled. Cross-business call search also asks for a reason and is audited. |
+| AA6 | `COM-11` test call against `NN-3` | A "Setup test calls" live switch, off by default, switched on by the owner and partner (AA2). When on, admins can place a test call only to the business's own number during setup; every test call is logged. AP8 synthetic calls keep their own switch. |
+| AA7 | AP5 against the architecture's "spam-label monitoring" | AP5 stands; the architecture is updated in the build PR (`ARC-11`). |
+| AA8 | Texting registration per number (architecture) against per business (LO12, built code) | Per business, covering every number (LO12); the architecture is updated in the build PR. |
+| AA9 | Cross-business knowledge gaps against `TEN-8` | Cross-business views show counts per business and industry only; question text appears only inside one business. |
+
+The rulebook text for AA1 and AA2 changes only through a pull request the owner merges (rulebook ownership rule).
