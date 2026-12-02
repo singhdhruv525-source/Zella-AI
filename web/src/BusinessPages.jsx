@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
 import { dayRange, formatDay, formatLongDate, formatTime, formatTimeYours, timeAgoLabel, zonedDateTime } from "./businessTime";
-import { formatInstant } from "./lib/time";
+import { formatInstant, yourTime } from "./lib/time";
 import {
   APPT_LABEL, APPT_TONE, Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, changed, clock, friendly, loadPeople,
   availabilityAt, findConflict, orThrow, sourceLabel, useLoad,
@@ -329,7 +329,7 @@ function AgendaList({ days, appts, people, staffName, tz, term, cfg, onOpen }) {
               return (
                 <li key={x.id}>
                   <button type="button" className="cal-agenda-row" onClick={() => onOpen(x)}>
-                    <span className="cal-agenda-time">{formatTime(x.start_time, tz)}{len ? <small>{len} min</small> : null}</span>
+                    <span className="cal-agenda-time">{formatTime(x.start_time, tz)}{len ? <small>{len} min</small> : null}{yourTime(x.start_time, tz) ? <small>{yourTime(x.start_time, tz)}</small> : null}</span>
                     <span className="cal-agenda-main">
                       <strong>{who ?? x.title}</strong>
                       <small>{[who ? x.title : null, x.appointment_type, x.staff_id ? staffName[x.staff_id] : null, cfg.guests && x.party_size ? `${x.party_size} ${term("customers").toLowerCase()}` : null].filter(Boolean).join(", ")}</small>
