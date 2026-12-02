@@ -13,6 +13,7 @@ declare f record; d text; a text; v boolean;
     "public.zella_location_forward_verified_trg()": "6470f5c0c87bc45877eecb84b868588b"
   }';
 begin
+  if to_regclass('public.location_email_intents') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_emails.sql first'; end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_location_numbers.sql', f.sig;
