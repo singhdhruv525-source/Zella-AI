@@ -157,5 +157,18 @@ C=$(as "${U}07" "select concat_ws('/', c -> 'periods' -> 0 ->> 'cost_minor', c -
 [ "$C" = "160/1000/840/false/email" ] && ok "cost from the usage ledger (30 minutes at 5 cents, 10 texts at 1 cent), margin after what was paid; a missing cost is named" || bad "costs $C"
 [ "$(as "${U}10" "select public.zella_owner_billing_costs('$BA', 6) ->> 'business_id'" aal2)/$(as "${U}12" "select public.zella_owner_billing_costs('$BA', 6)" aal2)/$(as "${U}01" "select public.zella_owner_billing_costs('$BA', 6)" aal2)" = "$BA/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "the partner reads it; a billing admin and the business owner can't" || bad "costs who"
+# ---- 10. with the read only stage applied (sql/zella_billing_read_only.sql from claude/business-manage-backend, read
+# with git show, never merged): payment failed until day 3, read only from then (BIL-6)
+RO="$(mktemp -d)/zella_billing_read_only.sql"
+if git -C "$REPO" show origin/claude/business-manage-backend:sql/zella_billing_read_only.sql > "$RO" 2>/dev/null; then
+  "${P[@]}" -f "$RO" > /dev/null 2>&1 && ok "the read only stage applies on top" || bad "read only file: $("${P[@]}" -f "$RO" 2>&1 | grep -m1 ERROR)"
+  q "update public.billing_disputes set outcome = 'won', closed_at = now() where business_id = '$BA'" > /dev/null   # an open dispute is shown first
+  q "update public.subscriptions set status = 'past_due' where business_id = '$BA'; update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BA'" > /dev/null
+  [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "payment_failed/true" ] && ok "2 days unpaid: payment failed, read only on its date" || bad "ro day 2 $(rd "${U}12" "$BA" "-> 'standing'")"
+  q "update public.subscriptions set past_due_since = now() - interval '4 days' where business_id = '$BA'" > /dev/null
+  [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_on'")" = "read_only/$(q "select to_json(public.zella_billing_read_only_at('$BA')) #>> '{}'")" ] \
+    && ok "4 days unpaid: Read only, with the date it began" || bad "ro day 4 $(rd "${U}12" "$BA" "-> 'standing'")"
+  q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
+else bad "could not read sql/zella_billing_read_only.sql from origin/claude/business-manage-backend"; fi
 [ "$(rollback_err $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
 loc_done
