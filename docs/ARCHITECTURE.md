@@ -951,6 +951,34 @@ merged here and its logic is not copied. At merge:
    `zella_subject_time_zone`. Tasks without a location keep the business's zone.
 4. `zella_business_open` and `zella_available_slots` still read the business's hours; switching them to the
    location's hours is the locations branch's own change (REQ-LOC-07).
+5. `sql/zella_overnight_hours.sql` builds the open time from `zella_open_ranges(business, from_day, to_day)`; the
+   locations branch's hours (which refuse `closes <= opens`) adopt it for a location's hours, so past-midnight hours
+   work there too.
+
+**Dates and times shown and stored (date and time zone review, F1 to F24; AA23, AA27, 2 Dec 2026).** Seven files,
+built, not applied, each version-guarded with an exact rollback, tested by `tests/datetime/run.sh` (both session zones,
+UTC and Pacific/Honolulu). Generated from `sql/generators/datetime/` (exact text edits on the live bodies, md5s measured):
+
+| File | What it adds or changes |
+|---|---|
+| `zella_ai_dates.sql` | `zella_when_words(at, tz, with_time)`, `zella_local_words`, `zella_zone_place`: "Feb 1, 2027 at 9:00 AM, Chicago time" (AA27), the one way the database writes a moment in words; `zella_offset_instant(text)`: an ISO time only with Z or an offset. The per-call prompt (`zella_brain_prompt`) says "TODAY: It is Sunday, Mar 14, 2027 at 4:05 PM, Los Angeles time"; `zella_ai_booking` and `zella_ai_manage_booking` refuse a `start` without its offset (need_info), and so does the tool check (`_shared/vapi-brain-tools.js`) |
+| `zella_calendar_all_day.sql` | `zella_replace_calendar_busy`: an all-day event (n8n sends its days) blocks local midnight to local midnight |
+| `zella_overnight_hours.sql` | `business_hours`: `closes <> opens` (an earlier closing time is the next morning; 23:59 is midnight); `zella_open_ranges` (a `tsmultirange` of open wall-clock time, closures included); slots, open or closed, and saving hours work across midnight and from Saturday into Sunday. A skipped wall time is read forward, a repeated one is the second (as Postgres and `lib/time.js zoneInstant` read it) |
+| `zella_money_dates.sql` | billing emails and notices, cancellation, deletion and retention dates on the business's clock; `zella_auto_reload_spent` (the monthly auto-reload cap counts the business's month) |
+| `zella_owner_dates.sql` | time-off notices, note stamps, a day's end at the next local midnight (daily report, Your day, table board), order lookup days |
+| `zella_date_cosmetics.sql` | `appointments.timezone` set from the business and follows it (trigger `zella_appointment_timezone`, `zella_business_timezone_follow`); labelled double-booking note; `zella_rate_limit_day` (60 invitations a business day) |
+| `zella_display_timezone.sql` | `profiles.display_timezone` (nullable, checked, `BAD_TIMEZONE`), `zella_save_my_display_timezone`, `zella_my_profile` returns it. **Display only** (AA23, `PRV-1`): no rule reads it |
+
+In the web app, `web/src/lib/time.js` is the one formatter: every moment is formatted with an explicit zone
+(`formatInstant`, `formatWords`, `formatCalendarDate` for date-only values, `zoneMidnight`, `dayRangeOf`,
+`daysBackStart`, `zoneInstant` for pickers). Three zones: the business's clock (business screens pass it; "today",
+totals, pickers); the screen zone (settings and billing: the open business's zone, else the viewer's; labelled "ET");
+the viewer's zone (`profiles.display_timezone`, else the device): "your time" beside a business time only when the
+clocks differ, and the platform admin's times, labelled. `npm run lint` runs `scripts/check-dates.mjs`, which refuses a
+`toLocale…String` or `Intl.DateTimeFormat` without a `timeZone`, the device's clock (`getHours`, `setDate`, ...) and
+today as the UTC date outside `lib/time.js`. The business CSV export keeps each UTC time and adds a local column named
+with the zone (`web/src/csvExport.js`). The customer reschedule and waitlist pages name the business's zone and the
+customer's own time when the device's clock differs.
 
 ## 10. SaaS lifecycle
 
