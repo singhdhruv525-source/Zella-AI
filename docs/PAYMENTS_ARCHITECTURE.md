@@ -564,6 +564,14 @@ its state (`requested` = waiting for the owner or the partner, `waiting_for_conf
 `waiting_for_payment` and `expired_nothing_added`, newest first, at most 200 a page. `zella_owner_billing_card(business)`
 gives the business owner's card for the confirm card: "Visa ending 4242", or "No card on file" (brand and last 4 only).
 
+**Billing tab reads (`sql/zella_billing_tab_reads.sql`).** `zella_admin_business_billing(business, limit, offset)`,
+`zella_admin_billing_next_bill(business)` (and the billing-api action `next_bill_preview`: `POST /v1/invoices/create_preview`
+for our customer and subscription, key `next_bill:<subscription>:<minute>`, no money moves, never while `payments_live`
+is false), `zella_admin_billing_payments(business, state, limit, offset)` with owed and in dispute totals and documents,
+`zella_admin_document_link(document, reason)`, `zella_admin_disputes(business, limit)`, `zella_admin_billing_timeline(business,
+limit, offset)`, `zella_billing_overview(business)` with packs, rollover and spend, `zella_admin_card_reminder(business,
+reason)` and the owner and partner only `zella_owner_billing_costs(business, periods)`.
+
 **The business owner's confirm screen (CRM, built on the screens only, `web/src/settings/BillingPanels.jsx`; look approved separately).** RPCs, all for the business owner
 only (`zella_onboarding_authorize`: active owner, two step sign in; confirm, retry, refresh and cancel need a code
 verified session): `zella_owner_extra_lines(business)` (read), `zella_owner_extra_line_confirm(business, line)`,

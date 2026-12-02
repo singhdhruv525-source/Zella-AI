@@ -232,3 +232,25 @@
   .bt .bt-ba .arr { display: none; }
   .bt .bt-sbody { padding: 4px 14px 14px; }
 }
+
+/* added with the new reads: owed and disputed chips, discount and ending lines, stage dates, the timeline */
+.bt .bt-mini.bad b { color: var(--bt-dang); }
+.bt .bt-stages li em { font-style: normal; font-weight: 500; opacity: 0.85; }
+.bt .bt-owed { display: flex; flex-wrap: wrap; gap: 6px; }
+.bt .bt-rline.discount > b { color: var(--bt-ok); }
+.bt .bt-rline.discount > .bt-ii { background: var(--bt-okbg); color: var(--bt-ok); }
+.bt .bt-rline.ending > .bt-ii { background: var(--bt-warnbg); color: var(--bt-warn); }
+.bt .bt-tl { list-style: none; margin: 0; padding: 0; display: grid; }
+.bt .bt-tl li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 1px 12px; position: relative; padding-bottom: 14px; font-size: 14px; }
+.bt .bt-tl li:last-child { padding-bottom: 0; }
+.bt .bt-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--bt-alt); color: var(--bt-mute); grid-column: 1; grid-row: 1 / 3; position: relative; z-index: 1; }
+.bt .bt-tl li::after { content: ""; position: absolute; left: 14px; top: 32px; bottom: 2px; width: 2px; background: var(--bt-line); }
+.bt .bt-tl li:last-child::after { display: none; }
+.bt .bt-tl li.bad .bt-dot { background: var(--bt-dangbg); color: var(--bt-dang); }
+.bt .bt-tl li.good .bt-dot { background: var(--bt-mid); color: var(--bt-onmid); }
+.bt .bt-tl li b { font-size: 14px; font-weight: 600; }
+.bt .bt-tl li > span:not(.bt-dot) { color: var(--bt-mute); font-size: 13px; grid-column: 2; }
+.bt .bt-tl li time { grid-column: 3; grid-row: 1; font-size: 12px; color: var(--bt-mute); white-space: nowrap; text-align: right; }
+.bt .bt-mini .bt-link { justify-self: start; }
+.bt .bt-kv > div > small { font-size: 12px; color: var(--bt-mute); }
+.bt .bt-stages li { align-content: start; }

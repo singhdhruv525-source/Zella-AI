@@ -129,7 +129,7 @@ export function PillTabs({ label, groups, current, onSelect, idPrefix, controls,
                       onSelect(flat[next].key, { keyboard: true });
                       refs.current[next]?.focus();
                     }}>
-                    <span className="zt-pill">{t.label}{t.hint && <em className={`zt-badge${t.quiet ? " is-quiet" : ""}`}>{t.hint}</em>}</span>
+                    <span className="zt-pill">{t.label}{t.hint && <em className={`zt-badge${t.quiet ? " is-quiet" : ""}${t.tone === "danger" ? " is-danger" : ""}`}>{t.hint}</em>}</span>
                   </button>
                 );
               })}

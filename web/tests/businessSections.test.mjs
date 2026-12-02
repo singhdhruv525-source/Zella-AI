@@ -24,7 +24,8 @@ test("groupedTabs keeps only the sections this admin may open, and drops empty g
 
 test("sectionHints: what's missing, only from what the server sent", () => {
   const empty = { members: [], invitation: null, numbers: { available: true, rows: [] }, plan: { available: true, plan: null }, receptionist: { status: "disabled" } };
-  assert.deepEqual(sectionHints(empty), { people: "No owner", phone: "No number", billing: "No plan", receptionist: "Off" });
+  // Billing's badge no longer comes from here: it is the Billing tab's own standing (billingHint, below; UX-1)
+  assert.deepEqual(sectionHints(empty), { people: "No owner", phone: "No number", receptionist: "Off" });
   const ok = { members: [{ role: "owner", status: "active", email: "o@x.test" }], numbers: { available: true, rows: [{ e164: "+15555550100" }] }, plan: { available: true, plan: { tier: "pro" } }, receptionist: { status: "active" } };
   assert.deepEqual(sectionHints(ok), {});
   // a read that wasn't sent or failed gives no hint, never a guess
@@ -125,4 +126,26 @@ test("docs/PRODUCT.md describes the page as built: the grouped top tabs, their h
   const page = doc.slice(doc.indexOf("### 9.1 One business's page"), doc.indexOf("- **Header:**", doc.indexOf("### 9.1 One business's page")));
   for (const g of ["Run it", "Set up", "Money and support"]) assert.ok(page.includes(`**${g}**`), g);
   for (const words of ["No owner", "No number", "No plan", "next step card", "vital tiles", "Up and Down"]) assert.ok(page.includes(words), words);
+});
+
+// Coordinator note (UX-1): the Billing tab's badge comes from the same read the Billing tab shows
+// (zella_admin_business_billing), in its own words, never from a second guess such as business_detail's plan.
+test("the Billing badge is the Billing tab's own standing, only when something is wrong", async () => {
+  const { billingHint } = await import("../src/business/sections.js");
+  const at = (word) => ({ standing: { word } });
+  assert.deepEqual(billingHint(at("payment_failed")), { text: "Payment failed", tone: "danger" });
+  assert.deepEqual(billingHint(at("read_only")), { text: "Read only", tone: "danger" });
+  assert.deepEqual(billingHint(at("paused")), { text: "Paused", tone: "danger" });
+  assert.deepEqual(billingHint(at("suspended")), { text: "Suspended", tone: "danger" });
+  for (const w of ["paid_up", "canceled", "no_subscription", "waiting_for_first_payment", "something_new"]) assert.equal(billingHint(at(w)), null, w);
+  // loading, failed or not on this server: no badge, never a guess
+  assert.equal(billingHint(null), null);
+  assert.equal(billingHint(undefined), null);
+  assert.equal(billingHint({}), null);
+  // the old separate guess is gone from business_detail's hints
+  assert.equal(sectionHints({ plan: { available: true, plan: null } }).billing, undefined);
+  const d = src("BusinessDetails.jsx");
+  assert.match(d, /rpc\("zella_admin_business_billing", \{ p_business_id: businessId, p_limit: 20, p_offset: 0 \}\)/);
+  assert.match(d, /billingHint\(billRead\.data\)/);
+  assert.match(src("business/sections.js"), /import \{ standingView \} from "\.\/billingTab\.js";/);
 });

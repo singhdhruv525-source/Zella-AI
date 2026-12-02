@@ -1667,6 +1667,18 @@ branch's merge note.
 - **Claims and codes (O6).** A claim stays pending while payments are off (it lapses only after a plan invoice paid
   without it); one code can be turned off without ending its offer; offer edits are audited before and after.
 
+**The business Billing tab's reads (mock-up MA5; `sql/zella_billing_tab_reads.sql`, built, not applied).** Every
+total on the tab comes from the database in integer cents: the standing (paid up, payment failed, read only, paused,
+canceled, or suspended by Zella Voice with its reason category and date: the payment stage only; an open dispute shows on its own, MA5; read only comes from `sql/zella_billing_read_only.sql` on claude/business-manage-backend when that
+file is applied, before or after this one), days unpaid and when service pauses, the owed
+total, the plan, its discount and whether Stripe's price matches, every line with its end date, the card (brand, last 4,
+expiry; nothing more, NN-9), the paid extras open and closed, the Payments list with owed and in dispute totals and each
+invoice's documents, disputes with their respond-by date, a timeline that names the role that acted, never a person
+(B4), packs, rollover and spend above the plan. Stripe's next bill preview is a provider read through the billing-api
+action `next_bill_preview`, cached 15 minutes and never asked while payments are off (ARC-8). A card reminder sends the
+existing "update your card" email at most once a day per business (audited). Cost and margin per period are for the
+owner and the partner only (O3).
+
 ### 17.4 How usage is counted
 
 | ID | Requirement |

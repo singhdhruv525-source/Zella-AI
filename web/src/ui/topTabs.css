@@ -117,6 +117,7 @@ html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: 
 .zt-tab:focus-visible .zt-pill { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .zt-badge { font-style: normal; font-size: var(--zella-text-xs); font-weight: 600; line-height: 1.4; padding: 1px 7px; border-radius: var(--zella-radius-full);
   background: var(--zella-warning-bg); color: var(--zella-warning); white-space: nowrap; }
+.zt-badge.is-danger { background: var(--zella-danger-bg); color: var(--zella-danger); }
 .zt-badge.is-quiet { background: var(--zella-subtle); color: var(--zella-text-secondary); }
 .zt-badge.is-count { background: var(--zella-live); color: var(--zella-on-primary); }
 .zt-tab[aria-selected="true"] .zt-badge.is-quiet { background: var(--zella-card); }

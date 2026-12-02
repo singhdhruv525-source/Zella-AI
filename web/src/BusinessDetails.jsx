@@ -9,9 +9,9 @@ import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
 import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js";
-import { groupedTabs, sectionHints } from "./business/sections.js";
+import { billingHint, groupedTabs, sectionHints } from "./business/sections.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
-import { friendlyError } from "./admin/adminOps";
+import { friendlyError, rpc, useLoad } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
 import { DEFAULT_TAB, DETAIL_TABS } from "./business/tabs";
 import OverviewTab from "./business/OverviewTab";
@@ -62,6 +62,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [setupStep, setSetupStep] = useState(null);   // the step an Edit button asked for, kept while a live business confirms
   // the business's locations and allowance (database functions; read only, the server decides, NN-6)
   const locs = useLocations(businessId);
+  // the Billing tab's badge reads what the Billing tab reads (zella_admin_business_billing), only for billing.view
+  const canBilling = can("billing.view");
+  const billRead = useLoad(() => (canBilling ? rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }) : Promise.resolve(null)), [businessId, canBilling]);
   const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
   const locId = onLocation ? locationId : ownLocation.id;
   const locAction = onLocation ? locationAction : ownLocation.action;
@@ -208,6 +211,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
   if (locHint) hints.locations = locHint.text;
+  const billHint = billingHint(billRead.data);
+  if (billHint) hints.billing = billHint.text;
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
@@ -282,9 +287,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           },
           {
             key: "refresh", fold: "phone",
-            menu: loading ? null : { label: "Refresh", detail: "Loads this business again.", run: () => { load(); locs.reload(); } },
+            menu: loading ? null : { label: "Refresh", detail: "Loads this business again.", run: () => { load(); locs.reload(); billRead.reload(); } },
             node: (
-              <button type="button" className="owner-secondary-button" onClick={() => { load(); locs.reload(); }} disabled={loading}>
+              <button type="button" className="owner-secondary-button" onClick={() => { load(); locs.reload(); billRead.reload(); }} disabled={loading}>
                 {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
               </button>
             ),
@@ -297,7 +302,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           label: "Business sections", idPrefix: "bd", current: shown, onSelect: (slug) => setTab(slug), controls: (slug) => `bd-panel-${slug}`,
           groups: groupedTabs(tabs).map((g) => ({
             key: g.key, label: g.label,
-            tabs: g.tabs.map((t) => ({ key: t.slug, label: t.label, hint: hints[t.slug], quiet: t.slug === "locations" && locHint?.tone === "quiet" })),
+            tabs: g.tabs.map((t) => ({ key: t.slug, label: t.label, hint: hints[t.slug], quiet: t.slug === "locations" && locHint?.tone === "quiet",
+              tone: t.slug === "billing" ? billHint?.tone : undefined })),
           })),
         }}
       />

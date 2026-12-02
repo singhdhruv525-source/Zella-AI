@@ -5,6 +5,8 @@
 // only when the server says the business can have more than one (business/locations.js showLocations).
 // Pure: web/tests/businessSections.test.mjs.
 
+import { standingView } from "./billingTab.js";
+
 export const SECTION_GROUPS = Object.freeze([
   { key: "run", label: "Run it", tabs: ["overview", "calls", "automations", "activity"] },
   { key: "setup", label: "Set up", tabs: ["locations", "receptionist", "phone", "people", "configuration"] },
@@ -27,8 +29,17 @@ export function sectionHints(data) {
     else if (!owner && (inv?.status === "failed" || inv?.status === "expired")) out.people = inv.status === "failed" ? "Invitation failed" : "Invitation expired";
   }
   if (data?.numbers?.available && Array.isArray(data.numbers.rows) && !data.numbers.rows.length) out.phone = "No number";
-  if (data?.plan?.available && !data.plan.plan) out.billing = "No plan";
   const rs = data?.receptionist?.status;
   if (typeof rs === "string" && rs !== "active") out.receptionist = rs === "missing" ? "Not set up" : "Off";
   return out;
+}
+
+// The Billing tab's badge (UX-1): the standing word the Billing tab itself shows, from the same read
+// (zella_admin_business_billing), only when something is wrong. Paid up and every other word: no badge. A read that is
+// loading, failed or not on this server: no badge, never a guess from another read.
+const BILLING_BADGE = new Set(["payment_failed", "read_only", "paused", "suspended"]);
+export function billingHint(bill) {
+  if (!BILLING_BADGE.has(bill?.standing?.word)) return null;
+  const { word, tone } = standingView(bill, null);
+  return { text: word, tone };
 }
