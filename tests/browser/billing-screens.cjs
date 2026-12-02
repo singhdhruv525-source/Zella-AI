@@ -214,6 +214,6 @@ process.on("unhandledRejection", (e) => { console.log(out.join("\n")); console.l
     });
   }
   await b.close();
-  fs.writeFileSync(`${OUT}/../checks-${WHICH}.txt`, out.join("\n") + "\n");
+  fs.writeFileSync(`${OUT}/checks-${WHICH}.txt`, out.join("\n") + "\n");
   console.log(out.join("\n")); console.log(`${out.filter((l) => l.startsWith("FAIL")).length} failed of ${out.length}; ${shots.length} screenshots`);
 })();
