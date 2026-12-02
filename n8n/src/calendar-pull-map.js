@@ -33,14 +33,16 @@ for (const e of list) {
     if (e.isCancelled || e.showAs === 'free') continue;
     if (Array.isArray(e.singleValueExtendedProperties) && e.singleValueExtendedProperties.some((p) => p && p.value)) continue;
     if (!e.start || !e.end || typeof e.start.dateTime !== 'string' || typeof e.end.dateTime !== 'string') continue;
-    // with Prefer: outlook.timezone="UTC" the times come back in UTC, without a zone suffix
-    events.push({ id: e.id, start: e.start.dateTime.slice(0, 19) + 'Z', end: e.end.dateTime.slice(0, 19) + 'Z', all_day: !!e.isAllDay });
+    // with Prefer: outlook.timezone="UTC" the times come back in UTC, without a zone suffix. An all-day event is its
+    // days: the database turns them into the business's own midnights (F4), never UTC ones.
+    if (e.isAllDay) events.push({ id: e.id, start: e.start.dateTime.slice(0, 10), end: e.end.dateTime.slice(0, 10), all_day: true });
+    else events.push({ id: e.id, start: e.start.dateTime.slice(0, 19) + 'Z', end: e.end.dateTime.slice(0, 19) + 'Z', all_day: false });
     continue;
   }
   if (e.status === 'cancelled' || e.transparency === 'transparent') continue;
   if (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.zella_appointment_id) continue;
   if (e.start && e.start.dateTime && e.end && e.end.dateTime) events.push({ id: e.id, start: e.start.dateTime, end: e.end.dateTime, all_day: false });
-  else if (e.start && e.start.date && e.end && e.end.date) events.push({ id: e.id, start: e.start.date + 'T00:00:00Z', end: e.end.date + 'T00:00:00Z', all_day: true });
+  else if (e.start && e.start.date && e.end && e.end.date) events.push({ id: e.id, start: e.start.date, end: e.end.date, all_day: true });
 }
 const complete = [...state.pages, ...events];
 if (next) return { json: { next_url: next, access_token: tb.access_token, pages: complete, seen: [...state.seen, next], events: null, error: null } };
@@ -48,7 +50,12 @@ if (next) return { json: { next_url: next, access_token: tb.access_token, pages:
 // joining gaps may block extra time, but never drops a busy interval.
 let blocks = complete;
 if (blocks.length > 500) {
-  blocks = blocks.map((e) => ({ ...e, s: Date.parse(e.start), t: Date.parse(e.end) }));
+  // an all-day event's days, widened to cover them in any zone (UTC+14 to UTC-12): joining may block extra time,
+  // never less than the business's own day
+  const DAY_EARLY = 14 * 3600000, DAY_LATE = 12 * 3600000;
+  blocks = blocks.map((e) => (e.all_day
+    ? { ...e, s: Date.parse(e.start.slice(0, 10) + 'T00:00:00Z') - DAY_EARLY, t: Date.parse(e.end.slice(0, 10) + 'T00:00:00Z') + DAY_LATE }
+    : { ...e, s: Date.parse(e.start), t: Date.parse(e.end) }));
   if (blocks.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
   blocks.sort((a, b) => a.s - b.s);
   const merged = [];

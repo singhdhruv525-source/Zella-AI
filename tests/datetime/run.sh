@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates)
+MIGS=(zella_ai_dates zella_calendar_all_day)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -91,6 +91,22 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F5: the words helper (AA27): 'Feb 1, 2027 at 9:00 AM, Chicago time'; a date alone 'Feb 1, 2027'" \
     "select public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago') || ' / ' || public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago', false)" \
     "Feb 1, 2027 at 9:00 AM, Chicago time / Feb 1, 2027"
+
+  # ---- F4: an all-day calendar event blocks the business's own day, local midnight to local midnight
+  q "insert into public.calendar_connections (id, business_id, provider, status) select ('d6000000-0000-0000-0000-00000000000' || n)::uuid, ('${B}' || n)::uuid, 'google', 'active' from generate_series(1, 5) n" > /dev/null
+  ALLDAY='[{"id": "day", "start": "2027-03-15", "end": "2027-03-16", "all_day": true}, {"id": "old", "start": "2027-03-17T00:00:00Z", "end": "2027-03-18T00:00:00Z", "all_day": true}, {"id": "dst", "start": "2027-03-14", "end": "2027-03-15", "all_day": true}, {"id": "timed", "start": "2027-03-19T14:00:00-05:00", "end": "2027-03-19T15:00:00-05:00", "all_day": false}]'
+  q "select public.zella_replace_calendar_busy(('d6000000-0000-0000-0000-00000000000' || n)::uuid, '$ALLDAY'::jsonb) from generate_series(1, 5) n" > /dev/null
+  BLK="select string_agg(to_char(start_time at time zone 'UTC', 'MM-DD HH24:MI') || '>' || to_char(end_time at time zone 'UTC', 'MM-DD HH24:MI'), ' | ' order by business_id) from public.blocked_times where external_id ="
+  t "[$1] F4: Monday 15 Mar all day is local midnight to midnight in NY, Chicago, LA, Phoenix, Honolulu (was 00:00Z to 00:00Z)" \
+    "$BLK 'day' and business_id::text like 'd1%'" "03-15 04:00>03-16 04:00 | 03-15 05:00>03-16 05:00 | 03-15 07:00>03-16 07:00 | 03-15 07:00>03-16 07:00 | 03-15 10:00>03-16 10:00"
+  t "[$1] F4: the 23-hour spring-forward Sunday (14 Mar) is 23 hours in NY, Chicago and LA, 24 in Phoenix and Honolulu" \
+    "select string_agg(extract(epoch from end_time - start_time)::int / 3600 || 'h', ' ' order by business_id) from public.blocked_times where external_id = 'dst'" "23h 23h 23h 24h 24h"
+  t "[$1] F4: an all-day event in the old shape (UTC midnights, from an n8n not yet updated) is read as its day too" \
+    "$BLK 'old' and business_id = '${B}3'" "03-17 07:00>03-18 07:00"
+  t "[$1] F4: a timed event is kept exactly" "$BLK 'timed' and business_id = '${B}3'" "03-19 19:00>03-19 20:00"
+  t "[$1] F4: the AI can't book Sunset-style 17:00 on the Los Angeles day off (the block covers 15 Mar 17:00-19:00 PDT)" \
+    "insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}3', 1, '09:00', '19:00');
+     select count(*) from public.zella_available_slots('${B}3', timestamptz '2027-03-16 00:00+00', timestamptz '2027-03-16 02:00+00', 30, null, 30, 10)" 0
 
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
     and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant') and has_function_privilege(r, p.oid, 'execute')")

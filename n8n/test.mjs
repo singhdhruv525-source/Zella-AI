@@ -750,6 +750,14 @@ test('calendar: busy times skip cancelled, free, and Zella-made events; all-day 
   ];
   const m = cpMap(p, { statusCode: 200, body: { items } }); assert.deepEqual(m.events.p_events.map((e) => [e.id, e.all_day]), [['a', false], ['e', true]]); assert.equal(m.error, null);
 });
+test('calendar: an all-day event is sent as its days, never as UTC midnights; the database reads them on the business clock (F4)', () => {
+  const m = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }] } });
+  assert.deepEqual(m.events.p_events, [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }]);
+  // over 500 intervals the merge keeps every local day busy whatever the business's zone (UTC-12 to UTC+14)
+  const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000 + 60000).toISOString() } }))];
+  const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
+  assert.ok(blocks.some((b) => Date.parse(b.start) <= Date.parse('2027-03-14T10:00:00Z') && Date.parse(b.end) >= Date.parse('2027-03-16T12:00:00Z')), 'Honolulu and Kiritimati days covered');
+});
 test('calendar: a failed refresh keeps the old busy times and reports a short reason; lost access is fatal', () => {
   const p = cpPlan(CPC);
   const a = cpMap(p, { statusCode: 500, body: {} }); assert.equal(a.events, null); assert.equal(a.error.p_error, 'google_500'); assert.equal(a.error.p_fatal, false);
@@ -815,7 +823,7 @@ test('outlook: busy times skip cancelled, free and Zella-made events; refused to
     { id: 'd', showAs: 'busy', singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap1' }], start: { dateTime: '2026-11-03T18:00:00' }, end: { dateTime: '2026-11-03T19:00:00' } },
     { id: 'e', showAs: 'oof', isAllDay: true, start: { dateTime: '2026-11-04T00:00:00.0000000' }, end: { dateTime: '2026-11-05T00:00:00.0000000' } },
   ] } });
-  assert.deepEqual(r.events.p_events, [{ id: 'a', start: '2026-11-03T14:00:00Z', end: '2026-11-03T15:00:00Z', all_day: false }, { id: 'e', start: '2026-11-04T00:00:00Z', end: '2026-11-05T00:00:00Z', all_day: true }]);
+  assert.deepEqual(r.events.p_events, [{ id: 'a', start: '2026-11-03T14:00:00Z', end: '2026-11-03T15:00:00Z', all_day: false }, { id: 'e', start: '2026-11-04', end: '2026-11-05', all_day: true }]);
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_error, 'microsoft_token_invalid_grant');
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_fatal, true);
   assert.equal(map({ statusCode: 401, body: {} }).error.p_error, 'microsoft_401');
