@@ -376,6 +376,7 @@
     "business_cancelled": "Business canceled",
     "business_deletion_blocked": "An account deletion is waiting",
     "business_deletion_requested": "An owner asked to delete their account",
+    "business_email_failed": "Business email could not be queued",
     "business_suspended": "Business suspended",
     "calendar_disconnected": "Calendar disconnected",
     "calendar_sync_failed": "Calendar sync failed",
