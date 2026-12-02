@@ -162,3 +162,12 @@ The owner accepted every recommendation below and approved the Plans and offers 
 - D6 Call samples: 5 per live business or 2%, whichever is smaller, up to 200 a week, reviewed by admins with a content permission, transcripts masked by default.
 - D7 Template changes need a second approver for marketing and regulated industries; platform service templates go live with an undo.
 - D8 Text pumping: texts to a number range pause automatically after a burst (20 in 10 minutes), with an alert; only a person lifts the pause.
+
+## Add ons follow-ups (2 Dec 2026, accepted)
+
+| # | Decision |
+|---|---|
+| AD1 | Core's automation allowance is shared: up to 2 packs or 4 single automations, a pack using half. |
+| AD2 | Add ons take effect: an extra user raises the business's seat limit; an extra phone number creates a number order request that is approved (R1) before anything is bought. |
+| AD3 | Usage packs chosen at setup are granted when the business goes live, recorded, lasting 90 days from then. |
+| AD4 | On a downgrade, add ons the new plan doesn't offer stop at the end of the billing period, with a notice record. |
