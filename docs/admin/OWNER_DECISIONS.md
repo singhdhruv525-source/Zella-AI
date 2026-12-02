@@ -59,3 +59,29 @@ until the owner edits `ZELLA_VOICE_RULES.md`. Production changes still need the 
 | # | Decision |
 |---|---|
 | S1 | Production's three `backup_20261104_*` tables are protected the same way (row security and the two-step sign-in rule) and kept. Deleting them needs a separate, explicit owner approval. |
+
+## Pricing (2 Dec 2026): Zella Voice price list v11 and add-ons v3
+
+The plans are Core, Nova and Apex, plus a Custom plan for large businesses priced per business (Enterprise). The old
+Base and Pro plans don't exist. Prices and limits come from the owner's price documents (kept outside the repository;
+internal costs, margins and vendor rates never go into code, screens or the repository).
+
+| # | Decision |
+|---|---|
+| P1 | The add-ons list's 44 automations are the catalog: 9 essentials on every plan, the Follow-up Plus, Win-back and recall, and Membership and package packs, industry packs, and AI call-back on Apex and Custom. Nova includes every pack except other industries' packs; Apex includes all 44. |
+| P2 | Nonpayment keeps the built timing: read only at 3 days unpaid, answering paused at 5 days. The price list's policy wording is updated to match. |
+| P3 | A discount percentage can be entered when a business is created, by the admin creating it, at any percentage. It applies to the plan fee only, never the setup fee, usage, packs or add-ons. Every discount is recorded with who entered it. |
+| P4 | Recordings are kept per plan (Nova 30 days, Apex 90 days, Custom 1 year; Core by add-on). Call recording stays switched off until counsel reviews consent and disclosures. |
+| P5 | Apex: the lead's suggestion, which the owner accepted: $1,099 a month with 1,750 minutes (the price list's own recommended fix for the Apex margin). Yearly $10,990. Every other Apex value stays. |
+| P6 | Data after cancellation follows the rulebook (PRV-4): export offered, deleted 30 days after cancellation. The price list's policy wording is updated to match. |
+
+### The lead's calls on the remaining conflicts (owner may change any)
+
+| # | Call |
+|---|---|
+| L1 | AI talk-back calls back missed callers and new leads (the price list). It stays off until counsel approves the consent wording (US calling law). |
+| L2 | Apex includes 3 locations; more at $39 a month each, no limit. Custom includes 5, up to 10, more at $20 each. |
+| L3 | Minute packs: Core up to 2 a month; extra minutes through packs are capped at 500, 1,500 and 3,000 a month (price list section 14). |
+| L4 | Custom is for businesses with at least 10 users and either 4 or more locations or 3,000 or more minutes a month. |
+| L5 | Email overage ($0.003) is stored in thousandths of a cent so no amount is rounded (DB-11). |
+| L6 | Legal and financial services launch only after legal review (BIZ-8); healthcare and dental stay not launched until HIPAA is solved. |
