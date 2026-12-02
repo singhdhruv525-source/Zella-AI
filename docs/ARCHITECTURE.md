@@ -1505,8 +1505,8 @@ Each business's plan is set by the Zella Voice team in Create Business (§18.6, 
 | SMS segments and emails | messages sent | message claim | marketing and routine messages stopped; appointment confirmations and reminders continue within a 5% buffer (D-43) |
 | Two-way AI messaging conversations | AI replies | AI reply | conversation goes to staff |
 | AI knowledge drafts | drafts created | draft job | drafting pauses; receptionist unaffected |
-| Team seats | active members | invitation | invitation refused with a clear reason, or an extra user added ($10/month, §17.3) |
-| Phone numbers and locations | assigned numbers, locations | assignment | refused with a clear reason, or an extra location added ($30/month, §17.3) |
+| Team seats | active members | invitation | invitation refused with a clear reason, or an extra user added ($15/month, §17.3) |
+| Phone numbers and locations | assigned numbers, locations | assignment | refused with a clear reason, or an extra location added ($39/month, §17.3) |
 | Languages (English only, Spanish only, or both) | plan feature, changed only by the Zella Voice team | receptionist setup and per call | languages outside the plan are not offered |
 | Premium voices, integrations | feature flags | setup | option not offered |
 
@@ -1555,18 +1555,28 @@ flowchart LR
 | REQ-BIL-12 | **Card required at the start, not charged until the trial ends.** The owner's invite link leads to: create password → see the plan, what is included and the amount that will be charged when the trial ends → add a payment method on the provider's hosted page (autopay mandate). The business can cancel at any time during the trial at no charge. |
 | REQ-BIL-13 | Texts to customers start only after the business's texting registration (10DLC) is approved (§19). Until then texts go to the business owner only. |
 
-### 17.3 Add-on packs and extras (prices decided, D-41)
+### 17.3 Add-on packs and extras (price list v11 and add-ons v3, owner decisions 2 Dec 2026)
 
-| Pack | Prices |
+The plans (Core, Nova, Apex, Custom), their limits, every add-on and pack, overage and the 44 automations are platform
+configuration in the database, catalog version `v11` (`sql/zella_pricing_v11.sql`, tables `pricing_*`; built, not
+applied). Catalog rows are never edited: a price change is a new catalog version applied by the owner and audited
+(`pricing.catalog_published`). The map, the read contract and what each limit enforces: `docs/admin/PRICING_BUILD.md`.
+
+| Pack | Prices (v11) |
 |---|---|
-| AI minutes | $29 = 100 min · $89 = 250 min · $149 = 500 min · $269 = 1,000 min |
+| AI minutes | $30 = 100 min · $70 = 250 min · $130 = 500 min · $250 = 1,000 min |
 | Texts | $18 = 500 · $34 = 1,000 · $80 = 2,500 · $150 = 5,000 |
-| Emails | $25 = 10,000 · $59 = 25,000 · $115 = 50,000 (at least a 60% margin over the email provider's cost of about $0.90 per 1,000; re-check if that cost changes) |
-| Extra location | $30 per month: its own number and texting registration; the same CRM; minutes come from the business's one account |
-| Extra user | $10 per month |
+| Emails | $10 = 10,000 · $22 = 25,000 · $40 = 50,000 |
+| Automation runs | $35 = 1,000 (in the catalog; buying or granting it is not built) |
+| Extra location | $39 per month (Nova up to 2, Apex no limit); Custom $20 each after 5, up to 10 |
+| Extra user | $15 per month (Core up to 3, Nova up to 10; Apex and Custom include users without limit) |
 | HIPAA add-on | priced per business (**open**, D-49); offered only once the agreements in §17.11 are in place |
 
-Pack prices are fixed for every business. Packs are charged when bought. Unused packs follow the monthly refresh and the plan's rollover rule (REQ-BIL-20, D-42).
+Pack prices are one price on every plan (Custom: in the contract) and last 90 days. Core may buy at most 2 minute packs
+a month. Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
+business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts`; it never
+applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. Unused packs follow the monthly
+refresh and the plan's rollover rule (REQ-BIL-20, D-42).
 
 ### 17.4 How usage is counted
 

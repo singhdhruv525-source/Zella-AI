@@ -27,6 +27,9 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   document_decide: "businesses.manage",
   plans_page: "billing.view",               // the Plans and offers page (sql/zella_admin_plans_page.sql); plans_list stays (DB-6)
   offers_page: "billing.view",
+  pricing_catalog: "billing.view",          // the v11 price list (sql/zella_pricing_v11.sql), read only
+  business_plan_pricing: "billing.view",    // one business's plan fee after its discount, setup fee, currency
+  plan_discount_save: "billing.manage",     // the plan-fee discount entered when a business is created (owner decision P3)
   spam_admin_rules: "security.view",
   spam_admin_overview: "security.view",
   spam_admin_incidents: "security.view",
@@ -63,7 +66,8 @@ export const DOCUMENT_ERRORS: Record<string, [string, number]> = {
 // billing.view and the two step sign in, pages and counts. Here only the shape of the request is checked (ARC-3).
 export const PLANS_VIEWS = ["business", "shared"] as const;
 export const PLANS_PLAN_FILTERS = ["any", "saved", "none"] as const;
-export const PLANS_TIERS = ["base", "pro"] as const;
+// core, nova, apex and custom are the price list's plans; base and pro stay readable until the contract step (DB-6)
+export const PLANS_TIERS = ["core", "nova", "apex", "custom", "base", "pro"] as const;
 export const PLANS_SUBSCRIPTIONS = ["trial", "active", "renewal_due", "past_due", "grace_period", "cancelled", "expired", "pending_payment",
   "paused_nonpayment", "suspended_dispute", "none"] as const;
 export const OFFER_STATUSES = ["all", "draft", "pending_approval", "scheduled", "active", "paused", "expired", "archived"] as const;
@@ -75,6 +79,21 @@ export const PLANS_ERRORS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role can't see plans and offers (it needs billing.view).", 403],
   MFA_REQUIRED: ["Enter the code from your authenticator app to continue.", 403],
   INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again.", 400],
+};
+
+// ---- Prices (sql/zella_pricing_v11.sql) ----
+// pricing_catalog and business_plan_pricing are reads; plan_discount_save enters a business's plan-fee discount. All
+// three run as the admin themselves: the database checks the permission and the two step sign in, rounds (integer
+// cents, half up) and writes the audit row with before and after in its own transaction. Here only the shape is checked.
+// A discount is a whole number of basis points, 0 to 10000 (10000 = 100%), and applies to the plan fee only.
+export const DISCOUNT_BP_MAX = 10000;
+export const PRICING_NOT_INSTALLED = "Discounts need the latest Zella Voice database update. Nothing was changed.";
+export const PRICING_ERRORS: Record<string, [string, number]> = {
+  NOT_ALLOWED: ["Your admin role can't do this (prices need billing.view; a discount needs billing.manage). Nothing was changed.", 403],
+  MFA_REQUIRED: ["Enter the code from your authenticator app to continue.", 403],
+  INVALID_INPUT: ["The discount must be a whole percent from 0 to 100 (in basis points, 0 to 10000). Nothing was changed.", 400],
+  NOT_FOUND: ["That business or price list wasn't found. Reload the page. Nothing was changed.", 404],
+  IDEMPOTENCY_CONFLICT: ["This discount was already saved with a different percent. Reload the page to see it. Nothing was changed.", 409],
 };
 
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
@@ -409,6 +428,36 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return pageRead("zella_admin_offers_page", pageFields(p));
   };
 
+  const pricingError = (error: { message?: string; code?: string }) => {
+    const code = Object.keys(PRICING_ERRORS).find((c) => (error.message ?? "").includes(c));
+    if (!code) return error;
+    return Object.assign(new InputError(PRICING_ERRORS[code][0], PRICING_ERRORS[code][1]), { code });
+  };
+  const pricingCall = async (fn: string, args: Json) => {
+    const { data, error } = await needCaller().rpc(fn, args);
+    if (error?.code === "PGRST202") return { available: false };
+    if (error) throw pricingError(error);
+    return { available: true, ...obj(data) };
+  };
+  // The whole price list: plans, add-ons and packs, overage, automations (bounded by the catalog, one answer).
+  const pricingCatalog = () => pricingCall("zella_admin_pricing_catalog", {});
+  const businessPlanPricing = async () => await pricingCall("zella_admin_plan_pricing", { p_business_id: requireId(fields.businessId) });
+  // P3: any admin with billing.manage may enter any percent; the key makes a retried save answer the first result.
+  const planDiscountSave = async () => {
+    const businessId = requireId(fields.businessId);
+    const bp = fields.discountBp;
+    if (typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > DISCOUNT_BP_MAX) {
+      throw new InputError("The discount must be a whole number of basis points from 0 to 10000 (0% to 100%)");
+    }
+    const key = typeof fields.idempotencyKey === "string" ? fields.idempotencyKey.trim() : "";
+    if (!/^[A-Za-z0-9._:-]{8,100}$/.test(key)) throw new InputError("Reload the page and try again");
+    const { data, error } = await needCaller().rpc("zella_admin_plan_discount_set", { p_business_id: businessId, p_percent_bp: bp, p_idempotency_key: key });
+    // a write never answers "not available" as if it were fine: the discount was not saved
+    if (error?.code === "PGRST202") throw Object.assign(new InputError(PRICING_NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
+    if (error) throw pricingError(error);
+    return obj(data);
+  };
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -619,6 +668,9 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     document_decide: documentDecide,
     plans_page: plansPage,
     offers_page: offersPage,
+    pricing_catalog: pricingCatalog,
+    business_plan_pricing: businessPlanPricing,
+    plan_discount_save: planDiscountSave,   // zella_admin_plan_discount_set writes billing.plan_discount_set itself
   };
 
   const audited: Record<string, (r: Json) => Json> = {

@@ -19,7 +19,7 @@ Request fields (all optional):
 |---|---|---|
 | `view` | `business`, `shared` | `business` |
 | `plan` | `any`, `saved`, `none` (business view) | `any` |
-| `tier` | `base`, `pro` (business view; the newest saved version) | none |
+| `tier` | `core`, `nova`, `apex`, `custom`, and still `base`, `pro` until the contract step (business view; the newest saved version; after `sql/zella_pricing_v11.sql`, see `PRICING_BUILD.md`) | none |
 | `subscription` | `trial`, `active`, `renewal_due`, `past_due`, `grace_period`, `cancelled`, `expired`, `pending_payment`, `paused_nonpayment`, `suspended_dispute`, `none` (business view) | none |
 | `search` | text, at most 80 characters, matched as plain text (business name; shared plan name or slug) | none |
 | `page` | from 0; a page past the end answers the last page | 0 |
