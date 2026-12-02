@@ -247,3 +247,13 @@ When anything collides with them, the team stops and asks the owner; nobody pick
 | AA16 | Architecture lists Voice and numbers and Providers as separate admin pages against AP1 | My call: the architecture is updated to the one "AI and phone" area in the build PR (`ARC-11`). |
 
 The rulebook text for AA1, AA2, AA10, AA12 to AA14 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
+
+## Mock-ups approved (2 Dec 2026)
+
+| # | Decision |
+|---|---|
+| MA1 | The AI and phone mock-up (https://claude.ai/artifact/4WuoiYZHxNy389Z3qysFMb) is approved as the design to build ("Go ahead"). |
+| MA2 | The Locations mock-up (https://claude.ai/artifact/QP3PV7L2r6v7QGkzwm5nT9) is approved as the design to build ("Go ahead"). |
+
+Build order for both: backend first (isolated databases only), then the builder; nothing is applied to production without
+the owner's approval of that specific change.
