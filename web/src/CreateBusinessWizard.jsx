@@ -21,7 +21,8 @@ import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
-import { UnsavedDialog } from "./wizard/UnsavedDialog";
+import { Popup } from "./ui/Popup";
+import { IconRow, IconRows, Tag } from "./ui/PopupParts";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge, Section, Toggle } from "./wizard/fields";
 import { DAYS, RESUME_STEP, STEP, STEPS } from "./wizard/options";
@@ -548,8 +549,18 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       {error && <div className="owner-form-error wiz-error" role="alert">{error}</div>}
       {dirty && !error && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
       {pending && (
-        <UnsavedDialog stepLabel={STEPS[step].label} closing={pending.to === "close"}
-          onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
+        // asked before leaving a step with unsaved changes: Escape and the scrim mean stay; Save is focused first
+        <Popup size="dialog" tint="calm" icon="edit_note" role="alertdialog" closeButton={false} title={`Save changes to ${STEPS[step].label}?`}
+          eyebrow={<Tag tone="w">Not saved</Tag>} onClose={() => setPending(null)}
+          footer={<>
+            <button type="button" className="zp-btn ghost" onClick={() => setPending(null)}>Stay on this step</button>
+            <button type="button" className="zp-btn quiet" onClick={discardAndLeave}>Discard changes</button>
+            <span className="zp-sp" />
+            <button type="button" className="zp-btn" data-autofocus onClick={saveAndLeave}>Save changes</button>
+          </>}>
+          <p className="zp-p">You changed this step but haven&apos;t saved it. {pending.to === "close" ? "Closing" : "Moving to another step"} without saving loses those changes.</p>
+          <IconRows><IconRow icon="edit_note" label="Step" value={STEPS[step].label} right={<Tag tone="c">Changed</Tag>} /></IconRows>
+        </Popup>
       )}
 
       <div className="wiz-footer">

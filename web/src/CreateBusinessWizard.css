@@ -1046,26 +1046,6 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
   font-size: 14px;
 }
 
-.wiz-unsaved-dialog {
-  max-width: 460px;
-  padding: 22px 24px;
-}
-
-.wiz-unsaved-dialog h3 {
-  margin: 0 0 8px;
-  font-size: 18px;
-}
-
-.wiz-unsaved-dialog p {
-  margin: 0;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.wiz-unsaved-dialog .owner-modal-actions {
-  margin: 20px 0 0;
-}
-
 /* Readiness ladder (Review step) */
 .wiz-ladder { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; }
 .wiz-ladder li { padding: 4px 10px; border: 1px solid var(--zella-border, #d9d6cf); border-radius: 999px; font-size: 13px; color: var(--zella-text-secondary, #6b6b6b); }

@@ -6,12 +6,13 @@
 import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { rpc } from "../adminOps.jsx";
-import GuardDialog from "../GuardDialog";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
 import { switchGroups, switchName } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St } from "./parts";
+import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { Alert, ApprovalSlot, Approvals, BeforeAfter, IconRow, IconRows, Tag } from "../../ui/PopupParts";
 
 const CALL_JOBS = /every5|every15|hourly|emergency|number_orders|call_samples|ai_rollouts/;
 const WHO = { owner: "owner", partner: "partner" };
@@ -45,7 +46,7 @@ export default function SwitchesView({ ctx }) {
             <>
               <div className="ap-done"><span><b>{all.length} switches:</b> {on} on, {all.length - on} off. {waiting.length} {waiting.length === 1 ? "request" : "requests"} waiting.</span></div>
               {!d.partner_set && <p className="ap-note"><b>No partner named yet.</b> Switching on needs the owner and the partner, so nothing can be switched on until the owner names one.</p>}
-              {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} onDecide={(approve) => setDialog({ kind: "decide", q, approve })} onCancel={async () => {
+              {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} onDecide={(approve) => setDialog({ kind: "decide", q, approve, me: d.approver_kind })} onCancel={async () => {
                 try { await callOwnerFunction("live_switch_cancel", { id: q.id }); done("Request canceled. Nothing was changed."); } catch (e) { ctx.say(`${e.message} Nothing was changed.`); }
               }} />)}
               {(d.stop_asks ?? []).map((s) => (
@@ -156,58 +157,75 @@ function SwitchDialog({ dialog, onClose, done }) {
   const name = dialog.businessId ? (dialog.name ?? "this business") : switchName(dialog.key);
   if (dialog.kind === "off") {
     return (
-      <GuardDialog tone="danger" icon="power_settings_new" word="OFF" title={dialog.businessId ? `Put ${name} on message only` : `Turn off ${name}`}
+      <GuardConfirm tone="danger" icon="power_settings_new" word="OFF" title={dialog.businessId ? `Put ${name} on message only` : `Turn off ${name}`}
+        eyebrow={<span className="zp-tag d">Stops at once</span>}
+        what={[dialog.businessId ? ["support_agent", "Its receptionist keeps answering and taking messages"] : ["block", `Stops ${name} at once for every business`],
+          dialog.businessId ? ["event_busy", "It stops booking, changing appointments and contacting customers"] : null,
+          ["group", "Turning it back on needs the owner and the partner"]]}
         confirmLabel={dialog.businessId ? "Put on message only" : "Turn off now"} onClose={onClose}
         onConfirm={async ({ reason, word }) => {
           const r = await callOwnerFunction("live_switch_off", { key: dialog.key, businessId: dialog.businessId, confirm: word, reason });
           done(r?.changed === false ? "It was already off. Nothing changed." : dialog.businessId ? `${name} is on message only now.` : `${name} is off now, for every business.`);
         }}>
-        <p>{dialog.businessId ? "Its receptionist keeps answering and taking messages, and stops booking, changing appointments and contacting customers." : `This stops ${name} at once for every business.`} Turning it back on needs the owner and the partner.</p>
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "ask_stop") {
     return (
-      <GuardDialog tone="danger" icon="front_hand" title={dialog.businessId ? "Ask for message only" : `Ask to stop ${name}`} confirmLabel="Send the request" onClose={onClose}
+      <GuardConfirm tone="danger" icon="front_hand" title={dialog.businessId ? "Ask for message only" : `Ask to stop ${name}`} confirmLabel="Send the request" onClose={onClose}
+        what={[["send", "Sends a request to the owner and the partner"], ["pan_tool", "Stops nothing by itself: nothing stops until one of them turns it off"]]}
         onConfirm={async ({ reason }) => {
           await callOwnerFunction("live_switch_ask_stop", { key: dialog.key, businessId: dialog.businessId, reason });
           done("Sent to the owner and the partner. Nothing has stopped yet.");
         }}>
-        <p>Sends a request to the owner and the partner. Stops nothing by itself: nothing stops until one of them turns it off.</p>
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "request") {
     return (
-      <GuardDialog title={dialog.businessId ? `Ask to return ${name} to full service` : `Ask to turn on ${name}`} confirmLabel="Ask for approval" onClose={onClose}
+      <GuardConfirm tint="core" icon="toggle_on" title={dialog.businessId ? `Ask to return ${name} to full service` : `Ask to turn on ${name}`} confirmLabel="Ask for approval" onClose={onClose}
+        what={[["checklist", "Say what was checked"], ["group", "Nothing changes until the owner and the partner both approve"], ["person_off", "You can't approve your own request"]]}
         onConfirm={async ({ reason }) => {
           await callOwnerFunction("live_switch_request", { key: dialog.key, businessId: dialog.businessId, reason });
           done("Asked. Nothing changes until the owner and the partner both approve.");
         }}>
-        <p>Say what was checked. You can&apos;t approve your own request.</p>
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "dismiss") {
     return (
-      <GuardDialog title={`Dismiss the ask to stop ${switchName(dialog.s.key)}`} confirmLabel="Dismiss" onClose={onClose}
+      <GuardConfirm tint="core" icon="do_not_disturb_on" title={`Dismiss the ask to stop ${switchName(dialog.s.key)}`} confirmLabel="Dismiss" onClose={onClose}
+        what={[["chat", "Say why it can stay on"], ["visibility", "The admin who asked sees your reason in the audit log"]]}
         onConfirm={async ({ reason }) => { await callOwnerFunction("live_switch_stop_dismiss", { id: dialog.s.id, reason }); done("Dismissed. The switch stays as it was."); }}>
-        <p>Say why it can stay on. The admin who asked sees your reason in the audit log.</p>
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   const q = dialog.q;
+  // the two approval slots: solid once given, Your turn on the one waiting for the viewer
+  const given = (as) => (q.approvals ?? []).find((x) => x.as === as);
+  const slot = (as, label, alt) => {
+    const a = given(as);
+    const yours = !a && dialog.me === as;
+    return <ApprovalSlot name={a?.email ?? (yours ? "You" : label)} alt={alt} state={a ? "done" : yours ? "yours" : "waiting"}
+      note={a ? `${label}, ${new Date(a.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : yours ? `${label}, you` : label} />;
+  };
+  const count = (q.approvals ?? []).length;
+  const scope = q.business_name ? `On, ${q.business_name} only` : "On, every business";
   return (
-    <GuardDialog title={dialog.approve ? `Approve: switch on ${switchName(q.key)}` : "Decline this request"} tone={dialog.approve ? "" : "danger"} word={dialog.approve ? "ON" : ""}
-      reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note (kept in the audit log)" : "Why not (kept in the audit log)"}
+    <GuardConfirm size={dialog.approve ? "narrow" : "dialog"} tint="calm" icon={dialog.approve ? "bolt" : "block"}
+      title={dialog.approve ? `Approve: switch on ${switchName(q.key)}` : "Decline this request"} tone={dialog.approve ? "" : "danger"} word={dialog.approve ? "ON" : ""}
+      eyebrow={<span>AI and phone, Switches</span>} sub={<Tag tone="w">{`${count} of 2 approvals`}</Tag>}
+      reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note" : "Why not"}
       confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={onClose}
       onConfirm={async ({ reason, word }) => {
         const r = await callOwnerFunction("live_switch_decide", { id: q.id, approve: dialog.approve, confirm: word, reason });
         done(!dialog.approve ? "Declined. Nothing was changed." : r?.status === "applied" ? "Approved and switched on." : r?.status === "expired" ? "That request had expired. Nothing was changed."
           : `Your approval is recorded. It stays off until the ${WHO[r?.waiting_for] ?? "other one"} approves.`);
       }}>
-      <p>Asked by {q.requested_by_email}: {q.reason}</p>
-      {dialog.approve && <p>Switching on needs both the owner and the partner. It takes effect once both have approved.</p>}
-    </GuardDialog>
+      {dialog.approve && <Alert tone="n" title="Switching on needs the owner and the partner">If the other one hasn&apos;t approved yet, yours is recorded and it stays off until they do.</Alert>}
+      <Approvals>{slot("owner", "Owner", false)}{slot("partner", "Partner", true)}</Approvals>
+      <BeforeAfter label={switchName(q.key)} now="Off" after={dialog.approve ? scope : "Stays off"} danger={!dialog.approve} />
+      <IconRows><IconRow icon="person" label="Asked by" value={q.requested_by_email ?? "A former admin"} /><IconRow icon="chat" label="Why" value={q.reason} /></IconRows>
+    </GuardConfirm>
   );
 }

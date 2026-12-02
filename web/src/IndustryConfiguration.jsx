@@ -6,11 +6,12 @@ import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
 import IndustryRecords from "./IndustryRecords";
-import { ReasonDialog, friendlyError } from "./admin/adminOps";
+import { friendlyError } from "./admin/adminOps";
 import { businessWord, modulesLosingUsers, readIndustriesAnswer, switchesOff } from "./industryModules";
 import { CATALOG } from "./automationCatalog";
 import { emptyAutomations } from "./industryAutomations";
 import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
+import { ReasonConfirm } from "./ui/ConfirmPopup";
 
 // CFG-05: how each industry books (industries.booking_model), in words.
 const BOOKING_LABELS = {
@@ -717,7 +718,7 @@ export default function IndustryConfiguration() {
               )}
 
               {confirm?.kind === "modules" && (
-                <ReasonDialog
+                <ReasonConfirm
                   title="Switch modules off for every business?"
                   icon="toggle_off"
                   danger
@@ -730,10 +731,10 @@ export default function IndustryConfiguration() {
                     {confirm.losing.map((m) => <li key={m.id}><strong>{businessWord(m.businesses)}</strong> lose {m.name}</li>)}
                   </ul>
                   <p>Their data stays. Switching a module back on gives it back to them.</p>
-                </ReasonDialog>
+                </ReasonConfirm>
               )}
               {confirm?.kind === "sensitive" && (
-                <ReasonDialog
+                <ReasonConfirm
                   title={confirm.sensitive ? `Make ${selected.name} sensitive?` : `Turn off sensitive for ${selected.name}?`}
                   icon={confirm.sensitive ? "lock" : "lock_open"}
                   danger={!confirm.sensitive}
@@ -745,10 +746,10 @@ export default function IndustryConfiguration() {
                   {confirm.sensitive
                     ? <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} will no longer see call transcripts.</p>
                     : <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} may then read call transcripts, where each owner allows it. Only do this after checking the industry handles no private health, legal or financial details.</p>}
-                </ReasonDialog>
+                </ReasonConfirm>
               )}
               {confirm?.kind === "active" && (
-                <ReasonDialog
+                <ReasonConfirm
                   title={confirm.active ? `Reactivate ${selected.name}?` : `Deactivate ${selected.name}?`}
                   icon={confirm.active ? "toggle_on" : "toggle_off"}
                   danger={!confirm.active}
@@ -759,7 +760,7 @@ export default function IndustryConfiguration() {
                   {confirm.active
                     ? <p>{selected.name} will be offered again when a business is created.</p>
                     : <p>{selected.name} won't be offered when a business is created. The {businessWord(selected.businessCount)} already in it keep working as they are, with their modules and words.</p>}
-                </ReasonDialog>
+                </ReasonConfirm>
               )}
             </>
           )}

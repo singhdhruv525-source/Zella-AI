@@ -6,12 +6,12 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { can, rpc, since } from "../adminOps.jsx";
-import GuardDialog from "../GuardDialog";
 import { ProviderErrors } from "../ProviderOrders";
 import { navigate } from "../../router";
 import { moneyText, providerCards } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
+import { GuardConfirm } from "../../ui/ConfirmPopup";
 
 const PROVIDERS = [["vapi", "Vapi, the voice provider"], ["telnyx", "Telnyx, the phone carrier"], ["llm", "AI model provider"], ["other", "Other"]];
 
@@ -110,19 +110,18 @@ function AddPrice({ onClose, done }) {
   const [f, setF] = useState({ provider: "vapi", unitCost: "", incrementSeconds: "60", effectiveFrom: "", note: "" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
-    <GuardDialog icon="sell" title="Add a price" reasonRequired={false} reasonLabel="Note (kept with the price)" confirmLabel="Add the price" onClose={onClose}
+    <GuardConfirm tint="cust" icon="sell" title="Add a price" what={[["history", "Each price is a new version from its date"], ["attach_money", "US dollars only"]]} reasonRequired={false} reasonLabel="Note (kept with the price)" confirmLabel="Add the price" onClose={onClose}
       onConfirm={async ({ reason }) => {
         await callOwnerFunction("voice_pricing_add", { provider: f.provider, unitCost: f.unitCost, currency: "USD", incrementSeconds: Number(f.incrementSeconds),
           effectiveFrom: f.effectiveFrom ? new Date(f.effectiveFrom).toISOString() : null, note: reason || null });
         done("Price added. Calls from its date use it; earlier calls keep the price that applied then.");
       }}>
-      <p>Each price is a new version from its date. US dollars only.</p>
       <div className="ap-dlg-fields">
         <label className="owner-field"><span>Provider</span><select value={f.provider} onChange={set("provider")}>{PROVIDERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label className="owner-field"><span>Price a minute, in US dollars</span><input inputMode="decimal" value={f.unitCost} onChange={set("unitCost")} placeholder="0.05" /></label>
         <label className="owner-field"><span>Billed in steps of (seconds)</span><input inputMode="numeric" value={f.incrementSeconds} onChange={set("incrementSeconds")} /></label>
         <label className="owner-field"><span>From (empty: now)</span><input type="datetime-local" value={f.effectiveFrom} onChange={set("effectiveFrom")} /></label>
       </div>
-    </GuardDialog>
+    </GuardConfirm>
   );
 }

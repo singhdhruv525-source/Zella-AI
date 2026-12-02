@@ -5,13 +5,16 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { can, rpc, since } from "../adminOps.jsx";
-import GuardDialog from "../GuardDialog";
 import ProviderOrders, { OrderDialog } from "../ProviderOrders";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { formatPhone } from "../voiceView.js";
 import { numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
-import { Chips, KV, NotBuilt, ReadState, Skel, St } from "./parts";
+import { Chips, NotBuilt, ReadState, Skel, St } from "./parts";
+import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { Popup } from "../../ui/Popup";
+import { Alert, BeforeAfter, Box, Field, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem, What } from "../../ui/PopupParts";
+import { tagTone } from "../../ui/popupLogic.js";
 
 const PAGE = 25;
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
@@ -85,9 +88,7 @@ export default function NumbersView({ ctx }) {
               )}
             </ReadState>
           </div>
-          {row ? <NumberPanel row={row} ctx={ctx} manage={manage} onBack={() => setPicked(null)} onAction={setDialog} /> : (
-            <div className="ap-panel"><div className="ap-pbody"><p className="ap-muted">Choose a number to see where it reaches, its calls and what you can do with it.</p></div></div>
-          )}
+          {row && <NumberPanel row={row} ctx={ctx} manage={manage} onBack={() => setPicked(null)} onAction={setDialog} />}
         </div>
       )}
       {dialog && <NumberDialog dialog={dialog} onClose={() => setDialog(null)} done={done} />}
@@ -110,46 +111,57 @@ function Pages({ total, offset, onChange }) {
   );
 }
 
+// The chosen number in a side panel (the pop-up system, owner decision MA3): its calls in mini cards, where it reaches
+// in icon rows, and its actions in the footer. Back, Close and Escape go back to the list.
 function NumberPanel({ row, ctx, manage, onBack, onAction }) {
   const s = numberStatus(row);
   const setup = row.business_state === "setup";
   const tests = useRead(() => (setup ? callOwnerFunction("setup_test_calls", { businessId: row.business_id }) : Promise.resolve(null)), [row.business_id, setup]);
   const testOn = tests.data?.switch_on === true;
+  const actions = numberPanelActions(row, { manage });
+  const blocked = actions.find((a) => a.disabled);
+  const reaches = row.agent ? `${row.agent.name ?? "Receptionist"}, ${row.agent.status === "active" ? "on" : "off"}` : "No receptionist";
   return (
-    <div className="ap-panel" aria-label={`Number ${formatPhone(row.e164)}`}>
-      <div className="ap-phead">
-        <button type="button" className="ap-link ap-back" onClick={onBack}>Back to numbers</button>
-        <span>{row.business_name}</span>
-        <h3>{formatPhone(row.e164)}</h3>
-        <span><St tone={s.tone}>{s.word}</St> {s.sentence}</span>
-      </div>
-      <div className="ap-pbody">
-        {s.word === "Not linked to voice" && manage && <div><button type="button" className="ap-btn" onClick={() => onAction({ kind: "link", row })}>Link to voice</button></div>}
-        <KV rows={[
-          ["Reaches", row.agent ? `${row.agent.name ?? "Receptionist"}, ${row.agent.status === "active" ? "on" : "off"}` : "No receptionist"],
-          ["Last call", fmtDay(row.last_call_at)],
-          ["Calls, 30 days", (row.calls_30d ?? 0).toLocaleString("en-US")],
-          ["Carrier status", <St key="c" tone="grey">Unknown, carrier checks aren&apos;t built</St>],
-          ["Label", row.label || "None"],
-          ["Added", fmtDay(row.created_at)],
-        ]} />
-        <NotBuilt title="Spam reports and monthly cost per number">A manual spam flag and the number&apos;s monthly cost have no server read yet.</NotBuilt>
-        {setup && (
-          <div className="ap-acts">
-            <button type="button" className="ap-btn ghost" aria-disabled={!testOn} disabled={!testOn} onClick={() => onAction({ kind: "test", row })}>Place a setup test call</button>
-            {!testOn && <span className="ap-muted">{tests.loading ? "Checking the switch…" : "Setup test calls is off. The owner and the partner switch it on."}</span>}
-          </div>
-        )}
-        <div className="ap-acts">
-          {numberPanelActions(row, { manage }).map((a) => (
-            <button key={a.key} type="button" className="ap-btn ghost" disabled={Boolean(a.disabled)} title={a.disabled || undefined} onClick={() => onAction({ kind: a.key, row })}>{a.label}</button>
-          ))}
+    <Popup size="narrow" tint="core" icon="call" title={formatPhone(row.e164)} onClose={onBack}
+      eyebrow={<span>AI and phone, Numbers</span>}
+      sub={<><Tag tone={tagTone(s.tone)}>{s.word}</Tag><span>{row.business_name}</span></>}
+      footer={<>
+        {actions.map((a) => (
+          <button key={a.key} type="button" className={a.key === "release" ? "zp-btn quiet" : "zp-btn ghost"} disabled={Boolean(a.disabled)} title={a.disabled || undefined}
+            onClick={() => onAction({ kind: a.key, row })}>{a.label}</button>
+        ))}
+        <span className="zp-sp" />
+        {ctx.onOpenBusiness ? <button type="button" className="zp-btn" onClick={() => ctx.onOpenBusiness(row.business_id)}>Open business</button>
+          : <button type="button" className="zp-btn ghost" onClick={onBack}>Back to numbers</button>}
+      </>}>
+      <p className="zp-muted">{s.sentence}</p>
+      <Minis>
+        <Mini tint="core" label="Calls, 30 days" value={(row.calls_30d ?? 0).toLocaleString("en-US")} />
+        <Mini label="Last call" value={row.last_call_at ? new Date(row.last_call_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "None"} note={row.last_call_at ? new Date(row.last_call_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "No calls yet"} />
+        <Mini tint="cust" label="Reaches" value={row.agent ? (row.agent.status === "active" ? "On" : "Off") : "No one"} note={row.agent ? "Receptionist" : "No receptionist"} />
+      </Minis>
+      {s.word === "Not linked to voice" && manage && <div><button type="button" className="zp-btn" onClick={() => onAction({ kind: "link", row })}>Link to voice</button></div>}
+      <IconRows>
+        <IconRow icon="support_agent" label="Reaches" value={reaches} right={row.agent ? <Tag tone={row.agent.status === "active" ? "on" : ""}>{row.agent.status === "active" ? "On" : "Off"}</Tag> : <Tag tone="w">Missing</Tag>} />
+        <IconRow icon="verified_user" label="Carrier status" value="Carrier checks aren't built" right={<Tag>Unknown</Tag>} />
+        <IconRow icon="sell" label="Label" value={row.label || "None"} />
+      </IconRows>
+      <Box title="History">
+        <Timeline label="History">
+          {row.last_call_at && <TimelineItem state="now" icon="call" title="Last call" note={fmtDay(row.last_call_at)} />}
+          <TimelineItem state="done" title="Added" note={fmtDay(row.created_at)} tag={<Tag tone="ok">Done</Tag>} />
+        </Timeline>
+      </Box>
+      <Alert tone="n" title="Spam reports and monthly cost per number">A manual spam flag and the number&apos;s monthly cost have no server read yet. <Tag>Not built yet</Tag></Alert>
+      {setup && (
+        <div className="zp-acts">
+          <button type="button" className="zp-btn ghost" aria-disabled={!testOn} disabled={!testOn} onClick={() => onAction({ kind: "test", row })}>Place a setup test call</button>
+          {!testOn && <span className="zp-muted">{tests.loading ? "Checking the switch…" : "Setup test calls is off. The owner and the partner switch it on."}</span>}
         </div>
-        {numberPanelActions(row, { manage }).find((a) => a.disabled) && <p className="ap-muted">{numberPanelActions(row, { manage }).find((a) => a.disabled).disabled}</p>}
-        {!manage && <p className="ap-muted">Your admin role can see numbers. Pausing, moves and releasing need telephony.manage.</p>}
-        {ctx.onOpenBusiness && <button type="button" className="ap-link" onClick={() => ctx.onOpenBusiness(row.business_id)}>Open business ›</button>}
-      </div>
-    </div>
+      )}
+      {blocked && <p className="zp-muted">{blocked.disabled}</p>}
+      {!manage && <p className="zp-muted">Your admin role can see numbers. Pausing, moves and releasing need a role that manages phone numbers.</p>}
+    </Popup>
   );
 }
 
@@ -163,38 +175,44 @@ function NumberDialog({ dialog, onClose, done }) {
   if (dialog.kind === "pause" || dialog.kind === "resume") {
     const pause = dialog.kind === "pause";
     return (
-      <GuardDialog tone={pause ? "danger" : ""} icon="pause_circle" title={pause ? `Pause ${phone}` : `Resume ${phone}`} confirmLabel={pause ? "Pause" : "Resume"} onClose={onClose}
+      <GuardConfirm tone={pause ? "danger" : ""} tint="core" icon={pause ? "pause_circle" : "play_circle"} title={pause ? `Pause ${phone}` : `Resume ${phone}`} confirmLabel={pause ? "Pause" : "Resume"} onClose={onClose}
+        eyebrow={<span>{row.business_name}</span>}
+        what={pause ? [["call", `Callers to ${row.business_name} on this number go to its fallback number, else hear a short "can't take calls right now" message`], ["sim_card", "The number stays with the carrier"]]
+          : [["receipt_long", "The business's plan must include another number"]]}
         onConfirm={async ({ reason }) => {
           await callOwnerFunction("number_set_status", { id: row.id, status: pause ? "paused" : "active", reason });
           done(pause ? `${phone} is paused.` : `${phone} is active again.`);
         }}>
-        <p>{pause ? `Callers to ${row.business_name} on this number go to its fallback number, else hear a short "can't take calls right now" message. The number stays with the carrier.` : "The business's plan must include another number."}</p>
-      </GuardDialog>
+        <BeforeAfter label="Number" now={pause ? "Active" : "Paused"} after={pause ? "Paused" : "Active"} danger={pause} />
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "release") {
     return (
-      <GuardDialog tone="danger" icon="delete" word="RELEASE" title={`Release ${phone} from Zella Voice`} confirmLabel="Release" onClose={onClose}
+      <GuardConfirm tone="danger" icon="delete" word="RELEASE" title={`Release ${phone} from Zella Voice`} confirmLabel="Release" onClose={onClose}
+        eyebrow={<span className="zp-tag d">Can&apos;t be undone here</span>}
         onConfirm={async ({ reason }) => { await rpc("zella_admin_number_release", { p_id: row.id, p_reason: reason }); done(`${phone} was released from Zella Voice.`); }}>
-        <p>The number is removed from {row.business_name}. Its past calls are kept. This doesn&apos;t cancel it at the carrier, so it keeps costing money until a release order is approved.</p>
-      </GuardDialog>
+        <BeforeAfter label="Number" now={row.status === "paused" ? "Paused" : "Active"} nowNote={row.business_name} after="Released" afterNote="No longer answers" danger />
+        <What danger items={[["history", "Its past calls are kept"], ["payments", "It isn't canceled at the carrier, so it keeps costing money until a release order is approved"]]} />
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "link") {
     return (
-      <GuardDialog icon="link" title={`Link ${phone} to voice`} confirmLabel="Link" onClose={onClose}
+      <GuardConfirm tint="core" icon="link" title={`Link ${phone} to voice`} confirmLabel="Link" onClose={onClose} eyebrow={<span>{row.business_name}</span>}
         onConfirm={async ({ reason }) => {
           if (!vapi.trim()) throw new Error("Enter the voice provider's id for this number.");
           await callOwnerFunction("number_assign", { id: row.id, businessId: row.business_id, e164: row.e164, vapiPhoneNumberId: vapi.trim(), label: row.label ?? "", reason });
           done(`${phone} is linked to voice.`);
         }}>
-        <div className="ap-dlg-fields"><label className="owner-field"><span>Voice provider phone number id</span><input value={vapi} onChange={(e) => setVapi(e.target.value)} maxLength={100} /></label></div>
-      </GuardDialog>
+        <Field label="Voice provider's number ID" icon="link"><input value={vapi} onChange={(e) => setVapi(e.target.value)} maxLength={100} /></Field>
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "assign") {
     return (
-      <GuardDialog icon="add_call" title="Assign a number to a business" confirmLabel="Assign" onClose={onClose}
+      <GuardConfirm tint="core" icon="add_call" title="Assign a number to a business" confirmLabel="Assign" onClose={onClose}
+        what={[["sim_card", "A number Zella Voice already has with the carrier"], ["storefront", "Each business and location has its own number"]]}
         onConfirm={async ({ reason }) => {
           const e164 = assign.e164.replace(/[\s()-]/g, "");
           if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error("Enter the number with its country code, like +15555550100.");
@@ -202,41 +220,36 @@ function NumberDialog({ dialog, onClose, done }) {
           await callOwnerFunction("number_assign", { e164, businessId: assign.businessId, vapiPhoneNumberId: assign.vapi.trim() || null, label: assign.label.trim(), reason });
           done(`${formatPhone(e164)} is assigned.`);
         }}>
-        <p>A number Zella Voice already has with the carrier. Each business and location has its own number.</p>
-        <div className="ap-dlg-fields">
-          <label className="owner-field"><span>Number, with its country code</span><input value={assign.e164} onChange={(e) => setAssign({ ...assign, e164: e.target.value })} placeholder="+15555550100" /></label>
-          <BusinessPicker value={assign.businessId} onChange={(v) => setAssign({ ...assign, businessId: v })} />
-          <label className="owner-field"><span>Voice provider phone number id (optional)</span><input value={assign.vapi} onChange={(e) => setAssign({ ...assign, vapi: e.target.value })} maxLength={100} /></label>
-          <label className="owner-field"><span>Label (optional)</span><input value={assign.label} onChange={(e) => setAssign({ ...assign, label: e.target.value })} maxLength={60} placeholder="Front desk" /></label>
-        </div>
-      </GuardDialog>
+        <Field label="Number, with its country code" icon="call"><input value={assign.e164} onChange={(e) => setAssign({ ...assign, e164: e.target.value })} placeholder="+15555550100" /></Field>
+        <BusinessPicker value={assign.businessId} onChange={(v) => setAssign({ ...assign, businessId: v })} />
+        <Field label="Voice provider's number ID (optional)" icon="link"><input value={assign.vapi} onChange={(e) => setAssign({ ...assign, vapi: e.target.value })} maxLength={100} /></Field>
+        <Field label="Label (optional)" icon="sell"><input value={assign.label} onChange={(e) => setAssign({ ...assign, label: e.target.value })} maxLength={60} placeholder="Front desk" /></Field>
+      </GuardConfirm>
     );
   }
   if (dialog.kind === "test") {
     return (
-      <GuardDialog icon="call" title={`Place a setup test call to ${row.business_name}`} confirmLabel="Ask for the test call" onClose={onClose}
+      <GuardConfirm tint="core" icon="call" title={`Place a setup test call to ${row.business_name}`} confirmLabel="Ask for the test call" onClose={onClose}
+        what={[["call", "Only the business's own number during setup"], ["event_repeat", "At most 5 a day"], ["receipt_long", "Every test call is logged"]]}
         onConfirm={async ({ reason }) => {
           const r = await callOwnerFunction("setup_test_call_request", { businessId: row.business_id, numberId: row.id, reason });
           done(r?.mode === "dry_run" ? "Recorded as a dry run. No call was placed because the switch is off." : `Recorded. The test call to the number ending ${String(r?.to ?? "").replace(/\D/g, "")} is logged.`);
         }}>
-        <p>Only the business&apos;s own number during setup, at most 5 a day. Every test call is logged.</p>
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   return (
-    <GuardDialog icon="swap_horiz" title={`Prepare a move for ${phone}`} confirmLabel="Prepare the move" onClose={onClose}
+    <GuardConfirm tint="core" icon="swap_horiz" title={`Prepare a move for ${phone}`} confirmLabel="Prepare the move" onClose={onClose} size="dialog560"
+      what={[["storefront", `From ${row.business_name}`], ["how_to_reg", "The owner or the partner approves, after the business's consent"], ["schedule", "Then a 24 hour hold before it can be completed"]]}
       onConfirm={async ({ reason }) => {
         if (!to) throw new Error("Choose the business it moves to.");
         await callOwnerFunction("number_move_prepare", { numberId: row.id, toBusinessId: to, consentNote: consent.note, consentAt: consent.at ? new Date(consent.at).toISOString() : null, reason });
         done("Prepared. The owner or the partner approves it, then it waits for a 24 hour hold. Nothing has moved yet.");
       }}>
-      <p>From {row.business_name}. The owner or the partner approves, after the business&apos;s consent and a 24 hour hold.</p>
-      <div className="ap-dlg-fields">
-        <BusinessPicker value={to} onChange={setTo} label="Business it moves to" />
-        <label className="owner-field"><span>Consent: who agreed and how</span><input value={consent.note} onChange={(e) => setConsent({ ...consent, note: e.target.value })} maxLength={300} placeholder="Owner agreed by email" /></label>
-        <label className="owner-field"><span>When they agreed</span><input type="datetime-local" value={consent.at} onChange={(e) => setConsent({ ...consent, at: e.target.value })} /></label>
-      </div>
-    </GuardDialog>
+      <BusinessPicker value={to} onChange={setTo} label="Business it moves to" />
+      <Field label="Consent: who agreed and how" icon="how_to_reg"><input value={consent.note} onChange={(e) => setConsent({ ...consent, note: e.target.value })} maxLength={300} placeholder="Owner agreed by email" /></Field>
+      <Field label="When they agreed" icon="event"><input type="datetime-local" value={consent.at} onChange={(e) => setConsent({ ...consent, at: e.target.value })} /></Field>
+    </GuardConfirm>
   );
 }
 
@@ -274,15 +287,16 @@ function OrdersAndMoves({ ctx }) {
         </ReadState>
       </div>
       {dialog && (
-        <GuardDialog title={dialog.complete ? "Complete the move" : dialog.approve ? "Approve the move" : "Decline the move"} tone={dialog.approve === false ? "danger" : ""}
+        <GuardConfirm tint="core" icon="swap_horiz" title={dialog.complete ? "Complete the move" : dialog.approve ? "Approve the move" : "Decline the move"} tone={dialog.approve === false ? "danger" : ""}
           reasonRequired={!dialog.complete} confirmLabel={dialog.complete ? "Complete" : dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             if (dialog.complete) { await callOwnerFunction("number_move_complete", { id: dialog.m.id }); done("Moved. The number is paused at the new business until it is set up there."); return; }
             const r = await callOwnerFunction("number_move_decide", { id: dialog.m.id, approve: dialog.approve, reason });
             done(dialog.approve ? `Approved. It can be completed after ${fmtDay(r?.hold_until)}.` : "Declined. Nothing moved.");
           }}>
-          <p>The number ending {String(dialog.m.number).replace(/\D/g, "")}, from {dialog.m.from_business_name} to {dialog.m.to_business_name}. Consent: {dialog.m.consent_note || "not recorded"}.</p>
-        </GuardDialog>
+          <BeforeAfter label={`Number ending ${String(dialog.m.number).replace(/\D/g, "")}`} now={dialog.m.from_business_name} after={dialog.m.to_business_name} danger={dialog.approve === false} />
+          <IconRows><IconRow icon="how_to_reg" label="Consent" value={dialog.m.consent_note || "Not recorded"} /></IconRows>
+        </GuardConfirm>
       )}
     </>
   );

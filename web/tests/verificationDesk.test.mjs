@@ -47,8 +47,8 @@ test("the desk: documents_page, the old screen as the fallback, decisions with t
   assert.match(d, /if \(answer && answer\.available === false\) return <VerificationQueue/);
   assert.match(d, /callOwnerFunction\("document_decide", \{ documentId: doc\.id, decision, expectedStatus: doc\.status/);
   assert.match(d, /disabled=\{busy \|\| !checksComplete\(checks\)\}/);
-  // reject asks for a reason in a dialog; the reason must be 10 to 500 characters
-  assert.match(d, /role="dialog"/);
+  // reject asks for a reason in a dialog (the pop-up system's danger dialog); the reason must be 10 to 500 characters
+  assert.match(d, /<Popup size="dialog" tint="danger" icon="gpp_bad" title="Reject this document"/);
   assert.match(d, /reason\.trim\(\)\.length < 10/);
   // nothing is opened until the admin chooses a document (opening one asks for a link that is recorded)
   assert.match(d, /const shown = rows\.find\(\(r\) => r\.id === chosenId\) \?\? null;/);
@@ -57,7 +57,7 @@ test("the desk: documents_page, the old screen as the fallback, decisions with t
 
 test("a document that can't be shown says so in its own words, with Try again (not a save error)", () => {
   const d = src("admin/VerificationDesk.jsx");
-  assert.match(d, /The document can't be shown right now\. Nothing was changed\./);
+  assert.match(d, /The document can&apos;t be shown right now\. Nothing was changed\./);
   assert.doesNotMatch(d, /The document can't be shown: \{view\.error\}/);
   assert.match(d, /onClick=\{showAgain\}>Try again<\/button>/);
 });
@@ -93,7 +93,9 @@ test("I3: the panel isn't sticky; the decision bar stays in view", () => {
 
 test("I4: focus moves to the document on open, back to its row on Back, to the notice after a decision", () => {
   const d = src("admin/VerificationDesk.jsx");
-  assert.match(d, /<h2 id="sp-doc-title" tabIndex=\{-1\} ref=\{titleRef\}>/);
+  // the document opens in a side panel (the pop-up system): focus moves into it and Back or Escape closes it
+  assert.match(d, /<Popup size="narrow" tint="cust" icon="description"[^\n]*onClose=\{onBack\}/);
+  assert.match(src("ui/Popup.jsx"), /useDialogFocus\(request, busy/);
   assert.match(d, /rowRefs\.current\.get\(id\)\?\.focus\(\)/);
   assert.match(d, /noticeRef\.current\?\.focus\(\)/);
 });

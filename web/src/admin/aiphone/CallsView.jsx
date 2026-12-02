@@ -7,7 +7,11 @@ import { useState } from "react";
 import { can, rpc, since } from "../adminOps.jsx";
 import { CALL_FILTERS, callFilterArgs, callResult, failureWords, heroTiles } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
-import { Chips, KV, NotBuilt, ReadState, Skel, St, Tile } from "./parts";
+import { Chips, NotBuilt, ReadState, Skel, St, Tile } from "./parts";
+import { Icon } from "../../BusinessUI";
+import { Popup } from "../../ui/Popup";
+import { Alert, Box, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem } from "../../ui/PopupParts";
+import { tagTone } from "../../ui/popupLogic.js";
 
 const PAGE = 25;
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]];
@@ -90,62 +94,67 @@ export default function CallsView({ ctx }) {
             )}
           </ReadState>
         </div>
-        {picked ? <CallPanel id={picked} ctx={ctx} onBack={() => setPicked(null)} /> : (
-          <div className="ap-panel"><div className="ap-pbody"><p className="ap-muted">Choose a call to see what was recorded for it.</p></div></div>
-        )}
+        {picked && <CallPanel id={picked} ctx={ctx} onBack={() => setPicked(null)} />}
       </div>
     </>
   );
 }
 
+// One call's record in a side panel (the pop-up system, owner decision MA3): what happened in mini cards, what the
+// receptionist did as a timeline (its tool calls), then the transcript when the admin may open it.
 function CallPanel({ id, ctx, onBack }) {
   const [content, setContent] = useState(false);
   const r = useRead(() => rpc("zella_admin_call_detail", { p_call_id: id, p_with_content: content }), [id, content]);
+  const c = r.data?.call;
+  const res = c ? callResult(c) : null;
+  const caller = c ? (c.from ? `caller ending ${String(c.from).replace(/\D/g, "").slice(-4)}` : "caller withheld") : "";
+  const mayOpen = r.data?.content_allowed && c?.has_transcript && can(ctx.me, "telephony.manage");
   return (
-    <div className="ap-panel" aria-label="Call record">
+    <Popup size="narrow" tint="nova" icon="graphic_eq" onClose={onBack} label="Call record"
+      eyebrow={<span>{c ? `Call, ${c.business_name}` : "Call"}</span>}
+      title={c ? `${res.word}${c.failure_reason ? `: ${failureWords(c.failure_reason)}` : ""}` : "Call record"}
+      sub={c ? <><Tag tone={tagTone(res.tone)}>{res.word}</Tag><span>{at(c.created_at)}, {caller}</span></> : null}
+      footer={<>
+        <button type="button" className="zp-btn ghost" onClick={onBack}>Back to calls</button>
+        <span className="zp-sp" />
+        {mayOpen && !r.data?.content && <button type="button" className="zp-btn" onClick={() => setContent(true)}><Icon name="lock" size="sm" />Open transcript</button>}
+        {ctx.onOpenBusiness && c && <button type="button" className={mayOpen && !r.data?.content ? "zp-btn ghost" : "zp-btn"} onClick={() => ctx.onOpenBusiness(c.business_id)}>Open business</button>}
+      </>}>
       <ReadState r={r} what="this call" skeleton={<Skel h={360} label="Loading the call" />}>
-        {(d) => {
-          const c = d.call;
-          const res = callResult(c);
-          return (
-            <>
-              <div className="ap-phead">
-                <button type="button" className="ap-link ap-back" onClick={onBack}>Back to calls</button>
-                <span>{c.business_name}, {at(c.created_at)}, caller {c.from ? `ending ${String(c.from).replace(/\D/g, "").slice(-4)}` : "withheld"}</span>
-                <p className="ap-headline">{res.word}{c.failure_reason ? `: ${failureWords(c.failure_reason)}` : ""}.</p>
-              </div>
-              <div className="ap-pbody">
-                <KV rows={[
-                  ["Result", <St key="r" tone={res.tone}>{res.word}</St>],
-                  ["Direction", c.direction === "outbound" ? "Outbound" : "Inbound"],
-                  ["Answered by AI", c.ai_handled ? "Yes" : "No"],
-                  ["Length", secs(c.duration_seconds)],
-                  ["Outcome", c.outcome ? failureWords(c.outcome) : "Not recorded"],
-                  ["Transfer", c.transfer_status ? failureWords(c.transfer_status) : "None"],
-                  c.escalation_reason && ["Escalation", `${failureWords(c.escalation_reason)}${c.escalation_resolved_at ? ", resolved" : ""}`],
-                ]} />
-                {d.tools?.length > 0 && (
-                  <div className="ap-tablewrap">
-                    <table className="ap-table"><thead><tr><th>Tool</th><th>Result</th><th>When</th></tr></thead>
-                      <tbody>{d.tools.map((t, i) => <tr key={i}><td>{failureWords(t.tool)}</td><td><St tone={t.status === "failed" ? "red" : "ok"}>{t.status === "failed" ? "Failed" : "Answered"}</St></td><td>{at(t.at)}</td></tr>)}</tbody></table>
-                  </div>
-                )}
-                <NotBuilt title="The call's path, step by step">Carrier, number, business, receptionist, opening rules, capacity, minutes, voice provider, tools and transfer need one server function that decides each step.</NotBuilt>
-                {d.content ? (
-                  <>
-                    {d.content.summary && <p><b>Summary.</b> {d.content.summary}</p>}
-                    {d.content.transcript ? <pre className="ap-transcript">{typeof d.content.transcript === "string" ? d.content.transcript : JSON.stringify(d.content.transcript, null, 2)}</pre> : <p className="ap-muted">No transcript was recorded.</p>}
-                  </>
-                ) : d.content_allowed && c.has_transcript && can(ctx.me, "telephony.manage") ? (
-                  <div><button type="button" className="ap-btn ghost" onClick={() => setContent(true)}>Open transcript</button> <span className="ap-muted">Opening it is recorded in the audit log under your name.</span></div>
-                ) : <p className="ap-muted">{c.has_transcript ? "The transcript needs telephony.manage." : "No transcript was recorded."}</p>}
-                <p className="ap-muted">Call recording stays off for every business until legal review.</p>
-                {ctx.onOpenBusiness && <button type="button" className="ap-link" onClick={() => ctx.onOpenBusiness(c.business_id)}>Open business ›</button>}
-              </div>
-            </>
-          );
-        }}
+        {(d) => (
+          <>
+            <Minis>
+              <Mini tint="nova" label="Length" value={d.call.duration_seconds == null ? "None" : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds == null ? "Not recorded" : "Minutes"} />
+              <Mini label="Answered by" value={d.call.ai_handled ? "AI" : "A person"} note={d.call.transfer_status ? failureWords(d.call.transfer_status) : "No transfer"} />
+              <Mini tint="cust" label="Tools" value={d.tools?.length ? `${d.tools.filter((t) => t.status !== "failed").length} of ${d.tools.length}` : "None"} note={d.tools?.length ? "Answered" : "No tool calls"} />
+            </Minis>
+            <IconRows>
+              <IconRow icon={d.call.direction === "outbound" ? "call_made" : "call_received"} label="Direction" value={d.call.direction === "outbound" ? "Outbound" : "Inbound"} />
+              <IconRow icon="flag" label="Outcome" value={d.call.outcome ? failureWords(d.call.outcome) : "Not recorded"} />
+              {d.call.escalation_reason && <IconRow icon="emergency" label="Escalation" value={`${failureWords(d.call.escalation_reason)}${d.call.escalation_resolved_at ? ", resolved" : ""}`} right={<Tag tone={d.call.escalation_resolved_at ? "ok" : "d"}>{d.call.escalation_resolved_at ? "Resolved" : "Open"}</Tag>} />}
+            </IconRows>
+            {d.tools?.length > 0 && (
+              <Box title="What the receptionist did">
+                <Timeline label="What the receptionist did">
+                  {d.tools.map((t, i) => (
+                    <TimelineItem key={i} state={t.status === "failed" ? "bad" : "done"} icon="build" title={failureWords(t.tool)} note={at(t.at)}
+                      tag={<Tag tone={t.status === "failed" ? "d" : "ok"}>{t.status === "failed" ? "Failed" : "Answered"}</Tag>} />
+                  ))}
+                </Timeline>
+              </Box>
+            )}
+            <Alert tone="n" title="The call's path, step by step">Carrier, number, business, receptionist, opening rules, capacity, minutes, voice provider, tools and transfer need one server function that decides each step. <Tag>Not built yet</Tag></Alert>
+            {d.content ? (
+              <>
+                {d.content.summary && <p><b>Summary.</b> {d.content.summary}</p>}
+                {d.content.transcript ? <pre className="zp-pre">{typeof d.content.transcript === "string" ? d.content.transcript : JSON.stringify(d.content.transcript, null, 2)}</pre> : <p className="zp-muted">No transcript was recorded.</p>}
+              </>
+            ) : mayOpen ? <p className="zp-muted">Opening the transcript is recorded in the audit log under your name.</p>
+              : <p className="zp-muted">{d.call.has_transcript ? "Opening the transcript needs a role that manages phone numbers." : "No transcript was recorded."}</p>}
+            <p className="zp-muted">Call recording stays off for every business until legal review.</p>
+          </>
+        )}
       </ReadState>
-    </div>
+    </Popup>
   );
 }

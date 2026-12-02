@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
-import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, ReasonDialog, can, useLoad, useOptions, when } from "./adminOps";
+import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
+import { ReasonConfirm } from "../ui/ConfirmPopup";
 
 // AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
 // at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
@@ -51,7 +52,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
       {errors && <ProviderErrors manage={manage} />}
       {dialog?.kind && <OrderDialog dialog={dialog} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.decide && (
-        <ReasonDialog title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
+        <ReasonConfirm title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
           danger={dialog.approve} word={dialog.approve ? dialog.decide.e164 : undefined} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
           onClose={() => setDialog(null)} onConfirm={async (reason) => {
             const r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 });
@@ -61,14 +62,14 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
           {dialog.approve && (dialog.decide.kind === "purchase"
             ? <p>Telnyx is asked to buy this number now, which costs money every month until it is released. It is then added to Vapi. Assign it to a business on Numbers afterwards.</p>
             : <p>The number is removed from Vapi and released at Telnyx. It can't be got back.</p>)}
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.cancel && (
-        <ReasonDialog title={`Cancel the order for ${dialog.cancel.e164}?`} icon="close" confirmLabel="Cancel the order" onClose={() => setDialog(null)}
+        <ReasonConfirm title={`Cancel the order for ${dialog.cancel.e164}?`} icon="close" confirmLabel="Cancel the order" onClose={() => setDialog(null)}
           onConfirm={async (reason) => { await callOwnerFunction("number_order_cancel", { id: dialog.cancel.id, reason }); done("Order canceled."); }}>
           <p>Nothing has been sent to a provider for this order.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
     </>
   );
@@ -79,7 +80,7 @@ function ResolveDialog({ order, onClose, onDone }) {
   const [f, setF] = useState({ outcome: "", numberId: "", vapiPhoneNumberId: "" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
-    <ReasonDialog title={`Record what the providers show for ${order.e164}`} icon="fact_check" confirmLabel="Record the outcome" onClose={onClose}
+    <ReasonConfirm title={`Record what the providers show for ${order.e164}`} icon="fact_check" confirmLabel="Record the outcome" onClose={onClose}
       onConfirm={async (reason) => {
         if (!f.outcome) throw new Error("Choose what the provider shows.");
         await callOwnerFunction("number_order_resolve", { id: order.id, outcome: f.outcome, reason, numberId: f.numberId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null });
@@ -96,7 +97,7 @@ function ResolveDialog({ order, onClose, onDone }) {
           <label className="owner-field"><span>Vapi phone number id (optional)</span><input value={f.vapiPhoneNumberId} onChange={set("vapiPhoneNumberId")} /></label>
         </>}
       </div>
-    </ReasonDialog>
+    </ReasonConfirm>
   );
 }
 
@@ -113,7 +114,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
     catch (e) { setSearching(e.message); }
   }
   return (
-    <ReasonDialog title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "BUY" : "RELEASE"} danger={!buy}
+    <ReasonConfirm title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "BUY" : "RELEASE"} danger={!buy}
       confirmLabel="Send for approval" onClose={onClose}
       onConfirm={async (reason) => {
         const e164 = f.e164.replace(/[\s()-]/g, "");
@@ -143,7 +144,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
           </>
         )}
       </div>
-    </ReasonDialog>
+    </ReasonConfirm>
   );
 }
 

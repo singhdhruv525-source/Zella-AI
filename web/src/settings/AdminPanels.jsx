@@ -14,9 +14,9 @@ import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
 import AccessRequests from "../admin/AccessRequests";
-import GuardDialog from "../admin/GuardDialog";
 import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { GuardConfirm } from "../ui/ConfirmPopup";
 
 
 // Admin Settings content. Every panel reads and writes through the
@@ -327,7 +327,7 @@ function RoleMatrix({ data, reload, canEdit }) {
         </div>
       )}
       {asking && (
-        <GuardDialog title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
+        <GuardConfirm title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
           onConfirm={async ({ reason }) => {
             for (const r of changed) await call("roles_request", { role: r.key, permissions: form.values[r.key], reason });
             setAsked(`Asked for ${changed.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
@@ -335,7 +335,7 @@ function RoleMatrix({ data, reload, canEdit }) {
             reload();
           }}>
           <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
     </Card>
   );

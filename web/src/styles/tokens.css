@@ -102,6 +102,17 @@
   --zella-plan-custom-tint: #E7ECE2;
   --zella-plan-custom-deep: #A9BC98;
   --zella-plan-custom-ink: #2E3B26;
+  /* The pop-up system (owner decision MA3, 2 Dec 2026, ui/popup.css): the business's identity tint for the header band,
+     ink on the coral "now" and "live" marks (6:1), coral text on its tint, white on the danger button, the scrim behind
+     every pop-up and the lift that raises it. */
+  --zella-biz-tint: #F7E1DC;
+  --zella-biz-deep: #E7A699;
+  --zella-biz-ink: #6B2A22;
+  --zella-on-coral: #141726;
+  --zella-live-ink: #A3260F;
+  --zella-on-danger: #FFFFFF;
+  --zella-scrim: rgba(20, 23, 38, 0.38);
+  --zella-lift: 0 24px 60px rgba(20, 23, 38, 0.22);
   --zella-text-hero: 40px;        /* the money in big type on plan and offer cards */
   --zella-text-display: 56px;     /* one offer's value at the top of its page */
 }

@@ -6,14 +6,17 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { can, rpc } from "../adminOps.jsx";
-import GuardDialog from "../GuardDialog";
 import AgentDeliveries from "../../AgentDeliveries";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { settingLabel } from "../../copy/settingLabels.js";
 import { formatPhone } from "../voiceView.js";
 import { RECEPTIONIST_FILTERS, receptionistChips, receptionistStatus, rolloutApproval, rolloutSteps } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
-import { Chips, KV, NotBuilt, ReadState, Skel, St, Steps } from "./parts";
+import { Chips, ReadState, Skel, St, Steps } from "./parts";
+import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { Popup } from "../../ui/Popup";
+import { Alert, Box, Fill, IconRow, IconRows, Mini, Minis, Tag } from "../../ui/PopupParts";
+import { tagTone } from "../../ui/popupLogic.js";
 
 const PAGE = 25;
 const STATUS_WORD = { proposed: "Waiting for the evaluation and approval", approved_for_pilot: "Approved, choose one pilot business", pilot: "In its pilot", canary: "On 5% for 48 h",
@@ -100,9 +103,7 @@ export default function ReceptionistsView({ ctx }) {
                   </span>
                 </div>
               </div>
-              {agent ? <AgentPanel a={agent} available={available} ctx={ctx} asOf={agents.okAt} onBack={() => setPicked(null)} /> : (
-                <div className="ap-panel"><div className="ap-pbody"><p className="ap-muted">Choose a receptionist to see its setup, its calls and who callers are put through to.</p></div></div>
-              )}
+              {agent && <AgentPanel a={agent} available={available} ctx={ctx} asOf={agents.okAt} onBack={() => setPicked(null)} />}
             </div>
           </>
         )}
@@ -142,43 +143,48 @@ function RolloutDialog({ dialog, models, onClose, done }) {
   const choices = settings.find((s) => s.key === key)?.choices ?? [];
   if (dialog.kind === "propose") {
     return (
-      <GuardDialog icon="science" title="Propose a platform AI change" confirmLabel="Propose" onClose={onClose}
+      <GuardConfirm tint="nova" icon="science" title="Propose a platform AI change" confirmLabel="Propose" onClose={onClose}
+        what={[["checklist", "Only values on the owner's allowed list"], ["storefront", "A business picking from the approved list doesn't need this"]]}
         onConfirm={async ({ reason }) => {
           if (!key || !value) throw new Error("Choose a setting and a value from the allowed list.");
           await callOwnerFunction("ai_rollout_propose", { key, value, reason });
           done("Proposed. It needs a passing evaluation, then the owner or the partner, before it reaches one pilot business.");
         }}>
-        <p>Only values on the owner&apos;s allowed list. A business picking from the approved list doesn&apos;t need this.</p>
         {settings.length ? (
           <div className="ap-dlg-fields">
             <label className="owner-field"><span>Setting</span><select value={key} onChange={(e) => { setKey(e.target.value); setValue(""); }}>{settings.map((s) => <option key={s.key} value={s.key}>{settingLabel(s.key)}</option>)}</select></label>
             <label className="owner-field"><span>New value</span><select value={value} onChange={(e) => setValue(e.target.value)}><option value="">Choose…</option>{choices.map((c) => <option key={c.value} value={c.value}>{c.value}</option>)}</select></label>
           </div>
         ) : <p className="ap-muted">The allowed list is empty, so there is nothing to propose yet.</p>}
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   const r = dialog.r;
   const what = `${settingLabel(r.key)}: ${r.value}`;
   if (dialog.kind === "pilot") {
     return (
-      <GuardDialog icon="flag" title={`Choose one pilot business for ${what}`} reasonRequired={false} confirmLabel="Start the pilot" onClose={onClose}
+      <GuardConfirm tint="nova" icon="flag" title={`Choose one pilot business for ${what}`}
+        what={[["storefront", "A live business outside regulated industries"], ["gpp_bad", "The server refuses any other"]]} reasonRequired={false} confirmLabel="Start the pilot" onClose={onClose}
         onConfirm={async () => { if (!biz) throw new Error("Choose a business."); await callOwnerFunction("ai_rollout_pilot", { id: r.id, businessId: biz }); done("The pilot is recorded for that business."); }}>
-        <p>A live business outside regulated industries. The server refuses any other.</p>
         <div className="ap-dlg-fields"><BusinessPicker value={biz} onChange={setBiz} /></div>
-      </GuardDialog>
+      </GuardConfirm>
     );
   }
   const act = { approve: ["ai_rollout_approve", "Approve", "Approved."], reject: ["ai_rollout_reject", "Reject", "Rejected. Nothing changed."],
     widen: ["ai_rollout_widen", "Move to 5%", "Moved to 5% of live businesses outside regulated industries for 48 hours."], cancel: ["ai_rollout_cancel", "Cancel the change", "Canceled. Nothing more rolls out."] }[dialog.kind];
   return (
-    <GuardDialog tone={dialog.kind === "reject" || dialog.kind === "cancel" ? "danger" : ""} title={`${act[1]}: ${what}`} reasonRequired={dialog.kind !== "widen"} confirmLabel={act[1]} onClose={onClose}
+    <GuardConfirm tint="nova" icon="science" tone={dialog.kind === "reject" || dialog.kind === "cancel" ? "danger" : ""} title={`${act[1]}: ${what}`} reasonRequired={dialog.kind !== "widen"} confirmLabel={act[1]} onClose={onClose}
       onConfirm={async ({ reason }) => { await callOwnerFunction(act[0], { id: r.id, reason }); done(act[2]); }}>
-      <p>Proposed by {r.proposed_by_email}: {r.reason}</p>
-    </GuardDialog>
+      <IconRows>
+        <IconRow icon="person" label="Proposed by" value={r.proposed_by_email ?? "A former admin"} />
+        <IconRow icon="chat" label="Why" value={r.reason} />
+      </IconRows>
+    </GuardConfirm>
   );
 }
 
+// One receptionist in a side panel (the pop-up system, owner decision MA3): its setup as mini cards, its facts as icon
+// rows, who callers are put through to, and the calls it served.
 function AgentPanel({ a, available, ctx, asOf, onBack }) {
   const s = receptionistStatus(a, available);
   const routing = useRead(() => rpc("zella_admin_routing_get", { p_business_id: a.businessId }), [a.businessId]);
@@ -186,41 +192,46 @@ function AgentPanel({ a, available, ctx, asOf, onBack }) {
   const [served, setServed] = useState(false);
   const d = a.delivery;
   return (
-    <div className="ap-panel" aria-label={`Receptionist for ${a.businessName}`}>
-      <div className="ap-phead">
-        <button type="button" className="ap-link ap-back" onClick={onBack}>Back to receptionists</button>
-        <span>AI receptionist</span><h3>{a.businessName}</h3><St tone={s.tone}>{s.word}</St>
-      </div>
-      <div className="ap-pbody">
-        <KV rows={[
-          ["Industry", a.industry],
-          ["Setup", `${a.ready} of 5 checks done`],
-          ["Knowledge", `${a.services} services, ${a.faqs} answers`],
-          ["AI calls, 30 days", a.aiCallsLast30Days.toLocaleString("en-US")],
-          ["Last call", a.lastCallAt ? new Date(a.lastCallAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never"],
-          d && ["Calls served, 7 days", `${d.served7d ?? 0}, ${d.notReady7d ?? 0} not ready`],
-          d && ["Version in use", d.servedVersion != null ? `Version ${d.servedVersion}${d.publishedVersion != null && d.publishedVersion !== d.servedVersion ? `, version ${d.publishedVersion} published` : ""}` : "Not recorded"],
-        ]} />
-        <h4 className="ap-h4">Transfers go to</h4>
+    <Popup size="narrow" tint="nova" icon="support_agent" title={a.businessName} label={`Receptionist for ${a.businessName}`} onClose={onBack}
+      eyebrow={<span>AI and phone, Receptionists</span>}
+      sub={<><Tag tone={tagTone(s.tone)}>{s.word}</Tag><span>{a.industry}</span></>}
+      footer={<>
+        <button type="button" className="zp-btn ghost" onClick={() => setServed(true)}>Calls served</button>
+        <span className="zp-sp" />
+        {ctx.onOpenBusiness ? <button type="button" className="zp-btn" onClick={() => ctx.onOpenBusiness(a.businessId)}>Open business</button>
+          : <button type="button" className="zp-btn ghost" onClick={onBack}>Back to receptionists</button>}
+      </>}>
+      <Minis>
+        <Mini tint="nova" label="AI calls, 30 days" value={a.aiCallsLast30Days.toLocaleString("en-US")} />
+        <Mini label="Setup" value={`${a.ready} of 5`} note="Checks done" />
+        <Mini tint="cust" label="Knowledge" value={a.faqs.toLocaleString("en-US")} note={`Answers, ${a.services} services`} />
+      </Minis>
+      <Fill label="Setup checks" value={`${a.ready} of 5 done`} part={a.ready / 5} />
+      <IconRows>
+        <IconRow icon="event" label="Last call" value={a.lastCallAt ? new Date(a.lastCallAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never"} />
+        {d && <IconRow icon="call" label="Calls served, 7 days" value={`${d.served7d ?? 0}, ${d.notReady7d ?? 0} not ready`} />}
+        {d && <IconRow icon="sell" label="Version in use" value={d.servedVersion != null ? `Version ${d.servedVersion}` : "Not recorded"}
+          right={d.servedVersion != null && d.publishedVersion != null && d.publishedVersion !== d.servedVersion ? <Tag tone="w">{`Version ${d.publishedVersion} published`}</Tag> : null} />}
+      </IconRows>
+      <Box title="Transfers go to">
         <ReadState r={routing} what="call routing">
           {(rt) => (
             <>
-              <p>{rt.transfer_enabled === false ? "Transfers are off. Callers leave a message." : rt.transfer_number ? `${formatPhone(rt.transfer_number)}${rt.transfer_open_hours_only ? ", during opening hours" : ""}.` : "No transfer number. Callers leave a message."}
-                {rt.fallback_number ? ` Fallback ${formatPhone(rt.fallback_number)}.` : ""}</p>
-              <p className="ap-muted">Only numbers the business authorized. A Zella Voice number or the business&apos;s own forwarded number is refused.</p>
-              {can(ctx.me, "telephony.manage") && rt.has_agent && <div><button type="button" className="ap-btn ghost" onClick={() => setEdit(rt)}>Edit transfers</button></div>}
+              <IconRows>
+                <IconRow icon="phone_forwarded" label="Transfer number" value={rt.transfer_enabled === false ? "Transfers are off. Callers leave a message." : rt.transfer_number ? formatPhone(rt.transfer_number) : "None. Callers leave a message."}
+                  right={rt.transfer_enabled === false ? <Tag>Off</Tag> : rt.transfer_number && rt.transfer_open_hours_only ? <Tag tone="plain">Opening hours</Tag> : null} />
+                {rt.fallback_number && <IconRow icon="call_split" label="Fallback" value={formatPhone(rt.fallback_number)} />}
+              </IconRows>
+              <p className="zp-muted">Only numbers the business authorized. A Zella Voice number or the business&apos;s own forwarded number is refused.</p>
+              {can(ctx.me, "telephony.manage") && rt.has_agent && <div><button type="button" className="zp-btn ghost sm" onClick={() => setEdit(rt)}>Edit transfers</button></div>}
             </>
           )}
         </ReadState>
-        <NotBuilt title="Answer rate, safety lines and failed transfers per receptionist">These have no server read for one receptionist yet.</NotBuilt>
-        <div className="ap-acts">
-          <button type="button" className="ap-btn ghost" onClick={() => setServed(true)}>Calls served</button>
-          {ctx.onOpenBusiness && <button type="button" className="ap-link" onClick={() => ctx.onOpenBusiness(a.businessId)}>Open business ›</button>}
-        </div>
-      </div>
+      </Box>
+      <Alert tone="n" title="Answer rate, safety lines and failed transfers per receptionist">These have no server read for one receptionist yet. <Tag>Not built yet</Tag></Alert>
       {served && <AgentDeliveries agent={a} asOf={asOf} onClose={() => setServed(false)} />}
       {edit && <RoutingDialog rt={edit} businessId={a.businessId} onClose={() => setEdit(null)} done={(t) => { ctx.say(t); routing.reload(); }} />}
-    </div>
+    </Popup>
   );
 }
 
@@ -229,7 +240,7 @@ function RoutingDialog({ rt, businessId, onClose, done }) {
     transfer_route: rt.transfer_route ?? "primary", transfer_open_hours_only: rt.transfer_open_hours_only !== false });
   const set = (k, v) => setF({ ...f, [k]: v });
   return (
-    <GuardDialog icon="phone_forwarded" title="Edit transfers" confirmLabel="Save" onClose={onClose}
+    <GuardConfirm tint="nova" icon="phone_forwarded" title="Edit transfers" confirmLabel="Save" onClose={onClose}
       onConfirm={async ({ reason }) => { await rpc("zella_admin_routing_save", { p_business_id: businessId, p_rules: f, p_reason: reason }); done("Transfers saved."); }}>
       <div className="ap-dlg-fields">
         <label className="owner-field"><span><input type="checkbox" checked={f.transfer_enabled} onChange={(e) => set("transfer_enabled", e.target.checked)} /> Put callers through to a person</span></label>
@@ -238,6 +249,6 @@ function RoutingDialog({ rt, businessId, onClose, done }) {
         <label className="owner-field"><span>Send transfers to</span><select value={f.transfer_route} onChange={(e) => set("transfer_route", e.target.value)}><option value="primary">The transfer number</option><option value="fallback">The fallback number</option></select></label>
         <label className="owner-field"><span><input type="checkbox" checked={f.transfer_open_hours_only} onChange={(e) => set("transfer_open_hours_only", e.target.checked)} /> Only during opening hours</span></label>
       </div>
-    </GuardDialog>
+    </GuardConfirm>
   );
 }

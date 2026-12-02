@@ -43,6 +43,7 @@ import { BottomBar, LiveStrip, PanelAccount, PhoneBottom, PhoneTopBar, PullIndic
 import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
+import { AdminPopups } from "./ui/popupContext.js";
 
 loadBusinessFonts();
 
@@ -371,6 +372,7 @@ export default function OwnerDashboard({ onSignOut }) {
 
   return (
     <PhoneUi.Provider value={{ phone, toast: toaster.show, pending: pendingStore }}>
+    <AdminPopups.Provider value>
     <div className="owner-app" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
       {!phone && navOpen && <button type="button" className="zella-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpenAt(null)} />}
       {/* The column carries the sidebar's background and border down the whole page; only the nav inside is sticky. */}
@@ -646,6 +648,7 @@ export default function OwnerDashboard({ onSignOut }) {
           onOpen={(id, tab) => navigate(tab ? `/businesses/${id}/${tab}` : `/businesses/${id}`)} onSetup={(id) => setWizard({ businessId: id })} />
       )}
     </div>
+    </AdminPopups.Provider>
     </PhoneUi.Provider>
   );
 }

@@ -4,11 +4,11 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { rpc, since } from "../adminOps.jsx";
-import GuardDialog from "../GuardDialog";
 import { ORDER_STATUS } from "../numberOrders.js";
 import { attentionRow, callResult, failureWords, heroTiles, waitingCard } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
+import { GuardConfirm } from "../../ui/ConfirmPopup";
 
 const DAY = 86400000;
 const WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"]];
@@ -110,14 +110,14 @@ function Waiting({ items, total, viewer, ctx }) {
         </div>
       )}
       {dialog && (
-        <GuardDialog title={dialog.approve ? `Approve: ${card.title}` : `Decline: ${card.title}`} tone={dialog.approve ? "" : "danger"}
+        <GuardConfirm tint="calm" icon={dialog.approve ? "task_alt" : "block"} title={dialog.approve ? `Approve: ${card.title}` : `Decline: ${card.title}`} tone={dialog.approve ? "" : "danger"}
+          eyebrow={<span>AI and phone, Today</span>}
+          what={[["person", card.asked], dialog.approve && card.decide === "live_switch_decide" ? ["group", "Switching on needs the owner and the partner. If the other one hasn't approved yet, yours is recorded and it stays off until they do"] : null,
+            dialog.approve && card.decide === "number_move_decide" ? ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"] : null]}
           word={dialog.approve ? card.word : ""} reasonRequired={!dialog.approve || card.decide === "number_move_decide"}
-          reasonLabel={dialog.approve ? "Note (kept in the audit log)" : "Why not (kept in the audit log)"}
-          confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.approve, v)}>
-          <p>{card.asked}</p>
-          {dialog.approve && card.decide === "live_switch_decide" && <p>Switching on needs the owner and the partner. If the other one hasn&apos;t approved yet, yours is recorded and it stays off until they do.</p>}
-          {dialog.approve && card.decide === "number_move_decide" && <p>After approval the move waits for the 24 hour hold before anyone can complete it.</p>}
-        </GuardDialog>
+          reasonLabel={dialog.approve ? "Note" : "Why not"}
+          confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.approve, v)}
+        />
       )}
     </div>
   );
