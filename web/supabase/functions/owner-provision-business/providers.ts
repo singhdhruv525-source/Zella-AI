@@ -71,7 +71,7 @@ const REFUSALS: Record<string, [string, number]> = {
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],
   KEY_REUSED: ["Something went wrong preparing the order. Close the dialog and try again.", 409],
-  INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
+  INVALID_NUMBER: ["Enter a valid US phone number, like +12125550123. Numbers outside the US can't be used at launch.", 400],
   INVALID_KIND: ["Choose buy or release.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],

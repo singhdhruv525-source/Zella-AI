@@ -11,7 +11,7 @@ import { Empty, friendly, useLoad } from "./BusinessShared";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const CODES = {
-  STAFF_NEEDS_PHONE: "This person needs a phone number first. Add it with Edit hours.",
+  STAFF_NEEDS_PHONE: "This person needs a valid US phone number first. Add it with Edit hours.",
   INVALID_STAFF: "Pick someone who still works here.",
   INVALID_TIMES: "Those times don't work. Check the days and times.",
   TOO_MANY_SHIFTS: "That's the most shifts one on call schedule can hold. Remove some first.",

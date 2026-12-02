@@ -36,35 +36,41 @@ set local client_min_messages = notice;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_us_destination_problem(text)": "31193651d3ace0d13756f84b0b2b3777",
+  "public.zella_nanp_area_not_us(text)": "a11498fa5b592b98367a0af2e94e324f",
+  "public.zella_nanp_digits(text)": "b811fc658d42ef82fce50e39538387ab",
+  "public.zella_us_destination_problem(text)": "4031d094060fd5f063105a67ee8bdad1",
   "public.zella_agent_routing_guard()": "fcfca0e93f867feb99a5dff4d5715d24"
 }';
+  -- functions this file replaces: [production's md5, this file's md5]
+  replaced constant jsonb := '{
+  "public.zella_normalize_e164(text)": ["2eeb6a25cf52c4e5472789792ced71e0", "508f907d45cebcd6032a0ea7de91273c"],
+  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"]
+}';
 begin
-  if to_regprocedure('public.zella_normalize_e164(text)') is null then raise exception 'VERSION_MISMATCH: zella_normalize_e164 is missing'; end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ai_agent_configs' and column_name = 'escalation_rules') then
     raise exception 'VERSION_MISMATCH: ai_agent_configs.escalation_rules is missing';
   end if;
+  if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> known ->> s then
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
     end if;
   end loop;
+  for s in select jsonb_object_keys(replaced) loop
+    if to_regprocedure(s) is null or md5(pg_get_functiondef(to_regprocedure(s))) not in (replaced -> s ->> 0, replaced -> s ->> 1) then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
+    end if;
+    if md5(pg_get_functiondef(to_regprocedure(s))) = replaced -> s ->> 0 then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_transfer_numbers_us', s, pg_get_functiondef(to_regprocedure(s)), replaced -> s ->> 0) on conflict (migration, signature) do nothing;
+    end if;
+  end loop;
 end $$;
 
-create or replace function public.zella_us_destination_problem(p_number text)
-returns text language plpgsql immutable set search_path = public as $$
-declare n text := public.zella_normalize_e164(nullif(btrim(coalesce(p_number, '')), '')); v_npa text; v_nxx text;
-begin
-  -- a number typed with a country code other than +1 is international, even when zella_normalize_e164 would read its
-  -- ten digits as a US number (+33 1234 5678 is not +1 331 234 5678)
-  if btrim(coalesce(p_number, '')) ~ '^\+' and btrim(p_number) !~ '^\+1' then return 'INTERNATIONAL'; end if;
-  if n is null then return 'NOT_A_NUMBER'; end if;
-  if n !~ '^\+1' then return 'INTERNATIONAL'; end if;
-  if n !~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$' then return 'NOT_A_NUMBER'; end if;
-  v_npa := substr(n, 3, 3); v_nxx := substr(n, 6, 3);
-  if v_npa ~ '^[2-9]11$' then return 'NOT_A_NUMBER'; end if;
-  if v_npa in ('900', '976') or v_nxx = '976' then return 'PREMIUM'; end if;
-  if v_npa = any (array[
+-- +1 area codes outside the United States: the one list (the edge function's copy is compared by the test)
+create or replace function public.zella_nanp_area_not_us(p_area text)
+returns boolean language sql immutable set search_path = public as $$
+  select p_area = any (array[
        -- Canada
        '204','226','236','249','250','257','263','273','289','306','343','354','365','367','368','382','387','403','416',
        '418','428','431','437','438','450','460','468','474','506','514','519','537','548','579','581','584','587','600',
@@ -74,13 +80,61 @@ begin
        '242','246','264','268','284','345','441','473','649','658','664','721','758','767','784','809','829','849','868',
        '869','876',
        -- inbound international services
-       '456']) then
-    return 'NOT_US';
-  end if;
+       '456'])
+$$;
+
+-- the digits of a North American number, 1 and ten digits when it has that shape; null for any other country code
+-- (a number typed with + and a code other than 1 is never read as a US number: +33 1234 5678 is not +1 331 234 5678)
+create or replace function public.zella_nanp_digits(p_number text)
+returns text language sql immutable set search_path = public as $$
+  select case
+    when v = '' then null
+    when v ~ '^\+' and v !~ '^\+1' then null
+    when v ~ '^\+1' then nullif(regexp_replace(v, '[^0-9]', '', 'g'), '')
+    when length(regexp_replace(v, '[^0-9]', '', 'g')) = 10 then '1' || regexp_replace(v, '[^0-9]', '', 'g')
+    else nullif(regexp_replace(v, '[^0-9]', '', 'g'), '') end
+  from (select btrim(coalesce(p_number, '')) v) x
+$$;
+
+-- L8 (owner, 2 Dec 2026): a valid US number in E.164, or null. Callers refuse null with their own code
+-- (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER, INVALID_NUMBER, STAFF_NEEDS_PHONE). Premium numbers are valid US
+-- numbers here; zella_us_destination_problem refuses them as transfer destinations.
+CREATE OR REPLACE FUNCTION public.zella_normalize_e164(p_number text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select case when d ~ '^1[2-9][0-9]{2}[2-9][0-9]{6}$' and substr(d, 2, 3) !~ '^[2-9]11$'
+                   and not public.zella_nanp_area_not_us(substr(d, 2, 3)) then '+' || d end
+  from (select public.zella_nanp_digits(p_number) d) x;
+$function$;
+
+create or replace function public.zella_us_destination_problem(p_number text)
+returns text language plpgsql immutable set search_path = public as $$
+declare v text := btrim(coalesce(p_number, '')); d text; v_npa text; v_nxx text;
+begin
+  if v ~ '^\+' and v !~ '^\+1' then return 'INTERNATIONAL'; end if;
+  d := public.zella_nanp_digits(v);
+  if d is null or d !~ '^1[2-9][0-9]{2}[2-9][0-9]{6}$' then return 'NOT_A_NUMBER'; end if;
+  v_npa := substr(d, 2, 3); v_nxx := substr(d, 5, 3);
+  if v_npa ~ '^[2-9]11$' then return 'NOT_A_NUMBER'; end if;
+  if v_npa in ('900', '976') or v_nxx = '976' then return 'PREMIUM'; end if;
+  if public.zella_nanp_area_not_us(v_npa) then return 'NOT_US'; end if;
   return null;
 end $$;
 revoke all on function public.zella_us_destination_problem(text) from public, anon;
 grant execute on function public.zella_us_destination_problem(text) to authenticated, service_role;
+
+-- the setup migration preview's words for a refused number
+do $$
+declare d text := pg_get_functiondef('public.zella_config_migration_preview(uuid)'::regprocedure);
+begin
+  if md5(d) = 'd26eb557c9c7eba9aad6b88051f0316b' then
+    d := replace(d, 'The setup number is not a valid phone number with country code.', 'The setup number is not a valid US phone number. Transfers go to US numbers only.');
+    execute d;
+  end if;
+end $$;
 
 create or replace function public.zella_agent_routing_guard() returns trigger
 language plpgsql security definer set search_path = public as $$

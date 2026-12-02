@@ -166,6 +166,7 @@
     "industry.records_updated": "Updated industry records",
     "industry.sensitive_off": "Marked industry as not sensitive",
     "industry.sensitive_on": "Marked industry as sensitive",
+    "industry.status_changed": "Changed an industry's launch state or regulated flag",
     "industry.updated": "Updated industry configuration",
     "industry_rules.changed": "Changed industry rules",
     "integration.off": "Turned integration off",

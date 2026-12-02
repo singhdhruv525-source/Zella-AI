@@ -1807,11 +1807,13 @@ applied.
   reject, which clears a first approval. The desk says "First approval recorded" from the answer, never "Verified".
 - *Industry launch gate* (`sql/zella_industry_launch_gate.sql`, BIZ-8): a trigger on `businesses` lets a business be
   created in, or moved to, only a `launched` industry, or a `pilot` one when the business has `industry_pilot`
-  (set at creation with a reason, or by `zella_admin_business_pilot_set`, audited). Healthcare and dental stay
-  `not_launched` (L6).
+  (set at creation with a reason, or by `zella_admin_business_pilot_set`, audited). Applying it launches every
+  industry except the regulated ones (L7); healthcare and dental stay `not_launched` until HIPAA, legal, financial
+  services, insurance and childcare until legal review.
 - *Transfer and fallback numbers* (`sql/zella_transfer_numbers_us.sql`, D3, AI-14): a trigger on `ai_agent_configs`
   refuses a new or changed number that isn't a US number (`zella_us_destination_problem`: international, Canada, the
   Caribbean, Bermuda, 456 and premium 900 or 976 are refused); numbers saved before stay until changed (DB-5).
+  `zella_normalize_e164` accepts valid US numbers only (L8): it never reads another country's number as a US one.
 - *Closed days* (`sql/zella_closures_local_day.sql`, DB-10): the receptionist's closures come from
   `zella_brain_closures(business, at)`, in the business's own date.
 - *Honest numbers* (`sql/zella_honest_numbers.sql`, NN-11): no answer rate before a completed inbound call; Missing
