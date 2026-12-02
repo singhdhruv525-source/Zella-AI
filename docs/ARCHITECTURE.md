@@ -1943,6 +1943,25 @@ switch panels (AP1, AA16); Settings keeps only the provider keys. Built and test
 
 Every timed job above is created switched off; each needs the owner's approval to switch on (ARC-5, NN-3).
 
+**Screens** (`web/src/admin/aiphone/`, the approved mock-up MA1; pure rules in `web/src/admin/aiPhone.js`, tested in
+`web/tests/aiPhone.test.mjs`). One sidebar item at `/ai-phone/<view>`, with `/ai-phone/numbers/<id>` and
+`/ai-phone/calls/<id>` for one item; `/agents` and `/voice/*` forward there, and Settings keeps only **Provider keys**
+(`/settings/ai/keys`; the old AI and Voice and numbers Settings pages forward, `settings/moved.js`).
+
+| View | Reads | Asks the database to |
+|---|---|---|
+| Today | `aiphone_today`, `zella_admin_voice_overview` (provider health for the outage banner) | decide a number order, a number move or a switch request (Waiting for you); search calls with a reason (`call_search`) |
+| Numbers | `zella_admin_numbers`, `zella_admin_voice_overview` (counts), `provider_overview`, `number_moves_list`, `setup_test_calls` | assign, link, pause, resume, release, prepare a move, ask for a setup test call, ask to buy or release, decide and complete moves |
+| Receptionists | `ai_models`, `ai_rollouts`, `agents_list`, `zella_admin_routing_get`, `agent_deliveries` | propose, approve, reject, pilot, widen and cancel a platform AI change; save call routing |
+| Calls | `zella_admin_voice_overview`, `zella_admin_calls`, `zella_admin_call_detail` (transcript audited, `telephony.manage`) | nothing |
+| Quality | `call_samples_summary` (owner and partner) or `call_samples` (`calls.content`), `emergencies_list`, `knowledge_gaps_overview`, `zella_admin_eval_overview` | open a sample with a reason, record a verdict, run a business's knowledge tests |
+| Providers | `zella_admin_voice_overview`, `provider_overview`, `usage_summary`, `voice_pricing_list` (owner and partner), `provider_errors` | add a price (owner and partner, US dollars) |
+| Switches | `live_switches`, `zella_admin_scheduler_health` | turn off (owner or partner, OFF and a reason), ask to stop (other admins), ask to turn on, decide, cancel, dismiss an ask, message only |
+
+Not built yet, shown in words and never as a number: daily answer rate, failures by reason, tool latency per tool,
+calls at once and businesses near their limit, the step by step call explainer, abuse signals, spam flags, each
+number's monthly cost and texting registration status. Each needs a server read first (`NN-11`).
+
 ### 18.6 Create Business (REQ-ADM-03)
 
 ```mermaid

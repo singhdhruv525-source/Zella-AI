@@ -374,6 +374,29 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
   (A54); an opened audit entry lists what changed (field, before, after) with the raw record under "Show raw record"
   (A55); Reassign and Pause sit side by side (A59).
 
+## AI and phone (owner decisions AP1 and MA1, 2 Dec 2026)
+
+The AI and phone area (`web/src/admin/aiphone/aiPhone.css`, prefix `ap-`) uses the Plans and offers house style on
+the shared tokens only: paper and white surfaces, midnight (`--zella-primary`) for the one primary action, coral
+(`--zella-live`) for live and now. Area tints mark where you are, never a status: Numbers `--zella-plan-core-*`,
+Receptionists `--zella-plan-nova-*`, Calls `--zella-plan-apex-*`, Providers `--zella-plan-custom-*`.
+
+- **One row of views** (`.ap-tabs`), a pill row that scrolls sideways inside itself on a phone; a coral badge only for
+  what waits for the person looking. Refresh and **Stop something** (outlined, never the primary) on every view.
+- **Status dot** (`.ap-st`) is always followed by its word: red failed, amber needs a look, grey unknown or not yet,
+  a coral filled dot for a switch that is on.
+- **Big number tiles** (`.ap-tile`) with a period, "as of" and a comparison that says what it compares; under a
+  minimum the tile says "Not enough calls yet" in grey, never a percentage.
+- **Waiting for you** (`.ap-wait`): a coral edge, who asked and when, Decline and Approve only where the server said
+  this person can decide; otherwise the reason in words.
+- **List and panel** (`.ap-ld`): the list on the left, the chosen item in a tinted side panel; at 860 px and below the
+  panel is full screen with "Back".
+- **States**: skeletons in the real layout while loading, "Couldn't load … Nothing was changed." with Try again,
+  a stale warning that keeps the last answer, "Not for your role", "Not available yet" when a database update isn't
+  applied, and a dashed **Not built yet** block (`.ap-nb`) for anything without a server read.
+- Dialogs are `admin/GuardDialog.jsx`: a reason for the audit log, the typed word where the server wants one (OFF, ON,
+  RELEASE), and focus trapped and returned.
+
 ## Rules of use
 
 - The primary colour (midnight in Zella Voice, mocha in Classic) is for primary buttons and key icons. Coral marks only

@@ -236,3 +236,5 @@ button.ap-tile:hover { border-color: var(--zella-border-strong); }
 .ap-tile.tinted > span, .ap-tile.tinted small, .ap-tile.tinted .ap-st { color: inherit; }
 .ap-tile b.ap-pname { font-size: var(--zella-text-xl); letter-spacing: -0.01em; }
 .ap-big { font-size: var(--zella-text-kpi); line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* items in rows that scroll sideways keep their width */
+.ap-tabs a, .ap-chips.scroll > .ap-chip { flex: none; }

@@ -205,7 +205,7 @@ function AgentPanel({ a, available, ctx, asOf, onBack }) {
         <ReadState r={routing} what="call routing">
           {(rt) => (
             <>
-              <p>{rt.transfer_enabled === false ? "Transfers are off. Callers leave a message." : rt.transfer_number ? `${formatPhone(rt.transfer_number)}${rt.transfer_open_hours_only ? ", during opening hours" : ""}` : "No transfer number. Callers leave a message."}
+              <p>{rt.transfer_enabled === false ? "Transfers are off. Callers leave a message." : rt.transfer_number ? `${formatPhone(rt.transfer_number)}${rt.transfer_open_hours_only ? ", during opening hours" : ""}.` : "No transfer number. Callers leave a message."}
                 {rt.fallback_number ? ` Fallback ${formatPhone(rt.fallback_number)}.` : ""}</p>
               <p className="ap-muted">Only numbers the business authorized. A Zella Voice number or the business&apos;s own forwarded number is refused.</p>
               {can(ctx.me, "telephony.manage") && rt.has_agent && <div><button type="button" className="ap-btn ghost" onClick={() => setEdit(rt)}>Edit transfers</button></div>}
