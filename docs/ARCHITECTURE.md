@@ -827,8 +827,11 @@ It checks, in order:
      - one after-visit check-in per visit.
    - Replies to the customer are never capped.
 6. Stop conditions of the sequence (reply received, resolved, booked, closed).
-7. **Contact hours (REQ-MSG-07)**, in the **recipient's local time zone when known** (from their address, area code or a
-   stated preference), otherwise the business's time zone:
+7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner decisions
+   AA20 and AA21, 2 Dec 2026), with a night check on top: when the customer's own time zone is known
+   (`customers.timezone`), nothing reaches them before 07:00 or after 21:00 there (calls: 08:00–21:00 in the called
+   person's zone, the customer's else the business's). Outside, the item moves to the next allowed time; it is never
+   dropped. One database function decides every case, `zella_contact_window` (§9.6):
 
    | Contact | Allowed window | Outside the window |
    |---|---|---|
@@ -901,6 +904,51 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
 ---
 
 # Part C: Journeys
+
+### 9.6 Time zones: the business's clock (owner decisions AA20, AA21, AA22, 2 Dec 2026)
+
+Every automation is planned on the business's own time zone, or the location's when it has one (`DB-10`). The database
+clock is UTC; nothing reads `current_date` or `date_trunc(..., now())` for a business's day, week or month.
+
+| Function | What it decides | File |
+|---|---|---|
+| `zella_subject_time_zone(business, location)` | **The one time zone lookup** (`ARC-7`): the business's zone, or America/New_York when it has none or an unknown one | `sql/zella_contact_window.sql` |
+| `zella_contact_class(channel, kind)` | which `COM-3` window a contact keeps: call, call_followup, reminder, service, marketing, prompt (at once, night check on top), immediate (replies) | same |
+| `zella_contact_window(class, business, customer, at, location, start, end)` | the earliest allowed moment at or after `at`: the class's window on the business's clock, then the customer's night check, repeated until both hold; never null, never earlier | same |
+| `zella_business_local_now`, `zella_business_today`, `zella_business_moment` | the business's wall clock, its today, and a local time back to an instant (23- and 25-hour days exact) | `sql/zella_business_clock.sql` |
+| `zella_business_month` | the business's calendar month (usage, AI caps) | `sql/zella_usage_month.sql` |
+
+Who uses them: every producer that plans a callback, lead call, follow-up, offer or reminder; every claim that hands
+work to n8n (`zella_claim_callbacks`, `zella_claim_followup_calls`, `zella_claim_followup_tasks`,
+`zella_claim_followup_texts_base`, `zella_claim_followup_emails_base`, `zella_claim_reminders`); `zella_prepare_sms`
+for marketing (outside its window: `outside_contact_hours`, and `zella_skip_followup_task` moves the task, never drops
+it). Waitlist offers for a slot within 24 hours go at once; the time to answer starts when the text is sent.
+Owner-facing jobs act in each business's own hour from the hourly group: KPI check, trials, renewals, setup,
+failed messages, data-rights and reconnect notices at 08:00; integration reminders and gap reports Monday 08:00; the
+weekly review Monday 00:00 (the business's Monday-to-Sunday week), emailed from 08:00. The spam weekly report uses the
+business's week. Times in customer messages name the business's zone (for example "10:00 AM EST") when the customer's
+own zone is known and different (n8n `sms-plan.js`, `email-plan.js`, `sms-task-plan.js`, `call-plan.js`; the claims
+put `customer.timezone` in the payload). The receptionist says an order's day in the business's zone
+(`zella_store_lookup_begin` returns `timezone`; `voice-rules/orders.ts`). A business's zone must be one Postgres knows
+(trigger `zella_business_timezone_check`, `BAD_TIMEZONE`).
+
+Replies (`reply_*`) and booking confirmations still go at once with no night check; the overlap of `COM-3` "replies
+immediately" with AA20 "nothing before 07:00" is with the owner.
+
+**Locations merge (`claude/locations-backend`).** That branch's `zella_appointment_time_zone(appointment)` is not
+merged here and its logic is not copied. At merge:
+1. Replace the body of `zella_subject_time_zone(p_business, p_location)` (a new migration, version-guarded on this
+   file's md5) with: when `p_location` is not null and belongs to `p_business`, `zella_location_effective(p_location,
+   'time_zone') #>> '{}'` if Postgres knows it; else the business's zone as now. Keep the signature.
+2. Make `zella_appointment_time_zone(a)` a one-line wrapper: `zella_subject_time_zone(a.business_id, a.location_id)`,
+   so there is still one lookup.
+3. Pass the row's location where there is one: `callbacks.location_id` (`zella_create_callback`, `zella_claim_callbacks`,
+   `zella_record_callback_attempt`, `zella_reschedule_callback`, `zella_update_callback`), `appointments.location_id`
+   (`zella_schedule_reminders`, `zella_claim_reminders`, `zella_appointment_after`, `zella_queue_no_show_followup`,
+   `zella_handle_staff_unavailable`, `zella_offer_slot`) as the `p_location` argument of `zella_contact_window` and
+   `zella_subject_time_zone`. Tasks without a location keep the business's zone.
+4. `zella_business_open` and `zella_available_slots` still read the business's hours; switching them to the
+   location's hours is the locations branch's own change (REQ-LOC-07).
 
 ## 10. SaaS lifecycle
 
@@ -1297,12 +1345,13 @@ Platform default (business time zone), computed from the notice between booking 
 | less than 1 h ahead | confirmation only, no reminder |
 
 Rules for reminders:
-- Reminders are sent only between **07:00 and 21:00** in the customer's local time (business time if unknown). A
-  reminder that would fall outside that window moves **earlier**, never later: to 20:00 the same evening, or the
-  evening before when it fell before 07:00. If no earlier time remains after the booking was made, that reminder is
-  dropped and the confirmation stands.
-- The customer's local time zone is `customers.timezone` when the business has recorded it, otherwise the business's
-  (`zella_recipient_timezone`, `sql/zella_customer_timezone.sql`). Changing either re-plans waiting reminders.
+- Reminders are sent only between **07:00 and 21:00** on the business's clock and, when the customer's own zone is
+  known, also in theirs (AA21; `sql/zella_contact_window.sql`). A reminder that would fall outside moves **earlier**,
+  never later: to 20:00 the same evening, or the evening before when it fell before 07:00, until both hold. If no
+  earlier time remains after the booking was made, that reminder is **skipped with its reason recorded**
+  (`appointment_reminders` status `skipped`, error `no_time_before_visit`; AA22) and the confirmation stands.
+- The customer's local time zone is `customers.timezone` when the business has recorded it (`sql/zella_customer_timezone.sql`).
+  Changing it, or the business's, re-plans waiting reminders.
 - Whole-day offsets (24 h, 48 h, ...) keep the appointment's clock time in the business's zone across daylight-saving
   changes (23 or 25 real hours); other offsets are real hours (`DB-10`).
 - When the sender claims a reminder outside the window (it was late), it waits for the next 07:00 if that is still
