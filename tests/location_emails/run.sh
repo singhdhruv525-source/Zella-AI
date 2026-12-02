@@ -18,6 +18,8 @@ apply_cycle $M
 # one email intent queue for billing and location emails (sql/zella_email_intents_one_queue.sql, ARC-7): every check
 # below reads that one queue and its one claim
 apply zella_email_intents_one_queue && ok "the one intent queue applies over the location emails" || { bad "one queue: $(apply_err zella_email_intents_one_queue)"; loc_done; exit 1; }
+# the email system on top (sql/zella_email_must.sql): American dates, AA27; zella_location_when names the zone's own city
+for f in zella_location_number_billing zella_billing_email_fixes zella_email_must; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 pilot_on "$BA"
 n() { q "select count(*) from public.billing_email_intents where code = '$1'${2:+ and business_id = '$2'}"; }
 people() { q "select string_agg(p ->> 'user_id', ',' order by p ->> 'user_id') from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code = '$1'${2:+ and i.dedupe_key like '%$2%'}"; }
@@ -41,7 +43,7 @@ q "update public.locations set status = 'active', went_live_at = now() where id 
 [ "$(n P4)/$(fact P4 phone "$LUP")" = "2/(555) 555 0142" ] && ok "P4: each location going live queues one email with its number" || bad "P4 $(n P4) $(fact P4 phone "$LUP")"
 [ -n "$(fact P4 hours "$LUP")" ] && [ -n "$(fact P4 firstCall "$LUP")" ] && ok "with its hours and the first call it can take" || bad "P4 facts"
 as "${U}01" "select public.zella_location_pause('$LUP', timestamptz '2027-01-15 15:00Z', 'Repairs')" > /dev/null
-[ "$(n P5)/$(fact P5 resumeDate)" = "1/15 Jan 2027 at 9:00 AM, Chicago time" ] && ok "P5: the resume date is written on Uptown's own clock (9:00 AM Chicago, not 15:00 UTC)" || bad "P5 $(fact P5 resumeDate)"
+[ "$(n P5)/$(fact P5 resumeDate)" = "1/Jan 15, 2027 at 9:00 AM, Chicago time" ] && ok "P5: the resume date is written on Uptown's own clock (9:00 AM Chicago, not 15:00 UTC)" || bad "P5 $(fact P5 resumeDate)"
 as "${U}01" "select public.zella_location_resume('$LUP')" > /dev/null
 [ "$(n P6)" = 1 ] && fact P6 time | grep -q 'Chicago time' && ok "P6: resuming queues one email, its time in Chicago time" || bad "P6"
 as "${U}01" "select public.zella_location_make_main('$LUP')" > /dev/null
@@ -100,6 +102,8 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
   && ok "with email_live off nothing is handed to the provider; the email is kept as a dry run (NN-3)" || bad "email_live"
 [ -n "$(as "${U}01" "select * from public.zella_billing_email_claim(1)" | grep -i 'permission denied')" ] && ok "signed in users can't claim intents (server only)" || bad "claim grant"
 [ "$(q "select count(*) from pg_class where relname = 'billing_email_intents' and relrowsecurity")" = 1 ] && ok "row security on, no client grants" || bad "rls"
+# the email system comes off first, in reverse order, so the checks below see the one queue as before
+for f in zella_email_must zella_billing_email_fixes zella_location_number_billing; do rollback $f || bad "rollback $f: $(rollback_err $f)"; done
 [ "$(rollback_err $M)" = ROLLBACK_ORDER ] && ok "the location emails can't be rolled back under the one queue" || bad "rollback order: $(rollback_err $M)"
 N=$(q "select count(*) from public.billing_email_intents where people is not null")
 rollback zella_email_intents_one_queue && [ "$(q "select count(*) from public.location_email_intents")" = "$N" ] && [ "$N" -gt 0 ] \
