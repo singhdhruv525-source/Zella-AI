@@ -52,6 +52,12 @@ q "update public.subscriptions set status = 'past_due' where business_id = '$BA'
   = "payment_failed/3/$(q "select to_json(past_due_since + interval '5 days') #>> '{}' from public.subscriptions where business_id = '$BA'")" ] && ok "payment failed, 3 days unpaid, pauses on day 5 (BIL-6)" || bad "past due $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BA'" > /dev/null
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "paused/false" ] && ok "paused; read only is never claimed (that stage is not built)" || bad "paused"
+q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BA'" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_reason'")" = "suspended/payment_dispute" ] && ok "suspended over a payment dispute reads Suspended, never Paused (UX-1, M4)" || bad "suspended dispute $(rd "${U}12" "$BA" "-> 'standing'")"
+q "update public.subscriptions set status = 'active' where business_id = '$BA'; update public.businesses set suspended_at = '2026-11-30 18:00Z', suspension_reason = 'Abuse of service' where id = '$BA'" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_reason'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_on'")" = "suspended/policy/2026-11-30T18:00:00+00:00" ] \
+  && ok "suspended by Zella Voice for policy: Suspended, its reason category and date" || bad "suspended policy $(rd "${U}12" "$BA" "-> 'standing'")"
+q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$BA'" > /dev/null
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
 q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, billing_reason, number, total_minor, amount_due_minor, amount_paid_minor, invoice_pdf, hosted_invoice_url, lines, livemode, stripe_created_at, paid_at) values
    ('$BA', 'in_X1', 'upgrade', 'paid', 'subscription_update', 'ZV 1', 1000, 1000, 1000, 'https://pay.example.test/in_X1.pdf', 'https://pay.example.test/in_X1', '[]', false, now() - interval '5 days', now() - interval '5 days'),
