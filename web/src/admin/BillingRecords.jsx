@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DISPUTE_STATUS, INVOICE_STATUS, REFUND_KIND, REFUND_STATUS, usd } from "./billingRecords";
 import { NOT_BUILT, invoiceDocuments } from "../lib/extraLines.js";
-import { BillingExtras } from "../business/BillingExtras";
+import { PaymentsExtras } from "../business/BillingExtras";
 import { DataTable, ErrorNote, Filters, Panel, Pill, Select, Tabs, can, rpc, useLoad, when } from "./adminOps";
 
 // Admin > Plans & subscriptions: what Stripe charged and refunded, as Zella Voice recorded it from verified Stripe
@@ -118,7 +118,7 @@ export default function BillingRecords({ onOpenBusiness, me }) {
       {tab === "invoices" && <Invoices onOpenBusiness={onOpenBusiness} />}
       {tab === "refunds" && <Refunds me={me} />}
       {tab === "disputes" && <Disputes onOpenBusiness={onOpenBusiness} />}
-      {tab === "extras" && <BillingExtras onOpenBusiness={onOpenBusiness} bare />}
+      {tab === "extras" && <PaymentsExtras onOpenBusiness={onOpenBusiness} />}
     </Panel>
   );
 }

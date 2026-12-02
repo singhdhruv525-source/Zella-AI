@@ -9,7 +9,7 @@ import { Invoices } from "../admin/BillingRecords";
 import { GrantPack, PlanCard, UsageCard } from "./OverviewCards";
 import { Card, Empty } from "./shared";
 import BusinessAddons from "../admin/BusinessAddons";
-import { BillingExtras, MonthlyLines } from "./BillingExtras";
+import { BusinessBilling } from "./BillingExtras";
 
 function PlanAction({ businessId, edit }) {
   const [info, setInfo] = useState(null);
@@ -40,8 +40,7 @@ export default function BillingTab({ data, businessId, can, load, edit }) {
         action={can?.("billing.view") && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/plans")}>All payments and refunds</button>}>
         {can?.("billing.view") ? <Invoices businessId={businessId} /> : <Empty>Invoices are shown to admins who can see billing.</Empty>}
       </Card>
-      {can?.("billing.view") && <MonthlyLines plan={data.plan} />}
-      {can?.("billing.view") && <BillingExtras businessId={businessId} zone={data.business?.timezone ?? null} />}
+      {can?.("billing.view") && <BusinessBilling businessId={businessId} zone={data.business?.timezone ?? null} />}
     </div>
   );
 }

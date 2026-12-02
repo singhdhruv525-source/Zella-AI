@@ -3,6 +3,8 @@
 // and "who may decide" comes from the server's answer (NN-6, ARC-2). The words match the billing emails E10 to E13
 // (web/supabase/functions/_shared/businessEmails.js). Tested in web/tests/extraLines.test.mjs.
 import { moneyText } from "./money.js";
+import { INVOICE_STATUS } from "../admin/billingRecords.js";
+import { DOCUMENT_KINDS } from "../emails/businessDocuments.js";
 
 export const PAYMENTS_OFF = "Nothing is charged yet: payments are off.";
 export const NOT_BUILT = "Not built yet";
@@ -184,4 +186,67 @@ const DECISION_REFUSED = {
 export function decisionRefusal(code) {
   const c = String(code ?? "").trim();
   return DECISION_REFUSED[c] ? `${DECISION_REFUSED[c]} Nothing changed.` : null;
+}
+
+// ---------- the admin reads (sql/zella_billing_admin_reads.sql) ----------
+
+// A reason code as the admin reads it (the business owner is "they", not "you").
+function adminReasonWords(code) {
+  switch (code) {
+    case "PAYMENT_NEEDS_ACTION": return "The bank needs the business owner to confirm the payment.";
+    case "CANCELLED_BY_OWNER": return "The business owner canceled it. Nothing was added.";
+    case "STRIPE_REFUSED": return "Stripe refused to prepare this charge.";
+    default: return reasonWords(code);
+  }
+}
+
+// One paid extra of zella_admin_business_billing.requests, in words, with what happens next.
+export function adminRequestView(r, zone = null) {
+  const payBy = zonedText(r.pay_by, zone);
+  const endsOn = zonedText(r.ends_at, zone);
+  const v = { what: r.what ?? (r.kind === "extra_location" ? "Extra location" : "Extra number"), price: `${usdCents(r.price_minor)} a month`,
+    label: "Status not known", tone: "neutral", next: "" };
+  const set = (label, tone, next) => Object.assign(v, { label, tone, next });
+  const why = adminReasonWords(r.reason_code);
+  switch (r.state) {
+    case "requested": return set("Waiting for the owner or partner", "warning", "The owner or the partner approves or declines it. Nothing is charged.");
+    case "waiting_for_confirm": return set("Waiting for the business owner to confirm", "info", "The business owner confirms Stripe's exact amount in Billing settings. Nothing is charged until then.");
+    case "waiting_for_payment": return set("Waiting for payment", "info", `Added only when its invoice is paid.${payBy ? ` Not paid by ${payBy}, nothing is added.` : ""}`);
+    case "failed": return set("Payment failed", "danger", `${why || "The payment failed."} Nothing was added.`);
+    case "added": return set(endsOn ? `Added, ends on ${endsOn}` : "Added", "success", endsOn ? `Ends on ${endsOn}. Nothing is refunded for the days left.` : "On every monthly bill.");
+    case "expired": return set("Expired, nothing added", "neutral", "It wasn't decided or paid in time. Nothing is owed.");
+    case "declined": return set("Declined", "neutral", "Nothing was added or charged.");
+    case "cancelled": return set("Canceled, nothing added", "neutral", why || "Nothing was added or charged.");
+    case "dry_run": return set("Not added: payments were off", "neutral", "Approved while payments were off, so nothing was added or charged.");
+    default: return v;
+  }
+}
+
+// One extra line on the monthly bill (zella_admin_business_billing.lines): the server's quantity, price and total.
+export function billLineWords(l) {
+  const n = Number(l.quantity ?? 0), e = Number(l.ending ?? 0);
+  return { what: l.label ?? "Extra", detail: `${n} × ${usdCents(l.unit_price_minor)} a month${e > 0 ? `, ${e} ${e === 1 ? "ends" : "end"} at the period end` : ""}`,
+    total: `${usdCents(l.line_total_minor)} a month` };
+}
+
+// The Payments list's states (zella_admin_billing_payments), for its filter: the two paid extra states, then the invoice states.
+export const PAYMENT_STATES = [["waiting_for_payment", "Waiting for payment"], ["expired_nothing_added", "Expired, nothing added"],
+  ...Object.entries(INVOICE_STATUS).map(([k, [label]]) => [k, label])];
+const PAYMENT_TONE = { waiting_for_payment: "info", expired_nothing_added: "neutral" };
+
+// One item of the Payments list: an invoice with its lines, or a paid extra waiting for payment or expired.
+export function paymentItemView(x) {
+  const state = PAYMENT_STATES.find(([k]) => k === x.state);
+  const label = state ? state[1] : "Status not known";
+  const tone = PAYMENT_TONE[x.state] ?? INVOICE_STATUS[x.state]?.[1] ?? "neutral";
+  if (x.kind === "extra_line") {
+    return { what: x.what ?? "Paid extra", label, tone, amount: usdCents(x.total_minor), lines: [`${usdCents(x.monthly_minor)} a month once added`] };
+  }
+  const lines = (Array.isArray(x.lines) ? x.lines : []).map((l) => `${l?.description || "Line"}${Number(l?.quantity) > 1 ? ` × ${l.quantity}` : ""}: ${usdCents(l?.amount)}`);
+  return { what: x.number ? `Invoice ${x.number}` : "Invoice (draft)", label, tone, amount: usdCents(x.total_minor), lines };
+}
+
+// Our own documents (sql/zella_email_documents.sql): the shared kind label and the reference.
+export function documentTitle(d) {
+  return `${DOCUMENT_KINDS[d?.kind] ?? "Document"} ${d?.ref ?? ""}`.trim();
 }

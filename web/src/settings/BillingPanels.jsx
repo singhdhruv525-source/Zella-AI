@@ -5,7 +5,7 @@ import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, SaveBar, Table, u
 import "../billing.css";
 import { autoReloadChoices } from "./autoReload";
 import { tierLabel } from "../lib/tiers.js";
-import { NOT_BUILT, PACK_LIFETIME, PAYMENTS_OFF, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
+import { PACK_LIFETIME, PAYMENTS_OFF, documentTitle, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
 import { INVOICE_STATUS } from "../admin/billingRecords";
 
 // Billing & Subscription for the business owner (REQ-BIL-05). Everything comes from zella_billing_overview, which the
@@ -233,7 +233,7 @@ const needsOwner = (v) => !v.confirm && (v.actions.retry || Boolean(v.actions.pa
 function ConfirmCharges({ w, extras, o }) {
   const list = views(extras.data, w);
   return <>
-    {list.filter(({ v }) => v.confirm).map(({ it, v }) => <ConfirmCharge key={v.id} w={w} it={it} v={v} zone={extrasCtx(extras.data, w).zone} o={o} onDone={extras.reload} />)}
+    {list.filter(({ v }) => v.confirm).map(({ v }) => <ConfirmCharge key={v.id} w={w} v={v} zone={extrasCtx(extras.data, w).zone} o={o} onDone={extras.reload} />)}
     {list.filter(({ v }) => needsOwner(v)).map(({ it, v }) => <ActionCharge key={v.id} w={w} it={it} v={v} onDone={extras.reload} />)}
   </>;
 }
@@ -275,13 +275,14 @@ function ActionCharge({ w, it, v, onDone }) {
   );
 }
 
-function ConfirmCharge({ w, it, v, zone, o, onDone }) {
+function ConfirmCharge({ w, v, zone, o, onDone }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ tone: "", text: "" });
   const [ask, setAsk] = useState(false);
   const periodEnd = zonedText(o?.subscription?.current_period_end, zone);
-  const card = it.card_brand && /^\d{4}$/.test(String(it.card_last4 ?? "")) ? `${it.card_brand} ending ${it.card_last4}`
-    : "Your card on file with Stripe. Its brand and last 4 digits aren't shown here yet.";
+  // the business owner's own card, brand and last 4 only (zella_owner_billing_card): "Visa ending 4242" or "No card on file"
+  const cardState = useAsync(() => ownerRpc("zella_owner_billing_card", { p_business_id: w.id }), [w.id]);
+  const card = cardState.data?.words ?? (cardState.loading ? "Loading…" : "Not available");
   async function confirm() {
     if (busy) return;
     setBusy(true); setMsg({ tone: "", text: "" });
@@ -357,7 +358,33 @@ function ExtrasCard({ w, extras }) {
 }
 
 // Documents: each invoice with Stripe's PDF (MA4); our receipt and confirmation page isn't built yet, and says so.
+// Our own receipts and confirmations (sql/zella_email_documents.sql; MA4): read by the business's owners, opened through
+// a fresh signed link to the printable page (zella_document_link_new, 7 days).
+function DocLink({ id, label = "Open" }) {
+  const [state, setState] = useState("");
+  async function open() {
+    if (state === "busy") return;
+    setState("busy");
+    const win = window.open("", "_blank");
+    try {
+      const url = await ownerRpc("zella_document_link_new", { p_document: id });
+      if (typeof url === "string" && /^https:\/\//.test(url)) { if (win) win.location.href = url; else window.location.href = url; setState(""); }
+      else { win?.close(); setState("The document page's address isn't set up yet. Nothing was opened."); }
+    } catch (err) { win?.close(); setState(refused(err)); }
+  }
+  return <>
+    <button type="button" className="zs-link" onClick={open} disabled={state === "busy"}>{state === "busy" ? "Opening…" : label}</button>
+    {state && state !== "busy" && <small className="zs-error-text" role="alert" style={{ display: "block" }}>{state}</small>}
+  </>;
+}
+
 function DocumentsCard({ w, extras }) {
+  const ours = useAsync(async () => {
+    const { data, error } = await supabase.from("business_documents").select("id, kind, ref, created_at, facts").eq("business_id", w.id)
+      .order("created_at", { ascending: false }).limit(50);
+    if (error) { if (missingFn(error)) return []; throw new Error(friendly(error)); }
+    return Array.isArray(data) ? data : [];
+  }, [w.id]);
   const docs = useAsync(() => ownerRpc("zella_owner_invoices", { p_business_id: w.id }).then((v) => {
     if (!Array.isArray(v)) throw new Error("The list didn't load. Try again.");
     return v;
@@ -366,21 +393,28 @@ function DocumentsCard({ w, extras }) {
     throw new Error(err?.message === "The list didn't load. Try again." ? err.message : friendly(err));
   }), [w.id]);
   const zone = extrasCtx(extras, w).zone;
-  const rows = Array.isArray(docs.data) ? docs.data : null;
+  const own = Array.isArray(ours.data) ? ours.data : [];
+  const invoices = Array.isArray(docs.data) ? docs.data : null;
+  // each invoice with its confirmation when one was made for it; our other documents as their own rows
+  const forInvoice = (n) => own.find((d) => n && d.facts?.invoice === n);
+  const rows = invoices && [...invoices.map((d) => ({ type: "invoice", d, doc: forInvoice(d.number) })),
+    ...own.filter((d) => !invoices.some((i) => i.number && d.facts?.invoice === i.number)).map((doc) => ({ type: "ours", d: { created_at: doc.created_at, total_minor: doc.facts?.chargedCents }, doc }))]
+    .sort((a, b) => String(b.d.created_at ?? "").localeCompare(String(a.d.created_at ?? "")));
   return (
-    <Card title="Documents" sub="Your invoices from our payment provider, Stripe, with their PDFs. Receipts and confirmations from Zella Voice will be listed here too.">
+    <Card title="Documents" sub="Your invoices from our payment provider, Stripe, with their PDFs, and the receipts and confirmations from Zella Voice. A confirmation opens as a printable page; its link works for 7 days.">
       {extras?.payments_live === false && <Banner>{PAYMENTS_OFF}</Banner>}
       {docs.data?.missing ? <Banner>Invoices aren&apos;t available yet. Nothing is charged from Zella Voice today.</Banner>
         : docs.error && !rows ? <LoadState state={docs}>{() => null}</LoadState>
         : !rows ? <LoadState state={docs}>{() => null}</LoadState>
         : <>
           {docs.error && <Banner tone="warn">Couldn&apos;t refresh the documents, so they may be out of date. <button type="button" className="zs-link" onClick={docs.reload}>Try again</button></Banner>}
-          <Table rows={rows} rowKey={(d) => `${d.number}-${d.created_at}`} empty={extras?.payments_live === false ? "No invoices yet. They appear here once payments are switched on." : "No invoices yet."}
-            columns={[["Document", (d) => `Invoice ${d.number ?? ""}`.trim()],
-              ["Status", (d) => { const [label, tone] = INVOICE_STATUS[d.status] ?? [String(d.status ?? "Unknown"), ""]; return <Pill tone={{ success: "success", danger: "danger", warning: "warning", info: "accent" }[tone] ?? ""}>{label}</Pill>; }],
-              ["Total", (d) => usdCents(d.total_minor)], ["Date", (d) => zonedText(d.created_at, zone) || day(d.created_at)],
-              ["Invoice PDF", (d) => { const l = invoiceDocuments(d); return l.pdf ? <a href={l.pdf} target="_blank" rel="noreferrer">Invoice PDF</a> : "Not available"; }],
-              ["Receipt", () => <span className="zs-muted">{NOT_BUILT}</span>]]} />
+          {ours.error && <Banner tone="warn">Our receipts and confirmations didn&apos;t load. <button type="button" className="zs-link" onClick={ours.reload}>Try again</button></Banner>}
+          <Table rows={rows} rowKey={(r) => (r.type === "ours" ? r.doc.id : `${r.d.number}-${r.d.created_at}`)} empty={extras?.payments_live === false ? "No invoices yet. They appear here once payments are switched on." : "No invoices yet."}
+            columns={[["Document", ({ type, d, doc }) => (type === "ours" ? documentTitle(doc) : `Invoice ${d.number ?? ""}`.trim())],
+              ["Status", ({ type, d }) => { if (type === "ours") return <Pill tone="">Issued</Pill>; const [label, tone] = INVOICE_STATUS[d.status] ?? [String(d.status ?? "Unknown"), ""]; return <Pill tone={{ success: "success", danger: "danger", warning: "warning", info: "accent" }[tone] ?? ""}>{label}</Pill>; }],
+              ["Total", ({ d }) => usdCents(d.total_minor)], ["Date", ({ d }) => zonedText(d.created_at, zone) || day(d.created_at)],
+              ["Invoice PDF", ({ type, d }) => { if (type === "ours") return "None"; const l = invoiceDocuments(d); return l.pdf ? <a href={l.pdf} target="_blank" rel="noreferrer">Invoice PDF</a> : "Not available"; }],
+              ["Receipt", ({ doc }) => (doc ? <DocLink id={doc.id} label={doc.kind === "receipt" ? "Open receipt" : "Open confirmation"} /> : "None")]]} />
         </>}
     </Card>
   );

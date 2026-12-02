@@ -169,3 +169,59 @@ test("an approver's refused decision says why in words (AA1)", async () => {
   }
   assert.equal(decisionRefusal("other"), null);
 });
+
+test("admin: every state of zella_admin_business_billing reads in words, with what happens next", async () => {
+  const { adminRequestView } = await import("../src/lib/extraLines.js");
+  const z = "America/Chicago";
+  const r = (o) => adminRequestView({ kind: "extra_location", what: "Extra location: Bayside", price_minor: 3900, pay_by: "2026-12-09T20:40:00Z", ...o }, z);
+  assert.equal(r({ state: "requested" }).label, "Waiting for the owner or partner");
+  assert.equal(r({ state: "waiting_for_confirm" }).label, "Waiting for the business owner to confirm");
+  assert.equal(r({ state: "waiting_for_payment" }).label, "Waiting for payment");
+  assert.match(r({ state: "waiting_for_payment" }).next, /Not paid by Dec 9, 2026, nothing is added\./);
+  const f = r({ state: "failed", reason_code: "PAYMENT_NEEDS_ACTION" });
+  assert.equal(f.label, "Payment failed");
+  assert.equal(f.next, "The bank needs the business owner to confirm the payment. Nothing was added.");
+  assert.equal(r({ state: "failed", reason_code: "PAYMENT_FAILED" }).next, "The card was declined. Nothing was added.");
+  assert.equal(r({ state: "added" }).label, "Added");
+  assert.equal(r({ state: "added", ends_at: "2027-01-01T05:00:00Z" }).label, "Added, ends on Dec 31, 2026");
+  assert.equal(r({ state: "expired" }).label, "Expired, nothing added");
+  assert.equal(r({ state: "declined" }).label, "Declined");
+  assert.equal(r({ state: "cancelled", reason_code: "CANCELLED_BY_OWNER" }).next, "The business owner canceled it. Nothing was added.");
+  assert.equal(r({ state: "dry_run" }).label, "Not added: payments were off");
+  assert.equal(r({ state: "new_state" }).label, "Status not known");
+  assert.equal(r({ state: "requested" }).price, "$39.00 a month");
+  for (const s of ["requested", "waiting_for_confirm", "waiting_for_payment", "failed", "added", "expired", "declined", "cancelled", "dry_run"]) {
+    assert.doesNotMatch(r({ state: s, reason_code: "PAYMENT_FAILED" }).next, /[A-Z]{3,}_/, s);
+  }
+});
+
+test("admin: the monthly bill lines from the server, quantity times price, never recomputed", async () => {
+  const { billLineWords } = await import("../src/lib/extraLines.js");
+  assert.deepEqual(billLineWords({ label: "Extra location", quantity: 2, unit_price_minor: 3900, line_total_minor: 7800, ending: 0 }),
+    { what: "Extra location", detail: "2 × $39.00 a month", total: "$78.00 a month" });
+  assert.deepEqual(billLineWords({ label: "Extra number", quantity: 1, unit_price_minor: 1500, line_total_minor: 0, ending: 1 }),
+    { what: "Extra number", detail: "1 × $15.00 a month, 1 ends at the period end", total: "$0.00 a month" });
+});
+
+test("Payments: an item is an invoice with its lines or a paid extra, each state in words", async () => {
+  const { paymentItemView, PAYMENT_STATES } = await import("../src/lib/extraLines.js");
+  assert.deepEqual(PAYMENT_STATES.map(([k]) => k), ["waiting_for_payment", "expired_nothing_added", "draft", "open", "paid", "payment_failed", "void", "uncollectible"]);
+  assert.equal(PAYMENT_STATES.find(([k]) => k === "expired_nothing_added")[1], "Expired, nothing added");
+  const inv = paymentItemView({ kind: "invoice", number: "ZV-1", state: "paid", total_minor: 16610,
+    lines: [{ description: "Nova plan", amount: 14900, quantity: 1 }, { description: "Extra location", amount: 7800, quantity: 2 }, { amount: -6090 }] });
+  assert.equal(inv.what, "Invoice ZV-1");
+  assert.equal(inv.label, "Paid");
+  assert.deepEqual(inv.lines, ["Nova plan: $149.00", "Extra location × 2: $78.00", "Line: -$60.90"]);
+  assert.equal(inv.amount, "$166.10");
+  const x = paymentItemView({ kind: "extra_line", what: "Extra location: Bayside", state: "expired_nothing_added", total_minor: 1820, monthly_minor: 3900 });
+  assert.equal(x.label, "Expired, nothing added");
+  assert.deepEqual(x.lines, ["$39.00 a month once added"]);
+  assert.equal(paymentItemView({ kind: "invoice", state: "open", lines: null }).what, "Invoice (draft)");
+});
+
+test("documents: our own documents' kinds read with the shared labels (BRD-4)", async () => {
+  const { documentTitle } = await import("../src/lib/extraLines.js");
+  assert.equal(documentTitle({ kind: "plan_change", ref: "PC 2026 0001" }), "Plan change confirmation PC 2026 0001");
+  assert.equal(documentTitle({ kind: "receipt", ref: "RC 2026 0002" }), "Receipt RC 2026 0002");
+  assert.equal(documentTitle({ kind: "x", ref: "Z" }), "Document Z");
+});
