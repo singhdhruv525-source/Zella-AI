@@ -127,7 +127,12 @@ test("next step in words, with an action only where a backend function exists", 
   assert.equal(nextStepView({ next: "test_call", ready: false }, { ...ctx, testCallsOn: true }).action, "test_call");
   assert.equal(nextStepView({ next: "owner_signoff", ready: false }, ctx).action, null);
   assert.equal(nextStepView({ next: null, ready: true }, ctx).action, "go_live");
-  assert.equal(nextStepView({ next: "number", ready: false }, ctx).action, "phone");
+  assert.equal(nextStepView({ next: "number", ready: false }, { ...ctx, number: null }).title, "Westside has no number yet");
+  // a number that is there but not active: the card says so, matching the hero (UX-1)
+  const inactive = nextStepView({ next: "number", ready: false }, { ...ctx, numberActive: false });
+  assert.equal(inactive.title, "Westside's number isn't active yet");
+  assert.match(inactive.body, /^\(555\) 555 0161 is assigned to Westside but isn't active, so it can't take calls yet\./);
+  assert.equal(inactive.action, "phone");
   assert.equal(nextStepView({ next: "knowledge", ready: false }, ctx).action, "knowledge");
 });
 

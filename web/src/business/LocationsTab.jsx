@@ -481,7 +481,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
 
   let next = null;
   if (st === "setup" && gl && !gl.main) {
-    const v = nextStepView(read.goLive, { name: l.name, number: num?.e164, testCallsOn: gl.testCallsOn });
+    const v = nextStepView(read.goLive, { name: l.name, number: num?.e164, numberActive: num?.status === "active", testCallsOn: gl.testCallsOn });
     const act = { phone: () => onTab("phone"), transfers: () => setDialog({ kind: "transfers" }), greeting: () => setDialog({ kind: "greeting" }),
       knowledge: () => setDialog({ kind: "knowledge" }), test_call: () => setDialog({ kind: "test_call" }), go_live: () => setDialog({ kind: "go_live" }) }[v.action];
     const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live"].includes(v.action)));

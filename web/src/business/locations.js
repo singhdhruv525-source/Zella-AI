@@ -142,11 +142,13 @@ export function goLiveView(st) {
 
 // The next unfinished step in words, and the one action this page has for it (null when the page has none: the step
 // is done elsewhere, by someone else, or behind a switch that is off)
-export function nextStepView(st, { name, number, testCallsOn }) {
+export function nextStepView(st, { name, number, numberActive = false, testCallsOn }) {
   if (st?.ready) return { title: `${name} is ready to go live`, body: "Every go live check is done, including the owner's sign off.", action: "go_live", button: "Go live" };
   const num = number ? formatPhone(number) : "its number";
   switch (st?.next) {
-    case "number": return { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone & integrations.", action: "phone", button: "Open Phone & integrations" };
+    case "number": return number && !numberActive
+      ? { title: `${name}'s number isn't active yet`, body: `${num} is assigned to ${name} but isn't active, so it can't take calls yet. Turn it on, or forward it and verify it, on Phone & integrations.`, action: "phone", button: "Open Phone & integrations" }
+      : { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone & integrations.", action: "phone", button: "Open Phone & integrations" };
     case "hours": return { title: "Hours aren't set", body: `Set the business's hours on Hours & services, or change them here for ${name}.`, action: null };
     case "transfers": return { title: "No transfer number yet", body: "Add the number calls go to when a caller asks for a person.", action: "transfers", button: "Edit transfers" };
     case "greeting": return { title: "No greeting yet", body: `Write what callers hear when ${name} answers.`, action: "greeting", button: "Edit greeting" };

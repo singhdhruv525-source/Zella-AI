@@ -2503,6 +2503,10 @@ location, staff per location, a location's history of changes, moving appointmen
 server refuses the close while any are left), choosing the number while adding, and editors for hours, closed days,
 services and address. These show as "Not available yet" or plain words, never as 0 (UX-1).
 
+Open gap in the server (reported 2 Dec 2026): the go-live texting step reads `texting_registrations`, which no file
+creates, so it is always "not recorded" and to do. No location can pass every check, so `zella_location_go_live`
+can never succeed, and a live location shows 9 of 10 checks done. The screens show this as it is.
+
 ## 27. Role and permission matrix (business roles)
 
 ✓ = allowed · R = read only · A = only items assigned to them or their team · — = not allowed.
