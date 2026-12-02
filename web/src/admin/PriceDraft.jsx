@@ -135,11 +135,11 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   if (step === "edit") {
     return (
       <div className="po-stack">
-        <AreaTop area="plans" title={`Price list ${label}, draft`} sub="Only the owner can edit this. Nothing changes for businesses while it's a draft.">
+        <AreaTop title={`Price list ${label}, draft`} sub="Only the owner can edit this. Nothing changes for businesses while it's a draft.">
           <button type="button" className="po-link" onClick={leave}>Back to plans</button>
           <button type="button" className="owner-secondary-button" onClick={discard} disabled={busy}>Discard draft</button>
         </AreaTop>
-        <p className="po-note"><b>Add ons, packs and overage</b>aren't edited in a draft yet. Plan fees and the main limits are.</p>
+        <p className="po-note"><b>Add ons, packs and overage</b> aren't edited in a draft yet. Plan fees and the main limits are.</p>
         <div className="po-epgrid">
           {Object.keys(base).map((code) => {
             const name = catalog.plans.find((p) => p.code === code)?.name ?? tierOf(code);
@@ -182,10 +182,10 @@ export default function PriceDraft({ catalog, counts, onClose }) {
     const n = local ? changes.length : (review.changes ?? []).length;
     return (
       <div className="po-stack">
-        <AreaTop area="plans" title={`Review ${label}`} sub={`${n} ${n === 1 ? "change" : "changes"} on ${planCount} ${planCount === 1 ? "plan" : "plans"}.`}>
+        <AreaTop title={`Review ${label}`} sub={`${n} ${n === 1 ? "change" : "changes"} on ${planCount} ${planCount === 1 ? "plan" : "plans"}.`}>
           <button type="button" className="po-link" onClick={() => { setStep("edit"); setError(""); }}>Back to the draft</button>
         </AreaTop>
-        {local && <p className="po-note" role="alert"><b>Not saved.</b>The draft wasn't started on the server, so these changes can't be published. {status.text.replace(/^The draft wasn't started, so nothing you type here is saved\. /, "")}</p>}
+        {local && <p className="po-note" role="alert"><b>Not saved.</b> The draft wasn't started on the server, so these changes can't be published. {status.text.replace(/^The draft wasn't started, so nothing you type here is saved\. /, "")}</p>}
         {n === 0 ? <div className="po-card"><h3>No changes yet</h3><p className="po-muted po-m0">Go back to the draft and change a value first.</p></div>
           : local ? groupLocal(changes).map((g) => <ChangeCard key={g.code} code={g.code} title={g.plan} sub={businessLine(counts, g.code)} changes={g.changes} />)
             : rows.map((r) => <ChangeCard key={r.code} code={r.code} title={r.plan} sub={r.businesses} changes={r.changes} />)}
@@ -210,7 +210,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
 
   return (
     <div className="po-stack">
-      <AreaTop area="plans" title={`Price list ${label}, published`} sub="Recorded with your name and the time." />
+      <AreaTop title={`Price list ${label}, published`} sub="Recorded with your name and the time." />
       <div className="po-pub" role="status"><span className="po-v">{label}</span><div><b>Published</b><p className="po-m0">{done}</p></div></div>
       <HistoryFold history={history} open onRestored={(t) => onClose(t)} />
       <div className="po-savebar"><span className="po-msg">Plan cards show the new prices once you're back.</span><button type="button" className="owner-primary-button" onClick={() => { dirty.current = false; onClose(done); }}>Back to plans</button></div>

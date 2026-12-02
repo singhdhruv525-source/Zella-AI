@@ -16,7 +16,7 @@ import { statValueClass } from "./admin/adminOps";
 import { isUnknownAction } from "./businessList.js";
 import { AreaTop } from "./admin/PlansHome";
 import { NewOffer, OfferCards, OfferTop, PaymentsNote } from "./admin/OffersDesk";
-import { offerValue } from "./admin/offersDesk.js";
+import { offerValue, stateAction } from "./admin/offersDesk.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
 import { blankOffer, offerReady, offerCountsFrom, readOffersPage, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
@@ -273,7 +273,7 @@ export default function OffersPage({ onOpenBusiness }) {
             onCreated={async (id, msg) => { setEditing(null); say(msg); await load(); setOpenId(id); }} />
         ) : shown ? (
           <div className="po-stack">
-            <AreaTop area="offers" title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()}>
+            <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()}>
               <button type="button" className="po-link" onClick={back}>Back to all offers</button>
             </AreaTop>
             <OfferTop key={shown.id} row={shown.offer} me={list?.me ?? userId} isOwner={isOwner} canManage={canManageBilling} paymentsOn={caps.billing === true}
@@ -286,6 +286,7 @@ export default function OffersPage({ onOpenBusiness }) {
               canManageBilling={canManageBilling}
               lookups={lookups}
               onBack={null}
+              heroAction={stateAction(shown.offer, { isOwner, canManage: canManageBilling })?.action ?? ""}
               onEdit={(id) => setEditing({ id })}
               onChanged={load}
               onOpenBusiness={onOpenBusiness}
@@ -293,7 +294,7 @@ export default function OffersPage({ onOpenBusiness }) {
           </div>
         ) : (
           <div className="po-stack">
-            <AreaTop area="offers" title="Offers" sub="Promotions for many businesses. One discount a year each.">
+            <AreaTop title="Offers" sub="Promotions for many businesses. One discount a year each.">
               {isOwner && (
                 <button type="button" className="owner-primary-button" onClick={() => setEditing({})}><Icon name="add" size="sm" />New offer</button>
               )}
@@ -660,7 +661,7 @@ const REDEMPTION = {
 
 // The chosen offer, in the desk's right column (or on its own with Back on a phone). Every action is the server's
 // (zella_offer_transition, zella_offer_apply_admin, zella_offer_set_redemption) and shows only to a Zella Voice owner.
-function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, onEdit, onChanged, onOpenBusiness }) {
+function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroAction = null, onBack, onEdit, onChanged, onOpenBusiness }) {
   const mayChange = isOwner;
   // pause, end and archive stay open to every billing.manage admin; the rest is a Zella Voice owner's
   const mayRun = mayChange || canManageBilling;
@@ -721,7 +722,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, 
       const res = await rpc("zella_offer_apply_admin", { p_offer_id: offerId, p_business_id: applyTo, p_note: applyNote, p_idempotency_key: newIdempotencyKey("admin") });
       // only what the server confirmed; while payments are off nothing is charged, and the words say so (NN-11)
       const later = "No offer is taken off any charge yet.";
-      if (res?.ok) setResult(res.repeat ? "This was already applied. Nothing new was recorded." : `Applied and recorded. ${later}`);
+      if (res?.ok) setResult(res.repeat ? "This was already given. Nothing new was recorded." : `Given and recorded. ${later}`);
       // one_per_year: the database's own words (one discount a year); anything else in its words too
       else setError(`${res?.message ?? "Couldn't apply this offer"}. Nothing was changed.`.replace("..", "."));
       setApplyTo("");
@@ -785,14 +786,16 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, 
     <section className="sp-preview sp-docpanel pd-panel" role="region" aria-labelledby="pd-offer-title">
       <header className="sp-doc-head">
         {onBack && <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Offers</button>}
-        <h2 id="pd-offer-title" tabIndex={-1} ref={titleRef}>{o.name}</h2>
+        <h2 id="pd-offer-title" tabIndex={-1} ref={titleRef}>{heroAction !== null ? "Terms, claims and history" : o.name}</h2>
       </header>
       <div className="of-detail">
-        <div className="of-detail-top">
-          {statusPill(s)}
-          <span className="of-summary">{o.summary}</span>
-          {o.code && <span className="of-code">Code {o.code}</span>}
-        </div>
+        {heroAction === null && (
+          <div className="of-detail-top">
+            {statusPill(s)}
+            <span className="of-summary">{o.summary}</span>
+            {o.code && <span className="of-code">Code {o.code}</span>}
+          </div>
+        )}
         {o.description && <p>{o.description}</p>}
 
         <dl className="op-facts">
@@ -816,13 +819,15 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, 
         {result && <div className="owner-form-success" role="status">{result}</div>}
 
         {(mayChange || actions.length > 0) && (
+        <details className="po-fold of-more" open={heroAction === null}>
+        <summary>{heroAction === null ? "Actions" : "More actions"}</summary>
         <div className="ic-actions of-actions">
           {mayChange && (
             <button type="button" className="owner-secondary-button" onClick={() => onEdit(offerId)} disabled={busy || s === "archived"}>
               {s === "draft" ? "Edit" : "Edit wording"}
             </button>
           )}
-          {actions.map((a) => (
+          {actions.filter((a) => a.action !== heroAction).map((a) => (
             <button key={a.action} type="button" disabled={busy}
               className={a.danger ? "owner-secondary-button sp-quiet-danger" : "owner-secondary-button"}
               onClick={() => (a.needsNote || a.danger || a.action === "approve" || a.action === "submit" ? setAsk(a) : act(a.action))}>
@@ -830,6 +835,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, 
             </button>
           ))}
         </div>
+        </details>
         )}
 
         {ask && mayRun && (
@@ -859,7 +865,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, 
 
         {mayChange && s === "active" && (o.channels ?? []).some((c) => c === "sales" || c === "dashboard") && (
           <div className="wiz-section">
-            <div className="wiz-section-head"><div><h3>Apply to a business</h3><p>For negotiated deals. The business must still qualify.</p></div></div>
+            <div className="wiz-section-head"><div><h3>Give this offer to a business</h3><p>For a business that qualifies but couldn't claim it. For a negotiated price, use the setup discount in the business's setup.</p></div></div>
             {lookups.error && <p className="owner-form-error" role="alert">The list of businesses couldn't be loaded: {lookups.error}</p>}
             <div className="owner-form-grid">
               <label className="owner-field">
@@ -876,16 +882,16 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, onBack, 
             </div>
             {confirmApply ? (
               <div className="bd-confirm" role="group" aria-labelledby="pd-apply-title">
-                <h3 id="pd-apply-title">Apply {o.name} to {lookups.businesses.find((b) => b.id === applyTo)?.name ?? "this business"}?</h3>
+                <h3 id="pd-apply-title">Give {o.name} to {lookups.businesses.find((b) => b.id === applyTo)?.name ?? "this business"}?</h3>
                 <p>{o.summary}. The database checks the business still qualifies and records who gave it. No offer is taken off any charge yet.</p>
                 <div className="ic-actions">
                   <button type="button" className="owner-secondary-button" onClick={() => setConfirmApply(false)} disabled={busy}>Go back</button>
-                  <button type="button" className="owner-primary-button" disabled={busy || !applyTo} onClick={apply}>{busy ? "Applying…" : "Yes, apply it"}</button>
+                  <button type="button" className="owner-primary-button" disabled={busy || !applyTo} onClick={apply}>{busy ? "Giving…" : "Yes, give the offer"}</button>
                 </div>
               </div>
             ) : (
               <div className="ic-actions">
-                <button type="button" className="owner-secondary-button" disabled={busy || !applyTo} onClick={() => setConfirmApply(true)}>Apply offer</button>
+                <button type="button" className="owner-secondary-button" disabled={busy || !applyTo} onClick={() => setConfirmApply(true)}>Give offer</button>
               </div>
             )}
           </div>

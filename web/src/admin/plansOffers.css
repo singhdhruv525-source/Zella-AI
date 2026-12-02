@@ -31,7 +31,7 @@
 .po-views button[aria-selected="true"] { border-color: var(--zella-live); }
 .po-views button:focus-visible { outline: none; box-shadow: var(--zella-focus); }
 .po-note { background: var(--zella-subtle); border-radius: var(--zella-radius-card); padding: var(--zella-space-3) var(--zella-space-4); font-size: var(--zella-text-base); margin: 0; }
-.po-note b { margin-right: 6px; }
+
 
 /* the big numbers */
 .po-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--zella-space-3); }
@@ -246,6 +246,8 @@ details.po-fold > summary:focus-visible { outline: none; box-shadow: var(--zella
   .po-acts > button, .po-hero > button, .po-savebar > button, .po-top > .owner-primary-button { flex: 1; width: 100%; }
   .po-seg button, .po-link, .po-copy, .po-views button, .po-rnav button, .po-kind label, .po-step button, .po-add, .po-open { min-height: 44px; }
   .po-step button { width: 44px; height: 44px; }
+  :is(.po-ao, .po-card, .po-savebar, .po-stack) :is(.owner-primary-button, .owner-secondary-button) { min-height: 44px; }
+  .po-inp input, .po-inp select { min-height: 36px; }
   .po-aitem { grid-template-columns: minmax(0, 1fr); }
   .po-aitem > :last-child { justify-self: start; }
   .po-row { grid-template-columns: 32px minmax(0, 1fr) auto; }
@@ -258,3 +260,4 @@ details.po-fold > summary:focus-visible { outline: none; box-shadow: var(--zella
   .po-hero .po-val, .po-sumcard .po-val, .po-pub .po-v { font-size: var(--zella-text-hero); }
 }
 @media (prefers-reduced-motion: no-preference) { .po-pcard { transition: transform 0.15s; } .po-pcard:hover { transform: translateY(-2px); } }
+.po-agroup .po-picker { margin: 0 0 var(--zella-space-3); background: var(--zella-alt); }

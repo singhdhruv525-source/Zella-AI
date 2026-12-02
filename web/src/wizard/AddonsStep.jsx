@@ -6,7 +6,7 @@
 // every rule again and records the step. Self-contained: the wizard adds it with one line,
 //   {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setStepDirty} />}
 // Rules and words: wizard/addonsRules.js.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../admin/plansOffers.css";
 import { callOwnerFunction } from "./api";
 import { isUnknownAction } from "../businessList.js";
@@ -157,18 +157,20 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
             {g.items.map((i) => {
               const q = Number(sel[i.code]) || 0;
               return (
-                <div key={i.code} className={`po-aitem${i.pickable ? "" : " is-off"}`}>
+                <Fragment key={i.code}>
+                <div className={`po-aitem${i.pickable ? "" : " is-off"}`}>
                   <span><b>{i.name}</b><span className="po-pr">{i.pickable ? i.price : i.note ?? ""}</span></span>
                   {!i.pickable ? <span className={`po-pill${/^Included/.test(i.state) ? " is-inc" : ""}`}>{i.state}</span>
                     : i.stepper ? <Stepper name={i.name} value={q} max={i.max} room={stepLimit(catalog, tier, sel, i.code)} onChange={(n) => setQ(i.code, n)} />
                       : <button type="button" className="po-add" aria-pressed={q > 0} disabled={q === 0 && stepLimit(catalog, tier, sel, i.code) === 0}
                         aria-label={`${q ? "Remove" : "Add"} ${i.name}`} onClick={() => setQ(i.code, q ? 0 : 1)}>{q ? "Added" : "Add"}</button>}
                 </div>
+                {i.code === "extra_phone_number" && <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={(n) => { setNumbers(n); setMsg({ text: "", bad: false }); }} />}
+                </Fragment>
               );
             })}
           </section>
         ))}
-        <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} />
         <div className="po-savebar">
           <span className={`po-msg${msg.bad ? " is-bad" : ""}`} role="status">{msg.text || (dirty ? "Unsaved changes." : "Nothing changed since the last save.")}</span>
           <button type="button" className="owner-primary-button" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save add ons"}</button>

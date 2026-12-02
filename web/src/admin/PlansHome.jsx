@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
-import { navigate } from "../router";
 import { planFacts, readPriceList } from "./priceList.js";
 import {
   approverRows, bigNumbers, decideRefusal, decideText, grantText, planBusinessRows, planCards, planDetailNav,
@@ -40,14 +39,11 @@ export function PlanArt({ tier }) {
   );
 }
 
-// the one row of navigation: Plans | Offers, the slim head, and at most one action
-export function AreaTop({ area, title, sub, children }) {
+// the slim head of a view: its title, one grey line and at most one action (the shell's section switch already says
+// Plans or Offers, so this doesn't repeat it)
+export function AreaTop({ title, sub, children }) {
   return (
     <div className="po-top">
-      <nav className="po-seg" aria-label="Plans and offers">
-        <button type="button" aria-current={area === "plans" ? "page" : "false"} onClick={() => area !== "plans" && navigate("/plans")}>Plans</button>
-        <button type="button" aria-current={area === "offers" ? "page" : "false"} onClick={() => area !== "offers" && navigate("/offers")}>Offers</button>
-      </nav>
       <h2>{title}</h2>
       <span className="po-sub po-muted">{sub}</span>
       {children}
@@ -106,7 +102,7 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
   }
   return (
     <div className="po-stack">
-      <AreaTop area="plans" title="Plans" sub={catalog?.catalog_version ? `Price list ${catalog.catalog_version}. Only the owner changes prices.` : "Only the owner changes prices."}>
+      <AreaTop title="Plans" sub={catalog?.catalog_version ? `Price list ${catalog.catalog_version}. Only the owner changes prices.` : "Only the owner changes prices."}>
         {isOwner && <button type="button" className="owner-secondary-button" onClick={() => onEditPriceList(catalog, totals?.by_tier)} disabled={!catalog}>{editLabel || "Edit price list"}</button>}
       </AreaTop>
       {error && (
@@ -230,8 +226,8 @@ function Approvers({ list, onChanged }) {
   const count = rows ? rows.filter((r) => r.state === "Approver").length : 0;
   return (
     <details className="po-fold">
-      <summary>Approvers{rows ? ` (${count} besides owners)` : ""}</summary>
-      <p className="po-muted po-m0">Approvers decide discounts above 10% and Custom prices. Nobody approves their own request. {count === 0 && rows ? "No other admin can approve yet, so your own requests wait. Make one an approver here." : ""}</p>
+      <summary>Approvers{rows && rows.some((r) => r.state === "Approver" || r.state === "Not an approver") ? ` (${count} besides owners)` : ""}</summary>
+      <p className="po-muted po-m0">Approvers decide discounts above 10% and Custom prices. Nobody approves their own request. {count === 0 && rows?.some((r) => r.state === "Not an approver") ? "No other admin can approve yet, so your own requests wait. Make one an approver here." : ""}</p>
       {msg && <p role="status">{msg}</p>}
       {!rows ? <p className="po-muted">The list of admins didn't load.</p> : (
         <div className="po-rows">
@@ -294,7 +290,7 @@ function PlanDetail({ catalog, tier, card, onBack, onOpenBusiness }) {
   };
   return (
     <div className="po-stack">
-      <AreaTop area="plans" title={card?.name ?? tier} sub={card ? `${card.from ? "From " : ""}${card.price} a month, ${card.count}` : ""}>
+      <AreaTop title={card?.name ?? tier} sub={card ? `${card.from ? "From " : ""}${card.price} a month, ${card.count}` : ""}>
         <button type="button" className="po-link" onClick={onBack}>Back to all plans</button>
       </AreaTop>
       <div className={`po-det ${tierClass(tier)}`}>

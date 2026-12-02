@@ -30,7 +30,7 @@ export function StateMark({ status }) {
 const paymentsLine = (on) => (on ? PAYMENTS_ON_OFFERS : PAYMENTS_OFF_OFFERS);
 export function PaymentsNote({ on }) {
   const [b, ...rest] = paymentsLine(on).split(". ");
-  return <p className="po-note" role="note"><b>{b}.</b>{rest.join(". ")}</p>;
+  return <p className="po-note" role="note"><b>{b}.</b> {rest.join(". ")}</p>;
 }
 
 // a coupon code with Copy: a click copies it; if the browser refuses, the code is selected to copy by hand
@@ -333,7 +333,7 @@ export function NewOffer({ taken, start: startWith, onCancel, onCreated }) {
   return (
     <div className="po-stack">
       <div className="po-top"><h2>New offer</h2><span className="po-sub po-muted">Only the owner can create offers. Nothing goes live until it's submitted.</span><button type="button" className="po-link" onClick={cancel}>Cancel</button></div>
-      <p className="po-note"><b>Two rules apply.</b>A business with a setup discount can't use a code or claim an offer. No offer is taken off any charge yet.</p>
+      <p className="po-note"><b>Two rules apply.</b> A business with a setup discount can't use a code or claim an offer. No offer is taken off any charge yet.</p>
       <section className="po-card"><div className="po-fgrid">{field("Name", "name", { autoComplete: "off", maxLength: 120 })}
         <div className="po-field"><span>Shown to businesses as</span><span className="po-muted po-mt">{f.name.trim() || "The name you type"}</span></div></div></section>
       <section className="po-card">
