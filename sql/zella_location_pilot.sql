@@ -1,0 +1,124 @@
+-- Zella Voice: locations, step 3. The LO14 pilot switch: Locations works for one business only, named by the owner or
+-- the partner, and only while the "Locations pilot" live switch is on, which needs both of them (AA2, AA13).
+-- Until then nothing about a business can change: no business can add a second location (step 4 asks
+-- zella_location_pilot_on first), and no receptionist reads anything of a location.
+-- Purpose:
+--   1. The switch: live switch catalog key locations_pilot_enabled, off (platform_settings false). Turning it on and off
+--      goes through the existing live switch functions (sql/zella_live_switches.sql, sql/zella_platform_approvers.sql):
+--      on needs the owner and the partner, off is the owner or the partner (AA12). Nothing is copied here (ARC-7).
+--   2. The pilot business: platform_settings locations_pilot_business, set by zella_location_pilot_set(business, reason)
+--      only by the owner or the partner (zella_platform_is_approver) with a two step sign in, only while the switch is
+--      off, and only for a business that is (LO14, AA11, I4): on an Apex plan, in an industry that is known and not
+--      regulated (industries.sensitive, plus insurance and childcare by name, the BIZ-8 list), with the locations
+--      migration in place for at least 14 days (the main locations' creation time; "runs silently for 2 weeks").
+--      Clearing it (business null) is also theirs. Audited (location.pilot_set, location.pilot_cleared).
+--   3. zella_location_pilot_on(business): true only when the switch is on, this is the named business, and it still
+--      passes every rule above except the 14 days (checked once, when named). Fails closed (SEC-9). Server helper.
+--   4. zella_location_pilot_state(): the switch, the named business, its eligibility in words, for platform admins
+--      with businesses.view and a two step sign in.
+-- Dependencies: sql/zella_locations.sql, sql/zella_pricing_v11.sql (tiers), sql/zella_live_switches.sql and
+-- sql/zella_platform_approvers.sql (built, not applied: apply those first).
+-- Proof that no receptionist changed during the 2 weeks (a before and after comparison of each business's assistant
+-- configuration) is an operational check the owner runs; it is not automated here.
+-- Version guard (DB-3): every function here must be absent or exactly this file's. Safe to run twice; the switch is
+-- never turned on by this file. Verify: tests/location_pilot/run.sh. Rollback: sql/rollback/zella_location_pilot_rollback.sql.
+-- Needs the owner's approval before it is applied to production (NN-4).
+begin;
+
+do $$
+declare f record;
+  owned constant jsonb := '{
+    "public.zella_location_pilot_problem(uuid,boolean)": "696487717d88c89664ed7ee7dc533911",
+    "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
+    "public.zella_location_pilot_set(uuid,text)": "9c6e3b6dca190cd8e1b2882de40b663c",
+    "public.zella_location_pilot_state()": "94b31a1092f5e48a017f0f09bf4650bd"
+  }';
+begin
+  if to_regclass('public.locations') is null or to_regclass('public.live_switch_catalog') is null
+     or to_regprocedure('public.zella_platform_is_approver(uuid)') is null or to_regprocedure('public.zella_billing_plan_current(uuid)') is null
+     or to_regclass('public.pricing_plans') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_locations.sql, sql/zella_pricing_v11.sql, sql/zella_live_switches.sql and sql/zella_platform_approvers.sql first';
+  end if;
+  for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
+      raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
+    end if;
+  end loop;
+end $$;
+
+insert into public.live_switch_catalog (key, sort) values ('locations_pilot_enabled', 180) on conflict (key) do nothing;
+insert into public.platform_settings (key, value) values ('locations_pilot_enabled', 'false'::jsonb) on conflict (key) do nothing;
+insert into public.platform_settings (key, value) values ('locations_pilot_business', 'null'::jsonb) on conflict (key) do nothing;
+
+-- the first rule a business breaks, or null. p_naming: also the 14 days since the migration
+create or replace function public.zella_location_pilot_problem(p_business uuid, p_naming boolean)
+returns text language plpgsql stable security definer set search_path = public as $$
+declare v_slug text; v_sensitive boolean; v_tier text; v_since timestamptz;
+begin
+  if p_business is null or not exists (select 1 from public.businesses b where b.id = p_business) then return 'PILOT_UNKNOWN_BUSINESS'; end if;
+  if exists (select 1 from public.businesses b where b.id = p_business and (b.cancelled_at is not null or b.suspended_at is not null or not b.is_active)) then
+    return 'PILOT_BUSINESS_NOT_ACTIVE';
+  end if;
+  select i.slug, i.sensitive into v_slug, v_sensitive from public.businesses b join public.industries i on i.id = b.industry_id where b.id = p_business;
+  if v_slug is null then return 'PILOT_INDUSTRY_UNKNOWN'; end if;
+  if v_sensitive or v_slug in ('healthcare', 'dental', 'legal', 'financial-services', 'insurance', 'childcare') then return 'PILOT_REGULATED'; end if;
+  v_tier := (public.zella_billing_plan_current(p_business)).tier;
+  if v_tier is distinct from 'apex' then return 'PILOT_NOT_APEX'; end if;
+  if p_naming then
+    select min(l.created_at) into v_since from public.locations l where l.is_main;
+    if v_since is null or v_since > now() - interval '14 days' then return 'PILOT_TOO_EARLY'; end if;
+  end if;
+  return null;
+end $$;
+revoke all on function public.zella_location_pilot_problem(uuid, boolean) from public, anon, authenticated;
+
+create or replace function public.zella_location_pilot_on(p_business uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'locations_pilot_enabled'), false)
+     and coalesce((select value #>> '{}' from public.platform_settings where key = 'locations_pilot_business') = p_business::text, false)
+     and public.zella_location_pilot_problem(p_business, false) is null;
+$$;
+revoke all on function public.zella_location_pilot_on(uuid) from public, anon, authenticated;
+
+create or replace function public.zella_location_pilot_set(p_business uuid, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_reason text; v_old text; v_problem text;
+begin
+  if auth.uid() is null or not public.zella_platform_is_approver(auth.uid()) or not public.zella_mfa_satisfied() then raise exception 'NOT_ALLOWED'; end if;
+  v_reason := public.zella_admin_reason(p_reason);
+  select value #>> '{}' into v_old from public.platform_settings where key = 'locations_pilot_business' for update;
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'locations_pilot_enabled'), false) then
+    raise exception 'PILOT_SWITCH_ON' using hint = 'Turn the Locations pilot switch off first.';
+  end if;
+  if p_business is not null then
+    v_problem := public.zella_location_pilot_problem(p_business, true);
+    if v_problem is not null then raise exception '%', v_problem; end if;
+  end if;
+  update public.platform_settings set value = coalesce(to_jsonb(p_business::text), 'null'::jsonb), updated_at = now() where key = 'locations_pilot_business';
+  perform public.zella_actor_audit(auth.uid(), case when p_business is null then 'location.pilot_cleared' else 'location.pilot_set' end,
+    'platform_setting', null, p_business, jsonb_build_object('business', v_old),
+    jsonb_build_object('business', p_business, 'reason', v_reason, 'by', public.zella_platform_approver_kind(auth.uid())));
+  return public.zella_location_pilot_state();
+end $$;
+revoke all on function public.zella_location_pilot_set(uuid, text) from public, anon;
+grant execute on function public.zella_location_pilot_set(uuid, text) to authenticated;
+
+create or replace function public.zella_location_pilot_state()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_biz uuid; v_on boolean;
+begin
+  if auth.uid() is null or not (public.zella_admin_can('businesses.view') or public.zella_platform_is_approver(auth.uid())) or not public.zella_mfa_satisfied() then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  v_biz := nullif((select value #>> '{}' from public.platform_settings where key = 'locations_pilot_business'), '')::uuid;
+  v_on := coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'locations_pilot_enabled'), false);
+  return jsonb_build_object('switch_on', v_on, 'business_id', v_biz,
+    'business_name', (select b.name from public.businesses b where b.id = v_biz),
+    'problem', case when v_biz is not null then public.zella_location_pilot_problem(v_biz, false) end,
+    'active', v_biz is not null and public.zella_location_pilot_on(v_biz),
+    'silent_since', (select min(l.created_at) from public.locations l where l.is_main));
+end $$;
+revoke all on function public.zella_location_pilot_state() from public, anon;
+grant execute on function public.zella_location_pilot_state() to authenticated;
+
+commit;

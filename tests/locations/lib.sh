@@ -42,10 +42,27 @@ U=d1000000-0000-0000-0000-0000000000
 # (businesses.view), 09 platform manager (businesses.manage), 10 partner, 11 admin B
 loc_people() {
   q "insert into auth.users (id, email, invited_at) select ('${U}' || lpad(i::text, 2, '0'))::uuid, 'person' || i || '@locations.test', now() from generate_series(1, 11) i" > /dev/null
-  q "insert into public.platform_admins (user_id, role) values ('${U}07','zella_owner'), ('${U}08','support_admin'), ('${U}09','platform_operations'), ('${U}10','zella_owner')" > /dev/null
+  q "insert into public.platform_admins (user_id, role) values ('${U}07','zella_owner'), ('${U}08','support_admin'), ('${U}09','platform_operations'), ('${U}10','read_only_admin')" > /dev/null
   q "delete from public.platform_role_permissions where role in ('support_admin','platform_operations');
      insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.view'), ('platform_operations','businesses.view'), ('platform_operations','businesses.manage')" > /dev/null
 }
 mkbiz() { q "insert into public.businesses (name, onboarding_status, timezone) values ('$1', 'active', '${2:-America/New_York}') returning id" | head -1; }
 member() { q "insert into public.business_members (business_id, user_id, role, status) values ('$1','$2','$3','active') returning id" | head -1; }
 loc_done() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
+# as the server (service_role), for the live switch functions that take a verified actor
+srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | head -1; }
+industry() { q "update public.businesses set industry_id = (select id from public.industries where slug = '$2') where id = '$1'" > /dev/null; }
+plan() { # business tier [locations included]
+  q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
+     phone_numbers, locations, languages, idempotency_key, values_hash, created_by)
+     values ('$1', coalesce((select max(version) + 1 from public.business_plans where business_id = '$1'), 1), '$2', 'monthly', 109900, 0, 100, 100, 100, 5, ${3:-1}, ${3:-1}, array['en'],
+             'loc-' || gen_random_uuid(), 'h', '${U}07')" 2>&1 | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | grep -v '^$' | head -1
+}
+# names the business as the pilot and turns the switch on with the owner (07) and the partner (10)
+pilot_on() {
+  q "update public.locations set created_at = created_at - interval '15 days' where is_main" > /dev/null
+  srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
+  as "${U}07" "select public.zella_location_pilot_set('$1', 'Pilot business chosen by the owner')" aal2 > /dev/null
+  local id; id=$(srv "select public.zella_live_switch_request_on('${U}07', 'locations_pilot_enabled', null, 'Start the Locations pilot')")
+  srv "select public.zella_live_switch_decide('${U}10', '$id', true, 'ON', 'Partner agrees')" > /dev/null
+}
