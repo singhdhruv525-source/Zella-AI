@@ -13,6 +13,10 @@ import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
 import { Facts, PAGE, can, friendlyError, rpc } from "./admin/adminOps";
 import BillingRecords from "./admin/BillingRecords";
+import PriceList from "./admin/PriceList";
+import PlansHome from "./admin/PlansHome";
+import PriceDraft from "./admin/PriceDraft";
+import { SECTION_KEYS } from "./admin/priceList.js";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
@@ -29,8 +33,24 @@ function EmptyValue({ label = "Not set" }) {
   return <span className="empty-value">{label}</span>;
 }
 
+// The two views of the Plans area: each business's plan, and the owner's price list (read only)
+const VIEWS = [["home", "Overview"], ["businesses", "Businesses"], ["prices", "Price list"]];
+
 export default function PlansPage({ onOpenBusiness }) {
   const wide = useMedia(WIDE);
+  // a link to a price list section (/plans#limits) opens the Price list tab there
+  const [view, setView] = useState(() => { try { return SECTION_KEYS.includes(window.location.hash.slice(1)) ? "prices" : "home"; } catch { return "home"; } });
+  const viewKeys = (e) => {
+    const to = chipMove(VIEWS.findIndex(([k]) => k === view), VIEWS.length, e.key);
+    if (to === null) return;
+    e.preventDefault();
+    setView(VIEWS[to][0]);
+    e.currentTarget.querySelectorAll('[role="tab"]')[to]?.focus();
+  };
+  const prices = view !== "businesses";   // the head's count, Refresh and payments line belong to the Businesses view
+  const [draftOf, setDraftOf] = useState(null);   // { catalog, counts } while the owner edits the price list (O5)
+  const [homeKey, setHomeKey] = useState(0);
+  const [homeSaid, setHomeSaid] = useState("");
   const [me, setMe] = useState(null);
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
@@ -180,9 +200,10 @@ export default function PlansPage({ onOpenBusiness }) {
       <div className="sp-bpage-head sp-vdesk-head">
         <div className="sp-vdesk-title">
           <h1 className="sp-bpage-title">Plans and offers</h1>
-          <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>
+          {/* the business count and the payments line belong to the Businesses view, not the price list */}
+          {!prices && <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>}
         </div>
-        <div className="pd-head-actions">
+        {!prices && <div className="pd-head-actions">
           {loadedAt && <span className="pp-updated">{state === "stale" ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
           <button type="button" className="owner-secondary-button" onClick={refresh} disabled={listLoading}>
             <Icon name="refresh" size="sm" />{listLoading ? "Loading…" : "Refresh"}
@@ -190,12 +211,27 @@ export default function PlansPage({ onOpenBusiness }) {
           {canEditCatalog && !editing && (
             <button type="button" className="owner-primary-button" onClick={() => startEdit({ ...EMPTY_PLAN })} disabled={busy}><Icon name="add" size="sm" />New shared plan</button>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* the one payments line; plans_page will say whether payments are on (today's list can't, and they are off) */}
-      <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>
+      {!prices && <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>}
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
+
+      <div className="op-tabs op-gap pd-tabs" role="tablist" aria-label="Plans area" onKeyDown={viewKeys}>
+        {VIEWS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`pd-view-${k}`} aria-controls="pd-view" aria-selected={view === k} tabIndex={view === k ? 0 : -1}
+            className={view === k ? "active" : ""} onClick={() => setView(k)}>{label}</button>
+        ))}
+      </div>
+
+      {view === "home" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-home">
+        {homeSaid && <div className="ic-notice op-gap" role="status">{homeSaid}</div>}
+        {draftOf && me?.role === "zella_owner"
+          ? <PriceDraft catalog={draftOf.catalog} counts={draftOf.counts} onClose={(said) => { setDraftOf(null); setHomeSaid(said); setHomeKey((k) => k + 1); }} />
+          : <PlansHome key={homeKey} me={me} isOwner={me?.role === "zella_owner"} onOpenBusiness={onOpenBusiness}
+            onEditPriceList={(catalog, counts) => { setHomeSaid(""); setDraftOf({ catalog, counts }); }} />}
+      </div> : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
 
       {editing && (
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">
@@ -357,11 +393,13 @@ export default function PlansPage({ onOpenBusiness }) {
         )}
       </section>
 
+      </div>}
+
       {/* Payments (invoices, refunds, disputes) stays reachable here until Stripe is connected, folded away */}
-      <details className="owner-panel op-gap pd-payments-records">
+      {!prices && <details className="owner-panel op-gap pd-payments-records">
         <summary>Payment records from Stripe</summary>
         <BillingRecords onOpenBusiness={onOpenBusiness} me={me} />
-      </details>
+      </details>}
     </section>
   );
 }

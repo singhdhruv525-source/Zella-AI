@@ -9,7 +9,7 @@ import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
 import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
-import { PLATFORM_PERMISSIONS, platformHandlers } from "./platform.ts";
+import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
@@ -3508,7 +3508,8 @@ Deno.serve(withCors(async (req: Request) => {
     // Every active admin may read their own role and permissions (me_admin): without it a restricted role that lacks
     // businesses.view couldn't learn what it is allowed to do. It returns nothing about other people or businesses.
     // ACC-30: an admin's own authenticator and password changes (access.ts SELF_ACTIONS) are allowed for every role too.
-    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
+    // R1: approvals reach the database for every active admin; it lets only an approver decide (platform.ts APPROVER_ACTIONS).
+    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || (APPROVER_ACTIONS as readonly string[]).includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
     if (!allowed && RESTRICTED_ROLES.includes(role)) {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
@@ -3724,7 +3725,9 @@ Deno.serve(withCors(async (req: Request) => {
       if (error instanceof InputError) {
         // a database refusal's stable code (DB-12), when a module kept one, goes back with the words
         const code = (error as { code?: unknown }).code;
-        return respond(typeof code === "string" ? { error: error.message, code } : { error: error.message }, error.status);
+        // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
+        const addon = (error as { addon?: unknown }).addon;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
