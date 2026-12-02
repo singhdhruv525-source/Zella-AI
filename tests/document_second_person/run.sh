@@ -1,0 +1,99 @@
+#!/bin/bash
+# A verification document is decided by someone other than the person who uploaded it, and a regulated industry's
+# document needs two different reviewers to be verified (sql/zella_document_second_person.sql; ADMIN_GAPS #3, gaps-A
+# V-1, owner decision B3; SEC-18).
+#   BEFORE=1 tests/document_second_person/run.sh   the behavior checks on the state before this file (they fail)
+# Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZT_DB:-zt_document_second_person}
+"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+F="$REPO/sql/zella_document_second_person.sql"; RB="$REPO/sql/rollback/zella_document_second_person_rollback.sql"
+prereq() {
+  "${P[@]}" -c "truncate public.industries cascade" > /dev/null 2>&1
+  "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
+  for f in zella_industry_identity zella_admin_documents zella_industry_launch_gate; do
+    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { echo "FAIL needs sql/$f.sql"; exit 1; }
+  done
+}
+prereq
+fn() { q "select md5(pg_get_functiondef('public.zella_admin_document_decide(uuid,text,text,jsonb,text)'::regprocedure))"; }
+state() { echo "$(q "select count(*) from information_schema.columns where table_name = 'business_verification_documents' and column_name in ('first_verified_by','first_verified_at')")/$(q "select count(*) from pg_trigger where tgname = 'zella_document_review_guard_trg'")"; }
+LIVE=$(fn)
+
+if [ -z "${BEFORE:-}" ]; then
+  [ "$(state)" = 0/0 ] || bad "a clean database to start with: $(state)"
+  "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2/1 ] && ok "applies (two columns, one trigger, decide replaced)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+  AFTER=$(fn)
+  "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2/1 ] && [ "$(fn)" = "$AFTER" ] && ok "applies twice, same result" || bad "second apply"
+  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && [ "$(fn)" = "$LIVE" ] && ok "rollback restores zella_admin_document_decide exactly and removes the guard and columns" || bad "rollback: $(state)"
+  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && ok "rollback runs twice" || bad "second rollback"
+  q "create or replace function public.zella_admin_document_decide(p_document_id uuid, p_decision text, p_reason text, p_checks jsonb, p_expected_status text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+  [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(state)" = 0/0 ] && ok "refuses a zella_admin_document_decide it wasn't written for, changing nothing" || bad "version guard"
+  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1; prereq
+  "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
+fi
+
+# people: 1, 5 and 6 Zella Voice owners; 2 an admin role with businesses.manage
+U=c7000000-0000-0000-0000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1','one@docs2.test',now()), ('${U}2','manager@docs2.test',now()), ('${U}5','five@docs2.test',now()), ('${U}6','six@docs2.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin'), ('${U}5','zella_owner'), ('${U}6','zella_owner')" > /dev/null
+q "delete from public.platform_role_permissions where role = 'support_admin'; insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.manage')" > /dev/null
+as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+ALL='{"name_matches":true,"current":true,"readable":true}'
+# decide <user> <doc> <verify|reject> <expected status> [field]: the answer's field (status by default), or the error code
+decide() { local r="null"; [ "$3" = reject ] && r="'The photo is too dark to read'"
+  as "$1" "select public.zella_admin_document_decide('$2', '$3', $r, '$ALL'::jsonb, '$4') ->> '${5:-status}'"; }
+status() { q "select status from public.business_verification_documents where id = '$1'"; }
+
+# businesses (the industry gate is on: insert with it off, these are existing businesses)
+SAL=$(q "select id from public.industries where slug = 'beauty-salon'"); DEN=$(q "select id from public.industries where slug = 'dental'")
+q "alter table public.businesses disable trigger zella_business_industry_gate_trg" > /dev/null
+BS=$(q "insert into public.businesses (name, industry_id, onboarding_status) values ('Glow Salon', '$SAL', 'owner_setup') returning id")
+BD=$(q "insert into public.businesses (name, industry_id, onboarding_status) values ('Smile Dental', '$DEN', 'owner_setup') returning id")
+q "alter table public.businesses enable trigger zella_business_industry_gate_trg" > /dev/null
+[ "$(q "select regulated from public.industries where id = '$DEN'")/$(q "select regulated from public.industries where id = '$SAL'")" = t/f ] || bad "fixture: dental regulated, salon not"
+doc() { q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status, uploaded_by)
+  values ('$1', '$2', '$1/documents/$3', '$3', 'application/pdf', 1000, 'pending_review', $4) returning id"; }
+S1=$(doc "$BS" owner_identity s1.pdf "'${U}1'"); S2=$(doc "$BS" business_registration s2.pdf "'${U}1'"); S3=$(doc "$BS" tax_registration s3.pdf null)
+D1=$(doc "$BD" owner_identity d1.pdf "'${U}1'"); D2=$(doc "$BD" business_registration d2.pdf null); D3=$(doc "$BD" tax_registration d3.pdf null)
+
+# ---- the uploader can't decide their own upload (V-1, SEC-18)
+[ "$(decide 1 "$S1" verify pending_review)" = SECOND_PERSON_REQUIRED ] && [ "$(status "$S1")" = pending_review ] && ok "the admin who uploaded it can't verify it; nothing changed" || bad "self verify: $(status "$S1")"
+[ "$(decide 1 "$S2" reject pending_review)" = SECOND_PERSON_REQUIRED ] && [ "$(status "$S2")" = pending_review ] && ok "nor reject it" || bad "self reject"
+[ "$(q "select count(*) from public.audit_logs where entity_id in ('$S1','$S2')")" = 0 ] && ok "a refused decision writes no audit row" || bad "audit on refusal"
+[ "$(decide 5 "$S1" verify pending_review)" = verified ] && ok "another admin verifies it (an unregulated industry needs one reviewer)" || bad "other admin verify"
+[ "$(decide 2 "$S3" verify pending_review)" = verified ] && ok "a document uploaded by the owner (no admin uploader) is verified by one admin" || bad "owner upload"
+
+# ---- the old document_review path writes the row directly (service role): the database refuses it too
+upd() { q "update public.business_verification_documents set status = '$2', reviewed_by = '${U}$3', reviewed_at = now() where id = '$1' returning status"; }
+[ "$(upd "$S2" verified 1)" = SECOND_PERSON_REQUIRED ] && ok "old path: the uploader's own verify is refused by the database" || bad "old path self verify"
+[ "$(upd "$S2" rejected 1)" = SECOND_PERSON_REQUIRED ] && ok "old path: the uploader's own reject is refused" || bad "old path self reject"
+[ "$(upd "$S2" verified 5)" = verified ] && ok "old path: another admin may still decide an unregulated document" || bad "old path other admin"
+[ "$(q "update public.business_verification_documents set status = 'rejected', reviewed_by = null, review_note = 'x' where id = '$S3' returning status")" = REVIEWER_REQUIRED ] && ok "a decision with no reviewer recorded is refused" || bad "no reviewer"
+
+# ---- a regulated industry: two different reviewers, neither the uploader (B3)
+[ "$(decide 1 "$D1" verify pending_review)" = SECOND_PERSON_REQUIRED ] && ok "regulated: the uploader can't be either reviewer" || bad "regulated uploader"
+[ "$(decide 5 "$D1" verify pending_review)" = pending_review ] && [ "$(decide 5 "$D2" verify pending_review awaiting_second_review)" = true ] \
+  && [ "$(status "$D1")" = pending_review ] && ok "regulated: the first verify is recorded as a first approval; the document still waits" || bad "first approval: $(status "$D1")"
+[ "$(q "select first_verified_by from public.business_verification_documents where id = '$D1'")" = "${U}5" ] && ok "regulated: the first approver is stored on the document" || bad "first_verified_by"
+[ "$(q "select count(*) from public.audit_logs where entity_id = '$D1' and action = 'business.document_first_approved' and user_id = '${U}5'")" = 1 ] && ok "regulated: the first approval is audited" || bad "first approval audit"
+[ "$(decide 5 "$D1" verify pending_review)" = SECOND_REVIEWER_REQUIRED ] && [ "$(status "$D1")" = pending_review ] && ok "regulated: the first approver can't give the second approval" || bad "same reviewer twice"
+[ "$(upd "$D1" verified 5)" = SECOND_REVIEWER_REQUIRED ] && ok "regulated, old path: one person can't verify by writing the row" || bad "old path regulated same"
+[ "$(upd "$D3" verified 5)" = SECOND_REVIEWER_REQUIRED ] && ok "regulated, old path: a verify without a first approval is refused" || bad "old path regulated no first"
+[ "$(decide 6 "$D1" verify pending_review)" = verified ] && ok "regulated: a second, different admin verifies it" || bad "second reviewer"
+[ "$(q "select (new_data ->> 'first_verified_by') || '/' || user_id from public.audit_logs where entity_id = '$D1' and action = 'business.document_verified'")" = "${U}5/${U}6" ] \
+  && ok "regulated: the verified audit row names both reviewers" || bad "verified audit"
+# a rejection needs one person (the safe direction) and clears a first approval
+[ "$(decide 6 "$D2" reject pending_review)" = rejected ] && [ "$(q "select coalesce(first_verified_by::text, 'none') from public.business_verification_documents where id = '$D2'")" = none ] \
+  && ok "regulated: one admin may reject, which clears the first approval" || bad "reject clears"
+[ "$(decide 5 "$D2" verify rejected)" = rejected ] && [ "$(decide 6 "$D2" verify rejected)" = verified ] && ok "regulated: after a rejection, verifying needs two reviewers again" || bad "re-verify after reject"
+# the rejection trigger and every existing refusal still work
+[ "$(decide 6 "$D1" verify pending_review)" = STALE ] && ok "the existing STALE check still runs first" || bad "stale"
+
+echo "$fails failed"; [ $fails -eq 0 ]
