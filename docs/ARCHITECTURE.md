@@ -1567,6 +1567,10 @@ one row per add-on with its catalog version, quantity and status (chosen in setu
 database enforces what the plan allows and how many, refuses extra locations (E8) and AI call-back as an add-on, keeps
 usage packs one-off, starts add-ons at once and stops them at the end of the month, and stops paying for add-ons a new
 plan includes. `zella_admin_addons_quote` prices them from the catalog with the discount on the plan fee only.
+Extra users and extra numbers raise the enforced seat and number limits (`zella_plan_limits`); each extra number added
+makes a number order request that another owner approves before anything is bought; packs chosen in setup are granted at
+go live for 90 days; a downgrade stops add-ons the new plan doesn't offer at the period end. What the business should
+know is kept in `business_addon_notices` (records only, nothing is sent). Owner decisions AD1 to AD4.
 Contract and map: `docs/admin/ADDONS_BACKEND.md`.
 
 | Pack | Prices (v11) |

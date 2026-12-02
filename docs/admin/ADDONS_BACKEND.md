@@ -2,10 +2,11 @@
 
 Branch `claude/business-addons-backend`, 2 Dec 2026, built on `claude/pricing-catalog-ui`. Owner decision O7: creating a
 business gets an **Add ons step after the plan step**, and add-ons can be changed later from the business page. Read
-with Pricing P1 to P9, L1 to L6, O1 to O6 and E8 (`docs/admin/OWNER_DECISIONS.md`).
+with Pricing P1 to P9, L1 to L6, O1 to O6, E8 and the owner's answers AD1 to AD4 (`docs/admin/OWNER_DECISIONS.md`).
 
 **State: built, not applied.** `sql/zella_business_addons.sql` needs the owner's approval before production (NN-4),
-after `sql/zella_admin_plans_page.sql` and `sql/zella_pricing_v11.sql` (it refuses to run without the catalog). Until it
+after `sql/zella_admin_plans_page.sql` and `sql/zella_pricing_v11.sql` (it refuses to run without the catalog), and after
+`sql/zella_pack_90_days.sql` so a granted pack carries from month to month for its 90 days. Until it
 is applied the quote answers `{ "available": false }` and the two saves answer `NOT_INSTALLED` (HTTP 503). Nothing here
 calls Stripe or charges anyone: every quote says `"charging": "not_charged"`.
 
@@ -15,9 +16,9 @@ calls Stripe or charges anyone: every quote says `"charging": "not_charged"`.
 |---|---|---|
 | The add-ons list and prices | `pricing_addons`, `pricing_addon_plans` (catalog v11, `zella_pricing_v11.sql`, built, not applied): 6 automation, 22 service add-ons and 12 packs, availability per plan (included, a price, not available, own industry, Custom contract) and the most a plan allows | none: read only; this branch reads it |
 | Which add-ons a business has | **nowhere** (PRICING_BUILD.md follow-up 5) | **`business_addons`** (this branch) |
-| Usage packs | `billing_pack_catalog` (prices set to v11 by the catalog file) and `pack_purchases` (`granted` by `zella_admin_pack_grant`, billing.manage and a reason; `owner_purchase` and `auto_reload` sources from `zella_stripe_packs.sql`). A grant lasts to the period end today; 90 days after `sql/zella_pack_90_days.sql` (built, not applied, P9) | packs chosen in setup are recorded as `chosen` here; buying or granting them stays the pack flow (follow-up 2) |
-| Extra phone numbers | the plan's `business_plans.phone_numbers`, enforced by `zella_entitlement_allows` (closed by `zella_plan_limits_closed.sql`, built, not applied); numbers are ordered through `number_orders` (`number_order_request`, telephony.manage, a second owner approves, A1, A4) | the add-on is recorded and priced here; it does **not** yet raise the enforced number limit, and choosing it orders no number (follow-up 1) |
-| Extra users (seats) | `business_plans.team_seats`, enforced the same way (`TEAM_LIMIT_REACHED`) | same as numbers: recorded and priced, not yet added to the enforced seat limit (follow-up 1) |
+| Usage packs | `billing_pack_catalog` (prices set to v11 by the catalog file) and `pack_purchases` (`granted` by `zella_admin_pack_grant`, billing.manage and a reason; `owner_purchase` and `auto_reload` sources from `zella_stripe_packs.sql`). A grant lasts to the period end today; 90 days after `sql/zella_pack_90_days.sql` (built, not applied, P9) | AD3: packs chosen in setup are granted at go live (section 3) |
+| Extra phone numbers | the plan's `business_plans.phone_numbers`, enforced by `zella_entitlement_allows` (closed by `zella_plan_limits_closed.sql`, built, not applied); numbers are ordered through `number_orders` (`number_order_request`, telephony.manage, a second owner approves, A1, A4) | AD2: raises the enforced number limit, and each number added makes a number order request (section 3) |
+| Extra users (seats) | `business_plans.team_seats`, enforced the same way (`TEAM_LIMIT_REACHED`) | AD2: raises the enforced seat limit (section 3) |
 | Extra locations | `business_plans.locations`, hidden on the screens (E8) | refused (`LOCATIONS_NOT_SOLD`) until Locations is built |
 | Automation packs | `pricing_automation_packs` (44 automations, P1); nothing turns a pack on by plan or by add-on | recorded and priced; switching the pack's automations on is PRICING_BUILD.md follow-up 4 |
 | An add-on subscription table, Stripe add-on items | none (`zella_stripe_*` bill the plan and packs only) | none: charging add-ons needs the payments work and the owner's approval |
@@ -55,9 +56,13 @@ key (TEN-5).
 | Extra locations, every plan | `LOCATIONS_NOT_SOLD` | E8 |
 | AI call-back (and the essentials) are part of a plan, never an add-on | `NOT_SOLD_AS_ADDON` | P1, L1 |
 | The most a plan allows (extra numbers 2, 5, 10; extra users 3, 10, included on Apex and Custom; call lines 2, 5, 10; calendars 3, 10; CRM contacts 1, 4, 10; Custom extra numbers no limit) | `QUANTITY_LIMIT` | `pricing_addon_plans.max_quantity` |
-| Core: up to 2 automation packs or 4 single automations. **Read as one allowance: a pack uses half** (2 packs, or 1 pack and 2 singles, or 4 singles). Packs counted: Follow-up Plus, Win-back and recall, Membership and package, extra industry | `AUTOMATION_LIMIT` | `automation_packs_max`, `single_automations_max` |
+| Core: up to 2 automation packs or 4 single automations, **one shared allowance, a pack using half** (AD1: 2 packs, or 1 pack and 2 singles, or 4 singles). Packs counted: Follow-up Plus, Win-back and recall, Membership and package, extra industry | `AUTOMATION_LIMIT` | `automation_packs_max`, `single_automations_max` |
 | Minute packs a month: Core at most 2; pack minutes at most 500 (Core), 1,500 (Nova), 3,000 (Apex) | `PACK_LIMIT` (`addon` is the limit key) | `minute_packs_per_month_max`, `pack_minutes_per_month_max`, L3 |
-| Usage packs are one-off (90 days, P9): chosen in setup only; on the business page they go through the pack flow | `PACK_ONE_OFF` | P9 |
+| Usage packs are one-off (90 days, P9): chosen in setup only; on the business page they go through the pack flow, and a granted pack can't be changed | `PACK_ONE_OFF` | P9 |
+| A pack the pack catalog can't grant (automation runs) | `PACK_NOT_AVAILABLE_YET` | AD3 |
+| Extra phone numbers added need one number each (`numbers`) | `NUMBERS_REQUIRED` | AD2 |
+| Asking for numbers needs telephony.manage as well | `TELEPHONY_MANAGE_REQUIRED` | AD2, A1 |
+| The order flow's own refusals for a number | `INVALID_NUMBER`, `ALREADY_OURS`, `ORDER_OPEN` | `zella_number_order_request` |
 | The business is cancelled | `BUSINESS_CLOSED` | |
 | The setup step on a live business | `NOT_IN_SETUP` | |
 
@@ -70,13 +75,38 @@ or a decrease runs to the end of the month: the billing period in progress, else
 calendar month in its time zone. Setting the quantity it has now cancels a scheduled stop. Reads count a due stop as
 done at once; the next save writes it.
 
+**AD2: extra users and numbers take effect.** `zella_plan_limits` (exact text replacement of production's version, the
+original archived) adds the business's current extra users to `team_members` and extra numbers to `phone_numbers`, so
+every check that reads it enforces them: `zella_entitlement_allows`, the invite and number triggers and
+`zella_plan_limit_state` (`sql/zella_plan_limits_closed.sql`). Example: Core's 2 seats + 3 extra users = 5. Chosen rows
+count too, so the team can be invited during setup. Each extra number added makes one **number order request** through
+`zella_number_order_request` (kind `purchase`, status `requested`, the admin as requester, audited
+`telephony.number_order_requested`); nothing is bought until a different Zella Voice owner approves it with the existing
+decide (`SECOND_PERSON_REQUIRED` for the requester; R1's `approvals.decide` can take over when that branch lands), and
+ordering stays behind its switch. A retried save asks for no more numbers. A stop or decrease lowers the limit at the
+period end (at once in setup), **never removes a member or a number**, and records an `over_seat_limit` or
+`over_number_limit` notice when the business will be over (`detail`: `used`, `limit_after`, `from`, `to`; `effective_at`
+the stop). Open number orders are not cancelled by a stop.
+
+**AD3: packs.** Going live grants the usage packs chosen in setup in the billing period in progress: one
+`pack_purchases` row per pack (status `granted`, source `admin_grant`, never charged here), a pack balance lasting 90
+days from then, and a `billing.pack_granted` audit row each (`source: "addons_setup"`). The add-on row becomes `active`
+with `stop_at` 90 days later. With no billing period yet (no subscription), the packs wait with a
+`pack_waiting_for_period` notice and are granted when the first period opens (trigger on `billing_periods`). Going live
+twice grants nothing twice.
+
+**AD4: downgrade.** A new plan version that doesn't offer an add-on stops it, and one over the new plan's most is lowered
+to it, at the end of the billing period (at once in setup), each with a `downgrade_stop` notice (`detail`: `from`, `to`,
+`reason` `not_on_plan` or `over_plan_limit`) and one `billing.addons_not_on_plan` audit row. Example: Nova to Core stops
+the brand voice and longer recording storage and lowers 3 extra numbers to 2. Notices are records only: nothing is sent
+to anyone (NN-3). Core's shared automation allowance isn't re-checked on a downgrade.
+
 **Upgrade.** A new plan version stops paying for add-ons the new plan includes (trigger on `business_plans`): in setup
 at once; on a live business at the period end (the new plan's period). Example: Core to Nova stops the Follow-up Plus
-pack; Nova to Apex stops extra users. A downgrade stops nothing; the quote flags lines the plan no longer offers
-(`warning`).
+pack; Nova to Apex stops extra users.
 
 **Going live** (`onboarding_status` becomes `active`): chosen monthly add-ons become `active` with `starts_at`; chosen
-packs stay `chosen` until they are bought.
+packs are granted (AD3).
 
 ## 4. Edge actions (`owner-provision-business`)
 
@@ -109,6 +139,8 @@ Answer:
     "pack": { "resource": "minutes", "quantity": 100, "valid_days": 90 },
     "unit_price": { "amount_minor": 3000, "currency": "USD" }, "amount": { "amount_minor": 3000, "currency": "USD" }, "...": "as above" }],
   "included": [{ "code": "follow_up_plus_pack", "name": "Follow-up Plus pack (6 automations)", "kind": "automation" }],
+  "notices": [{ "kind": "over_seat_limit | over_number_limit | downgrade_stop | pack_waiting_for_period", "code": "extra_user",
+                "effective_at": "timestamptz", "detail": { "used": 4, "limit_after": 2, "from": 2, "to": 0 }, "created_at": "timestamptz" }],
   "totals": { "currency": "USD", "complete": true,
     "monthly": { "plan_fee_minor": 23900, "addons_minor": 9400, "before_discount_minor": 33300, "discount_minor": 2390, "after_discount_minor": 30910 },
     "first_month": { "plan_fee_minor": 23900, "addons_minor": 9400, "packs_minor": 3000, "setup_fee_minor": 19900,
@@ -127,17 +159,23 @@ Answer:
 - `warning` (a downgrade left it): `INCLUDED_IN_PLAN`, `NOT_AVAILABLE_ON_PLAN` (then `unit_price` and `amount` are
   `null`), `CONTRACT_PRICED`, `QUANTITY_LIMIT`. `totals.complete` is `false` while any line has no price: never show the
   total as final then.
+- `notices`: open notices from the last 31 days, newest first (at most 50). Show each with its words, for example "After
+  1 Jan this business will have 4 people on 2 seats. Nobody is removed." They are records only; nothing was sent.
+- `first_month.packs_minor` counts packs not yet granted; a granted pack shows with `status: "active"` and its end.
 - `charging: "not_charged"` always: label every total "Not charged: payments are off" (NN-11).
 
 ### `setup_save_addons` (billing.manage)
 
 The wizard's Add ons step (after Plan). Request:
-`{ "action": "setup_save_addons", "businessId", "addons": [{ "code", "quantity" }], "idempotencyKey" }`. `addons` is the
+`{ "action": "setup_save_addons", "businessId", "addons": [{ "code", "quantity" }], "idempotencyKey" }`. An extra phone
+number added also names its numbers: `{ "code": "extra_phone_number", "quantity": 2, "numbers": ["+15555550101",
+"+15555550102"] }`, exactly one per number added (none when the quantity doesn't go up; at most 10; only on this add-on). `addons` is the
 **whole** list (`[]` = none), quantities 1 to 1,000, each code once, nothing but `code` and `quantity` (a price is
 refused). `idempotencyKey`: 8 to 100 of letters, digits and `._:-`, made once per form.
 
 Answer: `{ "result": "saved | unchanged | duplicate", "saved_step": "addons", "changes": [{ "code", "from", "to",
-"effective": "now" }], "quote": <the quote above, source "saved"> }`. The database records
+"effective": "now", "number_orders": [{ "id", "e164", "status": "requested" }] (extra numbers added only) }], "quote":
+<the quote above, source "saved"> }`. Say "Number requested. Nothing is bought until another owner approves it." The database records
 `setup_data.saved_steps.addons` in the same transaction (every other key kept), so `recordSavedStep` in
 `saved_steps.ts` (branch `claude/admin-setup-builder`) needs no entry for it; add `{ key: "addons", label: "Add ons" }`
 after `plan` in `WIZARD_STEPS`. Say "Add ons saved." on `saved`; on `unchanged`, "No changes to save."
@@ -145,7 +183,8 @@ after `plan` in `WIZARD_STEPS`. Say "Add ons saved." on `saved`; on `unchanged`,
 ### `business_addons_set` (billing.manage)
 
 The business page. Request: `{ "action": "business_addons_set", "businessId", "changes": [{ "code", "quantity" }],
-"reason", "idempotencyKey" }`. Only the named add-ons change; quantity 0 stops one. `reason`: what the business asked
+"reason", "idempotencyKey" }`. Only the named add-ons change; quantity 0 stops one; extra numbers added name their
+`numbers` as above. `reason`: what the business asked
 for, 5 to 300 characters. Answer: `{ "result": "saved | unchanged | duplicate", "changes": [{ "code", "from", "to",
 "effective": "now | period_end", "at": "timestamptz (period_end only)", "cancelled_stop_at": "timestamptz (only when a
 scheduled stop was cancelled)" }], "quote": <quote> }`. Words: "Starts now." / "Stops at the end of the month
@@ -159,31 +198,28 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 `INVALID_INPUT` 400, `REASON_REQUIRED` 400, `NOT_FOUND` 404, `IDEMPOTENCY_CONFLICT` 409, `PLAN_REQUIRED` 409,
 `PLAN_NOT_IN_CATALOG` 409, `BUSINESS_CLOSED` 409, `NOT_IN_SETUP` 409, `UNKNOWN_ADDON` 400, `NOT_SOLD_AS_ADDON` 400,
 `LOCATIONS_NOT_SOLD` 400, `INCLUDED_IN_PLAN` 409, `NOT_AVAILABLE_ON_PLAN` 409, `CONTRACT_PRICED` 409, `PACK_ONE_OFF` 409,
-`QUANTITY_LIMIT` 409, `AUTOMATION_LIMIT` 409, `PACK_LIMIT` 409, `NOT_INSTALLED` 503 (saves only).
+`QUANTITY_LIMIT` 409, `AUTOMATION_LIMIT` 409, `PACK_LIMIT` 409, `PACK_NOT_AVAILABLE_YET` 409, `NUMBERS_REQUIRED` 400,
+`TELEPHONY_MANAGE_REQUIRED` 403, `INVALID_NUMBER` 400, `ALREADY_OURS` 409, `ORDER_OPEN` 409, `KEY_REUSED` 409,
+`NOT_INSTALLED` 503 (saves only).
 
 ## 5. Tests
 
 - `tests/business_addons/run.sh` (isolated database `zella_addbe` from `tests/lib/build_live.sh`, then the plans page
-  and pricing files): 79 checks. Apply, re-apply, exact rollback, rollback refusal with data, drift; row security and
+  pricing and closed plan limits files): 99 checks. Apply, re-apply, exact rollback, rollback refusal with data, drift; row security and
   grants; roles (non admin, business owner, staff, another business's owner, view only, no two step sign in); every
   rule above per plan; quote math (10% applies, 15% waits, 33.33% rounds half up, yearly plan, packs one-off); both
   saves with idempotency, refusals that change nothing and audit rows; stops at the end of the business's month in its
-  time zone; upgrades Core to Nova to Apex in setup and on a live business; going live; cross-business reads.
-- `web/supabase/functions/owner-provision-business/addons_test.ts` (`deno test -A`): 7 tests.
+  time zone; upgrades Core to Nova to Apex in setup and on a live business; going live; cross-business reads; AD1 the
+  shared allowance; AD2 seat and number limits through the enforced check, number order requests (no telephony.manage,
+  retries, approval only by another owner), over-limit notices with nobody removed; AD3 packs granted at go live for 90
+  days, never twice, or waiting for the first period; AD4 downgrade stops at the period end with notices, at once in setup.
+- `web/supabase/functions/owner-provision-business/addons_test.ts` (`deno test -A`): 8 tests.
 
-## 6. Follow-ups and decisions for the owner
+## 6. Follow-ups
 
-1. **Extra users and extra numbers don't raise the enforced limits yet.** `zella_entitlement_allows` counts only the
-   plan's `team_seats` and `phone_numbers`. Adding the active add-on quantities there is one change to a live function
-   (with its own tests and approval). Choosing an extra number orders nothing: the number still goes through the number
-   order request (A1, A4).
-2. **Packs chosen in setup** stay `chosen` after go live; granting or buying them (90 days, P9) through the pack flow
-   once payments are on, and marking the row, is not built.
-3. **Core's automation cap** is read as one allowance (a pack uses half). If the owner meant two separate caps (2 packs
-   and also 4 singles), it is a one-line change in `zella_addons_check`.
-4. **Upgrade timing on a live business:** included add-ons stop at the period end, matching "the new plan applies from
-   the next billing date". If the owner wants them to stop at once, change the trigger.
-5. **A downgrade** keeps add-ons the lower plan doesn't offer (flagged in the quote). Whether they stop at the period
-   end automatically is the owner's call.
-6. Charging add-ons (Stripe items), turning automation packs on by add-on and the 12 month price hold (O5) are not
-   built here.
+1. Charging add-ons (Stripe items), turning automation packs on by add-on and the 12 month price hold (O5) are not built.
+2. Upgrade timing on a live business: included add-ons stop at the period end, matching "the new plan applies from the
+   next billing date".
+3. When R1's `approvals.decide` (branch `claude/plans-offers-backend`) lands, number order requests made here follow it;
+   until then the existing second-owner decide approves them.
+4. A stop of extra numbers doesn't cancel number orders still open; the admin cancels or rejects them in Number orders.

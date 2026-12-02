@@ -23,12 +23,29 @@
 --      runs to the end of the month, the price list's rule).
 --   5. Triggers: a new plan version stops paying for add-ons the new plan includes (in setup at once; on a live business
 --      at the period end), and going live turns chosen monthly add-ons active.
+--   6. Owner decisions AD1 to AD4 (2 Dec 2026):
+--      AD1 Core's automation allowance is shared, a pack using half (zella_addons_check).
+--      AD2 extra users and extra numbers take effect: zella_plan_limits (exact text replacement, original archived) adds
+--          a business's current extra users to team_members and extra numbers to phone_numbers, so the seat and number
+--          checks (zella_entitlement_allows, invites, zella_plan_limit_state) enforce them. Each extra number added asks
+--          for a number order through zella_number_order_request (purchase request only; a different Zella Voice owner
+--          approves it before anything is bought, zella_number_order_decide). A stop or decrease lowers the limit at the
+--          period end, never removes a member or a number, and records an over_seat_limit or over_number_limit notice
+--          when the business would be over.
+--      AD3 usage packs chosen in setup are granted when the business goes live (or when its first billing period
+--          opens, if it has none yet): a pack purchase (status granted, never charged here) and a 90 day balance from then
+--          (P9), audited as billing.pack_granted.
+--      AD4 a new plan version that doesn't offer an add-on (or allows fewer) stops it (or lowers it to the plan's most)
+--          at the end of the billing period (at once in setup), with a downgrade_stop notice record. Notices are records
+--          only: nothing is sent to anyone (NN-3).
 -- Dependencies: sql/zella_pricing_v11.sql (built, not applied: apply it first), zella_billing_allowances.sql,
--- zella_admin_mfa.sql, zella_admin_ops.sql (all live).
+-- zella_number_orders.sql, zella_admin_mfa.sql, zella_admin_ops.sql (all live). Apply sql/zella_pack_90_days.sql first too, so
+-- a granted pack carries from month to month for its 90 days (without it a pack's balance ends with its billing period).
 -- Who can do what after it: admins with billing.view + MFA read quotes; billing.manage + MFA save add-ons; a business's
 -- owners and admins read their own add-on rows; nobody else reads or writes anything new.
--- Version guard (DB-3): zella_plan_fee_after_discount and zella_billing_plan_current must be the versions this file was
--- written against (md5 below); every new function must be absent or exactly this file's. Otherwise VERSION_MISMATCH and
+-- Version guard (DB-3): zella_plan_fee_after_discount, zella_billing_plan_current, zella_usage_counts and
+-- zella_number_order_request must be versions this file was written against (md5 below), and zella_plan_limits
+-- production's version or already this file's; every new function must be absent or exactly this file's. Otherwise VERSION_MISMATCH and
 -- nothing changes. Safe to run twice (DB-2).
 -- Verify: tests/business_addons/run.sh. Rollback: sql/rollback/zella_business_addons_rollback.sql (refuses while any
 -- business has an add-on row or a saved request, so no customer data is deleted, DB-4).
@@ -39,21 +56,31 @@ do $$
 declare s text;
   needed constant jsonb := '{
     "public.zella_plan_fee_after_discount(bigint,integer)": "843ffa2041263b41560db8d2c457b8f1",
-    "public.zella_billing_plan_current(uuid)": "5c7df01ae4b8677d8a9ba9c26ed6e1ff"
+    "public.zella_billing_plan_current(uuid)": "5c7df01ae4b8677d8a9ba9c26ed6e1ff",
+    "public.zella_usage_counts(uuid,timestamp with time zone,timestamp with time zone)": "e686cfe0717090f2241755db6c194d99"
   }';
+  -- production's version, or the one sql/zella_number_order_requests_off.sql (A4) makes: both take the same arguments
+  order_request constant text[] := array['6b077df156b56b6b2f12e89b926ff295', '7eeb98fcab1d72c99222738cb3273031'];
+  plan_limits constant text[] := array['8c445bf24273abe4971faba3bab53432', 'e4eeff5513172db1ace23dfec64ecfc8'];
   owned constant jsonb := '{
-    "public.zella_addons_normalize(jsonb,integer)": "645942a2ba4b2c05d271e90ae7ddd617",
+    "public.zella_addons_normalize(jsonb,integer)": "8c6a27a90c54217d546114977fc5791f",
     "public.zella_addons_plan(uuid)": "a3c34d8ffbfba172c063a45a8f7079b6",
-    "public.zella_addons_check(text,text,jsonb,text[],boolean)": "8cadb08121f15501c5dde0895dcb3544",
+    "public.zella_addons_check(text,text,jsonb,text[],boolean)": "fd487b2750674d7d5a42cf4ec60e1b00",
     "public.zella_business_addons_lines(uuid)": "98cf08e61f9f6bbfd5bbba92ccb4149a",
     "public.zella_business_addons_settle(uuid)": "306e851e4871761e4e6881befe0c093b",
     "public.zella_business_addons_period_end(uuid)": "907c5d3f00b10241459642a73f4c8f9e",
-    "public.zella_addons_quote_build(uuid,jsonb,text)": "89039f061a93552c14d40b44c75bd3bd",
+    "public.zella_addons_quote_build(uuid,jsonb,text)": "ac7da415f7270bd75c5be74b69d36219",
     "public.zella_admin_addons_quote(uuid,jsonb)": "561c4bf3efa952af6f35b8df2f36ddec",
-    "public.zella_admin_setup_save_addons(uuid,jsonb,text)": "d3ef22c611edcd27806de73fb0bceafa",
-    "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "aa14251a2d4cadba7ecee59734ded91f",
-    "public.zella_business_addons_plan_trg()": "0bfc48bb1370a59f0acfd8d436a971e7",
-    "public.zella_business_addons_live_trg()": "4c07d0a88a1367dedfce2f4d4321ed68"
+    "public.zella_admin_setup_save_addons(uuid,jsonb,text)": "efb3e81228384ee434fb36b6156b8775",
+    "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "4e920056d2c9134eee2432dd037f4479",
+    "public.zella_business_addons_plan_trg()": "51a593c361f170a895aede4a1e3a7209",
+    "public.zella_addons_numbers(jsonb)": "0b453007adddd3616315077b5da62563",
+    "public.zella_business_addons_extra(uuid,text)": "9d0d2787a03944e9f27e066c6276fecd",
+    "public.zella_addons_request_numbers(uuid,uuid,jsonb,text)": "f0b8d2bcf3aaffeca28fd1a0de901e7a",
+    "public.zella_addons_flag_limit(uuid,text,integer,integer,timestamp with time zone)": "1cb62c56bcdb5d71a221ead0e0e01562",
+    "public.zella_business_addons_grant_packs(uuid,uuid)": "892e7a7ec19d74d2f3d6d80713a4c53e",
+    "public.zella_business_addons_period_trg()": "035a8e3315db29241c651a2d4c84d15b",
+    "public.zella_business_addons_live_trg()": "9c873f69bf57f957c5331512c96f5d78"
   }';
 begin
   if to_regclass('public.pricing_catalog_versions') is null or to_regclass('public.pricing_addons') is null
@@ -63,8 +90,21 @@ begin
   end if;
   if to_regclass('public.business_plans') is null or to_regclass('public.billing_periods') is null or to_regclass('public.audit_logs') is null
      or to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
-     or to_regprocedure('public.zella_has_role(uuid,text[])') is null then
+     or to_regprocedure('public.zella_has_role(uuid,text[])') is null or to_regclass('public.number_orders') is null
+     or to_regclass('public.pack_purchases') is null or to_regclass('public.allowance_buckets') is null or to_regclass('public.billing_pack_catalog') is null
+     or to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_number_order_decide(uuid,uuid,boolean,text)') is null
+     or to_regprocedure('public.zella_billing_open_period(uuid,timestamp with time zone)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  if to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is null
+     or md5(pg_get_functiondef('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)'::regprocedure)) <> all (order_request) then
+    raise exception 'VERSION_MISMATCH: zella_number_order_request is not a version this file was written against';
+  end if;
+  if to_regprocedure('public.zella_plan_limits(uuid)') is null
+     or (md5(pg_get_functiondef('public.zella_plan_limits(uuid)'::regprocedure)) <> all (plan_limits)
+         and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_business_addons'
+                          and a.signature = 'public.zella_plan_limits(uuid)' and a.definition_md5 = plan_limits[1])) then
+    raise exception 'VERSION_MISMATCH: zella_plan_limits is not a version this file was written against';
   end if;
   if not exists (select 1 from public.pricing_catalog_versions where is_current) then
     raise exception 'VERSION_MISMATCH: no current price list';
@@ -124,7 +164,27 @@ create table if not exists public.business_addon_requests (
   unique (business_id, idempotency_key)
 );
 
+-- what a business should know about its add-ons: records only, nothing is sent (NN-3). kind:
+--   over_seat_limit, over_number_limit  a stop or decrease will leave it over its seats or numbers (AD2)
+--   downgrade_stop                      a new plan doesn't offer the add-on, or allows fewer (AD4)
+--   pack_waiting_for_period             a pack chosen in setup waits for the first billing period to be granted (AD3)
+create table if not exists public.business_addon_notices (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  kind text not null check (kind in ('over_seat_limit', 'over_number_limit', 'downgrade_stop', 'pack_waiting_for_period')),
+  addon_code text not null check (addon_code ~ '^[a-z][a-z0-9_]{1,60}$'),
+  effective_at timestamptz,
+  detail jsonb not null default '{}' check (jsonb_typeof(detail) = 'object'),
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+create index if not exists business_addon_notices_business_idx on public.business_addon_notices (business_id, created_at desc);
+
 alter table public.business_addons enable row level security;
+alter table public.business_addon_notices enable row level security;
+revoke all on public.business_addon_notices from public, anon, authenticated;
+grant all on public.business_addon_notices to service_role;
 alter table public.business_addon_requests enable row level security;
 revoke all on public.business_addons from public, anon, authenticated;
 revoke all on public.business_addon_requests from public, anon, authenticated;
@@ -138,16 +198,22 @@ create policy business_addons_owner_read on public.business_addons for select to
 -- ---------------------------------------------------------------------------------------------------------------
 -- 2. Helpers (server only)
 -- ---------------------------------------------------------------------------------------------------------------
--- [{code, quantity}] from the request into {code: quantity}. Only these two keys (SEC-13), whole quantities from
--- p_min to 1000, no code twice, at most 60 items.
+-- [{code, quantity}] from the request into {code: quantity}. Only these keys (SEC-13; "numbers" only on
+-- extra_phone_number), whole quantities from p_min to 1000, no code twice, at most 60 items.
 create or replace function public.zella_addons_normalize(p_items jsonb, p_min integer) returns jsonb
 language plpgsql immutable set search_path = public as $$
 declare e jsonb; v_out jsonb := '{}'; c text; q numeric;
 begin
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 60 then raise exception 'INVALID_INPUT'; end if;
   for e in select x from jsonb_array_elements(p_items) x loop
-    if jsonb_typeof(e) <> 'object' or exists (select 1 from jsonb_object_keys(e) k where k not in ('code', 'quantity'))
+    if jsonb_typeof(e) <> 'object' or exists (select 1 from jsonb_object_keys(e) k where k not in ('code', 'quantity', 'numbers'))
        or coalesce(jsonb_typeof(e -> 'code'), '') <> 'string' or coalesce(jsonb_typeof(e -> 'quantity'), '') <> 'number' then
+      raise exception 'INVALID_INPUT';
+    end if;
+    -- numbers: only for extra phone numbers, a list of at most 10 distinct texts (each checked by the number order)
+    if e ? 'numbers' and (e ->> 'code' <> 'extra_phone_number' or jsonb_typeof(e -> 'numbers') <> 'array' or jsonb_array_length(e -> 'numbers') > 10
+       or exists (select 1 from jsonb_array_elements(e -> 'numbers') n where jsonb_typeof(n) <> 'string' or length(n #>> '{}') > 20)
+       or (select count(distinct n #>> '{}') from jsonb_array_elements(e -> 'numbers') n) <> jsonb_array_length(e -> 'numbers')) then
       raise exception 'INVALID_INPUT';
     end if;
     c := e ->> 'code'; q := (e ->> 'quantity')::numeric;
@@ -156,6 +222,12 @@ begin
   end loop;
   return v_out;
 end $$;
+
+-- the numbers named for extra phone numbers: [] when none (zella_addons_normalize has checked the shape)
+create or replace function public.zella_addons_numbers(p_items jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+  select coalesce((select e -> 'numbers' from jsonb_array_elements(p_items) e where e ->> 'code' = 'extra_phone_number' and e ? 'numbers' limit 1), '[]'::jsonb);
+$$;
 
 -- the business's newest saved plan, which must be on the price list. Codes: PLAN_REQUIRED, PLAN_NOT_IN_CATALOG.
 create or replace function public.zella_addons_plan(p_business_id uuid) returns public.business_plans
@@ -171,8 +243,8 @@ end $$;
 -- The rules (ARC-2). p_target: every add-on as it will be ({code: quantity}); p_codes: the add-ons being added or
 -- raised, the only ones checked one by one (a stop or a decrease is never refused). The plan-wide caps are checked
 -- when an add-on they count is being raised. Codes (detail = the add-on): NOT_SOLD_AS_ADDON, UNKNOWN_ADDON,
--- LOCATIONS_NOT_SOLD, INCLUDED_IN_PLAN, NOT_AVAILABLE_ON_PLAN, CONTRACT_PRICED, PACK_ONE_OFF, QUANTITY_LIMIT,
--- AUTOMATION_LIMIT, PACK_LIMIT.
+-- LOCATIONS_NOT_SOLD, INCLUDED_IN_PLAN, NOT_AVAILABLE_ON_PLAN, CONTRACT_PRICED, PACK_ONE_OFF, PACK_NOT_AVAILABLE_YET,
+-- QUANTITY_LIMIT, AUTOMATION_LIMIT, PACK_LIMIT.
 create or replace function public.zella_addons_check(p_catalog text, p_plan_code text, p_target jsonb, p_codes text[], p_setup boolean)
 returns void language plpgsql stable security definer set search_path = public as $$
 declare c text; q integer; a public.pricing_addons; ap public.pricing_addon_plans; v_auto text[];
@@ -195,6 +267,10 @@ begin
     if ap.availability = 'contract' then raise exception 'CONTRACT_PRICED' using detail = c; end if;
     if ap.availability is null or ap.availability not in ('price', 'if_own_industry') then raise exception 'NOT_AVAILABLE_ON_PLAN' using detail = c; end if;
     if a.kind = 'pack' and not p_setup then raise exception 'PACK_ONE_OFF' using detail = c; end if;
+    -- a pack is granted through the pack catalog at go live (AD3); one it doesn't hold can't be granted yet
+    if a.kind = 'pack' and not exists (select 1 from public.billing_pack_catalog where code = c and active) then
+      raise exception 'PACK_NOT_AVAILABLE_YET' using detail = c;
+    end if;
     if ap.max_quantity is not null and q > ap.max_quantity then raise exception 'QUANTITY_LIMIT' using detail = c; end if;
   end loop;
 
@@ -263,6 +339,116 @@ begin
   return (date_trunc('month', now() at time zone v_tz) + interval '1 month') at time zone v_tz;
 end $$;
 
+-- how many of an add-on a business has now (chosen or active; a stop or decrease counts once its time has come)
+create or replace function public.zella_business_addons_extra(p_business_id uuid, p_code text) returns integer
+language sql stable security definer set search_path = public as $$
+  select coalesce(sum(case when r.stop_at <= now() then r.quantity_after_stop else r.quantity end), 0)::integer
+    from public.business_addons r
+   where r.business_id = p_business_id and r.addon_code = p_code and r.status in ('chosen', 'active');
+$$;
+
+-- AD2: one number order request per extra number added, through the existing order flow (a purchase request only;
+-- a different Zella Voice owner approves it before anything is bought). The request key is made from the save's key
+-- and the number, so a retried save never asks twice. Codes: TELEPHONY_MANAGE_REQUIRED (the admin can't ask for
+-- numbers) and the order flow's own (INVALID_NUMBER, ALREADY_OURS, ORDER_OPEN, KEY_REUSED).
+create or replace function public.zella_addons_request_numbers(p_actor uuid, p_business_id uuid, p_numbers jsonb, p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare n text; v_ids jsonb := '[]'; o jsonb;
+begin
+  for n in select x #>> '{}' from jsonb_array_elements(coalesce(p_numbers, '[]'::jsonb)) x loop
+    begin
+      o := public.zella_number_order_request(p_actor, 'purchase', n, p_business_id, null, 'Extra phone number add on',
+                                             md5(p_business_id::text || ':' || p_key || ':' || n)::uuid);
+    exception when raise_exception then
+      if sqlerrm = 'NOT_ALLOWED' then raise exception 'TELEPHONY_MANAGE_REQUIRED'; end if;
+      raise;
+    end;
+    v_ids := v_ids || jsonb_build_object('id', o ->> 'id', 'e164', o ->> 'e164', 'status', o ->> 'status');
+  end loop;
+  return v_ids;
+end $$;
+
+-- AD2: a stop or decrease of extra users or numbers (from p_from to p_to, taking effect at p_at) that will leave the
+-- business over its limit is recorded as a notice. Nobody and no number is removed.
+create or replace function public.zella_addons_flag_limit(p_business_id uuid, p_code text, p_from integer, p_to integer, p_at timestamptz) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_key text; v_limit numeric; v_after numeric; v_used numeric;
+begin
+  if p_code not in ('extra_user', 'extra_phone_number') or p_to >= p_from then return; end if;
+  v_key := case p_code when 'extra_user' then 'team_members' else 'phone_numbers' end;
+  begin
+    v_limit := nullif(public.zella_plan_limits(p_business_id) ->> v_key, '')::numeric;
+  exception when invalid_text_representation then return;
+  end;
+  if v_limit is null then return; end if;
+  v_after := v_limit - public.zella_business_addons_extra(p_business_id, p_code) + p_to;
+  v_used := coalesce((public.zella_usage_counts(p_business_id, now(), now()) ->> v_key)::numeric, 0);
+  if v_used > v_after then
+    insert into public.business_addon_notices (business_id, kind, addon_code, effective_at, detail, created_by)
+    values (p_business_id, case p_code when 'extra_user' then 'over_seat_limit' else 'over_number_limit' end, p_code, p_at,
+            jsonb_build_object('used', v_used, 'limit_after', v_after, 'from', p_from, 'to', p_to), auth.uid());
+  end if;
+end $$;
+
+-- AD3: the business's chosen usage packs are granted in this billing period: one pack purchase each (status granted,
+-- source admin_grant: chosen by an admin in setup; never charged here), a pack balance lasting 90 days from now (P9)
+-- and a billing.pack_granted audit row each, as zella_admin_pack_grant records them. The row is then active and stops
+-- by itself after the 90 days. Returns how many packs were granted.
+create or replace function public.zella_business_addons_grant_packs(p_business_id uuid, p_period_id uuid) returns integer
+language plpgsql security definer set search_path = public as $$
+declare r public.business_addons; c public.billing_pack_catalog; v public.pack_purchases; i integer; n integer := 0;
+  v_now timestamptz := now(); v_end timestamptz := now() + interval '90 days';
+begin
+  for r in select a.* from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+            where a.business_id = p_business_id and a.status = 'chosen' and pa.kind = 'pack' order by a.addon_code for update of a loop
+    select * into c from public.billing_pack_catalog where code = r.addon_code and active;
+    if c.code is null then continue; end if;   -- refused at choice (PACK_NOT_AVAILABLE_YET); an older row waits
+    for i in 1 .. r.quantity loop
+      v := null;
+      insert into public.pack_purchases (business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, created_by)
+      values (p_business_id, c.code, c.resource, c.quantity, c.price_cents, 'granted', 'admin_grant',
+              'Chosen in setup as an add on; granted when the business went live', p_period_id, 'addon-' || r.id || '-' || i, r.created_by)
+      on conflict (business_id, idempotency_key) do nothing returning * into v;
+      if v.id is null then continue; end if;
+      insert into public.allowance_buckets (business_id, period_id, resource, kind, pack_purchase_id, granted, expires_at)
+      values (p_business_id, p_period_id, c.resource, 'pack', v.id, c.quantity, v_end);
+      insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+      values (p_business_id, auth.uid(), 'billing.pack_granted', 'pack_purchase', v.id,
+              jsonb_build_object('pack', c.code, 'quantity', c.quantity, 'list_price_cents', c.price_cents, 'charged', false, 'reason', v.reason,
+                                 'expires_at', v_end, 'source', 'addons_setup', 'chosen_by', r.created_by, 'business_addon_id', r.id));
+      n := n + 1;
+    end loop;
+    update public.business_addons set status = 'active', starts_at = v_now, stop_at = v_end, quantity_after_stop = 0, stop_reason = null,
+           updated_by = auth.uid(), updated_at = v_now where id = r.id;
+  end loop;
+  update public.business_addon_notices set resolved_at = v_now
+   where business_id = p_business_id and kind = 'pack_waiting_for_period' and resolved_at is null
+     and not exists (select 1 from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+                      where a.business_id = p_business_id and a.status = 'chosen' and pa.kind = 'pack');
+  return n;
+end $$;
+
+-- AD2: the seat and number limits every check reads (zella_entitlement_allows, the invite and number triggers,
+-- zella_plan_limit_state) include the business's current extra users and extra numbers. Exact text replacement of
+-- production's version; the original is archived and the rollback restores it.
+create or replace function pg_temp.zella_addons_swap(p_sig text, p_md5 text, p_old text, p_new text) returns void
+language plpgsql as $$
+declare d text := pg_get_functiondef(p_sig::regprocedure);
+begin
+  if position(p_new in d) > 0 then return; end if;
+  if md5(d) <> p_md5 then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', p_sig; end if;
+  if (length(d) - length(replace(d, p_old, ''))) / length(p_old) <> 1 then raise exception 'VERSION_MISMATCH: % block not found once', p_sig; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_business_addons', p_sig, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute replace(d, p_old, p_new);
+end $$;
+do $$ begin
+  perform pg_temp.zella_addons_swap('public.zella_plan_limits(uuid)', '8c445bf24273abe4971faba3bab53432',
+    E'''team_members'', b.team_seats,\n      ''phone_numbers'', b.phone_numbers,',
+    E'''team_members'', b.team_seats + public.zella_business_addons_extra(p_business_id, ''extra_user''),\n'
+    || E'      ''phone_numbers'', b.phone_numbers + public.zella_business_addons_extra(p_business_id, ''extra_phone_number''),');
+end $$;
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- 3. The quote. p_lines: [{code, quantity, catalog_version, status, starts_at, stop_at, quantity_after_stop}]. The
 --    plan fee and setup fee come from the business's saved plan (O4: on Core, Nova and Apex those are the price list's),
@@ -309,7 +495,7 @@ begin
   select coalesce(jsonb_agg(line order by sort_order) filter (where billing = 'monthly'), '[]'::jsonb),
          coalesce(jsonb_agg(line order by sort_order) filter (where billing <> 'monthly'), '[]'::jsonb),
          coalesce(sum(unit_cents * quantity) filter (where billing = 'monthly'), 0),
-         coalesce(sum(unit_cents * quantity) filter (where billing <> 'monthly'), 0),
+         coalesce(sum(unit_cents * quantity) filter (where billing <> 'monthly' and status in ('chosen', 'draft')), 0),
          coalesce(bool_and(unit_cents is not null), true)
     into v_monthly, v_packs, v_addons, v_pack_total, v_complete
     from j;
@@ -334,6 +520,11 @@ begin
     'monthly_addons', v_monthly,
     'one_off_packs', v_packs,
     'included', v_included,
+    -- records only (NN-3): over a limit after a stop, a downgrade stop, a pack waiting for the first billing period
+    'notices', coalesce((select jsonb_agg(jsonb_build_object('kind', n.kind, 'code', n.addon_code, 'effective_at', n.effective_at,
+                           'detail', n.detail, 'created_at', n.created_at) order by n.created_at desc)
+                          from (select * from public.business_addon_notices where business_id = p_business_id and resolved_at is null
+                                   and (effective_at is null or effective_at > now() - interval '31 days') order by created_at desc limit 50) n), '[]'::jsonb),
     'totals', jsonb_build_object(
       'currency', 'USD', 'complete', v_complete,
       'monthly', jsonb_build_object('plan_fee_minor', v_plan_month, 'addons_minor', v_addons,
@@ -381,15 +572,17 @@ create or replace function public.zella_admin_setup_save_addons(p_business_id uu
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid; v_target jsonb; v_hash text; req public.business_addon_requests; bz public.businesses; b public.business_plans;
   v_cat text; v_before jsonb; v_after jsonb; v_changes jsonb := '[]'; r public.business_addons; k text; q integer; v_now timestamptz := now(); v_result jsonb;
+  v_numbers jsonb; v_inc integer; v_orders jsonb := '[]';
 begin
   v_uid := public.zella_admin_require('billing.manage');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   if p_business_id is null or p_idempotency_key is null or length(p_idempotency_key) not between 8 and 100 then raise exception 'INVALID_INPUT'; end if;
   v_target := public.zella_addons_normalize(p_addons, 1);
+  v_numbers := public.zella_addons_numbers(p_addons);
   select * into bz from public.businesses where id = p_business_id;
   if bz.id is null then raise exception 'NOT_FOUND'; end if;
   perform pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || p_business_id::text, 0));
-  v_hash := md5('setup_save:' || v_target::text);
+  v_hash := md5('setup_save:' || v_target::text || ':' || v_numbers::text);
   select * into req from public.business_addon_requests where business_id = p_business_id and idempotency_key = p_idempotency_key;
   if req.id is not null then
     if req.request_hash <> v_hash then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
@@ -403,10 +596,14 @@ begin
   perform public.zella_addons_check(v_cat, 'plan_' || b.tier, v_target, array(select jsonb_object_keys(v_target)), true);
 
   perform public.zella_business_addons_settle(p_business_id);
+  -- AD2: one number named for each extra number added
+  v_inc := coalesce((v_target ->> 'extra_phone_number')::integer, 0) - public.zella_business_addons_extra(p_business_id, 'extra_phone_number');
+  if jsonb_array_length(v_numbers) <> greatest(v_inc, 0) then raise exception 'NUMBERS_REQUIRED' using detail = 'extra_phone_number'; end if;
   v_before := public.zella_business_addons_lines(p_business_id);
   for r in select * from public.business_addons where business_id = p_business_id and status <> 'stopped' and not (v_target ? addon_code) order by addon_code loop
     update public.business_addons set status = 'stopped', stopped_at = v_now, stop_reason = 'removed', stop_at = null, quantity_after_stop = null,
            updated_by = v_uid, updated_at = v_now where id = r.id;
+    perform public.zella_addons_flag_limit(p_business_id, r.addon_code, r.quantity, 0, v_now);
     v_changes := v_changes || jsonb_build_object('code', r.addon_code, 'from', r.quantity, 'to', 0, 'effective', 'now');
   end loop;
   for k, q in select key, value::integer from jsonb_each_text(v_target) order by key loop
@@ -418,9 +615,15 @@ begin
     elsif r.quantity <> q or r.stop_at is not null then
       update public.business_addons set quantity = q, stop_at = null, quantity_after_stop = null, stop_reason = null, updated_by = v_uid, updated_at = v_now
        where id = r.id;
+      perform public.zella_addons_flag_limit(p_business_id, k, r.quantity, q, v_now);
       v_changes := v_changes || jsonb_build_object('code', k, 'from', r.quantity, 'to', q, 'effective', 'now');
     end if;
   end loop;
+  if v_inc > 0 then
+    v_orders := public.zella_addons_request_numbers(v_uid, p_business_id, v_numbers, p_idempotency_key);
+    select coalesce(jsonb_agg(case when c ->> 'code' = 'extra_phone_number' then c || jsonb_build_object('number_orders', v_orders) else c end), '[]'::jsonb)
+      into v_changes from jsonb_array_elements(v_changes) c;
+  end if;
 
   -- the step was saved (businesses.setup_data.saved_steps = { <step>: <time> }; every other key is kept)
   update public.businesses
@@ -455,6 +658,7 @@ language plpgsql security definer set search_path = public as $$
 declare v_uid uuid; v_req jsonb; v_hash text; req public.business_addon_requests; bz public.businesses; b public.business_plans; v_cat text;
   v_live boolean; v_end timestamptz; v_target jsonb := '{}'; v_raise text[] := '{}'; v_before jsonb; v_after jsonb; v_changes jsonb := '[]';
   r public.business_addons; k text; q integer; v_now timestamptz := now(); v_result jsonb; v_reason text := trim(coalesce(p_reason, ''));
+  v_numbers jsonb; v_inc integer := 0; v_orders jsonb := '[]';
 begin
   v_uid := public.zella_admin_require('billing.manage');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -462,10 +666,11 @@ begin
   if length(v_reason) not between 5 and 300 then raise exception 'REASON_REQUIRED'; end if;
   v_req := public.zella_addons_normalize(p_changes, 0);
   if v_req = '{}'::jsonb then raise exception 'INVALID_INPUT'; end if;
+  v_numbers := public.zella_addons_numbers(p_changes);
   select * into bz from public.businesses where id = p_business_id;
   if bz.id is null then raise exception 'NOT_FOUND'; end if;
   perform pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || p_business_id::text, 0));
-  v_hash := md5('set:' || v_req::text || ':' || v_reason);
+  v_hash := md5('set:' || v_req::text || ':' || v_reason || ':' || v_numbers::text);
   select * into req from public.business_addon_requests where business_id = p_business_id and idempotency_key = p_idempotency_key;
   if req.id is not null then
     if req.request_hash <> v_hash then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
@@ -489,6 +694,17 @@ begin
   end loop;
   v_target := v_target || v_req;
   perform public.zella_addons_check(v_cat, 'plan_' || b.tier, v_target, v_raise, false);
+  -- a pack already granted is done: it ends by itself after its 90 days
+  if exists (select 1 from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+              where a.business_id = p_business_id and a.status = 'active' and pa.kind = 'pack' and v_req ? a.addon_code) then
+    raise exception 'PACK_ONE_OFF' using detail = (select a.addon_code from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version
+      and pa.addon_code = a.addon_code where a.business_id = p_business_id and a.status = 'active' and pa.kind = 'pack' and v_req ? a.addon_code order by 1 limit 1);
+  end if;
+  -- AD2: one number named for each extra number added
+  if v_req ? 'extra_phone_number' then
+    v_inc := (v_req ->> 'extra_phone_number')::integer - public.zella_business_addons_extra(p_business_id, 'extra_phone_number');
+  end if;
+  if jsonb_array_length(v_numbers) <> greatest(v_inc, 0) then raise exception 'NUMBERS_REQUIRED' using detail = 'extra_phone_number'; end if;
 
   for k, q in select key, value::integer from jsonb_each_text(v_req) order by key loop
     select * into r from public.business_addons where business_id = p_business_id and addon_code = k and status <> 'stopped';
@@ -502,9 +718,11 @@ begin
       if q = 0 then
         update public.business_addons set status = 'stopped', stopped_at = v_now, stop_reason = 'removed', stop_at = null, quantity_after_stop = null,
                updated_by = v_uid, updated_at = v_now where id = r.id;
+        perform public.zella_addons_flag_limit(p_business_id, k, r.quantity, 0, v_now);
       elsif q <> r.quantity or r.stop_at is not null then
         update public.business_addons set quantity = q, stop_at = null, quantity_after_stop = null, stop_reason = null, updated_by = v_uid, updated_at = v_now
          where id = r.id;
+        perform public.zella_addons_flag_limit(p_business_id, k, r.quantity, q, v_now);
       else
         continue;
       end if;
@@ -517,11 +735,18 @@ begin
       -- a stop or a decrease on a live business runs to the end of the month
       if r.stop_at is not null and r.quantity_after_stop = q then continue; end if;
       v_end := coalesce(v_end, public.zella_business_addons_period_end(p_business_id));
+      perform public.zella_addons_flag_limit(p_business_id, k, r.quantity, q, v_end);
       update public.business_addons set stop_at = v_end, quantity_after_stop = q, stop_reason = case when q = 0 then 'removed' end,
              updated_by = v_uid, updated_at = v_now where id = r.id;
       v_changes := v_changes || jsonb_build_object('code', k, 'from', r.quantity, 'to', q, 'effective', 'period_end', 'at', v_end);
     end if;
   end loop;
+
+  if v_inc > 0 then
+    v_orders := public.zella_addons_request_numbers(v_uid, p_business_id, v_numbers, p_idempotency_key);
+    select coalesce(jsonb_agg(case when c ->> 'code' = 'extra_phone_number' then c || jsonb_build_object('number_orders', v_orders) else c end), '[]'::jsonb)
+      into v_changes from jsonb_array_elements(v_changes) c;
+  end if;
 
   v_after := public.zella_business_addons_lines(p_business_id);
   if jsonb_array_length(v_changes) > 0 then
@@ -539,37 +764,83 @@ end $$;
 -- ---------------------------------------------------------------------------------------------------------------
 -- 5. Triggers
 -- ---------------------------------------------------------------------------------------------------------------
--- A new plan version: add-ons the new plan includes stop being paid for. In setup they stop at once; on a live business
--- they run to the end of the month, when the new plan's period starts (the plan step's "applies from the next billing
--- date"). Audited with before and after.
+-- A new plan version (audited with before and after):
+--   included  add-ons the new plan includes stop being paid for;
+--   AD4       add-ons the new plan doesn't offer stop, and ones over the new plan's most are lowered to it, each with a
+--             downgrade_stop notice (records only, NN-3).
+-- In setup both apply at once; on a live business they run to the end of the billing period, when the new plan's period
+-- starts (the plan step's "applies from the next billing date").
 create or replace function public.zella_business_addons_plan_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_live boolean; v_end timestamptz; v_before jsonb; v_codes text[]; v_now timestamptz := now();
+declare v_live boolean; v_end timestamptz; v_before jsonb; v_codes text[]; v_now timestamptz := now(); v_plan text := 'plan_' || new.tier;
+  x record; v_cut jsonb := '[]'; v_now_too boolean;
 begin
   if new.tier not in ('core', 'nova', 'apex', 'custom') then return null; end if;
   perform public.zella_business_addons_settle(new.business_id);
+  select onboarding_status = 'active' into v_live from public.businesses where id = new.business_id;
+  if v_live then v_end := public.zella_business_addons_period_end(new.business_id); end if;
+
+  -- included in the new plan
   select coalesce(array_agg(a.addon_code order by a.addon_code), '{}') into v_codes
     from public.business_addons a
     join public.pricing_addon_plans ap on ap.catalog_version = a.catalog_version and ap.addon_code = a.addon_code
-                                      and ap.plan_code = 'plan_' || new.tier and ap.availability = 'included'
+                                      and ap.plan_code = v_plan and ap.availability = 'included'
    where a.business_id = new.business_id and a.status <> 'stopped'
      and not (a.stop_at is not null and a.quantity_after_stop = 0);
-  if cardinality(v_codes) = 0 then return null; end if;
+  if cardinality(v_codes) > 0 then
+    v_before := public.zella_business_addons_lines(new.business_id);
+    update public.business_addons
+       set status = case when status = 'chosen' or not v_live then 'stopped' else status end,
+           stopped_at = case when status = 'chosen' or not v_live then v_now end,
+           stop_at = case when status = 'chosen' or not v_live then null else v_end end,
+           quantity_after_stop = case when status = 'chosen' or not v_live then null else 0 end,
+           stop_reason = 'included_in_plan', updated_by = auth.uid(), updated_at = v_now
+     where business_id = new.business_id and status <> 'stopped' and addon_code = any (v_codes);
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (new.business_id, auth.uid(), 'billing.addons_included_in_plan', 'business', new.business_id,
+            jsonb_build_object('addons', v_before),
+            jsonb_build_object('addons', public.zella_business_addons_lines(new.business_id), 'included', to_jsonb(v_codes),
+                               'plan_version', new.version, 'tier', new.tier, 'effective', case when v_live then 'period_end' else 'now' end, 'at', coalesce(v_end, v_now)));
+  end if;
+
+  -- AD4: not offered on the new plan, or more than it allows (a granted pack is left to end by itself)
   v_before := public.zella_business_addons_lines(new.business_id);
-  select onboarding_status = 'active' into v_live from public.businesses where id = new.business_id;
-  if v_live then v_end := public.zella_business_addons_period_end(new.business_id); end if;
-  update public.business_addons
-     set status = case when status = 'chosen' or not v_live then 'stopped' else status end,
-         stopped_at = case when status = 'chosen' or not v_live then v_now end,
-         stop_at = case when status = 'chosen' or not v_live then null else v_end end,
-         quantity_after_stop = case when status = 'chosen' or not v_live then null else 0 end,
-         stop_reason = 'included_in_plan', updated_by = auth.uid(), updated_at = v_now
-   where business_id = new.business_id and status <> 'stopped' and addon_code = any (v_codes);
-  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
-  values (new.business_id, auth.uid(), 'billing.addons_included_in_plan', 'business', new.business_id,
-          jsonb_build_object('addons', v_before),
-          jsonb_build_object('addons', public.zella_business_addons_lines(new.business_id), 'included', to_jsonb(v_codes),
-                             'plan_version', new.version, 'tier', new.tier, 'effective', case when v_live then 'period_end' else 'now' end, 'at', coalesce(v_end, v_now)));
+  for x in
+    select a.*, case when ap.availability in ('price', 'if_own_industry') then least(coalesce(a.quantity_after_stop, a.quantity), coalesce(ap.max_quantity, 1000)) else 0 end as target,
+           case when ap.availability in ('price', 'if_own_industry') then 'over_plan_limit' else 'not_on_plan' end as why
+      from public.business_addons a
+      join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+      left join public.pricing_addon_plans ap on ap.catalog_version = a.catalog_version and ap.addon_code = a.addon_code and ap.plan_code = v_plan
+     where a.business_id = new.business_id and a.status <> 'stopped' and not (pa.kind = 'pack' and a.status = 'active')
+       and coalesce(ap.availability, 'not_available') <> 'included'
+       and (coalesce(ap.availability, 'not_available') not in ('price', 'if_own_industry') or coalesce(a.quantity_after_stop, a.quantity) > coalesce(ap.max_quantity, 1000))
+       and coalesce(a.quantity_after_stop, a.quantity) > 0
+     order by a.addon_code
+  loop
+    v_now_too := x.status = 'chosen' or not v_live;
+    if v_now_too and x.target = 0 then
+      update public.business_addons set status = 'stopped', stopped_at = v_now, stop_at = null, quantity_after_stop = null, stop_reason = 'removed',
+             updated_by = auth.uid(), updated_at = v_now where id = x.id;
+    elsif v_now_too then
+      update public.business_addons set quantity = x.target, stop_at = null, quantity_after_stop = null, stop_reason = null,
+             updated_by = auth.uid(), updated_at = v_now where id = x.id;
+    else
+      update public.business_addons set stop_at = v_end, quantity_after_stop = x.target, stop_reason = case when x.target = 0 then 'removed' end,
+             updated_by = auth.uid(), updated_at = v_now where id = x.id;
+    end if;
+    perform public.zella_addons_flag_limit(new.business_id, x.addon_code, x.quantity, x.target, coalesce(v_end, v_now));
+    insert into public.business_addon_notices (business_id, kind, addon_code, effective_at, detail, created_by)
+    values (new.business_id, 'downgrade_stop', x.addon_code, case when v_now_too then v_now else v_end end,
+            jsonb_build_object('from', coalesce(x.quantity_after_stop, x.quantity), 'to', x.target, 'reason', x.why, 'plan_version', new.version, 'tier', new.tier), auth.uid());
+    v_cut := v_cut || jsonb_build_object('code', x.addon_code, 'from', coalesce(x.quantity_after_stop, x.quantity), 'to', x.target, 'reason', x.why);
+  end loop;
+  if jsonb_array_length(v_cut) > 0 then
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (new.business_id, auth.uid(), 'billing.addons_not_on_plan', 'business', new.business_id,
+            jsonb_build_object('addons', v_before),
+            jsonb_build_object('addons', public.zella_business_addons_lines(new.business_id), 'changes', v_cut,
+                               'plan_version', new.version, 'tier', new.tier, 'effective', case when v_live then 'period_end' else 'now' end, 'at', coalesce(v_end, v_now)));
+  end if;
   return null;
 end $$;
 
@@ -577,23 +848,37 @@ drop trigger if exists zella_business_addons_on_plan on public.business_plans;
 create trigger zella_business_addons_on_plan after insert on public.business_plans
   for each row execute function public.zella_business_addons_plan_trg();
 
--- Going live: the monthly add-ons chosen in setup start (usage packs stay chosen until they are bought). Audited.
+-- Going live: the monthly add-ons chosen in setup start, and (AD3) the usage packs chosen in setup are granted in the
+-- billing period in progress, for 90 days. With no billing period yet (no subscription), the packs wait, with a
+-- pack_waiting_for_period notice, and are granted when the first period opens (zella_business_addons_period_trg).
+-- Audited.
 create or replace function public.zella_business_addons_live_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_before jsonb; v_now timestamptz := now();
+declare v_before jsonb; v_now timestamptz := now(); p public.billing_periods;
 begin
-  if not exists (select 1 from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
-                  where a.business_id = new.id and a.status = 'chosen' and pa.billing = 'monthly') then
-    return null;
+  if exists (select 1 from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+              where a.business_id = new.id and a.status = 'chosen' and pa.billing = 'monthly') then
+    v_before := public.zella_business_addons_lines(new.id);
+    update public.business_addons a set status = 'active', starts_at = v_now, updated_by = auth.uid(), updated_at = v_now
+      from public.pricing_addons pa
+     where pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code and pa.billing = 'monthly'
+       and a.business_id = new.id and a.status = 'chosen';
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (new.id, auth.uid(), 'billing.addons_activated', 'business', new.id,
+            jsonb_build_object('addons', v_before), jsonb_build_object('addons', public.zella_business_addons_lines(new.id)));
   end if;
-  v_before := public.zella_business_addons_lines(new.id);
-  update public.business_addons a set status = 'active', starts_at = v_now, updated_by = auth.uid(), updated_at = v_now
-    from public.pricing_addons pa
-   where pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code and pa.billing = 'monthly'
-     and a.business_id = new.id and a.status = 'chosen';
-  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
-  values (new.id, auth.uid(), 'billing.addons_activated', 'business', new.id,
-          jsonb_build_object('addons', v_before), jsonb_build_object('addons', public.zella_business_addons_lines(new.id)));
+  if exists (select 1 from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+              where a.business_id = new.id and a.status = 'chosen' and pa.kind = 'pack') then
+    p := public.zella_billing_open_period(new.id, v_now);   -- opening it may already grant them (the period trigger)
+    if p.id is not null then
+      perform public.zella_business_addons_grant_packs(new.id, p.id);
+    elsif not exists (select 1 from public.business_addon_notices where business_id = new.id and kind = 'pack_waiting_for_period' and resolved_at is null) then
+      insert into public.business_addon_notices (business_id, kind, addon_code, detail, created_by)
+      select new.id, 'pack_waiting_for_period', min(a.addon_code), jsonb_build_object('packs', jsonb_agg(jsonb_build_object('code', a.addon_code, 'quantity', a.quantity))), auth.uid()
+        from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+       where a.business_id = new.id and a.status = 'chosen' and pa.kind = 'pack';
+    end if;
+  end if;
   return null;
 end $$;
 
@@ -601,6 +886,23 @@ drop trigger if exists zella_business_addons_on_live on public.businesses;
 create trigger zella_business_addons_on_live after update of onboarding_status on public.businesses
   for each row when (new.onboarding_status = 'active' and old.onboarding_status is distinct from 'active')
   execute function public.zella_business_addons_live_trg();
+
+-- AD3: a live business's first billing period opening grants the packs that waited for it
+create or replace function public.zella_business_addons_period_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.period_start <= now() and now() < new.period_end
+     and exists (select 1 from public.businesses where id = new.business_id and onboarding_status = 'active')
+     and exists (select 1 from public.business_addons a join public.pricing_addons pa on pa.catalog_version = a.catalog_version and pa.addon_code = a.addon_code
+                  where a.business_id = new.business_id and a.status = 'chosen' and pa.kind = 'pack') then
+    perform public.zella_business_addons_grant_packs(new.business_id, new.id);
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists zella_business_addons_on_period on public.billing_periods;
+create trigger zella_business_addons_on_period after insert on public.billing_periods
+  for each row execute function public.zella_business_addons_period_trg();
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 6. Execute rights (SEC-6, SEC-7): helpers and triggers are server only; the three admin calls check inside
@@ -614,6 +916,17 @@ revoke all on function public.zella_business_addons_period_end(uuid) from public
 revoke all on function public.zella_addons_quote_build(uuid, jsonb, text) from public, anon, authenticated;
 revoke all on function public.zella_business_addons_plan_trg() from public, anon, authenticated;
 revoke all on function public.zella_business_addons_live_trg() from public, anon, authenticated;
+revoke all on function public.zella_business_addons_period_trg() from public, anon, authenticated;
+revoke all on function public.zella_addons_numbers(jsonb) from public, anon, authenticated;
+revoke all on function public.zella_business_addons_extra(uuid, text) from public, anon, authenticated;
+revoke all on function public.zella_addons_request_numbers(uuid, uuid, jsonb, text) from public, anon, authenticated;
+revoke all on function public.zella_addons_flag_limit(uuid, text, integer, integer, timestamptz) from public, anon, authenticated;
+revoke all on function public.zella_business_addons_grant_packs(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.zella_addons_numbers(jsonb) to service_role;
+grant execute on function public.zella_business_addons_extra(uuid, text) to service_role;
+grant execute on function public.zella_addons_request_numbers(uuid, uuid, jsonb, text) to service_role;
+grant execute on function public.zella_addons_flag_limit(uuid, text, integer, integer, timestamptz) to service_role;
+grant execute on function public.zella_business_addons_grant_packs(uuid, uuid) to service_role;
 revoke all on function public.zella_admin_addons_quote(uuid, jsonb) from public, anon;
 revoke all on function public.zella_admin_setup_save_addons(uuid, jsonb, text) from public, anon;
 revoke all on function public.zella_admin_business_addons_set(uuid, jsonb, text, text) from public, anon;
