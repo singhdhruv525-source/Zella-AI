@@ -10,6 +10,12 @@ commits and incidents can cite it (for example "breaks `TEN-2`").
 **Ownership of this file:** only the owner changes the rules. Agents may propose changes in a pull request, never
 apply them on their own.
 
+**Who "the owner" is** (owner, 2 Dec 2026): in this rulebook and in `docs/ARCHITECTURE.md`, "the owner" means the
+Zella Voice owner **or the owner's partner**. Either of them may give any approval this rulebook reserves for the
+owner, except that turning a live switch on needs both of them: one asks, the other approves. No other platform admin
+approves a live switch, a number order, a discount above 10% or anything that costs money; they may ask and do the
+daily work. Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
+
 **Companion:** `docs/ARCHITECTURE.md` is the required design. This rulebook and the architecture must always agree;
 a change to one updates the other in the same pull request. References like (§6) point to architecture sections.
 
@@ -95,7 +101,7 @@ flowchart LR
 | Decision | Who decides | How |
 |---|---|---|
 | Any production change: database, edge function, workflow, voice assistant, auth settings, DNS, secrets | Owner | Explicit approval per change, after seeing what changes, the risk and the rollback |
-| Turning on any live channel, scheduler or AI feature | Owner | One switch at a time, one business first |
+| Turning on any live channel, scheduler or AI feature | Owner and partner, both | One asks, the other approves. One switch at a time, one business first |
 | Plans, prices, trials, discounts, contracts | Owner | Never proposed as done by an agent |
 | Providers, AI models, voices, regions | Owner | Agents may recommend with evidence |
 | Legal wording, privacy policy, consent text | Owner with counsel | Agents never write "compliant" |
@@ -195,7 +201,7 @@ Trust increases left to right. A rule that lives anywhere left of layer 3 is a d
 
   Each work item is a row with a status, a due time, an attempt counter and a claim timeout. A claim that times out before `sending` returns the item to `pending`; an item stuck in `sending` is never retried blind, it becomes `unknown`. Workers claim with `SKIP LOCKED`, act, and report. The database owns retries, back-off and dead letters. When a provider's result is lost, the item is `unknown` and is **reconciled with the provider before any retry**; a database key alone never proves the provider did not act.
 - `ARC-5` **Time-based work is scheduled by the database**, never by a workflow tool's own timer. Workers are woken only when work is due.
-- `ARC-6` **Configuration over code.** Industries, capabilities, message policies, record types, templates and terminology are data with a clear precedence: platform → industry → business → record.
+- `ARC-6` **Configuration over code.** Industries, capabilities, message policies, record types, templates and terminology are data with a clear precedence: platform → industry → business → location → record. A location uses the business's setting unless that setting is changed for the location (§6.11, §26).
 - `ARC-7` **One implementation per concern.** One parser per provider, one place for each label, one function for each rule. Copies drift; drift becomes bugs.
 - `ARC-8` **Every integration is behind a switch** that defaults to off and records a dry run when off.
 - `ARC-9` **Design for the provider being down.** Every external call has a timeout, a safe failure answer, a retry policy owned by the database, and a visible failure state.

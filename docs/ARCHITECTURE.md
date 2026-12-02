@@ -534,11 +534,15 @@ These must never happen:
 | Staff transfer settings | business |
 | Knowledge answers | business |
 | Automation rules | business |
+| Location hours, holidays, number, transfer destinations, services offered, location knowledge | location (REQ-LOC-02) |
 
 ```mermaid
 flowchart LR
-  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> ACT[Active business configuration]
+  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> L[Location changes] --> ACT[Active configuration]
 ```
+
+A location uses the business's setting unless that setting is changed for the location; a change at one location
+never changes another location (owner, 2 Dec 2026, `ARC-6`).
 
 A business customizes permitted defaults without ever changing another business's settings or the shared template.
 
@@ -2238,6 +2242,14 @@ Knowledge, Automations, Reports, Team, Settings.
 | Wording (27 Nov, changed 28 Nov) | 27 Nov plain and calm, changed 28 Nov: playful notifications back, money and service serious. CRM notifications and success toasts may be playful (variants, jokes, exclamation marks); money and billing, service problems, errors, urgent or safety alerts (server's own title) and security stay plain and serious, one line each. One name, "AI receptionist" (the business's own name for it may stay); the admin menu says "AI receptionists". US spelling, one term per concept, sentence case, no hyphens, commas instead of middle dots, no raw server errors on screen. Frontend and email wording only | `docs/DESIGN_SYSTEM.md` Writing guide, `docs/MEMORY.md` §5, `AGT-9` |
 | Admin and CRM page audits (25 Nov) | Every item approved, "yes to all A and C" (admin A1 to A59, CRM C1 to C51), built in batches. The wording batch: labels in sentence case, "and" for "&" in the CRM, the line above each title names its sidebar place, titles match the sidebar, times, phone numbers and time zones in words (`web/src/lib/format.js`), one ellipsis for "still working", failed loads say what didn't load with Try again, empty lists offer their add button, no file names or database talk on admin screens. Frontend wording only | `docs/ZELLA_COPY_CHANGELOG.md`, `docs/PRODUCT.md` §8 and §9, `AGT-9` |
 
+### 23.1e Decided by the owner (2 Dec 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Who "the owner" is | "Me and my partner can do everything": the owner and the owner's partner may each give any approval reserved for the owner. Only the two of them approve a live switch, a number order, a discount above 10% or anything that costs money; other platform admins ask and do daily work | Rulebook "Who the owner is" |
+| Turning a switch on | Needs both the owner and the partner: one asks, the other approves. Anyone may still switch off | Rulebook Part 3 |
+| Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it | `ARC-6`, §6.11, REQ-LOC-09 |
+
 ### 23.3 Rulebook alignment
 
 `ZELLA_VOICE_RULES.md` is aligned with this document on the owner's instruction. The two must always agree; a change
@@ -2329,6 +2341,7 @@ flowchart TB
 | REQ-LOC-06 | Members can be limited to chosen locations (`member_locations`). Owners and admins see all. Reports can be filtered by location. |
 | REQ-LOC-07 | Contact hours use the location's opening hours and time zone. |
 | REQ-LOC-08 | The number of locations is a plan dimension. |
+| REQ-LOC-09 | A location's settings come from the business unless changed for that location (§6.11). Screens say "Same as the business" or "Changed here"; changing one location never changes another. |
 
 ## 27. Role and permission matrix (business roles)
 

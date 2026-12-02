@@ -213,6 +213,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
+  owner or the owner's partner. Only they approve live switches, number orders, discounts above 10% and anything that
+  costs money; turning a switch on needs both of them. Architecture §23.1e.
+- **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
+  business's setting unless changed for it (`ARC-6`, REQ-LOC-09).
+
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
