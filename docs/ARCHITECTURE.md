@@ -2511,7 +2511,7 @@ with overdue work sort before other live ones), `zella_location_history` (the Hi
 (the close flow's appointments and callbacks steps, with the clashes and, in a sensitive industry, "Drafts for you to
 approve"), and `zella_location_add_with_number`, `zella_location_number_choose` and `zella_location_number_order` (the
 Number step of Add location and of the wizard, and the location page's number step). Waiting rows with no location
-yet count for Main until the approved fill runs, and the screens say so in small text (UX-1). Still not on the screens:
+yet count for Main until the approved fill runs; the screens say "until older records are sorted by location" (UX-1). Still not on the screens:
 editors for hours, closed days, services and address; a read of each staff member's current locations (so "Change who
 works here" offers "Keep as it is" for each person).
 

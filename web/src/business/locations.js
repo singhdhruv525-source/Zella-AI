@@ -371,7 +371,7 @@ export function waitingView(w) {
   const cb = Number(w.callbacks_due) || 0, calls = Number(w.calls_need_person) || 0, over = Number(w.overdue) || 0, un = Number(w.unassigned_counted_as_main) || 0;
   const parts = [cb ? `${plural(cb, "callback", "callbacks")} due` : "", calls ? `${plural(calls, "call needs", "calls need")} a person` : ""].filter(Boolean);
   return { total: cb + calls, text: parts.length ? parts.join(", ") : "Nothing waiting", overdue: over, overdueText: over ? `${over} overdue` : "",
-    backfill: un ? `Includes ${un} with no location yet, counted for Main until the fill runs.` : "" };
+    backfill: un ? `Includes ${un} with no location yet, counted for Main until older records are sorted by location.` : "" };
 }
 
 // staff (zella_location_staff)

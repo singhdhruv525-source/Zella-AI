@@ -256,7 +256,7 @@ test("waiting counts only, overdue called out, and rows with no location said so
     { total: 3, text: "2 callbacks due, 1 call needs a person", overdue: 1, overdueText: "1 overdue", backfill: "" });
   assert.equal(waitingView({ callbacks_due: 0, calls_need_person: 0, overdue: 0 }).text, "Nothing waiting");
   assert.equal(waitingView({ callbacks_due: 3, calls_need_person: 2, overdue: 0, unassigned_counted_as_main: 1 }).backfill,
-    "Includes 1 with no location yet, counted for Main until the fill runs.");
+    "Includes 1 with no location yet, counted for Main until older records are sorted by location.");
   assert.equal(waitingView(null), null);
 });
 
