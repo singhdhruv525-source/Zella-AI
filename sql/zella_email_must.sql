@@ -19,23 +19,25 @@
 --      M16        a whole business export starts (business_export_jobs approved to running)
 --      M17        a privacy request 21 days old, 28 days old, and overdue (data_rights_requests; an hourly sweep)
 --      M21        texts or emails at 105%: the reminder reserve is used up too (allowance_buckets, buffer)
---      M24        Zella Voice changes the receptionist's languages or greeting (business_languages, by a non member)
+--      M24        Zella Voice changes the receptionist's languages or greeting (business_languages, by a non member), and
+--                 the voice changes, by anyone (business_voice) or through the platform default it inherits
+--                 (voice_tts_voice_id), named by display name only (AI-19)
 --      M25        the fallback or transfer number changes, by anyone (ai_agent_configs.escalation_rules)
 --      M27        an invitation expires (business_invitations), to the invited address
 --      U1 to U4   texts and emails at 80% and 100% (zella_billing_usage_email_trg, replaced; minutes unchanged)
 --   4. zella_location_when (replaced): American order ("Jan 15, 2027 at 9:00 AM, Chicago time"), the zone named by its
 --      last part ("America/Indiana/Indianapolis" is "Indianapolis time"), and an unknown zone gives no date at all (the
 --      email is held) instead of New York time.
---   5. zella_billing_email_claim (replaced): resolves invitation people; every other value as before.
+--   5. zella_billing_email_claim (replaced): resolves invitation people and adds the footer's postal address once the
+--      setting legal_postal_address is set (AA30); every other value as before.
 -- Already wired elsewhere (built, not applied): M7 is P16, M19 is E14, M20 is E15 and M26 is D5 without a fallback
 -- (sql/zella_billing_email_fixes.sql). Waiting for their event's own function (template and call point ready, nothing
 -- calls them yet): M1 (no read only stage exists), M6 (emergency acknowledgement, claude/aiphone-backend), M8 (number
 -- moves, claude/aiphone-backend), M9, M10 and M11 (texting registration and pauses: no table yet), M12 (ownership
--- transfer), M13 (support access), M14 (impersonation), M18 (purge deletes the business and its members, so no address
--- is left to write to), M22 and M23 (industry updates and safety lines).
+-- transfer), M13 (support access), M14 (impersonation), M22 and M23 (industry updates and safety lines).
 -- Who can do what after it: nothing new for signed in users. Every new function is server only (revoked from public,
 -- anon and authenticated); the triggers run as the definer.
--- Dependencies: sql/zella_email_intents_one_queue.sql, sql/zella_billing_email_fixes.sql, sql/zella_location_emails.sql,
+-- Dependencies (also sql/zella_business_voice.sql and sql/zella_cartesia_voices.sql, live): sql/zella_email_intents_one_queue.sql, sql/zella_billing_email_fixes.sql, sql/zella_location_emails.sql,
 -- sql/zella_live_switches.sql (built, not applied); sql/zella_billing_allowances.sql, sql/zella_business_export.sql (live).
 -- Version guard (DB-3): each replaced function must be the version this file was written against (archived first) or
 -- this file's; each new function absent or this file's. Safe to run twice (DB-2).
@@ -47,13 +49,15 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "2dc0618db3ff1981688f23e456b926d6"],
+    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "5a9946a4974ae200a65871512d2deffd"],
     "public.zella_billing_usage_email_trg()": ["e7b79085e5a2c83f7079b4b31757cc0e", "db3070b256f56b76628f714a52f79b95"],
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
   owned constant jsonb := '{
     "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "f9d61af903511d6b1ba281d578fde579",
     "public.zella_email_call_route_trg()": "5cb83c8a959429aa7e34c5782f09b03b",
+    "public.zella_email_default_voice()": "1e39de956c94c595c33eae826584301a",
+    "public.zella_email_default_voice_trg()": "3f0e29da09023e8b8c6eddf401633c8e",
     "public.zella_email_export_trg()": "3e01eac5c667eea5ba55faee67e16306",
     "public.zella_email_failed(uuid,text)": "4b9f74e48b964acb32c70521abc36b76",
     "public.zella_email_invitation_trg()": "04cc67452adf92f976edfe42973891ed",
@@ -66,7 +70,9 @@ declare s text; d text;
     "public.zella_email_privacy_due_sweep()": "469e266291143283a360e026eda1b2f9",
     "public.zella_email_reserve_trg()": "bd01d23d89e03cb710a0015f69ac8c37",
     "public.zella_email_role_trg()": "2936046ef8d0384ae9ae9de1081d6467",
-    "public.zella_email_suspension_trg()": "077fa02fef926757a980842c30f6c541"
+    "public.zella_email_suspension_trg()": "077fa02fef926757a980842c30f6c541",
+    "public.zella_email_voice_name(text)": "68c0c678f54bf78cfcbc02e20c45f5e7",
+    "public.zella_email_voice_trg()": "2ecb47143e7ba2f78032fcde354e80d5"
   }';
 begin
   if to_regclass('public.business_message_only') is null or to_regprocedure('public.zella_business_time_text(uuid,timestamp with time zone,boolean)') is null
@@ -293,6 +299,57 @@ drop trigger if exists zella_email_languages on public.business_languages;
 create trigger zella_email_languages after insert or update of primary_language, extra_languages, greeting on public.business_languages
   for each row execute function public.zella_email_languages_trg();
 
+-- M24 also for the receptionist's voice (owner's item, 2 Dec 2026): a business's own voice (business_voice: a person or
+-- Zella Voice chose it) or the platform default voice it inherits (voice_tts_voice_id, changed for every business that
+-- has no voice of its own). Voices are named by their display names from voice_tts_choices, never by an id (AI-19).
+create or replace function public.zella_email_voice_name(p_voice text)
+returns text language sql stable security definer set search_path = public as $$
+  select case when nullif(p_voice, '') is null then 'The standard voice'
+              else coalesce((select c ->> 'name' from jsonb_array_elements(public.zella_voice_choices()) c where c ->> 'id' = p_voice limit 1), 'A voice no longer on the list') end;
+$$;
+create or replace function public.zella_email_default_voice() returns text
+language sql stable security definer set search_path = public as $$
+  select nullif(nullif(public.zella_setting('voice_tts_voice_id', 'null'::jsonb) #>> '{}', ''), 'null');
+$$;
+create or replace function public.zella_email_voice_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare b uuid := coalesce(new.business_id, old.business_id); v_was text; v_now text;
+begin
+  begin
+    v_was := public.zella_email_voice_name(case when tg_op = 'INSERT' then public.zella_email_default_voice() else old.voice_id end);
+    v_now := public.zella_email_voice_name(case when tg_op = 'DELETE' then public.zella_email_default_voice() else new.voice_id end);
+    if v_was is distinct from v_now and exists (select 1 from public.businesses where id = b) then
+      perform public.zella_business_email(b, 'M24', b || ':voice:' || txid_current(), jsonb_build_object('setting', 'Voice', 'before', v_was, 'after', v_now,
+        'changedBy', public.zella_email_person(b, auth.uid()), 'time', public.zella_business_time_text(b, now(), true)), public.zella_email_people(b, array['owner']));
+    end if;
+  exception when others then perform public.zella_email_failed(b, 'M24');
+  end;
+  return null;
+end $$;
+drop trigger if exists zella_email_voice on public.business_voice;
+create trigger zella_email_voice after insert or update of voice_id or delete on public.business_voice for each row execute function public.zella_email_voice_trg();
+-- the platform default reaches every business with no voice of its own
+create or replace function public.zella_email_default_voice_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_was text; v_now text; r record;
+begin
+  if new.key <> 'voice_tts_voice_id' then return null; end if;
+  v_was := public.zella_email_voice_name(case when tg_op = 'UPDATE' then nullif(nullif(old.value #>> '{}', ''), 'null') end);
+  v_now := public.zella_email_voice_name(nullif(nullif(new.value #>> '{}', ''), 'null'));
+  if v_was is not distinct from v_now then return null; end if;
+  for r in select b.id from public.businesses b where b.cancelled_at is null and not exists (select 1 from public.business_voice v where v.business_id = b.id) loop
+    begin
+      perform public.zella_business_email(r.id, 'M24', r.id || ':voice:' || txid_current(), jsonb_build_object('setting', 'Voice', 'before', v_was, 'after', v_now,
+        'changedBy', 'Zella Voice', 'time', public.zella_business_time_text(r.id, now(), true)), public.zella_email_people(r.id, array['owner']));
+    exception when others then perform public.zella_email_failed(r.id, 'M24');
+    end;
+  end loop;
+  return null;
+end $$;
+drop trigger if exists zella_email_default_voice on public.platform_settings;
+create trigger zella_email_default_voice after insert or update of value on public.platform_settings for each row
+  when (new.key = 'voice_tts_voice_id') execute function public.zella_email_default_voice_trg();
+
 -- M25: the fallback or transfer number changes, by anyone, to the owners (last 4 digits only)
 create or replace function public.zella_email_call_route_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -424,6 +481,8 @@ returns table (id uuid, business_id uuid, code text, dedupe_key text, data jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_app text := nullif(trim(public.zella_setting('app_base_url', '""'::jsonb) #>> '{}'), '');
         v_support text := nullif(trim(public.zella_setting('support_email', '""'::jsonb) #>> '{}'), '');
+        -- owner decision AA30: the postal address in the footer's legal line, once it is set (a go live item)
+        v_legal text := nullif(trim(public.zella_setting('legal_postal_address', '""'::jsonb) #>> '{}'), '');
 begin
   return query
   with due as (select i.id from public.billing_email_intents i
@@ -431,7 +490,7 @@ begin
                 order by i.created_at limit greatest(1, least(coalesce(p_limit, 20), 100)) for update skip locked)
   update public.billing_email_intents i set status = 'claimed', claimed_at = now() from due where i.id = due.id
   returning i.id, i.business_id, i.code, i.dedupe_key,
-    i.data || jsonb_strip_nulls(jsonb_build_object('appUrl', v_app, 'supportEmail', case when i.people is not null then v_support end)),
+    i.data || jsonb_strip_nulls(jsonb_build_object('appUrl', v_app, 'supportEmail', case when i.people is not null then v_support end, 'legalAddress', v_legal)),
     case when i.people is null then
       coalesce((select jsonb_agg(jsonb_build_object('user_id', u.id, 'email', u.email, 'owner', coalesce(u.raw_user_meta_data ->> 'first_name', split_part(u.email, '@', 1))))
                   from public.business_members m join auth.users u on u.id = m.user_id
@@ -459,6 +518,7 @@ revoke all on function public.zella_email_people(uuid, text[], uuid), public.zel
   public.zella_business_email(uuid, text, text, jsonb, jsonb), public.zella_email_failed(uuid, text), public.zella_email_message_only_trg(),
   public.zella_email_suspension_trg(), public.zella_email_role_trg(), public.zella_email_export_trg(), public.zella_email_reserve_trg(),
   public.zella_email_language_words(text, text[]), public.zella_email_languages_trg(), public.zella_email_call_route_trg(),
-  public.zella_email_invitation_trg(), public.zella_email_privacy_due_sweep() from public, anon, authenticated;
+  public.zella_email_invitation_trg(), public.zella_email_privacy_due_sweep(), public.zella_email_voice_name(text), public.zella_email_default_voice(),
+  public.zella_email_voice_trg(), public.zella_email_default_voice_trg() from public, anon, authenticated;
 
 commit;

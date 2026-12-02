@@ -61,6 +61,11 @@ test("dates are the stored words on the business's clock; no customer data; valu
   assert.match(noApp, /Zella&nbsp;Voice<\/span>/);
 });
 
+test("the legal name always, the postal address once set (AA30)", () => {
+  assert.match(renderDocument(DOCS.receipt), /<div>Zella&nbsp;Voice LLC<\/div>/);
+  assert.match(renderDocument(DOCS.receipt, { legalAddress: "1 Example Street" }), /<div>Zella&nbsp;Voice LLC, 1 Example Street<\/div>/);
+});
+
 test("the app's document page renders the same file", () => {
   assert.equal(viaApp.renderDocument, renderDocument);
 });

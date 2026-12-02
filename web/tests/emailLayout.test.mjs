@@ -151,3 +151,19 @@ test("a snapshot per catalogue entry, rendered with the sample data", () => {
   assert.deepEqual(Object.keys(saved).sort(), Object.keys(now).sort(), "the catalogue's codes changed: run with UPDATE_SNAPSHOTS=1 and review the diff");
   for (const code of Object.keys(now)) assert.deepEqual(now[code], saved[code], `${code} changed: run with UPDATE_SNAPSHOTS=1 and review the diff`);
 });
+
+test("the footer's legal line: the legal name always, the postal address only once it is set (AA30)", () => {
+  const r = renderEmail("C4");
+  assert.match(r.html, /Zella&nbsp;Voice LLC\./);
+  assert.match(r.text, /Zella\u00A0Voice LLC\.$/m);
+  assert.doesNotMatch(r.html + r.text, /\[legal|legal address\]/i);
+  const withAddress = renderEmail("C4", { legalAddress: "1 Example Street, Chicago, IL 60606" });
+  assert.match(withAddress.text, /Zella\u00A0Voice LLC, 1 Example Street, Chicago, IL 60606\./);
+});
+
+test("M18 says what is deleted and that it is final, and keeps nothing but the audit record", () => {
+  const r = renderEmail("M18", { business: "B", role: "owner", date: "Jan 21, 2027 at 9:00 AM, Chicago time", recipientEmail: "o@example.com" }, { strict: true });
+  assert.equal(r.subject, "B's data is being deleted");
+  assert.match(r.text, /This is final/);
+  assert.match(r.text, /Only the audit record/);
+});

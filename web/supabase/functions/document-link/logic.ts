@@ -54,5 +54,5 @@ export async function open(method: string, raw: string | null, d: Deps): Promise
   const doc = r.data as Json | null;
   if (!doc || typeof doc !== "object" || typeof doc.kind !== "string") return no(404, "invalid");
   // only what the page shows: the kind, the reference, the fixed facts, the business's name and address, the expiry
-  return { status: 200, body: { ok: true, document: { kind: doc.kind, ref: doc.ref, facts: doc.facts, business: doc.business, linkExpires: doc.linkExpires } } };
+  return { status: 200, body: { ok: true, document: { kind: doc.kind, ref: doc.ref, facts: doc.facts, business: doc.business, linkExpires: doc.linkExpires, ...(typeof doc.legalAddress === "string" ? { legalAddress: doc.legalAddress } : {}) } } };
 }

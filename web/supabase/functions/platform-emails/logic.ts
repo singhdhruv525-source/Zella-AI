@@ -25,20 +25,22 @@ export type Deps = {
   canSend: boolean;             // the provider key is set
   appUrl: string | null;        // ZELLA_APP_URL, for the button
   supportEmail: string | null;  // platform_settings.support_email
+  legalAddress?: string | null; // platform_settings.legal_postal_address, the footer's postal address once set (AA30)
 };
-export type Stats = { notifications: number; queued: number; queueFailed: number; intentsQueued: number; intentsHeld: number; intentsFailed: number; sent: number; sendFailed: number; skippedSend: string | null };
+export type Stats = { notifications: number; queued: number; queueFailed: number; intentsQueued: number; intentsHeld: number; intentsFailed: number; sent: number; sendFailed: number; skippedSend: string | null; purgeSent?: number; purgeFailed?: number };
 
 const arr = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Json[] : []);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 // the email for one notification and one person
-export function notificationEmail(n: Json, appUrl: string | null, supportEmail: string | null) {
+export function notificationEmail(n: Json, appUrl: string | null, supportEmail: string | null, legalAddress: string | null = null) {
   // only the kind and severity: never the notification's own title or text, which can hold a customer's name or words
   // (COM-5, PRV-3). The email says what kind of thing needs the reader, in neutral words, and links into the app.
   const data: Json = { business: str(n.business_name), role: str(n.role), kind: str(n.kind), severity: str(n.severity),
     pagePath: appPath(str(n.page_key), str(n.business_id)), mandatory: n.severity === "urgent" };
   if (appUrl) data.appUrl = appUrl;
   if (supportEmail) data.supportEmail = supportEmail;
+  if (legalAddress) data.legalAddress = legalAddress;
   return renderEmail("N1", data as never, { strict: true });
 }
 
@@ -55,7 +57,7 @@ export async function runOnce(d: Deps): Promise<Stats> {
     let allQueued = true;
     for (const it of people) {
       try {
-        const m = notificationEmail(it, d.appUrl, d.supportEmail);
+        const m = notificationEmail(it, d.appUrl, d.supportEmail, d.legalAddress ?? null);
         const q = await d.rpc("zella_queue_platform_email", {
           p_business: it.business_id, p_code: "N1", p_dedupe_key: `email:N1:${noteId}:${str(it.user_id)}`, p_to: it.to,
           p_subject: m.subject, p_html: m.html, p_text: m.text, p_mandatory: m.mandatory, p_user: it.user_id, p_cc: [],
@@ -81,6 +83,28 @@ export async function runOnce(d: Deps): Promise<Stats> {
     });
     st.intentsQueued = c.queued ?? 0; st.intentsHeld = c.held ?? 0;
   } catch { st.intentsFailed = 1; }
+
+  // 1c. the data deletion notice (M18, owner decision AA29): queued by the purge itself just before the business is
+  // deleted, so it can't wait in the business's own outbox. Sent straight to the owner from its own small queue
+  // (zella_purge_notice_claim; nothing is handed out while email_live is off), and the database erases the address as
+  // soon as the notice is finished, sent or given up (zella_purge_notice_finish).
+  try {
+    const pn = await d.rpc("zella_purge_notice_claim", { p_limit: 20 });
+    for (const n of pn.error ? [] : arr(pn.data)) {
+      let r: { ok: boolean; status: number; id?: string; error?: string };
+      try {
+        const data: Json = { ...(n.data && typeof n.data === "object" ? n.data as Json : {}), role: "owner", recipientEmail: str(n.to_email) };
+        if (d.appUrl) data.appUrl = d.appUrl;
+        if (d.supportEmail) data.supportEmail = d.supportEmail;
+        if (d.legalAddress) data.legalAddress = d.legalAddress;
+        const m = renderEmail("M18", data as never, { strict: true });
+        if (!d.canSend || !d.from) r = { ok: false, status: 0, error: !d.canSend ? "no provider key" : "no sender address" };
+        else r = await d.send({ from: d.from, to: [str(n.to_email)], subject: m.subject, html: m.html, text: m.text }, `purge:${str(n.id)}`);
+      } catch (e) { r = { ok: false, status: 0, error: (e instanceof Error ? e.message : "render failed").slice(0, 200) }; }
+      await d.rpc("zella_purge_notice_finish", { p_id: n.id, p_claim_token: n.claim_token, p_ok: r.ok, p_provider_id: r.id ?? null, p_error: r.ok ? null : (r.error ?? `HTTP ${r.status}`) });
+      if (r.ok) st.purgeSent = (st.purgeSent ?? 0) + 1; else st.purgeFailed = (st.purgeFailed ?? 0) + 1;
+    }
+  } catch { st.purgeFailed = (st.purgeFailed ?? 0) + 1; }
 
   // 2. outbox -> provider
   if (!d.canSend || !d.from) { st.skippedSend = !d.canSend ? "no_provider_key" : "no_sender_address"; return st; }

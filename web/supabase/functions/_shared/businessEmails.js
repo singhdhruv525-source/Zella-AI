@@ -41,6 +41,8 @@ const DARK = {
   heads: ["#33270F", "#4A3815", "#F1C46B", "#5E4A1C"], urgent: ["#3A1A17", "#562621", "#FF9A8C", "#6B302A"], brand: ["#33251C", "#4A3426", "#E9C3A8", "#5A4031"],
 };
 // the official logo files in web/public/brand, served from the app's own domain (MA4); the white one in dark mode
+// the company's legal name (owner decision AA30)
+export const LEGAL_NAME = "Zella Voice LLC";
 export const BRAND_LOGO = { light: "/brand/zella-voice-logo-sidebar.png", dark: "/brand/zella-voice-logo-sidebar-white.png", width: 140, height: 29 };
 // icons: 48 px PNGs shown at half size from web/public/brand/email (made by web/scripts/email-icons.mjs), alt=""
 export const ICONS = ["phone", "pin", "cal", "clock", "user", "people", "money", "receipt", "check", "pause", "x", "arrow", "shield", "info", "warn",
@@ -529,11 +531,13 @@ export const EMAILS = [
       blocks: [rows("The request", [["doc", "Kind", d.requestKind]])],
       button: ["Open the request", L(d, "/settings/privacy")], footer: SVC_FOOT };
   }),
-  e("M18", "must", "Data deleted (waiting)", "an ended business's data is deleted after cancellation", M, (d) => ({
-    tone: "info", icon: "trash", label: "Deleted", subject: `${d.business}'s data has been deleted`, headline: "Your data has been deleted", sub: d.date,
-    summary: { text: "As planned after your cancellation, we deleted your business's calls, customers and settings." },
-    blocks: [rows("What we keep, and why", [["shield", "Audit and security records", "Kept for their own retention period, with no message bodies, transcripts or recordings"]])],
-    footer: { why: `you were the owner of ${d.business}.`, stop: "this is the last email about this account. It is always sent." } })),
+  e("M18", "must", "Data being deleted", "just before an ended business's data is deleted (the purge's own job, owner decision AA29)", M, (d) => ({
+    tone: "info", icon: "trash", label: "Deleting", subject: `${d.business}'s data is being deleted`, preheader: "This is final: it can't be undone.",
+    headline: `${d.business}'s data is being deleted`, sub: d.date,
+    summary: { text: "As planned after your cancellation, we are deleting your business's data now. This is final: it can't be undone or recovered." },
+    blocks: [rows("What is deleted", [["trash", "Everything in your account", "Calls, messages, customers, bookings, settings, files and your team's access"]]),
+      rows("What is kept", [["shield", "Only the audit record", "That the account existed and was deleted, and when. Not this email address, and nothing else."]])],
+    footer: { why: `you were the owner of ${d.business}.`, stop: "this is the last email about this account. It is always sent, and we don't keep your address afterwards." } })),
   e("M21", "must", "All texts or emails stopped", "texts or emails reach 105%: the reserve is used too", M, (d) => {
     const w = d.resource === "emails" ? "emails" : "texts";
     return { tone: "urgent", icon: "pause", label: `${up(w)} stopped`, subject: `All ${w} have stopped, including reminders`, headline: `All ${w} have stopped, including reminders`,
@@ -550,9 +554,9 @@ export const EMAILS = [
     tone: "heads", icon: "shield", label: "Safety", subject: "We updated your AI receptionist's safety wording", headline: "We updated your AI receptionist's safety wording", sub: d.time,
     summary: { text: "This change applies to every business on Zella Voice, so your receptionist always handles safety the same careful way." },
     blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["See your receptionist", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
-  e("M24", "must", "Receptionist changed by Zella Voice", "Zella Voice changes the receptionist's languages, voice or greeting", M, (d) => ({
+  e("M24", "must", "Your receptionist's settings changed", "Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it", M, (d) => ({
     tone: "info", icon: "spark", label: "Your receptionist", subject: `Your AI receptionist's ${d.setting.toLowerCase()} changed`, headline: `Your AI receptionist's ${d.setting.toLowerCase()} changed`, sub: d.time,
-    summary: { text: "Zella Voice changed this setting for you. Everything else stays as it was." },
+    summary: { text: d.changedBy === "Zella Voice" ? "Zella Voice changed this setting for you. Everything else stays as it was." : `${d.changedBy} changed this setting. Everything else stays as it was.` },
     blocks: [{ t: "nowAfter", title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])],
     button: ["See your receptionist", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
   e("M25", "must", "Where calls go changed", "the transfer or fallback number changes", M, (d) => ({
@@ -1051,7 +1055,9 @@ export function renderLayout(def, c, d, mandatory) {
   const who = d.recipientName || d.recipientEmail || null;
   const sentTo = `Sent to ${who ? `${who}, ` : "you as "}${role}${d.role === "invited" ? " to" : " of"} ${d.business}${d.businessAddress ? `, ${d.businessAddress}` : ""}.`;
   const support = d.supportEmail ? `Reply to this email or write to ${d.supportEmail}.` : "Reply to this email.";
-  const legal = `Zella Voice sends this email about the Zella Voice account of ${d.business}.${d.legalLine ? ` ${d.legalLine}` : ""}`;
+  // the legal line (owner decision AA30): the legal name always; the postal address once the platform setting
+  // legal_postal_address is set (a go live item, docs/BILLING_EMAILS.md)
+  const legal = `Zella Voice sends this email about the Zella Voice account of ${d.business}. ${LEGAL_NAME}${d.legalAddress ? `, ${d.legalAddress}` : ""}.`;
   const pad = (top, bottom = 0) => css({ padding: `${top}px 24px ${bottom}px` });
 
   // ---- HTML
@@ -1112,7 +1118,7 @@ export function renderLayout(def, c, d, mandatory) {
 // The preview fills gaps with SAMPLE values. The sender passes { strict: true }: then a fact the email needs and the
 // data doesn't have stops the email (MISSING_FIELD) instead of sending a made up value (COM-9).
 const OPTIONAL = new Set(["supportEmail", "appUrl", "pagePath", "severity", "kind", "mandatory", "recipientName", "recipientEmail", "businessAddress",
-  "businessLogoUrl", "legalLine"]);
+  "businessLogoUrl", "legalAddress"]);
 export function renderEmail(code, data = SAMPLE, { strict = false } = {}) {
   const def = emailByCode(code);
   if (!def) throw new Error(`UNKNOWN_EMAIL:${code}`);

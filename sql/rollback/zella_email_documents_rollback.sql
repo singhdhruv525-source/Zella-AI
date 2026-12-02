@@ -10,7 +10,7 @@ declare s text; d boolean;
     "public.zella_document_email_trg()": "b773b2125b515ac69cb3a3239811c016",
     "public.zella_document_link_new(uuid)": "b5c104da9a9995667d53bb8cb86cd18d",
     "public.zella_document_link_url(uuid,uuid)": "f4c3aac23891995b06ccca854f31f13e",
-    "public.zella_document_open(uuid,text)": "3333f6de7df06df4c7191cda6d4af166"
+    "public.zella_document_open(uuid,text)": "79459c70c0c306bf5acb88ffa1f049de"
   }';
 begin
   if to_regclass('public.business_documents') is not null then

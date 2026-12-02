@@ -1,5 +1,5 @@
 -- Rollback of sql/zella_email_must.sql: restores the three replaced functions exactly (from the archive) and the
--- queue's code checks, drops the ten triggers, the new functions and the hourly privacy sweep.
+-- queue's code checks, drops the twelve triggers, the new functions and the hourly privacy sweep.
 -- Refuses (ROLLBACK_BLOCKED) once a Must or usage email (M or U code) is in the queue: those rows are the record of what
 -- was sent and the older code check can't hold them; roll forward instead. Refuses (ROLLBACK_DRIFT) if a function that
 -- file made or replaced has changed since. Safe to run twice.
@@ -10,6 +10,8 @@ declare s text; d text;
   owned constant jsonb := '{
     "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "f9d61af903511d6b1ba281d578fde579",
     "public.zella_email_call_route_trg()": "5cb83c8a959429aa7e34c5782f09b03b",
+    "public.zella_email_default_voice()": "1e39de956c94c595c33eae826584301a",
+    "public.zella_email_default_voice_trg()": "3f0e29da09023e8b8c6eddf401633c8e",
     "public.zella_email_export_trg()": "3e01eac5c667eea5ba55faee67e16306",
     "public.zella_email_failed(uuid,text)": "4b9f74e48b964acb32c70521abc36b76",
     "public.zella_email_invitation_trg()": "04cc67452adf92f976edfe42973891ed",
@@ -22,10 +24,12 @@ declare s text; d text;
     "public.zella_email_privacy_due_sweep()": "469e266291143283a360e026eda1b2f9",
     "public.zella_email_reserve_trg()": "bd01d23d89e03cb710a0015f69ac8c37",
     "public.zella_email_role_trg()": "2936046ef8d0384ae9ae9de1081d6467",
-    "public.zella_email_suspension_trg()": "077fa02fef926757a980842c30f6c541"
+    "public.zella_email_suspension_trg()": "077fa02fef926757a980842c30f6c541",
+    "public.zella_email_voice_name(text)": "68c0c678f54bf78cfcbc02e20c45f5e7",
+    "public.zella_email_voice_trg()": "2ecb47143e7ba2f78032fcde354e80d5"
   }';
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "2dc0618db3ff1981688f23e456b926d6"],
+    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "5a9946a4974ae200a65871512d2deffd"],
     "public.zella_billing_usage_email_trg()": ["e7b79085e5a2c83f7079b4b31757cc0e", "db3070b256f56b76628f714a52f79b95"],
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
@@ -53,6 +57,8 @@ begin
   drop trigger if exists zella_email_languages on public.business_languages;
   drop trigger if exists zella_email_call_route on public.ai_agent_configs;
   drop trigger if exists zella_email_invitation on public.business_invitations;
+  drop trigger if exists zella_email_voice on public.business_voice;
+  drop trigger if exists zella_email_default_voice on public.platform_settings;
   for s in select jsonb_object_keys(known) loop
     if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 then
       execute (select definition from public.zella_function_archive where migration = 'zella_email_must' and signature = s);

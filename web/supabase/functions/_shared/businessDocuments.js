@@ -20,6 +20,7 @@ export function usd(cents) {
 }
 export const DOCUMENT_KINDS = { receipt: "Receipt", plan_change: "Plan change confirmation", location_change: "Location change confirmation" };
 const LOGO = "/brand/zella-voice-logo-transparent.png";
+const LEGAL_NAME = "Zella Voice LLC";   // owner decision AA30
 
 const CSS = `
 @page { size: letter; margin: 0.55in 0.6in; }
@@ -70,7 +71,7 @@ const row = (k, v) => (v ? `<div><div class="k">${tx(k)}</div><div class="v">${t
 const money = (cents) => (isCents(cents) ? usd(cents) : null);
 
 // one document, as a whole printable page. o.appUrl: the app's own https address, for the logo (MA4); without it the
-// page writes "Zella Voice" in words. o.legalLine: the legal name and address line, when the owner has set it.
+// page writes "Zella Voice" in words. The legal name always (AA30); o.legalAddress: the postal address, once set.
 export function renderDocument(doc, o = {}) {
   const kind = doc?.kind;
   if (!DOCUMENT_KINDS[kind]) throw new Error("UNKNOWN_DOCUMENT");
@@ -80,7 +81,7 @@ export function renderDocument(doc, o = {}) {
   const bizLogo = /^https:\/\//.test(String(b.logoUrl ?? "")) ? `<img src="${esc(b.logoUrl)}" alt="">` : `<span class="ini">${esc(initials(b.name))}</span>`;
   const biz = `<div><div class="k">${kind === "receipt" ? "Billed to" : "Business"}</div><div class="biz">${bizLogo}<div><div class="v">${tx(b.name)}</div></div></div>`
     + `${b.legalName || b.address ? `<div style="margin-top:4px">${tx([b.legalName, b.address].filter(Boolean).join(", "))}</div>` : ""}${f.taxId ? `<div>Tax ID: ${tx(f.taxId)}</div>` : ""}</div>`;
-  const from = `<div><div class="k">From</div><div class="v">Zella&nbsp;Voice</div>${o.legalLine ? `<div>${tx(o.legalLine)}</div>` : ""}${o.supportEmail ? `<div>${tx(o.supportEmail)}</div>` : ""}</div>`;
+  const from = `<div><div class="k">From</div><div class="v">Zella&nbsp;Voice</div><div>${tx(LEGAL_NAME)}${o.legalAddress ? `, ${tx(o.legalAddress)}` : ""}</div>${o.supportEmail ? `<div>${tx(o.supportEmail)}</div>` : ""}</div>`;
   const status = (word, tone, lines) => `<div><div class="k">Status</div><span class="st ${tone}">${tx(word)}</span>${lines.filter(Boolean).map((l) => `<div style="margin-top:4px">${tx(l)}</div>`).join("")}</div>`;
   let meta, body;
   if (kind === "receipt") {

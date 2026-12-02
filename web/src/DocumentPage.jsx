@@ -41,7 +41,7 @@ export default function DocumentPage() {
     return () => { live = false; };
   }, [link]);
 
-  const html = useMemo(() => (state.document ? renderDocument(state.document, { appUrl: window.location.origin }) : null), [state.document]);
+  const html = useMemo(() => (state.document ? renderDocument(state.document, { appUrl: window.location.origin, legalAddress: state.document.legalAddress }) : null), [state.document]);
   if (!html) {
     const [title, body] = state.loading ? ["Opening your document", "One moment."] : PROBLEMS[state.problem];
     return (

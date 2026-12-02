@@ -120,7 +120,9 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 Queued by the database in each event's own transaction (`sql/zella_email_must.sql`), one key per event, to this
 business's people only. "Waiting" in the name: the event's own function doesn't exist yet; the template and its call
 point (`zella_business_email`) are ready and nothing calls them. M7, M19, M20 and M26 of the email review are P16, E14,
-E15 and D5.
+E15 and D5. M18 is queued by the purge itself, just before the delete, in its own small queue that keeps the address
+only until it is sent (`sql/zella_email_purge_notice.sql`, AA29). The footer's legal line is "Zella Voice LLC", with
+the postal address once it is set (AA30).
 
 | Code | Email | Sent when | Can be switched off |
 |---|---|---|---|
@@ -140,11 +142,11 @@ E15 and D5.
 | M15 | New owner or admin | someone is made an owner or admin of the business | No, always sent |
 | M16 | Data export started | an export of the business's data starts | No, always sent |
 | M17 | Privacy request due | a privacy request is 21 days old, 28 days old, and when it's overdue | No, always sent |
-| M18 | Data deleted (waiting) | an ended business's data is deleted after cancellation | No, always sent |
+| M18 | Data being deleted | just before an ended business's data is deleted (the purge's own job, owner decision AA29) | No, always sent |
 | M21 | All texts or emails stopped | texts or emails reach 105%: the reserve is used too | No, always sent |
 | M22 | Industry update (waiting) | an update to the business's industry setup is available, and its reminders | No, always sent |
 | M23 | Safety wording updated (waiting) | Zella Voice changes a safety line for every business | No, always sent |
-| M24 | Receptionist changed by Zella Voice | Zella Voice changes the receptionist's languages, voice or greeting | No, always sent |
+| M24 | Your receptionist's settings changed | Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it | No, always sent |
 | M25 | Where calls go changed | the transfer or fallback number changes | No, always sent |
 | M27 | Invitation expired | an owner's invitation expires before it's accepted | No, always sent |
 

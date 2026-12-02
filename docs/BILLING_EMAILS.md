@@ -247,3 +247,8 @@ U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARC
 and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
 and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
 D5 without a fallback number and M1 (the read only stage, waiting: the stage doesn't exist in the code yet).
+
+**Legal line and go live item (owner decision AA30).** Every email's footer and every document name the legal name,
+"Zella Voice LLC" (with a non breaking space in "Zella Voice"). The postal address is not given yet, so it is left
+out; it is the optional platform setting `legal_postal_address` and appears in every footer and document once it is
+set. **Go live item:** set `legal_postal_address` before `email_live` is switched on.

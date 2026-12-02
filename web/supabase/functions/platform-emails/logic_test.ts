@@ -151,3 +151,35 @@ Deno.test("every location email in the catalogue renders strictly from its own f
     assertMatch(m.text, /Zella\u00A0Voice/);
   }
 });
+
+// ---- the data deletion notice (M18, owner decision AA29, sql/zella_email_purge_notice.sql)
+Deno.test("a purge notice is written strictly as M18, sent straight to the owner and finished, so the database erases the address", async () => {
+  const w = world();
+  const base = w.deps.rpc;
+  w.deps.rpc = (fn, args) => fn === "zella_purge_notice_claim"
+    ? (w.calls.push({ fn, args }), Promise.resolve({ data: [{ id: "p1", to_email: "owner@example.com", claim_token: "t1", data: { business: "Closed Salon", date: "Jan 21, 2027 at 9:00 AM, Chicago time" } }], error: null }))
+    : base(fn, args);
+  w.deps.legalAddress = "1 Example Street";
+  const st = await runOnce(w.deps);
+  assertEquals(st.purgeSent, 1);
+  const s = w.sends.find((x) => x.key === "purge:p1")!;
+  assertEquals(s.body.to, ["owner@example.com"]);
+  assertEquals(s.body.subject, "Closed Salon's data is being deleted");
+  assertMatch(String(s.body.text), /This is final/);
+  assertMatch(String(s.body.text), /Zella Voice LLC, 1 Example Street\./);
+  assertEquals(w.calls.find((c) => c.fn === "zella_purge_notice_finish")!.args, { p_id: "p1", p_claim_token: "t1", p_ok: true, p_provider_id: "re_1", p_error: null });
+});
+
+Deno.test("without a sender, or with a missing fact, the purge notice is finished as a failure (retried, then given up and erased)", async () => {
+  for (const [o, data, err] of [[{ canSend: false }, { business: "B", date: "d" }, /no provider key/], [{}, { business: "B" }, /MISSING_FIELD:M18:date/]] as const) {
+    const w = world(o);
+    const base = w.deps.rpc;
+    w.deps.rpc = (fn, args) => fn === "zella_purge_notice_claim" ? Promise.resolve({ data: [{ id: "p2", to_email: "o@example.com", claim_token: "t2", data }], error: null }) : base(fn, args);
+    const st = await runOnce(w.deps);
+    assertEquals(st.purgeFailed, 1);
+    assertEquals(w.sends.some((x) => x.key === "purge:p2"), false);
+    const f = w.calls.find((c) => c.fn === "zella_purge_notice_finish")!.args;
+    assertEquals(f.p_ok, false);
+    assertMatch(String(f.p_error), err);
+  }
+});

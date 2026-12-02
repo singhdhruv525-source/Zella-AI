@@ -41,7 +41,7 @@ declare s text;
     "public.zella_document_email_trg()": "b773b2125b515ac69cb3a3239811c016",
     "public.zella_document_link_new(uuid)": "b5c104da9a9995667d53bb8cb86cd18d",
     "public.zella_document_link_url(uuid,uuid)": "f4c3aac23891995b06ccca854f31f13e",
-    "public.zella_document_open(uuid,text)": "3333f6de7df06df4c7191cda6d4af166"
+    "public.zella_document_open(uuid,text)": "79459c70c0c306bf5acb88ffa1f049de"
   }';
 begin
   if to_regprocedure('public.zella_business_email(uuid,text,text,jsonb,jsonb)') is null or to_regprocedure('public.zella_extra_monthly_total(uuid)') is null then
@@ -157,7 +157,8 @@ begin
     'business', jsonb_strip_nulls(jsonb_build_object('name', b.name, 'legalName', b.legal_name,
       'address', nullif(concat_ws(', ', nullif(b.address_line_1, ''), nullif(b.address_line_2, ''), nullif(b.city, ''), nullif(concat_ws(' ', nullif(b.state, ''), nullif(b.postal_code, '')), '')), ''),
       'logoUrl', case when b.logo_url ~ '^https://' then b.logo_url end)),
-    'linkExpires', public.zella_business_time_text(d.business_id, k.expires_at, true));
+    'linkExpires', public.zella_business_time_text(d.business_id, k.expires_at, true),
+    'legalAddress', nullif(trim(public.zella_setting('legal_postal_address', '""'::jsonb) #>> '{}'), ''));
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------

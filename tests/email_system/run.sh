@@ -120,6 +120,22 @@ q "update public.business_languages set extra_languages = '{}' where business_id
 [ "$(n M24 "$BA")" = 2 ] && ok "M24: saving the same languages again queues nothing" || bad "M24 replay"
 must M24 "the receptionist changed by Zella Voice" "${U}01" time "$AMDATE" 2
 
+# ---- M24 for the voice: the business's own voice (by anyone) and the platform default it inherits; display names only
+V1=$(q "select c ->> 'id' from jsonb_array_elements(public.zella_voice_choices()) with ordinality c(c, o) order by o limit 1"); N1=$(q "select public.zella_email_voice_name('$V1')")
+V2=$(q "select c ->> 'id' from jsonb_array_elements(public.zella_voice_choices()) with ordinality c(c, o) order by o offset 1 limit 1"); N2=$(q "select public.zella_email_voice_name('$V2')")
+vn() { q "select count(*) from public.billing_email_intents where code = 'M24' and data ->> 'setting' = 'Voice'${1:+ and business_id = '$1'}"; }
+q "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated')::text, true); insert into public.business_voice (business_id, voice_id) values ('$BA', '$V1'); commit;" > /dev/null
+q "update public.business_voice set voice_id = '$V1' where business_id = '$BA'" > /dev/null
+[ "$(vn "$BA")/$(vn "$BB")" = "1/0" ] && ok "M24 voice: the owner choosing a voice queues one email; the same voice again none; the other business none" || bad "M24 voice $(vn "$BA")/$(vn "$BB")"
+T=$(q "select data from public.billing_email_intents where code = 'M24' and data ->> 'setting' = 'Voice' and business_id = '$BA'")
+[ "$(q "select (data ->> 'before') || '/' || (data ->> 'after') from public.billing_email_intents where code = 'M24' and data ->> 'setting' = 'Voice' and business_id = '$BA'")" = "The standard voice/$N1" ] \
+  && ! grep -q "$V1" <<< "$T" && ok "M24 voice: before and after by display name (\"$N1\"), never the voice's id (AI-19)" || bad "M24 voice words $T"
+grep -q "changed this setting" <<< "$(echo "$T" | node "$REPO/tests/email_system/render.mjs" M24)" && grep -Eq "When: $AMDATE" <<< "$(echo "$T" | node "$REPO/tests/email_system/render.mjs" M24)" && ok "M24 voice: names who changed it, on the business's clock" || bad "M24 voice render"
+q "insert into public.platform_settings (key, value) values ('voice_tts_voice_id', to_jsonb('$V2'::text)) on conflict (key) do update set value = excluded.value" > /dev/null
+q "update public.platform_settings set value = to_jsonb('$V2'::text) where key = 'voice_tts_voice_id'" > /dev/null
+[ "$(vn "$BA")/$(vn "$BB")/$(q "select data ->> 'after' from public.billing_email_intents where code = 'M24' and data ->> 'setting' = 'Voice' and business_id = '$BB'")" = "1/1/$N2" ] \
+  && ok "M24 voice: a new platform default reaches only the businesses that inherit it, once; the same default again none" || bad "M24 default $(vn "$BA")/$(vn "$BB")"
+
 # ---- M25: the fallback number changes, last 4 digits only
 AG=$(q "insert into public.ai_agents (business_id, name, agent_type, is_default) values ('$BA', 'Receptionist', 'receptionist', true) returning id" | head -1)
 CF=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$AG', '{}') returning id" | head -1)
@@ -147,7 +163,7 @@ declare -A WAIT=(
   [M12]='{"stage":"requested","changedBy":"Morgan Hale, owner","newOwner":"jo***@example.com","time":"Dec 2, 2026 at 10:00 AM, Chicago time","until":"Dec 4, 2026 at 10:00 AM, Chicago time"}'
   [M13]='{"ticket":"ZV T 1","time":"Dec 2, 2026 at 10:00 AM, Chicago time","until":"Dec 2, 2026 at 12:00 PM, Chicago time","areas":"Call transcripts","cause":"You asked us to check a booking."}'
   [M14]='{"person":"Jordan Lee","time":"Dec 2, 2026 at 10:15 AM, Chicago time","until":"Dec 2, 2026 at 10:45 AM, Chicago time","ticket":"ZV T 1"}'
-  [M18]='{"date":"Jan 21, 2027"}' [M22]='{"acceptBy":"Mar 1, 2027","autoApply":"Mar 1, 2027","change":"A clearer price answer."}'
+  [M22]='{"acceptBy":"Mar 1, 2027","autoApply":"Mar 1, 2027","change":"A clearer price answer."}'
   [M23]='{"time":"Dec 2, 2026 at 9:00 AM, Chicago time","change":"Emergencies are sent to 911 first."}'
 )
 good=0
@@ -176,6 +192,10 @@ srv "select public.zella_queue_platform_email('$BA', 'M2', 'email:M2:test:${U}01
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 [ "$(srv "select count(*) from public.zella_claim_platform_emails(20)")/$(q "select status from public.platform_emails where dedupe_key = 'email:M2:test:${U}01'")" = "0/dry_run" ] \
   && ok "with email_live off nothing is handed to the provider; the email is kept as a dry run (NN-3)" || bad "email_live"
+TV=$(q "select data from public.billing_email_intents where code = 'M24' and data ->> 'setting' = 'Voice' and business_id = '$BA'" | node "$REPO/tests/email_system/render.mjs" M24)
+srv "select public.zella_queue_platform_email('$BA', 'M24', 'email:M24:voice:test:${U}01', 'person1@locations.test', 'Your AI receptionist''s voice changed', '<p>x</p>', \$t\$$TV\$t\$, true, '${U}01', '{}')" > /dev/null
+[ "$(srv "select count(*) from public.zella_claim_platform_emails(20)")/$(q "select status from public.platform_emails where dedupe_key = 'email:M24:voice:test:${U}01'")" = "0/dry_run" ] \
+  && ok "M24 voice: held as a dry run while email_live is off" || bad "M24 voice email_live"
 [ -n "$(as "${U}01" "select public.zella_business_email('$BA', 'M2', 'x', '{}', null)" | grep -i 'permission denied')" ] && ok "signed in users can't call the email call point (server only)" || bad "grant"
 
 # ---- dates: never UTC; the location clock in American style, an unknown zone gives no date
