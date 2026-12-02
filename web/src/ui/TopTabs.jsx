@@ -101,7 +101,8 @@ const fadeClass = (fade) => `${fade.start ? " has-start" : ""}${fade.end ? " has
 
 // One row of grouped pill tabs (role tablist). groups: [{ key, label, tabs: [{ key, label, hint, quiet }] }]; current:
 // the open tab's key; onSelect(key): open it. idPrefix names each tab `${idPrefix}-tab-${key}`; controls(key) the panel
-// it controls (default `${idPrefix}-panel`). Also used alone, without the band, where a page already had top tabs.
+// it controls (default `${idPrefix}-panel`; null when the page has no single panel). Also used alone, without the band,
+// where a page already had top tabs (adminOps Tabs, Security and abuse).
 export function PillTabs({ label, groups, current, onSelect, idPrefix, controls, className = "" }) {
   const flat = flatTabs(groups);
   const refs = useRef([]);
@@ -119,7 +120,7 @@ export function PillTabs({ label, groups, current, onSelect, idPrefix, controls,
                 const on = current === t.key;
                 return (
                   <button key={t.key} ref={(el) => { refs.current[i] = el; }} id={`${idPrefix}-tab-${t.key}`} type="button" role="tab"
-                    aria-selected={on} aria-controls={controls ? controls(t.key) : `${idPrefix}-panel`} aria-label={tabName(t.label, t.hint)}
+                    aria-selected={on} aria-controls={controls === null ? undefined : controls ? controls(t.key) : `${idPrefix}-panel`} aria-label={tabName(t.label, t.hint)}
                     tabIndex={on ? 0 : -1} className="zt-tab" onClick={() => onSelect(t.key)}
                     onKeyDown={(event) => {
                       const next = tabMove(event.key, i, flat.length);
@@ -210,6 +211,7 @@ export default function TopTabs({
   return (
     <div ref={ref} className={`zt${compact ? " is-compact" : ""} ${className}`.trim()} data-compact={compact ? "true" : "false"}>
       <section className={`zt-band zt-t-${TINTS.includes(tint) ? tint : "calm"}`} style={tintStyle} aria-label={label}>
+        <span className="zt-deco" aria-hidden="true" />
         {back && (
           <button type="button" className="zt-back" onClick={back.onClick} aria-label={`Back to ${back.label}`}>
             <Icon name="arrow_back" size="sm" /><span className="zt-back-label">{back.label}</span>

@@ -23,14 +23,16 @@ html[data-zella-theme="glass"] .zt.is-compact { background: var(--glass-solid); 
 /* ---------- the header band: a gradient of the context tint ---------- */
 .zt-band {
   --t: var(--zella-card); --k: var(--zella-text); --d: var(--zella-border);
-  position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
   padding: var(--zella-space-3) var(--zella-space-4) var(--zella-space-3) var(--zella-space-2);
   border-radius: 18px; color: var(--k);
   background: linear-gradient(118deg, var(--t) 0%, var(--t) 42%, color-mix(in srgb, var(--d) 55%, var(--t)) 100%);
   transition: padding 0.18s ease, border-radius 0.18s ease;
 }
-.zt-band::after { content: ""; position: absolute; right: -30px; bottom: -70px; width: 190px; height: 190px; border-radius: 50%;
-  background: color-mix(in srgb, var(--zella-card) 22%, transparent); pointer-events: none; }
+/* the decoration sits in its own clipped layer, so the band itself never clips Manage or a picker that opens from it */
+.zt-deco { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.zt-deco::after { content: ""; position: absolute; right: -30px; bottom: -70px; width: 190px; height: 190px; border-radius: 50%;
+  background: color-mix(in srgb, var(--zella-card) 22%, transparent); }
 .zt-t-biz { --t: var(--zella-biz-tint); --k: var(--zella-biz-ink); --d: var(--zella-biz-deep); }
 .zt-t-core { --t: var(--zella-plan-core-tint); --k: var(--zella-plan-core-ink); --d: var(--zella-plan-core-deep); }
 .zt-t-nova { --t: var(--zella-plan-nova-tint); --k: var(--zella-plan-nova-ink); --d: var(--zella-plan-nova-deep); }
@@ -79,7 +81,7 @@ html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: 
 
 /* compact: one line */
 .zt.is-compact .zt-band { padding: 4px 8px 4px 4px; border-radius: 14px; }
-.zt.is-compact .zt-band::after { display: none; }
+.zt.is-compact .zt-deco { display: none; }
 .zt.is-compact .zt-mark { width: 36px; height: 36px; border-radius: 10px; }
 .zt.is-compact .zt-mark svg { width: 24px; height: 24px; }
 .zt.is-compact .zt-mark .ba-icon { font-size: 20px; }

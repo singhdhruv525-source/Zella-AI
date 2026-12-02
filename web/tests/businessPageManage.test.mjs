@@ -53,7 +53,11 @@ test("Manage menu: lifecycle actions in the header, only with businesses.lifecyc
   const page = src("BusinessDetails.jsx");
   assert.match(page, /const manageItems = !isCancelled && canLifecycle \? \[/);
   for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(page, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
-  assert.match(page, /<ManageMenu items=\{manageItems\} disabled=\{busy\} \/>/);
+  // Manage sits in the top tabs header band (owner decision MA6); compact or on a phone it also holds Edit setup and Refresh
+  assert.match(page, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
+  const shell = src("ui/TopTabs.jsx");
+  assert.match(shell, /const menuItems = \[\.\.\.folded\.menu, \.\.\.\(menu\?\.items \?\? \[\]\)\];/);
+  assert.match(shell, /<ManageMenu items=\{menuItems\} disabled=\{menu\?\.disabled\}/);
   assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
   const menu = src("business/ManageMenu.jsx");
   for (const attr of ['aria-haspopup="menu"', "aria-expanded={open}", 'role="menu"', 'role="menuitem"', '"Escape"', "ArrowDown", "Home", "End"]) assert.ok(menu.includes(attr), attr);

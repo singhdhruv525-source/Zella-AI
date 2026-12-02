@@ -36,7 +36,7 @@ export default function MessagingPage({ me, sub, onOpenBusiness }) {
     <section className="owner-page ao-page">
       <PageHeader eyebrow="AI & communications" title="Messaging" description="Texts and emails across every business: what was sent, what failed, the templates they use and the senders." />
       <ErrorNote error={options.error} onRetry={options.reload} />
-      <Tabs tabs={TABS} current={tab} onChange={(k) => { setFailedFilter(false); setTab(k); }} />
+      <Tabs label="Messaging sections" id="ms" tabs={TABS} current={tab} onChange={(k) => { setFailedFilter(false); setTab(k); }} />
       {tab === "overview" && <Overview onTab={setTab} onFailed={openFailed} />}
       {(tab === "sms" || tab === "email") && <Messages key={`${tab}-${failedFilter}`} channel={tab} me={me} options={options.data} failedOnly={failedFilter} say={say} onOpenBusiness={onOpenBusiness} />}
       {tab === "templates" && <Templates options={options.data} say={say} />}

@@ -257,7 +257,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         tintStyle={{ "--zt-t": heroId.tint, "--zt-k": heroId.ink, "--zt-d": heroId.deep }}
         label={b.name}
         back={{ label: "Businesses", onClick: onBack }}
-        mark={<IndustryArt identity={heroId} className="zt-art" />}
+        mark={<IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="zt-art" />}
         eyebrow={`${data.industryName ?? ""}${b.city ? `, ${b.city}` : ""}`}
         title={b.name}
         chips={[

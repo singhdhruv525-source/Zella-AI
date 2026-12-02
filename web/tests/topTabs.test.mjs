@@ -125,3 +125,59 @@ test("the shell's styles: 44 px targets, reduce motion, tokens only, a tinted ba
   const small = [...css.matchAll(/font-size: (\d+(\.\d+)?)px/g)].map((m) => Number(m[1])).filter((n) => n < 12);
   assert.deepEqual(small, [], "no admin text under 12 px");
 });
+
+// ---------------------------------------------------------------- where the shell is used
+test("the price list: the plan in the header band in its tint, the picker a radio group in the actions, sections as tabs", () => {
+  const s = src("admin/PriceList.jsx");
+  assert.doesNotMatch(s, /sp-brail/);
+  assert.match(s, /<TopTabs tint=\{tierTint\(plan\)\}/);
+  assert.match(s, /actions=\{\[\{ key: "plan", node: picker \}, refresh\]\}/);
+  assert.match(s, /role="radiogroup" aria-label="Plan" onKeyDown=\{chipKeys\}/);
+  assert.match(s, /label: "Price list sections", idPrefix: "pr", current: section/);
+  assert.match(s, /role="tabpanel" aria-labelledby=\{`pr-tab-\$\{section\}`\}/);
+});
+
+test("plan detail: the same shell, back to all plans, four tabs, the panel labelled by its tab", () => {
+  const s = src("admin/PlansHome.jsx");
+  assert.doesNotMatch(s, /po-rail|po-rnav/);
+  assert.match(s, /back=\{\{ label: "All plans", onClick: onBack \}\}/);
+  assert.match(s, /idPrefix: "po", current: tab, onSelect: setTab/);
+  assert.match(s, /id="po-panel" role="tabpanel" aria-labelledby=\{`po-tab-\$\{tab\}`\}/);
+});
+
+test("Settings: the admin's categories as tabs and its pages as a second row; the business app keeps its tree", () => {
+  const w = src("settings/SettingsWorkspace.jsx");
+  assert.match(w, /layout = "tree"/);
+  assert.match(w, /if \(layout === "tabs"\) \{/);
+  assert.match(w, /idPrefix: "zs-cat"/);
+  assert.match(w, /<PillNav label=\{`\$\{cat\.label\} pages`\} className="zt-sub"/);
+  assert.match(w, /actions=\{\[\{ key: "search", node: searchBox \}\]\}/, "the search stays, in the header");
+  assert.match(src("SettingsPage.jsx"), /layout="tabs" \/>/);
+  assert.doesNotMatch(src("BusinessSettings.jsx"), /layout="tabs"/, "the CRM is out of scope");
+});
+
+test("Industries: a searchable industry picker in the header band, not 28 tabs", () => {
+  const s = src("IndustryConfiguration.jsx");
+  assert.doesNotMatch(s, /<aside className="owner-panel ic-list">/);
+  assert.match(s, /function IndustryPicker\(/);
+  assert.match(s, /aria-expanded=\{open\} aria-controls="ic-picker-panel"/);
+  assert.match(s, /if \(e\.key === "Escape" && open\) \{ e\.stopPropagation\(\); close\(\); \}/);
+  assert.match(s, /placeholder="Filter industries" aria-label="Filter industries"/);
+  // choosing still goes through select(), which asks first about unsaved changes
+  assert.match(s, /onPick=\{select\}/);
+});
+
+test("the screens that already had top tabs use the same pills", () => {
+  assert.match(src("admin/adminOps.jsx"), /<PillTabs label=\{label\} idPrefix=\{id\} controls=\{null\}/);
+  assert.match(src("SecurityAbuse.jsx"), /<PillTabs label="Security and abuse sections"/);
+  assert.doesNotMatch(src("SecurityAbuse.jsx"), /className="op-tabs"/);
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<PillNav label="AI and phone views"/);
+  for (const f of ["admin/AutomationsPage.jsx", "admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+});
+
+test("the band never clips Manage or a picker: its decoration is a clipped layer of its own", () => {
+  const css = src("ui/topTabs.css");
+  const band = css.match(/\.zt-band \{([^}]*)\}/)?.[1] ?? "";
+  assert.doesNotMatch(band, /overflow: hidden/);
+  assert.match(css, /\.zt-deco \{[^}]*overflow: hidden;/);
+});

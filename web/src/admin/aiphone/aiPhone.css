@@ -16,7 +16,7 @@
 .ap-btn.ghost { background: transparent; color: var(--zella-text); border: 1px solid var(--zella-border); }
 .ap-btn.stop { background: transparent; color: var(--zella-text); border: 1.5px solid var(--zella-text); }
 .ap-btn:disabled, .ap-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
-.ap-btn:focus-visible, .ap-link:focus-visible, .ap-tabs a:focus-visible, .ap-chip:focus-visible, .ap-lrow:focus-visible, .ap-tile:focus-visible,
+.ap-btn:focus-visible, .ap-link:focus-visible, .ap-chip:focus-visible, .ap-lrow:focus-visible, .ap-tile:focus-visible,
 .ap-pager button:focus-visible { outline: 2px solid var(--zella-live); outline-offset: 2px; }
 .ap-link { all: unset; cursor: pointer; color: var(--zella-text); font-weight: 600; font-size: var(--zella-text-base); display: inline-flex; gap: 6px; align-items: center;
   min-height: 32px; text-decoration: underline; text-decoration-color: var(--zella-border); text-underline-offset: 3px; }
@@ -40,13 +40,9 @@
 /* the row of seven views */
 .ap-top { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; background: var(--zella-card);
   border: 1px solid var(--zella-border); border-radius: var(--zella-radius-panel); padding: 10px 12px; }
-.ap-tabs { display: flex; gap: 2px; background: var(--zella-subtle); border-radius: var(--zella-radius-full); padding: 3px; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
-.ap-tabs::-webkit-scrollbar { display: none; }
-.ap-tabs a { cursor: pointer; padding: 6px 14px; border-radius: var(--zella-radius-full); font-weight: 600; font-size: var(--zella-text-base); color: var(--zella-text-secondary);
-  min-height: 30px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; text-decoration: none; box-sizing: border-box; }
-.ap-tabs a[aria-current="page"] { background: var(--zella-card); color: var(--zella-text); box-shadow: var(--zella-shadow-sm); }
-.ap-tabs em { font-style: normal; background: var(--zella-live); color: var(--zella-on-primary); border-radius: var(--zella-radius-full); font-size: 11px; font-weight: 700;
-  min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 5px; }
+/* the views are the shared pills (ui/TopTabs.jsx PillNav, owner decision MA6); this only fits the row in the bar */
+.ap-tabs.zt-row { flex: 1 1 420px; min-width: 0; margin-top: 0; border-bottom: 0; --zt-bg: var(--zella-card); }
+.ap-tabs .zt-tabs { padding-bottom: 0; }
 .ap-hright { display: flex; gap: 8px 10px; align-items: center; flex-wrap: wrap; }
 .ap-vhead { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; justify-content: space-between; }
 .ap-vhead h1 { margin: 0; font-size: var(--zella-text-page); letter-spacing: -0.02em; outline: none; }
@@ -210,7 +206,6 @@ button.ap-tile:hover { border-color: var(--zella-border-strong); }
   .ap-banner { grid-template-columns: 1fr; }
   .ap-btn { min-height: 44px; }
   .ap-chip { min-height: 44px; }
-  .ap-tabs a { min-height: 44px; }
   .ap-inp { min-height: 44px; }
   .ap-hright { width: 100%; }
   .ap-hright .ap-btn { flex: 1; }
@@ -227,4 +222,4 @@ button.ap-tile:hover { border-color: var(--zella-border-strong); }
 .ap-tile b.ap-pname { font-size: var(--zella-text-xl); letter-spacing: -0.01em; }
 .ap-big { font-size: var(--zella-text-kpi); line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 /* items in rows that scroll sideways keep their width */
-.ap-tabs a, .ap-chips.scroll > .ap-chip { flex: none; }
+.ap-chips.scroll > .ap-chip { flex: none; }

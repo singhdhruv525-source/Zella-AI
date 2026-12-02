@@ -136,3 +136,12 @@
 @media (max-width: 600px) {
   .ic-danger-action { width: 100%; justify-content: flex-start; }
 }
+
+/* The industry picker in the top tabs header band (owner decision MA6): the list of industries opens under its button */
+.ic-page .ic-layout { display: block; }
+.ic-picker { position: relative; }
+.ic-picker-panel { position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; width: min(360px, calc(100vw - 32px)); max-height: min(60vh, 520px);
+  overflow-y: auto; box-shadow: var(--zella-shadow-pop); text-align: left; color: var(--text-primary); }
+.ic-picker-panel li button { min-height: 44px; }
+.ic-picker-panel li span { font-size: var(--zella-text-xs); }
+@media (max-width: 767px) { .ic-picker-panel { right: auto; left: 0; } }
