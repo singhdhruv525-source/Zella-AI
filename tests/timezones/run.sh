@@ -10,7 +10,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zella_tz
+DB=${ZTEST_DB:-zella_tz}
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
@@ -56,6 +56,11 @@ if [ "${BEFORE:-}" != 1 ]; then
   "$REPO/tests/lib/build_live.sh" $DB || exit 1
   run "$C" && run "$R" || { bad "final apply"; exit 1; }
 fi
+# this branch's later pending migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the
+# business's clock with the customer's night check on top, and a time that can't fit is kept as skipped
+for f in zella_usage_month zella_contact_window zella_business_clock; do
+  run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
+done
 "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
 
 B=f1000000-0000-0000-0000-00000000000; K=f2000000-0000-0000-0000-00000000000; A=f3000000-0000-0000-0000-0000000000
@@ -66,7 +71,8 @@ TZS=(x America/New_York America/Chicago America/Denver America/Phoenix America/L
 # recipient's zone, earliest first ("-" when none)
 plan() { local rtz=${5:-$4}
   q "select coalesce(string_agg(rtrim(to_char(hours_before, 'FM990.99'), '.') || '@' || to_char(due_at at time zone '$rtz', 'YYYY-MM-DD HH24:MI'), ',' order by due_at), '-')
-       from public.zella_reminder_plan(timestamp '$1' at time zone '$4', timestamp '$2' at time zone '$4', $([ "$3" = null ] && echo 'null::numeric[]' || echo "'$3'::numeric[]"), '$4', $([ -n "${5:-}" ] && echo "'$5'" || echo null))"; }
+       from public.zella_reminder_plan(timestamp '$1' at time zone '$4', timestamp '$2' at time zone '$4', $([ "$3" = null ] && echo 'null::numeric[]' || echo "'$3'::numeric[]"), '$4', $([ -n "${5:-}" ] && echo "'$5'" || echo null))
+      where skipped is null"; }   # the reminders that go (a time that can't fit comes back as skipped, AA22: tests/contact_window)
 NY=America/New_York
 [ "$(plan '2027-01-12 10:00' '2027-01-05 10:00' '{24,2}' $NY)" = "24@2027-01-11 10:00,2@2027-01-12 08:00" ] && ok "plan: the business's 24 h and 2 h, inside the window, unchanged" || bad "plan basic: $(plan '2027-01-12 10:00' '2027-01-05 10:00' '{24,2}' $NY)"
 [ "$(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' $NY)" = "4@2027-01-11 20:00" ] && ok "plan: 4 h before a 9:00 visit (5:00) moves earlier to 20:00 the evening before" || bad "plan early: $(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' $NY)"
@@ -96,9 +102,10 @@ t "plan, fall back: that 20:00 EDT is 00:00 UTC (the offset of the evening befor
   "select (select due_at from public.zella_reminder_plan(timestamp '2027-11-07 08:00' at time zone 'America/New_York', timestamp '2027-11-01 09:00' at time zone 'America/New_York', '{2}', 'America/New_York', null)) at time zone 'UTC'" "2027-11-07 00:00:00"
 [ "$(plan '2027-03-14 10:00' '2027-03-01 09:00' '{24}' America/Phoenix)" = "24@2027-03-13 10:00" ] && ok "plan, Phoenix on the spring-forward weekend: exactly 24 hours, no change" || bad "phoenix spring"
 # a customer in another zone: the window is the customer's; the visit's time is the business's
-[ "$(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' America/Los_Angeles $NY)" = "4@2027-01-12 08:00" ] && ok "plan: LA business, New York customer: 4 h before 9:00 PST is 8:00 for the customer, inside their window, kept" || bad "cross LA/NY: $(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' America/Los_Angeles $NY)"
-[ "$(plan '2027-01-12 08:00' '2027-01-05 10:00' '{1}' $NY America/Los_Angeles)" = "1@2027-01-11 20:00" ] && ok "plan: New York business, LA customer: 1 h before 8:00 EST is 4:00 for the customer: 20:00 their evening before" || bad "cross NY/LA: $(plan '2027-01-12 08:00' '2027-01-05 10:00' '{1}' $NY America/Los_Angeles)"
-[ "$(plan '2027-01-12 13:00' '2027-01-05 10:00' '{4}' $NY Pacific/Honolulu)" = "4@2027-01-11 20:00" ] && ok "plan: New York business, Honolulu customer: 4 h before 13:00 EST is 3:00 HST: 20:00 their evening before" || bad "cross NY/HNL: $(plan '2027-01-12 13:00' '2027-01-05 10:00' '{4}' $NY Pacific/Honolulu)"
+# AA21 (2 Dec 2026): 07:00-21:00 on the business's clock, the customer's night check on top (was the customer's clock only)
+[ "$(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' America/Los_Angeles $NY)" = "4@2027-01-11 20:00" ] && ok "plan: LA business, New York customer: 4 h before 9:00 PST is 5:00 PST, outside the business's window; 20:00 PST is 23:00 for the customer, so 17:00 PST (20:00 theirs)" || bad "cross LA/NY: $(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' America/Los_Angeles $NY)"
+[ "$(plan '2027-01-12 08:00' '2027-01-05 10:00' '{1}' $NY America/Los_Angeles)" = "1@2027-01-11 17:00" ] && ok "plan: New York business, LA customer: 1 h before 8:00 EST is 4:00 for the customer; 20:00 theirs is 23:00 EST, so 20:00 EST (17:00 theirs)" || bad "cross NY/LA: $(plan '2027-01-12 08:00' '2027-01-05 10:00' '{1}' $NY America/Los_Angeles)"
+[ "$(plan '2027-01-12 13:00' '2027-01-05 10:00' '{4}' $NY Pacific/Honolulu)" = "4@2027-01-11 15:00" ] && ok "plan: New York business, Honolulu customer: 4 h before 13:00 EST is 4:00 HST; 20:00 HST is 1:00 EST, so 20:00 EST (15:00 HST)" || bad "cross NY/HNL: $(plan '2027-01-12 13:00' '2027-01-05 10:00' '{4}' $NY Pacific/Honolulu)"
 
 # ---- the database scheduler, through real bookings (now() is the server's clock; visits in 2027)
 # book <n: appointment> <business digit> <customer digit> <local start> (bookings far ahead start as requests: confirmed here)
@@ -136,7 +143,7 @@ book 13 1 1 '2027-03-14 10:00' > /dev/null; book 14 1 1 '2027-11-07 10:00' > /de
 book 51 5 5 '2027-01-12 09:00' > /dev/null; [ "$(setrem 5 '{"hours_before": [4], "channel": "sms"}')" = ok ] || bad "set LA 4h"
 [ "$(pending 51 America/Los_Angeles)" = "4@2027-01-11 20:00" ] && ok "LA business, customer's zone unknown: the business's window (5:00 PST moves to 20:00)" || bad "LA unknown: $(pending 51 America/Los_Angeles)"
 q "update public.customers set timezone = 'America/New_York' where id = '${K}5'" > /dev/null
-[ "$(pending 51 America/Los_Angeles)" = "4@2027-01-12 05:00" ] && ok "the customer's own zone is set to New York: re-planned to 5:00 PST (8:00 for them)" || bad "LA NY customer: $(pending 51 America/Los_Angeles)"
+[ "$(pending 51 America/Los_Angeles)" = "4@2027-01-11 17:00" ] && ok "the customer's own zone is set to New York: re-planned to 17:00 PST the day before (20:00 for them; AA21: the business's clock, their night check on top)" || bad "LA NY customer: $(pending 51 America/Los_Angeles)"
 q "update public.customers set timezone = null where id = '${K}5'" > /dev/null
 [ "$(pending 51 America/Los_Angeles)" = "4@2027-01-11 20:00" ] && ok "the customer's zone cleared: back to the business's window" || bad "LA cleared: $(pending 51 America/Los_Angeles)"
 q "update public.businesses set timezone = 'America/New_York' where id = '${B}5'" > /dev/null
@@ -195,6 +202,7 @@ PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) 
 NIGHT=$(q "select z from unnest(array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5) limit 1")
 DAY=$(q "select z from unnest(array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']) z where extract(hour from now() at time zone z) between 9 and 18 limit 1")
 q "update public.automations set status = 'active', trigger_config = '{\"hours_before\": [24], \"channel\": \"sms\"}' where business_id = '${B}7' and trigger_type = 'appointment_reminder'" > /dev/null
+q "update public.businesses set timezone = '$DAY' where id = '${B}7'" > /dev/null   # AA21: the business's clock decides too; daytime there, so the customer's zone is what's tested
 q "insert into public.customers (id, business_id, first_name, phone, timezone) values ('${K}8', '${B}7', 'Night', '+15555550108', '$NIGHT'), ('${K}9', '${B}7', 'Day', '+15555550109', '$DAY')" > /dev/null
 # three appointments (not overlapping: one business, no staff) far ahead or soon; their reminders are made due now by hand, as if the worker had been down
 q "insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
@@ -208,8 +216,9 @@ q "insert into public.appointment_reminders (business_id, appointment_id, custom
    ('${B}7', '${A}73', '${K}9', 'reminder', 24, 'late', now() - interval '1 minute', 'sms')" > /dev/null
 CLAIM=$(q "select coalesce(string_agg(x->>'reminder_id', ','), '') from jsonb_array_elements(public.zella_claim_reminders(100, 'sms')) x")
 t "claim: a late reminder for a customer in daytime is sent" "select status from public.appointment_reminders where appointment_id = '${A}73' and reason = 'late'" sending
-t "claim: a late reminder for a customer at night waits for 07:00 their time (the visit is later)" \
-  "select status || '/' || to_char(due_at at time zone '$NIGHT', 'HH24:MI') from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'" "pending/07:00"
+t "claim: a late reminder for a customer at night waits for its window: 07:00 their time at the earliest, inside the business's 07:00-21:00 too (the visit is later)" \
+  "select status || '/' || (due_at > now()) || '/' || (due_at = public.zella_contact_window('reminder', business_id, customer_id, due_at)) || '/' || (to_char(due_at at time zone '$NIGHT', 'HH24:MI') between '07:00' and '20:59')
+     from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'" "pending/true/true/true"
 t "claim: a late reminder at night for a visit before 07:00 is skipped with a reason, never sent at night" \
   "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}72' and reason = 'late'" "skipped/outside_contact_hours"
 case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'"),"*) bad "the night reminder was handed to the sender";; *) ok "the sender was never given the night reminders";; esac
