@@ -367,6 +367,8 @@
     "draft_abandoned": "Draft business looks abandoned",
     "engine_stuck_work": "Work stuck in the engine",
     "identity_event_unmapped": "Identity check result matched no business",
+    "inbound_text_shared_number": "Text received on the shared number",
+    "inbound_text_unmapped": "Text received on a number no business owns",
     "integration_disconnected": "Integration disconnected",
     "invitation_expired": "Invitation expired",
     "knowledge_conflict": "Knowledge conflict",
