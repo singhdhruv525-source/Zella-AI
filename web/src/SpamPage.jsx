@@ -6,6 +6,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { Empty, Notice, PageHead, friendly, loadPeople, orThrow } from "./BusinessShared";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
+import { daysBackStart } from "./lib/time";
 import { formatMonthDay } from "./lib/format";
 import { useRoster } from "./BusinessLeads";
 import { timeAgoLabel } from "./businessTime";
@@ -28,7 +29,6 @@ const ACTION = { allowed: "Allowed", flagged: "Flagged for review", held: "Held 
 const EVENT = { detected: "Detected", occurrence: "Happened again", status: "Status changed", note: "Note", listed: "Added to a list", unlisted: "Removed from a list", assigned: "Assigned", notified: "Team notified", workflow: "Automatic follow up" };
 const AI_LABEL = { spam: "likely spam", not_spam: "may be genuine", unsure: "not sure" };
 const ref = (id) => `#${String(id).slice(0, 8).toUpperCase()}`;
-const sinceDays = (days) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (Number(days) - 1)); return d; };
 const missingFn = (e) => e && (e.code === "PGRST202" || e.code === "PGRST205" || e.code === "42P01" || /could not find|does not exist/i.test(e.message ?? ""));
 
 export default function SpamPage({ workspace, onNotice, onOpenPerson }) {
@@ -37,7 +37,8 @@ export default function SpamPage({ workspace, onNotice, onOpenPerson }) {
   const [overview, setOverview] = useState({ loading: true });
   const [setup, setSetup] = useState(null);
   const [setupError, setSetupError] = useState("");
-  const from = useMemo(() => sinceDays(range), [range]);
+  // "today" and "the last N days" start at the business's midnight, whoever is looking (F15)
+  const from = useMemo(() => daysBackStart(range, workspace.timezone), [range, workspace.timezone]);
 
   const loadOverview = useCallback(async () => {
     setOverview((o) => ({ ...o, loading: true }));

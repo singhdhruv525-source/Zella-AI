@@ -4,6 +4,7 @@ import { trapTab } from "./useDialogFocus";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
+import { formatInstant, viewerZone } from "./lib/time";
 
 // Create Business > Plan & pricing (ARCHITECTURE §17.1a, REQ-BIL-01, REQ-BIL-55–57). Every value is typed by hand for
 // this business; nothing is preset. The profit and limit checks run in the database (zella_plan_evaluate) and the
@@ -236,7 +237,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           <div>
             <p className="bp-muted" style={{ marginBottom: 6 }}>Saved versions</p>
             <ul className="bp-versions">
-              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {v.tier === "pro" ? "Pro" : "Base"}, {money(v.price_cents)}</b><span>{new Date(v.saved_at).toLocaleDateString()}</span></li>)}
+              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {v.tier === "pro" ? "Pro" : "Base"}, {money(v.price_cents)}</b><span>{formatInstant(v.saved_at, viewerZone(), { style: "date" })}</span></li>)}
             </ul>
           </div>
         )}

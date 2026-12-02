@@ -17,6 +17,7 @@ import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
 import HappeningNow from "./admin/spaces/HappeningNow.jsx";
+import { formatInstant, viewerZone } from "./lib/time";
 
 const ATTENTION_LABELS = {
   invitation_failed: "Invitation failed",
@@ -70,11 +71,11 @@ function readState(r, needs) {
 // After a failed refresh the last good answer stays on screen; this says so in that panel (null otherwise).
 function staleNote(r) {
   if (r.status !== "stale") return null;
-  const at = r.lastOk ? r.lastOk.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "earlier";
+  const at = r.lastOk ? formatInstant(r.lastOk, viewerZone(), { style: "time", label: true }) : "earlier";
   return `The latest refresh failed. Showing what loaded at ${at}.`;
 }
 
-const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "UTC"; } })();
+const timeZone = viewerZone();   // the person's own zone (AA23)
 
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
 // (the server refuses the writes anyway).

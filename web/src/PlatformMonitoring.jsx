@@ -7,6 +7,7 @@ import { ReasonDialog } from "./admin/adminOps";
 import IncidentDialog from "./admin/IncidentDialog";
 import { Icon } from "./BusinessUI";
 import "./PlatformMonitoring.css";
+import { formatInstant, viewerZone } from "./lib/time";
 
 // Platform Operations panels for the monitoring the database already does
 // (sql/zella_monitoring.sql): provider health, failed events with retry, and
@@ -33,7 +34,7 @@ const say = (error) => {
 function EmptyValue({ label = "Not recorded" }) {
   return <span className="empty-value">{label}</span>;
 }
-const clock = (d) => (d ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+const clock = (d) => (d ? formatInstant(d, viewerZone(), { style: "time", label: true }) : "");
 const told = (n) => (Number.isInteger(n) && n > 0 ? `${n.toLocaleString()} ${n === 1 ? "business" : "businesses"} told` : "No businesses told");
 
 function useAsync(loader) {

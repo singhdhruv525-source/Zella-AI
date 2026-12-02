@@ -14,6 +14,7 @@ import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { fromZoneInput, toZoneInput, viewerZone, zoneName } from "../lib/time";
 
 
 // Admin Settings content. Every panel reads and writes through the
@@ -142,7 +143,10 @@ export function Maintenance({ me }) {
   return <LoadState state={state}>{(d) => <MaintenanceForm initial={d.maintenance} allowed={allowed} reload={state.reload} />}</LoadState>;
 }
 
-const localInput = (v) => (v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+// datetime-local fields on the viewer's own clock (their profile's zone, else the device's; AA23), named in the hint
+const localInput = (v) => toZoneInput(v, viewerZone());
+const fromLocal = (v) => (v ? fromZoneInput(v, viewerZone()) : null);
+const yourClock = () => `In your time zone, ${zoneName(viewerZone())}.`;
 
 function MaintenanceForm({ initial, allowed, reload }) {
   const [draft, setDraft] = useState({ message: initial.message ?? "", starts: localInput(initial.starts_at), ends: localInput(initial.ends_at) });
@@ -150,8 +154,8 @@ function MaintenanceForm({ initial, allowed, reload }) {
   const active = Boolean(initial.active) && (!initial.ends_at || new Date(initial.ends_at) > new Date());
   const now = active && (!initial.starts_at || new Date(initial.starts_at) <= new Date());
   const save = (on) => async (reason) => {
-    await call("maintenance_save", { active: on, message: draft.message, startsAt: draft.starts ? new Date(draft.starts).toISOString() : null,
-      endsAt: draft.ends ? new Date(draft.ends).toISOString() : null, reason });
+    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocal(draft.starts),
+      endsAt: fromLocal(draft.ends), reason });
     reload();
   };
   return (
@@ -165,8 +169,8 @@ function MaintenanceForm({ initial, allowed, reload }) {
         <fieldset disabled={!allowed} style={{ border: 0, padding: 0, margin: 0 }}>
           <div className="zs-grid">
             <Field label="Message people will see" full><textarea rows={2} maxLength={300} value={draft.message} onChange={(e) => setDraft({ ...draft, message: e.target.value })} placeholder="Zella Voice will be unavailable from 10 PM to 11 PM ET for an upgrade." /></Field>
-            <Field label="Starts" hint="Empty: now"><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
-            <Field label="Ends" hint="Empty: until you turn it off"><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
+            <Field label="Starts" hint={`Empty: now. ${yourClock()}`}><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
+            <Field label="Ends" hint={`Empty: until you turn it off. ${yourClock()}`}><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
           </div>
         </fieldset>
         {allowed && (
@@ -767,14 +771,14 @@ export function VoiceCosts({ me }) {
         )}</LoadState>
       </Card>
       {add && <Confirm title="Add a price" confirmLabel="Add" onClose={() => setAdd(null)} onConfirm={async () => {
-        await call("voice_pricing_add", { ...add, effectiveFrom: add.effectiveFrom ? new Date(add.effectiveFrom).toISOString() : null }); state.reload();
+        await call("voice_pricing_add", { ...add, effectiveFrom: fromLocal(add.effectiveFrom) }); state.reload();
       }}>
         <div className="zs-grid">
           <Field label="Provider"><select value={add.provider} onChange={(e) => setAdd({ ...add, provider: e.target.value })}>{["vapi", "telnyx", "twilio", "llm", "other"].map((p) => <option key={p} value={p}>{words(p)}</option>)}</select></Field>
           <Field label="Price per minute"><input inputMode="decimal" value={add.unitCost} onChange={(e) => setAdd({ ...add, unitCost: e.target.value })} placeholder="0.05" /></Field>
           <Field label="Currency"><select value={add.currency} onChange={(e) => setAdd({ ...add, currency: e.target.value })}>{["USD", "CAD", "GBP", "EUR", "AUD"].map((c) => <option key={c}>{c}</option>)}</select></Field>
           <Field label="Billed in steps of (seconds)"><input inputMode="numeric" value={add.incrementSeconds} onChange={(e) => setAdd({ ...add, incrementSeconds: e.target.value })} /></Field>
-          <Field label="Effective from" hint="Empty: now"><input type="datetime-local" value={add.effectiveFrom} onChange={(e) => setAdd({ ...add, effectiveFrom: e.target.value })} /></Field>
+          <Field label="Effective from" hint={`Empty: now. ${yourClock()}`}><input type="datetime-local" value={add.effectiveFrom} onChange={(e) => setAdd({ ...add, effectiveFrom: e.target.value })} /></Field>
           <Field label="Note"><input value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} placeholder="From the provider's pricing page" /></Field>
         </div>
       </Confirm>}
@@ -1233,7 +1237,7 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <Field label="Document"><select value={v.kind} onChange={(e) => form.setValues({ ...v, kind: e.target.value, title: LEGAL_LABELS[e.target.value] })} disabled={Boolean(edit.id)}>{Object.entries(LEGAL_LABELS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         <Field label="Version"><input value={v.version} onChange={form.set("version")} disabled={Boolean(edit.id)} /></Field>
         <Field label="Title"><input value={v.title} onChange={form.set("title")} /></Field>
-        <Field label="Effective date"><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
+        <Field label="Effective date" hint={yourClock()}><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
         <label className="zs-check full"><input type="checkbox" checked={v.requiresAcceptance} onChange={form.set("requiresAcceptance")} /><span>Business owners must accept this version</span></label>
         <Field label="Text" full><textarea rows={14} value={v.body} onChange={form.set("body")} /></Field>
       </div>
@@ -1241,7 +1245,7 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <span className="zs-savebar-state">{form.status.error && <span className="zs-error-text">{form.status.error}</span>}</span>
         <button type="button" className="zs-btn" onClick={() => { form.cancel(); onClose(); }}>Cancel</button>
         <button type="button" className="zs-btn primary" disabled={form.busy} onClick={() => form.save(async (x) => {
-          await call("legal_save", { ...x, effectiveAt: x.effectiveAt ? new Date(x.effectiveAt).toISOString() : null });
+          await call("legal_save", { ...x, effectiveAt: fromLocal(x.effectiveAt) });
           onSaved();
         })}>{form.busy ? "Saving…" : "Save draft"}</button>
       </div>

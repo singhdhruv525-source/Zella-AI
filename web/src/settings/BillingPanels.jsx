@@ -4,6 +4,7 @@ import { friendly } from "../BusinessShared";
 import { Banner, Card, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
 import "../billing.css";
 import { autoReloadChoices } from "./autoReload";
+import { formatInstant, screenZone } from "../lib/time.js";
 
 // Billing & Subscription for the business owner (REQ-BIL-05). Everything comes from zella_billing_overview, which the
 // database answers only for the owner (and billing admins): staff and other businesses are refused there, not here.
@@ -35,7 +36,8 @@ function NotOwner() {
   return <Card title="Billing is for the business owner" sub="Only the owner can see the plan, prices and usage balances. Ask them, or contact Zella Voice support." />;
 }
 
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "None");
+// the business's date (the screen's zone while a business is open), as its billing emails say it (F3, F14)
+const day = (iso) => (iso ? formatInstant(iso, screenZone(), { style: "date" }) : "None");
 
 function Meter({ used, included, over }) {
   const pct = included > 0 ? Math.min(100, Math.round((used / included) * 100)) : 0;

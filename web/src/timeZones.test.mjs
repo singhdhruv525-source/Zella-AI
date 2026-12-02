@@ -25,3 +25,91 @@ test("F6: 01:30 on 7 Nov 2027 happens twice in New York: the second one, EST (th
   assert.equal(iso(zonedDateTime("2027-11-07", "00:30", "America/New_York")), "2027-11-07T04:30Z");
   assert.equal(iso(zonedDateTime("2027-11-07", "02:30", "America/New_York")), "2027-11-07T07:30Z");
 });
+
+import { addDays, dayRangeOf, daysBackStart, formatCalendarDate, formatInstant, setViewerZone, yourTime, zoneAbbr, zoneDay, zoneMidnight } from "./lib/time.js";
+import { exportCsv } from "./csvExport.js";
+
+test("F11: a date-only value (an invoice due day, a custom Date field) is never shown a day early", () => {
+  assert.equal(formatCalendarDate("2027-03-15"), "Mon, Mar 15");
+  assert.equal(formatCalendarDate("2027-03-15", "date"), "Mar 15, 2027");
+  assert.equal(formatCalendarDate("2027-03-15", "long"), "Monday, March 15");
+  assert.equal(formatCalendarDate(""), "");
+});
+
+test("F14 and AA27: one formatter, an explicit zone, American style, labelled when asked", () => {
+  const at = "2027-02-01T15:00:00Z";
+  assert.equal(formatInstant(at, "America/Chicago"), "Feb 1, 2027 at 9:00 AM");
+  assert.equal(formatInstant(at, "America/Chicago", { label: true }), "Feb 1, 2027 at 9:00 AM CT");
+  assert.equal(formatInstant(at, "America/Phoenix", { style: "time", label: true }), "8:00 AM MST");
+  assert.equal(formatInstant(at, "Pacific/Honolulu", { style: "day" }), "Mon, Feb 1");
+  assert.throws(() => formatInstant(at, undefined), /needs a time zone/);
+  assert.equal(["America/New_York", "America/Los_Angeles", "Pacific/Honolulu", "UTC"].map((z) => zoneAbbr(z, new Date(at))).join(" "), "ET PT HST UTC");
+});
+
+test("AA23: 'your time' beside a business time only when the viewer's clock reads differently", () => {
+  const at = "2027-03-15T13:00:00Z";   // 9:00 AM in New York
+  setViewerZone("America/Los_Angeles");
+  assert.equal(formatInstant(at, "America/New_York", { style: "time", label: true, yours: true }), "9:00 AM ET, 6:00 AM your time");
+  setViewerZone("America/New_York");
+  assert.equal(yourTime(at, "America/New_York"), "");
+  assert.equal(formatInstant(at, "America/New_York", { style: "time", label: true, yours: true }), "9:00 AM ET");
+  setViewerZone("America/Toronto");   // another zone with the same clock: nothing to add
+  assert.equal(yourTime(at, "America/New_York"), "");
+  setViewerZone(null);
+});
+
+test("F18 and F9: a business's days are 23 and 25 hours long across daylight saving", () => {
+  const len = (day, zone) => (zoneMidnight(addDays(day, 1), zone) - zoneMidnight(day, zone)) / 3600000;
+  assert.deepEqual(["2027-03-14", "2027-03-15", "2027-11-07"].map((d) => len(d, "America/New_York")), [23, 24, 25]);
+  assert.deepEqual(["2027-03-14", "2027-11-07"].map((d) => len(d, "America/Phoenix")), [24, 24]);
+  assert.equal(zoneMidnight("2027-03-15", "Pacific/Honolulu").toISOString(), "2027-03-15T10:00:00.000Z");
+});
+
+test("F9: the usage range is the business's own days, from its midnight to the midnight after the last day", () => {
+  assert.deepEqual(dayRangeOf("2027-03-01", "2027-03-31", "America/Los_Angeles"), { p_from: "2027-03-01T08:00:00.000Z", p_to: "2027-04-01T07:00:00.000Z" });
+  // the default "to" is the business's today: at 17:00 PST on 31 Dec it is still the 31st in Los Angeles
+  assert.equal(zoneDay(new Date("2027-01-01T01:00:00Z"), "America/Los_Angeles"), "2026-12-31");
+});
+
+test("F15: 'today' and 'last 7 days' start at the business's midnight, not the device's", () => {
+  const now = new Date("2027-03-15T05:30:00Z");   // 01:30 EDT Monday in New York; Sunday 22:30 in Los Angeles
+  assert.equal(daysBackStart(1, "America/New_York", now).toISOString(), "2027-03-15T04:00:00.000Z");
+  assert.equal(daysBackStart(7, "America/New_York", now).toISOString(), "2027-03-09T05:00:00.000Z");
+  assert.equal(daysBackStart(1, "America/Los_Angeles", now).toISOString(), "2027-03-14T08:00:00.000Z");
+});
+
+test("F12: the CSV keeps each UTC time and adds the business's local time, the zone named in the header", () => {
+  const csv = exportCsv([{ id: "a1", title: "Cleaning", start_time: "2027-03-15T13:00:00+00:00", created_at: "2027-03-10T02:00:00+00:00" }], ["id", "title", "start_time", "created_at"], "America/New_York");
+  assert.equal(csv.split("\n")[0], "id,title,start_time (UTC),start_time (Eastern Time New York),created_at (UTC),created_at (Eastern Time New York)");
+  assert.equal(csv.split("\n")[1], "a1,Cleaning,2027-03-15T13:00:00+00:00,2027-03-15 09:00,2027-03-10T02:00:00+00:00,2027-03-09 21:00");
+});
+
+test("F11: the CRM's formatDay reads a date-only value as that calendar day in every business zone", async () => {
+  const { formatDay } = await import("./businessTime.js");
+  for (const zone of ["America/New_York", "America/Chicago", "America/Los_Angeles", "America/Phoenix", "Pacific/Honolulu"]) assert.equal(formatDay("2027-03-15", zone), "Mon, Mar 15", zone);
+  assert.equal(formatDay("2027-03-15T03:00:00Z", "America/New_York"), "Sun, Mar 14");
+});
+
+test("AA27: words with the place named, as the database writes them", async () => {
+  const { formatWords } = await import("./lib/time.js");
+  assert.equal(formatWords("2027-02-01T15:00:00Z", "America/Chicago"), "Feb 1, 2027 at 9:00 AM, Chicago time");
+  assert.equal(formatWords("2027-02-01T15:00:00Z", "America/Chicago", { dateOnly: true }), "Feb 1, 2027");
+});
+
+test("F20: at 20:00 EDT a picker's 'today' is New York's date, whatever the device says", async () => {
+  const { todayInput } = await import("./businessTime.js");
+  const at = new Date("2027-03-16T00:00:00Z");   // 20:00 EDT on the 15th; already the 16th in UTC
+  assert.equal(todayInput("America/New_York", at), "2027-03-15");
+  assert.equal(todayInput("Pacific/Honolulu", at), "2027-03-15");
+});
+
+test("F14: the lint guard refuses a date shown without a zone, and the device's clock", async () => {
+  const { check } = await import("../scripts/check-dates.mjs");
+  assert.equal(check('const a = new Date(v).toLocaleDateString("en-US", { month: "short" });').length, 1);
+  assert.equal(check('const a = new Date(v).toLocaleDateString("en-US", { month: "short", timeZone: tz });').length, 0);
+  assert.equal(check('const n = Number(x).toLocaleString("en-US", { style: "currency", currency: "USD" });').length, 0);
+  assert.equal(check("const t = new Intl.DateTimeFormat(\"en-US\", { hour: \"numeric\" });").length, 1);
+  assert.equal(check("const d = new Date(); d.setHours(0, 0, 0, 0);").length, 1);
+  assert.equal(check("const today = new Date().toISOString().slice(0, 10);").length, 1);
+  assert.equal(check("const day = d.getDate(); // device zone, labelled").length, 0);
+});

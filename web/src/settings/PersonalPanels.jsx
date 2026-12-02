@@ -4,6 +4,8 @@ import { passwordProblems } from "../formValidation";
 import { changeAdminPassword, finishMfaEnrollment, mfaStatus, removeMfaFactor, startMfaEnrollment } from "../mfa";
 import { Banner, Card, Confirm, Facts, Field, LoadState, SaveBar, Table, useAsync, useForm, when } from "./SettingsKit";
 import { friendly } from "../BusinessShared";
+import { TimeZoneSelect } from "../formFields";
+import { deviceZone, setViewerZone, zoneName } from "../lib/time";
 
 // Personal settings shared by admins and business users: they only ever touch
 // the signed-in person's own account.
@@ -50,7 +52,6 @@ function ProfileForm({ email, user, profile, onSaved }) {
   const form = useForm({ first: profile.first_name ?? "", last: profile.last_name ?? "", phone: profile.phone ?? "" });
   const [avatar, setAvatar] = useState(profile.avatar_url ?? null);
   const [pic, setPic] = useState({ busy: false, error: "" });
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   async function upload(file) {
     if (!file) return;
     setPic({ busy: true, error: "" });
@@ -88,9 +89,45 @@ function ProfileForm({ email, user, profile, onSaved }) {
         <Banner tone="error">{pic.error}</Banner>
       </Card>
       <Card title="Language and time">
-        <Facts rows={[["Language", "English (US). Other languages aren't available yet."], ["Times are shown in", zone.replace(/_/g, " ") + " (this device's time zone)"]]} />
+        <Facts rows={[["Language", "English (US). Other languages aren't available yet."],
+          ["Business times", "Each business's screens show its own time zone and name it. Its days, totals and opening hours always follow that zone."]]} />
+        <YourTimeZone zone={profile.display_timezone ?? null} />
       </Card>
     </>
+  );
+}
+
+// The person's own time zone (owner decision AA23): display only. It is shown as "your time" beside a business's time
+// when the two differ, and the Zella Voice admin shows its times in it. It never changes a business's days, totals,
+// picked dates or opening hours (PRV-1: that is its whole purpose). Until the database has it, the device's zone is used.
+function YourTimeZone({ zone }) {
+  const [value, setValue] = useState(zone ?? "");
+  const [saved, setSaved] = useState(zone ?? "");
+  const [state, setState] = useState({ busy: false, text: "", error: "" });
+  const device = deviceZone();
+  async function save(next) {
+    setState({ busy: true, text: "", error: "" });
+    const { data, error } = await supabase.rpc("zella_save_my_display_timezone", { p_zone: next || null });
+    if (error) {
+      const missing = error.code === "PGRST202" || /could not find/i.test(error.message ?? "");
+      setState({ busy: false, text: "", error: missing ? "Choosing your own time zone needs the latest Zella Voice update. Nothing was saved; this device's time zone is used." : error.message?.includes("BAD_TIMEZONE") ? "That time zone isn't one we know. Nothing was saved." : friendly(error) });
+      return;
+    }
+    const z = data?.display_timezone ?? "";
+    setSaved(z); setValue(z); setViewerZone(z || null);
+    setState({ busy: false, text: z ? `Saved. Your time is shown in ${zoneName(z)}.` : `Saved. Your time follows this device (${zoneName(device)}).`, error: "" });
+  }
+  return (
+    <div className="zs-grid">
+      <Field label="Your time zone" hint={`Shown as "your time" next to a business's time when they differ. It never changes a business's hours or days. ${saved ? "" : `Now: this device's, ${zoneName(device)}.`}`} full>
+        <select value={value ? "chosen" : "device"} disabled={state.busy} onChange={(e) => { if (e.target.value === "device") { setValue(""); save(""); } else setValue(saved || device); }}>
+          <option value="device">Follow this device</option>
+          <option value="chosen">Choose a time zone</option>
+        </select>
+      </Field>
+      {value && <div className="zs-field full"><span>Time zone</span><TimeZoneSelect label="Your time zone" value={value} disabled={state.busy} onChange={(z) => { setValue(z); save(z); }} /></div>}
+      <Banner tone="success">{state.text}</Banner><Banner tone="error">{state.error}</Banner>
+    </div>
   );
 }
 

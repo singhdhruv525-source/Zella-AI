@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Field, LoadState, Table, useAsync, when } from "../SettingsKit";
+import { fromZoneInput, toZoneInput, viewerZone, zoneName } from "../../lib/time";
 
 // Data retention > Canceled businesses past retention (BIZ-13d): the dry run of whole businesses that could be
 // deleted, and asking to purge one once the owner was offered a final export (owner-provision-business retention.ts,
 // sql/zella_business_purge.sql). Approving and running happen under Purge runs, by two people.
 
 const call = (action, payload) => callOwnerFunction(action, payload);
-// now, as the value of a datetime-local field: the viewer's own date and time, to the minute
-const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+// now, as the value of a datetime-local field: the viewer's own date and time (their profile's zone, else the
+// device's; AA23), to the minute
+const nowLocal = () => toZoneInput(new Date(), viewerZone());
 
 export default function BusinessPurge({ me, legalApproved, onAsked }) {
   const state = useAsync(() => call("retention_preview", { dataClass: "cancelled_business" }), []);
@@ -26,8 +28,8 @@ export default function BusinessPurge({ me, legalApproved, onAsked }) {
         {dialog && (
           <Confirm title={`Ask to purge ${dialog.business.business_name}?`} reason confirmLabel="Ask" onClose={() => setDialog(null)}
             onConfirm={async (reason) => {
-              // the date and time typed are the viewer's own; the browser turns them into an exact moment
-              const offered = new Date(dialog.offeredAt);
+              // the date and time typed are on the viewer's own clock, named next to the field
+              const offered = new Date(fromZoneInput(dialog.offeredAt, viewerZone()) ?? NaN);
               if (Number.isNaN(offered.getTime())) throw new Error("Enter when the export was offered.");
               if (offered.getTime() > Date.now()) throw new Error("The export offer can't be in the future.");
               await call("business_purge_request", { businessId: dialog.business.id, exportOfferedAt: offered.toISOString(), exportOfferNote: dialog.note, reason });
@@ -35,7 +37,7 @@ export default function BusinessPurge({ me, legalApproved, onAsked }) {
             }}>
             <Banner tone="warn">A whole business export isn't built yet. Record how and when you offered the owner a final copy of their data. The purge can run 14 days after that.</Banner>
             <div className="zs-grid">
-              <Field label="Export offered at" hint="Your local date and time."><input type="datetime-local" value={dialog.offeredAt} max={nowLocal()} onChange={(e) => setDialog({ ...dialog, offeredAt: e.target.value })} /></Field>
+              <Field label="Export offered at" hint={`Your date and time (${zoneName(viewerZone())}).`}><input type="datetime-local" value={dialog.offeredAt} max={nowLocal()} onChange={(e) => setDialog({ ...dialog, offeredAt: e.target.value })} /></Field>
               <Field label="How it was offered"><input value={dialog.note} maxLength={300} placeholder="Emailed the owner on the address on file" onChange={(e) => setDialog({ ...dialog, note: e.target.value })} /></Field>
             </div>
           </Confirm>

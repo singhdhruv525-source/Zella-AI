@@ -8,16 +8,14 @@ import { friendlyError } from "./admin/adminOps";
 import catalog from "../supabase/functions/_shared/catalog.json";
 import { auditActionOptions, auditQuery } from "./adminAccess";
 import { changeRows } from "./business/changes";
+import { formatInstant, viewerZone } from "./lib/time";
 
 const ACTIONS = auditActionOptions(catalog);
 const label = (action) => catalog.audit_actions[action] ?? actionLabel(action);
 // The full moment for a tooltip: "Nov 16, 2026 at 2:49 PM".
 function fullDateTime(value) {
   if (!value) return "";
-  const d = new Date(value);
-  const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `${date} at ${time}`;
+  return formatInstant(value, viewerZone(), { label: true });   // the viewer's zone, labelled (AA23)
 }
 
 // Plain relative time: "5 days ago", "Yesterday", never "5 d ago".
@@ -62,7 +60,7 @@ const EMPTY = { businessId: "", auditAction: "", actorId: "", from: "", to: "", 
 // The From and To days are days in this browser's time zone, the zone the times on the page are shown in; the server
 // filters and exports with the same day bounds.
 // The zone is read at each use, so a change of the computer's zone while the page is open is followed everywhere.
-const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
+const zone = () => viewerZone();   // the person's own zone (their profile's, else the device's), AA23
 const withZone = (q) => (q.from || q.to ? { ...q, timeZone: zone() } : q);
 
 export default function AuditLogs({ onOpenBusiness }) {

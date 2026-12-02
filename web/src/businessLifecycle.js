@@ -3,13 +3,14 @@
 // BIZ-13a default (owner can change): who may delete a never finished draft. The server checks the same list
 // (lifecycle.ts DRAFT_DELETE_ROLES) and so does the database.
 export const DRAFT_DELETE_ROLES = ["zella_owner", "super_admin"];
+import { viewerZone, zoneDay } from "./lib/time.js";
 
 // "Today", "Yesterday" or "12 days ago": how long since a draft last changed (BIZ-13b), by calendar day in the
 // viewer's time zone (a change at 23:30 is "Yesterday" at 00:30), never by 24 hour blocks.
 export function since(at, now = Date.now()) {
   const t = Date.parse(at ?? "");
   if (!Number.isFinite(t)) return "Not known";
-  const day = (ms) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000; };
+  const day = (ms) => Date.parse(`${zoneDay(new Date(ms), viewerZone())}T00:00:00Z`) / 86_400_000;   // the viewer's calendar days
   const days = day(now) - day(t);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`;
 }

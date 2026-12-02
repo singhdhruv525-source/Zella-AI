@@ -8,6 +8,7 @@ import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
+import { formatInstant, viewerZone } from "./lib/time";
 
 // Admin > Security & Abuse. Spam and abuse across every business: totals, where it's coming from, which businesses
 // have protection on, the platform defaults new businesses start with, and platform-wide block rules.
@@ -49,7 +50,7 @@ const POLICY = [
   ]],
 ];
 const TABS = [["overview", "Overview"], ["incidents", "Incidents"], ["coverage", "Protection by business"], ["policy", "Platform defaults"], ["rules", "Global block rules"], ["automation", "Automation"]];
-const when = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Not recorded");
+const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "Not recorded");   // the viewer's zone, labelled (AA23)
 
 function NotSetUp() {
   return (

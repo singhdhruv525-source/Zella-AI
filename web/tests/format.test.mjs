@@ -21,7 +21,9 @@ test("relative times are written out, never abbreviated", () => {
 });
 
 test("full date and time", () => {
-  assert.equal(formatDateTime("2026-11-16T14:49:00"), "Nov 16, 2026 at 2:49 PM");
+  assert.equal(formatDateTime("2026-11-16T20:49:00Z", "America/Chicago"), "Nov 16, 2026 at 2:49 PM");
+  // without a zone: the screen's zone, labelled, never the device's clock unnamed (F14)
+  assert.match(formatDateTime("2026-11-16T20:49:00Z"), /^Nov 1[67], 2026 at \d{1,2}:49 [AP]M [A-Z]{2,4}$/);
   assert.equal(formatDateTime(""), "");
 });
 

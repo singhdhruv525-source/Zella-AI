@@ -1,4 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { formatInstant, setScreenZone, setViewerZone } from "./lib/time";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
@@ -173,9 +174,12 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     let live = true;
     supabase.rpc("zella_my_profile").then(({ data }) => {
       if (live && data) setMyName([data.first_name, data.last_name].filter(Boolean).join(" "));
+      if (live && data) setViewerZone(data.display_timezone);   // display only: "your time" beside business times (AA23)
     });
     return () => { live = false; };
   }, [navPreview]);
+  // settings, billing and history show this business's clock, labelled (AA23, F14)
+  useEffect(() => { setScreenZone(workspace.timezone); return () => setScreenZone(null); }, [workspace.timezone]);
   const agent = receptionistState(workspace);
   const isOwner = workspace.role === "owner";
   const maintenance = maintenanceText(usePlatformInfo());
@@ -512,7 +516,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
             <div className="ba-banner" role="status" data-attention={attentionState.status}>
               <span>
                 {attentionState.status === "stale"
-                  ? <>Couldn&apos;t refresh the callers waiting for a person. Showing the last count{attentionState.checkedAt ? ` from ${attentionState.checkedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}.</>
+                  ? <>Couldn&apos;t refresh the callers waiting for a person. Showing the last count{attentionState.checkedAt ? ` from ${formatInstant(attentionState.checkedAt, workspace.timezone, { style: "time", label: true })}` : ""}.</>
                   : <>Couldn&apos;t check whether any callers are waiting for a person.</>}
               </span>
               <button type="button" className="ba-btn sm" onClick={countAttention}>Try again</button>

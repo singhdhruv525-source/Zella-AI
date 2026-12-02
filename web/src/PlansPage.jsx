@@ -13,6 +13,7 @@ import { Facts, Pager, PAGE, can, friendlyError, rpc } from "./admin/adminOps";
 import BillingRecords from "./admin/BillingRecords";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { allowanceText, balanceText, planFacts, planFromGet, priceText, tierName, tierShort } from "./businessPlans.js";
+import { formatInstant, viewerZone } from "./lib/time";
 
 const SUB_TONE = {
   trial: "info", active: "success", renewal_due: "warning", past_due: "danger",
@@ -208,7 +209,7 @@ export default function PlansPage({ onOpenBusiness }) {
           <p>Each business's own plan: tier, version, price, allowances and this period's balances.</p>
         </div>
         <div className="op-heading-actions pp-heading-actions">
-          {updatedAt && <span className="pp-updated">Updated {updatedAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span>}
+          {updatedAt && <span className="pp-updated">Updated {formatInstant(updatedAt, viewerZone(), { style: "time", label: true })}</span>}
           <button type="button" className="owner-secondary-button op-small sm pp-refresh" onClick={() => { load(); setReloads((n) => n + 1); }} disabled={loading}>
             <Icon name="refresh" size="sm" />{loading ? "Loading" : "Refresh"}
           </button>

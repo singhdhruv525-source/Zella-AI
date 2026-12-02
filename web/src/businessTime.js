@@ -2,6 +2,7 @@
 // for a Chicago clinic is Chicago's today, whoever is looking.
 
 import { formatRelative } from "./lib/format.js";
+import { formatCalendarDate, formatInstant, yourTime, zoneInstant } from "./lib/time.js";
 
 function zonedParts(date, timeZone) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -63,14 +64,21 @@ export function msUntilNextDay(timeZone, now = new Date()) {
 
 export function formatTime(value, timeZone) {
   if (!value) return "None";
-  return new Date(value).toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
+  return formatInstant(value, timeZone, { style: "time" });
+}
+
+// A business time with the viewer's own time beside it when the clocks differ (AA23): "9:00 AM ET, 6:00 AM your time".
+export function formatTimeYours(value, timeZone) {
+  if (!value) return "None";
+  return formatInstant(value, timeZone, { style: "time", label: Boolean(yourTime(value, timeZone)), yours: true });
 }
 
 export function formatDay(value, timeZone) {
   if (!value) return "None";
-  return new Date(value).toLocaleDateString("en-US", {
-    timeZone, weekday: "short", month: "short", day: "numeric",
-  });
+  // a date with no time ("2027-03-15", an invoice due day, a custom Date field) is that calendar day, never the UTC
+  // midnight before it (F11)
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatCalendarDate(value, "day");
+  return formatInstant(value, timeZone, { style: "day" });
 }
 
 export function formatLongDate(value, timeZone) {
@@ -98,21 +106,10 @@ export function timeAgoLabel(value) {
   return formatRelative(value) || "None";
 }
 
-// "2026-10-30" + "14:00" in the business's zone → the exact instant, read the way the database reads it (F6):
-// a wall time the clocks skip (02:30 on 14 Mar 2027 in New York) is read forward (03:30 EDT), and a wall time that
-// happens twice (01:30 on 7 Nov 2027) is the second one (01:30 EST). Of the offsets a day before and a day after, the
-// one that gives back this wall time is used; when both do, or neither does, the later instant.
+// "2026-10-30" + "14:00" in the business's zone → the exact instant, read the way the database reads it (F6): a
+// skipped wall time is read forward, a repeated one is the second (lib/time.js zoneInstant).
 export function zonedDateTime(dateStr, timeStr, timeZone) {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const [hour, minute] = timeStr.split(":").map(Number);
-  const guess = Date.UTC(year, month - 1, day, hour, minute);
-  const DAY = 24 * 3600 * 1000;
-  const candidates = [...new Set([guess - zoneOffset(new Date(guess - DAY), timeZone), guess - zoneOffset(new Date(guess + DAY), timeZone)])];
-  const fits = candidates.filter((c) => {
-    const p = zonedParts(new Date(c), timeZone);
-    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) === guess;
-  });
-  return new Date(fits.length === 1 ? fits[0] : Math.max(...candidates));
+  return zoneInstant(dateStr, timeStr, timeZone);
 }
 
 // Today's date in the zone as "YYYY-MM-DD" (for date inputs).

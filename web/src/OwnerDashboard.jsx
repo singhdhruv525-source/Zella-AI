@@ -29,6 +29,7 @@ import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
+import { setScreenZone, setViewerZone } from "./lib/time";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
 import { STAGE_OPTIONS } from "./businessList";
 import { navigate, segments, usePath } from "./router";
@@ -157,6 +158,16 @@ export default function OwnerDashboard({ onSignOut }) {
       if (epoch === industryEpoch.current && request === industryRequest.current) setLoadingIndustries(false);
     }
   }, []);
+
+  // The admin has no business clock: its times are the person's own zone (their profile's, else the device's),
+  // labelled (owner decision AA23).
+  useEffect(() => {
+    if (!authorized) return undefined;
+    let live = true;
+    setScreenZone(null);
+    supabase.rpc("zella_my_profile").then(({ data }) => { if (live && data) setViewerZone(data.display_timezone); });
+    return () => { live = false; };
+  }, [authorized]);
 
   // Signed out, switching account or re-checking access: drop what was loaded for the earlier session.
   useEffect(() => {

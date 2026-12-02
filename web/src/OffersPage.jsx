@@ -11,6 +11,7 @@ import { formatDate, formatDateTime, timeAgo } from "./ownerFormat";
 import { formatWallTime } from "./lib/format";
 import { humanize } from "./copy/labels";
 import { statValueClass } from "./admin/adminOps";
+import { dayRangeOf, viewerZone, zoneDay } from "./lib/time";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -1079,7 +1080,9 @@ export function MonitorTab({ onOpenOffer }) {
 }
 
 // ------------------------------------------------------------------ reports
-const isoDay = (d) => d.toISOString().slice(0, 10);
+// the platform admin's report days are the viewer's own (their profile's zone, else the device's; AA23), whole days
+// from local midnight to local midnight (F24)
+const isoDay = (d) => zoneDay(d, viewerZone());
 
 export function ReportsTab() {
   const [from, setFrom] = useState(isoDay(new Date(Date.now() - 30 * 864e5)));
@@ -1090,9 +1093,7 @@ export function ReportsTab() {
   const load = useCallback(async () => {
     setError("");
     try {
-      const end = new Date(to + "T00:00:00");
-      end.setDate(end.getDate() + 1);
-      setData(await rpc("zella_offer_report", { p_from: new Date(from + "T00:00:00").toISOString(), p_to: end.toISOString() }));
+      setData(await rpc("zella_offer_report", dayRangeOf(from, to, viewerZone())));
     } catch (err) {
       setError(friendly(err));
     }
