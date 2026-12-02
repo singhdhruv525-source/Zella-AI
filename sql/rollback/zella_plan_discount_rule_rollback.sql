@@ -8,10 +8,10 @@ begin;
 do $$
 declare s text; d text; v_has boolean := false;
   known constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "a9d9fe968dc5cdb05dc2127e73d62120"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "ff9d3148e570fe8fc2b9d414fa778309"],
     "public.zella_plan_effective_prices(uuid)": ["555895d605d0ee92703c67cc632bc324", "f10aa376982e05f490a9108963a31d5d"],
     "public.zella_admin_plan_pricing(uuid)": ["dd85ce133461e92282e8c607f978d22d", "2caf72f4690a13261bc3ec125835644a"],
-    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "6b2d140aad4a0a16770a2146ce8613af"],
+    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "77ef450a570430b3fa1bc6c7d9cd8e35"],
     "public.zella_offer_reason_text(text)": ["961a7b6246f6a9c49252615d3afe9070", "5dce4e49bf2e25f120001570bf9c23b5"]
   }';
 begin
@@ -40,6 +40,7 @@ drop function if exists public.zella_admin_discount_policy();
 drop function if exists public.zella_admin_discount_decide(uuid, text, text);
 drop function if exists public.zella_admin_effective_plan_price(uuid);
 drop function if exists public.zella_plan_effective_price(uuid);
+drop function if exists public.zella_discount_approval_request(uuid, text, uuid, uuid, integer, bigint, text, uuid);
 drop function if exists public.zella_offer_claim_needs_approval(public.offer_redemptions);
 drop function if exists public.zella_offer_setup_discount_block(uuid);
 drop function if exists public.zella_plan_invoice_paid(uuid);

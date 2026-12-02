@@ -57,10 +57,10 @@ end $$;
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "a9d9fe968dc5cdb05dc2127e73d62120"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "ff9d3148e570fe8fc2b9d414fa778309"],
     "public.zella_plan_effective_prices(uuid)": ["555895d605d0ee92703c67cc632bc324", "f10aa376982e05f490a9108963a31d5d"],
     "public.zella_admin_plan_pricing(uuid)": ["dd85ce133461e92282e8c607f978d22d", "2caf72f4690a13261bc3ec125835644a"],
-    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "6b2d140aad4a0a16770a2146ce8613af"],
+    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "77ef450a570430b3fa1bc6c7d9cd8e35"],
     "public.zella_offer_reason_text(text)": ["961a7b6246f6a9c49252615d3afe9070", "5dce4e49bf2e25f120001570bf9c23b5"]
   }';
   owned constant text[] := array['public.zella_discount_policy()', 'public.zella_plan_discount_in_force(uuid)',
@@ -68,7 +68,8 @@ declare s text;
     'public.zella_plan_invoice_paid(uuid)', 'public.zella_offer_setup_discount_block(uuid)',
     'public.zella_offer_claim_needs_approval(public.offer_redemptions)', 'public.zella_plan_effective_price(uuid)',
     'public.zella_admin_effective_plan_price(uuid)', 'public.zella_admin_discount_decide(uuid,text,text)',
-    'public.zella_admin_discount_policy()', 'public.zella_admin_discount_policy_save(jsonb)'];
+    'public.zella_admin_discount_policy()', 'public.zella_admin_discount_policy_save(jsonb)',
+    'public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)'];
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.business_plan_discounts') is null
      or to_regprocedure('public.zella_plan_fee_after_discount(bigint,integer)') is null
@@ -207,6 +208,29 @@ begin
       or coalesce((r.terms ->> 'amount_off_cents')::bigint, 0) * 10000 > pol.approval_above_bp::bigint * b.price_cents;
 end $$;
 
+-- O2: one approval request: approved at once when a Zella Voice owner entered it, else pending with the owner alerted;
+-- its audit row in the same transaction
+create or replace function public.zella_discount_approval_request(p_business_id uuid, p_source text, p_plan_discount_id uuid,
+  p_redemption_id uuid, p_percent_bp integer, p_amount_off_minor bigint, p_currency text, p_by uuid) returns public.discount_approvals
+language plpgsql security definer set search_path = public as $$
+declare v_owner boolean := public.zella_is_zella_owner(); a public.discount_approvals;
+begin
+  insert into public.discount_approvals (business_id, source, plan_discount_id, redemption_id, percent_bp, amount_off_minor, currency, status,
+                                         requested_by, decided_by, decided_at)
+  values (p_business_id, p_source, p_plan_discount_id, p_redemption_id, p_percent_bp, p_amount_off_minor, p_currency,
+          case when v_owner then 'approved' else 'pending' end, p_by, case when v_owner then p_by end, case when v_owner then now() end)
+  returning * into a;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (p_business_id, p_by, 'billing.discount_approval_requested', 'discount_approval', a.id,
+          jsonb_build_object('source', p_source, 'percent_bp', p_percent_bp, 'amount_off_minor', p_amount_off_minor, 'status', a.status));
+  if a.status = 'pending' then
+    perform public.zella_platform_alert('discount_approval_needed', 'A discount is waiting for your approval',
+      'A discount above the approval limit was entered. It applies only once a Zella Voice owner approves it.', 'info', p_business_id,
+      'discount_approval:' || a.id, '{}'::jsonb);
+  end if;
+  return a;
+end $$;
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- 3. The effective plan price: list, then the setup discount, then the offer, by the rule (server only)
 -- ---------------------------------------------------------------------------------------------------------------
@@ -312,17 +336,7 @@ do $$ begin
     || E'  update public.discount_approvals set status = ''withdrawn'', note = ''A newer discount was entered''\n'
     || E'   where business_id = p_business_id and source = ''setup'' and status = ''pending'';\n'
     || E'  if p_percent_bp > v_pol.approval_above_bp then\n'
-    || E'    insert into public.discount_approvals (business_id, source, plan_discount_id, percent_bp, status, requested_by, decided_by, decided_at)\n'
-    || E'    values (p_business_id, ''setup'', v_new.id, p_percent_bp, case when public.zella_is_zella_owner() then ''approved'' else ''pending'' end, v_uid,\n'
-    || E'            case when public.zella_is_zella_owner() then v_uid end, case when public.zella_is_zella_owner() then now() end) returning * into v_appr;\n'
-    || E'    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)\n'
-    || E'    values (p_business_id, v_uid, ''billing.discount_approval_requested'', ''discount_approval'', v_appr.id,\n'
-    || E'            jsonb_build_object(''source'', ''setup'', ''percent_bp'', p_percent_bp, ''status'', v_appr.status));\n'
-    || E'    if v_appr.status = ''pending'' then\n'
-    || E'      perform public.zella_platform_alert(''discount_approval_needed'', ''A discount is waiting for your approval'',\n'
-    || E'        ''A setup discount above the approval limit was entered. It applies only once a Zella Voice owner approves it.'', ''info'', p_business_id,\n'
-    || E'        ''discount_approval:'' || v_appr.id, ''{}''::jsonb);\n'
-    || E'    end if;\n'
+    || E'    v_appr := public.zella_discount_approval_request(p_business_id, ''setup'', v_new.id, null, p_percent_bp, null, null, v_uid);\n'
     || E'  end if;\n');
   perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '5bd8fd46b8c234f4a867bae0ae99d43d',
     E'          jsonb_build_object(''percent_bp'', v_new.percent_bp, ''applies_to'', v_new.applies_to));\n',
@@ -353,20 +367,10 @@ do $$ begin
     E'  perform public.zella_offer_log(o.id, ''claimed'', null, null, jsonb_build_object(''source'', p_source, ''redemption_id'', r.id), p_business);\n'
     || E'  -- O2: above the threshold the claim waits for a Zella Voice owner /* zella_plan_discount_rule */\n'
     || E'  if public.zella_offer_claim_needs_approval(r) then\n'
-    || E'    insert into public.discount_approvals (business_id, source, redemption_id, percent_bp, amount_off_minor, currency, status, requested_by, decided_by, decided_at)\n'
-    || E'    values (p_business, ''offer'', r.id, case when r.terms ->> ''discount_kind'' = ''percent'' then (r.terms ->> ''percent_off_bp'')::int end,\n'
-    || E'            case when r.terms ->> ''discount_kind'' = ''fixed'' then (r.terms ->> ''amount_off_cents'')::bigint end,\n'
-    || E'            case when r.terms ->> ''discount_kind'' = ''fixed'' then upper(r.terms ->> ''currency'') end,\n'
-    || E'            case when public.zella_is_zella_owner() then ''approved'' else ''pending'' end, auth.uid(),\n'
-    || E'            case when public.zella_is_zella_owner() then auth.uid() end, case when public.zella_is_zella_owner() then now() end);\n'
-    || E'    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)\n'
-    || E'    values (p_business, auth.uid(), ''billing.discount_approval_requested'', ''offer_redemption'', r.id,\n'
-    || E'            jsonb_build_object(''source'', ''offer'', ''offer_id'', o.id, ''status'', case when public.zella_is_zella_owner() then ''approved'' else ''pending'' end));\n'
-    || E'    if not public.zella_is_zella_owner() then\n'
-    || E'      perform public.zella_platform_alert(''discount_approval_needed'', ''A discount is waiting for your approval'',\n'
-    || E'        ''An offer above the approval limit was claimed. It applies only once a Zella Voice owner approves it.'', ''info'', p_business,\n'
-    || E'        ''discount_approval:'' || r.id, ''{}''::jsonb);\n'
-    || E'    end if;\n'
+    || E'    perform public.zella_discount_approval_request(p_business, ''offer'', null, r.id,\n'
+    || E'      case when r.terms ->> ''discount_kind'' = ''percent'' then (r.terms ->> ''percent_off_bp'')::int end,\n'
+    || E'      case when r.terms ->> ''discount_kind'' = ''fixed'' then (r.terms ->> ''amount_off_cents'')::bigint end,\n'
+    || E'      case when r.terms ->> ''discount_kind'' = ''fixed'' then upper(r.terms ->> ''currency'') end, auth.uid());\n'
     || E'  end if;\n');
   perform pg_temp.zella_plan_discount_rule_swap('public.zella_offer_redeem_core(uuid,uuid,text,text,text)', 'd1617bad35a3e0f3a12ab22476b3b851',
     E'  return jsonb_build_object(''ok'', true, ''status'', r.status, ''redemption_id'', r.id, ''hold_until'', r.hold_until);\n',
@@ -422,7 +426,7 @@ begin
     end if;
   end if;
   perform public.zella_resolve_platform_alerts('discount_approval_needed', a.business_id,
-    'discount_approval:' || coalesce(a.plan_discount_id, a.redemption_id)::text, case v_to when 'approved' then 'Approved' else 'Declined' end)
+    'discount_approval:' || a.id::text, case v_to when 'approved' then 'Approved' else 'Declined' end)
     where to_regprocedure('public.zella_resolve_platform_alerts(text,uuid,text,text)') is not null;
   return jsonb_build_object('id', a.id, 'status', v_to, 'business_id', a.business_id, 'prices', public.zella_plan_effective_price(a.business_id));
 end $$;
@@ -491,6 +495,7 @@ revoke all on function public.zella_plan_invoice_paid(uuid) from public, anon, a
 revoke all on function public.zella_offer_setup_discount_block(uuid) from public, anon, authenticated;
 revoke all on function public.zella_offer_claim_needs_approval(public.offer_redemptions) from public, anon, authenticated;
 revoke all on function public.zella_plan_effective_price(uuid) from public, anon, authenticated;
+revoke all on function public.zella_discount_approval_request(uuid, text, uuid, uuid, integer, bigint, text, uuid) from public, anon, authenticated;
 revoke all on function public.zella_admin_effective_plan_price(uuid) from public, anon;
 revoke all on function public.zella_admin_discount_decide(uuid, text, text) from public, anon;
 revoke all on function public.zella_admin_discount_policy() from public, anon;
@@ -505,10 +510,10 @@ grant execute on function public.zella_admin_discount_policy_save(jsonb) to auth
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": "a9d9fe968dc5cdb05dc2127e73d62120",
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": "ff9d3148e570fe8fc2b9d414fa778309",
     "public.zella_plan_effective_prices(uuid)": "f10aa376982e05f490a9108963a31d5d",
     "public.zella_admin_plan_pricing(uuid)": "2caf72f4690a13261bc3ec125835644a",
-    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": "6b2d140aad4a0a16770a2146ce8613af",
+    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": "77ef450a570430b3fa1bc6c7d9cd8e35",
     "public.zella_offer_reason_text(text)": "5dce4e49bf2e25f120001570bf9c23b5"
   }';
 begin
