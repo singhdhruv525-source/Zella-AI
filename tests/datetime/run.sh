@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -192,6 +192,35 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
        from public.staff_notifications n join public.businesses b on b.id = n.business_id where n.business_id = '${B}5' and n.kind = 'account_cancelled'" t
   t "[$1] F10: the deletion notice gives the purge's date and time on the business's clock" \
     "select count(*) from pg_proc where proname = 'zella_admin_business_deletion_confirm' and prosrc ~ 'public.zella_when_words\(r.purge_after, public.zella_subject_time_zone\(p_business_id, null\)\)'" 1
+
+  # ---- F17, F18, F19: dates the owner and team read
+  q "insert into public.staff_members (id, business_id, name) values ('d5000000-0000-0000-0000-000000000003', '${B}3', 'Kim');
+     insert into public.time_off_requests (id, business_id, staff_id, from_at, to_at, status, requested_by)
+     values ('d9000000-0000-0000-0000-000000000003', '${B}3', 'd5000000-0000-0000-0000-000000000003', timestamptz '2027-03-13 02:00+00', timestamptz '2027-03-15 02:00+00', 'pending', '${U}3')" > /dev/null
+  as 3 "select public.zella_decide_time_off('d9000000-0000-0000-0000-000000000003', true)" > /dev/null
+  t "[$1] F17: time off from 18:00 PST on 12 Mar to 19:00 PDT on 14 Mar reads 'Kim: Mar 12 to Mar 14' (was Mar 13 to Mar 15, the UTC dates)" \
+    "select body from public.staff_notifications where business_id = '${B}3' and kind = 'time_off_decision'" "Kim: Mar 12 to Mar 14"
+  q "select public.zella_capture_lead('${B}3', 'Ana', null, '+15555550232', null, 'website', 'Asked about Saturday')" > /dev/null
+  t "[$1] F17: a note added to an enquiry is stamped with the business's date, American style" \
+    "select notes like '%' || to_char(now() at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') || ': Asked about Saturday%' from public.customers where id = '${K}32'" t
+  as 3 "select public.zella_add_lead_note('${K}31', 'Called back')" > /dev/null
+  t "[$1] F17: a note by the team reads '<date> at <time>, Los Angeles time, <name>: ...' (was a UTC stamp)" \
+    "select notes like to_char(now() at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY \"at\" ') || '%, Los Angeles time, Team member: Called back%' from public.customers where id = '${K}31'" t
+  t "[$1] F17: 'Zella Voice found more than one possible match' (NN-12)" "select count(*) from pg_proc where proname = 'zella_capture_lead' and prosrc like '%Zella Voice found more than one%' and prosrc not like '%''Zella found%'" 1
+  q "insert into public.appointments (business_id, customer_id, title, start_time, end_time, status)
+     values ('${B}1', '${K}11', 'Late', timestamptz '2027-11-08 04:30+00', timestamptz '2027-11-08 04:45+00', 'scheduled'),
+            ('${B}1', '${K}11', 'Next day', timestamptz '2027-03-15 04:15+00', timestamptz '2027-03-15 04:30+00', 'scheduled')" > /dev/null
+  t "[$1] F18: the daily report on Sunday 7 Nov 2027 (25 hours) counts the 23:30 EST visit as today" \
+    "select (public.zella_report_build('${B}1', 'yesterday', timestamptz '2027-11-07 17:00+00') ->> 'body') ~ 'booked; 1 today'" t
+  t "[$1] F18: on Sunday 14 Mar 2027 (23 hours) the 00:15 visit on the 15th isn't today" \
+    "select (public.zella_report_build('${B}1', 'yesterday', timestamptz '2027-03-14 17:00+00') ->> 'body') ~ 'booked; 0 today'" t
+  t "[$1] F18: the team's 'Your day' and the table board end the day at the next local midnight" \
+    "select count(*) from pg_proc where proname in ('zella_post_team_summaries', 'zella_table_board') and prosrc ~ 'next local midnight' and prosrc !~ 'v_(start|day_start) \+ interval ''1 day'''" 2
+  q "insert into public.ai_tool_calls (business_id, tool, arg_keys, status, result_status, created_at)
+     values ('${B}1', 'lookup_order', '{}', 'ok', 'found', timestamptz '2027-03-15 01:00+00'), ('${B}1', 'lookup_order', '{}', 'ok', 'found', timestamptz '2027-03-15 05:00+00')" > /dev/null
+  t "[$1] F19: order lookups at 21:00 EDT on the 14th and 01:00 on the 15th count on New York's 14th and 15th (was both on the UTC 15th)" \
+    "select string_agg((d ->> 'day') || '=' || (d ->> 'given_before_levels'), ' ' order by d ->> 'day') from jsonb_array_elements(public.zella_order_lookup_report('${B}1', 366)) d" \
+    "2027-03-14=1 2027-03-15=1"
 
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
     and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent') and has_function_privilege(r, p.oid, 'execute')")
