@@ -237,7 +237,8 @@ begin
 
   -- 2. offers the business holds; the larger one that may apply is chosen, every other one says why not
   for r in select x.* from public.offer_redemptions x
-            where x.business_id = p_business_id and x.status in ('pending', 'confirmed') order by x.created_at desc loop
+            where x.business_id = p_business_id and x.status in ('pending', 'confirmed') order by x.created_at desc limit 50 loop
+    -- at most the 50 newest held claims (SCL-2): one discount a year means a business normally holds one
     if not public.zella_offer_redemption_running(r) then continue; end if;
     v_approval := (select a.status from public.discount_approvals a where a.redemption_id = r.id);
     v_off := case when v_list is null then null
