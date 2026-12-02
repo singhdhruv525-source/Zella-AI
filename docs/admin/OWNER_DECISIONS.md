@@ -104,3 +104,12 @@ internal costs, margins and vendor rates never go into code, screens or the repo
 | O4 | Core, Nova and Apex prices and limits are locked to the price list: choosing the plan fills them in and they can't be edited. The only way lower is the setup discount or an offer. Custom stays priced per business, never below its "from" price, and needs the owner's approval. |
 | O5 | The owner edits the price list from the admin: an owner-only "Edit price list" opens a draft of the next version; a review shows every change and the businesses on each plan; publishing gives new businesses the new prices at once and keeps existing businesses on their price (the price list's 12 month hold with 30 days' notice) unless the owner chooses to move everyone. Every version is kept and every publish is recorded. |
 | O6 | Offers can have coupon codes, created in Offers by the owner: a code typed or generated, with its value, who can use it, start and end dates, total and per-business limits. O1 still applies: a business with a setup discount can't use a code. |
+
+## Running the platform (2 Dec 2026)
+
+| # | Decision |
+|---|---|
+| R1 | Admins the owner adds can approve the same things the owner approves (discounts above 10%, Custom prices, number orders, switches). The owner grants this when adding the admin. Nobody approves their own request: approval always comes from a different person. Every approval is recorded. |
+| R2 | Turning a live switch on needs two people (the owner or an approving admin, plus another). Turning one off can be done by any admin or on-call with a reason. |
+| R3 | While a business is suspended, calls go to its fallback number; if none is set, the receptionist says the business can't take calls right now and takes no bookings. Calls are never left unanswered. |
+| R4 | Moving a phone number from one business to another needs a second admin's approval, the losing business's recorded consent and a 24 hour hold the owner can override. |
