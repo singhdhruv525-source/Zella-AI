@@ -390,7 +390,7 @@ flowchart LR
 - `DB-7` **Never edit an applied migration** to change behaviour. Write a new one.
 - `DB-8` **Constraints over code:** uniqueness, foreign keys, checks and not-null rules live in the schema. Idempotency uses unique keys, never "check then insert".
 - `DB-9` **Concurrency is designed, not hoped for:** booking conflicts are prevented by the database per **business and resource** with an exclusion constraint on resource reservations (different businesses never conflict; different staff, tables or rooms of one business never conflict; the same exclusive resource can't be double-booked, even concurrently; a shared resource such as a class, a multi-client stylist or a restaurant's covers accepts bookings only up to its capacity; restaurants book tables, table combinations or covers by party size; no staff override unless the owner enables one, §6.8); queues use `SKIP LOCKED`; counters and ledgers are append-only.
-- `DB-10` **Time is stored in UTC** (`timestamptz`); "today", reports and opening hours use the **business's (or location's) own time zone**; contact hours use the recipient's time zone when known (`COM-3`); everything survives daylight-saving changes.
+- `DB-10` **Time is stored in UTC** (`timestamptz`); "today", reports and opening hours use the **business's (or location's) own time zone**; contact hours use the business's (or location's) time zone, with a night check in the recipient's zone when known (`COM-3`); everything survives daylight-saving changes.
 - `DB-11` **Money is stored in integer minor units** with an explicit currency. Never floating point.
 - `DB-12` **Errors are stable codes** (`not_allowed`, `slot_taken`, `capability_off`), translated to words by the app.
 - `DB-13` **Privileged and sensitive changes write an audit record**: who, what, which business, when, and the values before and after. Sensitive personal data (`PRV-2`) and secrets are never copied into it: for those fields the record keeps only the field name and the fact that it changed.
@@ -520,7 +520,7 @@ flowchart TD
 
 - `COM-1` **Consent first.** Every message is checked at send time against consent, opt-out, do-not-contact, channel validity and the business's status.
 - `COM-2` **Service vs marketing:** service messages (confirmations, reminders, replies, status updates) need a relationship; marketing (win-back, cross-sell, promotions) needs explicit opt-in and an unsubscribe in every message.
-- `COM-3` **Contact hours**, in the recipient's local time zone when known, otherwise the business's:
+- `COM-3` **Contact hours**, on the business's own clock (the location's when it has one), owner, 2 Dec 2026. On top, when the recipient's time zone is known, nothing reaches them before 07:00 or after 21:00 in their zone; it moves to the next allowed time:
   - **Calls** (callbacks, lead calls): only in the business's opening hours. Businesses open 24/7 use 08:00–21:00 unless they set a narrower window.
   - **Replies and messages caused by the customer's own action** (answers to their texts, missed-call text, booking confirmations): immediately.
   - **Follow-up messages after a call attempt:** in the same window as calls.

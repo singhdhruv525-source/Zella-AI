@@ -2249,6 +2249,8 @@ Knowledge, Automations, Reports, Team, Settings.
 | Who "the owner" is | "Me and my partner can do everything": the owner and the owner's partner may each give any approval reserved for the owner. Only the two of them approve a live switch, a number order, a discount above 10% or anything that costs money; other platform admins ask and do daily work | Rulebook "Who the owner is" |
 | Turning a switch on and off | On needs both the owner and the partner: one asks, the other approves; when another admin asks, both approve. Off: the owner or the partner ("only you two"); other admins ask, which alerts both | Rulebook Part 3, REQ-ADM-16 |
 | Moving a number between businesses | Any admin prepares it; the owner or the partner approves, with the business's consent and a 24 hour hold | Rulebook "Who the owner is" |
+| Contact hours clock | "The automation will act according to that specific business time zone": every message window is on the business's (or location's) clock; when the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there, and calls also meet US calling-time rules | `COM-3`, `DB-10` |
+| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); one that can't land in its window before the visit is skipped with its reason, never sent at night | `COM-15` |
 | Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it | `ARC-6`, §6.11, REQ-LOC-09 |
 
 ### 23.3 Rulebook alignment
