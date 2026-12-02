@@ -2,6 +2,7 @@ PASS after 1-admin-billing-tab-after 1440: no sideways page scroll: 0px
 PASS after 1-admin-billing-tab-after 1440: brand in full
 PASS after 1-admin-billing-tab-after 1440: no internal codes on screen
 PASS after 1-admin-billing-tab-after 1440: no "end of the month" pack wording
+PASS admin tab 1440: lines, total, card and states from the server: On each monthly bill |  | The plan, each extra location and extra number with its quantity and price, and the monthly total. |  | Plan | Nova, $149.00 a month | Extra location | 1 × $39.00 a month: $39.00 a month | Extra number | 2 × $15.00 a month, 1 ends at the period end: $15.00 a month | Monthly total | $203.00 a month, before any pay as you go minutes | Card | Visa ending 4242 | Paid extra locations and numbers |  | Asked f
 PASS 1-admin-billing-tab-after 1440: no page errors
 PASS after 2-admin-payments-after 1440: no sideways page scroll: 0px
 PASS after 2-admin-payments-after 1440: brand in full
@@ -12,6 +13,7 @@ PASS after 3-crm-current-plan-after 1440: no sideways page scroll: 0px
 PASS after 3-crm-current-plan-after 1440: brand in full
 PASS after 3-crm-current-plan-after 1440: no internal codes on screen
 PASS after 3-crm-current-plan-after 1440: no "end of the month" pack wording
+PASS CRM 1440: the card and our confirmation
 PASS 3-crm-current-plan-after 1440: no page errors
 PASS after 3-crm-balances-packs-after 1440: no sideways page scroll: 0px
 PASS after 3-crm-balances-packs-after 1440: brand in full
@@ -83,6 +85,12 @@ PASS after 2-admin-payments-paid-extras-error 1440: brand in full
 PASS after 2-admin-payments-paid-extras-error 1440: no internal codes on screen
 PASS after 2-admin-payments-paid-extras-error 1440: no "end of the month" pack wording
 PASS 2-admin-payments-paid-extras-error 1440: no page errors
+PASS payments filter 1440: only Expired, nothing added
+PASS after 2-admin-payments-filter-expired 1440: no sideways page scroll: 0px
+PASS after 2-admin-payments-filter-expired 1440: brand in full
+PASS after 2-admin-payments-filter-expired 1440: no internal codes on screen
+PASS after 2-admin-payments-filter-expired 1440: no "end of the month" pack wording
+PASS 2-admin-payments-filter-expired 1440: no page errors
 PASS payment failed 1440: the bank action is on screen, not in a sideways scroll: {"x":1231.28125,"y":543.25,"width":163.71875,"height":36}
 PASS after 3-crm-payment-failed 1440: no sideways page scroll: 0px
 PASS after 3-crm-payment-failed 1440: brand in full
@@ -132,6 +140,7 @@ PASS after 1-admin-billing-tab-after 375: no sideways page scroll: 0px
 PASS after 1-admin-billing-tab-after 375: brand in full
 PASS after 1-admin-billing-tab-after 375: no internal codes on screen
 PASS after 1-admin-billing-tab-after 375: no "end of the month" pack wording
+PASS admin tab 375: lines, total, card and states from the server: On each monthly bill |  | The plan, each extra location and extra number with its quantity and price, and the monthly total. |  | Plan | Nova, $149.00 a month | Extra location | 1 × $39.00 a month: $39.00 a month | Extra number | 2 × $15.00 a month, 1 ends at the period end: $15.00 a month | Monthly total | $203.00 a month, before any pay as you go minutes | Card | Visa ending 4242 | Paid extra locations and numbers |  | Asked f
 PASS 1-admin-billing-tab-after 375: no page errors
 PASS after 2-admin-payments-after 375: no sideways page scroll: 0px
 PASS after 2-admin-payments-after 375: brand in full
@@ -142,6 +151,7 @@ PASS after 3-crm-current-plan-after 375: no sideways page scroll: 0px
 PASS after 3-crm-current-plan-after 375: brand in full
 PASS after 3-crm-current-plan-after 375: no internal codes on screen
 PASS after 3-crm-current-plan-after 375: no "end of the month" pack wording
+PASS CRM 375: the card and our confirmation
 PASS 3-crm-current-plan-after 375: no page errors
 PASS after 3-crm-balances-packs-after 375: no sideways page scroll: 0px
 PASS after 3-crm-balances-packs-after 375: brand in full
@@ -213,6 +223,12 @@ PASS after 2-admin-payments-paid-extras-error 375: brand in full
 PASS after 2-admin-payments-paid-extras-error 375: no internal codes on screen
 PASS after 2-admin-payments-paid-extras-error 375: no "end of the month" pack wording
 PASS 2-admin-payments-paid-extras-error 375: no page errors
+PASS payments filter 375: only Expired, nothing added
+PASS after 2-admin-payments-filter-expired 375: no sideways page scroll: 0px
+PASS after 2-admin-payments-filter-expired 375: brand in full
+PASS after 2-admin-payments-filter-expired 375: no internal codes on screen
+PASS after 2-admin-payments-filter-expired 375: no "end of the month" pack wording
+PASS 2-admin-payments-filter-expired 375: no page errors
 PASS payment failed 375: the bank action is on screen, not in a sideways scroll: {"x":210.234375,"y":894.75,"width":131.765625,"height":36}
 PASS after 3-crm-payment-failed 375: no sideways page scroll: 0px
 PASS after 3-crm-payment-failed 375: brand in full

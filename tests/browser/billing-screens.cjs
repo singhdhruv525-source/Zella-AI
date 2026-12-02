@@ -63,6 +63,35 @@ const allRequests = { items: [req(1, { name: "Bayside" }), req(7, { name: "Eastg
 const numbersWaiting = { items: [{ line_id: id(301), business_id: BIZ, business: "Glow Studio", what: "Extra number for Main", price_cents: 1500, currency: "USD",
   reason: "A second line for bookings", requested_as: "platform_admin", requested_at: at(-120), own_request: false }] };
 
+const breq = (n, o) => ({ kind: "extra_location", request_id: id(200 + n), line_id: null, what: "Extra location: Bayside", state: "requested", reason_code: null, price_minor: 3900,
+  requested_as: "business_owner", requested_at: at(-n * 300), can_decide: true, ...o });
+const businessBilling = (approver) => ({ business_id: BIZ, currency: "USD",
+  plan: { tier: "nova", version: 3, interval: "monthly", price_minor: 14900, stripe_price_minor: 14900 },
+  lines: [{ kind: "extra_location", label: "Extra location", unit_price_minor: 3900, quantity: 1, ending: 0, line_total_minor: 3900 },
+    { kind: "extra_phone_number", label: "Extra number", unit_price_minor: 1500, quantity: 2, ending: 1, line_total_minor: 1500 }],
+  monthly_total_minor: 20300, card: { has_card: true, brand: "Visa", last4: "4242", words: "Visa ending 4242" },
+  requests: [
+    breq(1, { can_decide: approver }),
+    breq(2, { kind: "extra_phone_number", line_id: id(302), request_id: null, what: "Extra number for Main", price_minor: 1500, requested_as: "platform_admin", can_decide: approver }),
+    breq(3, { line_id: id(303), what: "Extra location: Uptown", state: "waiting_for_confirm", amount_today_minor: 1820, pay_by: at(6 * 1440), can_decide: false }),
+    breq(4, { line_id: id(304), what: "Extra location: Eastgate", state: "waiting_for_payment", pay_by: at(5 * 1440), can_decide: false }),
+    breq(5, { line_id: id(305), what: "Extra location: Northside", state: "failed", reason_code: "PAYMENT_FAILED", pay_by: at(4 * 1440), can_decide: false }),
+    breq(6, { line_id: id(306), what: "Extra location: Harbor", state: "added", can_decide: false }),
+    breq(7, { kind: "extra_phone_number", line_id: id(307), what: "Extra number for Harbor", state: "added", price_minor: 1500, ends_at: "2026-12-16T06:00:00Z", can_decide: false }),
+    breq(8, { line_id: id(308), what: "Extra location: Lakeside", state: "expired", reason_code: "NOT_PAID", can_decide: false }),
+    breq(9, { what: "Extra location: Midtown", state: "declined", can_decide: false }),
+    breq(10, { line_id: id(310), what: "Extra location: Riverside", state: "cancelled", reason_code: "CANCELLED_BY_OWNER", can_decide: false })] });
+const paymentsList = (state) => { const all = [
+    { kind: "extra_line", id: id(401), business_id: BIZ, business_name: "Glow Studio", what: "Extra location: Eastgate", state: "waiting_for_payment", total_minor: 1820, monthly_minor: 3900, at: at(-90) },
+    { kind: "extra_line", id: id(402), business_id: BIZ, business_name: "Glow Studio", what: "Extra location: Lakeside", state: "expired_nothing_added", total_minor: 2210, monthly_minor: 3900, at: at(-3000) },
+    { kind: "invoice", id: id(403), business_id: BIZ, business_name: "Glow Studio", number: "ZV-2026-001", state: "paid", total_minor: 16610,
+      lines: [{ description: "Nova plan", amount: 14900, quantity: 1 }, { description: "Extra location, Harbor (prorated)", amount: 1710, quantity: 1 }], at: at(-30 * 1440) },
+    { kind: "invoice", id: id(404), business_id: "b0000000-0000-0000-0000-000000000002", business_name: "Bright Smile Dental", number: "ZV-2026-004", state: "open", total_minor: 3000,
+      lines: [{ description: "Extra number", amount: 1500, quantity: 2 }], at: at(-40 * 1440) }].filter((x) => !state || x.state === state);
+  return { total: all.length, limit: 50, offset: 0, items: all }; };
+const ourDocs = [{ id: id(601), kind: "plan_change", ref: "PC 2026 0001", created_at: at(-30 * 1440 + 5), facts: { invoice: "ZV-2026-001", chargedCents: 1710 } },
+  { id: id(602), kind: "location_change", ref: "LC 2026 0002", created_at: at(-2 * 1440), facts: { chargedCents: 0 } }];
+
 // ---- what the browser is answered, per scenario
 let S = {};
 const refuse = (code) => ({ __status: 400, body: { code: "P0001", message: code, details: null, hint: null } });
@@ -78,6 +107,10 @@ function rpcAnswer(name, args = {}) {
     case "zella_owner_invoices": return k ?? (S.extras === "off" ? [] : ownerInvoices);
     case "zella_admin_invoices": return k ?? (S.live === false ? [] : adminInvoices);
     case "zella_location_requests": return k ?? (args.p_business ? locRequests(S.approver !== false) : allRequests);
+    case "zella_admin_business_billing": return k ?? businessBilling(S.approver !== false);
+    case "zella_admin_billing_payments": return k ?? (S.live === false ? { total: 0, limit: 50, offset: 0, items: [] } : paymentsList(args.p_state ?? null));
+    case "zella_owner_billing_card": return k ?? { has_card: true, brand: "Visa", last4: "4242", words: "Visa ending 4242" };
+    case "zella_document_link_new": return "https://example.com/documents?d=test&t=test_only";
     case "zella_extra_lines_requested": return k ?? (S.approver === false ? refuse("NOT_ALLOWED") : numbersWaiting);
     case "zella_owner_extra_line_confirm": case "zella_owner_extra_line_cancel": case "zella_owner_extra_line_retry": case "zella_owner_extra_line_refresh":
     case "zella_location_request_decide": case "zella_extra_line_decide":
@@ -92,6 +125,12 @@ async function context(b, w, who) {
     const rq = r.request(), u = new URL(rq.url());
     if (u.hostname !== "zlocal.supabase.co") return ["localhost", "127.0.0.1", "fonts.googleapis.com", "fonts.gstatic.com"].includes(u.hostname) ? r.continue() : r.fulfill({ status: 200, body: "" });
     const rpc = (u.pathname.match(/\/rest\/v1\/rpc\/([a-z_0-9]+)/) ?? [])[1];
+    if (/\/rest\/v1\/business_documents$/.test(u.pathname)) {
+      const k = S.business_documents ?? (S.extras === "off" || S.extras === "empty" ? [] : ourDocs);
+      if (k === "hang") return;
+      if (k === "error") return r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "XX000", message: "Test outage" }) });
+      return r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(k) });
+    }
     if (rpc) {
       let args = {}; try { args = JSON.parse(rq.postData() ?? "{}") ?? {}; } catch { /* none */ }
       const a = rpcAnswer(rpc, args);
@@ -126,6 +165,9 @@ async function shot(p, name, w, { el = null } = {}) {
     check(`${WHICH} ${name} ${w}: brand in full`, !/\bZella\b(?![  ]Voice)/.test(txt.replace(/zella_[a-z_]+/g, "")));
     check(`${WHICH} ${name} ${w}: no internal codes on screen`, !/\b[A-Z]{3,}_[A-Z_]{3,}\b|\bzella_[a-z_]+/.test(txt), (txt.match(/\b[A-Z]{3,}_[A-Z_]{3,}\b|\bzella_[a-z_]+/) ?? [""])[0]);
     check(`${WHICH} ${name} ${w}: no "end of the month" pack wording`, !/end of the month you buy/.test(txt));
+    if (name === "1-admin-billing-tab-after") check(`admin tab ${w}: lines, total, card and states from the server`,
+      /2 × \$15\.00 a month, 1 ends at the period end/.test(txt) && /\$203\.00 a month/.test(txt) && /Visa ending 4242/.test(txt) && /Waiting for the business owner to confirm/.test(txt) && !/no admin read of the lines|has no admin read for them/.test(txt), txt.slice(txt.indexOf("On each monthly bill"), txt.indexOf("On each monthly bill") + 400).replace(/\n/g, " | "));
+    if (name === "3-crm-current-plan-after") check(`CRM ${w}: the card and our confirmation`, /Visa ending 4242/.test(txt) && /Open confirmation/.test(txt) && /Location change confirmation LC 2026 0002/.test(txt) && !/Not built yet/.test(txt));
   }
   return txt;
 }
@@ -157,7 +199,7 @@ async function crm(b, w, scen, name, page = "plan", after = null) {
   await ctx.close(); return t;
 }
 
-process.on("unhandledRejection", (e) => { console.log(out.join("\n")); console.log("STOPPED:", String(e).slice(0, 800)); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.log(out.slice(-4).join("\n")); console.log("STOPPED:", String(e).slice(0, 1500)); process.exit(1); });
 (async () => {
   const b = await chromium.launch();
   for (const w of [1440, 375]) {
@@ -170,9 +212,9 @@ process.on("unhandledRejection", (e) => { console.log(out.join("\n")); console.l
     // admin Billing tab states
     await adminTab(b, w, { approver: false }, "1-admin-billing-tab-not-approver");
     await adminTab(b, w, { live: false }, "1-admin-billing-tab-payments-off");
-    await adminTab(b, w, { zella_location_requests: "hang", zella_admin_invoices: "hang" }, "1-admin-billing-tab-loading");
-    await adminTab(b, w, { zella_location_requests: { items: [] }, zella_extra_lines_requested: { items: [] }, zella_admin_invoices: [] }, "1-admin-billing-tab-empty");
-    await adminTab(b, w, { zella_location_requests: "error", zella_admin_invoices: "error" }, "1-admin-billing-tab-error");
+    await adminTab(b, w, { zella_admin_business_billing: "hang", zella_admin_invoices: "hang" }, "1-admin-billing-tab-loading");
+    await adminTab(b, w, { zella_admin_business_billing: { ...businessBilling(true), lines: [], requests: [], monthly_total_minor: 14900, card: { has_card: false, words: "No card on file" } }, zella_admin_invoices: [] }, "1-admin-billing-tab-empty");
+    await adminTab(b, w, { zella_admin_business_billing: "error", zella_admin_invoices: "error" }, "1-admin-billing-tab-error");
     await adminTab(b, w, { write: refuse("OWN_REQUEST") }, "1-admin-approve-popup-refused", async (p) => {
       await p.getByRole("button", { name: "Approve", exact: true }).first().click(); await p.waitForTimeout(600);
       await p.locator(".zp textarea, .zp input").first().fill("Lease checked, second shop"); await p.locator(".zp button[type=submit]").click(); await p.waitForTimeout(1200);
@@ -186,7 +228,13 @@ process.on("unhandledRejection", (e) => { console.log(out.join("\n")); console.l
     await payments(b, w, {}, "2-admin-payments-paid-extras", "Paid extras");
     await payments(b, w, { approver: false, zella_location_requests: refuse("NOT_ALLOWED") }, "2-admin-payments-paid-extras-not-approver", "Paid extras");
     await payments(b, w, { live: false }, "2-admin-payments-paid-extras-payments-off", "Paid extras");
-    await payments(b, w, { zella_location_requests: "error" }, "2-admin-payments-paid-extras-error", "Paid extras");
+    await payments(b, w, { zella_location_requests: "error", zella_admin_billing_payments: "error" }, "2-admin-payments-paid-extras-error", "Paid extras");
+    await payments(b, w, {}, "2-admin-payments-filter-expired", "Paid extras", async (p) => {
+      const tg = p.locator(".pd-payments-records .ao-filters-toggle").last(); if (await tg.isVisible()) { await tg.click(); await p.waitForTimeout(300); }
+      await p.locator(".pd-payments-records select").last().selectOption("expired_nothing_added"); await p.waitForTimeout(1200);
+      const t = await p.locator(".pd-payments-records").innerText();
+      check(`payments filter ${w}: only Expired, nothing added`, /Extra location: Lakeside/.test(t) && !/ZV-2026-001/.test(t));
+    });
     // CRM states
     await crm(b, w, { extras: "failed" }, "3-crm-payment-failed", "plan", async (p) => {
       const box = await p.getByRole("link", { name: "Finish with your bank" }).boundingBox();
@@ -194,8 +242,8 @@ process.on("unhandledRejection", (e) => { console.log(out.join("\n")); console.l
     });
     await crm(b, w, { extras: "off" }, "3-crm-payments-off");
     await crm(b, w, { extras: "empty", zella_owner_invoices: [] }, "3-crm-empty");
-    await crm(b, w, { zella_owner_extra_lines: "hang", zella_owner_invoices: "hang" }, "3-crm-loading");
-    await crm(b, w, { zella_owner_extra_lines: "error", zella_owner_invoices: "error" }, "3-crm-error");
+    await crm(b, w, { zella_owner_extra_lines: "hang", zella_owner_invoices: "hang", business_documents: "hang" }, "3-crm-loading");
+    await crm(b, w, { zella_owner_extra_lines: "error", zella_owner_invoices: "error", business_documents: "error" }, "3-crm-error");
     await crm(b, w, { write: refuse("PREVIEW_EXPIRED") }, "3-crm-confirm-refused", "plan", async (p) => {
       await p.getByRole("button", { name: /^Confirm \$/ }).click(); await p.waitForTimeout(1200);
       const t = await p.evaluate(() => document.body.innerText);
