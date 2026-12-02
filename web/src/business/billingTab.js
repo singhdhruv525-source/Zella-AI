@@ -1,67 +1,90 @@
-// The business Billing tab (owner decisions MA5, AA37; docs/admin billing tab mock-up): the words for each section,
-// from the server's own answers (zella_billing_overview, zella_admin_business_billing, zella_admin_billing_payments).
-// Nothing here adds money or decides anything (NN-6, DB-11): totals are the server's, states are the server's, and a
-// fact no read gives yet says "Not built yet" (NN-11). Tested in web/tests/billingTab.test.mjs.
+// The business Billing tab (owner decisions MA5, AA37; the approved mock-up): the words for each section, from the
+// server's reads (sql/zella_billing_tab_reads.sql): zella_admin_business_billing, zella_admin_billing_next_bill,
+// zella_admin_billing_payments, zella_admin_disputes, zella_admin_billing_timeline, zella_billing_overview,
+// zella_admin_card_reminder and zella_owner_billing_costs. Nothing here adds money or decides anything (NN-6, DB-11):
+// the standing word, every total and every date are the server's. Tested in web/tests/billingTab.test.mjs.
 import { adminRequestView, usdCents, whoMayAct, zonedText, canDecide } from "../lib/extraLines.js";
 import { INVOICE_STATUS } from "../admin/billingRecords.js";
 import { humanize } from "../copy/labels.js";
+import { actionLabel } from "../copy/auditActions.js";
 
-export const NOT_BUILT = "Not built yet";
 export const SECTION_ERROR = "This part didn't load. Nothing changed.";
-export const STAGES = ["Paid up", "Payment failed", "Read only", "Paused"];
 
 const num = (n) => Number(n ?? 0).toLocaleString("en-US");
 const safeUrl = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
 const tierName = (t) => (t ? humanize(t) : "");
+const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;
 
-// The standing word (BIL-6 words, AA37) from the subscription's status. The dates of the next stages (read only at 3
-// days unpaid, paused at 5, P2) need the extended billing read, so they say so instead of being guessed.
-export function standingView(overview, zone) {
-  const s = overview?.subscription ?? null;
-  const v = (word, tone, stage, text) => ({ word, tone, stage, text });
-  if (!s) return v("New business", "neutral", -1, "Nothing is billed yet. Billing starts when it goes live and its first payment is taken.");
-  switch (s.status) {
-    case "active": case "renewal_due": return v("Paid up", "success", 0, "Every bill is paid.");
-    case "past_due": case "grace_period":
-      return v("Payment failed", "danger", 1, `A bill is unpaid. It goes read only at 3 days unpaid and pauses at 5. The dates: ${NOT_BUILT}.`);
-    case "paused_nonpayment": return v("Paused", "danger", 3, "Answering is paused because a bill is unpaid. It resumes when the bill is paid.");
-    case "suspended_dispute": return v("Paused", "danger", 3, "Service is suspended while a dispute is open.");
-    case "cancelled": case "expired": return v("Canceled", "neutral", -1, "The subscription ended. Nothing more is billed.");
-    case "trial": {
-      const end = zonedText(s.trial_end_at, zone);
-      return v("Free trial", "info", -1, end ? `The free trial ends ${end}. Nothing is charged before then.` : "On a free trial. Nothing is charged yet.");
+// ---------- the standing band (BIL-6 words, AA37): the server's word, never derived here ----------
+const WORDS = {
+  paid_up: ["Paid up", "success"], payment_failed: ["Payment failed", "danger"], read_only: ["Read only", "danger"], paused: ["Paused", "danger"],
+  canceled: ["Canceled", "neutral"], suspended: ["Suspended", "danger"], no_subscription: ["New business", "neutral"],
+  waiting_for_first_payment: ["Waiting for the first payment", "neutral"],
+};
+const STAGE_KEYS = ["paid_up", "payment_failed", "read_only", "paused"];
+// the reason category the server gives for a suspension (sql/zella_billing_tab_reads.sql), in words
+const SUSPENDED_WHY = { payment_dispute: " because of a payment dispute", payment_overdue: " because a payment is overdue", policy: " for a policy reason" };
+
+export function standingView(bill, zone) {
+  const st = bill?.standing;
+  const [word, tone] = WORDS[st?.word] ?? ["Status not known", "neutral"];
+  const d = (v) => zonedText(v, zone);
+  const days = st?.days_unpaid != null ? ` (${plural(st.days_unpaid, "day")})` : "";
+  let text = "";
+  switch (st?.word) {
+    case "paid_up": text = st.status === "trial" ? "On a free trial. Nothing is charged yet." : "Every bill is paid."; break;
+    case "payment_failed": text = `A bill has been unpaid${st.unpaid_since ? ` since ${d(st.unpaid_since)}` : ""}${days}.${st.pauses_on ? ` If it's still unpaid, answering pauses on ${d(st.pauses_on)}.` : ""}`; break;
+    case "read_only": text = `A bill is unpaid${days}. The business is read only until it is paid.${st.pauses_on ? ` Answering pauses on ${d(st.pauses_on)} if it's still unpaid.` : ""}`; break;
+    case "paused": text = `Answering has been paused${st.paused_since ? ` since ${d(st.paused_since)}` : ""} because a bill is unpaid${days}. It resumes when the bill is paid.`; break;
+    case "canceled": text = "The subscription ended. Nothing more is billed."; break;
+    case "suspended": {
+      const on = st.suspended_on ? ` on ${d(st.suspended_on)}` : "";
+      const why = SUSPENDED_WHY[st.suspended_reason] ?? "";
+      text = `Suspended by Zella Voice${on}${why}. Calls and messages are stopped until it is lifted.`;
+      break;
     }
-    case "pending_payment": case "none": return v("New business", "neutral", -1, "Nothing is billed yet. Billing starts when it goes live and its first payment is taken.");
-    default: return v("Status not known", "neutral", -1, "The billing status isn't one this page knows.");
+    case "no_subscription": text = "Nothing is billed yet. Billing starts when the business goes live and its first payment is taken."; break;
+    case "waiting_for_first_payment": text = "The first payment hasn't gone through yet."; break;
+    default: text = "The billing status isn't one this page knows.";
   }
+  // the stage bar only for the stages the server builds; Read only only when the server says it exists
+  const keys = STAGE_KEYS.filter((k) => k !== "read_only" || st?.read_only_built === true || st?.word === "read_only");
+  const at = keys.indexOf(st?.word);
+  const dates = { payment_failed: st?.unpaid_since ? d(st.unpaid_since) : "", read_only: st?.read_only_on ? `${d(st.read_only_on)}${st.word === "read_only" ? "" : ", if unpaid"}` : "", paused: st?.paused_since ? d(st.paused_since) : st?.pauses_on ? `${d(st.pauses_on)}, if unpaid` : "" };
+  const stages = at < 0 ? [] : keys.map((k, i) => ({ key: k, word: WORDS[k][0], state: i < at ? "past" : i === at ? "now" : "", date: dates[k] ?? "" }));
+  return { word, tone, text, stages };
 }
 
+// ---------- Needs attention ----------
 const askedBy = { platform_admin: "a platform admin", business_owner: "the business owner" };
 
-// Needs attention: problems (unpaid bills from the Payments read, no card, a Stripe price that differs), what the
-// owner or the partner decides (AA1, the server's can_decide), and what waits on the business.
-export function attentionView({ bill, owed = [], zone }) {
+export function attentionView({ bill, owed = [], disputes = [], zone }) {
   const problems = [];
   for (const i of owed) {
     const date = zonedText(i.at, zone);
-    if (i.state === "payment_failed") problems.push({ key: `i:${i.id}`, tone: "danger", icon: "credit_card", title: `Bill ${i.number ?? ""} declined: ${usdCents(i.total_minor)}`.replace("  ", " "), text: `Stripe declined the payment${date ? ` on ${date}` : ""}.` });
-    else if (i.state === "open") problems.push({ key: `i:${i.id}`, tone: "warning", icon: "receipt_long", title: `Bill ${i.number ?? ""} not paid yet: ${usdCents(i.total_minor)}`.replace("  ", " "), text: `Billed${date ? ` ${date}` : ""}, not paid yet.` });
+    const n = i.number ? `Bill ${i.number}` : "A bill";
+    if (i.state === "payment_failed") problems.push({ key: `i:${i.id}`, tone: "danger", icon: "credit_card", title: `${n} declined: ${usdCents(i.total_minor)}`, text: `Stripe declined the payment${date ? ` on ${date}` : ""}.` });
+    else if (i.state === "open") problems.push({ key: `i:${i.id}`, tone: "warning", icon: "receipt_long", title: `${n} not paid yet: ${usdCents(i.total_minor)}`, text: `Billed${date ? ` ${date}` : ""}, not paid yet.` });
   }
-  if (bill?.card && bill.card.has_card === false) problems.push({ key: "card", tone: "warning", icon: "credit_card", title: "No card on file", text: "The business owner adds a card in Billing settings. Stripe can't take the next bill without one." });
-  const p = bill?.plan;
-  if (p && p.stripe_price_minor != null && p.price_minor != null && Number(p.stripe_price_minor) !== Number(p.price_minor)) {
-    problems.push({ key: "stripe", tone: "warning", icon: "sync_problem", title: "Stripe bills a different plan price",
-      text: `Stripe bills ${usdCents(p.stripe_price_minor)} a month; the saved plan is ${usdCents(p.price_minor)}.` });
+  const c = bill?.card;
+  if (c && c.has_card === false) problems.push({ key: "card", tone: "warning", icon: "credit_card", reminder: true, title: "No card on file", text: "The business owner adds a card in Billing settings. Stripe can't take the next bill without one." });
+  else if (c?.expired) problems.push({ key: "card", tone: "danger", icon: "credit_card", reminder: true, title: `Card expired: ${c.words}`, text: `It expired ${c.expires}. The business owner updates the card in Billing settings.` });
+  else if (c?.expires_this_month) problems.push({ key: "card", tone: "warning", icon: "credit_card", reminder: true, title: `Card expires this month: ${c.words}`, text: `It expires ${c.expires}. The business owner updates the card in Billing settings.` });
+  for (const d of disputes.filter((x) => x.outcome === "open")) {
+    problems.push({ key: `d:${d.id}`, tone: "warning", icon: "gavel", stripe: true, title: `Dispute: ${usdCents(d.amount_minor)}`,
+      text: `${d.respond_by_text ? `Respond in Stripe by ${d.respond_by_text}${d.days_left != null ? ` (${plural(d.days_left, "day")} left)` : ""}.` : "Respond in Stripe."} Until it's settled, Stripe holds the money.` });
   }
-  const reqs = Array.isArray(bill?.requests) ? bill.requests : [];
-  const decide = reqs.filter((r) => r.state === "requested").map((r) => {
+  const sp = bill?.stripe_price;
+  if (sp && sp.match === false) problems.push({ key: "stripe", tone: "warning", icon: "sync_problem", title: "Stripe bills a different plan price",
+    text: `Stripe bills ${usdCents(sp.stripe_minor)} a month; the plan after its discount is ${usdCents(sp.expected_minor)}.` });
+  const open = Array.isArray(bill?.extras_open?.items) ? bill.extras_open.items : [];
+  const decide = open.filter((r) => r.state === "requested").map((r) => {
     const date = zonedText(r.requested_at, zone);
     const raw = { ...r, status: "requested" };
     return { key: r.line_id ?? r.request_id, raw, kind: r.kind, title: `${r.what}: ${usdCents(r.price_minor)} a month`,
-      asked: `Asked${date ? ` ${date}` : ""}${askedBy[r.requested_as] ? ` by ${askedBy[r.requested_as]}` : ""}`,
-      canDecide: canDecide(raw), who: whoMayAct(raw) };
+      asked: `Asked${date ? ` ${date}` : ""}${askedBy[r.requested_as] ? ` by ${askedBy[r.requested_as]}` : ""}`, canDecide: canDecide(raw), who: whoMayAct(raw) };
   });
-  const waiting = reqs.filter((r) => ["waiting_for_confirm", "waiting_for_payment", "failed"].includes(r.state)).map((r) => {
+  const waiting = open.filter((r) => ["waiting_for_confirm", "waiting_for_payment", "failed"].includes(r.state)).map((r) => {
     const v = adminRequestView(r, zone);
     const title = r.state === "waiting_for_confirm" && r.amount_today_minor != null ? `${r.what}, ${usdCents(r.amount_today_minor)} to confirm`
       : r.state === "failed" ? `${r.what}: payment failed` : `${r.what}: waiting for payment`;
@@ -70,34 +93,43 @@ export function attentionView({ bill, owed = [], zone }) {
   return { problems, decide, waiting, count: problems.length + decide.length + waiting.length };
 }
 
-// The monthly bill as the server sent it: the plan, each extra line with its quantity, and the server's total.
-export function billView(bill) {
+// ---------- the monthly bill: the server's plan, discount, lines and total ----------
+const pct = (bp) => `${Number(bp) / 100}%`;
+export function billView(bill, zone) {
   const p = bill?.plan;
-  const lines = [p ? { icon: "star", title: `${tierName(p.tier)} plan`, amount: usdCents(p.price_minor), note: `${p.interval === "yearly" ? "Yearly" : "Monthly"}, version ${p.version}` }
-    : { icon: "star", title: "No plan saved yet", amount: "", note: "A billing admin saves one in Plan and pricing." }];
-  let ending = 0;
+  const lines = [];
+  if (p) {
+    lines.push({ icon: "star", title: `${tierName(p.tier)} plan`, amount: usdCents(p.price_minor), note: `${p.interval === "yearly" ? "Yearly" : "Monthly"}, version ${p.version}`, tone: "" });
+    if (p.discount_percent_bp) lines.push({ icon: "sell", title: `Discount, ${pct(p.discount_percent_bp)}`, amount: `−${usdCents(p.discount_minor)}`, note: "On the plan fee only", tone: "discount" });
+  } else lines.push({ icon: "star", title: "No plan saved yet", amount: "", note: "A billing admin saves one in Plan and pricing.", tone: "" });
   for (const l of Array.isArray(bill?.lines) ? bill.lines : []) {
-    const n = Number(l.quantity ?? 0), e = Number(l.ending ?? 0);
-    ending += e;
-    lines.push({ icon: l.kind === "extra_location" ? "location_on" : "call", title: l.label ?? "Extra", amount: usdCents(l.line_total_minor),
-      note: `${n} × ${usdCents(l.unit_price_minor)} a month${e > 0 ? `, ${e} ${e === 1 ? "ends" : "end"} at the period end` : ""}` });
+    const since = zonedText(l.since, zone), ends = zonedText(l.ends_at, zone);
+    lines.push({ icon: l.kind === "extra_location" ? "location_on" : "call", title: l.what ?? "Extra", amount: usdCents(l.price_minor),
+      note: ends ? `${usdCents(l.price_minor)} a month. Ends ${ends}` : `${usdCents(l.price_minor)} a month${since ? ` since ${since}` : ""}`, tone: ends ? "ending" : "" });
   }
-  const endingKinds = (Array.isArray(bill?.lines) ? bill.lines : []).filter((l) => Number(l.ending) > 0)
-    .map((l) => `${l.ending} ${String(l.label ?? "extra").toLowerCase()}${Number(l.ending) === 1 ? "" : "s"}`);
-  const stripe = !p ? "" : p.stripe_price_minor == null ? "Not linked to a Stripe price yet."
-    : Number(p.stripe_price_minor) === Number(p.price_minor) ? "Stripe bills the plan at the saved price." : `Stripe bills ${usdCents(p.stripe_price_minor)}, not the saved ${usdCents(p.price_minor)}.`;
-  return { lines, total: usdCents(bill?.monthly_total_minor), stripe, stripeTone: p && p.stripe_price_minor != null && Number(p.stripe_price_minor) === Number(p.price_minor) ? "ok" : "warn",
-    endingNote: ending ? `${endingKinds.join(" and ")} ${ending === 1 ? "ends" : "end"} at the period end.` : "" };
+  const sp = bill?.stripe_price;
+  const stripe = !p ? "" : sp?.match === true ? "Stripe bills the same plan price Zella Voice saved." : sp?.match === false
+    ? `Stripe bills ${usdCents(sp.stripe_minor)}, not the saved ${usdCents(sp.expected_minor)}.` : "Not linked to a Stripe price yet.";
+  return { lines, total: usdCents(bill?.monthly_total_minor), stripe, stripeTone: sp?.match === true ? "ok" : "warn" };
 }
 
+// ---------- the next bill: Stripe's preview, cached with its time ----------
+const NO_PREVIEW = { payments_off: "Payments are off, so Stripe isn't asked.", no_subscription: "No Stripe subscription yet." };
+export function nextBillView(n, zone) {
+  if (n?.preview === "ready") {
+    const when = zonedText(n.fetched_at, zone, { time: true });
+    return { amount: usdCents(n.total_minor), note: `Stripe's preview${when ? `, ${when}` : ""}`, canFetch: n.stale === true };
+  }
+  if (n?.reason === "not_fetched") return { amount: "Not fetched yet", note: "Ask Stripe for the preview.", canFetch: true };
+  return { amount: "No preview", note: NO_PREVIEW[n?.reason] ?? "Stripe's preview isn't available.", canFetch: false };
+}
+
+// ---------- usage ----------
 const KIND = { rollover: "Carried over", buffer: "Reminder buffer" };
 const RES = [["minutes", "Minutes"], ["texts", "Texts"], ["emails", "Emails"]];
-
-// Usage this period: each resource's buckets in the order they are used (rollover, plan, packs, buffer), from the
-// server's balances. The 80% mark sits on the plan bar, where the owner gets a usage alert (BIL-5).
 export function usageView(overview, zone) {
   const per = overview?.period;
-  const period = per ? `${zonedText(per.from, zone)} to ${zonedText(per.to, zone)}, ${per.days_left} ${per.days_left === 1 ? "day" : "days"} left`
+  const period = per ? `${zonedText(per.from, zone)} to ${zonedText(per.to, zone)}, ${plural(per.days_left, "day")} left`
     : "No billing period yet. Usage starts when the business goes live.";
   const tier = tierName(overview?.plan?.tier);
   const balances = Array.isArray(overview?.balances) ? overview.balances : [];
@@ -113,10 +145,25 @@ export function usageView(overview, zone) {
   return { period, resources };
 }
 
-// The packs this period, from the server's pack buckets (each lasts 90 days from purchase, P9).
+export function rolloverText(overview) {
+  const r = overview?.rollover;
+  if (!r) return "";
+  return `${num(r.carried_in)} minutes carried in, up to ${num(r.cap)} on this plan.`;
+}
+
+export function spendView(overview) {
+  const s = overview?.spend ?? {};
+  return { above: usdCents(s.spent_above_plan_minor), aboveNote: s.rate_minor != null ? `${usdCents(s.rate_minor)} a minute after the plan and packs` : "No pay as you go rate on this plan",
+    cap: s.spend_cap_minor == null ? "No cap set" : `${usdCents(s.spent_above_plan_minor)} of ${usdCents(s.spend_cap_minor)}`,
+    capNote: s.spend_cap_minor == null ? "The business can set one." : `${usdCents(s.cap_left_minor)} left this period` };
+}
+
+// packs bought or granted, with their 90 day expiry (P9), from the server
 export function packRows(overview, zone) {
-  return (Array.isArray(overview?.balances) ? overview.balances : []).filter((b) => b.kind === "pack").map((b) => ({
-    label: `${num(b.granted)} ${b.resource}`, note: `${num(b.used)} used, ${num(b.remaining)} left`, expires: b.expires_at ? `Expires ${zonedText(b.expires_at, zone)}` : "No end date",
+  return (Array.isArray(overview?.packs_bought) ? overview.packs_bought : []).map((p) => ({
+    label: `${num(p.quantity)} ${p.resource}, ${p.source === "grant" ? "granted" : "bought"} ${zonedText(p.bought_at, zone)}`,
+    note: p.live ? `${num(p.used)} used, ${num(p.left)} left` : `${num(p.used)} used, ${num(p.left)} expired unused`,
+    tag: p.expires_at ? `${p.live ? "Expires" : "Expired"} ${zonedText(p.expires_at, zone)}` : "No end date", tone: p.live ? "warning" : "", live: Boolean(p.live),
   }));
 }
 
@@ -127,15 +174,21 @@ export function autoReloadText(overview, resource) {
   return `On: buys ${pack ? `${num(pack.quantity)} ${resource} for ${usdCents(pack.price_cents)}` : "a pack"} when ${num(a.threshold)} are left, up to ${usdCents(a.monthly_cap_cents)} a month.`;
 }
 
+// ---------- invoices and payments ----------
+export const PAYMENT_FILTERS = [[null, "All"], ["payment_failed", "Payment failed"], ["open", "Open"], ["paid", "Paid"], ["waiting_for_payment", "Waiting for payment"], ["expired_nothing_added", "Expired, nothing added"]];
 const REASON = { subscription_cycle: "Monthly bill", subscription_create: "First bill", subscription_update: "Plan or extras change", manual: "Manual invoice" };
 const ITEM_STATE = { waiting_for_payment: ["Waiting for payment", "info"], expired_nothing_added: ["Expired, nothing added", "neutral"] };
+const DOC = { receipt: "Receipt", plan_change: "Confirmation", location_change: "Confirmation" };
 
-// One row of zella_admin_billing_payments for this business: an invoice, or a paid extra waiting or expired.
 export function invoiceRow(x, zone) {
   const [status, tone] = ITEM_STATE[x.state] ?? INVOICE_STATUS[x.state] ?? ["Status not known", "neutral"];
   const docs = [];
-  const page = safeUrl(x.hosted_invoice_url);
-  if (page) docs.push({ label: "Stripe invoice", url: page });
+  const all = Array.isArray(x.documents) ? x.documents : [];
+  const pdf = all.find((d) => d.kind === "stripe_pdf" && safeUrl(d.url));
+  const page = all.find((d) => d.kind === "stripe_page" && safeUrl(d.url));
+  if (pdf) docs.push({ label: "Stripe PDF", url: pdf.url });
+  else if (page) docs.push({ label: "Stripe invoice", url: page.url });
+  for (const d of all) if (DOC[d.kind] && d.document_id) docs.push({ label: DOC[d.kind], documentId: d.document_id, ref: d.ref });
   const unpaid = x.kind === "invoice" && ["open", "payment_failed", "uncollectible"].includes(x.state);
   return {
     key: `${x.kind}:${x.id}`, what: x.kind === "extra_line" ? x.what ?? "Paid extra" : REASON[x.billing_reason] ?? "Invoice",
@@ -144,8 +197,39 @@ export function invoiceRow(x, zone) {
   };
 }
 
-const OPEN = ["requested", "waiting_for_confirm", "waiting_for_payment", "failed"];
-export function extrasSplit(requests, zone) {
-  const all = (Array.isArray(requests) ? requests : []).map((r) => ({ key: r.line_id ?? r.request_id, kind: r.kind, state: r.state, ...adminRequestView(r, zone) }));
-  return { open: all.filter((x) => OPEN.includes(x.state)), closed: all.filter((x) => !OPEN.includes(x.state)) };
+// ---------- extras ----------
+export function extraRow(r, zone) {
+  const v = adminRequestView(r, zone);
+  return { key: r.line_id ?? r.request_id, kind: r.kind, what: v.what, next: v.next, label: v.label, tone: v.tone };
+}
+
+// ---------- the billing timeline: what happened in words, who acted as a role (B4) ----------
+const STRIPE_WORDS = { "invoice.paid": ["Invoice paid", "good"], "invoice.payment_failed": ["Payment failed", "bad"], "invoice.payment_action_required": ["The bank asked the owner to confirm", "bad"],
+  "invoice.finalized": ["Invoice issued", ""], "invoice.voided": ["Invoice canceled", ""], "charge.refunded": ["Refunded", ""], "charge.dispute.created": ["Dispute opened", "bad"],
+  "charge.dispute.closed": ["Dispute closed", ""], "customer.subscription.updated": ["Subscription changed", ""], "customer.subscription.deleted": ["Subscription ended", ""] };
+export function timelineRow(e, zone) {
+  const when = zonedText(e.at, zone, { time: true }).replace(/, [^,]+ time$/, "");
+  if (e.source === "stripe") {
+    const [what, tone] = STRIPE_WORDS[e.what] ?? [humanize(String(e.what ?? "").replace(/\./g, " ")) || "Stripe event", ""];
+    return { what, by: e.by ?? "Stripe", when, tone };
+  }
+  return { what: actionLabel(e.what, e.entity), by: e.by ?? "", when, tone: "" };
+}
+
+// ---------- the card reminder ----------
+export function reminderText(result, { last } = {}) {
+  if (result?.sent === true) return `Sent. The business owner gets the "update your card" email.${result.last_sent_text ? ` Last sent ${result.last_sent_text}.` : ""}`;
+  if (result?.sent === false) return `Not sent: a reminder already went today${result.last_sent_text ? `, ${result.last_sent_text}` : ""}. At most one a day.`;
+  return `At most once a day.${last ? ` Last sent ${last}.` : ""}`;
+}
+
+// ---------- owner only costs (O3) ----------
+const COST_NAMES = { voice_minute: "voice minutes", sms_part: "texts", email: "emails" };
+export function costRows(c, zone) {
+  const rows = (Array.isArray(c?.periods) ? c.periods : []).map((p) => ({
+    period: `${zonedText(p.from, zone)} to ${zonedText(p.to, zone)}`, paid: usdCents(p.paid_minor), cost: usdCents(p.cost_minor),
+    margin: `${usdCents(p.margin_minor)}${p.margin_percent != null ? `, ${p.margin_percent}%` : ""}`,
+  }));
+  const missing = (Array.isArray(c?.missing_costs) ? c.missing_costs : []).map((k) => COST_NAMES[k] ?? humanize(k));
+  return { rows, note: missing.length ? `Not counted until the owner sets their cost: ${missing.join(", ")}.` : "" };
 }

@@ -1,156 +1,185 @@
-// The business Billing tab (owner decisions MA5, AA37, AA1, AA24, P2, P9, BIL-6): the pure rules behind the words.
-// The standing word from the server's subscription status, Needs attention from the server's own states, the monthly
-// bill as the server sent it, usage buckets, the invoice rows, open and closed extras. Nothing here adds money: every
-// total is the server's (NN-6, DB-11). Missing reads say "Not built yet", never a made up number (NN-11).
+// The business Billing tab (owner decisions MA5, AA37, AA1, AA24, P2, P9, BIL-6): the pure rules behind the words, from
+// the server's reads (sql/zella_billing_tab_reads.sql). The standing word is the server's (never derived here), Needs
+// attention comes from the server's states, totals and dates; the bill, usage, payments, extras, timeline, card reminder
+// and owner costs are worded, never summed. Nothing here adds money (NN-6, DB-11).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  STAGES, standingView, attentionView, billView, usageView, invoiceRow, extrasSplit, SECTION_ERROR, NOT_BUILT, packRows, autoReloadText,
+  standingView, attentionView, billView, nextBillView, usageView, invoiceRow, extraRow, timelineRow, reminderText, costRows,
+  SECTION_ERROR, PAYMENT_FILTERS, packRows, rolloverText, spendView, autoReloadText,
 } from "../src/business/billingTab.js";
 
 const Z = "America/New_York";
 
-test("the standing word follows BIL-6 (AA37), from the server's subscription status", () => {
-  assert.deepEqual(STAGES, ["Paid up", "Payment failed", "Read only", "Paused"]);
-  const s = (status, o = {}) => standingView({ subscription: status ? { status, ...o } : null }, Z);
-  assert.equal(s("active").word, "Paid up");
-  assert.equal(s("active").stage, 0);
-  assert.equal(s("renewal_due").word, "Paid up");
-  assert.equal(s("past_due").word, "Payment failed");
-  assert.equal(s("past_due").stage, 1);
-  assert.equal(s("grace_period").word, "Payment failed");
-  assert.equal(s("paused_nonpayment").word, "Paused");
-  assert.equal(s("paused_nonpayment").stage, 3);
-  assert.equal(s("cancelled").word, "Canceled");
-  assert.equal(s("cancelled").stage, -1);
-  assert.equal(s("expired").word, "Canceled");
-  const t = s("trial", { trial_end_at: "2026-12-09T05:00:00Z" });
-  assert.equal(t.word, "Free trial");
-  assert.equal(t.text, "The free trial ends Dec 9, 2026. Nothing is charged before then.");
-  assert.equal(s(null).word, "New business");
-  assert.equal(s(null).stage, -1);
-  assert.match(s(null).text, /starts when it goes live/);
-  assert.equal(s("pending_payment").word, "New business");
-  assert.equal(s("weird").word, "Status not known");
-  assert.equal(s("past_due").tone, "danger");
-  // the dates of the next stages need the extended read: never guessed
-  assert.match(s("past_due").text, /Not built yet/);
+test("the standing word is the server's, with its own dates; Read only shows only when the server returns it", () => {
+  const s = (standing, o = {}) => standingView({ standing, ...o }, Z);
+  const failed = s({ word: "payment_failed", status: "past_due", days_unpaid: 1, unpaid_since: "2026-12-01T11:02:00Z", pauses_on: "2026-12-06T11:02:00Z", read_only_built: false });
+  assert.equal(failed.word, "Payment failed");
+  assert.equal(failed.tone, "danger");
+  assert.equal(failed.text, "A bill has been unpaid since Dec 1, 2026 (1 day). If it's still unpaid, answering pauses on Dec 6, 2026.");
+  assert.deepEqual(failed.stages.map((x) => [x.word, x.state, x.date]), [["Paid up", "past", ""], ["Payment failed", "now", "Dec 1, 2026"], ["Paused", "", "Dec 6, 2026, if unpaid"]]);
+  assert.equal(s({ word: "paid_up", status: "active" }).word, "Paid up");
+  assert.equal(s({ word: "paid_up", status: "active" }).stages[0].state, "now");
+  assert.equal(s({ word: "paid_up", status: "trial" }).text, "On a free trial. Nothing is charged yet.");
+  const paused = s({ word: "paused", status: "paused_nonpayment", paused_since: "2026-12-06T11:02:00Z", days_unpaid: 6 });
+  assert.equal(paused.word, "Paused");
+  assert.equal(paused.text, "Answering has been paused since Dec 6, 2026 because a bill is unpaid (6 days). It resumes when the bill is paid.");
+  // suspended by Zella Voice: its own word in the danger tone, never Paused, with the reason and date (UX-1, M4)
+  const sus = s({ word: "suspended", suspended_reason: "payment_dispute", suspended_on: "2026-11-26T15:00:00Z" });
+  assert.deepEqual([sus.word, sus.tone, sus.text], ["Suspended", "danger", "Suspended by Zella Voice on Nov 26, 2026 because of a payment dispute. Calls and messages are stopped until it is lifted."]);
+  assert.equal(sus.stages.length, 0);
+  assert.equal(s({ word: "suspended", suspended_reason: "payment_overdue", suspended_on: "2026-11-26T15:00:00Z" }).text, "Suspended by Zella Voice on Nov 26, 2026 because a payment is overdue. Calls and messages are stopped until it is lifted.");
+  assert.equal(s({ word: "suspended", suspended_reason: "policy" }).text, "Suspended by Zella Voice for a policy reason. Calls and messages are stopped until it is lifted.");
+  // an open dispute never changes the word (MA5): there is no "In dispute" standing
+  assert.equal(s({ word: "in_dispute" }).word, "Status not known");
+  // the read only stage has its own date when the server builds it
+  assert.equal(s({ word: "payment_failed", read_only_built: true, read_only_on: "2026-12-04T11:02:00Z", unpaid_since: "2026-12-01T11:02:00Z" }).stages[2].date, "Dec 4, 2026, if unpaid");
+  assert.equal(s({ word: "canceled" }).word, "Canceled");
+  assert.equal(s({ word: "canceled" }).stages.length, 0);
+  assert.equal(s({ word: "no_subscription" }).word, "New business");
+  assert.equal(s({ word: "waiting_for_first_payment" }).word, "Waiting for the first payment");
+  // never derived: a read only word appears only when the server sends it, and only then its stage
+  const ro = s({ word: "read_only", read_only_built: true });
+  assert.equal(ro.word, "Read only");
+  assert.deepEqual(ro.stages.map((x) => x.word), ["Paid up", "Payment failed", "Read only", "Paused"]);
+  assert.equal(s({ word: "something_new" }).word, "Status not known");
+  assert.equal(s(null).word, "Status not known");
 });
 
 const bill = {
-  plan: { tier: "nova", version: 3, interval: "monthly", price_minor: 49900, stripe_price_minor: 49900 },
-  lines: [{ kind: "extra_location", label: "Extra location", unit_price_minor: 3900, quantity: 1, ending: 0, line_total_minor: 3900 },
-    { kind: "extra_phone_number", label: "Extra number", unit_price_minor: 1500, quantity: 2, ending: 1, line_total_minor: 1500 }],
-  monthly_total_minor: 54300, card: { has_card: true, words: "Visa ending 4242" },
-  requests: [
+  payments_live: true, owed_minor: 51810,
+  standing: { word: "payment_failed" },
+  plan: { tier: "nova", version: 3, interval: "monthly", price_minor: 49900, discount_percent_bp: 1000, discount_minor: 4990, price_after_discount_minor: 44910 },
+  stripe_price: { stripe_minor: 44910, expected_minor: 44910, match: true },
+  lines: [{ line_id: "l1", kind: "extra_location", what: "Extra location: Bayview", price_minor: 3900, since: "2026-11-20T10:00:00Z", ends_at: null },
+    { line_id: "l2", kind: "extra_phone_number", what: "Extra number for Bayview", price_minor: 1500, since: "2026-11-20T10:00:00Z", ends_at: "2027-01-01T05:00:00Z" }],
+  monthly_total_minor: 50310,
+  card: { has_card: true, words: "Visa ending 4242", expires: "12/2026", expired: false, expires_this_month: true },
+  extras_open: { total: 3, items: [
     { kind: "extra_location", request_id: "r1", what: "Extra location: Riverside", state: "requested", price_minor: 3900, requested_at: "2026-12-02T15:05:00Z", requested_as: "platform_admin", can_decide: true },
-    { kind: "extra_phone_number", line_id: "l2", what: "Extra number for Main", state: "requested", price_minor: 1500, requested_at: "2026-12-01T20:40:00Z", requested_as: "business_owner", can_decide: false },
-    { kind: "extra_location", line_id: "l3", what: "Extra location: Southside", state: "waiting_for_confirm", price_minor: 3900, amount_today_minor: 3774, pay_by: "2026-12-08T13:15:00Z" },
-    { kind: "extra_location", line_id: "l4", what: "Extra location: Northside", state: "failed", reason_code: "PAYMENT_FAILED", price_minor: 3900 },
-    { kind: "extra_location", line_id: "l5", what: "Extra location: Bayview", state: "added", price_minor: 3900 },
-    { kind: "extra_phone_number", line_id: "l6", what: "Extra number for Bayview", state: "added", price_minor: 1500, ends_at: "2027-01-01T05:00:00Z" },
-    { kind: "extra_location", line_id: "l7", what: "Extra location: Lakeside", state: "expired", price_minor: 3900 },
-    { kind: "extra_location", request_id: "r8", what: "Extra location: Westside", state: "declined", price_minor: 3900 }],
+    { kind: "extra_phone_number", line_id: "l3", what: "Extra number for Main", state: "requested", price_minor: 1500, requested_at: "2026-12-01T20:40:00Z", requested_as: "business_owner", can_decide: false },
+    { kind: "extra_location", line_id: "l4", what: "Extra location: Southside", state: "waiting_for_confirm", price_minor: 3900, amount_today_minor: 3774, pay_by: "2026-12-08T13:15:00Z" }] },
+  extras_closed: { total: 1, items: [{ kind: "extra_location", line_id: "l5", what: "Extra location: Lakeside", state: "expired", price_minor: 3900 }] },
 };
 
-test("Needs attention: problems, decisions and what waits on the business, from the server's states", () => {
-  const owed = [{ kind: "invoice", id: "i1", number: "ZV-2026-0501", state: "payment_failed", total_minor: 51810, amount_paid_minor: 0, at: "2026-12-01T11:02:00Z" },
-    { kind: "invoice", id: "i2", number: "ZV-2026-0499", state: "open", total_minor: 550, at: "2026-11-20T11:02:00Z" }];
-  const a = attentionView({ bill, owed, zone: Z });
-  assert.deepEqual(a.problems.map((p) => p.title), ["Bill ZV-2026-0501 declined: $518.10", "Bill ZV-2026-0499 not paid yet: $5.50"]);
-  assert.equal(a.problems[0].tone, "danger");
-  assert.match(a.problems[0].text, /Dec 1, 2026/);
-  assert.deepEqual(a.decide.map((d) => [d.title, d.canDecide]), [["Extra location: Riverside: $39.00 a month", true], ["Extra number for Main: $15.00 a month", false]]);
-  assert.equal(a.decide[1].who, "Only the owner or the partner decides this.");
-  assert.equal(a.decide[0].asked, "Asked Dec 2, 2026 by a platform admin");
-  assert.equal(a.decide[1].asked, "Asked Dec 1, 2026 by the business owner");
-  assert.deepEqual(a.waiting.map((w) => w.title), ["Extra location: Southside, $37.74 to confirm", "Extra location: Northside: payment failed"]);
+test("Needs attention: owed bills, card, disputes, a Stripe price that differs, decisions and what waits on the business", () => {
+  const owed = [{ kind: "invoice", id: "i1", number: "ZV-2026-0501", state: "payment_failed", total_minor: 51810, amount_paid_minor: 0, at: "2026-12-01T11:02:00Z" }];
+  const disputes = [{ id: "d1", amount_minor: 50310, outcome: "open", respond_by_text: "Dec 9, 2026 at 6:00 PM, New York time", days_left: 7 },
+    { id: "d2", amount_minor: 100, outcome: "won" }];
+  const a = attentionView({ bill, owed, disputes, zone: Z });
+  assert.deepEqual(a.problems.map((p) => p.title), ["Bill ZV-2026-0501 declined: $518.10", "Card expires this month: Visa ending 4242", "Dispute: $503.10"]);
+  assert.equal(a.problems[2].text, "Respond in Stripe by Dec 9, 2026 at 6:00 PM, New York time (7 days left). Until it's settled, Stripe holds the money.");
+  assert.equal(a.problems[1].reminder, true);
+  assert.deepEqual(a.decide.map((d) => [d.title, d.canDecide, d.who]), [["Extra location: Riverside: $39.00 a month", true, ""],
+    ["Extra number for Main: $15.00 a month", false, "Only the owner or the partner decides this."]]);
+  assert.deepEqual(a.waiting.map((w) => w.title), ["Extra location: Southside, $37.74 to confirm"]);
   assert.equal(a.count, 6);
-  // no card is a problem; a price Stripe bills differently is a problem (AA37: visible to every billing admin)
-  const b2 = { ...bill, card: { has_card: false, words: "No card on file" }, plan: { ...bill.plan, stripe_price_minor: 44910 } };
-  const a2 = attentionView({ bill: b2, owed: [], zone: Z });
-  assert.deepEqual(a2.problems.map((p) => p.title), ["No card on file", "Stripe bills a different plan price"]);
-  assert.equal(a2.problems[1].text, "Stripe bills $449.10 a month; the saved plan is $499.00.");
-  assert.equal(attentionView({ bill: { ...bill, requests: [] }, owed: [], zone: Z }).count, 0);
+  const b2 = { ...bill, card: { has_card: false, words: "No card on file" }, stripe_price: { stripe_minor: 49900, expected_minor: 44910, match: false }, extras_open: { total: 0, items: [] } };
+  const a2 = attentionView({ bill: b2, owed: [], disputes: [], zone: Z });
+  assert.deepEqual(a2.problems.map((p) => [p.title, p.text]), [["No card on file", "The business owner adds a card in Billing settings. Stripe can't take the next bill without one."],
+    ["Stripe bills a different plan price", "Stripe bills $499.00 a month; the plan after its discount is $449.10."]]);
+  assert.equal(attentionView({ bill: { ...bill, card: { ...bill.card, expires_this_month: false, expired: true } }, owed: [], disputes: [], zone: Z }).problems[0].title, "Card expired: Visa ending 4242");
 });
 
-test("the monthly bill: the server's lines and total, never summed here", () => {
+test("the monthly bill: the server's plan, discount, lines and total; After is Stripe's preview", () => {
   const v = billView(bill, Z);
-  assert.equal(v.total, "$543.00");
-  assert.deepEqual(v.lines.map((l) => [l.title, l.amount, l.note]), [
-    ["Nova plan", "$499.00", "Monthly, version 3"],
-    ["Extra location", "$39.00", "1 × $39.00 a month"],
-    ["Extra number", "$15.00", "2 × $15.00 a month, 1 ends at the period end"]]);
-  assert.equal(v.stripe, "Stripe bills the plan at the saved price.");
+  assert.equal(v.total, "$503.10");
+  assert.deepEqual(v.lines.map((l) => [l.title, l.amount, l.note, l.tone]), [
+    ["Nova plan", "$499.00", "Monthly, version 3", ""],
+    ["Discount, 10%", "−$49.90", "On the plan fee only", "discount"],
+    ["Extra location: Bayview", "$39.00", "$39.00 a month since Nov 20, 2026", ""],
+    ["Extra number for Bayview", "$15.00", "$15.00 a month. Ends Jan 1, 2027", "ending"]]);
+  assert.equal(v.stripe, "Stripe bills the same plan price Zella Voice saved.");
   assert.equal(v.stripeTone, "ok");
-  assert.equal(v.endingNote, "1 extra number ends at the period end.");
-  assert.equal(billView({ ...bill, plan: { ...bill.plan, stripe_price_minor: null } }, Z).stripe, "Not linked to a Stripe price yet.");
-  assert.equal(billView({ ...bill, plan: null }, Z).lines[0].title, "No plan saved yet");
+  assert.equal(billView({ ...bill, stripe_price: { match: false, stripe_minor: 49900, expected_minor: 44910 } }, Z).stripe, "Stripe bills $499.00, not the saved $449.10.");
+  assert.equal(billView({ ...bill, stripe_price: { match: null } }, Z).stripe, "Not linked to a Stripe price yet.");
+  assert.equal(billView({ ...bill, plan: null, lines: [], monthly_total_minor: null }, Z).lines[0].title, "No plan saved yet");
   assert.equal(billView({ ...bill, monthly_total_minor: null }, Z).total, "Not available");
 });
 
+test("next bill: Stripe's preview with its time, or why there is none", () => {
+  const ready = nextBillView({ preview: "ready", fetched_at: "2026-12-02T15:12:00Z", stale: false, total_minor: 50310, period_start: "2027-01-01T05:00:00Z" }, Z);
+  assert.equal(ready.amount, "$503.10");
+  assert.equal(ready.note, "Stripe's preview, Dec 2, 2026 at 10:12 AM, New York time");
+  assert.equal(ready.canFetch, false);
+  assert.equal(nextBillView({ preview: "ready", stale: true, total_minor: 1, fetched_at: "2026-12-02T15:12:00Z" }, Z).canFetch, true);
+  assert.deepEqual(nextBillView({ preview: "none", reason: "payments_off" }, Z), { amount: "No preview", note: "Payments are off, so Stripe isn't asked.", canFetch: false });
+  assert.deepEqual(nextBillView({ preview: "none", reason: "no_subscription" }, Z), { amount: "No preview", note: "No Stripe subscription yet.", canFetch: false });
+  assert.deepEqual(nextBillView({ preview: "none", reason: "not_fetched" }, Z), { amount: "Not fetched yet", note: "Ask Stripe for the preview.", canFetch: true });
+});
+
 const overview = {
-  plan: { tier: "nova", minutes: 600, texts: 800, emails: 2500 },
+  plan: { tier: "nova", minutes: 600 },
   period: { from: "2026-12-01T05:00:00Z", to: "2027-01-01T05:00:00Z", days_left: 29 },
   balances: [
-    { resource: "minutes", kind: "rollover", granted: 38, used: 38, remaining: 0, expires_at: "2027-01-01T05:00:00Z" },
-    { resource: "minutes", kind: "plan", granted: 600, used: 14, remaining: 586, expires_at: "2027-01-01T05:00:00Z" },
-    { resource: "minutes", kind: "pack", pack: "minutes_250", granted: 250, used: 70, remaining: 180, expires_at: "2027-01-18T05:00:00Z" },
-    { resource: "texts", kind: "plan", granted: 800, used: 41, remaining: 759 },
-    { resource: "texts", kind: "buffer", granted: 40, used: 0, remaining: 40 },
-    { resource: "emails", kind: "plan", granted: 2500, used: 212, remaining: 2288 }],
+    { resource: "minutes", kind: "rollover", granted: 38, used: 38, remaining: 0 },
+    { resource: "minutes", kind: "plan", granted: 600, used: 14, remaining: 586 },
+    { resource: "minutes", kind: "pack", granted: 250, used: 70, remaining: 180, expires_at: "2027-01-18T05:00:00Z" },
+    { resource: "texts", kind: "plan", granted: 800, used: 41, remaining: 759 }],
+  packs_bought: [{ pack: "minutes_250", resource: "minutes", quantity: 250, price_minor: 7000, source: "purchase", bought_at: "2026-10-20T14:00:00Z", expires_at: "2027-01-18T05:00:00Z", used: 70, left: 180, live: true },
+    { pack: "minutes_100", resource: "minutes", quantity: 100, price_minor: 3000, source: "grant", bought_at: "2026-06-22T14:00:00Z", expires_at: "2026-09-20T04:00:00Z", used: 70, left: 30, live: false }],
+  rollover: { carried_in: 38, used: 38, cap: 120 },
+  spend: { minutes_over: 0, rate_minor: 40, spent_above_plan_minor: 0, spend_cap_minor: 30000, cap_left_minor: 30000 },
   auto_reload: [{ resource: "minutes", enabled: true, threshold: 50, pack: "minutes_250", monthly_cap_cents: 30000 }],
   packs: [{ code: "minutes_250", resource: "minutes", quantity: 250, price_cents: 7000 }],
 };
 
-test("usage: buckets in the order they are used, with the 80% mark on the plan (BIL-5)", () => {
+test("usage: buckets in the order they are used, the 80% mark, rollover with its cap, spend against the cap, packs with expiry", () => {
   const u = usageView(overview, Z);
   assert.equal(u.period, "Dec 1, 2026 to Jan 1, 2027, 29 days left");
-  const m = u.resources.find((r) => r.key === "minutes");
-  assert.deepEqual(m.bars.map((b) => [b.label, b.note, b.pct, b.mark]), [
-    ["Carried over", "38 of 38 used", 100, null],
-    ["Nova plan", "14 of 600 used", 2, 80],
-    ["Pack, 250 minutes", "180 left, expires Jan 18, 2027", 28, null]]);
-  const t = u.resources.find((r) => r.key === "texts");
-  assert.deepEqual(t.bars.map((b) => b.label), ["Nova plan", "Reminder buffer"]);
+  assert.deepEqual(u.resources[0].bars.map((b) => [b.label, b.note, b.pct, b.mark]), [["Carried over", "38 of 38 used", 100, null], ["Nova plan", "14 of 600 used", 2, 80], ["Pack, 250 minutes", "180 left, expires Jan 18, 2027", 28, null]]);
+  assert.equal(rolloverText(overview), "38 minutes carried in, up to 120 on this plan.");
+  assert.deepEqual(spendView(overview), { above: "$0.00", aboveNote: "$0.40 a minute after the plan and packs", cap: "$0.00 of $300.00", capNote: "$300.00 left this period" });
+  assert.deepEqual(spendView({ ...overview, spend: { ...overview.spend, spend_cap_minor: null, cap_left_minor: null } }).cap, "No cap set");
+  assert.deepEqual(packRows(overview, Z), [
+    { label: "250 minutes, bought Oct 20, 2026", note: "70 used, 180 left", tag: "Expires Jan 18, 2027", tone: "warning", live: true },
+    { label: "100 minutes, granted Jun 22, 2026", note: "70 used, 30 expired unused", tag: "Expired Sep 20, 2026", tone: "", live: false }]);
+  assert.equal(autoReloadText(overview, "minutes"), "On: buys 250 minutes for $70.00 when 50 are left, up to $300.00 a month.");
   assert.equal(usageView({ ...overview, period: null }, Z).period, "No billing period yet. Usage starts when the business goes live.");
 });
 
-test("packs from the server's buckets: each lasts 90 days (P9); auto reload in words", () => {
-  assert.deepEqual(packRows(overview, Z), [{ label: "250 minutes", note: "70 used, 180 left", expires: "Expires Jan 18, 2027" }]);
-  assert.equal(autoReloadText(overview, "minutes"), "On: buys 250 minutes for $70.00 when 50 are left, up to $300.00 a month.");
-  assert.equal(autoReloadText(overview, "texts"), "Off");
-  assert.equal(autoReloadText({ ...overview, auto_reload: [{ resource: "minutes", enabled: false }] }, "minutes"), "Off");
+test("invoices and payments: one row each, and only the documents that exist", () => {
+  assert.deepEqual(PAYMENT_FILTERS.map(([k]) => k), [null, "payment_failed", "open", "paid", "waiting_for_payment", "expired_nothing_added"]);
+  const r = invoiceRow({ kind: "invoice", id: "i1", number: "ZV-2026-0501", state: "payment_failed", billing_reason: "subscription_cycle", total_minor: 51810, amount_paid_minor: 0, at: "2026-12-01T11:02:00Z",
+    documents: [{ kind: "stripe_pdf", url: "https://pay.stripe.com/x/pdf" }, { kind: "stripe_page", url: "https://invoice.stripe.com/i/x" }, { kind: "plan_change", document_id: "doc1", ref: "PC 2026 0001" }] }, Z);
+  assert.deepEqual([r.what, r.ref, r.date, r.status, r.tone, r.amount, r.paid], ["Monthly bill", "ZV-2026-0501", "Dec 1, 2026", "Payment failed", "danger", "$518.10", "$0.00 paid"]);
+  assert.deepEqual(r.docs, [{ label: "Stripe PDF", url: "https://pay.stripe.com/x/pdf" }, { label: "Confirmation", documentId: "doc1", ref: "PC 2026 0001" }]);
+  assert.deepEqual(invoiceRow({ kind: "invoice", state: "paid", documents: [{ kind: "stripe_page", url: "https://invoice.stripe.com/i/x" }] }, Z).docs, [{ label: "Stripe invoice", url: "https://invoice.stripe.com/i/x" }]);
+  assert.deepEqual(invoiceRow({ kind: "invoice", state: "paid", documents: [{ kind: "stripe_pdf", url: "javascript:x" }] }, Z).docs, []);
+  assert.deepEqual(invoiceRow({ kind: "invoice", state: "paid", documents: [{ kind: "receipt", document_id: "d", ref: "RC 1" }] }, Z).docs, [{ label: "Receipt", documentId: "d", ref: "RC 1" }]);
+  assert.equal(invoiceRow({ kind: "extra_line", what: "Extra location: Eastgate", state: "waiting_for_payment", total_minor: 1820 }, Z).status, "Waiting for payment");
 });
 
-test("an invoice row: what, number, date, status in words, amounts and only the documents that exist", () => {
-  const r = invoiceRow({ kind: "invoice", number: "ZV-2026-0501", state: "payment_failed", total_minor: 51810, amount_paid_minor: 0, at: "2026-12-01T11:02:00Z",
-    billing_reason: "subscription_cycle", hosted_invoice_url: "https://invoice.stripe.com/i/x", lines: [{ description: "Nova plan", amount: 49900 }] }, Z);
-  assert.equal(r.what, "Monthly bill");
-  assert.equal(r.ref, "ZV-2026-0501");
-  assert.equal(r.date, "Dec 1, 2026");
-  assert.equal(r.status, "Payment failed");
-  assert.equal(r.tone, "danger");
-  assert.equal(r.amount, "$518.10");
-  assert.equal(r.paid, "$0.00 paid");
-  assert.deepEqual(r.docs, [{ label: "Stripe invoice", url: "https://invoice.stripe.com/i/x" }]);
-  assert.equal(invoiceRow({ kind: "invoice", state: "paid", billing_reason: "subscription_update", total_minor: 550, amount_paid_minor: 550 }, Z).what, "Plan or extras change");
-  assert.equal(invoiceRow({ kind: "invoice", state: "paid", total_minor: 550, amount_paid_minor: 550 }, Z).paid, "");
-  const x = invoiceRow({ kind: "extra_line", what: "Extra location: Eastgate", state: "waiting_for_payment", total_minor: 1820, at: "2026-12-01T11:02:00Z" }, Z);
-  assert.equal(x.what, "Extra location: Eastgate");
-  assert.equal(x.status, "Waiting for payment");
-  assert.deepEqual(x.docs, []);
-  assert.deepEqual(invoiceRow({ kind: "invoice", state: "paid", hosted_invoice_url: "javascript:x" }, Z).docs, []);
+test("extras rows: what, a short line, and the state in words", () => {
+  const x = extraRow(bill.extras_open.items[2], Z);
+  assert.equal(x.what, "Extra location: Southside");
+  assert.equal(x.label, "Waiting for the business owner to confirm");
+  assert.equal(extraRow(bill.extras_closed.items[0], Z).label, "Expired, nothing added");
 });
 
-test("extras: open and closed apart; decisions live in Needs attention", () => {
-  const { open, closed } = extrasSplit(bill.requests, Z);
-  assert.deepEqual(open.map((x) => x.what), ["Extra location: Riverside", "Extra number for Main", "Extra location: Southside", "Extra location: Northside"]);
-  assert.deepEqual(closed.map((x) => [x.what, x.label]), [["Extra location: Bayview", "Added"], ["Extra number for Bayview", "Added, ends on Jan 1, 2027"],
-    ["Extra location: Lakeside", "Expired, nothing added"], ["Extra location: Westside", "Declined"]]);
+test("the timeline: what happened in words, who acted as a role (B4)", () => {
+  assert.deepEqual(timelineRow({ source: "audit", what: "billing.card_reminder_sent", by: "Billing Admin", at: "2026-12-01T14:20:00Z" }, Z),
+    { what: "Sent the business owner a card reminder", by: "Billing Admin", when: "Dec 1, 2026 at 9:20 AM", tone: "" });
+  assert.deepEqual(timelineRow({ source: "stripe", what: "invoice.payment_failed", by: "Stripe", outcome: "processed", at: "2026-12-01T11:02:00Z" }, Z),
+    { what: "Payment failed", by: "Stripe", when: "Dec 1, 2026 at 6:02 AM", tone: "bad" });
+  assert.equal(timelineRow({ source: "stripe", what: "invoice.paid", by: "Stripe", at: "2026-12-01T11:02:00Z" }, Z).tone, "good");
+  assert.equal(timelineRow({ source: "stripe", what: "customer.subscription.created", by: "Stripe", at: "2026-12-01T11:02:00Z" }, Z).what, "Customer subscription created");
 });
 
-test("a failed section says so without server text, and missing reads say Not built yet", () => {
+test("the card reminder: the server's answer and its once a day refusal, in words", () => {
+  assert.equal(reminderText({ sent: true, last_sent_text: "Dec 2, 2026 at 10:15 AM, New York time" }), "Sent. The business owner gets the \"update your card\" email. Last sent Dec 2, 2026 at 10:15 AM, New York time.");
+  assert.equal(reminderText({ sent: false, last_sent_text: "Dec 2, 2026 at 9:20 AM, New York time" }), "Not sent: a reminder already went today, Dec 2, 2026 at 9:20 AM, New York time. At most one a day.");
+  assert.equal(reminderText(null, { last: "Dec 1, 2026 at 9:20 AM, New York time" }), "At most once a day. Last sent Dec 1, 2026 at 9:20 AM, New York time.");
+  assert.equal(reminderText(null, {}), "At most once a day.");
+});
+
+test("owner only costs: paid, cost and margin per period from the server; unset costs are named", () => {
+  const c = costRows({ costs_complete: false, missing_costs: ["sms_part"], periods: [{ from: "2026-11-01T04:00:00Z", to: "2026-12-01T05:00:00Z", paid_minor: 50860, cost_minor: 9620, margin_minor: 41240, margin_percent: 81.1 }] }, Z);
+  assert.deepEqual(c.rows, [{ period: "Nov 1, 2026 to Dec 1, 2026", paid: "$508.60", cost: "$96.20", margin: "$412.40, 81.1%" }]);
+  assert.equal(c.note, "Not counted until the owner sets their cost: texts.");
+  assert.equal(costRows({ costs_complete: true, missing_costs: [], periods: [] }, Z).note, "");
+});
+
+test("a failed section says so without server text", () => {
   assert.equal(SECTION_ERROR, "This part didn't load. Nothing changed.");
-  assert.equal(NOT_BUILT, "Not built yet");
 });
