@@ -1,16 +1,16 @@
 #!/bin/bash
-# Shared by the locations tests (tests/locations, tests/location_*): builds an isolated copy of production
+# Shared by the locations tests (template zloc_live, never the shared zlive) (tests/locations, tests/location_*): builds an isolated copy of production
 # (tests/lib/build_live.sh) with the files the locations work stacks on, and gives helpers to act as a person.
 # Isolated server only; never production (QA-1). Fake businesses, people and numbers only (SEC-4).
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zloc_live}
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 loc_build() { # db
   DB=$1
   "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
   P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
   local f
-  for f in zella_admin_plans_page zella_pricing_v11; do
+  for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
     "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
   done
 }

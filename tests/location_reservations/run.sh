@@ -1,0 +1,107 @@
+#!/bin/bash
+# Locations step 2 (sql/zella_location_reservations.sql): the double-booking guard as an exclusion constraint per
+# business and person or resource (LO15, DB-9, REQ-APT-ISO-02), its behaviour next to the existing booking guards, two
+# bookings at the same moment, other businesses and other staff never conflicting, and the exact rollback (DB-4).
+set -u
+. "$(dirname "$0")/../locations/lib.sh"
+loc_build ${ZT_DB:-zloc_reservations}
+M=zella_location_reservations
+loc_people
+BA=$(mkbiz 'Test Acme Salons'); BB=$(mkbiz 'Test Other Salon')
+member "$BA" "${U}01" owner > /dev/null; member "$BB" "${U}06" owner > /dev/null
+apply zella_locations || { bad "needs zella_locations: $(apply_err zella_locations)"; loc_done; exit 1; }
+SA=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Sam') returning id" | head -1)
+SA2=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Alex') returning id" | head -1)
+SB=$(q "insert into public.staff_members (business_id, name) values ('$BB', 'Sam B') returning id" | head -1)
+RA=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Room 1', 'room', 1) returning id" | head -1)
+RS=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Studio', 'space', 12) returning id" | head -1)
+LA=$(q "select id from public.locations where business_id = '$BA'")
+LA2=$(q "insert into public.locations (business_id, name) values ('$BA', 'Uptown') returning id" | head -1)
+T0="date_trunc('hour', now()) + interval '3 days'"
+book() { # business staff offset_hours [extra columns sql] -> id or error code
+  q "insert into public.appointments (business_id, title, staff_id, start_time, end_time ${4:-}) values ('$1', 'Cut', $2, $T0 + interval '$3 hours', $T0 + interval '$3 hours' + interval '1 hour' ${5:-}) returning id" 2>&1 \
+    | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | head -1
+}
+# an overlap that already exists before the file (placed by the team on purpose) and one by an older path
+O1=$(book "$BA" "'$SA'" 0); O2=$(q "begin; alter table public.appointments disable trigger zella_appointment_conflict_guard;
+  insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Over', '$SA', $T0 + interval '30 minutes', $T0 + interval '90 minutes') returning id;
+  alter table public.appointments enable trigger zella_appointment_conflict_guard; commit;" | grep -E '^[0-9a-f-]{36}$')   # written by an older path
+
+BEFORE=$(snapshot)
+apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
+AFTER=$(snapshot)
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly (btree_gist removed too)" || bad "rollback: $(rollback_err $M)"
+[ "$(q "select count(*) from public.appointments where business_id = '$BA'")" = 2 ] && ok "rollback changes no booking" || bad "bookings changed"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+
+# ---- existing bookings
+[ "$(q "select count(*) from public.resource_reservations")" = 2 ] && ok "existing future bookings get their reservations once" || bad "backfill count $(q "select count(*) from public.resource_reservations")"
+[ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")/$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O1'")" = "t/f" ] \
+  && ok "an overlap that already existed is kept and marked on the later booking, never cancelled" || bad "existing overlap"
+[ "$(as "${U}01" "select public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'")" = 1 ] && ok "the owner can see 1 overlap was kept" || bad "conflicts read"
+[ "$(as "${U}06" "select public.zella_reservation_conflicts('$BA')")" = NOT_ALLOWED ] && ok "another business can't read that count" || bad "cross conflicts"
+q "update public.appointments set status = 'cancelled' where id in ('$O1', '$O2')" > /dev/null
+[ "$(q "select count(*) from public.resource_reservations where appointment_id in ('$O1', '$O2')")" = 0 ] && ok "cancelling a booking releases its reservations" || bad "cancel release"
+
+# ---- the rule (REQ-APT-ISO-07, rule A and B of section 6.8)
+A1=$(book "$BA" "'$SA'" 10)
+[ "$(book "$BA" "'$SA'" 10)" = SLOT_TAKEN ] && ok "the same person can't be booked twice at once" || bad "same staff"
+[ -n "$(book "$BA" "'$SA2'" 10 | grep -E '^[0-9a-f-]{36}$')" ] && ok "two staff members at 10:00 never conflict" || bad "other staff"
+[ -n "$(book "$BB" "'$SB'" 10 | grep -E '^[0-9a-f-]{36}$')" ] && ok "another business at 10:00 never conflicts (rule A)" || bad "other business"
+[ "$(book "$BA" "'$SA'" 10 ", location_id" ", '$LA2'")" = SLOT_TAKEN ] && ok "the same person can't be booked at two locations at once (LO15)" || bad "two locations"
+[ -n "$(book "$BA" "'$SA'" 11 | grep -E '^[0-9a-f-]{36}$')" ] && ok "back to back bookings ([10:00, 11:00) then 11:00) are allowed" || bad "back to back"
+[ "$(q "select location_id from public.resource_reservations where appointment_id = '$A1'")" = "$LA" ] && ok "a reservation carries its booking's location" || bad "location"
+R1=$(book "$BA" null 20 ", resource_ids" ", array['$RA']::uuid[]")
+[ "$(book "$BA" null 20 ", resource_ids" ", array['$RA']::uuid[]")" = SLOT_TAKEN ] && ok "an exclusive room can't be booked twice at once" || bad "room"
+book "$BA" null 22 ", resource_ids" ", array['$RS']::uuid[]" > /dev/null; book "$BA" null 22 ", resource_ids" ", array['$RS']::uuid[]" > /dev/null
+[ "$(q "select count(*) from public.resource_reservations where resource_id = '$RS' and not exclusive")" = 2 ] && ok "a shared resource (capacity 12) is not exclusive; its count stays with the capacity check" || bad "shared"
+q "update public.appointments set start_time = start_time + interval '5 hours', end_time = end_time + interval '5 hours' where id = '$A1'" > /dev/null
+[ "$(q "select count(*) from public.resource_reservations where appointment_id = '$A1' and lower(period) = $T0 + interval '15 hours'")" = 1 ] && ok "moving a booking moves its reservation" || bad "move"
+q "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Past', '$SA', now() - interval '2 hours', now() - interval '1 hour')" > /dev/null \
+  && [ "$(q "select count(*) from public.resource_reservations r join public.appointments a on a.id = r.appointment_id where a.title = 'Past'")" = 0 ] \
+  && ok "recording a visit that is already over holds nothing (as the existing guards)" || bad "past"
+q "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$BA', 'Team over', '$SA', $T0 + interval '11 hours', $T0 + interval '12 hours', '{\"allow_overlap\":true}')" > /dev/null 2>&1
+# a service caller (no signed in person) can't use the team override: the existing guard refuses, unchanged
+[ "$(q "select count(*) from public.appointments where title = 'Team over'")" = 0 ] && ok "the override still works only as before (not for a server caller)" || bad "override"
+
+# ---- the constraint holds when the existing guards are skipped (the backstop)
+R=$(q "begin; alter table public.appointments disable trigger zella_appointment_conflict_guard; alter table public.appointments disable trigger zella_resource_guard;
+       insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Sneaky', '$SA', $T0 + interval '11 hours 30 minutes', $T0 + interval '12 hours 30 minutes'); commit;" 2>&1 \
+       | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | grep -m1 -E '^[A-Z_]+$')
+[ "$R" = SLOT_TAKEN ] && ok "with both booking guards switched off, the database still refuses the double booking (SLOT_TAKEN)" || bad "backstop: $R"
+q "select 1" > /dev/null
+[ "$(q "select count(*) from pg_trigger where tgname in ('zella_appointment_conflict_guard','zella_resource_guard') and tgenabled = 'O'")" = 2 ] && ok "(the guards are back on after that test)" || bad "guards left off"
+
+# ---- two bookings at the same moment: one wins, one is refused (DB-9 "even concurrently")
+race() { # two sessions write overlapping rows; the first holds its transaction open for 2 seconds
+  local a=$1 b=$2
+  ( "${P[@]}" -c "begin; $a; select pg_sleep(2); commit;" > "$TMPD/r1" 2>&1 ) &
+  sleep 0.5
+  ( "${P[@]}" -c "begin; $b; commit;" > "$TMPD/r2" 2>&1 ) &
+  wait
+}
+TMPD=$(mktemp -d)
+race "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Race 1', '$SA2', $T0 + interval '30 hours', $T0 + interval '31 hours')" \
+     "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Race 2', '$SA2', $T0 + interval '30 hours 30 minutes', $T0 + interval '31 hours 30 minutes')"
+[ "$(q "select count(*) from public.appointments where title like 'Race %'")" = 1 ] && grep -q SLOT_TAKEN "$TMPD/r2" && ok "two bookings of one person at the same moment through the app path: one saved, the other SLOT_TAKEN" || bad "race 1: $(cat "$TMPD/r2")"
+RID=$(q "select id from public.appointments where title = 'Race 1'")
+race "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SA2', tstzrange($T0 + interval '40 hours', $T0 + interval '41 hours'))" \
+     "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$RID', '$SA2', tstzrange($T0 + interval '40 hours 30 minutes', $T0 + interval '41 hours'))"
+[ "$(q "select count(*) from public.resource_reservations where staff_id = '$SA2' and lower(period) >= $T0 + interval '40 hours'")" = 1 ] && grep -q 'resource_reservations_staff_free' "$TMPD/r2" \
+  && ok "two raw reservations at the same moment, with no lock taken: the second waits, then the exclusion constraint refuses it" || bad "race 2: $(cat "$TMPD/r2")"
+race "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SA2', tstzrange($T0 + interval '50 hours', $T0 + interval '51 hours'))" \
+     "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BB', (select id from public.appointments where business_id = '$BB' limit 1), '$SB', tstzrange($T0 + interval '50 hours', $T0 + interval '51 hours'))"
+[ "$(q "select count(*) from public.resource_reservations where lower(period) = $T0 + interval '50 hours'")" = 2 ] && ok "at the same moment, two businesses' reservations both succeed (rule A)" || bad "race 3: $(cat "$TMPD/r2")"
+rm -rf "$TMPD"
+
+# ---- tenant links (TEN-5) and access
+q "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SB', tstzrange(now() + interval '9 days', now() + interval '9 days 1 hour'))" > /dev/null 2>&1 \
+  && bad "another business's staff reserved" || ok "a reservation can't name another business's staff member (composite key)"
+[ "$(q "select count(*) from pg_class where relname = 'resource_reservations' and relrowsecurity")" = 1 ] && ok "row security on" || bad "rls"
+[ "$(as "${U}06" "select count(*) from public.resource_reservations where business_id = '$BA'")" = 0 ] && ok "another business sees none of these rows" || bad "cross rls"
+[ "$(as "${U}01" "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SA', tstzrange(now(), now() + interval '1 hour'))" | grep -c 'permission denied')" = 1 ] \
+  && ok "nobody writes reservations directly" || bad "direct write"
+[ "$(q "select prosecdef || coalesce(array_to_string(proconfig, ','), '') from pg_proc where proname = 'zella_reservation_sync'")" = "truesearch_path=public" ] && ok "the sync is definer with a pinned search_path" || bad "definer"
+loc_done

@@ -31,7 +31,7 @@ declare f record; t text; v boolean;
     "public.zella_location_backfill(text,integer)": "d02885514fa2011c91279ef691524794"
   }';
 begin
-  if to_regclass('public.location_reservations') is not null or to_regclass('public.location_requests') is not null
+  if to_regclass('public.resource_reservations') is not null or to_regclass('public.location_requests') is not null
      or to_regclass('public.location_go_live_checks') is not null or to_regclass('public.location_pilot') is not null then
     raise exception 'ROLLBACK_ORDER: roll back the later locations files first';
   end if;
