@@ -58,6 +58,8 @@ html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: 
   background: color-mix(in srgb, var(--zella-card) 72%, transparent); transition: width 0.18s ease, height 0.18s ease, border-radius 0.18s ease;
 }
 .zt-mark svg { width: 34px; height: 34px; }
+/* a plan picture (admin/PlansHome.jsx PlanArt) draws in the band's ink and deep colours */
+.zt-mark { --po-ink: var(--k); --po-deep: var(--d); }
 .zt-mark .ba-icon { font-size: 26px; }
 /* an industry picture fills its mark */
 .zt-mark svg.zt-art, .zt.is-compact .zt-mark svg.zt-art { width: 100%; height: 100%; }
