@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SheetGrip } from "./navigation/SheetGrip";
-import { trapTab } from "./useDialogFocus";
+import { Popup, Saving } from "./ui/Popup";
+import { Alert, Field, Receipt, Tag } from "./ui/PopupParts";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
@@ -370,61 +370,41 @@ function Seg({ label, value, options, onPick, disabled }) {
   );
 }
 
-function PlanRow({ label, value, note }) {
-  return (
-    <div className="wiz-review-row">
-      <span className="wiz-review-dot ok" aria-hidden="true">·</span>
-      <div><strong>{label}: {value}</strong>{note && <span>{note}</span>}</div>
-    </div>
-  );
-}
 
 function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error }) {
   const v = review.values, est = review.result.estimate, warnings = review.result.warnings ?? [];
   const [busy, setBusy] = useState(false);
-  const ref = useRef(null);
-  const busyRef = useRef(false);
-  const closeRef = useRef(onClose);
-  useEffect(() => { busyRef.current = busy; closeRef.current = onClose; }, [busy, onClose]);
-  // focus stays inside the dialog; Escape goes back to editing; focus returns to where it was
-  useEffect(() => {
-    const before = document.activeElement;
-    ref.current?.querySelector("textarea, button")?.focus();
-    const onKey = (event) => {
-      if (event.key === "Escape") { event.preventDefault(); if (!busyRef.current) closeRef.current(); return; }
-      if (event.key !== "Tab") return;
-      trapTab(event, ref.current, [...ref.current.querySelectorAll("textarea, button:not(:disabled)")]);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
-  }, []);   // once, when the dialog opens: typing a reason never moves the focus
-  const rows = [["Label", tierLabel(v.tier)], ["Price", `${money(v.price_cents)} ${v.billing_interval === "yearly" ? "a year" : "a month"}`],
-    ["Setup fee", money(v.setup_fee_cents)],
-    ["Each month", `${v.minutes.toLocaleString("en-US")} minutes, ${v.texts.toLocaleString("en-US")} texts, ${v.emails.toLocaleString("en-US")} emails`],
-    ["Users and phone numbers", `${v.team_seats}, ${v.phone_numbers}`], ["Languages", v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ")],
+  const yearly = v.billing_interval === "yearly";
+  // the plan as a receipt (the pop-up system's money part): the price big, then one line per value. Escape goes back
+  // to editing (the values stay); the scrim does nothing, as before.
+  const lines = [
+    { icon: "sell", label: "Label", value: tierLabel(v.tier) },
+    { icon: "receipt_long", label: "Setup fee", value: money(v.setup_fee_cents) },
+    { icon: "calendar_month", label: "Each month", value: `${v.minutes.toLocaleString("en-US")} minutes`, note: `${v.texts.toLocaleString("en-US")} texts and ${v.emails.toLocaleString("en-US")} emails` },
+    { icon: "group", label: "Users and phone numbers", value: `${v.team_seats}, ${v.phone_numbers}` },
+    { icon: "translate", label: "Languages", value: v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ") },
     // the trial length from the same settings the step shows, never a fixed number
-    ["Trial", v.trial_enabled ? (Number.isInteger(trialDays) ? `On, ${trialDays} ${trialDays === 1 ? "day" : "days"}` : "On") : "Off"],
-    ["Pay as you go", v.overage_cents_per_minute == null ? "Not offered" : `${money(v.overage_cents_per_minute)} per extra minute`], ["Estimated margin", est.margin_percent == null ? "None" : `${est.margin_percent}%`]];
+    { icon: "hourglass_top", label: "Trial", value: v.trial_enabled ? (Number.isInteger(trialDays) ? `On, ${trialDays} ${trialDays === 1 ? "day" : "days"}` : "On") : "Off" },
+    { icon: "add_call", label: "Pay as you go", value: v.overage_cents_per_minute == null ? "Not offered" : `${money(v.overage_cents_per_minute)} per extra minute` },
+    { icon: "trending_up", label: "Estimated margin", value: est.margin_percent == null ? "None" : `${est.margin_percent}%`, total: true },
+  ];
   return (
-    <div className="owner-modal-overlay">
-      <div className="owner-modal wiz-unsaved-dialog" role="dialog" aria-modal="true" aria-labelledby="plan-review-title" ref={ref}>
-        <SheetGrip />
-        <h3 id="plan-review-title">Review the plan</h3>
-        <p>Confirming saves a new version with an audit record of who confirmed it, the values and every warning with its reason.</p>
-        <div className="wiz-review">{rows.map(([k, val]) => <PlanRow key={k} label={k} value={val} />)}</div>
-        {warnings.map((w) => (
-          <label key={w.code} className="owner-field wiz-field-full">
-            <span>{(WARNING_TEXT[w.code] ?? (() => w.code))(w)} Reason *</span>
-            <textarea rows={2} value={review.reasons[w.code] ?? ""} onChange={(e) => setReview((r) => ({ ...r, reasons: { ...r.reasons, [w.code]: e.target.value } }))} />
-          </label>
-        ))}
-        {error && <div className="owner-form-error" role="alert">{error}</div>}
-        <div className="owner-modal-actions">
-          <button type="button" className="owner-secondary-button" disabled={busy} onClick={onClose}>Edit</button>
-          <button type="button" className="owner-primary-button" disabled={busy}
-            onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Confirm and save"}</button>
-        </div>
-      </div>
-    </div>
+    <Popup size="dialog560" tint="apex" icon="receipt_long" title="Review the plan" busy={busy} scrimCloses={false} onClose={onClose}
+      eyebrow={<Tag tone="w">Not saved yet</Tag>}
+      footer={<>
+        <button type="button" className="zp-btn ghost" disabled={busy} onClick={onClose}>Edit</button>
+        <span className="zp-sp" />
+        <button type="button" className="zp-btn" disabled={busy}
+          onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }}>{busy ? <Saving /> : "Confirm and save"}</button>
+      </>}>
+      <p className="zp-p">Confirming saves a new version with an audit record of who confirmed it, the values and every warning with its reason.</p>
+      <Receipt head="Price" big={money(v.price_cents)} unit={yearly ? "a year" : "a month"} chip={<span className="zp-chip">{tierLabel(v.tier)}</span>} lines={lines} label="The plan" />
+      {warnings.map((w) => (
+        <Field key={w.code} label={`${(WARNING_TEXT[w.code] ?? (() => w.code))(w)} Reason`} icon="chat" hint="Required. Kept in the audit record.">
+          <textarea rows={2} value={review.reasons[w.code] ?? ""} onChange={(e) => setReview((r) => ({ ...r, reasons: { ...r.reasons, [w.code]: e.target.value } }))} />
+        </Field>
+      ))}
+      {error && <Alert tone="d" title="Not saved">{error}</Alert>}
+    </Popup>
   );
 }

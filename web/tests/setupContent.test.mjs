@@ -8,7 +8,9 @@ import { readFileSync, existsSync } from "node:fs";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "CrmSetupStep.jsx", "IntegrationsStep.jsx",
   "ModulesStep.jsx", "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx", "ReviewStep.jsx", "TeamStep.jsx",
-  "TerminologyStep.jsx", "UnsavedDialog.jsx", "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`)];
+  "TerminologyStep.jsx", "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`),
+  // the unsaved changes question moved to the pop-up system (UnsavedConfirm), so its words are checked there
+  "ui/ConfirmPopup.jsx"];
 // Text people read: the source with comments, hover tips (title="...") and regex literals taken out.
 const shown = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "")
   .replace(/title="[^"]*"/g, "").replace(/\/[^/\n]+\/[gimsuy]*\.test\(/g, "");

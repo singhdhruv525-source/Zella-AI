@@ -274,7 +274,7 @@ All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styl
 | `Metric({ label, value, note, href, onClick })` and `.owner-stat-card` | One KPI card: label 13px secondary, value 32px medium (500) with tabular figures and a thousands comma, one line of note 12px (ellipsis; two lines on a phone), a fixed minimum height, no coloured icon tiles. A card that filters the list is a real button (`onClick`) with a chevron, hover border and focus ring. A card that navigates uses a link (`href`) with the same styling. |
 | `DataTable({ columns, rows, cards, selected })` | Columns are `[header, cell, className, label]`. Use `num` for numbers (right aligned, tabular) and `col-actions` for the action cell. With `cards`, each row becomes a card under 600px, labelled from `data-label`. Tables that stay tables on a phone fade at the right edge. |
 | `Pager` | The one table footer (`.owner-table-foot`): "Showing 1 to 25 of 96" (or "3 shown") on the left, Previous and Next small buttons on the right, chevrons only under 600px. |
-| `Drawer({ eyebrow, title, status, footer })` | A side panel: a 12px eyebrow ("Plan"), the title (the business name) at 18px, an optional status badge, and a sticky footer for its actions. Facts inside are a two column list (`.ao-facts`); sections use `.drawer-section h3`. |
+| Side panels and dialogs | One pattern: `Popup` (see "Pop-ups" below). `Facts` inside a pop-up draws as icon rows. |
 | `Filters({ active, onClear })`, `Search`, `Select`, `Toggle` | One row of filters at 36px: search first, then selects and dates, yes or no filters as toggle chips (`aria-pressed`), Clear filters as a text button at the end. Under 600px they fold behind a "Filters (2)" button. |
 | `Tabs` | Page tabs in one line that scrolls sideways. The selected tab (and selected filter chip) is the soft tint with a hairline, never a midnight fill. |
 | Badges: `Pill` (`.op-pill`, `.owner-badge`), `statusTone(word)` | One 22px pill. Tones come from the status tokens; neutral is `--zella-subtle`. |
@@ -374,6 +374,62 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
   (A54); an opened audit entry lists what changed (field, before, after) with the raw record under "Show raw record"
   (A55); Reassign and Pause sit side by side (A59).
 
+## AI and phone (owner decisions AP1 and MA1, 2 Dec 2026)
+
+The AI and phone area (`web/src/admin/aiphone/aiPhone.css`, prefix `ap-`) uses the Plans and offers house style on
+the shared tokens only: paper and white surfaces, midnight (`--zella-primary`) for the one primary action, coral
+(`--zella-live`) for live and now. Area tints mark where you are, never a status: Numbers `--zella-plan-core-*`,
+Receptionists `--zella-plan-nova-*`, Calls `--zella-plan-apex-*`, Providers `--zella-plan-custom-*`.
+
+- **One row of views** (`.ap-tabs`), a pill row that scrolls sideways inside itself on a phone; a coral badge only for
+  what waits for the person looking. Refresh and **Stop something** (outlined, never the primary) on every view.
+- **Status dot** (`.ap-st`) is always followed by its word: red failed, amber needs a look, grey unknown or not yet,
+  a coral filled dot for a switch that is on.
+- **Big number tiles** (`.ap-tile`) with a period, "as of" and a comparison that says what it compares; under a
+  minimum the tile says "Not enough calls yet" in grey, never a percentage.
+- **Waiting for you** (`.ap-wait`): a coral edge, who asked and when, Decline and Approve only where the server said
+  this person can decide; otherwise the reason in words.
+- **List and panel** (`.ap-ld`): the list takes the width; the chosen item opens in a side panel (`Popup`, 480 px) in
+  the area's tint, full screen on a phone.
+- **States**: skeletons in the real layout while loading, "Couldn't load … Nothing was changed." with Try again,
+  a stale warning that keeps the last answer, "Not for your role", "Not available yet" when a database update isn't
+  applied, and a dashed **Not built yet** block (`.ap-nb`) for anything without a server read.
+- Pop-ups are the one pop-up system (see "Pop-ups"): the chosen number, receptionist or call opens in a side panel over
+  the full width list; guarded changes are `GuardConfirm`: a reason for the audit log, the typed word where the server
+  wants one (OFF, ON, RELEASE) as letter tiles, and focus trapped and returned.
+
+## Pop-ups (owner decision MA3, 2 Dec 2026): the one pattern
+
+Every admin pop-up is one component, `Popup` in `web/src/ui/Popup.jsx` (ARC-7, UX-15), built from the approved mock-up
+("Applied to every pop-up" and its design spec). Its look is `web/src/ui/popup.css`, tokens only (UX-13). The business
+CRM keeps its own approved pop-ups and never uses this one.
+
+| Part | Rule |
+| --- | --- |
+| Sizes | Side panel narrow 480 px (details, one step forms); wide 940 px only with a live preview column (`preview`); dialog 460 px, or 560 px (`dialog560`) when it lists changes. Below 760 px panels open full screen and dialogs rise as bottom sheets, both with a 44 by 5 px drag strip; a drag down closes like Escape. |
+| Header band | A 118 degree gradient of the context tint to 55% of its deep shade. A 52 px icon tile (46 px in a dialog), an eyebrow (area or business, plan chip), the title at 23 px (20 px in a dialog), a status chip line under it, and Close as a 44 px round icon button. A dialog that must be answered has no Close. Tints: `biz` (business), `core` (AI and phone, numbers), `nova` (calls, receptionists), `cust` (verification, providers), `apex` (plans, money), `calm` and `danger`. A tint is a place, never a status. |
+| Step tracker | An icon tile per step with its number in the label; the current step in coral with You are here, finished steps with a check badge and Done; every step a button with `aria-current="step"`. |
+| Icon rows (`IconRow`) | A 36 px icon tile, the label small above, the value at 15 px, an optional chip on the right. `Facts` inside a pop-up draws this way, the icon chosen from its label (`factIcon`). |
+| Mini cards (`Mini`) | Three across in a tint: a small label, the number big, one line under it. |
+| Fill bar (`Fill`), check rows (`CheckRow`) | A labelled bar with "2 of 3 checks"; a check row is a 28 px box, its words and a Done or To do chip. |
+| Timeline (`Timeline`) | 30 px dots: done is midnight with a check, now is coral, to do is quiet, a failure is red; a status chip at the right of each event. History, what happens next and tool calls. |
+| Approval slots (`ApprovalSlot`) | Initials in nova or core; dashed while waiting, solid with Approved when given, Your turn on the slot that waits for the viewer. |
+| Before and after (`BeforeAfter`) | The Now card on the quiet fill, an arrow, the After card on the coral tint (red in a danger change), each with its word: Now, After or Same. It stacks with a turned arrow on a phone. |
+| What happens (`What`) | Icon rows on the quiet fill, one fact each; the icons are red in a danger dialog. |
+| Typed confirm (`TypedConfirm`) | The word as letter tiles; the box turns midnight and says Matches once it matches, and says "That doesn't match RELEASE yet." when it doesn't. |
+| Reason | A field with a chat icon; its helper says where it is kept ("Kept in the audit log."). |
+| Money (`Receipt`, `Slots`) | An apex band with the big amount, icon lines, a total line, and a lock stamp for what isn't charged. The slot bar shows included slots in apex and a new paid one in coral with a dashed edge. |
+| Footer and states | A sticky footer: Back or Cancel on the left, one primary on the right, a status line between (`FootNote`, red when something needs fixing). Saving: a spinner and the verb with an ellipsis (`Saving`), every button waits. Error and refused: a red alert that says what happened, whether anything changed and what to do. Done: a soft check that draws once (`Done`). |
+| Focus and Escape | Focus moves to `data-autofocus`, else the safe button (`data-safe`) of a danger dialog, else the first field. Tab stays inside. Escape and the scrim close the top layer only; with unsaved input (`dirty`) the guard opens first ("Leave without saving?", Keep editing focused); while saving (`busy`) they do nothing. Focus goes back to the control that opened it. `CloseButton` closes the same way. |
+| Motion | The panel slides in 24 px, a dialog rises 6 px over 320 ms, the check draws over 700 ms; reduced motion turns every animation off. |
+| Words | Brand in full; inside a pop-up "Zella Voice" never breaks across a line (a no break space, `keepBrand`). No internal codes or permission names on screen. |
+
+Confirms are `ConfirmPopup` (`web/src/ui/ConfirmPopup.jsx`): what happens, the page's own content, the typed word, then
+the reason. Its presets keep each one's rules: `GuardConfirm` (reason unless optional, the word in any case, a new
+authenticator code when the server asks, the action waits until filled in), `ReasonConfirm` (a one line reason, says
+what is missing), `IncidentConfirm` (text of a minimum length; an answer that is a string keeps it open),
+`ActionConfirm` (the business page's actions; the page closes it) and the admin's settings `Confirm`.
+
 ## Rules of use
 
 - The primary colour (midnight in Zella Voice, mocha in Classic) is for primary buttons and key icons. Coral marks only
@@ -426,7 +482,7 @@ stylesheet changes, so tablets and desktops look exactly as before.
 | Top bar | One slim row, 56px. CRM: the business (tap to switch, as a sheet), search, the bell. Admin: the Zella Voice bars, the page name once its heading has scrolled away, search, the bell. Zella Voice: paper at 92% with blur; Glass: frosted. |
 | Bottom bar | Five tabs, each a full cell (56px tall plus the home area, never under 44 by 44): icon over an 11px label. The selected tab has a filled icon, darker text and a thin bar along its top edge (coral in Zella Voice, copper in Glass, mocha in Classic); More is selected for a page from the panel. Counts are red pills, capped at 99+, and part of the tab's name. A labelled navigation landmark. |
 | Side panel | 320px (at most 86% of the screen), slides in from the left over the dimmed backdrop, radius 20px on its open edge. The desktop menu groups inside, with the selected item's coral bar. Business or platform card at the top, account rows at the bottom. A dialog called Menu. |
-| Bottom sheet | Radius 20px at the top, a 36 by 5 handle (a button: Show more, Show less). A dialog a page draws itself (the booking panel, the admin dialogs and drawers) carries its own 32px drag strip (`<SheetGrip />` as its first child, hidden for screen readers, shown only on phones, touch-action none) and becomes a sheet the same way; its content keeps its normal scrolling. Half height (52% of the screen) or full (92%); a short one fits its content. Drag the handle or the heading. Glass: almost solid (`--glass-solid`). |
+| Bottom sheet | Radius 20px at the top, a 36 by 5 handle (a button: Show more, Show less). The admin's pop-ups are the pop-up system's phone sheet (see "Pop-ups"). A dialog the CRM draws itself (the booking panel) carries its own 32px drag strip (`<SheetGrip />` as its first child, hidden for screen readers, shown only on phones, touch-action none) and becomes a sheet the same way; its content keeps its normal scrolling. Half height (52% of the screen) or full (92%); a short one fits its content. Drag the handle or the heading. Glass: almost solid (`--glass-solid`). |
 | Sticky action | One pill button, 48px, full width above the bar (plus a 48px round button for Quick actions on Today). |
 | Live strip | A card above the bar with a 3px brand mark on its left edge, a live dot (stops with reduced motion) and a pill "Open" or "View". |
 | Swipe row | Swipe left for a tray of 76px actions (blue Call, green Done); every row also has a round check and a "more" button. A hint line says what the swipe does. |

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { SheetGrip } from "../navigation/SheetGrip";
-import { useDialogFocus } from "../useDialogFocus";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import "../OwnerPages.css";
 import { supabase } from "../supabase";
 import { Icon } from "../BusinessUI";
+import { IconRow, IconRows } from "../ui/PopupParts";
+import { InPopup } from "../ui/popupContext.js";
+import { factIcon } from "../ui/popupLogic.js";
 import { Pill } from "../OwnerOverview";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
@@ -326,81 +327,22 @@ export function DataTable({ columns, rows, empty, onRow, loading, error, rowKey 
   );
 }
 
-// A side panel: a small eyebrow ("Plan"), the title (the business name), an optional status badge, the content, and
-// an optional sticky footer for its actions.
-export function Drawer({ title, eyebrow, status, onClose, footer, children }) {
-  const dialogRef = useDialogFocus(onClose);
-  const label = typeof title === "string" ? title : eyebrow;
-  return createPortal(
-    <div className="owner-modal-overlay ao-drawer-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside ref={dialogRef} tabIndex={-1} className={`owner-modal sa-drawer ao-drawer${footer ? " has-foot" : ""}`} role="dialog" aria-modal="true" aria-label={label}>
-        <SheetGrip />
-        <div className="ao-drawer-head">
-          <div className="ao-drawer-title">
-            {eyebrow && <span className="ao-drawer-eyebrow">{eyebrow}</span>}
-            <h3>{title}</h3>
-          </div>
-          {status}
-          <button type="button" className="owner-icon-button" aria-label="Close" onClick={onClose}><Icon name="close" size="sm" /></button>
-        </div>
-        <div className="ao-drawer-body">{children}</div>
-        {footer && <div className="ao-drawer-foot">{footer}</div>}
-      </aside>
-    </div>,
-    document.body
-  );
-}
-
+// Inside a pop-up the same rows draw as icon rows (ui/PopupParts.jsx), each icon chosen from its label.
 export function Facts({ rows, empty = "Not set" }) {
+  const inPopup = useContext(InPopup);
+  if (inPopup) {
+    return (
+      <IconRows>
+        {rows.filter(Boolean).map(([k, v]) => <IconRow key={k} icon={factIcon(k)} label={k} value={v === null || v === undefined || v === "" ? <EmptyValue label={empty} /> : v} />)}
+      </IconRows>
+    );
+  }
   return (
     <dl className="ao-facts">
       {rows.filter(Boolean).map(([k, v]) => (
         <div key={k}><dt>{k}</dt><dd>{v === null || v === undefined || v === "" ? <EmptyValue label={empty} /> : v}</dd></div>
       ))}
     </dl>
-  );
-}
-
-// A change that needs a reason. The reason is required by the server and kept in the audit log.
-export function ReasonDialog({ title, icon = "edit", children, confirmLabel = "Confirm", danger, onConfirm, onClose, word }) {
-  const [reason, setReason] = useState("");
-  const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const dialogRef = useDialogFocus(onClose, busy);
-  async function go() {
-    if (reason.trim().length < 3) return setError("Give a short reason (it goes in the audit log).");
-    if (word && typed.trim() !== word) return setError(`Type ${word} to confirm.`);
-    setBusy(true); setError("");
-    try { await onConfirm(reason.trim()); onClose(); } catch (e) { setError(friendlyError(e)); setBusy(false); }
-  }
-  return createPortal(
-    <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div ref={dialogRef} tabIndex={-1} className={`bd-confirm owner-modal${danger ? " danger" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <SheetGrip />
-        <div className="ao-dialog-head">
-          <span className="ao-dialog-icon"><Icon name={icon} /></span>
-          <h3>{title}</h3>
-        </div>
-        <div className="ao-dialog-body">{children}</div>
-        <label className="owner-field ao-reason">
-          <span>Reason</span>
-          <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Why you're doing this" autoFocus />
-        </label>
-        {word && (
-          <label className="owner-field ao-reason">
-            <span>Type <strong>{word}</strong> to confirm</span>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} />
-          </label>
-        )}
-        {error && <div className="owner-form-error" role="alert">{error}</div>}
-        <div className="ic-actions">
-          <button type="button" className="owner-secondary-button" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className={danger ? "bd-danger-button" : "owner-primary-button"} onClick={go} disabled={busy}>{busy ? "Working…" : confirmLabel}</button>
-        </div>
-      </div>
-    </div>,
-    document.body
   );
 }
 

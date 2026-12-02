@@ -73,7 +73,9 @@ const request = (d: ReturnType<typeof db>, kind = "purchase", e164 = "+141555501
 
 Deno.test("every provider action needs a permission index.ts checks", () => {
   assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
-  assertEquals(PROVIDER_PERMISSIONS.number_order_decide, "telephony.manage");
+  // the owner or the partner decides, whatever their admin role; the database checks it (sql/zella_number_order_approvers.sql)
+  assertEquals(PROVIDER_PERMISSIONS.number_order_decide, "businesses.view");
+  assertEquals(PROVIDER_PERMISSIONS.number_order_resolve, "businesses.view");
 });
 
 Deno.test("only https or this machine is used as a provider address; anything else falls back to the real one", () => {
@@ -119,12 +121,14 @@ Deno.test("a request needs the typed confirmation and a key, checked on the serv
   assertEquals(seen, [], "asking for a number never calls a provider");
 });
 
-Deno.test("only a Zella Voice owner can approve; other roles are refused before the database or a provider", async () => {
-  for (const role of ["super_admin", "platform_operations", "read_only_admin", "support_admin", ""]) {
-    reset(); const d = db(); await request(d); d.calls.length = 0;
+Deno.test("only the owner or the partner can approve: the database refuses everyone else, and no provider is called", async () => {
+  for (const role of ["super_admin", "platform_operations", "read_only_admin", "support_admin", "zella_owner"]) {
+    reset(); const d = db({ refuse: "OWNER_REQUIRED" });
+    d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
     const err = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, role), InputError);
     assertEquals((err as InputError).status, 403);
-    assertEquals(d.calls, []); assertEquals(seen, []);
+    assertEquals(d.calls.map((c) => c[0]).filter((f) => f !== "zella_number_order_decide"), [], "nothing is claimed or finished");
+    assertEquals(seen, []);
   }
 });
 
@@ -168,7 +172,6 @@ Deno.test("an order Telnyx is still processing is needs check, and Vapi is never
 Deno.test("an order that needs a check is resolved by an owner with what the provider shows; nothing is sent", async () => {
   reset(); const d = db(); await request(d);
   d.orders.get("o1")!.status = "needs_check";
-  await assertRejects(() => run(d, "number_order_resolve", { id: "o1", outcome: "completed", reason: "Checked" }, "platform_operations"), InputError);
   await assertRejects(() => run(d, "number_order_resolve", { id: "o1", outcome: "maybe", reason: "Checked" }), InputError, "Choose what the provider shows");
   const { order } = await run(d, "number_order_resolve", { id: "o1", outcome: "completed", reason: "Checked at Telnyx", numberId: "pn_1" }) as { order: Json };
   assertEquals(order.status, "completed");

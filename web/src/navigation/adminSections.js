@@ -8,7 +8,7 @@ export const ADMIN_SECTIONS = [
   { key: "Businesses", icon: "storefront", group: "Businesses", pages: ["Businesses", "Verification"] },
   { key: "Industries", icon: "category", group: "Configuration", pages: ["Industry configuration", "Modules & features"] },
   { key: "Plans and offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"] },
-  { key: "AI & phone", icon: "smart_toy", group: "AI & communications", pages: ["AI receptionists", "Voice & numbers"] },
+  { key: "AI and phone", icon: "smart_toy", group: "AI & communications", pages: ["AI and phone"] },
   { key: "Messaging", icon: "forum", group: "AI & communications", pages: ["Messaging"] },
   { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"] },
   { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support"] },

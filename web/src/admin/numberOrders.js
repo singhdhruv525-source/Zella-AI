@@ -21,6 +21,7 @@ export function ordersBlocked(o) {
 export function orderActions(row, { you, owner, manage, blocked }) {
   const resolve = row?.status === "needs_check" && Boolean(owner);
   if (row?.status !== "requested") return { approve: false, reject: false, cancel: false, resolve };
-  const decide = Boolean(owner) && row.requested_by !== you;
+  // the server's own answer (sql/zella_number_order_approvers.sql: the owner or the partner, never the requester) wins
+  const decide = typeof row.can_decide === "boolean" ? row.can_decide : Boolean(owner) && row.requested_by !== you;
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }

@@ -3,8 +3,8 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, useAsync } from "../settings/SettingsKit";
 import { describeAccessRequest } from "../copy/adminRoles";
-import GuardDialog from "./GuardDialog";
 import RequestList from "./RequestList";
+import { GuardConfirm } from "../ui/ConfirmPopup";
 
 // Requests for a second person about admin access (owner decision R1, sql/zella_admin_access_safety.sql): making an
 // admin a Zella Voice owner, and changing what a restricted role may do. Asked for by an owner; decided by an owner or
@@ -28,8 +28,8 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
           describe={(r) => describeAccessRequest(r, catalog)} onDecide={decide} onCancel={cancel} empty="Nothing is waiting." />
       )}</LoadState>
       {dialog && (
-        <GuardDialog title={dialog.approve ? "Approve this change" : "Reject this request"} tone={dialog.approve ? "" : "danger"}
-          reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note (kept in the audit log)" : "Why not (kept in the audit log)"}
+        <GuardConfirm title={dialog.approve ? "Approve this change" : "Reject this request"} tone={dialog.approve ? "" : "danger"}
+          reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note" : "Why not"}
           confirmLabel={dialog.approve ? "Approve and apply" : "Reject"} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("access_request_decide", { id: dialog.r.id, approve: dialog.approve, reason });
@@ -38,7 +38,7 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
           }}>
           <p>{describeAccessRequest(dialog.r, catalog)}.</p>
           <p className="zs-muted">Asked by {dialog.r.requested_by_email}: {dialog.r.reason}</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
     </Card>
   );

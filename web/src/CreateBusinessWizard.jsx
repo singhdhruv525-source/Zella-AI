@@ -21,7 +21,7 @@ import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
-import { UnsavedDialog } from "./wizard/UnsavedDialog";
+import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge, Section, Toggle } from "./wizard/fields";
 import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
@@ -696,7 +696,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
           {pending && (
-            <UnsavedDialog stepLabel={STEPS[step].label} closing={pending.to === "close"}
+            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"}
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
