@@ -1,0 +1,222 @@
+// Today: what needs you now (design 1.2). Reads zella_aiphone_today (waiting items with who may decide, the four hero
+// numbers with honest minimums, needs attention, the switch strip) and zella_admin_voice_overview for provider health
+// (the outage banner). Find a call asks zella_aiphone_call_search, which needs a reason and writes the audit row (AA5).
+import { useState } from "react";
+import { callOwnerFunction } from "../../CreateBusinessWizard";
+import { rpc, since } from "../adminOps.jsx";
+import GuardDialog from "../GuardDialog";
+import { ORDER_STATUS } from "../numberOrders.js";
+import { attentionRow, callResult, failureWords, heroTiles, waitingCard } from "../aiPhone.js";
+import { clock, useRead, useRegister } from "./useRead";
+import { ReadState, Skel, St, Tile } from "./parts";
+
+const DAY = 86400000;
+const WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"]];
+
+export default function TodayView({ ctx }) {
+  const { today, viewer, go, say } = ctx;
+  const health = useRead(() => rpc("zella_admin_voice_overview", { p_from: since(1), p_to: null }), []);
+  useRegister(ctx.register, health.reload);
+  return (
+    <>
+      <div className="ap-vhead"><div><h1 tabIndex={-1}>Today</h1><p>What needs you now.</p></div></div>
+      <Outage health={health} go={go} />
+      <ReadState r={today} what="today's summary" skeleton={<TodaySkeleton />}>
+        {(t) => (
+          <>
+            <Waiting items={t.waiting?.items ?? []} total={t.waiting?.total ?? 0} viewer={viewer} ctx={ctx} />
+            <div className="ap-nums">
+              {heroTiles(t.hero, clock(t.as_of)).map((h) => (
+                <Tile key={h.key} {...h} onOpen={() => go(h.view)} openLabel={`Open ${h.view}`} />
+              ))}
+            </div>
+            <Attention attention={t.attention} go={go} checksLive={health.data?.checks_live} asOf={clock(t.as_of)} now={Date.parse(t.as_of) || 0} empty={!(t.waiting?.items ?? []).length} />
+            <FindCall go={go} say={say} />
+            <div className="ap-done">
+              <span><b>Switches</b> {t.switches ? `${t.switches.listed} switches: ${t.switches.on} on, ${t.switches.listed - t.switches.on} off. ${t.switches.requests_waiting} ${t.switches.requests_waiting === 1 ? "request" : "requests"} waiting${t.switches.stop_asks_open ? `, ${t.switches.stop_asks_open} ${t.switches.stop_asks_open === 1 ? "ask" : "asks"} to stop` : ""}.` : "Not available."}</span>
+              <button type="button" className="ap-link" onClick={() => go("switches")}>Open switches</button>
+            </div>
+          </>
+        )}
+      </ReadState>
+    </>
+  );
+}
+
+function TodaySkeleton() {
+  return (
+    <>
+      <Skel h={130} label="Loading what waits for you" />
+      <div className="ap-nums">{[0, 1, 2, 3].map((i) => <Skel key={i} h={150} label="Loading a number" />)}</div>
+      <Skel h={320} label="Loading needs attention" />
+    </>
+  );
+}
+
+// Only during an outage: a provider whose check is failing, in words (design 1.2 item 1). Unknown is never red.
+function Outage({ health, go }) {
+  const o = health.data;
+  if (!o?.checks_live) return null;
+  const down = (o.providers ?? []).filter((p) => p.ok === false);
+  if (!down.length) return null;
+  return (
+    <div className="ap-banner" role="alert" data-state="outage">
+      <div>
+        {down.map((p) => (
+          <p key={p.provider}><b>Down</b> {p.provider === "vapi" ? "Vapi, the voice provider" : p.provider === "telnyx" ? "Telnyx, the phone carrier" : p.provider}: {p.failures ? `${p.failures} checks in a row failed` : "the check is failing"}{p.last_ok_at ? `, last healthy ${clock(p.last_ok_at)}` : ""}. {p.detail}</p>
+        ))}
+      </div>
+      <div className="ap-acts"><button type="button" className="ap-btn stop" onClick={() => go("providers")}>Open providers</button><button type="button" className="ap-btn" onClick={() => go("switches", { stop: true })}>Stop something</button></div>
+    </div>
+  );
+}
+
+function Waiting({ items, total, viewer, ctx }) {
+  const [at, setAt] = useState(0);
+  const [dialog, setDialog] = useState(null);
+  if (!items.length) return null;
+  const i = Math.min(at, items.length - 1);
+  const card = waitingCard(items[i], { me: viewer, now: Date.parse(ctx.today.data?.as_of) || 0 });
+  const decide = async (approve, { reason, word }) => {
+    const body = { id: card.id, approve, reason };
+    if (card.decide === "live_switch_decide") body.confirm = word;
+    const r = await callOwnerFunction(card.decide, body);
+    ctx.say(resultText(card, approve, r));
+    ctx.refreshToday();
+  };
+  return (
+    <div className="ap-wait" data-waiting>
+      <div>
+        <div className="ap-eyebrow">Waiting for you, {i + 1} of {total > items.length ? `${items.length} shown, ${total} in all` : items.length}</div>
+        <h3>{card.title}</h3>
+        <div className="what"><span className="ap-tag">{card.kindLabel}</span><span className="ap-muted">{card.asked}</span></div>
+      </div>
+      <div className="acts">
+        {card.decide && card.canDecide && <>
+          <button type="button" className="ap-btn ghost" onClick={() => setDialog({ approve: false })}>Decline</button>
+          <button type="button" className="ap-btn" onClick={() => setDialog({ approve: true })}>Approve</button>
+        </>}
+        {card.open && <button type="button" className={card.canDecide || items[i].can_decide ? "ap-btn" : "ap-btn ghost"} onClick={() => ctx.go(card.open)}>
+          {card.open === "receptionists" ? "Open change" : card.open === "quality" ? "Open quality" : "Open switches"}</button>}
+      </div>
+      {card.note && <p className="ap-why">{card.note}</p>}
+      {card.kind === "number_order" && <p className="ap-why">Approving places the order with the carrier only when the Telnyx and Vapi keys are added and Number orders is on; otherwise the server refuses and nothing is bought.</p>}
+      {card.waitingLong && <p className="ap-why w">{card.waitingLong}</p>}
+      {items.length > 1 && (
+        <div className="ap-pager">
+          <button type="button" aria-label="Previous request" disabled={i === 0} onClick={() => setAt(i - 1)}>‹</button>
+          <span>{i + 1} of {items.length}</span>
+          <button type="button" aria-label="Next request" disabled={i === items.length - 1} onClick={() => setAt(i + 1)}>›</button>
+        </div>
+      )}
+      {dialog && (
+        <GuardDialog title={dialog.approve ? `Approve: ${card.title}` : `Decline: ${card.title}`} tone={dialog.approve ? "" : "danger"}
+          word={dialog.approve ? card.word : ""} reasonRequired={!dialog.approve || card.decide === "number_move_decide"}
+          reasonLabel={dialog.approve ? "Note (kept in the audit log)" : "Why not (kept in the audit log)"}
+          confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.approve, v)}>
+          <p>{card.asked}</p>
+          {dialog.approve && card.decide === "live_switch_decide" && <p>Switching on needs the owner and the partner. If the other one hasn&apos;t approved yet, yours is recorded and it stays off until they do.</p>}
+          {dialog.approve && card.decide === "number_move_decide" && <p>After approval the move waits for the 24 hour hold before anyone can complete it.</p>}
+        </GuardDialog>
+      )}
+    </div>
+  );
+}
+
+// What the server recorded, in words (UX-2): never more than its answer says.
+function resultText(card, approve, r) {
+  if (!approve) return "Declined. Nothing was changed.";
+  if (card.decide === "number_order_decide") {
+    const s = r?.order?.status;
+    return `Approved. The order is ${(ORDER_STATUS[s]?.[0] ?? "recorded").toLowerCase()}.`;
+  }
+  if (card.decide === "number_move_decide") return r?.hold_until ? `Approved. The move waits for its 24 hour hold, until ${new Date(r.hold_until).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "Approved.";
+  if (r?.status === "applied") return "Approved and switched on.";
+  if (r?.waiting_for) return "Your approval is recorded. It stays off until the other one approves.";
+  return "Approved.";
+}
+
+function Attention({ attention, go, checksLive, asOf, now, empty }) {
+  const items = attention?.items ?? [];
+  const total = attention?.total ?? 0;
+  if (!items.length) {
+    return (
+      <div className="ap-card" data-state="empty">
+        {empty ? <p><b>Nothing needs you.</b> Every check ran at {asOf}.</p> : <p><b>Nothing needs attention.</b> Checked at {asOf}.</p>}
+        {checksLive === false && <p className="ap-muted">Provider checks are off, so provider health is unknown.</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="ap-card">
+      <div className="ap-sect"><h3>Needs attention <small>{items.length} of {total}</small></h3></div>
+      <div role="list">
+        {items.map((it) => {
+          const a = attentionRow(it, now);
+          return (
+            <div key={`${it.kind}:${it.id}`} className="ap-arow" role="listitem">
+              <St tone={a.tone}>{a.word}</St>
+              <div><b>{a.title}</b><small>{a.sentence}</small></div>
+              <span className="age">{a.age}</span>
+              <button type="button" className="ap-btn ghost" onClick={() => go(a.view, { id: a.view === "calls" ? a.id : null, q: a.view === "numbers" ? it.business_name : null })}>{a.action}</button>
+            </div>
+          );
+        })}
+      </div>
+      {total > items.length && <p className="ap-muted">The first {items.length} are shown. Numbers and Quality list every one.</p>}
+    </div>
+  );
+}
+
+function FindCall({ go }) {
+  const [f, setF] = useState({ q: "", when: "today", reason: "" });
+  const [res, setRes] = useState({ busy: false, error: "", data: null });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const find = async (e) => {
+    e.preventDefault();
+    const q = f.q.trim();
+    const last4 = /^\d{4}$/.test(q) ? q : null;
+    const end = new Date();
+    const from = f.when === "today" ? new Date(new Date().setHours(0, 0, 0, 0)) : f.when === "yesterday" ? new Date(new Date().setHours(0, 0, 0, 0) - DAY) : new Date(end.getTime() - 7 * DAY);
+    const to = f.when === "yesterday" ? new Date(new Date().setHours(0, 0, 0, 0)) : end;
+    setRes({ busy: true, error: "", data: null });
+    try {
+      const data = await callOwnerFunction("call_search", { business: last4 ? null : q, last4, from: from.toISOString(), to: to.toISOString(), reason: f.reason.trim(), limit: 10 });
+      setRes({ busy: false, error: "", data });
+    } catch (err) {
+      setRes({ busy: false, error: err.message || "The search didn't work. Nothing was changed.", data: null });
+    }
+  };
+  return (
+    <form className="ap-card" onSubmit={find} aria-labelledby="ap-find-h">
+      <h3 id="ap-find-h">Find a call</h3>
+      <p className="ap-muted">Why didn&apos;t the receptionist pick up? Each call shows what was recorded. Searching across businesses asks for a reason and is recorded in the audit log.</p>
+      <div className="ap-frow">
+        <label className="ap-field"><span>Business name or last 4 digits of the caller</span><span className="ap-inp"><input value={f.q} onChange={set("q")} placeholder="Ironworks Fitness or 8812" maxLength={100} /></span></label>
+        <label className="ap-field"><span>When</span><span className="ap-inp"><select value={f.when} onChange={set("when")}>{WINDOWS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></span></label>
+        <label className="ap-field"><span>Reason or ticket</span><span className="ap-inp"><input value={f.reason} onChange={set("reason")} placeholder="Ticket 4821, caller says no one answered" maxLength={300} /></span></label>
+        <button type="submit" className="ap-btn" disabled={res.busy || f.q.trim().length < 2 || f.reason.trim().length < 3}>{res.busy ? "Finding…" : "Find"}</button>
+      </div>
+      {res.error && <p className="ap-muted" role="alert"><St tone="red">Refused</St> {res.error}</p>}
+      {res.data && (res.data.calls?.length ? (
+        <div className="ap-tablewrap">
+          <table className="ap-table">
+            <caption className="ap-sr">Calls found</caption>
+            <thead><tr><th>When</th><th>Business</th><th>Caller</th><th>Result</th><th aria-label="Open" /></tr></thead>
+            <tbody>
+              {res.data.calls.map((c) => (
+                <tr key={c.call_id}>
+                  <td>{new Date(c.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+                  <td>{c.business_name}</td><td>{c.caller ? `Ending ${c.caller.replace(/\D/g, "")}` : "Withheld"}</td>
+                  <td><St tone={callResult(c).tone}>{callResult(c).word}</St>{c.failure_reason ? ` ${failureWords(c.failure_reason)}` : ""}</td>
+                  <td><button type="button" className="ap-link" onClick={() => go("calls", { id: c.call_id })}>Open call</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {res.data.total > res.data.calls.length && <p className="ap-muted">Showing {res.data.calls.length} of {res.data.total}. Narrow the search to see the rest.</p>}
+        </div>
+      ) : <p className="ap-muted" data-state="empty"><b>No call reached Zella Voice</b> for that search and time. Check the business&apos;s carrier forwarding.</p>)}
+    </form>
+  );
+}

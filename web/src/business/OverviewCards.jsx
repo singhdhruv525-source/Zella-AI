@@ -114,7 +114,7 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
   }
   return (
     <Card title={title} description="Numbers Zella Voice assigned to this business."
-      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/voice/numbers?assign=${businessId}`)}>Assign a number</button>}>
+      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}>
       {numbers.rows.length ? (
         <ul className="op-list">
           {numbers.rows.map((n) => (
