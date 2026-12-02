@@ -240,5 +240,10 @@ When anything collides with them, the team stops and asks the owner; nobody pick
 | AA9 | Cross-business knowledge gaps against `TEN-8` | Cross-business views show counts per business and industry only; question text appears only inside one business. |
 | AA10 | "Same as Main" against `ARC-6` | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it. Screens say "Same as the business". |
 | AA11 | Locations mock-up against `SUP-4`, AA1, `COM-5`, `BIZ-8` | Per-location go-live adds services, location knowledge and owner sign-off; a platform admin only submits a paid location for owner or partner approval; closure messages in sensitive industries are drafts a person approves; the LO14 pilot is a non-regulated business. |
+| AA12 | R2 "anyone switches off" against REQ-ADM-16 (owner only) | **Only the owner or the partner turns a switch off.** Other admins see "Ask to stop", which alerts both at once. Replaces R2's "off: anyone". |
+| AA13 | An admin asks to switch on | Both the owner and the partner approve. |
+| AA14 | R4 number move against AA1 | Any admin prepares it; the owner or the partner approves, with consent and the 24 hour hold. |
+| AA15 | AP4 48 hour escalation now that only the owner and partner approve | My call: after 48 hours the request reminds both of them again; nothing approves itself. |
+| AA16 | Architecture lists Voice and numbers and Providers as separate admin pages against AP1 | My call: the architecture is updated to the one "AI and phone" area in the build PR (`ARC-11`). |
 
-The rulebook text for AA1, AA2 and AA10 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
+The rulebook text for AA1, AA2, AA10, AA12 to AA14 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
