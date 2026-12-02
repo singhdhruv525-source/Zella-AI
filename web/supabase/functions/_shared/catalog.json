@@ -413,6 +413,7 @@
     "service_incident": "Service incident",
     "setup_incomplete": "Setup incomplete",
     "sms_failures": "Text message failures",
+    "sms_range_paused": "Texts to a number range paused after a burst",
     "spam_flood": "Spam flood",
     "spam_repeat_offender": "Repeat spam sender",
     "stuck_followups": "Follow ups stuck",
