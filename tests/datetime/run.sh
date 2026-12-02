@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Dates and time zones (the date and time zone review of 2 Dec 2026, findings F1 to F24; owner decisions AA20, AA21,
+# AA23, AA27; DB-10, ARC-7): the migrations below, on production's state (tests/lib/build_live.sh) plus the pending
+# time zone migrations (PR #168 and sql/zella_contact_window.sql, sql/zella_business_clock.sql).
+# Every behavior check runs twice, with the session's TimeZone set to UTC and to Pacific/Honolulu, so nothing depends
+# on the database's own clock zone. Businesses in New York, Chicago, Los Angeles, Phoenix and Honolulu, at the 2027
+# daylight saving moments (14 March: 02:00-03:00 doesn't exist; 7 November: 01:00-02:00 happens twice).
+# The database's clock can't be moved, so the checks put a test double in place of zella_business_local_now (as
+# tests/business_clock/run.sh does): with the setting ztest.now it answers for that instant.
+# Isolated server only, never production (QA-1); fake data only (SEC-4). Nothing is sent (NN-3).
+#   tests/datetime/run.sh            apply, roll back, apply again (each migration), then every behavior check, twice
+#   BEFORE=1 tests/datetime/run.sh   the behavior checks without the migrations (they should fail)
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
+DB=${ZTEST_DB:-zdt_datetime}
+MIGS=(zella_ai_dates)
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
+fails=0; passes=0
+ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
+run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
+fresh() {
+  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock; do
+    run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
+  done
+}
+FP="select md5(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text))
+      from pg_proc p where p.pronamespace = 'public'::regnamespace"
+SCHEMA="select md5(string_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by 1))
+          from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and a.attnum > 0 and not a.attisdropped"
+CONS="select md5(string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname)) from pg_constraint where connamespace = 'public'::regnamespace"
+TRG="select md5(string_agg(tgname, ',' order by tgname)) from pg_trigger where not tgisinternal"
+state() { echo "$(q "$FP")/$(q "$SCHEMA")/$(q "$CONS")/$(q "$TRG")"; }
+
+# ---- each migration: applies, a second run changes nothing, the rollback puts back exactly what was there, twice
+if [ "${BEFORE:-}" != 1 ]; then
+  fresh
+  for m in "${MIGS[@]}"; do
+    M="$REPO/sql/$m.sql"; MRB="$REPO/sql/rollback/${m}_rollback.sql"
+    before=$(state)
+    run "$M" || { bad "$m: apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
+    after=$(state); [ "$after" != "$before" ] && ok "$m: applies" || bad "$m: applied but nothing changed"
+    run "$M" && [ "$(state)" = "$after" ] && ok "$m: a second run changes nothing (DB-2)" || bad "$m: second apply"
+    run "$MRB" && [ "$(state)" = "$before" ] && ok "$m: the rollback puts back every function, column, constraint and trigger exactly (DB-4)" || bad "$m: rollback: $("${P[@]}" -f "$MRB" 2>&1 | grep -m1 ERROR)"
+    run "$MRB" && [ "$(state)" = "$before" ] && ok "$m: the rollback runs twice" || bad "$m: second rollback"
+    run "$M" && [ "$(state)" = "$after" ] && ok "$m: applies again after the rollback" || bad "$m: re-apply"
+  done
+  # a drifted function stops the first migration (DB-3) and nothing changes
+  run "$REPO/sql/rollback/zella_ai_dates_rollback.sql"
+  before=$(state)
+  "${P[@]}" -c "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language sql as 'select ''drifted''::text'" > /dev/null
+  drifted=$(state)
+  ! run "$REPO/sql/zella_ai_dates.sql" && [ "$(state)" = "$drifted" ] && ok "zella_ai_dates: a drifted zella_brain_prompt stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused"
+fi
+
+behavior() {   # $1 = the session TimeZone for every psql call of this pass
+  export PGTZ=$1
+  B=d1000000-0000-0000-0000-00000000000; K=d2000000-0000-0000-0000-0000000000; U=d4000000-0000-0000-0000-00000000000
+  fresh
+  if [ "${BEFORE:-}" != 1 ]; then for m in "${MIGS[@]}"; do run "$REPO/sql/$m.sql" || { bad "apply $m"; return; }; done; fi
+  "${P[@]}" -f "$REPO/tests/datetime/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; return; }
+  t "[$1] the session's own zone is $1" "show timezone" "$1"
+  # the test double: zella_business_local_now answers for ztest.now when it is set (only for "now", never for a given time)
+  q "create or replace function public.zella_business_local_now(p_business uuid, p_at timestamptz default now(), p_location uuid default null) returns timestamp
+     language sql stable security definer set search_path = public as \$\$
+       select (case when p_at = now() then coalesce(nullif(current_setting('ztest.now', true), '')::timestamptz, now()) else p_at end)
+              at time zone public.zella_subject_time_zone(p_business, p_location) \$\$" > /dev/null
+
+  # ---- F5: the receptionist is told the business's own date, and a start without its offset is refused
+  # 00:30Z on 15 Mar 2027: the UTC date is the 15th; it is still Sunday the 14th in all five zones
+  t "[$1] F5: the per-call prompt says today's date and time on each business's own clock (NY, Chicago, LA, Phoenix, Honolulu)" \
+    "set ztest.now = '2027-03-15 00:30+00'; select string_agg(substring(public.zella_brain_prompt(('${B}' || n)::uuid) from '- It is ([^.]+ time)\.'), ' | ' order by n) from generate_series(1, 5) n" \
+    "Sunday, Mar 14, 2027 at 8:30 PM, New York time | Sunday, Mar 14, 2027 at 7:30 PM, Chicago time | Sunday, Mar 14, 2027 at 5:30 PM, Los Angeles time | Sunday, Mar 14, 2027 at 5:30 PM, Phoenix time | Sunday, Mar 14, 2027 at 2:30 PM, Honolulu time"
+  t "[$1] F5: just after New York's midnight the prompt says Monday the 15th there, Sunday the 14th in Honolulu" \
+    "set ztest.now = '2027-03-15 04:05+00'; select string_agg(substring(public.zella_brain_prompt(('${B}' || n)::uuid) from '- It is ([^,]+, [A-Za-z]+ [0-9]+)'), ' | ' order by n) from unnest(array[1, 5]) n" \
+    "Monday, Mar 15 | Sunday, Mar 14"
+  t "[$1] F5: the prompt tells the receptionist to work out 'tomorrow' from that date and to pass start exactly as offered" \
+    "select public.zella_brain_prompt('${B}3') like '%\"Today\", \"tomorrow\" and days of the week mean this business''s days%give start exactly as check_availability returned it%'" t
+  t "[$1] F5: book with a start that has no offset ('2027-03-15T17:00:00') is refused as unclear (it would have been read as 17:00 UTC, 10:00 in Los Angeles)" \
+    "select public.zella_ai_booking('', '${B}3', 'book', '{\"start\": \"2027-03-15T17:00:00\", \"confirmed\": true, \"first_name\": \"Ana\", \"phone\": \"+15555550231\"}') ->> 'say'" "The time was not clear. Ask the caller to choose one of the offered times."
+  t "[$1] F5: move with a start that has no offset is refused too (zella_ai_manage_booking)" \
+    "select count(*) from pg_proc where proname = 'zella_ai_manage_booking' and prosrc like '%v_start := public.zella_offset_instant(v_args ->> ''start'')%'" 1
+  t "[$1] F5: zella_offset_instant reads only a time with Z or an offset" \
+    "select string_agg(coalesce(public.zella_offset_instant(x)::text, 'refused'), ' | ' order by o) from unnest(array['2027-03-15T17:00:00', '2027-03-15T17:00:00Z', '2027-03-15T17:00:00-07:00', '2027-03-15 17:00:00+00', '2027-03-15', 'tomorrow 5pm', '2027-03-15T17:00:00.000+0530', null]) with ordinality u(x, o)" \
+    "$(q "set timezone = '$1'; select string_agg(x, ' | ' order by o) from unnest(array['refused', (timestamptz '2027-03-15 17:00Z')::text, (timestamptz '2027-03-15 17:00-07')::text, (timestamptz '2027-03-15 17:00Z')::text, 'refused', 'refused', (timestamptz '2027-03-15 17:00+05:30')::text, 'refused']) with ordinality u(x, o)")"
+  t "[$1] F5: a start with its offset goes on to the booking checks (not need_info)" \
+    "select public.zella_ai_booking('', '${B}3', 'book', '{\"start\": \"2027-03-15T17:00:00-07:00\", \"confirmed\": true, \"first_name\": \"Ana\", \"phone\": \"+15555550231\"}') ->> 'say' not like 'The time was not clear%'" t
+  t "[$1] F5: the words helper (AA27): 'Feb 1, 2027 at 9:00 AM, Chicago time'; a date alone 'Feb 1, 2027'" \
+    "select public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago') || ' / ' || public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago', false)" \
+    "Feb 1, 2027 at 9:00 AM, Chicago time / Feb 1, 2027"
+
+  PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
+    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant') and has_function_privilege(r, p.oid, 'execute')")
+  [ "$PRIV" = 0 ] && ok "[$1] signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "[$1] execute grants: $PRIV"
+}
+
+behavior UTC
+behavior Pacific/Honolulu
+echo "$passes passed, $fails failed"
+[ $fails -eq 0 ]

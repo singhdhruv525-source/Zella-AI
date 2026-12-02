@@ -126,6 +126,12 @@ Deno.test("Brain tools: malformed arguments are refused before the database, say
   eq([b.calls[0].kind, /start/.test(b.calls[0].why ?? "")], ["invalid", true], "bad start on booking");
   eq(brainInvalidReply("x", "v", "date must be YYYY-MM-DD").error, "Invalid arguments: date must be YYYY-MM-DD. Nothing was done.", "reply");
 });
+Deno.test("Brain tools: a start without Z or an offset is refused, so it is never read in the server's zone (F5)", () => {
+  const starts = ["2027-03-15T17:00:00", "2027-03-15 17:00", "2027-03-15T17:00:00.000", "2027-03-15T17:00:00Z", "2027-03-15T17:00:00-07:00", "2027-03-15T17:00:00+0530"];
+  const p = plan(toolMsg(starts.map((start, i) => ({ id: "o" + i, name: "book_appointment", arguments: { start } }))));
+  if (p.kind !== "tools") throw new Error("not tools");
+  eq(p.calls.map((c) => c.kind === "invalid" && /offset/.test(c.why ?? "")), [true, true, true, false, false, false], "only times with Z or an offset pass");
+});
 Deno.test("Brain tools: replies keep the id and name, hide the transfer number, pass screening, and fail safely", () => {
   const ok = brainToolReply("check_availability", "a", true, { status: "slots", say: "Offer.", slots: [{ say: "Mon 9", start: "s", secret: 1 }] });
   eq([ok.name, ok.toolCallId, JSON.parse(ok.result as string).times], ["check_availability", "a", [{ say: "Mon 9", start: "s" }]], "slots");

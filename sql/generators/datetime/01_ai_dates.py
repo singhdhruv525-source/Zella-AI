@@ -1,0 +1,103 @@
+NAME = 'zella_ai_dates'
+HEADER = r"""
+-- Zella Voice: the receptionist knows the business's own date, and a booking time without its offset is refused
+-- (date and time zone review of 2 Dec 2026, finding F5; owner decisions AA20, AA21 and AA27; AI-1, AI-3, AI-10,
+-- DB-10, ARC-7). Before this file the per-call prompt named the business's time zone but not today's date, so
+-- "tomorrow" or "next Friday" was the model's guess; and a `start` such as "2027-03-15T17:00:00" (no Z, no offset)
+-- was read in the database session's zone (UTC): 17:00 UTC, which is 10:00 in Los Angeles, was booked.
+--
+--   zella_zone_place(tz)                       'America/Los_Angeles' -> 'Los Angeles'
+--   zella_local_words(local, tz, with_time)    a wall-clock time in words, American style (AA27):
+--                                              'Feb 1, 2027 at 9:00 AM, Chicago time'; 'Feb 1, 2027' without the time
+--   zella_when_words(at, tz, with_time)        the same for an instant, on that zone's clock
+--   zella_offset_instant(text)                 an ISO time only when it carries Z or an offset; otherwise null
+-- Replaced (each must be exactly the version of production plus sql/zella_business_clock.sql, or this file's; else
+-- VERSION_MISMATCH and nothing changes, DB-3):
+--   zella_brain_prompt        adds "TODAY": the business's date and time from zella_business_local_now (its zone
+--                             through zella_subject_time_zone, the one zone lookup), built per call (AI-10)
+--   zella_ai_booking, zella_ai_manage_booking   read `start` with zella_offset_instant: without an offset the answer
+--                             is need_info ("The time was not clear"), never a guess
+-- Who: no grant changes; the four new functions are server only (SEC-7). Needs sql/zella_business_clock.sql.
+-- Safe to run twice. Verify: select public.zella_brain_prompt(<business>) shows "- It is <day>, <date> at <time>".
+-- Needs the owner's approval before it is applied to production (NN-4); deploy the receptionist's tool check
+-- (web/supabase/functions/_shared/vapi-brain-tools.js, which refuses the same) with it. Rollback:
+-- sql/rollback/zella_ai_dates_rollback.sql. Tests: tests/datetime/run.sh.
+"""
+NEEDS = [('public.zella_business_local_now(uuid,timestamptz,uuid)', 'sql/zella_business_clock.sql')]
+ADDED_SIGS = ['public.zella_zone_place(text)', 'public.zella_local_words(timestamp without time zone,text,boolean)',
+              'public.zella_when_words(timestamp with time zone,text,boolean)', 'public.zella_offset_instant(text)']
+ADDED = r"""
+-- ---- words for a time, American style (AA27): "Feb 1, 2027 at 9:00 AM, Chicago time"
+create or replace function public.zella_zone_place(p_tz text) returns text
+language sql immutable set search_path = public as $$
+  select replace(split_part(p_tz, '/', array_length(string_to_array(p_tz, '/'), 1)), '_', ' ');
+$$;
+create or replace function public.zella_local_words(p_local timestamp, p_tz text, p_with_time boolean default true) returns text
+language sql immutable set search_path = public as $$
+  select to_char(p_local, 'Mon FMDD, YYYY')
+         || case when p_with_time then ' at ' || to_char(p_local, 'FMHH12:MI AM') || ', ' || public.zella_zone_place(p_tz) || ' time' else '' end;
+$$;
+create or replace function public.zella_when_words(p_at timestamptz, p_tz text, p_with_time boolean default true) returns text
+language sql stable set search_path = public as $$
+  select public.zella_local_words(p_at at time zone p_tz, p_tz, p_with_time);
+$$;
+-- ---- a time the AI passes back must carry its offset (the slots it was offered do: "2027-03-15T17:00:00+00:00")
+create or replace function public.zella_offset_instant(p text) returns timestamptz
+language plpgsql stable set search_path = public as $$
+begin
+  if p is null or p !~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|z|[+-]\d{2}(:?\d{2})?)$' then return null; end if;
+  return p::timestamptz;
+exception when others then return null;
+end $$;
+"""
+REPLACED = [
+    ('public.zella_brain_prompt(uuid)', [
+        ("declare t text; n text;", "declare t text; n text; v_now timestamp; v_tz text;"),
+        ("  t := public.zella_brain_prompt_base(p_business_id);\n",
+         "  t := public.zella_brain_prompt_base(p_business_id);\n"
+         "  -- the business's own date and time, built for this call (F5, AI-10, DB-10)\n"
+         "  v_tz := public.zella_subject_time_zone(p_business_id, null);\n"
+         "  v_now := public.zella_business_local_now(p_business_id);\n"
+         "  t := t || E'\\nTODAY\\n- It is ' || to_char(v_now, 'FMDay') || ', ' || public.zella_local_words(v_now, v_tz) || E'.\\n'\n"
+         "         || E'- \"Today\", \"tomorrow\" and days of the week mean this business''s days. Give check_availability dates as YYYY-MM-DD for those days, and give start exactly as check_availability returned it.\\n';\n"),
+    ]),
+    ('public.zella_ai_booking(text,uuid,text,jsonb)', [
+        ("  begin v_start := nullif(v_args ->> 'start', '')::timestamptz; exception when others then v_start := null; end;",
+         "  v_start := public.zella_offset_instant(v_args ->> 'start');   -- without its offset a time is not clear (F5)"),
+    ]),
+    ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', [
+        ("  begin v_start := nullif(v_args ->> 'start', '')::timestamptz; exception when others then v_start := null; end;",
+         "  v_start := public.zella_offset_instant(v_args ->> 'start');   -- without its offset a time is not clear (F5)"),
+    ]),
+]
+AFTER = r"""
+do $$
+declare s text;
+begin
+  for s in select unnest(array['public.zella_zone_place(text)', 'public.zella_local_words(timestamp without time zone,text,boolean)',
+                               'public.zella_when_words(timestamp with time zone,text,boolean)', 'public.zella_offset_instant(text)']) loop
+    execute format('revoke all on function %s from public, anon, authenticated', s::regprocedure);
+  end loop;
+end $$;
+"""
+ROLLBACK_HEADER = r"""
+-- Undoes sql/zella_ai_dates.sql: puts back zella_brain_prompt, zella_ai_booking and zella_ai_manage_booking exactly as
+-- they were, and drops zella_zone_place, zella_local_words, zella_when_words and zella_offset_instant. Refuses
+-- (ROLLBACK_DRIFT) when a function has changed since, or while a later date file that uses the words helpers is
+-- applied (roll those back first). No row is changed (DB-4). Safe to run twice.
+"""
+ROLLBACK_FIRST = r"""
+do $$
+begin
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'zella_(when|local)_words|zella_zone_place|zella_offset_instant'
+              and proname not in ('zella_brain_prompt', 'zella_ai_booking', 'zella_ai_manage_booking', 'zella_when_words', 'zella_local_words')) then
+    raise exception 'DEPENDENT_FIRST: roll back the later date and time zone files first';
+  end if;
+end $$;
+"""
+ROLLBACK = r"""
+drop function if exists public.zella_offset_instant(text);
+drop function if exists public.zella_when_words(timestamptz, text, boolean);
+drop function if exists public.zella_local_words(timestamp, text, boolean);
+drop function if exists public.zella_zone_place(text);
+"""
