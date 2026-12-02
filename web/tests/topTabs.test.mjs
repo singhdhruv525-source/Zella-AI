@@ -1,0 +1,127 @@
+// The top tabs shell (owner decision MA6, the approved top tabs mock-up): the header band compacts after 48 px of
+// scroll and returns under 8 px, the tabs are one horizontal tablist across their groups, the current tab is scrolled
+// into its row, and on a phone or compact header Edit setup and Refresh move into Manage. Pure: web/src/ui/topTabsLogic.js.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  COMPACT_AT, EXPAND_UNDER, compactNext, fadeEdges, flatTabs, foldActions, rowScrollTarget, stepName, tabMove, tabName,
+} from "../src/ui/topTabsLogic.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+// ---------------------------------------------------------------- compact header
+test("the header compacts after 48 px of scroll and returns only under 8 px", () => {
+  assert.equal(COMPACT_AT, 48);
+  assert.equal(EXPAND_UNDER, 8);
+  assert.equal(compactNext(false, 0), false);
+  assert.equal(compactNext(false, 48), false, "48 is not past 48");
+  assert.equal(compactNext(false, 49), true);
+  // the gap between 8 and 48 keeps the state it has, so the header never flickers
+  assert.equal(compactNext(true, 30), true);
+  assert.equal(compactNext(false, 30), false);
+  assert.equal(compactNext(true, 8), true, "8 is not under 8");
+  assert.equal(compactNext(true, 7), false);
+});
+
+test("a page too short to stay scrolled once the header shrinks never compacts (no loop)", () => {
+  // 120 px of scroll room, the header shrinks by 90: compacting would leave 30, under the 48 it needs
+  assert.equal(compactNext(false, 60, { spare: 120, shrink: 90 }), false);
+  assert.equal(compactNext(false, 60, { spare: 400, shrink: 90 }), true);
+  // once compact, only the scroll position decides
+  assert.equal(compactNext(true, 20, { spare: 30, shrink: 90 }), true);
+});
+
+// ---------------------------------------------------------------- keyboard
+test("tabs are one horizontal row: Left, Right, Home and End move and wrap across groups; Up and Down stay with the page", () => {
+  const groups = [{ key: "a", tabs: [{ key: "overview" }, { key: "calls" }] }, { key: "b", tabs: [{ key: "people" }] }, { key: "c", tabs: [{ key: "billing" }] }];
+  const flat = flatTabs(groups);
+  assert.deepEqual(flat.map((t) => t.key), ["overview", "calls", "people", "billing"]);
+  assert.deepEqual(flat.map((t) => t.group), ["a", "a", "b", "c"]);
+  assert.equal(tabMove("ArrowRight", 1, flat.length), 2, "Right crosses into the next group");
+  assert.equal(tabMove("ArrowRight", 3, flat.length), 0, "Right wraps at the end");
+  assert.equal(tabMove("ArrowLeft", 0, flat.length), 3, "Left wraps at the start");
+  assert.equal(tabMove("Home", 2, flat.length), 0);
+  assert.equal(tabMove("End", 0, flat.length), 3);
+  assert.equal(tabMove("ArrowDown", 1, flat.length), null);
+  assert.equal(tabMove("ArrowUp", 1, flat.length), null);
+  assert.equal(tabMove("Enter", 1, flat.length), null);
+  assert.equal(tabMove("Escape", 1, flat.length), null, "Escape is the Manage menu's, never the tabs'");
+});
+
+test("the keyboard reuses tabKeyTarget from business/tabs.js, always horizontal", () => {
+  const s = src("ui/topTabsLogic.js");
+  assert.match(s, /import \{ tabKeyTarget \} from "\.\.\/business\/tabs\.js";/);
+  assert.match(s, /tabKeyTarget\(key, index, count, "horizontal"\)/);
+});
+
+test("a tab with a hint says it in its name; the group names stay out of the name", () => {
+  assert.equal(tabName("People", "No owner"), "People, No owner");
+  assert.equal(tabName("Calls", ""), undefined);
+  assert.equal(tabName("Calls", null), undefined);
+  assert.equal(stepName(10, 12, "Locations: optional, not set up"), "Step 11 of 12, Locations: optional, not set up");
+});
+
+// ---------------------------------------------------------------- the row on a phone
+test("the current tab is scrolled into its row, centred, only when it isn't already in view", () => {
+  const row = { scrollLeft: 0, clientWidth: 360, scrollWidth: 1100 };
+  assert.equal(rowScrollTarget({ left: 100, width: 80 }, row), null, "already in view: the row stays");
+  // off to the right: centred
+  assert.equal(rowScrollTarget({ left: 700, width: 100 }, row), 700 - (360 - 100) / 2);
+  // near the end: never past the end of the row
+  assert.equal(rowScrollTarget({ left: 1040, width: 60 }, row), 1100 - 360);
+  // off to the left: never before the start
+  assert.equal(rowScrollTarget({ left: 10, width: 80 }, { ...row, scrollLeft: 400 }), 0);
+  // half hidden under a fade edge counts as not in view
+  assert.equal(rowScrollTarget({ left: 300, width: 80 }, row), 300 - (360 - 80) / 2);
+  // a row that doesn't scroll never moves
+  assert.equal(rowScrollTarget({ left: 700, width: 100 }, { scrollLeft: 0, clientWidth: 1200, scrollWidth: 1200 }), null);
+});
+
+test("the fade shows on the edge that has more", () => {
+  assert.deepEqual(fadeEdges(0, 360, 1100), { start: false, end: true });
+  assert.deepEqual(fadeEdges(200, 360, 1100), { start: true, end: true });
+  assert.deepEqual(fadeEdges(740, 360, 1100), { start: true, end: false });
+  assert.deepEqual(fadeEdges(0, 1200, 1200), { start: false, end: false });
+});
+
+// ---------------------------------------------------------------- actions and Manage
+test("compact or on a phone, Edit setup and Refresh move into Manage; the first status stays", () => {
+  const edit = { key: "edit", fold: "compact", menu: { label: "Edit setup" } };
+  const refresh = { key: "refresh", fold: "phone", menu: { label: "Refresh" } };
+  const save = { key: "save", menu: null };
+  const acts = [edit, refresh, save];
+  assert.deepEqual(foldActions(acts, { compact: false, phone: false }), { shown: ["edit", "refresh", "save"], menu: [] });
+  assert.deepEqual(foldActions(acts, { compact: true, phone: false }), { shown: ["refresh", "save"], menu: [{ key: "edit", label: "Edit setup" }] });
+  assert.deepEqual(foldActions(acts, { compact: false, phone: true }), { shown: ["save"], menu: [{ key: "edit", label: "Edit setup" }, { key: "refresh", label: "Refresh" }] });
+  // an action with nothing to put in the menu is never hidden
+  assert.deepEqual(foldActions([{ key: "x", fold: "compact", menu: null }], { compact: true, phone: true }).shown, ["x"]);
+});
+
+// ---------------------------------------------------------------- the component and its styles
+test("one shared shell: a header band, one tablist of grouped pills, and the stepper, in web/src/ui", () => {
+  const s = src("ui/TopTabs.jsx");
+  assert.match(s, /role="tablist"/);
+  assert.match(s, /aria-orientation="horizontal"/);
+  assert.match(s, /role="tab"/);
+  assert.match(s, /aria-selected=\{on\}/);
+  assert.match(s, /tabIndex=\{on \? 0 : -1\}/);
+  assert.match(s, /aria-current=\{s\.current \? "step" : undefined\}/);
+  assert.match(s, /<nav className=\{`zt-steps-wrap /);
+  assert.match(s, /<ol>/);
+  assert.match(s, /aria-hidden="true">\{g\.label\}/, "group names are only visual");
+  assert.match(s, /compactNext\(/);
+  assert.match(s, /rowScrollTarget\(/);
+});
+
+test("the shell's styles: 44 px targets, reduce motion, tokens only, a tinted band, pinned with the tabs", () => {
+  const css = src("ui/topTabs.css");
+  assert.match(css, /\.zt \{[^}]*position: sticky;/);
+  assert.match(css, /\.zt-tab \{[^}]*min-height: 44px;/);
+  assert.match(css, /\.zt-step \{[^}]*min-height: 44px;/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /\.zt-tab\[aria-selected="true"\] \.zt-pill,[^{]*\{[^}]*var\(--zella-primary-soft\)/);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, "no raw colours (UX-13)");
+  const small = [...css.matchAll(/font-size: (\d+(\.\d+)?)px/g)].map((m) => Number(m[1])).filter((n) => n < 12);
+  assert.deepEqual(small, [], "no admin text under 12 px");
+});

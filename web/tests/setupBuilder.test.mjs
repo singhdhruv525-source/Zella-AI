@@ -207,9 +207,12 @@ test("the status pill reads the real onboarding status", () => {
 });
 
 // ---------------------------------------------------------------- the screen
-test("the builder has the rail, the live preview and exactly one primary action in its footer", () => {
+test("the builder has the steps across the top, the live preview and exactly one primary action in its footer", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /<nav className="wiz-rail" aria-label="Setup steps" ref=\{railRef\}>/);
+  // the rail moved to the top tabs shell's stepper (owner decision MA6): a nav named Setup steps
+  assert.match(wiz, /<TopTabs\s+tint="ind"/);
+  assert.match(wiz, /steps=\{\{\s*label: "Setup steps"/);
+  assert.match(src("ui/TopTabs.jsx"), /<nav className=\{`zt-steps-wrap zt-row\$\{fadeClass\(fade\)\}`\} aria-label=\{label\}>/);
   assert.match(wiz, /<aside className=\{`wiz-live\$\{previewOpen \? " is-open" : ""\}`\} aria-label="Live preview">/);
   assert.match(wiz, /railGroups\(STEPS, progress, step, Boolean\(businessId\), failedSteps\)/);
   assert.match(wiz, /reviewRows\(persisted, industries, persistedConfig, docsReady\)\.rows/);
@@ -276,18 +279,21 @@ test("selected states are a soft tint, never a midnight fill or ring", () => {
   }
 });
 
-test("the rail's current step is a soft tint, never a midnight fill", () => {
-  const css = src("CreateBusinessWizard.css");
-  const rule = css.match(/\.wiz-rail-item\.is-current \{[^}]*\}/)?.[0] ?? "";
+test("the stepper's current step is a soft tint, never a midnight fill", () => {
+  const css = src("ui/topTabs.css");
+  const rule = css.match(/\.zt-step\[aria-current="step"\] \{[^}]*\}/)?.[0] ?? "";
   assert.match(rule, /var\(--zella-primary-soft\)/);
   assert.match(rule, /var\(--zella-primary-border\)/);
   assert.doesNotMatch(rule, /background: var\(--(text-primary|color-primary)\)|midnight/);
 });
 
-test("on narrow screens the rail scrolls the current step into view, without moving the page", () => {
-  const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /<nav className="wiz-rail" aria-label="Setup steps" ref=\{railRef\}>/);
-  assert.match(wiz, /rail\.scrollLeft = /);
+test("on narrow screens the stepper scrolls the current step into view, without moving the page", () => {
+  const shell = src("ui/TopTabs.jsx");
+  assert.match(shell, /useRow\('\[aria-current="step"\]'/);
+  assert.match(shell, /const to = rowScrollTarget\(/);
+  // only the row scrolls (its own scrollTo or scrollLeft), never scrollIntoView, which would move the page too
+  assert.match(shell, /el\.scrollTo\(\{ left: to/);
+  assert.doesNotMatch(shell, /scrollIntoView/);
 });
 
 test("saved steps come from the server, and a draft reopens at the first step not done in the journey order", () => {

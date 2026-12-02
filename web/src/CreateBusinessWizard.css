@@ -933,41 +933,21 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-ladder li.done { background: var(--zella-success-bg, #e7f4ea); border-color: transparent; color: var(--zella-success, #1f6b3a); font-weight: 600; }
 
 /* ---------- The Setup builder (admin redesign screen 3, owner approved mock-up, 1 Dec 2026) ----------
-   Slim header; the steps grouped by the business journey in a rail; the step's form; a live preview at 1200 px and
-   wider (under the form below that, behind a Preview button on phones). Current = soft tint, never a midnight fill. */
+   The header band and the steps across the top are the top tabs shell (ui/TopTabs.jsx, owner decision MA6); the
+   step's form at the full width with the live preview on its right from 1000 px, in view under the pinned header
+   (under the form below that, behind a Preview button on phones). Current = soft tint, never a midnight fill. */
 .wiz-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .wiz-head-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
 .wiz-head h1 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 .wiz-head-saved { font-size: 13px; color: var(--text-muted); }
 .wiz-head-saved.is-failed { color: var(--status-danger); font-weight: 600; }
+.wiz-head-count { font-size: var(--zella-text-xs); font-weight: 600; }
 .wiz-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-load-error { display: grid; gap: 10px; justify-items: start; }
 .wiz-load-error p { margin: 0; }
 
 .wiz-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .wiz-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-
-.wiz-rail { display: grid; gap: 2px; align-content: start; min-width: 0; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
-.wiz-rail-count { margin: 4px 10px 6px; font-size: var(--zella-text-xs); font-weight: 600; color: var(--text-secondary); }
-.wiz-rail-group { display: grid; gap: 2px; }
-.wiz-rail-group + .wiz-rail-group { margin-top: 6px; }
-.wiz-rail-group ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.wiz-rail-name { padding: 6px 10px 2px; font-size: var(--zella-text-xs); font-weight: 600; color: var(--text-muted); }
-.wiz-rail-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px;
-  background: transparent; color: var(--text-secondary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.wiz-rail-item:hover:not(:disabled) { background: var(--bg-surface-alt); }
-.wiz-rail-item:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
-.wiz-rail-item:disabled { cursor: not-allowed; opacity: 0.6; }
-.wiz-rail-item.is-current { background: var(--zella-primary-soft); border-color: var(--zella-primary-border); color: var(--text-primary); font-weight: 600; }
-.wiz-rail-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border: 2px solid var(--border-strong); border-radius: 50%; background: var(--bg-surface); color: var(--text-muted); }
-.wiz-rail-mark .ba-icon { font-size: 14px; }
-.wiz-rail-item.is-done .wiz-rail-mark { border-color: var(--status-success); background: var(--status-success-bg); color: var(--status-success); }
-.wiz-rail-item.is-failed .wiz-rail-mark { border-color: var(--status-danger); background: var(--status-danger-bg); color: var(--status-danger); }
-.wiz-rail-item.is-current .wiz-rail-mark { border-color: var(--zella-primary); }
-.wiz-rail-label { flex: 1; min-width: 0; }
-.wiz-rail-word { flex: none; font-size: var(--zella-text-xs); font-weight: 500; color: var(--text-muted); }
-.wiz-rail-item.is-done .wiz-rail-word { color: var(--status-success); }
-.wiz-rail-item.is-failed .wiz-rail-word { color: var(--status-danger); }
 
 .wiz-error:focus { outline: none; }
 .wiz-error:focus-visible { box-shadow: var(--zella-focus); }
@@ -996,23 +976,9 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-bubble.is-caller { justify-self: end; background: var(--zella-primary-soft); border: 1px solid var(--zella-primary-border); }
 .wiz-bubble.is-missing { max-width: none; background: transparent; border: 1px dashed var(--border-strong); color: var(--text-muted); }
 
-@media (min-width: 900px) {
-  .wiz-layout { grid-template-columns: 230px minmax(0, 1fr); }
-  .wiz-rail { position: sticky; top: 12px; }
-  .wiz-live { grid-column: 2; }
-}
-@media (min-width: 1200px) {
-  .wiz-layout { grid-template-columns: 230px minmax(0, 1fr) 300px; }
-  .wiz-live { grid-column: 3; grid-row: 1; position: sticky; top: 12px; }
-}
-/* under 900 px the rail is one row that scrolls inside itself; the labels are never cut */
-@media (max-width: 899px) {
-  .wiz-rail { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
-  .wiz-rail-count { flex: none; margin: 0 6px; white-space: nowrap; }
-  .wiz-rail-group, .wiz-rail-group ul { display: flex; gap: 4px; }
-  .wiz-rail-group + .wiz-rail-group { margin-top: 0; }
-  .wiz-rail-name { display: none; }
-  .wiz-rail-item { width: auto; white-space: nowrap; }
+@media (min-width: 1000px) {
+  .wiz-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+  .wiz-live { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--zt-h, 0px) + 16px); }
 }
 /* phones: the preview waits behind its button; controls are 44 px; the footer clears the app's bottom bar */
 @media (max-width: 699px) {

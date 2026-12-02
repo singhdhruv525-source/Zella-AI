@@ -33,6 +33,8 @@ import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData"
 import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
+import IndustryArt from "./admin/spaces/IndustryArt.jsx";
+import TopTabs from "./ui/TopTabs";
 import { identityOf } from "./admin/spaces/identity.js";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
@@ -161,15 +163,6 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, planStepKey, savedLanguage]);
-
-  // Where the rail is one scrolling row (under 900 px), the current step is scrolled into it; only the row moves.
-  const railRef = useRef(null);
-  useEffect(() => {
-    const rail = railRef.current;
-    const cur = rail?.querySelector('[aria-current="step"]');
-    if (!rail || !cur || rail.scrollWidth <= rail.clientWidth) return;
-    rail.scrollLeft = rail.scrollLeft + cur.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth - cur.offsetWidth) / 2;
-  }, [step, loading]);
 
   // Each step opens at its top, not where the previous step's Save button was.
   useEffect(() => {
@@ -581,55 +574,50 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   return (
     <section className="wiz wiz-builder" ref={top}>
-      <header className="wiz-head">
-        <div className="wiz-head-title">
-          <h1>{setupTitle(persisted.business.name, Boolean(businessId))}</h1>
-          {headerSaved && <span className={`wiz-head-saved${saveFailed && !saving ? " is-failed" : ""}`} role="status">{headerSaved}</span>}
-        </div>
-        <div className="wiz-head-actions">
-          {!isLast && businessId && (
-            <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
-              Save and exit
-            </button>
-          )}
-          <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
-            Close
-          </button>
-        </div>
-      </header>
+      {/* The setup header and its steps across the top (owner decision MA6, the approved top tabs mock-up): the business in
+          its industry's colors, then the twelve steps in their journey groups, each with its saved state in words from
+          the server (Done, Optional, Not yet, Needs attention; never which step is on screen), pinned while the form
+          scrolls; compact on scroll, numbered dots and the open step's name. */}
+      <TopTabs
+        tint="ind"
+        tintStyle={{ "--zt-t": identityOf(industry).tint, "--zt-k": identityOf(industry).ink, "--zt-d": identityOf(industry).deep }}
+        label="Business setup"
+        mark={<IndustryArt identity={industry?.identity} className="zt-art" />}
+        eyebrow={`${industry?.name ?? "No industry yet"}${persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}`}
+        title={setupTitle(persisted.business.name, Boolean(businessId))}
+        chips={[
+          businessId ? <span key="done" className="wiz-head-count">{doneCount(STEPS, progress)}</span> : null,
+          headerSaved ? <span key="saved" className={`wiz-head-saved${saveFailed && !saving ? " is-failed" : ""}`} role="status">{headerSaved}</span> : null,
+        ]}
+        actions={[
+          !isLast && businessId && {
+            key: "exit",
+            node: (
+              <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
+                Save and exit
+              </button>
+            ),
+          },
+          {
+            key: "close",
+            node: (
+              <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+                Close
+              </button>
+            ),
+          },
+        ].filter(Boolean)}
+        steps={{
+          label: "Setup steps", count: STEPS.length, done: STEPS.filter((st) => progress[st.key] === "done").length, disabled: saving,
+          groups: groups.map((g) => ({ key: g.name, label: g.name, items: g.items })), onPick: (item) => request(item.index),
+        }}
+      />
 
       {industryError && <div className="owner-form-error" role="alert">
         {industryError} <button type="button" className="owner-secondary-button" onClick={onRetryIndustries} disabled={loadingIndustries}>{loadingIndustries ? "Trying again…" : "Try again"}</button>
       </div>}
 
       <div className="wiz-layout">
-        <nav className="wiz-rail" aria-label="Setup steps" ref={railRef}>
-          <p className="wiz-rail-count">{doneCount(STEPS, progress)}</p>
-          {groups.map((group) => (
-            <div key={group.name} className="wiz-rail-group">
-              <span className="wiz-rail-name" aria-hidden="true">{group.name}</span>
-              <ul>
-                {group.items.map((item) => (
-                  <li key={item.key}>
-                    <button
-                      type="button"
-                      className={`wiz-rail-item is-${item.state}${item.current ? " is-current" : ""}`}
-                      onClick={() => request(item.index)}
-                      disabled={saving || item.disabled}
-                      aria-current={item.current ? "step" : undefined}
-                      aria-label={item.ariaLabel}
-                    >
-                      <span className="wiz-rail-mark" aria-hidden="true">{item.state === "done" ? <Icon name="check" size="sm" /> : item.state === "failed" ? <Icon name="priority_high" size="sm" /> : null}</span>
-                      <span className="wiz-rail-label">{item.label}</span>
-                      {item.word && <small className="wiz-rail-word" aria-hidden="true">{item.word}</small>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-
         <div className="wiz-main">
           {duplicates && STEPS[step].key === "business" && !businessId && (
             <div className="wiz-unsaved wiz-duplicates" role="alert">
