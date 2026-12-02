@@ -93,3 +93,12 @@ internal costs, margins and vendor rates never go into code, screens or the repo
 | P7 | Rollover is for minutes only, on monthly and yearly plans (corrected by the owner on 2 Dec 2026; the price list said yearly only and included texts and emails): up to 20% of unused minutes carries into the next month, used first, lasting one month. Caps: Core 40, Nova 120, Apex 350. Texts, emails and everything else never roll over. |
 | P8 | The default spend cap ($100, $300, $600) is shown with a note that each business can change its own. |
 | P9 | Minute packs last 90 days from purchase and never carry over; the 20% pack carry-over is removed (D-42). Only the plan's own minutes roll over (P7). |
+
+## Plans and offers (2 Dec 2026)
+
+| # | Decision |
+|---|---|
+| O1 | One discount at a time: a business with a setup discount (P3) can't also claim an offer. The setup discount wins and counts toward "one discount a year". Plan fee only. |
+| O2 | A discount above 10% (setup discount or offer) waits for the owner's approval before it takes effect; up to 10% applies straight away. This refines P3. |
+| O3 | Plan costs and margins are shown to the owner only, worked out after any discount. Other admins see prices only. |
+| O4 | Core, Nova and Apex prices and limits are locked to the price list: choosing the plan fills them in and they can't be edited. The only way lower is the setup discount or an offer. Custom stays priced per business, never below its "from" price, and needs the owner's approval. |
