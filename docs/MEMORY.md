@@ -215,7 +215,8 @@ most often needed:
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
   owner or the owner's partner. Only they approve live switches, number orders, discounts above 10% and anything that
-  costs money; turning a switch on needs both of them. Architecture §23.1e.
+  costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
+  asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
   business's setting unless changed for it (`ARC-6`, REQ-LOC-09).
 

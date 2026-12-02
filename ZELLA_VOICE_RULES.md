@@ -12,9 +12,10 @@ apply them on their own.
 
 **Who "the owner" is** (owner, 2 Dec 2026): in this rulebook and in `docs/ARCHITECTURE.md`, "the owner" means the
 Zella Voice owner **or the owner's partner**. Either of them may give any approval this rulebook reserves for the
-owner, except that turning a live switch on needs both of them: one asks, the other approves. No other platform admin
-approves a live switch, a number order, a discount above 10% or anything that costs money; they may ask and do the
-daily work. Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
+owner, except that turning a live switch on needs both of them: one asks, the other approves (when another admin
+asks, both of them approve). Either of them may turn a live switch off; other admins may only ask for it to be turned
+off, which alerts both. No other platform admin approves a live switch, a number order, a number move between
+businesses, a discount above 10% or anything that costs money; they may ask and do the daily work. Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
 
 **Companion:** `docs/ARCHITECTURE.md` is the required design. This rulebook and the architecture must always agree;
 a change to one updates the other in the same pull request. References like (§6) point to architecture sections.
