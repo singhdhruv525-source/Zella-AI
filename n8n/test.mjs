@@ -2138,6 +2138,25 @@ test('runs that carry a spoken confirmation code are never saved (booking and br
   }
 });
 
+// ---------------- times in messages name the business's zone when the customer's own zone differs (audit row 37, COM-3)
+test('reminder text: a customer in another zone reads the time with the business\'s zone; in the same or an unknown zone, no label', () => {
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: 'America/Los_Angeles' } }).prepare.p_vars.time, '10:00 AM EST');
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: 'America/New_York' } }).prepare.p_vars.time, '10:00 AM');
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: null } }).prepare.p_vars.time, '10:00 AM');
+});
+test('reminder email: the same zone label', () => {
+  assert.equal(eplan({ ...R, channel: 'email', customer: { ...R.customer, timezone: 'America/Chicago' } }).prepare.p_vars.time, '10:00 AM EST');
+  assert.equal(eplan({ ...R, channel: 'email' }).prepare.p_vars.time, '10:00 AM');
+});
+test('waitlist offer text: the offered time names the business\'s zone for a customer elsewhere', () => {
+  assert.match(tplan({ ...WO, business: { ...WO.business, timezone: 'America/New_York' }, customer: { ...WO.customer, timezone: 'America/Los_Angeles' } }).prepare.p_vars.time, / E[SD]T$/);
+  assert.doesNotMatch(tplan({ ...WO, business: { ...WO.business, timezone: 'America/New_York' } }).prepare.p_vars.time, /[SD]T$/);
+});
+test('outbound call: the appointment time the assistant reads names the business\'s zone for a customer elsewhere', () => {
+  assert.match(cplan({ ...CT, customer: { ...CT.customer, timezone: 'America/Denver' } }).call.assistantOverrides.variableValues.appointment_time, / E[SD]T$/);
+  assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);

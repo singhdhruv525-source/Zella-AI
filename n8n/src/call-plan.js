@@ -22,9 +22,11 @@ if (!c.live) return record('zella_release_call', { p_source: source, p_id: id, p
 
 let tz = (c.business && c.business.timezone) || 'America/New_York';
 try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { tz = 'America/New_York'; }
+// The business's zone is named when the customer's own zone is known and different (audit row 37, COM-3).
+const zoned = !!(c.customer && c.customer.timezone) && c.customer.timezone !== tz;
 const appt = c.appointment && c.appointment.start_time ? new Date(c.appointment.start_time) : null;
 const when = appt && !isNaN(appt.getTime())
-  ? appt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }) + ' at ' + appt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz })
+  ? appt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }) + ' at ' + appt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(zoned ? { timeZoneName: 'short' } : {}) })
   : '';
 const first = String((c.customer && c.customer.first_name) || '').trim();
 const last = String((c.customer && c.customer.last_name) || '').trim();
