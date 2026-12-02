@@ -264,6 +264,7 @@ When anything collides with them, the team stops and asks the owner; nobody pick
 | AA33 | Texting registration and pauses (M10, M11) | The "needs a change" email shows no fix-by date (carriers give none). Build a per-business texting pause for carrier spam flags; only the Zella Voice owner or partner switches it back on; its email (M11) then sends. |
 | AA34 | Emergency not acknowledged (M6) | Supervisor's call: the email is checked again just before sending and withdrawn if the call was acknowledged meanwhile (NN-11). |
 | AA35 | Ownership transfer details (AA31) | The new owner must already be a member of the business. A request nobody accepts expires after 7 days, with an email to both people. |
+| AA36 | Email wording for ownership transfer (requested, code, accepted, completed, canceled, expired), support access opened and "industry update applied" (claude/waiting-email-features) | Approved as written (`COM-9`). |
 | Merge note | Number orders and Locations | `zella_number_order_approvers.sql` (claude/aiphone-backend, owner or partner) is applied before the Locations number functions; the Locations branch still carries the older owner-only `zella_number_order_decide`. |
 
 The rulebook text for AA1, AA2, AA10, AA12 to AA14 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
