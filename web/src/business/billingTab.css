@@ -253,3 +253,4 @@
 .bt .bt-tl li time { grid-column: 3; grid-row: 1; font-size: 12px; color: var(--bt-mute); white-space: nowrap; text-align: right; }
 .bt .bt-mini .bt-link { justify-self: start; }
 .bt .bt-kv > div > small { font-size: 12px; color: var(--bt-mute); }
+.bt .bt-stages li { align-content: start; }

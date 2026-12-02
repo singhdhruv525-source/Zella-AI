@@ -87,7 +87,6 @@ const Failed = ({ what, onRetry }) => (
   </div>
 );
 const Tag = ({ tone = "", children }) => <span className={`bt-tag ${tone}`}>{children}</span>;
-const refusedRead = (e) => /NOT_ALLOWED|not allowed|permission/i.test(String(e ?? ""));
 // a server code kept for words (the pop-ups say why something was refused)
 async function act(name, args) {
   const { data, error } = await supabase.rpc(name, args);
@@ -322,8 +321,10 @@ function Usage({ ov, zone, narrow, action }) {
 
 // ---------- cost and margin: the owner and the partner only (O3); anyone else gets no box at all ----------
 function OwnerCosts({ businessId, zone, narrow }) {
-  const c = useLoad(() => rpc("zella_owner_billing_costs", { p_business_id: businessId, p_periods: 3 }), [businessId]);
-  if (refusedRead(c.error)) return null;
+  // the server refuses everyone but the owner and the partner: then there is no box at all (O3)
+  const c = useLoad(() => act("zella_owner_billing_costs", { p_business_id: businessId, p_periods: 3 })
+    .catch((e) => { if (/NOT_ALLOWED|APPROVER_REQUIRED/.test(String(e?.message))) return { notAllowed: true }; throw new Error("not loaded"); }), [businessId]);
+  if (c.data?.notAllowed) return null;
   const v = c.data ? costRows(c.data, zone) : null;
   return (
     <Section icon="lock" title="Owner only: cost and margin" meta="Owner and partner" className="bt-own" collapsible narrow={narrow}>
