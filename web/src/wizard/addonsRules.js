@@ -1,0 +1,138 @@
+// The setup wizard's Add ons step and the business page's Add ons card (owner decision O7, the owner-approved mock-up
+// of 2 Dec 2026; contract docs/admin/ADDONS_BACKEND.md section 4). The list and prices are the price list's
+// (pricing_catalog); the quantity limits mirror the database's rules (zella_addons_check) only so a button can stop at
+// the limit; the database checks them again on every quote and save (NN-6). The total is always the server's quote,
+// shown through lib/money.js; the discount applies to the plan fee only. Pure: web/tests/addonsStep.test.mjs.
+
+import { amountText, moneyText } from "../lib/money.js";
+import { tierLabel } from "../lib/tiers.js";
+import { bpText } from "../admin/planDiscount.js";
+
+const whole = (m) => amountText(m, { whole: true });
+const isAmount = (m) => m && typeof m === "object" && Number.isSafeInteger(m.amount_minor);
+const date = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+};
+
+// E8: multi-location isn't sold at launch
+const NOT_OFFERED = new Set(["extra_location"]);
+
+function itemOf(a, tier) {
+  const plan = tierLabel(tier);
+  const ap = a.plans?.[tier] ?? {};
+  const base = { code: a.code, name: a.name, kind: a.kind, popular: Boolean(a.popular), max: Number.isSafeInteger(ap.max_quantity) ? ap.max_quantity : null };
+  if (NOT_OFFERED.has(a.code)) return { ...base, pickable: false, state: "Not offered yet", note: "Locations aren't built yet" };
+  if (ap.availability === "included") return { ...base, pickable: false, state: `Included in ${plan}` };
+  if (ap.availability === "contract") return { ...base, pickable: false, state: "Priced in the contract" };
+  if (!["price", "if_own_industry"].includes(ap.availability) || !isAmount(ap.price)) return { ...base, pickable: false, state: `Not available on ${plan}` };
+  const one = a.kind === "pack";
+  const price = ap.price.amount_minor === 0 ? "Free" : `${whole(ap.price)}${one ? " once" : ` a month${base.max !== null || a.code.startsWith("extra_") ? " each" : ""}`}`;
+  return { ...base, pickable: true, state: "", price, stepper: one || base.max !== null || a.code.startsWith("extra_") || a.code === "single_automation" };
+}
+
+export function addonGroups(catalog, tier) {
+  const all = (catalog?.addons ?? []).map((a) => itemOf(a, tier));
+  const packs = all.filter((i) => i.kind === "pack");
+  const days = (catalog?.addons ?? []).find((a) => a.pack?.valid_days)?.pack.valid_days ?? 90;
+  return [
+    { key: "popular", title: "Popular", note: "", items: all.filter((i) => i.popular && i.pickable && i.kind !== "pack") },
+    { key: "service", title: "Service add ons", note: "", items: all.filter((i) => i.kind === "service" && !(i.popular && i.pickable)) },
+    { key: "automation", title: "Automation packs", note: "", items: all.filter((i) => i.kind === "automation" && !(i.popular && i.pickable)) },
+    { key: "packs", title: "Usage packs", note: `Paid once, not monthly. Each pack lasts ${days} days and never carries over.`, items: packs, oneOff: true },
+  ].filter((g) => g.items.length);
+}
+
+const lim = (l, k) => (Number.isSafeInteger(l?.[k]) ? l[k] : null);
+// how many more of `code` the plan allows now (null: no limit the screen knows of)
+export function stepLimit(catalog, tier, sel, code) {
+  const a = (catalog?.addons ?? []).find((x) => x.code === code);
+  if (!a) return 0;
+  const l = (catalog.plans ?? []).find((p) => p.tier === tier)?.limits ?? {};
+  const q = (c) => Number(sel?.[c]) || 0;
+  const caps = [];
+  const max = a.plans?.[tier]?.max_quantity;
+  if (Number.isSafeInteger(max)) caps.push(max - q(code));
+  const packCodes = (catalog.automations?.packs ?? []).map((k) => k.addon_code).filter(Boolean);
+  if (packCodes.includes(code) || code === "single_automation") {
+    const pmax = lim(l, "automation_packs_max"), smax = lim(l, "single_automations_max");
+    const packs = packCodes.reduce((n, c) => n + q(c), 0), singles = q("single_automation");
+    if (pmax !== null && smax !== null) {
+      const room = pmax * smax - packs * smax - singles * pmax;
+      caps.push(Math.floor(room / (code === "single_automation" ? pmax : smax)));
+    } else if (pmax !== null && code !== "single_automation") caps.push(pmax - packs);
+    else if (smax !== null && code === "single_automation") caps.push(smax - singles);
+  }
+  if (a.kind === "pack" && a.pack?.resource === "minutes") {
+    const minutePacks = catalog.addons.filter((x) => x.kind === "pack" && x.pack?.resource === "minutes");
+    const n = minutePacks.reduce((s, x) => s + q(x.code), 0), mins = minutePacks.reduce((s, x) => s + q(x.code) * x.pack.quantity, 0);
+    const cn = lim(l, "minute_packs_per_month_max"), cm = lim(l, "pack_minutes_per_month_max");
+    if (cn !== null) caps.push(cn - n);
+    if (cm !== null) caps.push(Math.floor((cm - mins) / a.pack.quantity));
+  }
+  return caps.length ? Math.max(0, Math.min(...caps)) : null;
+}
+
+export const selectionList = (sel) => Object.entries(sel ?? {}).filter(([, q]) => Number(q) > 0).sort(([a], [b]) => a.localeCompare(b)).map(([code, q]) => ({ code, quantity: Number(q) }));
+
+// the server's quote in lines; every amount the server's
+export function quoteView(q) {
+  const cur = q?.totals?.currency || q?.currency || "USD";
+  const m = (n) => moneyText(n, cur);
+  const t = q?.totals ?? {};
+  const mo = t.monthly ?? {}, fm = t.first_month ?? {};
+  const complete = t.complete !== false;
+  const d = q?.discount;
+  const planName = q?.plan?.name || tierLabel(q?.plan?.tier) || "Plan";
+  const lines = [[`${planName} plan fee`, m(mo.plan_fee_minor)]];
+  if (d && mo.discount_minor > 0) lines.push([`Discount on the plan fee, ${bpText(d.percent_bp)}`, `-${m(mo.discount_minor)}`]);
+  for (const a of q?.monthly_addons ?? []) lines.push([`${a.name}${a.quantity > 1 ? ` x ${a.quantity}` : ""}`, isAmount(a.amount) ? m(a.amount.amount_minor) : "Not priced"]);
+  lines.push(["Before the discount", m(mo.before_discount_minor)], ["After the discount", m(mo.after_discount_minor)]);
+  const first = [["First month's fees", m(mo.after_discount_minor)], ["Setup fee, once, never discounted", m(fm.setup_fee_minor)]];
+  for (const p of q?.one_off_packs ?? []) first.push([`${p.name}${p.quantity > 1 ? ` x ${p.quantity}` : ""}, once`, isAmount(p.amount) ? m(p.amount.amount_minor) : "Not priced"]);
+  return {
+    monthly: complete ? m(mo.after_discount_minor) : "Not final", first: complete ? m(fm.after_discount_minor) : "Not final",
+    monthlyLines: lines, firstLines: first,
+    waiting: d?.status === "waiting_for_approval" ? `The ${bpText(d.percent_bp)} discount waits for approval. Until then the total is ${m(mo.before_discount_minor)} a month.` : "",
+    incomplete: complete ? "" : "An add on isn't priced on this plan, so this total isn't final.",
+    charging: "Not charged: payments are off.",
+  };
+}
+
+export function saveText(a) {
+  return a?.result === "unchanged" ? "No changes to save." : ["saved", "duplicate"].includes(a?.result) ? "Add ons saved." : "";
+}
+
+const WORDS = {
+  QUANTITY_LIMIT: "more than this plan allows", AUTOMATION_LIMIT: "more automations than this plan allows", PACK_LIMIT: "more minute packs than this plan allows",
+  INCLUDED_IN_PLAN: "already included in this plan", NOT_AVAILABLE_ON_PLAN: "not available on this plan", CONTRACT_PRICED: "priced in the contract",
+  LOCATIONS_NOT_SOLD: "not offered yet", NOT_SOLD_AS_ADDON: "part of a plan, not an add on", UNKNOWN_ADDON: "not on the price list",
+  PACK_ONE_OFF: "a pack paid once: give it as a pack instead",
+};
+const PLAIN = {
+  PLAN_REQUIRED: "Save a plan first, in Plan and pricing.", PLAN_NOT_IN_CATALOG: "This business's plan isn't on the price list. Save a plan first.",
+  NOT_IN_SETUP: "This business is live. Change its add ons on the business page.", BUSINESS_CLOSED: "This business is closed.",
+  NOT_INSTALLED: "Add ons aren't on this server yet.", MFA_REQUIRED: "Sign in again with your second step first.",
+  REASON_REQUIRED: "Add what the business asked for, 5 to 300 characters.", IDEMPOTENCY_CONFLICT: "This form changed after it was sent. Reload and try again.",
+  NOT_FOUND: "This business no longer exists.", INVALID_INPUT: "One of the add ons isn't valid.",
+};
+export function addonRefusal(e, names = {}) {
+  const raw = String(e?.message ?? "");
+  const code = e?.code && (WORDS[e.code] || PLAIN[e.code] || e.code === "NOT_ALLOWED") ? e.code : Object.keys({ ...WORDS, ...PLAIN }).find((k) => raw.includes(k));
+  if (code && WORDS[code]) {
+    const name = names[e?.addon] || String(e?.addon ?? "An add on").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    return `${name}: ${WORDS[code]}. Nothing was changed.`;
+  }
+  if (code && PLAIN[code]) return `${PLAIN[code]} Nothing was changed.`;
+  if (e?.status === 401 || e?.status === 403 || code === "NOT_ALLOWED" || /not allowed/i.test(raw)) return "Your role can't change add ons. Nothing was changed.";
+  if (typeof e?.status === "number" && e.status < 500) return `${raw.trim().replace(/\.$/, "") || "That didn't save"}. Nothing was changed.`;
+  return "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
+}
+
+export function changeLines(answer, names = {}) {
+  return (answer?.changes ?? []).map((c) => {
+    const name = names[c.code] || c.code;
+    const when = c.effective === "period_end" ? `Stops at the end of the month (${date(c.at)}).` : "Starts now.";
+    return `${name}: ${c.from} to ${c.to}. ${c.effective === "period_end" || c.to > c.from ? when : "Changed now."}`;
+  });
+}
