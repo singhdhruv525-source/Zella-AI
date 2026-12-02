@@ -7,6 +7,7 @@
 // Pure: web/tests/locations.test.mjs.
 import { formatPhone } from "../lib/format.js";
 import { moneyText } from "../lib/money.js";
+import { actionLabel } from "../copy/auditActions.js";
 
 export const STATE_WORD = Object.freeze({ live: "Live", setup: "Setting up", need: "Needs you", paused: "Paused", closed: "Closed", unknown: "Not known" });
 // the tint and pill tone of each state (status always has its word too, UX-14)
@@ -238,6 +239,10 @@ const ERR = {
   NOT_REQUESTED: "This request was already decided.",
   REQUEST_EXPIRED: "This request expired.",
   BAD_INPUT: "Something in the request wasn't valid.",
+  INVALID_NUMBER: "Enter a US number with its country code, like +1 555 555 0190.",
+  NUMBER_IN_USE: "That number is already used by another business or location.",
+  NUMBER_ALREADY_ORDERED: "This location's new number is already ordered.",
+  NO_NEW_NUMBER_CHOSEN: "Choose a new Zella Voice number for this location first.",
 };
 export function errorWords(code, terms = {}) {
   const c = String(code ?? "").trim();
@@ -310,27 +315,126 @@ export function holdLine(h) {
   }
 }
 
-// A location card's rows. Where the server sends nothing for a row it says so ("Not available yet"), and a failed read
-// says "Couldn't load", never 0 or "Nothing waiting" (UX-1).
-export function cardRows({ loc, goLive, goLiveError, settings, settingsError, now = Date.now(), mainTz }) {
+// A location card's rows, from zella_location_card (open now, staff, waiting), the go-live state and the settings. A
+// failed read says "Couldn't load", never 0 or "Nothing waiting" (UX-1).
+export function cardRows({ loc, goLive, goLiveError, card, cardError, mainTz }) {
   const rows = [];
-  const tz = loc?.time_zone;
-  const abbr = zoneDiffers(tz, mainTz) ? zoneAbbr(tz) : "";
-  if (stateOf(loc) === "paused") rows.push({ label: "Today", text: "Paused, answering as closed for now" });
-  else if (settingsError) rows.push({ label: "Today", text: "Couldn't load", tone: "error" });
-  else if (settings) {
-    const hours = settings.find?.((s) => s.key === "hours")?.value;
-    const t = Array.isArray(hours) ? hoursText(hours, weekdayIn(tz, now)) : "";
-    rows.push({ label: "Today", text: !t ? "Hours not set" : t === "Closed" ? "Closed today" : `${t}${abbr ? ` ${abbr}` : ""}` });
-  }
+  const abbr = zoneDiffers(loc?.time_zone, mainTz) ? zoneAbbr(loc?.time_zone) : "";
+  const err = (label) => rows.push({ label, text: "Couldn't load", tone: "error" });
+  const o = openNowView(card?.open_now, abbr);
+  if (o) rows.push({ label: "Today", text: o.note }); else if (cardError) err("Today");
+  const st = staffView(card?.staff);
+  if (st) rows.push({ label: "Staff", text: st.text }); else if (cardError) err("Staff");
   const gl = goLive ? goLiveView(goLive) : null;
-  if (goLiveError) rows.push({ label: "Go live", text: "Couldn't load", tone: "error" });
+  if (goLiveError) err("Go live");
   else if (gl?.main) rows.push({ label: "Go live", text: "Uses the business's go live checks" });
   // a location already live or paused shows its count only: "next" is for one still setting up
   else if (gl) rows.push({ label: "Go live", text: stateOf(loc) !== "setup" || gl.ready || !gl.next ? gl.label : `${gl.label}, next: ${(STEP_LABEL[gl.next] ?? "").toLowerCase()}`,
-    bar: stateOf(loc) === "setup" ? gl.steps : gl.steps.map((s) => ({ ...s, tone: s.tone === "done" ? "done" : "todo" })) });
-  rows.push({ label: "Waiting", text: "Not available yet", tone: "quiet" });
-  const texting = gl?.steps?.find((s) => s.key === "texting");
+    bar: stateOf(loc) === "setup" ? gl.steps : gl.steps.map((x) => ({ ...x, tone: x.tone === "done" ? "done" : "todo" })) });
+  const w = waitingView(card?.waiting);
+  if (w) rows.push({ label: "Waiting", text: `${w.text}${w.overdue ? `, ${w.overdueText}` : ""}`, tone: w.overdue ? "hot" : undefined, small: w.backfill });
+  else if (cardError) err("Waiting");
+  const texting = gl?.steps?.find((x) => x.key === "texting");
   if (texting) rows.push({ label: "Texting", text: textingWord({ state: texting.tone === "done" ? "done" : "to_do", detail: texting.detail }) });
   return rows;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The backend's screen reads: zella_location_card(s), zella_location_history, zella_location_close_preview and the
+// number choice detail on the go-live number step (sql/zella_location_screens.sql, zella_location_close_choices.sql,
+// zella_location_numbers.sql). Words only; every number and state is the server's.
+// ---------------------------------------------------------------------------------------------------------------------
+const clock = (iso, tz) => { try { return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz || "America/New_York" }); } catch { return ""; } };
+const dayIn = (iso, tz) => { try { return new Date(iso).toLocaleDateString("en-CA", { timeZone: tz || "America/New_York" }); } catch { return ""; } };
+
+// open now (zella_location_open_at): open or closed on the location's clock, today's closing or the next opening
+export function openNowView(o, abbr = "") {
+  if (!o) return null;
+  const z = abbr ? ` ${abbr}` : "";
+  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${new Date(o.next_open).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Paused, answering as closed for now", open: false };
+  if (o.reason === "closed") return { value: "Closed", note: "This location is closed", open: false };
+  if (o.reason === "no_hours_set") return { value: "Open", note: "No hours set, so it counts as open", open: true };
+  if (o.open) return { value: "Open", note: o.closes_at ? `Open now, closes ${clock(o.closes_at, o.time_zone)}${z}` : "Open now", open: true };
+  if (o.reason === "closed_day") return { value: "Closed", note: `Closed today${o.label ? ` (${o.label})` : ""}`, open: false };
+  if (!o.next_open) return { value: "Closed", note: "Closed now", open: false };
+  const today = String(o.local_time ?? "").slice(0, 10);
+  const next = dayIn(o.next_open, o.time_zone);
+  const tomorrow = today && new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const when = next === today ? "" : next === tomorrow ? " tomorrow" : ` ${new Date(o.next_open).toLocaleDateString("en-US", { weekday: "long", timeZone: o.time_zone })}`;
+  return { value: "Closed", note: `Closed now, opens ${clock(o.next_open, o.time_zone)}${z}${when}`, open: false };
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// waiting (zella_location_waiting): counts only, never names or numbers (PRV-7)
+export function waitingView(w) {
+  if (!w) return null;
+  const cb = Number(w.callbacks_due) || 0, calls = Number(w.calls_need_person) || 0, over = Number(w.overdue) || 0, un = Number(w.unassigned_counted_as_main) || 0;
+  const parts = [cb ? `${plural(cb, "callback", "callbacks")} due` : "", calls ? `${plural(calls, "call needs", "calls need")} a person` : ""].filter(Boolean);
+  return { total: cb + calls, text: parts.length ? parts.join(", ") : "Nothing waiting", overdue: over, overdueText: over ? `${over} overdue` : "",
+    backfill: un ? `Includes ${un} with no location yet, counted for Main until the fill runs.` : "" };
+}
+
+// staff (zella_location_staff)
+export function staffView(s) {
+  if (!s) return null;
+  const n = Number(s.staff) || 0, b = Number(s.bookable) || 0;
+  return { value: n, text: b ? `${n} staff, ${b} can be booked` : "No one can be booked here yet", note: b ? `${b} can be booked` : "No one can be booked yet",
+    onlyHere: (Number(s.staff_only_here) || 0) + (Number(s.members_only_here) || 0) };
+}
+
+// calls today against the same weekday last week, up to the same time of day (zella_location_calls_today)
+export function callsView(c, now = Date.now()) {
+  if (!c) return null;
+  const day = new Date(now).toLocaleDateString("en-US", { weekday: "long", timeZone: c.time_zone || "America/New_York" });
+  return { value: Number(c.today) || 0, note: `${Number(c.same_day_last_week) || 0} last ${day} by ${timeText(c.compared_until)}` };
+}
+
+// action first, then overdue work among live ones (mock-up order), inside a group the server's order
+export function sortCards(items, cards = {}) {
+  const rank = (l) => { const s = stateOf(l); return s === "need" ? 0 : s === "setup" ? 1 : s === "live" && Number(cards[l.id]?.waiting?.overdue) > 0 ? 2 : s === "live" ? 3 : s === "paused" ? 4 : 5; };
+  return (Array.isArray(items) ? items : []).filter((l) => stateOf(l) !== "closed")
+    .map((l, i) => [l, i]).sort((a, b) => (rank(a[0]) - rank(b[0])) || (a[1] - b[1])).map(([l]) => l);
+}
+
+// the number choice (location_number_choices.status, on the go-live number step's detail)
+const MODE = {
+  forward_unverified: "Your number, forwarded, not verified yet", forward_verified: "Your number, forwarded, verified",
+  waiting_for_order: "New Zella Voice number, waiting for its order", ordered: "New Zella Voice number, ordered, waiting for approval", assigned: "New Zella Voice number",
+};
+export const numberModeWord = (status) => MODE[status] ?? "";
+// the number step's next action from the choice: choose one, order the new number, or verify forwarding
+export function numberNext(status, { name, number, testCallsOn }) {
+  const num = number ? formatPhone(number) : "its number";
+  if (status === "forward_unverified") return testCallsOn
+    ? { title: "Forwarding isn't verified yet", body: `${name} forwards ${num}. A setup test call to it verifies forwarding.`, action: "test_call", button: "Request a test call" }
+    : { title: "Forwarding isn't verified yet", body: `${name} forwards ${num}. It's verified by a setup test call, and the Setup test calls switch is off. Only the Zella Voice owner and partner switch it on.`, action: null };
+  if (status === "waiting_for_order") return { title: "The new number isn't ordered yet", body: `Order ${name}'s new Zella Voice number. The Zella Voice owner approves the order.`, action: "order", button: "Order the number" };
+  if (status === "ordered") return { title: "The new number is waiting for approval", body: "The Zella Voice owner approves the order on Number orders. It lands at this location once it's added.", action: null };
+  return { title: `${name} has no number yet`, body: "Every location answers on its own number: a new Zella Voice number, or its own number forwarded.", action: "choose", button: "Choose the number" };
+}
+
+const SETTING_WORD = { time_zone: "time zone", address: "address", hours: "hours", closures: "closed days", greeting: "greeting", transfers: "transfers", services: "services", knowledge: "location knowledge" };
+const BY = { platform: "Zella Voice team", member: "", schedule: "", system: "" };
+// one row of a location's history (zella_location_history): what, when on the location's clock, who and why
+export function historyRow(h, tz, abbr = "", label = actionLabel) {
+  const d = new Date(h.at);
+  const when = `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz })}${abbr ? ` ${abbr}` : ""}`;
+  const key = h.after?.key ?? h.before?.key;
+  const title = `${label(h.action)}${key && SETTING_WORD[key] ? `: ${SETTING_WORD[key]}` : ""}`;
+  const who = h.by === "schedule" ? "On its scheduled date" : [h.by_name, BY[h.by] ?? ""].filter(Boolean).join(", ") || (h.by === "system" ? "Zella Voice" : "");
+  return { title, meta: `${when}.${who ? ` ${who}.` : ""}${h.reason ? ` Reason: ${String(h.reason).replace(/\.$/, "")}.` : ""}` };
+}
+
+// why a booking can't move to the target (zella_location_fit)
+export function clashWord(code, target) {
+  return ({ target_closed_then: `${target} is closed then`, staff_not_at_target: `Its staff member doesn't work at ${target}`,
+    resource_at_another_location: "Its room or chair belongs to another location", target_not_open: `${target} isn't live`,
+    target_not_in_business: `${target} isn't one of this business's locations` })[code] ?? "It can't move there";
+}
+// the close flow's first step, from the preview and the card (null where not read: never 0, UX-1)
+export function closeTiles(preview, staff, numbers) {
+  const b = Array.isArray(preview?.bookings) ? preview.bookings : null;
+  return { future: b ? b.length : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
+    callbacks: preview ? Number(preview.open_callbacks) || 0 : null,
+    peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
 }

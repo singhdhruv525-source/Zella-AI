@@ -39,6 +39,15 @@ export const api = {
   goLiveNow: (l, reason) => locRpc("zella_location_go_live", { p_location: l, p_reason: reason }),
   cancelRequest: (r, reason) => locRpc("zella_location_request_cancel", { p_request: r, p_reason: reason }),
   decideNumber: (h, choice, target, reason) => locRpc("zella_location_number_decide", { p_hold: h, p_choice: choice, p_target: target, p_reason: reason }),
+  card: (l) => locRpc("zella_location_card", { p_location: l }),
+  cards: (b) => locRpc("zella_location_cards", { p_business: b, p_limit: 50, p_offset: 0 }),
+  history: (l, before) => locRpc("zella_location_history", { p_location: l, p_limit: 10, p_before: before ?? null }),
+  staffSet: (s, ids, reason) => locRpc("zella_staff_locations_set", { p_staff: s, p_locations: ids, p_reason: reason }),
+  closePreview: (l, target) => locRpc("zella_location_close_preview", { p_location: l, p_target: target }),
+  closeMove: (l, target, cancelClashes, reason) => locRpc("zella_location_close_move", { p_location: l, p_target: target, p_cancel_clashes: cancelClashes, p_reason: reason }),
+  addWithNumber: (b, name, tz, address, copyFrom, mode, forward, reason) => locRpc("zella_location_add_with_number", { p_business: b, p_name: name, p_time_zone: tz, p_address: address, p_copy_from: copyFrom, p_number_mode: mode, p_forward_number: forward, p_reason: reason }),
+  numberChoose: (l, mode, forward, reason) => locRpc("zella_location_number_choose", { p_location: l, p_mode: mode, p_forward_number: forward, p_reason: reason }),
+  numberOrder: (l, number, reason, key) => locRpc("zella_location_number_order", { p_location: l, p_number: number, p_reason: reason, p_key: key }),
 };
 
 // The business's allowance and locations, read together. A reload that fails keeps what was shown with a "stale" note
@@ -69,11 +78,12 @@ export function useLocationReads(ids, tick = 0) {
   useEffect(() => {
     let on = true;
     (ids ?? []).forEach((id) => {
-      Promise.allSettled([api.goLive(id), api.settings(id)]).then(([g, st]) => {
+      Promise.allSettled([api.goLive(id), api.settings(id), api.card(id)]).then(([g, st, c]) => {
         if (!on) return;
         setReads((r) => ({ ...r, [id]: {
           goLive: g.status === "fulfilled" ? g.value : null, goLiveError: g.status === "rejected" ? g.reason?.code || "error" : "",
-          settings: st.status === "fulfilled" ? st.value : null, settingsError: st.status === "rejected" ? st.reason?.code || "error" : "" } }));
+          settings: st.status === "fulfilled" ? st.value : null, settingsError: st.status === "rejected" ? st.reason?.code || "error" : "",
+          card: c.status === "fulfilled" ? c.value : null, cardError: c.status === "rejected" ? c.reason?.code || "error" : "" } }));
       });
     });
     return () => { on = false; };

@@ -2504,10 +2504,16 @@ every rule, count and refusal comes from the database (NN-6, ARC-2). Words and o
 | Setup wizard, **Locations** step | After Plan and pricing and Add ons (D2), only when the allowance allows more than one; adds the others on Save and continue | `zella_location_allowance`, `_locations_list`, `_location_add` |
 | Businesses desk and platform Overview | Only the pilot business can have more than one location (LO14), so both read its list once: the row says "3 locations" and "Live, 1 location not live"; the preview lists its locations; the Overview card shows businesses with several, locations live and those still setting up after 7 days (D3) | `zella_location_pilot_state`, `zella_locations_list` |
 
-Not on the screens yet, because no function returns it: open now, calls today, waiting callbacks and calls per
-location, staff per location, a location's history of changes, moving appointments or callbacks while closing (the
-server refuses the close while any are left), choosing the number while adding, and editors for hours, closed days,
-services and address. These show as "Not available yet" or plain words, never as 0 (UX-1).
+Since 9620e434 the cards, the location page and the close flow read `zella_location_cards` and `zella_location_card`
+(open now on the location's clock, waiting with overdue, staff, calls today against the same weekday last week; cards
+with overdue work sort before other live ones), `zella_location_history` (the History of changes fold, 10 at a time),
+`zella_staff_locations_set` ("Change who works here"), `zella_location_close_preview` and `zella_location_close_move`
+(the close flow's appointments and callbacks steps, with the clashes and, in a sensitive industry, "Drafts for you to
+approve"), and `zella_location_add_with_number`, `zella_location_number_choose` and `zella_location_number_order` (the
+Number step of Add location and of the wizard, and the location page's number step). Waiting rows with no location
+yet count for Main until the approved fill runs, and the screens say so in small text (UX-1). Still not on the screens:
+editors for hours, closed days, services and address; a read of each staff member's current locations (so "Change who
+works here" offers "Keep as it is" for each person).
 
 Open gap in the server (reported 2 Dec 2026): the go-live texting step reads `texting_registrations`, which no file
 creates, so it is always "not recorded" and to do. No location can pass every check, so `zella_location_go_live`

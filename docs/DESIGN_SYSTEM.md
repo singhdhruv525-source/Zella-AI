@@ -512,8 +512,8 @@ and `wizard/LocationsStep.jsx`. Tokens only.
 | Part | Look |
 | --- | --- |
 | State | Each state has a tint and always its word: Live `--zella-success-bg`, Setting up `--zella-warning-bg`, Needs you `--zella-primary-soft`, Paused `--zella-subtle`. Closed locations sit in their own folded list. |
-| Location card | Tinted top (state chip, Main chip only with 2 or more, zone chip only when the zone differs from Main's, name as the card's one link, number), then label and value rows: Today, Go live (a bar of done parts plus "4 of 10 done, next: number"), Waiting, Texting. Two per row from 1100 px, one below. |
-| Tiles | Four white tiles, 32px values. A value the server doesn't send yet is "Not available yet" in quiet 16px text, never 0. |
+| Location card | Tinted top (state chip, Main chip only with 2 or more, zone chip only when the zone differs from Main's, name as the card's one link, number), then label and value rows: Today (open now, closes or opens at), Staff, Go live (a bar of done parts plus "4 of 10 done, next: number"), Waiting (coral when overdue), Texting. Two per row from 1100 px, one below. |
+| Tiles | Four white tiles, 32px values: Locations, Live, Open now, Waiting (coral top edge when anything is overdue). A small 12px line under a value says when rows with no location are counted for Main. While loading a tile shows "…"; a failed read shows "?" and "Couldn't load", never 0. |
 | Allowance strip | The plan tint (`--zella-plan-apex-*`): one slot per included location, dashed when free, darker for an extra, "+ $39" when there is no most, and the same in words. |
 | Setting chip | "Same as the business" (neutral) or "Changed here" (plan tint), with "Use the business's setting" as a text action. |
 | Go-live stepper | Ten steps in the server's order with Done, Next (danger), To do, Warning (amber) and "Blocked, switch off" (amber stripes). Scrolls inside itself on a phone. |

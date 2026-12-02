@@ -10,7 +10,7 @@ import { moneyText } from "../lib/money.js";
 import "../business/locations.css";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
-const blank = (tz) => ({ name: "", line1: "", city: "", state: "", zone: tz ?? "America/New_York", open: true });
+const blank = (tz) => ({ name: "", line1: "", city: "", state: "", zone: tz ?? "America/New_York", num: "new", fwd: "", open: true });
 
 export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) {
   const [al, setAl] = useState(null);
@@ -34,11 +34,14 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) 
       if (!forms.length) return true;
       const bad = forms.findIndex((f) => !f.name.trim() || !f.line1.trim());
       if (bad >= 0) throw new Error(`Location ${bad + 2} needs a name and an address. Nothing was changed for it.`);
+      const noFwd = forms.findIndex((f) => f.num === "forward" && !f.fwd.trim());
+      if (noFwd >= 0) throw new Error(`Location ${noFwd + 2} forwards its own number: add that number. Nothing was changed for it.`);
       if (reason.trim().length < 3) throw new Error("Add what the business asked for. Nothing was changed.");
       const done = [];
       for (const f of forms) {
         try {
-          const r = await api.add(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null, reason.trim());
+          const r = await api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
+            f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim());
           done.push(`${f.name.trim()} ${r?.result === "requested" ? "sent for approval" : "added"}`);
         } catch (e) {
           setForms((x) => x.slice(done.length));
@@ -85,7 +88,12 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) 
                 <select value={f.zone} onChange={(e) => set(i, "zone", e.target.value)}>{[...new Set([mainTz, ...ZONES])].map((z) => <option key={z} value={z}>{zoneWord(z)} ({z.split("/").pop().replace(/_/g, " ")})</option>)}</select>
                 <small>{zoneDiffers(f.zone, mainTz) ? "Different time zone from Main: times show their zone" : "Same time zone as Main"}</small></label>
             </div>
-            <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page. Its number is its first go live check.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owner or partner for approval.` : ""}</p>
+            <fieldset className="lc-choice is-row"><legend className="lc-legend">Number</legend>
+              <label className="lc-check"><input type="radio" name={`wn${i}`} checked={f.num === "new"} onChange={() => set(i, "num", "new")} /> New Zella Voice number</label>
+              <label className="lc-check"><input type="radio" name={`wn${i}`} checked={f.num === "forward"} onChange={() => set(i, "num", "forward")} /> Forward its own</label>
+              {f.num === "forward" && <input className="lc-select" aria-label={`Location ${i + 2}, its number`} inputMode="tel" placeholder="+1 555 555 0190" value={f.fwd} onChange={(e) => set(i, "fwd", e.target.value)} />}
+            </fieldset>
+            <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owner or partner for approval.` : ""}</p>
           </div>
         ))}
         {slots.map((s) => (

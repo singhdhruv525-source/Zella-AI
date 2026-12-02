@@ -1,13 +1,14 @@
 // Closing a location (approved mock-up MA2 view 5; LO9, LO13, SEC-18, UX-6): a full page flow in the setup builder's
-// layout, with a typed confirmation. The database refuses the close while the location is main, has future bookings,
-// open callbacks or people who work only there (zella_location_close); this flow shows what it knows beforehand and
-// says plainly what the server checks at the end. Nothing is canceled for the business without its choice.
+// layout, with a typed confirmation. zella_location_close_preview says which future bookings fit at another location
+// and why the others clash; zella_location_close_move moves what fits and the open callbacks, and cancels the clashes
+// only when chosen (customers told through queued messages, or drafts a person approves in a regulated industry, COM-5).
+// The database still refuses the close while the location is main or anything is left (zella_location_close).
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { Reason } from "./LocationsTab";
-import { closeBilling, errorWords, stateOf, termsOf } from "./locations.js";
+import { clashWord, closeBilling, closeTiles, errorWords, stateOf, termsOf } from "./locations.js";
 import "./locations.css";
 
 const STEPS = ["What is affected", "Appointments", "Number", "People and callbacks", "Confirm"];
@@ -28,6 +29,21 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const [err, setErr] = useState("");
   const [said, setSaid] = useState("");
   useEffect(() => { api.members(businessId).then((m) => setMembers(m?.members ?? []), () => setMembers(null)); }, [businessId, said]);
+  // where bookings and callbacks move: another live location of the same business
+  const liveOthers = others.filter((o) => stateOf(o) === "live");
+  const [target, setTarget] = useState("");
+  const to = target || liveOthers[0]?.id || "";
+  const toName = others.find((o) => o.id === to)?.name ?? "another location";
+  const [preview, setPreview] = useState(undefined);   // undefined: loading; null: couldn't load
+  const [card, setCard] = useState(undefined);
+  const [cancelClashes, setCancelClashes] = useState(false);
+  const [moveReason, setMoveReason] = useState("");
+  useEffect(() => {
+    let on = true;
+    (to ? api.closePreview(locationId, to) : Promise.reject(new Error("none"))).then((p) => on && setPreview(p), () => on && setPreview(null));
+    return () => { on = false; };
+  }, [locationId, to, said]);
+  useEffect(() => { let on = true; api.card(locationId).then((c) => on && setCard(c), () => on && setCard(null)); return () => { on = false; }; }, [locationId, said]);
   const onlyHere = useMemo(() => (members ?? []).filter((m) => Array.isArray(m.locations) && m.locations.length === 1 && m.locations[0] === locationId), [members, locationId]);
   const steps = STEPS.map((s, i) => (i === 1 ? terms.appointments[0].toUpperCase() + terms.appointments.slice(1) : s));
 
@@ -50,15 +66,24 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const blocked1 = l.is_main || open.length === 1;
   const billing = closeBilling(l, l.name, locs.allowance);
   const nums = l.numbers ?? [];
+  const tiles = closeTiles(preview, card?.staff, nums.length);
+  const tile = (v, bad) => (v === null ? (bad ? "?" : "…") : v);
+  const bookings = preview?.bookings ?? [];
+  const clashes = bookings.filter((x) => !x.fits);
+  const regulated = preview?.regulated === true;
+  const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: l.time_zone || "America/New_York" });
+  const moveItems = (text) => act(() => api.closeMove(l.id, to, cancelClashes, moveReason.trim()), text);
+  const told = regulated ? `Each message to the ${terms.customers} is a draft a person approves before anything is sent.`
+    : `The ${terms.customers} are told by text or email within the contact hours, only where they can be reached, with a way to reply STOP.`;
 
   let body = null;
   if (n === 1) body = <>
     <div className="lc-warnline">You're closing this for the business. Only the business's owner can ask for it. Say who asked, in the reason on the last step.</div>
     <div className="lc-bigtiles">
-      <div className="lc-num"><span>Future {terms.appointments}</span><b className="lc-num-quiet">Checked when you close</b></div>
+      <div className="lc-num"><span>Future {terms.appointments}</span><b>{tile(tiles.future, preview === null)}</b>{preview === null && <small>{to ? "Couldn't load" : "No live location to compare"}</small>}</div>
       <div className="lc-num"><span>Numbers</span><b>{nums.length}</b></div>
-      <div className="lc-num"><span>People only here</span><b>{members === undefined ? "…" : members === null ? "?" : onlyHere.length}</b>{members === null && <small>Couldn't load</small>}</div>
-      <div className="lc-num"><span>Open callbacks</span><b className="lc-num-quiet">Checked when you close</b></div>
+      <div className="lc-num"><span>People only here</span><b>{tile(tiles.peopleOnly, card === null)}</b>{card === null && <small>Couldn't load</small>}</div>
+      <div className="lc-num"><span>Open callbacks</span><b>{tile(tiles.callbacks, preview === null)}</b></div>
     </div>
     {l.is_main && open.length > 1 && <>
       <label className="lc-field"><span>Choose the new main location first</span>
@@ -70,9 +95,23 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     </>}
     {open.length === 1 && <div className="lc-errline">A business always has one location. To stop the business, use Manage on the business.</div>}
   </>;
-  if (n === 2) body = <>
-    <p className="lc-p">Nothing is canceled without a choice. Zella Voice checks for future {terms.appointments} at {word} when you close it: while any are left, closing is refused and nothing changes.</p>
-    <div className="lc-note">Move each one to another location, or cancel it and tell the {terms.customers}, on the business's calendar first. Moving them from this page isn't built yet.</div>
+  if (n === 2) body = preview === undefined ? <p className="lc-muted" role="status">Loading the {terms.appointments}</p>
+    : preview === null ? <div className="lc-errline" role="alert">{to ? `The ${terms.appointments} couldn't load. Nothing has changed.` : `No other live location to move them to. Nothing has changed.`}</div>
+    : !bookings.length ? <p className="lc-muted">No future {terms.appointments} at {word}. Nothing to move.</p> : <>
+    <p className="lc-p">{bookings.length} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
+    <label className="lc-field"><span>Move them to</span>
+      <select value={to} onChange={(e) => { setTarget(e.target.value); setCancelClashes(false); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+      <small>Same time, same staff where they also work there. Only a live location of this business.</small></label>
+    <div className="lc-scard"><div className="lc-scard-h"><h3>{tiles.fits} that fit at {toName}</h3></div><p>They move to {toName}. {told}</p></div>
+    {clashes.length > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{clashes.length} that clash</h3><span className="lc-tag is-warning">Can't move</span></div>
+      <ul className="lc-ol is-plain">{clashes.map((c) => <li key={c.appointment_id}>{when(c.start_time)}: {clashWord(c.clash, toName)}.</li>)}</ul>
+      <label className="lc-check"><input type="checkbox" checked={cancelClashes} onChange={(e) => setCancelClashes(e.target.checked)} /> Cancel these {clashes.length} and tell the {terms.customers}</label>
+      {!cancelClashes && <p className="lc-muted">Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</p>}</div>}
+    {regulated && <div className="lc-field"><span>Drafts for you to approve</span><p className="lc-note">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></div>}
+    <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
+    <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3}
+      onClick={() => moveItems(`${tiles.fits} ${terms.appointments} moved to ${toName}${cancelClashes && clashes.length ? `, ${clashes.length} canceled` : ""}.${regulated ? " The messages are drafts for a person to approve." : ""}`)}>
+      {cancelClashes && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</button></div>
   </>;
   if (n === 3) body = <>
     {nums.length ? nums.map((x) => (
@@ -95,11 +134,20 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       ))}
       {onlyHere.length > 0 && <><Reason value={reason} onChange={setReason} />
         <div><button type="button" className="owner-secondary-button" disabled={busy || reason.trim().length < 3}
-          onClick={() => act(async () => { for (const m of onlyHere) { const to = moveTo[m.member_id] ?? others[0]?.id; await api.memberSet(m.member_id, to === "all" ? [] : [to], reason.trim()); } },
+          onClick={() => act(async () => { for (const m of onlyHere) { const dest = moveTo[m.member_id] ?? others[0]?.id; await api.memberSet(m.member_id, dest === "all" ? [] : [dest], reason.trim()); } },
             "Their locations are changed.")}>Save where they work</button></div></>}
     </div>
-    <div className="lc-scard"><div className="lc-scard-h"><h3>Open callbacks</h3></div>
-      <p className="lc-muted">Checked when you close: while any callback for {word} is open, closing is refused. Close or move them on Calls first.</p></div>
+    {card?.staff && Number(card.staff.staff_only_here) > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{card.staff.staff_only_here} staff work only at {word}</h3></div>
+      <p className="lc-muted">Their {terms.appointments} move with step 2. Change where they work on another location's page: Change who works here.</p></div>}
+    <div className="lc-scard"><div className="lc-scard-h"><h3>{preview ? `${tiles.callbacks} open callback${tiles.callbacks === 1 ? "" : "s"}` : "Open callbacks"}</h3></div>
+      {preview === undefined && <p className="lc-muted" role="status">Loading</p>}
+      {preview === null && <p className="lc-muted">Couldn't load. Nothing has changed.</p>}
+      {preview && tiles.callbacks === 0 && <p className="lc-muted">None.</p>}
+      {preview && tiles.callbacks > 0 && <>
+        <p>They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
+        {!bookings.length && <><Reason value={moveReason} onChange={setMoveReason} />
+          <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(`${tiles.callbacks} callbacks moved to ${toName}.`)}>Move them to {toName}</button></div></>}
+      </>}</div>
   </>;
   if (n === 5) body = <>
     <ul className="lc-does">
@@ -139,6 +187,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
           <h3>What happens</h3>
           <ul className="lc-does">
             <li>{word} stops taking {terms.appointments} and moves to Closed locations.</li>
+            {preview && bookings.length > 0 && <li>{tiles.fits} {terms.appointments} move to {toName}{clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}</li>}
+            {preview && tiles.callbacks > 0 && <li>{tiles.callbacks} callbacks move</li>}
             <li>Number held 30 days</li>
             <li>{billing}</li>
           </ul>

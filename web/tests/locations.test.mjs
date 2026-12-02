@@ -221,18 +221,83 @@ test("pause, close billing and number hold lines", () => {
   assert.equal(holdLine({ status: "kept", e164: "+15555550177" }), "Number (555) 555 0177 kept as an extra number.");
 });
 
-test("a card's rows say Not available yet where the server sends nothing, never 0 (UX-1)", () => {
-  const rows = cardRows({ loc: loc({ name: "W", status: "setting_up" }), goLive: null, goLiveError: true, settings: null, now: 0, mainTz: "America/New_York" });
-  assert.deepEqual(rows.find((r) => r.label === "Go live"), { label: "Go live", text: "Couldn't load", tone: "error" });
-  assert.deepEqual(rows.find((r) => r.label === "Waiting"), { label: "Waiting", text: "Not available yet", tone: "quiet" });
-  const hours = [{ weekday: 3, opens: "10:00", closes: "18:00" }];
-  const st = { done: 4, total: 10, next: "number", steps: [{ step: "number", blocking: true, state: "to_do" }, { step: "texting", blocking: true, state: "to_do", detail: "approved" }] };
-  const now = Date.UTC(2026, 11, 2, 15, 12);
-  const w = cardRows({ loc: loc({ name: "W", status: "setting_up", time_zone: "America/Chicago" }), goLive: st, settings: [{ key: "hours", value: hours }], now, mainTz: "America/New_York" });
-  assert.equal(w.find((r) => r.label === "Today").text, "10:00 AM to 6:00 PM CT");
-  assert.equal(w.find((r) => r.label === "Go live").text, "4 of 10 done, next: number");
-  const live = cardRows({ loc: loc({ name: "B" }), goLive: st, settings: [{ key: "hours", value: [] }], now, mainTz: "America/New_York" });
-  assert.equal(live.find((r) => r.label === "Today").text, "Closed today");
+test("a card's rows come from the server; a failed read says Couldn't load, never 0 (UX-1)", () => {
+  const rows = cardRows({ loc: loc({ name: "W", status: "setting_up" }), goLive: null, goLiveError: true, card: null, cardError: true, mainTz: "America/New_York" });
+  assert.deepEqual(rows.map((r) => [r.label, r.text]), [["Today", "Couldn't load"], ["Staff", "Couldn't load"], ["Go live", "Couldn't load"], ["Waiting", "Couldn't load"]]);
+  const st = { done: 4, total: 10, next: "number", steps: [{ step: "number", blocking: true, state: "to_do" }, { step: "texting", blocking: true, state: "to_do", detail: "not_started" }] };
+  const card = { open_now: { open: false, reason: "closed_hours", next_open: "2026-12-02T16:00:00Z", time_zone: "America/Chicago", local_time: "2026-12-02T08:30" },
+    staff: { staff: 0, bookable: 0 }, waiting: { callbacks_due: 0, calls_need_person: 0, overdue: 0 } };
+  const w = cardRows({ loc: loc({ name: "W", status: "setting_up", time_zone: "America/Chicago" }), goLive: st, card, mainTz: "America/New_York" });
+  assert.deepEqual(w.map((r) => [r.label, r.text]), [["Today", "Closed now, opens 10:00 AM CT"], ["Staff", "No one can be booked here yet"],
+    ["Go live", "4 of 10 done, next: number"], ["Waiting", "Nothing waiting"], ["Texting", "Not on the business's texting registration yet"]]);
+  const live = cardRows({ loc: loc({ name: "B" }), goLive: st, card: { waiting: { callbacks_due: 2, calls_need_person: 1, overdue: 1 } }, mainTz: "America/New_York" });
   assert.equal(live.find((r) => r.label === "Go live").text, "4 of 10 done", "a live location shows no next");
-  assert.ok(live.find((r) => r.label === "Go live").bar.every((s) => s.tone !== "next"));
+  assert.ok(live.find((r) => r.label === "Go live").bar.every((x) => x.tone !== "next"));
+  assert.deepEqual(live.find((r) => r.label === "Waiting"), { label: "Waiting", text: "2 callbacks due, 1 call needs a person, 1 overdue", tone: "hot", small: "" });
+});
+
+// ---- the backend's screen reads (sql/zella_location_screens.sql, zella_location_close_choices.sql, zella_location_numbers.sql)
+import { openNowView, waitingView, staffView, callsView, numberModeWord, historyRow, clashWord, sortCards, closeTiles, numberNext } from "../src/business/locations.js";
+
+test("open now in words, on the location's own clock, with its zone only when it differs (AA21, D1)", () => {
+  assert.deepEqual(openNowView({ open: true, reason: "open", closes_at: "2026-12-02T22:00:00Z", time_zone: "America/New_York", today_hours: [{ opens: "08:00", closes: "17:00" }] }, ""),
+    { value: "Open", note: "Open now, closes 5:00 PM", open: true });
+  assert.deepEqual(openNowView({ open: false, reason: "closed_hours", next_open: "2026-12-03T16:00:00Z", time_zone: "America/Chicago", local_time: "2026-12-02T19:30", today_hours: [] }, "CT"),
+    { value: "Closed", note: "Closed now, opens 10:00 AM CT tomorrow", open: false });
+  assert.equal(openNowView({ open: false, reason: "closed_hours", next_open: "2026-12-02T16:00:00Z", time_zone: "America/Chicago", local_time: "2026-12-02T08:30" }, "CT").note, "Closed now, opens 10:00 AM CT");
+  assert.equal(openNowView({ open: false, reason: "closed_day", label: "Holiday", time_zone: "America/New_York", local_time: "2026-12-25T10:00" }, "").note, "Closed today (Holiday)");
+  assert.equal(openNowView({ open: false, reason: "paused", time_zone: "America/New_York" }, "").value, "Paused");
+  assert.equal(openNowView({ open: true, reason: "no_hours_set", time_zone: "America/New_York" }, "").note, "No hours set, so it counts as open");
+  assert.equal(openNowView(null, ""), null);
+});
+
+test("waiting counts only, overdue called out, and rows with no location said so (UX-1, PRV-7)", () => {
+  assert.deepEqual(waitingView({ callbacks_due: 2, calls_need_person: 1, overdue: 1, unassigned_counted_as_main: 0 }),
+    { total: 3, text: "2 callbacks due, 1 call needs a person", overdue: 1, overdueText: "1 overdue", backfill: "" });
+  assert.equal(waitingView({ callbacks_due: 0, calls_need_person: 0, overdue: 0 }).text, "Nothing waiting");
+  assert.equal(waitingView({ callbacks_due: 3, calls_need_person: 2, overdue: 0, unassigned_counted_as_main: 1 }).backfill,
+    "Includes 1 with no location yet, counted for Main until the fill runs.");
+  assert.equal(waitingView(null), null);
+});
+
+test("staff and calls today", () => {
+  assert.deepEqual(staffView({ staff: 6, bookable: 5, staff_only_here: 2, members_only_here: 1 }), { value: 6, text: "6 staff, 5 can be booked", note: "5 can be booked", onlyHere: 3 });
+  assert.equal(staffView({ staff: 0, bookable: 0 }).text, "No one can be booked here yet");
+  assert.deepEqual(callsView({ today: 9, same_day_last_week: 7, time_zone: "America/New_York", compared_until: "10:41" }, Date.UTC(2026, 11, 2, 15, 41)),
+    { value: 9, note: "7 last Wednesday by 10:41 AM" });
+});
+
+test("cards: overdue work first among live ones (mock-up order)", () => {
+  const list = [loc({ id: "m", name: "Main", is_main: true }), loc({ id: "b", name: "Bayview" }), loc({ id: "w", name: "Westside", status: "setting_up" })];
+  const cards = { b: { waiting: { overdue: 1 } }, m: { waiting: { overdue: 0 } } };
+  assert.deepEqual(sortCards(list, cards).map((l) => l.name), ["Westside", "Bayview", "Main"]);
+  assert.deepEqual(sortCards(list, {}).map((l) => l.name), ["Westside", "Main", "Bayview"]);
+});
+
+test("number choice words and its next step (COM-11)", () => {
+  assert.equal(numberModeWord("forward_unverified"), "Your number, forwarded, not verified yet");
+  assert.equal(numberModeWord("forward_verified"), "Your number, forwarded, verified");
+  assert.equal(numberModeWord("waiting_for_order"), "New Zella Voice number, waiting for its order");
+  assert.equal(numberModeWord("ordered"), "New Zella Voice number, ordered, waiting for approval");
+  assert.equal(numberModeWord("assigned"), "New Zella Voice number");
+  assert.equal(numberModeWord(undefined), "");
+  assert.equal(numberNext("forward_unverified", { name: "Westside", number: "+15555550161", testCallsOn: false }).title, "Forwarding isn't verified yet");
+  assert.equal(numberNext("forward_unverified", { name: "Westside", number: "+15555550161", testCallsOn: true }).action, "test_call");
+  assert.equal(numberNext("waiting_for_order", { name: "Westside" }).action, "order");
+  assert.equal(numberNext(undefined, { name: "Westside" }).action, "choose");
+});
+
+test("history rows: what, when in the location's zone, who and why", () => {
+  const r = historyRow({ at: "2026-12-01T21:20:00Z", action: "location.setting_changed", by_name: "Sam Okafor", by: "platform", reason: "Owner asked by phone", after: { key: "transfers" } }, "America/Chicago", "CT");
+  assert.deepEqual(r, { title: "Changed a setting for one location: transfers", meta: "Dec 1, 3:20 PM CT. Sam Okafor, Zella Voice team. Reason: Owner asked by phone." });
+  assert.equal(historyRow({ at: "2026-12-01T21:20:00Z", action: "location.resumed", by: "schedule" }, "America/New_York", "").meta, "Dec 1, 4:20 PM. On its scheduled date.");
+});
+
+test("why a booking can't move, and the close flow's tiles", () => {
+  assert.equal(clashWord("target_closed_then", "Main"), "Main is closed then");
+  assert.equal(clashWord("staff_not_at_target", "Main"), "Its staff member doesn't work at Main");
+  assert.equal(clashWord("resource_at_another_location", "Main"), "Its room or chair belongs to another location");
+  const t = closeTiles({ bookings: [{ fits: true }, { fits: false }], open_callbacks: 3 }, { staff_only_here: 2, members_only_here: 1 }, 1);
+  assert.deepEqual(t, { future: 2, fits: 1, clashes: 1, callbacks: 3, peopleOnly: 3, numbers: 1 });
+  assert.deepEqual(closeTiles(null, null, 1), { future: null, fits: null, clashes: null, callbacks: null, peopleOnly: null, numbers: 1 });
 });

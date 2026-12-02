@@ -251,3 +251,11 @@
 .lc-ovnums { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 600px) { .lc-ovnums { grid-template-columns: 1fr; } }
 .lc-bigtiles .lc-num b.lc-num-quiet { font-size: 14px; line-height: 1.4; }
+.lc-small { display: block; margin-top: 2px; font-size: 12px; color: var(--zella-text-secondary); font-weight: 400; }
+.lc-row dd.is-hot { color: var(--zella-danger); font-weight: 600; }
+.lc-hot { color: var(--zella-danger); font-weight: 600; }
+.lc-check { display: flex; gap: 10px; align-items: center; font-size: 14px; min-height: 44px; cursor: pointer; }
+.lc-check input { width: 18px; height: 18px; accent-color: var(--zella-primary); flex: none; }
+.lc-ol.is-plain { list-style: none; padding-left: 0; }
+.lc-choice.is-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; } .lc-choice.is-row .lc-legend { flex-basis: 100%; } .lc-choice.is-row .lc-select { flex-basis: 100%; }
+.lc-choice.is-row label { display: flex; border: 0; padding: 0; box-shadow: none; }

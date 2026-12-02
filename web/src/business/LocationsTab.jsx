@@ -3,7 +3,8 @@
 // the small dialogs from Manage. Every number and state comes from the database functions in locationsApi.js; the
 // screens never decide (NN-6, ARC-2). What the server doesn't send yet shows as "Not available yet", never 0 (UX-1).
 // Words: locations.js (pure, tested in web/tests/locations.test.mjs).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { callOwnerFunction } from "../wizard/api";
 import { createPortal } from "react-dom";
 import { DialogFocus } from "../useDialogFocus";
 import { SheetGrip } from "../navigation/SheetGrip";
@@ -15,6 +16,7 @@ import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
   goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, termsOf, cardRows, holdLine, pauseLines, planName,
+  sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
 } from "./locations.js";
 import "./locations.css";
 
@@ -73,12 +75,13 @@ export function ReasonDialog({ title, lines = [], button, danger, onRun, onDone,
   );
 }
 
-function Tile({ label, value, note, need, quiet }) {
+function Tile({ label, value, note, need, quiet, small }) {
   return (
     <div className={`lc-num${need ? " is-need" : ""}`}>
       <span>{label}</span>
       {quiet ? <b className="lc-num-quiet">{value}</b> : <b>{value}</b>}
       {note && <small>{note}</small>}
+      {small && <small className="lc-small">{small}</small>}
     </div>
   );
 }
@@ -87,11 +90,17 @@ function GoBar({ steps }) {
   return <span className="lc-gob" aria-hidden="true">{steps.map((s) => <i key={s.key} className={`is-${s.tone}`} />)}</span>;
 }
 
-function LocationCard({ l, read, mainTz, several, onOpen, now }) {
+// the number's words: how it was chosen (the go-live number step's detail), else whether it is active
+const numberWords = (num, goLive) => {
+  const mode = numberModeWord(goLive?.steps?.find((s) => s.step === "number")?.detail);
+  return mode || (num ? (num.status === "active" ? "Number active" : "Number not active yet") : "");
+};
+
+function LocationCard({ l, read, mainTz, several, onOpen }) {
   const st = stateOf(l);
-  const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), settings: read?.settings?.settings,
-    settingsError: Boolean(read?.settingsError), now, mainTz });
+  const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), card: read?.card, cardError: Boolean(read?.cardError), mainTz });
   const num = l.numbers?.[0];
+  const mode = numberWords(num, read?.goLive);
   return (
     <article className={`lc-card is-${st}`}>
       <div className="lc-card-top">
@@ -101,7 +110,7 @@ function LocationCard({ l, read, mainTz, several, onOpen, now }) {
         </div>
         <a className="lc-card-open" href={`#${l.id}`} onClick={(e) => { e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
         <div className="lc-card-num">
-          {num ? <><b>{formatPhone(num.e164)}</b> <span>{num.status === "active" ? "Number active" : "Number not active yet"}</span></> : <span>No number yet</span>}
+          {num ? <><b>{formatPhone(num.e164)}</b> <span>{mode}</span></> : <span>{mode || "No number yet"}</span>}
         </div>
       </div>
       <dl className="lc-rows">
@@ -109,7 +118,7 @@ function LocationCard({ l, read, mainTz, several, onOpen, now }) {
         {read && rows.map((r) => (
           <div key={r.label} className="lc-row">
             <dt>{r.label}</dt>
-            <dd className={r.tone ? `is-${r.tone}` : undefined}>{r.bar && <GoBar steps={r.bar} />}{r.text}</dd>
+            <dd className={r.tone ? `is-${r.tone}` : undefined}>{r.bar && <GoBar steps={r.bar} />}{r.text}{r.small && <small className="lc-small">{r.small}</small>}</dd>
           </div>
         ))}
       </dl>
@@ -138,7 +147,14 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
   const live = open.filter((l) => stateOf(l) === "live").length;
   const setup = open.filter((l) => stateOf(l) === "setup").length;
   const paused = open.filter((l) => stateOf(l) === "paused").length;
-  const [now] = useState(() => Date.now());
+  const cardsById = Object.fromEntries(open.map((l) => [l.id, reads[l.id]?.card]).filter(([, c]) => c));
+  const shown = sortCards(open, cardsById);
+  const allRead = open.every((l) => reads[l.id]);
+  const cardFailed = open.some((l) => reads[l.id]?.cardError);
+  const openNow = Object.values(cardsById).filter((c) => c.status === "active" && c.open_now?.open).length;
+  const waits = Object.values(cardsById).map((c) => waitingView(c.waiting)).filter(Boolean);
+  const waitTotal = waits.reduce((n, w) => n + w.total, 0), overdue = waits.reduce((n, w) => n + w.overdue, 0);
+  const backfill = waits.find((w) => w.backfill)?.backfill ?? "";
   const pending = (locs.requests?.items ?? []).filter((r) => r.status === "requested");
   const due = (locs.holds?.items ?? []).filter((h) => h.status === "decision_due");
 
@@ -183,8 +199,10 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
       <div className="lc-nums">
         <Tile label="Locations" value={av?.value ?? "?"} note={av?.note ?? "Couldn't load"} />
         <Tile label="Live" value={live} note={[setup ? `${setup} setting up` : "", paused ? `${paused} paused` : ""].filter(Boolean).join(", ") || "All live"} />
-        <Tile label="Open now" value="Not available yet" quiet note="Each in its own time zone" />
-        <Tile label="Waiting" value="Not available yet" quiet note="Callbacks due and calls needing a person" />
+        {!allRead ? <Tile label="Open now" value="…" note="Loading" /> : cardFailed ? <Tile label="Open now" value="?" note="Couldn't load" />
+          : <Tile label="Open now" value={openNow} note="Each on its own clock" />}
+        {!allRead ? <Tile label="Waiting" value="…" note="Loading" /> : cardFailed ? <Tile label="Waiting" value="?" note="Couldn't load" />
+          : <Tile label="Waiting" value={waitTotal} need={overdue > 0} note={overdue ? `${overdue} overdue` : "Callbacks due and calls needing a person"} small={backfill} />}
       </div>
       {av && (
         <div className="lc-allow">
@@ -211,7 +229,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
         </div>
       ))}
       <div className="lc-grid">
-        {open.map((l) => <LocationCard key={l.id} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} now={now} />)}
+        {shown.map((l) => <LocationCard key={l.id} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
       </div>
       {open.length === 0 && <p className="lc-muted">No open locations. A business always has one; if none shows, try again.</p>}
       <details className="lc-fold">
@@ -270,7 +288,7 @@ function HoldDialog({ h, open, terms, onClose, onDone }) {
 // ---------------------------------------------------------------------------------------------------------------------
 function AddPanel({ businessId, b, al, main, open, terms, onClose, onDone }) {
   const [step, setStep] = useState(1);
-  const [f, setF] = useState({ name: "", line1: "", city: "", state: "", postal: "", zone: main?.time_zone ?? b.timezone ?? "America/New_York", copy: "", reason: "" });
+  const [f, setF] = useState({ name: "", line1: "", city: "", state: "", postal: "", zone: main?.time_zone ?? b.timezone ?? "America/New_York", copy: "", num: "new", fwd: "", reason: "" });
   const [leave, setLeave] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -290,10 +308,10 @@ function AddPanel({ businessId, b, al, main, open, terms, onClose, onDone }) {
     if (f.reason.trim().length < 3) { setErr("Add what the business asked for. Nothing was changed."); return; }
     setBusy(true); setErr("");
     try {
-      const r = await api.add(businessId, f.name.trim(), f.zone, address, f.copy || null, f.reason.trim());
+      const r = await api.addWithNumber(businessId, f.name.trim(), f.zone, address, f.copy || null, f.num, f.num === "forward" ? f.fwd.trim() : null, f.reason.trim());
       onDone(r?.result === "requested"
-        ? `Sent for approval. The Zella Voice owner or partner approves ${f.name.trim()} as a paid location. Nothing was added or charged yet.`
-        : `${f.name.trim()} added. It isn't taking calls yet: its go live checks are to do.`);
+        ? `Sent for approval. The Zella Voice owner or partner approves ${f.name.trim()} as a paid location. Nothing was added or charged yet. Its number is chosen once it's approved.`
+        : `${f.name.trim()} added. It isn't taking calls yet: its go live checks are to do.${r?.number?.status === "waiting_for_order" ? " Its new number is waiting to be ordered." : r?.number?.status === "forward_unverified" ? " Its own number is recorded; a setup test call verifies forwarding." : ""}`);
     } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
   }
 
@@ -334,8 +352,15 @@ function AddPanel({ businessId, b, al, main, open, terms, onClose, onDone }) {
               <p className="lc-muted">Staff choose where they work on the People page. {terms.customers[0].toUpperCase() + terms.customers.slice(1)}, consent, templates and automations are shared by every location.</p>
             </>}
             {step === 3 && <>
-              <p className="lc-p">Every location answers on its own number.</p>
-              <div className="lc-note">The number is the first go live check once {f.name.trim() || "the location"} is added: a new Zella Voice number, which someone on the Zella Voice team approves, or the location's own number forwarded and verified by a test call. It is set on Phone & integrations, not here.</div>
+              <p className="lc-muted">Every location answers on its own number.</p>
+              <fieldset className="lc-choice">
+                <legend className="zs-sr-only">How {f.name.trim() || "the location"} gets its number</legend>
+                <label><input type="radio" name="num" checked={f.num === "new"} onChange={() => setF((x) => ({ ...x, num: "new" }))} /><b>New Zella Voice number</b>
+                  <small>It becomes a number order. A platform admin who manages numbers orders it, and the Zella Voice owner approves it.</small></label>
+                <label><input type="radio" name="num" checked={f.num === "forward"} onChange={() => setF((x) => ({ ...x, num: "forward" }))} /><b>Forward the location's own number</b>
+                  <small>The location keeps its number and forwards calls to Zella Voice. A setup test call verifies it later.</small></label>
+                {f.num === "forward" && <label className="lc-field"><span>Its number</span><input inputMode="tel" placeholder="+1 555 555 0190" value={f.fwd} onChange={set("fwd")} /></label>}
+              </fieldset>
             </>}
             {step === 4 && <>
               <dl className="lc-kv">
@@ -343,7 +368,7 @@ function AddPanel({ businessId, b, al, main, open, terms, onClose, onDone }) {
                 <div><dt>Address</dt><dd>{addressText(address)}</dd></div>
                 <div><dt>Time zone</dt><dd>{zoneWord(f.zone)}</dd></div>
                 <div><dt>Settings</dt><dd>{f.copy ? `Copied from ${open.find((l) => l.id === f.copy)?.name}` : "The business's, until changed here"}</dd></div>
-                <div><dt>Number</dt><dd>Set on its first go live check</dd></div>
+                <div><dt>Number</dt><dd>{f.num === "new" ? "New Zella Voice number" : `Forwarded ${f.fwd.trim() || "number"}`}</dd></div>
               </dl>
               <div className="lc-cost">
                 {paid ? <>
@@ -364,10 +389,11 @@ function AddPanel({ businessId, b, al, main, open, terms, onClose, onDone }) {
           <div className="lc-panel-foot">
             {step > 1 ? <button type="button" className="owner-secondary-button" onClick={() => setStep(step - 1)} disabled={busy}>Back</button> : <span />}
             {step < 4
-              ? <button type="button" className="owner-primary-button" onClick={() => setStep(step + 1)} disabled={step === 1 && !can1}>Continue</button>
+              ? <button type="button" className="owner-primary-button" onClick={() => setStep(step + 1)} disabled={(step === 1 && !can1) || (step === 3 && f.num === "forward" && !f.fwd.trim())}>Continue</button>
               : <button type="button" className="owner-primary-button" onClick={submit} disabled={busy}>{busy ? (paid ? "Sending…" : "Adding…") : paid ? "Send for approval" : "Add location"}</button>}
           </div>
           {step === 1 && !can1 && <p className="lc-panel-why">Add a name and an address to continue.</p>}
+          {step === 3 && f.num === "forward" && !f.fwd.trim() && <p className="lc-panel-why">Add the number it forwards to continue.</p>}
         </aside>
       </div>
     </DialogFocus>, document.body);
@@ -467,6 +493,13 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const differs = zoneDiffers(l.time_zone, mainTz);
   const abbr = differs ? zoneAbbr(l.time_zone) : "";
   const num = l.numbers?.[0];
+  const numberChoice = read?.goLive?.steps?.find((s) => s.step === "number")?.detail;
+  const card = read?.card;
+  const openV = openNowView(card?.open_now, abbr);
+  const waitV = waitingView(card?.waiting);
+  const staffV = staffView(card?.staff);
+  const callsV = callsView(card?.calls_today, now);
+  const cardBad = Boolean(read?.cardError);
   const canEdit = canManage && read?.settings?.can_edit === true && st !== "closed";
   const refresh = () => { setTick((x) => x + 1); locs.reload(); };
   const done = (text) => { setDialog(null); setNotice(text); refresh(); };
@@ -481,10 +514,14 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
 
   let next = null;
   if (st === "setup" && gl && !gl.main) {
-    const v = nextStepView(read.goLive, { name: l.name, number: num?.e164, numberActive: num?.status === "active", testCallsOn: gl.testCallsOn });
+    // the number step follows the location's number choice (zella_location_numbers.sql); the others, the step itself
+    const v = gl.next === "number" && (numberChoice || !num)
+      ? numberNext(numberChoice, { name: l.name, number: num?.e164, testCallsOn: gl.testCallsOn })
+      : nextStepView(read.goLive, { name: l.name, number: num?.e164, numberActive: num?.status === "active", testCallsOn: gl.testCallsOn });
     const act = { phone: () => onTab("phone"), transfers: () => setDialog({ kind: "transfers" }), greeting: () => setDialog({ kind: "greeting" }),
-      knowledge: () => setDialog({ kind: "knowledge" }), test_call: () => setDialog({ kind: "test_call" }), go_live: () => setDialog({ kind: "go_live" }) }[v.action];
-    const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live"].includes(v.action)));
+      knowledge: () => setDialog({ kind: "knowledge" }), test_call: () => setDialog({ kind: "test_call" }), go_live: () => setDialog({ kind: "go_live" }),
+      choose: () => setDialog({ kind: "choose" }), order: () => setDialog({ kind: "order" }) }[v.action];
+    const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live", "order", "choose"].includes(v.action)));
     next = <div className="lc-next"><div><h3>{v.title}</h3><p>{v.body}</p></div>{showBtn && <button type="button" className="owner-primary-button" onClick={act}>{v.button}</button>}</div>;
   } else if (st === "paused") {
     next = <div className="lc-next"><div><h3>Paused{l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</h3>
@@ -498,7 +535,6 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     ? <button type="button" className="lc-link" onClick={() => setDialog({ kind: "reset", key: k })}>Use the business's setting</button> : null;
   const editBtn = (k, text) => canEdit ? <button type="button" className="lc-link" onClick={() => setDialog({ kind: k })}>{text}</button> : null;
   const today = weekdayIn(l.time_zone, now);
-  const staff = gl?.steps?.find((s) => s.key === "staff");
   const texting = gl?.steps?.find((s) => s.key === "texting");
   const hoursV = setting("hours")?.value;
   const closures = setting("closures")?.value ?? [];
@@ -517,7 +553,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
           <h2>{l.name}</h2>
           <div className="lc-chips"><StateTag state={st} />{several && l.is_main && <span className="lc-tag is-plain">Main</span>}<span className="lc-tag is-plain">{zoneWord(l.time_zone)}</span></div>
           <div className="lc-bign">{num ? formatPhone(num.e164) : "No number yet"}</div>
-          {num && <div className="lc-hero-sub">{num.status === "active" ? "Number active" : "Number not active yet"}</div>}
+          {(num || numberChoice) && <div className="lc-hero-sub">{numberWords(num, read?.goLive)}</div>}
         </div>
         <div className="lc-hero-acts">
           <button type="button" className="owner-secondary-button" onClick={refresh}><Icon name="refresh" size="sm" />Refresh</button>
@@ -532,13 +568,15 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
         </ol>
       )}
       {next}
-      {st === "setup" && gl && !gl.main && !gl.testCallsOn && gl.next !== "test_call" && <div className="lc-warnline">Test call: blocked. The Setup test calls switch is off, so no test call can be placed to {num ? formatPhone(num.e164) : "its number"}. {l.name} can't go live until it's on. Only the Zella Voice owner and partner switch it on.</div>}
-      {st === "setup" && staff?.tone === "warn" && <div className="lc-warnline">No staff can be booked in the business yet. {l.name} can still go live: it answers and takes messages, with no {terms.appointments} until staff are added.</div>}
+      {st === "setup" && gl && !gl.main && !gl.testCallsOn && gl.next !== "test_call" && !(gl.next === "number" && numberChoice === "forward_unverified") && <div className="lc-warnline">Test call: blocked. The Setup test calls switch is off, so no test call can be placed to {num ? formatPhone(num.e164) : "its number"}. {l.name} can't go live until it's on. Only the Zella Voice owner and partner switch it on.</div>}
+      {st === "setup" && card?.staff && Number(card.staff.bookable) === 0 && <div className="lc-warnline">No one can be booked at {l.name} yet. It can still go live: it answers and takes messages, with no {terms.appointments} until staff are added.</div>}
       <div className="lc-nums">
-        <Tile label="Open now" value="Not available yet" quiet note={todayLine(hoursV, l.time_zone, now, abbr, st)} />
-        <Tile label="Calls today" value="Not available yet" quiet note={st === "setup" ? "Not live yet" : "Calls by location come later"} />
-        <Tile label="Waiting" value="Not available yet" quiet note="Callbacks due and calls needing a person" />
-        <Tile label="Staff" value={staff ? staff.count : "?"} note={staff ? "In the business, not yet linked to locations" : l.is_main ? "See People" : "Couldn't load"} />
+        {[["Open now", openV && { value: openV.value, note: openV.note }],
+          ["Calls today", callsV && { value: callsV.value, note: st === "setup" ? "Not live yet" : callsV.note }],
+          ["Waiting", waitV && { value: waitV.total, note: waitV.overdue ? waitV.overdueText : waitV.text, need: waitV.overdue > 0, small: waitV.backfill }],
+          ["Staff", staffV && { value: staffV.value, note: staffV.note }]].map(([label, v]) => (v
+          ? <Tile key={label} label={label} value={v.value} note={v.note} need={v.need} small={v.small} />
+          : <Tile key={label} label={label} value={cardBad ? "?" : "…"} note={cardBad ? "Couldn't load" : "Loading"} />))}
       </div>
       {read?.settingsError && <div className="lc-errline" role="alert">{l.name}'s settings couldn't load. Nothing has changed. <button type="button" className="lc-link" onClick={refresh}>Try again</button></div>}
       {settings && (
@@ -566,15 +604,26 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
           <section className="lc-scard"><div className="lc-scard-h"><h3>Location knowledge</h3>{chip("knowledge")}</div>
             {Array.isArray(know) && know.length ? <dl className="lc-kv is-stack">{know.map((k) => <div key={k.question}><dt>{k.question}</dt><dd>{k.answer}</dd></div>)}</dl> : <p className="lc-muted">No answers about {l.name} yet. Only answers written here are used for this location.</p>}
             <div className="lc-acts">{editBtn("knowledge", Array.isArray(know) && know.length ? "Edit location knowledge" : "Add location knowledge")}</div></section>
+          <section className="lc-scard"><div className="lc-scard-h"><h3>Staff</h3></div>
+            {staffV ? <>
+              <p>{staffV.text}.{staffV.onlyHere ? ` ${staffV.onlyHere} work only here; the others work at every location.` : " Everyone works at every location."}</p>
+              <p className="lc-muted">Someone who works at two locations can't be booked at both at once.</p>
+            </> : <p className="lc-muted">{cardBad ? "Staff couldn't load." : "Loading staff"}</p>}
+            <div className="lc-acts">{canEdit && <button type="button" className="lc-link" onClick={() => setDialog({ kind: "staff" })}>Change who works here</button>}</div></section>
           <section className="lc-scard"><div className="lc-scard-h"><h3>Address and time zone</h3>{chip("address")}</div>
             <p>{addressText(addr) || "No address saved"}</p><p>{zoneWord(l.time_zone)}</p>
             {differs && <p className="lc-warnline">{zoneWord(l.time_zone)}, not Main's {zoneWord(mainTz)}. Times for {l.name} show {abbr} on admin screens.</p>}
             <div className="lc-acts">{bizLink("address")}</div></section>
         </div>
       )}
-      <section className="lc-scard"><div className="lc-scard-h"><h3>Waiting at {l.name}</h3><span className="lc-muted">Oldest due first</span></div>
-        <p className="lc-muted">Not available yet: callbacks and calls aren't read by location yet. They show on Calls for the whole business.</p>
-        <div><button type="button" className="lc-link" onClick={() => onTab("calls")}>Open Calls</button></div></section>
+      <section className="lc-scard"><div className="lc-scard-h"><h3>Waiting at {l.name}</h3></div>
+        {waitV ? <>
+          <p className={waitV.overdue ? "lc-hot" : undefined}>{waitV.text}{waitV.overdue ? `, ${waitV.overdueText}` : ""}.</p>
+          {waitV.backfill && <p className="lc-small">{waitV.backfill}</p>}
+          {waitV.total === 0 && st === "setup" && <p className="lc-muted">Callbacks and calls that need a person show here once {l.name} is live.</p>}
+        </> : <p className="lc-muted">{cardBad ? "Couldn't load what's waiting. Nothing has changed." : "Loading"}</p>}
+        <div><button type="button" className="lc-link" onClick={() => onTab("calls")}>See them in Calls</button></div></section>
+      <History l={l} abbr={abbr} />
 
       {dialog?.kind === "pause" && <PauseDialog l={l} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "rename" && <RenameDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
@@ -588,17 +637,96 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
         onClose={() => setDialog(null)} onRun={(r) => api.goLiveNow(l.id, r)} onDone={() => done(`${l.name} is live.`)} />}
       {dialog?.kind === "reset" && <ReasonDialog title="Use the business's setting?" lines={[`${l.name} goes back to the business's setting. What was changed here is removed.`]} button="Use the business's setting" terms={terms}
         onClose={() => setDialog(null)} onRun={(r) => api.resetSetting(l.id, dialog.key, r)} onDone={() => done(`${l.name} uses the business's setting again.`)} />}
+      {dialog?.kind === "staff" && <StaffDialog l={l} businessId={b.id} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === "choose" && <ChooseNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === "order" && <OrderNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
       {["greeting", "transfers", "knowledge"].includes(dialog?.kind) && <SettingDialog l={l} kind={dialog.kind} value={setting(dialog.kind)?.value} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
     </div>
   );
 }
 
-const todayLine = (hours, tz, now, abbr, st) => {
-  if (st === "paused") return "Paused, answering as closed";
-  if (!Array.isArray(hours)) return "Hours not set";
-  const w = weekRows(hours, abbr).find((r) => r.weekday === weekdayIn(tz, now));
-  return w?.text === "Closed" ? "Closed today" : `Today ${w?.text ?? ""}`;
-};
+// A location's history of changes (zella_location_history): folded, 10 at a time, newest first
+function History({ l, abbr }) {
+  const [state, setState] = useState({ items: [], next: null, status: "idle", error: "" });
+  const load = (before) => {
+    setState((x) => ({ ...x, status: "loading" }));
+    api.history(l.id, before).then((r) => setState((x) => ({ items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: r?.next_before ?? null, status: "ready", error: "" })),
+      (e) => setState((x) => ({ ...x, status: "error", error: errorWords(e.code) })));
+  };
+  return (
+    <details className="lc-fold" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
+      <summary>History of changes</summary>
+      <div className="lc-list">
+        {state.status === "loading" && !state.items.length && <p className="lc-muted" role="status">Loading the history</p>}
+        {state.status === "error" && <p className="lc-errline" role="alert">The history couldn't load. {state.error} <button type="button" className="lc-link" onClick={() => load(null)}>Try again</button></p>}
+        {state.status === "ready" && !state.items.length && <p className="lc-muted">No changes recorded for {l.name} yet.</p>}
+        {state.items.map((h, i) => { const r = historyRow(h, l.time_zone, abbr); return <div key={`${h.at}${i}`} className="lc-li"><div><b>{r.title}</b><small>{r.meta}</small></div></div>; })}
+        {state.next && <div><button type="button" className="lc-link" disabled={state.status === "loading"} onClick={() => load(state.next)}>{state.status === "loading" ? "Loading…" : "Show older changes"}</button></div>}
+      </div>
+    </details>
+  );
+}
+
+// "Change who works here": each bookable staff member works at every location, or only here (zella_staff_locations_set;
+// no rows = every location). The server has no read of each person's current links yet, so a person left on "Keep as
+// it is" is not changed.
+function StaffDialog({ l, businessId, terms, onClose, onDone }) {
+  const [staff, setStaff] = useState(null);
+  const [err, setErr] = useState("");
+  const [pick, setPick] = useState({});
+  useEffect(() => {
+    callOwnerFunction("setup_load", { businessId }).then((r) => setStaff(r?.team ?? r?.setup?.team ?? []), (e) => setErr(errorWords(e?.message)));
+  }, [businessId]);
+  const changed = Object.entries(pick).filter(([, v]) => v !== "keep");
+  return (
+    <ReasonDialog title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} ready={changed.length > 0}
+      onRun={async (r) => { for (const [id, v] of changed) await api.staffSet(id, v === "here" ? [l.id] : [], r); return changed.length; }}
+      onDone={(n) => onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`)}>
+      <p className="lc-muted">Someone who works at every location can be booked at any of them, never at two at once.</p>
+      {err && <div className="owner-form-error" role="alert">The team couldn't load. {err}</div>}
+      {!staff && !err && <p className="lc-muted" role="status">Loading the team</p>}
+      {staff?.length === 0 && <p className="lc-muted">No staff yet. Add them on the setup's Team step.</p>}
+      {staff?.map((s) => (
+        <label key={s.id} className="lc-field"><span>{s.name}</span>
+          <select value={pick[s.id] ?? "keep"} onChange={(e) => setPick({ ...pick, [s.id]: e.target.value })}>
+            <option value="keep">Keep as it is</option><option value="here">Works only at {l.name}</option><option value="all">Works at every location</option>
+          </select></label>
+      ))}
+    </ReasonDialog>
+  );
+}
+
+// choose how a location gets its number (zella_location_number_choose)
+function ChooseNumberDialog({ l, terms, onClose, onDone }) {
+  const [mode, setMode] = useState("new");
+  const [fwd, setFwd] = useState("");
+  return (
+    <ReasonDialog title={`How ${l.name} gets its number`} button="Save the choice" terms={terms} onClose={onClose} ready={mode === "new" || Boolean(fwd.trim())}
+      onRun={(r) => api.numberChoose(l.id, mode, mode === "forward" ? fwd.trim() : null, r)}
+      onDone={() => onDone(mode === "new" ? `${l.name} gets a new Zella Voice number. It's waiting to be ordered.` : `${l.name} forwards its own number. A setup test call verifies it.`)}>
+      <fieldset className="lc-choice">
+        <legend className="zs-sr-only">The number</legend>
+        <label><input type="radio" name="cn" checked={mode === "new"} onChange={() => setMode("new")} data-autofocus /><b>New Zella Voice number</b><small>Ordered through Number orders; the Zella Voice owner approves it.</small></label>
+        <label><input type="radio" name="cn" checked={mode === "forward"} onChange={() => setMode("forward")} /><b>Forward the location's own number</b></label>
+        {mode === "forward" && <label className="lc-field"><span>Its number</span><input inputMode="tel" placeholder="+1 555 555 0190" value={fwd} onChange={(e) => setFwd(e.target.value)} /></label>}
+      </fieldset>
+    </ReasonDialog>
+  );
+}
+
+// order the chosen new number (zella_location_number_order; telephony.manage, approved by the owner on Number orders)
+function OrderNumberDialog({ l, terms, onClose, onDone }) {
+  const [number, setNumber] = useState("");
+  const [key] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null));
+  return (
+    <ReasonDialog title={`Order ${l.name}'s new number`} lines={["The order waits for the Zella Voice owner's approval. Nothing is bought until then."]} button="Send the order" terms={terms}
+      onClose={onClose} ready={Boolean(number.trim()) && Boolean(key)} onRun={(r) => api.numberOrder(l.id, number.trim(), r, key)}
+      onDone={() => onDone(`Order sent for ${formatPhone(number.trim())}. It lands at ${l.name} once it's approved and added.`)}>
+      <label className="lc-field"><span>The number to order</span><input inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 555 0190" data-autofocus />
+        <small>A US number, chosen from the provider's available numbers.</small></label>
+    </ReasonDialog>
+  );
+}
 
 function RenameDialog({ l, terms, onClose, onDone }) {
   const [name, setName] = useState(l.name);
