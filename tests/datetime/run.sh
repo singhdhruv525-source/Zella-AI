@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates zella_calendar_all_day)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -107,6 +107,38 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F4: the AI can't book Sunset-style 17:00 on the Los Angeles day off (the block covers 15 Mar 17:00-19:00 PDT)" \
     "insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}3', 1, '09:00', '19:00');
      select count(*) from public.zella_available_slots('${B}3', timestamptz '2027-03-16 00:00+00', timestamptz '2027-03-16 02:00+00', 30, null, 30, 10)" 0
+
+  # ---- F6: hours past midnight, slots that cross midnight, the skipped and the repeated hour
+  as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | tail -1; }
+  t "[$1] F6: a bar can store 18:00 to 02:00 (closing after midnight; was refused by closes > opens)" \
+    "insert into public.business_hours (business_id, weekday, opens, closes) select '${B}7', d, '18:00', '02:00' from generate_series(0, 6) d; select count(*) from public.business_hours where business_id = '${B}7'" 7
+  [ "$(as 7 "select public.zella_save_business_hours('${B}7', (select jsonb_agg(jsonb_build_object('weekday', d, 'opens', '18:00', 'closes', '02:00')) from generate_series(0, 6) d))")" = 7 ] \
+    && ok "[$1] F6: saved through the owner's screen function: 7 rows" || bad "[$1] F6 save: $(as 7 "select public.zella_save_business_hours('${B}7', (select jsonb_agg(jsonb_build_object('weekday', d, 'opens', '18:00', 'closes', '02:00')) from generate_series(0, 6) d))")"
+  [ "$(as 7 "select public.zella_save_business_hours('${B}7', '[{\"weekday\": 1, \"opens\": \"09:00\", \"closes\": \"09:00\"}]')")" = CLOSES_BEFORE_OPENS ] \
+    && ok "[$1] F6: the same opening and closing time is still refused" || bad "[$1] F6 equal times"
+  [ "$(as 7 "select public.zella_save_business_hours('${B}7', '[{\"weekday\": 6, \"opens\": \"22:00\", \"closes\": \"02:00\"}, {\"weekday\": 0, \"opens\": \"01:00\", \"closes\": \"09:00\"}]')")" = HOURS_OVERLAP ] \
+    && ok "[$1] F6: Saturday 22:00-02:00 and Sunday 01:00-09:00 overlap across midnight and the week's end: refused" || bad "[$1] F6 overlap across midnight"
+  t "[$1] F6: the bar offers 23:00, 23:30, 00:00, 00:30, 01:00 and 01:30 on Friday night (none ends after 02:00)" \
+    "select string_agg(to_char(slot_start at time zone 'America/Chicago', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}7', timestamptz '2027-03-20 04:00+00', timestamptz '2027-03-20 09:00+00', 30, null, 30, 20)" \
+    "23:00 23:30 00:00 00:30 01:00 01:30"
+  t "[$1] F6: a 24/7 locksmith offers 23:30 to 00:30 (was never offered: no slot crossed midnight)" \
+    "select to_char(slot_start at time zone 'America/New_York', 'HH24:MI') || '-' || to_char(slot_end at time zone 'America/New_York', 'HH24:MI') from public.zella_available_slots('${B}6', timestamptz '2027-03-20 03:30+00', timestamptz '2027-03-20 04:00+00', 60, null, 30, 1)" \
+    "23:30-00:30"
+  t "[$1] F6: the bar is open at Saturday 01:00 (Friday's hours) and closed at 03:00, opening again at 18:00" \
+    "select (public.zella_business_open('${B}7', timestamptz '2027-03-20 06:00+00') ->> 'open') || ' ' || (public.zella_business_open('${B}7', timestamptz '2027-03-20 08:00+00') ->> 'open') || ' '
+            || to_char((public.zella_business_open('${B}7', timestamptz '2027-03-20 08:00+00') ->> 'next_open')::timestamptz at time zone 'America/Chicago', 'Dy HH24:MI')" \
+    "true false Sat 18:00"
+  q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}7', date '2027-03-27', date '2027-03-27', 'Private party')" > /dev/null
+  t "[$1] F6: closed on Saturday 27 Mar: Friday night's hours still run to 02:00 Saturday, Saturday night's don't start" \
+    "select (public.zella_business_open('${B}7', timestamptz '2027-03-27 06:30+00') ->> 'open') || ' ' || (public.zella_business_open('${B}7', timestamptz '2027-03-28 00:00+00') ->> 'reason')" \
+    "true holiday"
+  t "[$1] F6: spring forward, 24/7 New York: 01:00, 01:30, then 03:00, 03:30 EDT; nothing at the 02:00 to 03:00 that doesn't exist" \
+    "select string_agg(to_char(slot_start at time zone 'America/New_York', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}6', timestamptz '2027-03-14 06:00+00', timestamptz '2027-03-14 07:30+00', 30, null, 30, 20)" \
+    "01:00 01:30 03:00 03:30"
+  t "[$1] F6: a picked 02:30 on 14 Mar (doesn't exist) is 03:30 EDT, never 01:30 EST; the repeated 01:30 on 7 Nov is the second one, EST (the stated choice, the same in the browser)" \
+    "select to_char(public.zella_business_moment('${B}1', timestamp '2027-03-14 02:30') at time zone 'UTC', 'HH24:MI') || ' ' || to_char(public.zella_business_moment('${B}1', timestamp '2027-11-07 01:30') at time zone 'UTC', 'HH24:MI')" \
+    "07:30 06:30"
 
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
     and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant') and has_function_privilege(r, p.oid, 'execute')")

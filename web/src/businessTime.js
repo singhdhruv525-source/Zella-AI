@@ -98,14 +98,21 @@ export function timeAgoLabel(value) {
   return formatRelative(value) || "None";
 }
 
-// "2026-10-30" + "14:00" in the business's zone → the exact instant.
+// "2026-10-30" + "14:00" in the business's zone → the exact instant, read the way the database reads it (F6):
+// a wall time the clocks skip (02:30 on 14 Mar 2027 in New York) is read forward (03:30 EDT), and a wall time that
+// happens twice (01:30 on 7 Nov 2027) is the second one (01:30 EST). Of the offsets a day before and a day after, the
+// one that gives back this wall time is used; when both do, or neither does, the later instant.
 export function zonedDateTime(dateStr, timeStr, timeZone) {
   const [year, month, day] = dateStr.split("-").map(Number);
   const [hour, minute] = timeStr.split(":").map(Number);
   const guess = Date.UTC(year, month - 1, day, hour, minute);
-  let instant = guess - zoneOffset(new Date(guess), timeZone);
-  instant = guess - zoneOffset(new Date(instant), timeZone);
-  return new Date(instant);
+  const DAY = 24 * 3600 * 1000;
+  const candidates = [...new Set([guess - zoneOffset(new Date(guess - DAY), timeZone), guess - zoneOffset(new Date(guess + DAY), timeZone)])];
+  const fits = candidates.filter((c) => {
+    const p = zonedParts(new Date(c), timeZone);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) === guess;
+  });
+  return new Date(fits.length === 1 ? fits[0] : Math.max(...candidates));
 }
 
 // Today's date in the zone as "YYYY-MM-DD" (for date inputs).

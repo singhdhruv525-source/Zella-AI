@@ -43,6 +43,8 @@ def recreate(src, dst):
 
 
 def edit(text, edits, sig):
+    if callable(edits):
+        return edits(text)
     for old, new in edits:
         n = text.count(old)
         if n != 1:
