@@ -2483,6 +2483,26 @@ lock, tested with two bookings racing for one table); they have no exclusion con
 Decided by the owner (2 Dec 2026): AA17, "book anyway" is off by default and only the business owner turns it on, each
 use recorded; AA18, a paused location still counts against the plan and still bills.
 
+### 26.2 The Locations screens (2 Dec 2026; approved mock-up MA2, branch `claude/locations-ui`)
+
+The admin web app calls only the functions above, as the signed in platform admin (`web/src/business/locationsApi.js`);
+every rule, count and refusal comes from the database (NN-6, ARC-2). Words and order are pure and tested
+(`web/src/business/locations.js`, `web/tests/locations.test.mjs`).
+
+| Place | What it shows | Reads and writes |
+|---|---|---|
+| Business page, Set up, **Locations** (`/businesses/<id>/locations`) | First in Set up, only when `zella_location_allowance` says the switch is on for the business and its plan allows more than one, or it already has more than one (REQ-LOC-01: Core and a switched off business see nothing new). Rail hint "1 not live" or a quiet "1 of 3". Header with Add location (or why not), four tiles, the allowance strip, paid requests waiting for approval, number holds due, cards sorted by what needs action first (setting up, live, paused; inside a group the server's order), closed locations | `zella_location_allowance`, `zella_locations_list`, `zella_location_number_holds`, `zella_location_requests`, and per card `zella_location_go_live_state` and `zella_location_settings` |
+| One location (`/businesses/<id>/locations/<locationId>`) | Hero in the state's tint, the ten go-live steps in the server's order, the next step with the one action a function exists for, each setting marked "Same as the business" or "Changed here" (AA10), the time zone word only when it differs from Main's | Writes: `zella_location_setting_set` (greeting, transfers, location knowledge), `_setting_reset`, `_rename`, `_make_main`, `_pause`, `_resume`, `_test_call_request` (only while Setup test calls is on, AA6), `_go_live` |
+| Add location (side panel, 4 steps) | Name and place, where settings start from, the number (set on its first go-live check), the cost from the allowance; within the plan "Add location", past it "Send for approval" (AA1, AA3) | `zella_location_add` |
+| Close location (`/businesses/<id>/locations/<locationId>/close`) | Full page flow with a typed confirmation (SEC-18): what is affected, appointments, the 30 day number hold (LO13), people who work only there, confirm | `zella_member_locations`, `_member_locations_set`, `_make_main`, `_close` |
+| Setup wizard, **Locations** step | After Plan and pricing and Add ons (D2), only when the allowance allows more than one; adds the others on Save and continue | `zella_location_allowance`, `_locations_list`, `_location_add` |
+| Businesses desk and platform Overview | Only the pilot business can have more than one location (LO14), so both read its list once: the row says "3 locations" and "Live, 1 location not live"; the preview lists its locations; the Overview card shows businesses with several, locations live and those still setting up after 7 days (D3) | `zella_location_pilot_state`, `zella_locations_list` |
+
+Not on the screens yet, because no function returns it: open now, calls today, waiting callbacks and calls per
+location, staff per location, a location's history of changes, moving appointments or callbacks while closing (the
+server refuses the close while any are left), choosing the number while adding, and editors for hours, closed days,
+services and address. These show as "Not available yet" or plain words, never as 0 (UX-1).
+
 ## 27. Role and permission matrix (business roles)
 
 ✓ = allowed · R = read only · A = only items assigned to them or their team · — = not allowed.

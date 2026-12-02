@@ -1,0 +1,99 @@
+// The Locations screens' only way to the server: the database functions of sql/zella_locations.sql,
+// zella_location_lifecycle.sql, zella_location_go_live.sql and zella_location_pilot.sql, called as the signed in admin.
+// Each one authorizes the caller first (businesses.view to read, businesses.manage and a reason to change, a two step
+// sign in) and decides everything (NN-6, ARC-2). A refusal is thrown with its stable code (DB-12); the screens put it
+// into words with errorWords (locations.js).
+import { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "../supabase";
+
+export async function locRpc(name, args = {}) {
+  let res;
+  try { res = await supabase.rpc(name, args); } catch { throw Object.assign(new Error("network"), { code: "network" }); }
+  if (res.error) {
+    const msg = String(res.error.message ?? "");
+    const code = /^[A-Z][A-Z0-9_]{2,}$/.test(msg.trim()) ? msg.trim() : res.error.code === "PGRST202" ? "PGRST202" : /fetch|network/i.test(msg) ? "network" : msg;
+    throw Object.assign(new Error(code), { code, detail: res.error.details ?? "" });
+  }
+  return res.data;
+}
+
+export const api = {
+  allowance: (b) => locRpc("zella_location_allowance", { p_business: b }),
+  list: (b) => locRpc("zella_locations_list", { p_business: b, p_limit: 50, p_offset: 0 }),
+  settings: (l) => locRpc("zella_location_settings", { p_location: l }),
+  goLive: (l) => locRpc("zella_location_go_live_state", { p_location: l }),
+  holds: (b) => locRpc("zella_location_number_holds", { p_business: b }),
+  requests: (b) => locRpc("zella_location_requests", { p_business: b }),
+  members: (b) => locRpc("zella_member_locations", { p_business: b }),
+  pilot: () => locRpc("zella_location_pilot_state"),
+  add: (b, name, tz, address, copyFrom, reason) => locRpc("zella_location_add", { p_business: b, p_name: name, p_time_zone: tz, p_address: address, p_copy_from: copyFrom, p_reason: reason }),
+  rename: (l, name, reason) => locRpc("zella_location_rename", { p_location: l, p_name: name, p_reason: reason }),
+  pause: (l, until, reason) => locRpc("zella_location_pause", { p_location: l, p_until: until, p_reason: reason }),
+  resume: (l, reason) => locRpc("zella_location_resume", { p_location: l, p_reason: reason }),
+  makeMain: (l, reason) => locRpc("zella_location_make_main", { p_location: l, p_reason: reason }),
+  close: (l, typed, reason) => locRpc("zella_location_close", { p_location: l, p_confirm_name: typed, p_reason: reason }),
+  setSetting: (l, key, value, reason) => locRpc("zella_location_setting_set", { p_location: l, p_key: key, p_value: value, p_reason: reason }),
+  resetSetting: (l, key, reason) => locRpc("zella_location_setting_reset", { p_location: l, p_key: key, p_reason: reason }),
+  memberSet: (m, ids, reason) => locRpc("zella_member_locations_set", { p_member: m, p_locations: ids, p_reason: reason }),
+  testCall: (l, reason) => locRpc("zella_location_test_call_request", { p_location: l, p_reason: reason }),
+  goLiveNow: (l, reason) => locRpc("zella_location_go_live", { p_location: l, p_reason: reason }),
+  cancelRequest: (r, reason) => locRpc("zella_location_request_cancel", { p_request: r, p_reason: reason }),
+  decideNumber: (h, choice, target, reason) => locRpc("zella_location_number_decide", { p_hold: h, p_choice: choice, p_target: target, p_reason: reason }),
+};
+
+// The business's allowance and locations, read together. A reload that fails keeps what was shown with a "stale" note
+// (UX-1): status is loading, ready, error (nothing to show) or stale (last data plus the time it failed).
+export function useLocations(businessId) {
+  const [s, setS] = useState({ status: "loading", allowance: null, list: null, holds: null, requests: null, at: null, failedAt: null, error: "" });
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  const load = useCallback(async () => {
+    try {
+      const [allowance, list] = await Promise.all([api.allowance(businessId), api.list(businessId)]);
+      // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
+      const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
+      if (live.current) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
+    } catch (e) {
+      if (live.current) setS((x) => (x.list ? { ...x, status: "stale", failedAt: Date.now(), error: e.code } : { ...x, status: "error", error: e.code }));
+    }
+  }, [businessId]);
+  useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
+  return { ...s, reload: load };
+}
+
+// Per location reads for the cards and the detail: go-live state and settings, each with its own failure (a card whose
+// read failed says so; the others still show).
+export function useLocationReads(ids, tick = 0) {
+  const [reads, setReads] = useState({});
+  const key = (ids ?? []).join(",");
+  useEffect(() => {
+    let on = true;
+    (ids ?? []).forEach((id) => {
+      Promise.allSettled([api.goLive(id), api.settings(id)]).then(([g, st]) => {
+        if (!on) return;
+        setReads((r) => ({ ...r, [id]: {
+          goLive: g.status === "fulfilled" ? g.value : null, goLiveError: g.status === "rejected" ? g.reason?.code || "error" : "",
+          settings: st.status === "fulfilled" ? st.value : null, settingsError: st.status === "rejected" ? st.reason?.code || "error" : "" } }));
+      });
+    });
+    return () => { on = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, tick]);
+  return reads;
+}
+
+// The Locations pilot (LO14): only the pilot business can have more than one location, so the Businesses desk and the
+// platform Overview read its list once. Not on this server, not allowed or switched off: null (nothing shown).
+export function usePilotLocations() {
+  const [s, setS] = useState(null);
+  useEffect(() => {
+    let on = true;
+    api.pilot().then(async (p) => {
+      if (!p?.business_id) return;
+      const list = await api.list(p.business_id);
+      if (on) setS({ pilot: p, list });
+    }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  return s;
+}

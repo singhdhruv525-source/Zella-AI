@@ -504,3 +504,20 @@ loaded last from `web/src/main.jsx`).
 
 Guided by unslop by @heydamir (CC BY 4.0).
 
+## Locations screens (approved mock-up MA2, 2 Dec 2026)
+
+`web/src/business/locations.css` (`.lc-*`), used by `LocationsTab.jsx`, `LocationClose.jsx`, `LocationsOverview.jsx`
+and `wizard/LocationsStep.jsx`. Tokens only.
+
+| Part | Look |
+| --- | --- |
+| State | Each state has a tint and always its word: Live `--zella-success-bg`, Setting up `--zella-warning-bg`, Needs you `--zella-primary-soft`, Paused `--zella-subtle`. Closed locations sit in their own folded list. |
+| Location card | Tinted top (state chip, Main chip only with 2 or more, zone chip only when the zone differs from Main's, name as the card's one link, number), then label and value rows: Today, Go live (a bar of done parts plus "4 of 10 done, next: number"), Waiting, Texting. Two per row from 1100 px, one below. |
+| Tiles | Four white tiles, 32px values. A value the server doesn't send yet is "Not available yet" in quiet 16px text, never 0. |
+| Allowance strip | The plan tint (`--zella-plan-apex-*`): one slot per included location, dashed when free, darker for an extra, "+ $39" when there is no most, and the same in words. |
+| Setting chip | "Same as the business" (neutral) or "Changed here" (plan tint), with "Use the business's setting" as a text action. |
+| Go-live stepper | Ten steps in the server's order with Done, Next (danger), To do, Warning (amber) and "Blocked, switch off" (amber stripes). Scrolls inside itself on a phone. |
+| Add location | A right side panel (560px, full width under 860px) with a four part step bar, a sticky foot, an unsaved changes guard on Close and Escape. |
+| Close location | The setup builder's three columns (steps, the step, "What happens"); under 860px the steps become "Step 2 of 5" and the summary moves under the step. Danger button only on the last step, after the typed name. |
+| Dialogs | One pattern (`LocDialog`): drag strip, title, the consequences as a check and cross list, a required reason, Cancel and the action. Focus moves in, stays in and returns; Escape closes the top one. |
+

@@ -19,6 +19,9 @@ import {
   legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote,
 } from "./businessList";
 import "./BusinessesPage.css";
+import { usePilotLocations } from "./business/locationsApi";
+import { deskLocations } from "./business/locations.js";
+import { navigate } from "./router";
 
 const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -136,6 +139,9 @@ const onWideChange = (cb) => {
 const useWide = () => useSyncExternalStore(onWideChange, wideNow, () => false);
 
 export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup }) {
+  // a business with 2 or more locations (only the Locations pilot can have them, LO14) says so on its row and preview
+  const pilotLocs = usePilotLocations();
+  const locsOf = (id) => (pilotLocs?.pilot.business_id === id ? pilotLocs : null);
   const { list, loading, error, loadedAt, filters, setFilters, clearFilters, setPage, pageable, reload } = state;
   const wide = useWide();
   const [chosenId, setChosenId] = useState(null);
@@ -274,7 +280,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
             <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading businesses…</strong><p>This takes a moment.</p></div>
           ) : list.rows.length ? (
             <ul className="sp-blist" role="list" ref={listBox} onKeyDown={move}>
-              {list.rows.map((b) => <DeskRow key={b.id} b={b} chosen={wide && b.id === shownId} onChoose={() => choose(b)} />)}
+              {list.rows.map((b) => <DeskRow key={b.id} b={b} loc={deskLocations(locsOf(b.id)?.list)} chosen={wide && b.id === shownId} onChoose={() => choose(b)} />)}
             </ul>
           ) : (
             <div className="owner-empty-state">
@@ -305,7 +311,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         </section>
 
         {wide && (shown ? (
-          <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup} />
+          <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup}
+            locations={deskLocations(locsOf(shown.id)?.list) ? locsOf(shown.id).list : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
         ) : loadedAt && list.rows.length > 0 && (
           <section className="sp-preview sp-preview-empty" aria-label="Business preview">
             <p className="sp-preview-msg">Choose a business to see its journey, next step and latest activity.</p>
@@ -336,7 +343,7 @@ function footerText({ list, loading, loadedAt, filtered, stats, stale }) {
 
 // One business in the desk's list: its industry badge, name, industry, its top problem, and its stage. chosen: shown in
 // the preview (aria-current); on a narrower screen choosing it opens the business.
-function DeskRow({ b, chosen, onChoose }) {
+function DeskRow({ b, loc, chosen, onChoose }) {
   const stage = stageCell(b);
   const problems = problemSummary(b.problems);
   const top = problems.count ? (b.problems?.items?.[0]?.title ?? problems.label) : null;
@@ -346,10 +353,11 @@ function DeskRow({ b, chosen, onChoose }) {
         <IndustryBadge identity={identityOf(b)} name={b.name} />
         <span className="sp-brow-text">
           <b>{b.name}</b>
-          <small>{b.industry_name ?? "No industry"}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
+          <small>{b.industry_name ?? "No industry"}{loc ? `, ${loc.countText}` : ""}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
           {top && <small className="sp-brow-problem">{top}</small>}
         </span>
-        {b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
+        {b.stage === "live" && !b.cancelling && loc?.notLive ? <Pill tone="warning">{loc.statusText}</Pill>
+          : b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
       </button>
     </li>
   );

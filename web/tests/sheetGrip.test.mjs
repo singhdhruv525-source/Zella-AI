@@ -25,5 +25,7 @@ test("each sheet dialog in the app has a drag strip as its first child", () => {
     });
   }
   // 18: the Verification desk's reject dialog (admin/VerificationDesk.jsx, 1 Dec 2026)
-  assert.equal(found.length, 18, `sheet dialogs found: ${found.join(", ")}`);
+  // 19: PR #167 and PR #177 merged together keep each one's sheet dialogs (the count was 18 on each branch)
+  // 20: the Locations dialogs (business/LocationsTab.jsx LocDialog: pause, rename, resume and the others, 2 Dec 2026)
+  assert.equal(found.length, 20, `sheet dialogs found: ${found.join(", ")}`);
 });

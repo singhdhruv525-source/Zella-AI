@@ -10,7 +10,7 @@ export const SETUP_GROUPS = Object.freeze([
   { name: "Owner", steps: ["owner"] },
   { name: "Phone number", steps: ["integrations"] },
   { name: "AI receptionist", steps: ["receptionist", "operations", "team"] },
-  { name: "Before calls", steps: ["automations", "crm", "plan", "review"] },
+  { name: "Before calls", steps: ["automations", "crm", "plan", "addons", "locations", "review"] },
 ]);
 
 // The step's own label, with "and" for the ampersand (as the Businesses list says it)

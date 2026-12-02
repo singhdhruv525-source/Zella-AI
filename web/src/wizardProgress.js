@@ -16,8 +16,15 @@ export const WIZARD_STEPS = [
   { key: "automations", label: "Automations" },
   { key: "crm", label: "CRM setup", optional: true },
   { key: "plan", label: "Plan & pricing" },
+  // after the plan, because what they offer depends on it: the add ons the plan allows (owner decision O7, PR #177) and,
+  // only when the server says the business can have more than one location, Locations (approved mock-up MA2, D2)
+  { key: "addons", label: "Add ons", optional: true },
+  { key: "locations", label: "Locations", optional: true, onlyWhen: "locations" },
   { key: "review", label: "Review" },
 ];
+// The steps this wizard shows: a step with onlyWhen appears only when that flag is true (Locations: the server's
+// allowance says more than one location, business/locations.js showLocations). Every other step always shows.
+export const visibleSteps = (steps, flags = {}) => steps.filter((s) => !s.onlyWhen || flags[s.onlyWhen] === true);
 
 // The next step from onboarding_status alone: the stage labels on the Businesses list name it (ownerFormat.js). The
 // wizard itself reopens at resumeKey, from what was saved. onboarding_status is a one way ladder in the older step order

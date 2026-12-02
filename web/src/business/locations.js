@@ -1,0 +1,334 @@
+// The Locations screens' words and order (approved mock-up MA2; owner decisions LO1 to LO15, AA3, AA6, AA10, AA11).
+// Everything here only describes what the server sent: zella_locations_list, zella_location_allowance,
+// zella_location_settings, zella_location_go_live_state, zella_location_number_holds and zella_location_requests
+// (sql/zella_locations.sql, zella_location_lifecycle.sql, zella_location_go_live.sql). The database decides who may do
+// what, what counts and what is allowed (NN-6, ARC-2); a refusal comes back as a stable code and is put into words here
+// (DB-12, UX-10). Nothing here invents a number the server didn't send (UX-1, NN-11).
+// Pure: web/tests/locations.test.mjs.
+import { formatPhone } from "../lib/format.js";
+import { moneyText } from "../lib/money.js";
+
+export const STATE_WORD = Object.freeze({ live: "Live", setup: "Setting up", need: "Needs you", paused: "Paused", closed: "Closed", unknown: "Not known" });
+// the tint and pill tone of each state (status always has its word too, UX-14)
+export const STATE_TONE = Object.freeze({ live: "success", setup: "warning", need: "danger", paused: "neutral", closed: "neutral", unknown: "neutral" });
+
+const STATUS = { active: "live", setting_up: "setup", paused: "paused", closed: "closed" };
+export const stateOf = (l) => STATUS[l?.status] ?? "unknown";
+
+// Action first (D4): needs you, setting up, live, paused; inside a group the server's own order (main first, then name).
+const RANK = { need: 0, setup: 1, live: 2, paused: 3, unknown: 4 };
+export function sortForAction(items) {
+  return (Array.isArray(items) ? items : []).filter((l) => stateOf(l) !== "closed")
+    .map((l, i) => [l, i]).sort((a, b) => (RANK[stateOf(a[0])] - RANK[stateOf(b[0])]) || (a[1] - b[1])).map(([l]) => l);
+}
+
+const open = (items) => (Array.isArray(items) ? items : []).filter((l) => stateOf(l) !== "closed");
+
+// The Locations section exists only when the server says this business can have more than one location (the pilot
+// switch is on for it and its plan allows more), or it already has more than one. Nothing read: no section (fails
+// closed). A one location business on Core never sees it (REQ-LOC-01).
+export function showLocations(allowance, list) {
+  if (Number(list?.all_locations) > 1) return true;
+  if (!allowance) return false;
+  return allowance.feature_on === true && (allowance.most === null || Number(allowance.most) > 1);
+}
+
+// The rail's hint beside Locations: a warning when one is not live, a quiet "1 of 3" when the plan allows more, none
+// when all are live or nothing was read.
+export function railHint(allowance, items) {
+  if (!allowance || !Array.isArray(items)) return null;
+  const list = open(items);
+  const setup = list.filter((l) => stateOf(l) === "setup").length;
+  if (setup) return { text: `${setup} not live`, tone: "warn" };
+  if (list.length === 1) {
+    const room = allowance.most === null ? allowance.included : allowance.most;
+    if (Number(room) > 1) return { text: `1 of ${room}`, tone: "quiet" };
+  }
+  return null;
+}
+
+const PLAN = { core: "Core", nova: "Nova", apex: "Apex", custom: "Custom", base: "Base", pro: "Pro" };
+export const planName = (tier) => PLAN[tier] ?? "The plan";
+const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
+
+// The Locations tile, the allowance strip's words, and how many are extras (LO1, LO2)
+export function allowanceView(al) {
+  if (!al) return null;
+  const plan = planName(al.tier);
+  const inc = Number(al.included), used = Number(al.used);
+  const extra = Math.max(0, used - inc);
+  let note, more;
+  if (!al.extras_allowed) { note = `${plan} includes ${inc}`; more = ""; }
+  else if (al.most === null) { note = `${plan} includes ${inc}, more at ${price(al)} a month each`; more = ` More at ${price(al)} a month each.`; }
+  else { note = `${plan} includes ${inc}, up to ${al.most}`; more = ` Up to ${Number(al.most) - inc} more at ${price(al)} a month each.`; }
+  if (extra) note = `${extra} extra at ${price(al)} a month`;
+  return { plan, value: `${used} of ${inc}`, note, strip: `${Math.min(used, inc)} used of ${inc} included${extra ? `, ${extra} extra` : ""}.${more}`, extra };
+}
+
+// The strip's parts: one per included location (used or free), one per extra in use, free slots up to the plan's most,
+// and a "+ $39" slot when there is no most.
+export function slotsOf(al) {
+  if (!al) return { slots: [], more: null };
+  const inc = Number(al.included), used = Number(al.used);
+  const slots = [];
+  for (let i = 0; i < Math.max(inc, used); i += 1) slots.push(i < used ? (i < inc ? "used" : "extra") : "free");
+  if (al.extras_allowed && al.most !== null) while (slots.length < Number(al.most)) slots.push("free");
+  return { slots, more: al.extras_allowed && al.most === null ? `+ ${price(al)}` : null };
+}
+
+// Whether Add location is offered, from the server's next (included, paid, limit_reached, not_enabled) and the admin's
+// businesses.manage. When it isn't, the words that show instead (never shown and then refused).
+export function addMode(al, canManage) {
+  if (!al) return { mode: "unknown", text: "" };
+  if (!canManage) return { mode: "role", text: "Your admin role doesn't allow adding a location." };
+  if (al.next === "included" || al.next === "paid") return { mode: al.next, text: "" };
+  if (al.next === "limit_reached") return { mode: "limit", text: `${planName(al.tier)} allows up to ${al.most ?? al.used} locations. A bigger plan is set on Billing.` };
+  return { mode: "off", text: "Locations isn't switched on for this business. The Zella Voice owner and partner switch it on." };
+}
+
+// Time zones: a word for the screens, a short form beside a time, and whether a location's zone differs from Main's
+const ZONES = [
+  [/^America\/(New_York|Detroit|Toronto|Indiana\/|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
+  [/^America\/(Chicago|Winnipeg|Menominee|North_Dakota\/|Indiana\/(Knox|Tell_City))|^US\/Central/, "Central time", "CT"],
+  [/^America\/(Denver|Boise|Phoenix|Edmonton)|^US\/(Mountain|Arizona)/, "Mountain time", "MT"],
+  [/^America\/(Los_Angeles|Vancouver)|^US\/Pacific/, "Pacific time", "PT"],
+  [/^America\/(Anchorage|Juneau|Sitka|Nome)|^US\/Alaska/, "Alaska time", "AKT"],
+  [/^Pacific\/Honolulu|^US\/Hawaii/, "Hawaii time", "HT"],
+];
+const zoneOf = (tz) => ZONES.find(([re]) => re.test(String(tz ?? "")));
+export function zoneWord(tz) {
+  if (!tz) return "";
+  const z = zoneOf(tz);
+  if (z) return z[1];
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date(0)).find((p) => p.type === "timeZoneName")?.value;
+    return name ? name.replace(/ Time$/, " time") : String(tz).split("/").pop().replace(/_/g, " ");
+  } catch { return String(tz).split("/").pop().replace(/_/g, " "); }
+}
+export function zoneAbbr(tz) {
+  const z = zoneOf(tz);
+  if (z) return z[2];
+  try { return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date(0)).find((p) => p.type === "timeZoneName")?.value ?? ""; } catch { return ""; }
+}
+// Two cities in one zone are the same zone; an unknown zone is never called different (no zone word on a guess)
+export const zoneDiffers = (tz, mainTz) => Boolean(tz && mainTz) && zoneWord(tz) !== zoneWord(mainTz);
+
+// AA10: each setting says it is the business's or changed for this location
+export function settingChip(state) {
+  if (state === "same_as_business") return { text: "Same as the business", changed: false };
+  if (state === "changed_here") return { text: "Changed here", changed: true };
+  return null;
+}
+
+// The go-live steps (zella_location_go_live_steps), in the server's order
+export const STEP_LABEL = Object.freeze({
+  number: "Number", hours: "Hours", transfers: "Transfers", greeting: "Greeting", texting: "Texting", services: "Services offered",
+  knowledge: "Location knowledge", staff: "Staff", test_call: "Test call", owner_signoff: "Owner sign off",
+});
+export function goLiveView(st) {
+  if (!st) return null;
+  if (st.uses_business_checklist) return { main: true };
+  const steps = (Array.isArray(st.steps) ? st.steps : []).map((s) => {
+    let word = "To do", tone = "todo";
+    if (s.state === "done") { word = "Done"; tone = "done"; }
+    else if (s.state === "warning") { word = "Warning"; tone = "warn"; }
+    else if (s.step === "test_call" && !st.test_calls_on) { word = "Blocked, switch off"; tone = "blocked"; }
+    else if (s.step === st.next) { word = "Next"; tone = "next"; }
+    return { key: s.step, label: STEP_LABEL[s.step] ?? s.step, word, tone, blocking: Boolean(s.blocking), detail: s.detail, count: s.count };
+  });
+  return { main: false, steps, done: Number(st.done) || 0, total: Number(st.total) || steps.length, label: `${Number(st.done) || 0} of ${Number(st.total) || steps.length} done`,
+    next: st.next ?? null, ready: st.ready === true, testCallsOn: st.test_calls_on === true };
+}
+
+// The next unfinished step in words, and the one action this page has for it (null when the page has none: the step
+// is done elsewhere, by someone else, or behind a switch that is off)
+export function nextStepView(st, { name, number, testCallsOn }) {
+  if (st?.ready) return { title: `${name} is ready to go live`, body: "Every go live check is done, including the owner's sign off.", action: "go_live", button: "Go live" };
+  const num = number ? formatPhone(number) : "its number";
+  switch (st?.next) {
+    case "number": return { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone & integrations.", action: "phone", button: "Open Phone & integrations" };
+    case "hours": return { title: "Hours aren't set", body: `Set the business's hours on Hours & services, or change them here for ${name}.`, action: null };
+    case "transfers": return { title: "No transfer number yet", body: "Add the number calls go to when a caller asks for a person.", action: "transfers", button: "Edit transfers" };
+    case "greeting": return { title: "No greeting yet", body: `Write what callers hear when ${name} answers.`, action: "greeting", button: "Edit greeting" };
+    case "texting": return { title: "Texting isn't approved for this number yet", body: "One texting registration covers all of the business's numbers. The carrier approves it.", action: null };
+    case "services": return { title: `No services offered at ${name} yet`, body: "Services come from the business's Hours & services step.", action: null };
+    case "knowledge": return { title: "No location knowledge yet", body: `Add at least one answer callers can hear about ${name}, like where to park.`, action: "knowledge", button: "Add location knowledge" };
+    case "test_call": return testCallsOn
+      ? { title: "Test call next", body: `A test call to ${num} checks that ${name} answers.`, action: "test_call", button: "Request a test call" }
+      : { title: "Test call: blocked", body: `The Setup test calls switch is off, so no test call can be placed to ${num}. ${name} can't go live until it's on. Only the Zella Voice owner and partner switch it on.`, action: null };
+    case "owner_signoff": return { title: "Waiting for the owner's sign off", body: "Every other check is done. Only the business's owner signs off.", action: null };
+    default: return { title: "Go live checks", body: "Nothing to do here right now.", action: null };
+  }
+}
+
+// LO12: one texting registration per business
+export function textingWord(step) {
+  if (!step) return "";
+  if (step.state === "done") return "Texting approved";
+  if (step.detail === "not_started") return "Not on the business's texting registration yet";
+  if (step.detail === "not_recorded") return "Not recorded yet";
+  if (step.detail === "rejected") return "Texting registration refused";
+  return "Waiting for the carrier";
+}
+
+// "08:00" -> "8:00 AM"
+export function timeText(hm) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hm ?? ""));
+  if (!m) return "";
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+// one weekday's hours (0 Sunday to 6 Saturday, business_hours.weekday) in words
+export function hoursText(hours, weekday) {
+  const spans = (Array.isArray(hours) ? hours : []).filter((h) => Number(h.weekday) === weekday)
+    .sort((a, b) => String(a.opens).localeCompare(String(b.opens)));
+  return spans.length ? spans.map((h) => `${timeText(h.opens)} to ${timeText(h.closes)}`).join(" and ") : "Closed";
+}
+const WEEK = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
+export function weekRows(hours, abbr = "") {
+  return WEEK.map(([d, day]) => { const t = hoursText(hours, d); return { weekday: d, day, text: t !== "Closed" && abbr ? `${t} ${abbr}` : t }; });
+}
+// the weekday now in a time zone (0 Sunday)
+export function weekdayIn(tz, now = Date.now()) {
+  try {
+    const w = new Intl.DateTimeFormat("en-US", { timeZone: tz || "America/New_York", weekday: "short" }).format(new Date(now));
+    return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(w);
+  } catch { return new Date(now).getUTCDay(); }
+}
+// today's hours in the location's own zone (DB-10). Not "open now": that is the server's to say.
+export function todayHours(hours, tz, now = Date.now(), abbr = "") {
+  if (!Array.isArray(hours)) return "";
+  const t = hoursText(hours, weekdayIn(tz, now));
+  return t === "Closed" ? "Closed today" : `Today ${t}${abbr ? ` ${abbr}` : ""}`;
+}
+
+// The server's codes in words (DB-12, UX-10): what happened and that nothing changed
+const ERR = {
+  NOT_ALLOWED: "Your admin role doesn't allow this, or the location is no longer there.",
+  REASON_REQUIRED: "Add a reason of at least 3 characters.",
+  MFA_REQUIRED: "Confirm your two step sign in first.",
+  LOCATIONS_NOT_ENABLED: "Locations isn't switched on for this business.",
+  LOCATION_LIMIT_REACHED: "The plan allows no more locations.",
+  PAID_LOCATION_NEEDS_OWNER: "A paid extra location needs the business's owner.",
+  NAME_REQUIRED: "Give the location a name of 1 to 80 characters.",
+  LOCATION_NAME_TAKEN: "Another location already has that name.",
+  LOCATION_NOT_IN_BUSINESS: "That location isn't one of this business's open locations.",
+  NOT_ACTIVE: "Only a live location can be paused or made main.",
+  BAD_DATE: "Choose a date after today.",
+  ONLY_ACTIVE_LOCATION: "A business always has one location answering. To stop the business, use Manage on the business.",
+  NOT_PAUSED: "This location isn't paused.",
+  LOCATION_CLOSED: "This location is closed.",
+  CONFIRM_NAME_MISMATCH: "The name you typed doesn't match.",
+  MAIN_LOCATION: "This is the main location. Make another location main first.",
+  OPEN_CALLBACKS: "It still has open callbacks. Move or close them first.",
+  MEMBERS_ONLY_HERE: "Some team members work only here. Give them another location or end their access first.",
+  HOLD_NOT_OVER: "The 30 days aren't over yet.",
+  ALREADY_DECIDED: "This number was already decided.",
+  BAD_CHOICE: "Choose keep, move or release.",
+  NOT_IN_SETUP: "This location isn't setting up.",
+  STEPS_NOT_DONE: "Some go live checks aren't done yet.",
+  SETUP_TEST_CALLS_OFF: "The Setup test calls switch is off.",
+  NO_NUMBER: "This location has no number yet.",
+  TEST_CALL_OPEN: "A test call is already waiting.",
+  NOT_READY: "Some go live checks aren't done yet.",
+  INVALID_SETTING: "That value isn't valid for this setting.",
+  BAD_SETTING: "That setting can't be changed here.",
+  NOT_REQUESTED: "This request was already decided.",
+  REQUEST_EXPIRED: "This request expired.",
+  BAD_INPUT: "Something in the request wasn't valid.",
+};
+export function errorWords(code, terms = {}) {
+  const c = String(code ?? "").trim();
+  if (!c) return "That didn't work. Nothing was changed.";
+  if (/failed to fetch|network|timed out/i.test(c)) return "Couldn't reach the server. Nothing was changed. Check your connection and try again.";
+  if (c === "FUTURE_BOOKINGS") return `It still has future ${terms.appointments ?? "appointments"}. Move or cancel them first. Nothing was changed.`;
+  if (/could not find the function|PGRST202/i.test(c)) return "This needs the latest Zella Voice update. Nothing was changed.";
+  if (ERR[c]) return `${ERR[c]} Nothing was changed.`;
+  return /^[A-Z][A-Z0-9_]{2,}$/.test(c) ? `That didn't work (code ${c}). Nothing was changed.` : `${c.replace(/\.?$/, ".")} Nothing was changed.`;
+}
+
+// D3: a location still setting up after 7 days is "not live too long"; oldest first
+export const NOT_LIVE_DAYS = 7;
+export function notLiveTooLong(items, now = Date.now(), days = NOT_LIVE_DAYS) {
+  return open(items).filter((l) => stateOf(l) === "setup" && l.created_at)
+    .map((l) => ({ ...l, days: Math.floor((now - Date.parse(l.created_at)) / 86400000), ms: now - Date.parse(l.created_at) }))
+    .filter((l) => l.ms > days * 86400000).sort((a, b) => b.ms - a.ms).map(({ ms: _ms, ...l }) => l);
+}
+
+// The business's own words for its customers and bookings, from its industry settings (BIZ-10)
+export function termsOf(term) {
+  const t = (k, fallback) => String((typeof term === "function" && term(k)) || fallback).toLowerCase();
+  return { customers: t("customers", "customers"), appointments: t("appointments", "appointments"), appointment: t("appointment", "appointment") };
+}
+
+// The Businesses desk: words only for a business with 2 or more open locations
+export function deskLocations(list) {
+  const items = open(list?.items);
+  if (!list || items.length < 2) return null;
+  const notLive = items.filter((l) => stateOf(l) === "setup").length;
+  return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
+}
+
+// The platform Overview's Locations card. Only the pilot business (LO14) can have more than one location, so the card
+// is that business's list; it shows only when it has 2 or more.
+export function overviewCard(pilot, list, now = Date.now()) {
+  const items = open(list?.items);
+  if (!pilot?.business_id || items.length < 2) return null;
+  const live = items.filter((l) => stateOf(l) === "live").length;
+  const late = notLiveTooLong(items, now);
+  return { several: 1, live: `${live} of ${items.length}`, tooLong: late.length,
+    rows: late.slice(0, 5).map((l) => ({ title: `${l.name}, ${pilot.business_name ?? "the pilot business"}`, days: `${l.days} days`, id: l.id, businessId: pilot.business_id })) };
+}
+
+// Pause: what happens, in the business's words (LO4, AA18). Counts the server doesn't send before pausing aren't shown.
+export function pauseLines(name, terms, al) {
+  return {
+    yes: [`Calls are still answered: callers hear ${name} is closed for now and can leave a message.`, `Future ${terms.appointments} stay, and their reminders still go out.`],
+    no: [`No new ${terms.appointments} at ${name}.`],
+    counts: `${name} still counts as one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes.`,
+  };
+}
+// Close: the bill line (LO5)
+export function closeBilling(l, name, al) {
+  if (l?.is_extra) return "The extra location charge stops at the end of this billing period.";
+  return `${name} is one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes. The bill doesn't change.`;
+}
+
+const monthDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }); };
+// LO13: a closed location's number, held 30 days, then the owner chooses
+export function holdLine(h) {
+  const n = `Number ${formatPhone(h?.e164) || "not known"}`;
+  switch (h?.status) {
+    case "held": return `${n} held until ${monthDay(h.held_until)}, then the owner chooses to keep, move or release it.`;
+    case "decision_due": return `${n}: the 30 days are over. The owner chooses to keep, move or release it.`;
+    case "kept": return `${n} kept as an extra number.`;
+    case "moved": return `${n} moved to another location.`;
+    case "release_asked": return `${n}: release asked for.`;
+    default: return n;
+  }
+}
+
+// A location card's rows. Where the server sends nothing for a row it says so ("Not available yet"), and a failed read
+// says "Couldn't load", never 0 or "Nothing waiting" (UX-1).
+export function cardRows({ loc, goLive, goLiveError, settings, settingsError, now = Date.now(), mainTz }) {
+  const rows = [];
+  const tz = loc?.time_zone;
+  const abbr = zoneDiffers(tz, mainTz) ? zoneAbbr(tz) : "";
+  if (stateOf(loc) === "paused") rows.push({ label: "Today", text: "Paused, answering as closed for now" });
+  else if (settingsError) rows.push({ label: "Today", text: "Couldn't load", tone: "error" });
+  else if (settings) {
+    const hours = settings.find?.((s) => s.key === "hours")?.value;
+    const t = Array.isArray(hours) ? hoursText(hours, weekdayIn(tz, now)) : "";
+    rows.push({ label: "Today", text: !t ? "Hours not set" : t === "Closed" ? "Closed today" : `${t}${abbr ? ` ${abbr}` : ""}` });
+  }
+  const gl = goLive ? goLiveView(goLive) : null;
+  if (goLiveError) rows.push({ label: "Go live", text: "Couldn't load", tone: "error" });
+  else if (gl?.main) rows.push({ label: "Go live", text: "Uses the business's go live checks" });
+  // a location already live or paused shows its count only: "next" is for one still setting up
+  else if (gl) rows.push({ label: "Go live", text: stateOf(loc) !== "setup" || gl.ready || !gl.next ? gl.label : `${gl.label}, next: ${(STEP_LABEL[gl.next] ?? "").toLowerCase()}`,
+    bar: stateOf(loc) === "setup" ? gl.steps : gl.steps.map((s) => ({ ...s, tone: s.tone === "done" ? "done" : "todo" })) });
+  rows.push({ label: "Waiting", text: "Not available yet", tone: "quiet" });
+  const texting = gl?.steps?.find((s) => s.key === "texting");
+  if (texting) rows.push({ label: "Texting", text: textingWord({ state: texting.tone === "done" ? "done" : "to_do", detail: texting.detail }) });
+  return rows;
+}

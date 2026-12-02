@@ -1,6 +1,6 @@
 import { automationDefaultsFor } from "./industryAutomations";
 import { checkEmail, checkUrl, validatePhone } from "./formValidation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./CreateBusinessWizard.css";
 import "./settings/settings.css";
 import { supabase } from "./supabase";
@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { hasUnsavedChanges, resumeKey, stepProgress, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, hasUnsavedChanges, resumeKey, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -24,7 +24,11 @@ import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
 import { UnsavedDialog } from "./wizard/UnsavedDialog";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge, Section, Toggle } from "./wizard/fields";
-import { DAYS, RESUME_STEP, STEP, STEPS } from "./wizard/options";
+import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
+import AddonsStep from "./wizard/AddonsStep";
+import LocationsStep from "./wizard/LocationsStep";
+import { api as locationsApi } from "./business/locationsApi";
+import { showLocations } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
@@ -44,6 +48,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [setup, setSetup] = useState(emptySetup);
   const [businessId, setBusinessId] = useState(initialBusinessId || null);
   const [step, setStep] = useState(0);
+  // Locations is a step only when the server says this business can have more than one (business/locations.js); the
+  // steps are worked out here, so every index below is into the steps this wizard shows
+  const [locationsOn, setLocationsOn] = useState(false);
+  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
+  const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
+  const RESUME_STEP = useMemo(() => Object.fromEntries(Object.entries(RESUME_AT).map(([st, key]) => [st, STEP[key]])), [STEP]);
+  const [addonsDirty, setAddonsDirty] = useState(false);
+  const [locationsDirty, setLocationsDirty] = useState(false);
+  const locationsSave = useRef(null);
   const [loading, setLoading] = useState(Boolean(initialBusinessId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -78,13 +91,33 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planError, setPlanError] = useState("");
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
-  const dirty = hasUnsavedChanges(setup, saved) || planDirty;
+  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
 
+  // whether this business can have more than one location: the server's allowance and list (read only; a failed or
+  // missing read leaves the step out, never a guess)
+  useEffect(() => {
+    if (!businessId) { setLocationsOn(false); return undefined; }
+    let on = true;
+    Promise.all([locationsApi.allowance(businessId), locationsApi.list(businessId).catch(() => null)])
+      .then(([a, l]) => on && setLocationsOn(showLocations(a, l)), () => on && setLocationsOn(false));
+    return () => { on = false; };
+  }, [businessId, planStatus?.version]);
+
   const locked = ["testing", "ready", "active"].includes(setup.onboardingStatus);
   const top = useRef(null);
+  const shownSteps = useRef(STEPS);
+  const wantLocations = useRef(startStep === "locations");   // opened at Locations: go there once it shows
+  useEffect(() => {   // the step on screen stays the same step when Locations appears
+    if (wantLocations.current && !loading && STEP.locations !== undefined) { wantLocations.current = false; shownSteps.current = STEPS; setStep(STEP.locations); return; }
+    if (shownSteps.current === STEPS) return;
+    const key = shownSteps.current[step]?.key;
+    shownSteps.current = STEPS;
+    const i = STEPS.findIndex((x) => x.key === key);
+    if (i >= 0 && i !== step) setStep(i);
+  }, [STEPS, STEP, step, loading]);
 
   // the plan is saved by its own step (a billing admin's review and confirm); loaded again on the plan and review steps
   const planStepKey = STEPS[step]?.key;
@@ -253,6 +286,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
     if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Review changes to save them, or discard them.";
+    if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
       const fallbackProblem = validatePhone(setup.integrations.fallbackNumber, { required: true });
@@ -279,6 +313,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   async function saveCurrentStep() {
     const key = STEPS[step].key;
+    // Add ons save from their own step (setup_save_addons); Locations adds each new location (zella_location_add)
+    if (key === "addons") return undefined;
+    if (key === "locations") { if (locationsSave.current) await locationsSave.current(); return undefined; }
 
     if (key === "business") {
       if (!businessId && !createAnyway.current) {
@@ -428,7 +465,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const goTo = (index) => {
     if (index > 0 && !businessId) return;
     setError("");
-    setPlanDirty(false);   // the plan step's form goes with the step
+    setPlanDirty(false);   // the plan, add ons and locations forms go with their step
+    setAddonsDirty(false);
+    setLocationsDirty(false);
     setStep(index);
     setShowErrors(false);
   };
@@ -650,6 +689,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "plan" && (planError
               ? <div className="owner-form-error" role="alert">The plan didn't load. Nothing was changed. {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
               : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
+            {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
+            {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} />}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
           </div>
 

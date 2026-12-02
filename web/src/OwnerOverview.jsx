@@ -17,6 +17,7 @@ import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
 import HappeningNow from "./admin/spaces/HappeningNow.jsx";
+import LocationsOverview from "./business/LocationsOverview.jsx";
 
 const ATTENTION_LABELS = {
   invitation_failed: "Invitation failed",
@@ -161,6 +162,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
       </div>
 
       <NeedsChips rows={needsYou} status={needsStatus} />
+      <LocationsOverview onOpenBusiness={onOpenBusiness} />
 
       <section className="sp-spaces" aria-labelledby="sp-spaces-title">
         <div className="sp-spaces-head">

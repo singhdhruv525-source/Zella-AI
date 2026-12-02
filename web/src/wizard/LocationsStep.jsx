@@ -1,0 +1,107 @@
+// The setup wizard's Locations step (approved mock-up MA2 view 7, D2): after Plan and pricing and Add ons, shown only
+// when the server says this business can have more than one location (wizardProgress.js visibleSteps). The earlier
+// steps set up the main location; this step only adds others. Optional: a business can go live with its main location
+// and add the rest from its page. Save and continue adds each new one with zella_location_add, which decides whether it
+// is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../business/locationsApi";
+import { allowanceView, errorWords, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
+import { moneyText } from "../lib/money.js";
+import "../business/locations.css";
+
+const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
+const blank = (tz) => ({ name: "", line1: "", city: "", state: "", zone: tz ?? "America/New_York", open: true });
+
+export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) {
+  const [al, setAl] = useState(null);
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState("");
+  const [forms, setForms] = useState([]);
+  const [reason, setReason] = useState("");
+  const load = useCallback(() => {
+    Promise.all([api.allowance(businessId), api.list(businessId)]).then(([a, l]) => { setErr(""); setAl(a); setList(l); }, (e) => setErr(errorWords(e.code)));
+  }, [businessId]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { onDirty?.(forms.length > 0); }, [forms, onDirty]);
+  const items = (list?.items ?? []).filter((l) => stateOf(l) !== "closed");
+  const main = items.find((l) => l.is_main);
+  const mainTz = main?.time_zone ?? "America/New_York";
+
+  // Save and continue: add each new location in order. A refusal stops there and says which were added (UX-2).
+  useEffect(() => {
+    if (!saveRef) return undefined;
+    saveRef.current = async () => {
+      if (!forms.length) return true;
+      const bad = forms.findIndex((f) => !f.name.trim() || !f.line1.trim());
+      if (bad >= 0) throw new Error(`Location ${bad + 2} needs a name and an address. Nothing was changed for it.`);
+      if (reason.trim().length < 3) throw new Error("Add what the business asked for. Nothing was changed.");
+      const done = [];
+      for (const f of forms) {
+        try {
+          const r = await api.add(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null, reason.trim());
+          done.push(`${f.name.trim()} ${r?.result === "requested" ? "sent for approval" : "added"}`);
+        } catch (e) {
+          setForms((x) => x.slice(done.length));
+          load();
+          throw new Error(`${done.length ? `${done.join(", ")}. ` : ""}${f.name.trim()}: ${errorWords(e.code)}`);
+        }
+      }
+      setForms([]); setReason(""); load();
+      return true;
+    };
+    return () => { saveRef.current = null; };
+  }, [saveRef, forms, reason, businessId, load]);
+
+  if (err && !al) return <div className="owner-form-error" role="alert">Locations didn't load. {err} <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>;
+  if (!al || !list) return <p className="lc-muted" role="status">Loading locations…</p>;
+  const av = allowanceView(al);
+  const price = moneyText(al.extra_price_cents, al.currency ?? "USD").replace(/\.00$/, "");
+  const total = items.length + forms.length;
+  const slots = [];
+  for (let i = total; i < al.included; i += 1) slots.push({ key: `inc${i}`, title: `Location ${i + 1}`, tag: "Included" });
+  if (al.extras_allowed && (al.most === null || total < al.most)) slots.push({ key: "extra", title: "Extra location", tag: `${price} a month` });
+  const set = (i, k, v) => setForms((x) => x.map((f, j) => (j === i ? { ...f, [k]: v } : f)));
+
+  return (
+    <div className="lc-stack">
+      <section className="lc-fcard" aria-labelledby="lc-wiz-h">
+        <h2 id="lc-wiz-h">Locations</h2>
+        <p className="lc-p">{av.plan} includes {al.included} location{al.included === 1 ? "" : "s"}. Add the others now, or later from the business page.</p>
+        {items.map((l) => (
+          <div key={l.id} className="lc-wform is-saved">
+            <div className="lc-wform-h"><b>{l.name}</b>{l.is_main ? <span className="lc-tag is-plain-mute">Main</span> : <span className="lc-tag is-plain-mute">{stateOf(l) === "setup" ? "Added, setting up" : "Added"}</span>}</div>
+            <span className="lc-muted">{zoneWord(l.time_zone)}. {l.is_main ? "Set up by the earlier steps." : "Uses the business's settings until changed on its page."}</span>
+            {l.is_main && <div><button type="button" className="lc-link" onClick={() => onGoTo?.("business")}>Change on the Business step</button></div>}
+          </div>
+        ))}
+        {forms.map((f, i) => (
+          <div key={i} className="lc-wform">
+            <div className="lc-wform-h"><b>{f.name.trim() || "New location"}</b><button type="button" className="lc-link" onClick={() => setForms((x) => x.filter((_, j) => j !== i))}>Remove</button></div>
+            <div className="lc-fgrid is-two">
+              <label className="lc-field"><span>Name</span><input value={f.name} maxLength={80} onChange={(e) => set(i, "name", e.target.value)} /></label>
+              <label className="lc-field"><span>Address</span><input value={f.line1} maxLength={200} onChange={(e) => set(i, "line1", e.target.value)} placeholder="Street and number" /></label>
+              <label className="lc-field"><span>City</span><input value={f.city} maxLength={200} onChange={(e) => set(i, "city", e.target.value)} /></label>
+              <label className="lc-field"><span>Time zone</span>
+                <select value={f.zone} onChange={(e) => set(i, "zone", e.target.value)}>{[...new Set([mainTz, ...ZONES])].map((z) => <option key={z} value={z}>{zoneWord(z)} ({z.split("/").pop().replace(/_/g, " ")})</option>)}</select>
+                <small>{zoneDiffers(f.zone, mainTz) ? "Different time zone from Main: times show their zone" : "Same time zone as Main"}</small></label>
+            </div>
+            <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page. Its number is its first go live check.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owner or partner for approval.` : ""}</p>
+          </div>
+        ))}
+        {slots.map((s) => (
+          <button key={s.key} type="button" className="lc-slot" onClick={() => setForms((x) => [...x, blank(mainTz)])}>
+            <b>{s.title}</b><span className={`lc-tag ${s.tag === "Included" ? "is-changed" : "is-plain-mute"}`}>{s.tag}</span><span className="lc-muted">Add</span>
+          </button>
+        ))}
+        {forms.length > 0 && (
+          <label className="lc-field"><span>What the business asked for</span><textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Who asked, and how" />
+            <small>Kept in the business's history. At least 3 characters.</small></label>
+        )}
+      </section>
+      <section className="lc-scard"><h3>Each month</h3>
+        <dl className="lc-tl"><div><dt>Locations</dt><dd>{Math.min(total, al.included)} of {al.included} included</dd></div>
+          {total > al.included && <div><dt>{total - al.included} extra location{total - al.included > 1 ? "s" : ""}, number included</dt><dd>{price} a month each</dd></div>}</dl>
+        <p className="lc-payoff">Nothing is charged yet: payments are off. {planName(al.tier)} prices come from the price list.</p></section>
+    </div>
+  );
+}

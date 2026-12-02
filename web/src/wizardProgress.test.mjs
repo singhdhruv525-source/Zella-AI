@@ -60,11 +60,17 @@ test("voices load again each time the Receptionist or Review step is entered (th
 
 // ---- Journey order (owner decision, 1 Dec 2026): the server records which step was saved (setup_data.saved_steps),
 // because onboarding_status stays a ladder in the old order.
-import { RESUME_AT, WIZARD_STEPS, resumeKey } from "./wizardProgress.js";
+import { RESUME_AT, WIZARD_STEPS, resumeKey, visibleSteps } from "./wizardProgress.js";
 
 test("the wizard's steps follow the journey order", () => {
   assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
-    ["business", "owner", "integrations", "receptionist", "operations", "team", "automations", "crm", "plan", "review"]);
+    ["business", "owner", "integrations", "receptionist", "operations", "team", "automations", "crm", "plan", "addons", "locations", "review"]);
+});
+
+test("Locations is a step only when the server says the business can have more than one location", () => {
+  assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["plan", "addons", "review"]);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: false }).some((s) => s.key === "locations"), false);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["plan", "addons", "locations", "review"]);
 });
 
 test("with saved_steps, a step is saved only when it was saved itself, never because the ladder moved past it", () => {

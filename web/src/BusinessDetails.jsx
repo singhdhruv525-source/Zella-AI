@@ -29,11 +29,15 @@ import ActivityTab from "./business/ActivityTab";
 import BillingTab from "./business/BillingTab";
 import SupportTab from "./business/SupportTab";
 import ManageMenu from "./business/ManageMenu";
+import LocationsTab from "./business/LocationsTab";
+import LocationClose from "./business/LocationClose";
+import { useLocations } from "./business/locationsApi";
+import { railHint, showLocations } from "./business/locations.js";
 import "./business/businessDetail.css";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
-  phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab,
+  phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab, locations: LocationsTab,
 };
 
 
@@ -42,7 +46,9 @@ const TAB_COMPONENTS = {
 // reactivate, cancel); the server checks the same permission again. Without it, nothing is offered (fails closed).
 // tab: the tab slug from the address (business/tabs.js); onTab(slug) changes the address. Without them (an older
 // shell) the page keeps its own tab.
-export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab }) {
+// locationId and locationAction: one location or its close flow from the address (/businesses/<id>/locations/<id>[/close]);
+// onLocation(id, action) changes it. Locations shows only when the server says this business can have more than one.
+export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab, locationId = null, locationAction = null, onLocation }) {
   const canManage = can("businesses.manage");
   const canLifecycle = can("businesses.lifecycle");
   // the side rail runs down the left from 900 px; below that it stacks and the sections run across (sections.js)
@@ -63,6 +69,12 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [setupStep, setSetupStep] = useState(null);   // the step an Edit button asked for, kept while a live business confirms
+  // the business's locations and allowance (database functions; read only, the server decides, NN-6)
+  const locs = useLocations(businessId);
+  const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
+  const locId = onLocation ? locationId : ownLocation.id;
+  const locAction = onLocation ? locationAction : ownLocation.action;
+  const goLocation = onLocation ?? ((id, action = null) => setOwnLocation({ id, action }));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -204,10 +216,14 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const term = (key) => terms.overrides?.[key] || terms.industry?.[key] || key;
   // BIZ-04: Activity only when this admin has audit.view now AND the server said so for this response (fails closed;
   // the server checks again on its own).
-  const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true));
+  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && locs.status === "loading");
+  const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
+    && (t.slug !== "locations" || locationsShown));
   // the sections in the rail's order (keyboard moves through them as shown) and what each is missing
   const flat = groupedTabs(tabs).flatMap((g) => g.tabs);
   const hints = sectionHints(data);
+  const locHint = railHint(locs.allowance, locs.list?.items);
+  if (locHint) hints.locations = locHint.text;
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
@@ -238,7 +254,13 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const panelProps = {
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
+    locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
   };
+  // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
+  if (shown === "locations" && locId && locAction === "close") {
+    return <LocationClose businessId={businessId} locs={locs} locationId={locId} term={term} canManage={canManage}
+      onBack={() => goLocation(locId)} onClosed={() => { goLocation(null); }} />;
+  }
 
   return (
     <section className="owner-page">
@@ -271,7 +293,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
               {setupDone ? "Edit setup" : "Continue setup"}
             </button>
           )}
-          <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>
+          <button type="button" className="owner-secondary-button" onClick={() => { load(); locs.reload(); }} disabled={loading}>
             {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
           </button>
           <ManageMenu items={manageItems} disabled={busy} />
@@ -307,7 +329,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
                     }}
                   >
                     <span>{t.label}</span>
-                    {hint && <em>{hint}</em>}
+                    {hint && <em className={t.slug === "locations" && locHint?.tone === "quiet" ? "is-quiet" : undefined}>{hint}</em>}
                   </button>
                 );
               })}
@@ -317,10 +339,11 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       </aside>
 
       <div className="sp-bmain">
-      <div className="sp-bpage-head">
+      {/* Locations starts with its own header card (approved mock-up) */}
+      {shown !== "locations" && <div className="sp-bpage-head">
         <h2 className="sp-bpage-title">{tabs.find((t) => t.slug === shown)?.label}</h2>
         <JourneyBar steps={journeyOf(checks.rows, checks.live)} />
-      </div>
+      </div>}
       {shown === "overview" && (
         <>
           {!isCancelled && (
@@ -345,7 +368,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       </dl>
         </>
       )}
-      {shown !== "overview" && !isCancelled && nextStep.action.tab !== shown && (
+      {shown !== "overview" && shown !== "locations" && !isCancelled && nextStep.action.tab !== shown && (
         <p className="sp-bpage-next">Next for this business: <b>{nextStep.title}</b>. {nextStep.note}.</p>
       )}
       {!isCancelled && canManage && isSuspended && !setupDone && (

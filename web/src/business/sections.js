@@ -1,11 +1,13 @@
 // The business page's side rail (owner approved the redesign mock-up, 1 Dec 2026): the page's sections grouped by what
 // the admin is doing (running the business, setting it up, money and support), each with what's missing beside its
 // name. Hints come only from what business_detail already sent; a read that wasn't sent or failed gives no hint (UX-1).
+// Locations is first in Set up (a location is the frame the receptionist, phone and people settings sit in) and shows
+// only when the server says the business can have more than one (business/locations.js showLocations).
 // Pure: web/tests/businessSections.test.mjs.
 
 export const SECTION_GROUPS = Object.freeze([
   { key: "run", label: "Run it", tabs: ["overview", "calls", "automations", "activity"] },
-  { key: "setup", label: "Set up", tabs: ["receptionist", "phone", "people", "configuration"] },
+  { key: "setup", label: "Set up", tabs: ["locations", "receptionist", "phone", "people", "configuration"] },
   { key: "money", label: "Money and support", tabs: ["billing", "support"] },
 ]);
 

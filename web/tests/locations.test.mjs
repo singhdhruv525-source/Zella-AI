@@ -1,0 +1,233 @@
+// The Locations screens' pure rules (approved mock-up MA2, owner decisions LO1 to LO15, AA3, AA6, AA10, AA11): what the
+// screens show from what the server sent, never a decision of their own (NN-6, ARC-2, UX-1).
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  STATE_WORD, stateOf, sortForAction, showLocations, railHint, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr,
+  zoneDiffers, settingChip, goLiveView, nextStepView, textingWord, timeText, hoursText, weekRows, todayHours,
+  errorWords, notLiveTooLong, termsOf, deskLocations, overviewCard, pauseLines, closeBilling, holdLine, cardRows,
+} from "../src/business/locations.js";
+
+const loc = (o) => ({ id: o.id ?? o.name, name: o.name, is_main: false, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [], ...o });
+
+test("state words: one label per state, closed kept apart", () => {
+  assert.equal(stateOf(loc({ name: "A", status: "active" })), "live");
+  assert.equal(stateOf(loc({ name: "A", status: "setting_up" })), "setup");
+  assert.equal(stateOf(loc({ name: "A", status: "paused" })), "paused");
+  assert.equal(stateOf(loc({ name: "A", status: "closed" })), "closed");
+  assert.equal(stateOf(loc({ name: "A", status: "something_new" })), "unknown");
+  assert.deepEqual(STATE_WORD, { live: "Live", setup: "Setting up", need: "Needs you", paused: "Paused", closed: "Closed", unknown: "Not known" });
+});
+
+test("cards sort by what needs action first, keeping the server's order inside a group", () => {
+  const list = [loc({ name: "Main", is_main: true }), loc({ name: "Bayview" }), loc({ name: "Westside", status: "setting_up" }),
+    loc({ name: "Old", status: "paused" }), loc({ name: "Gone", status: "closed" })];
+  assert.deepEqual(sortForAction(list).map((l) => l.name), ["Westside", "Main", "Bayview", "Old"]);
+  assert.deepEqual(sortForAction([]), []);
+  assert.deepEqual(sortForAction(null), []);
+});
+
+test("the Locations section shows only when the server says the business can have more than one (REQ-LOC-01, Core shows nothing)", () => {
+  assert.equal(showLocations(null, null), false, "nothing read: no item, never a guess");
+  assert.equal(showLocations({ feature_on: true, most: 1 }, { all_locations: 1 }), false, "Core");
+  assert.equal(showLocations({ feature_on: false, most: null }, { all_locations: 1 }), false, "switch off");
+  assert.equal(showLocations({ feature_on: true, most: 3 }, { all_locations: 1 }), true, "Nova, pilot");
+  assert.equal(showLocations({ feature_on: true, most: null }, null), true, "Apex, no limit");
+  assert.equal(showLocations({ feature_on: false, most: 1 }, { all_locations: 2 }), true, "two already: always shown");
+  assert.equal(showLocations(null, { all_locations: 3 }), true);
+});
+
+test("rail hint only from what the server sent", () => {
+  assert.equal(railHint(null, null), null);
+  const al = { included: 3, most: null, used: 3 };
+  assert.deepEqual(railHint(al, [loc({ name: "A", is_main: true }), loc({ name: "B", status: "setting_up" })]), { text: "1 not live", tone: "warn" });
+  assert.deepEqual(railHint(al, [loc({ name: "A", is_main: true }), loc({ name: "B" })]), null);
+  assert.deepEqual(railHint({ included: 1, most: 3, used: 1 }, [loc({ name: "A", is_main: true })]), { text: "1 of 3", tone: "quiet" });
+  assert.deepEqual(railHint({ included: 3, most: null, used: 1 }, [loc({ name: "A", is_main: true })]), { text: "1 of 3", tone: "quiet" });
+});
+
+test("allowance in words, from the server's numbers", () => {
+  const apex = { tier: "apex", included: 3, extras_allowed: true, extra_price_cents: 3900, extra_max: null, most: null, used: 3, currency: "USD" };
+  assert.deepEqual(allowanceView(apex), { plan: "Apex", value: "3 of 3", note: "Apex includes 3, more at $39 a month each",
+    strip: "3 used of 3 included. More at $39 a month each.", extra: 0 });
+  assert.deepEqual(allowanceView({ ...apex, used: 4 }).note, "1 extra at $39 a month");
+  assert.equal(allowanceView({ ...apex, used: 4 }).strip, "3 used of 3 included, 1 extra. More at $39 a month each.");
+  const nova = { tier: "nova", included: 1, extras_allowed: true, extra_price_cents: 3900, extra_max: 2, most: 3, used: 1, currency: "USD" };
+  assert.equal(allowanceView(nova).note, "Nova includes 1, up to 3");
+  assert.equal(allowanceView(nova).strip, "1 used of 1 included. Up to 2 more at $39 a month each.");
+  const core = { tier: "core", included: 1, extras_allowed: false, most: 1, used: 1, currency: "USD" };
+  assert.equal(allowanceView(core).note, "Core includes 1");
+  assert.equal(allowanceView(core).strip, "1 used of 1 included.");
+  assert.equal(allowanceView(null), null);
+});
+
+test("allowance slots: used, extra, free, then the more slot", () => {
+  assert.deepEqual(slotsOf({ included: 3, used: 2, extras_allowed: true, extra_price_cents: 3900, most: null, currency: "USD" }),
+    { slots: ["used", "used", "free"], more: "+ $39" });
+  assert.deepEqual(slotsOf({ included: 3, used: 4, extras_allowed: true, extra_price_cents: 3900, most: null, currency: "USD" }),
+    { slots: ["used", "used", "used", "extra"], more: "+ $39" });
+  assert.deepEqual(slotsOf({ included: 1, used: 1, extras_allowed: true, extra_price_cents: 3900, most: 3, currency: "USD" }),
+    { slots: ["used", "free", "free"], more: null });
+  assert.deepEqual(slotsOf({ included: 1, used: 1, extras_allowed: false, most: 1 }), { slots: ["used"], more: null });
+});
+
+test("Add location follows the server's next and the role (AA3, LO9); hidden is still refused by the server", () => {
+  assert.deepEqual(addMode(null, true), { mode: "unknown", text: "" });
+  assert.equal(addMode({ next: "included" }, true).mode, "included");
+  assert.equal(addMode({ next: "paid" }, true).mode, "paid");
+  assert.match(addMode({ next: "limit_reached", tier: "nova", most: 3 }, true).text, /^Nova allows up to 3 locations\. A bigger plan is set on Billing\.$/);
+  assert.match(addMode({ next: "not_enabled" }, true).text, /isn't switched on for this business/);
+  assert.match(addMode({ next: "included" }, false).text, /^Your admin role doesn't allow adding a location\.$/);
+});
+
+test("zones: a word, an abbreviation, and only shown when it differs from Main's", () => {
+  assert.equal(zoneWord("America/Chicago"), "Central time");
+  assert.equal(zoneWord("America/New_York"), "Eastern time");
+  assert.equal(zoneWord("America/Denver"), "Mountain time");
+  assert.equal(zoneWord("America/Los_Angeles"), "Pacific time");
+  assert.equal(zoneWord(null), "");
+  assert.equal(zoneAbbr("America/Chicago"), "CT");
+  assert.equal(zoneAbbr("America/New_York"), "ET");
+  assert.equal(zoneDiffers("America/Chicago", "America/New_York"), true);
+  assert.equal(zoneDiffers("America/New_York", "America/New_York"), false);
+  assert.equal(zoneDiffers("America/Detroit", "America/New_York"), false, "same zone, another city");
+  assert.equal(zoneDiffers(null, "America/New_York"), false);
+});
+
+test("each setting says Same as the business or Changed here (AA10)", () => {
+  assert.deepEqual(settingChip("same_as_business"), { text: "Same as the business", changed: false });
+  assert.deepEqual(settingChip("changed_here"), { text: "Changed here", changed: true });
+  assert.equal(settingChip(undefined), null);
+});
+
+test("go-live steps in the server's order with a word each (SUP-4, AA6, LO7)", () => {
+  const st = { uses_business_checklist: false, done: 4, total: 10, ready: false, next: "texting", test_calls_on: false, steps: [
+    { step: "number", blocking: true, state: "done" }, { step: "hours", blocking: true, state: "done" },
+    { step: "transfers", blocking: true, state: "done" }, { step: "greeting", blocking: true, state: "done" },
+    { step: "texting", blocking: true, state: "to_do", detail: "not_started" }, { step: "services", blocking: true, state: "to_do" },
+    { step: "knowledge", blocking: true, state: "to_do" }, { step: "staff", blocking: false, state: "warning", count: 0 },
+    { step: "test_call", blocking: true, state: "to_do", detail: "none" }, { step: "owner_signoff", blocking: true, state: "to_do" }] };
+  const v = goLiveView(st);
+  assert.equal(v.label, "4 of 10 done");
+  assert.deepEqual(v.steps.map((s) => [s.label, s.word, s.tone]), [
+    ["Number", "Done", "done"], ["Hours", "Done", "done"], ["Transfers", "Done", "done"], ["Greeting", "Done", "done"],
+    ["Texting", "Next", "next"], ["Services offered", "To do", "todo"], ["Location knowledge", "To do", "todo"],
+    ["Staff", "Warning", "warn"], ["Test call", "Blocked, switch off", "blocked"], ["Owner sign off", "To do", "todo"]]);
+  assert.equal(goLiveView({ uses_business_checklist: true }).main, true);
+  assert.equal(goLiveView(null), null);
+  const on = goLiveView({ ...st, test_calls_on: true });
+  assert.equal(on.steps[8].word, "To do");
+});
+
+test("next step in words, with an action only where a backend function exists", () => {
+  const ctx = { name: "Westside", number: "+15555550161", testCallsOn: false };
+  assert.equal(nextStepView({ next: "texting", ready: false }, ctx).title, "Texting isn't approved for this number yet");
+  assert.equal(nextStepView({ next: "test_call", ready: false }, ctx).action, null);
+  assert.match(nextStepView({ next: "test_call", ready: false }, ctx).body, /Setup test calls/);
+  assert.equal(nextStepView({ next: "test_call", ready: false }, { ...ctx, testCallsOn: true }).action, "test_call");
+  assert.equal(nextStepView({ next: "owner_signoff", ready: false }, ctx).action, null);
+  assert.equal(nextStepView({ next: null, ready: true }, ctx).action, "go_live");
+  assert.equal(nextStepView({ next: "number", ready: false }, ctx).action, "phone");
+  assert.equal(nextStepView({ next: "knowledge", ready: false }, ctx).action, "knowledge");
+});
+
+test("texting state words (LO12)", () => {
+  assert.equal(textingWord({ state: "done", detail: "approved" }), "Texting approved");
+  assert.equal(textingWord({ state: "to_do", detail: "not_started" }), "Not on the business's texting registration yet");
+  assert.equal(textingWord({ state: "to_do", detail: "pending" }), "Waiting for the carrier");
+  assert.equal(textingWord({ state: "to_do", detail: "not_recorded" }), "Not recorded yet");
+  assert.equal(textingWord(null), "");
+});
+
+test("hours: 12 hour times, Monday first, today in the location's own zone", () => {
+  assert.equal(timeText("08:00"), "8:00 AM");
+  assert.equal(timeText("17:30"), "5:30 PM");
+  assert.equal(timeText("12:00"), "12:00 PM");
+  assert.equal(timeText("00:15"), "12:15 AM");
+  const hours = [{ weekday: 1, opens: "08:00", closes: "17:00" }, { weekday: 3, opens: "08:00", closes: "12:00" }, { weekday: 3, opens: "13:00", closes: "17:00" }];
+  assert.equal(hoursText(hours, 3), "8:00 AM to 12:00 PM and 1:00 PM to 5:00 PM");
+  assert.equal(hoursText(hours, 0), "Closed");
+  const rows = weekRows(hours, "CT");
+  assert.deepEqual(rows.map((r) => r.day), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+  assert.equal(rows[0].text, "8:00 AM to 5:00 PM CT");
+  assert.equal(rows[1].text, "Closed");
+  // Wednesday 2 Dec 2026, 10:12 AM Eastern = 15:12 UTC; 1:00 AM Thursday in Tokyo
+  const now = Date.UTC(2026, 11, 2, 15, 12);
+  assert.equal(todayHours(hours, "America/New_York", now), "Today 8:00 AM to 12:00 PM and 1:00 PM to 5:00 PM");
+  assert.equal(todayHours(hours, "Asia/Tokyo", now), "Closed today");
+  assert.equal(todayHours(null, "America/New_York", now), "");
+});
+
+test("refusals in plain words, always saying nothing changed (UX-10, DB-12)", () => {
+  assert.equal(errorWords("LOCATION_LIMIT_REACHED"), "The plan allows no more locations. Nothing was changed.");
+  assert.equal(errorWords("PAID_LOCATION_NEEDS_OWNER"), "A paid extra location needs the business's owner. Nothing was changed.");
+  assert.equal(errorWords("FUTURE_BOOKINGS", { appointments: "appointments" }), "It still has future appointments. Move or cancel them first. Nothing was changed.");
+  assert.equal(errorWords("CONFIRM_NAME_MISMATCH"), "The name you typed doesn't match. Nothing was changed.");
+  assert.equal(errorWords("SOMETHING_ELSE"), "That didn't work (code SOMETHING_ELSE). Nothing was changed.");
+  assert.equal(errorWords(""), "That didn't work. Nothing was changed.");
+  assert.match(errorWords("network"), /Couldn't reach the server/);
+});
+
+test("not live too long means 7 days (D3)", () => {
+  const now = Date.UTC(2026, 11, 2, 15, 0);
+  const day = 86400000;
+  const list = [loc({ name: "Fresh", status: "setting_up", created_at: new Date(now - 2 * day).toISOString() }),
+    loc({ name: "Old", status: "setting_up", created_at: new Date(now - 9 * day).toISOString() }),
+    loc({ name: "Edge", status: "setting_up", created_at: new Date(now - 7 * day - 1000).toISOString() }),
+    loc({ name: "Live", status: "active", created_at: new Date(now - 30 * day).toISOString() })];
+  assert.deepEqual(notLiveTooLong(list, now).map((x) => [x.name, x.days]), [["Old", 9], ["Edge", 7]]);
+});
+
+test("industry words for clients and appointments (BIZ-10)", () => {
+  const term = (k) => ({ customers: "Clients", appointments: "Appointments", appointment: "Appointment" }[k] ?? k);
+  assert.deepEqual(termsOf(term), { customers: "clients", appointments: "appointments", appointment: "appointment" });
+  assert.deepEqual(termsOf(null), { customers: "customers", appointments: "appointments", appointment: "appointment" });
+});
+
+test("desk row and preview words only for a business with 2 or more", () => {
+  const list = { all_locations: 3, items: [loc({ name: "Main", is_main: true }), loc({ name: "B" }), loc({ name: "W", status: "setting_up" })] };
+  assert.deepEqual(deskLocations(list), { count: 3, notLive: 1, countText: "3 locations", statusText: "Live, 1 location not live" });
+  assert.equal(deskLocations({ all_locations: 1, items: [loc({ name: "Main", is_main: true })] }), null);
+  assert.equal(deskLocations(null), null);
+});
+
+test("platform Overview card from the pilot business's list", () => {
+  const now = Date.UTC(2026, 11, 2, 15, 0);
+  const list = { all_locations: 4, items: [loc({ name: "Main", is_main: true }), loc({ name: "B" }),
+    loc({ name: "W", status: "setting_up", created_at: new Date(now - 9 * 86400000).toISOString() }), loc({ name: "Gone", status: "closed" })] };
+  const c = overviewCard({ business_name: "Harbor Hair Studio", business_id: "b1" }, list, now);
+  assert.equal(c.several, 1);
+  assert.equal(c.live, "2 of 3");
+  assert.equal(c.tooLong, 1);
+  assert.deepEqual(c.rows, [{ title: "W, Harbor Hair Studio", days: "9 days", id: "W", businessId: "b1" }]);
+  assert.equal(overviewCard({ business_id: "b1" }, { all_locations: 1, items: [loc({ name: "Main", is_main: true })] }, now), null);
+  assert.equal(overviewCard(null, null, now), null);
+});
+
+test("pause, close billing and number hold lines", () => {
+  const t = { appointments: "appointments" };
+  assert.deepEqual(pauseLines("Bayview", t, { tier: "apex", included: 3 }), {
+    yes: ["Calls are still answered: callers hear Bayview is closed for now and can leave a message.", "Future appointments stay, and their reminders still go out."],
+    no: ["No new appointments at Bayview."], counts: "Bayview still counts as one of the 3 locations Apex includes." });
+  assert.equal(closeBilling({ is_extra: false }, "Bayview", { tier: "apex", included: 3 }), "Bayview is one of the 3 locations Apex includes. The bill doesn't change.");
+  assert.equal(closeBilling({ is_extra: true }, "Bayview", { tier: "apex", included: 3 }), "The extra location charge stops at the end of this billing period.");
+  assert.equal(holdLine({ status: "held", e164: "+15555550177", held_until: "2026-12-20T15:00:00Z" }), "Number (555) 555 0177 held until Dec 20, then the owner chooses to keep, move or release it.");
+  assert.equal(holdLine({ status: "decision_due", e164: "+15555550177", held_until: "2026-12-20T15:00:00Z" }), "Number (555) 555 0177: the 30 days are over. The owner chooses to keep, move or release it.");
+  assert.equal(holdLine({ status: "kept", e164: "+15555550177" }), "Number (555) 555 0177 kept as an extra number.");
+});
+
+test("a card's rows say Not available yet where the server sends nothing, never 0 (UX-1)", () => {
+  const rows = cardRows({ loc: loc({ name: "W", status: "setting_up" }), goLive: null, goLiveError: true, settings: null, now: 0, mainTz: "America/New_York" });
+  assert.deepEqual(rows.find((r) => r.label === "Go live"), { label: "Go live", text: "Couldn't load", tone: "error" });
+  assert.deepEqual(rows.find((r) => r.label === "Waiting"), { label: "Waiting", text: "Not available yet", tone: "quiet" });
+  const hours = [{ weekday: 3, opens: "10:00", closes: "18:00" }];
+  const st = { done: 4, total: 10, next: "number", steps: [{ step: "number", blocking: true, state: "to_do" }, { step: "texting", blocking: true, state: "to_do", detail: "approved" }] };
+  const now = Date.UTC(2026, 11, 2, 15, 12);
+  const w = cardRows({ loc: loc({ name: "W", status: "setting_up", time_zone: "America/Chicago" }), goLive: st, settings: [{ key: "hours", value: hours }], now, mainTz: "America/New_York" });
+  assert.equal(w.find((r) => r.label === "Today").text, "10:00 AM to 6:00 PM CT");
+  assert.equal(w.find((r) => r.label === "Go live").text, "4 of 10 done, next: number");
+  const live = cardRows({ loc: loc({ name: "B" }), goLive: st, settings: [{ key: "hours", value: [] }], now, mainTz: "America/New_York" });
+  assert.equal(live.find((r) => r.label === "Today").text, "Closed today");
+  assert.equal(live.find((r) => r.label === "Go live").text, "4 of 10 done", "a live location shows no next");
+  assert.ok(live.find((r) => r.label === "Go live").bar.every((s) => s.tone !== "next"));
+});
