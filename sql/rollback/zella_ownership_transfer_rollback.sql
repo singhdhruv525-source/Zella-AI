@@ -12,9 +12,9 @@ declare s text;
     "public.zella_ownership_transfer_new_code(uuid)": "06f0e94aec9f2bc43ece0c5a91d09286",
     "public.zella_ownership_transfer_request(uuid,uuid)": "f50e2ffa85973c803ffdf4479d59fc2b",
     "public.zella_ownership_transfer_confirm(uuid,text)": "ce061758090e24524b9f427aba570c2c",
-    "public.zella_ownership_transfer_accept(uuid)": "322572a7d01501893e6cd528be4af96b",
+    "public.zella_ownership_transfer_accept(uuid)": "e52d414647d725be08c0a999533fbb82",
     "public.zella_ownership_transfer_cancel(uuid,text)": "9ea38701e776264a5d9d481447137858",
-    "public.zella_ownership_transfer_complete_due(integer)": "91e41ef489f0ce9adbd8064a1c23d9d8"
+    "public.zella_ownership_transfer_complete_due(integer)": "b908614bd9d63c46dd586613b5c489a2"
   }';
 begin
   if to_regclass('public.ownership_transfers') is null then return; end if;

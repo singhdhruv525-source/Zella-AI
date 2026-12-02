@@ -118,6 +118,7 @@
     "business.ownership_transfer_code_sent": "Sent an ownership transfer code",
     "business.ownership_transfer_code_wrong": "Wrong ownership transfer code entered",
     "business.ownership_transfer_confirmed": "Confirmed an ownership transfer with the code",
+    "business.ownership_transfer_expired": "Ownership transfer request expired",
     "business.ownership_transfer_requested": "Asked to transfer ownership",
     "business.ownership_transferred": "Ownership transferred",
     "business.profile_updated": "Updated business profile",

@@ -511,6 +511,10 @@ export const EMAILS = [
       summary: { text: `Ownership of ${d.business} moves after a 48 hour wait. Until then, the current owner or Zella Voice can cancel it.`, tiles: [["Completes", d.until, null, true], ["Wait", "48 hours"]] },
       blocks: [rows("The request", [["user", "Asked by", d.changedBy], ["mail", "New owner's email", d.newOwner]])],
       button: ["See the transfer", L(d, "/settings/team")], footer: SEC_FOOT };
+    if (stage === "expired") return {
+      tone: "info", icon: "key", label: "Ownership", subject: `The request to transfer ownership of ${d.business} expired`, headline: "The request to transfer ownership expired", sub: `Expired ${d.time}`,
+      summary: { text: "The new owner didn't accept it within 7 days, so nothing changed. The owner stays the same. To try again, the owner can make a new request." },
+      button: ["See your team", L(d, "/settings/team")], footer: SEC_FOOT };
     if (stage === "cancelled") return {
       tone: "info", icon: "key", label: "Ownership", subject: `The transfer of ownership of ${d.business} was canceled`, headline: "The transfer of ownership was canceled", sub: `Canceled ${d.time}`,
       summary: { text: "Nothing changed. The owner stays the same." },

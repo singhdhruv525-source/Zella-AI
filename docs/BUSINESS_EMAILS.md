@@ -176,7 +176,7 @@ names the receiving business (TEN-8), M9 is not emailed when the business has no
 platform alert `business_email_held` for a person instead. M22 says what changes in words worked out from the two
 version documents, never an admin's note; M23 shows the new safety wording, never the owner's free text reason.
 **New wording for the owner's review (COM-9):** M22's "applied" stage ("An update to how your AI receptionist works was
-applied", with the time and "You can undo it until"); M12's code, accepted and cancelled stages and its requested
+applied", with the time and "You can undo it until"); M12's code, accepted, cancelled and expired stages and its requested
 wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 
 **The features built here (owner decisions AA31 to AA34).**
@@ -187,8 +187,9 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
   accepts while signed in; a 48 hour wait starts, which an owner of the business, or the Zella Voice owner or the
   partner (with a reason), can cancel. A database job every 15 minutes completes it: the new owner becomes owner and
   the old owner admin, or, if either person changed or the business was canceled meanwhile, it is canceled. Every step
-  is audited. Engineering call, for the owner to confirm: the new owner must already be a member (not any email
-  address), and the request never expires on its own (the owner cancels it). With `email_live` off the code never
+  is audited. The new owner must already be a member (AA35). A request nobody accepts expires after 7 days (AA35): the
+  same job marks it expired and emails the owner and the new owner once (stage expired; not when the code was never
+  entered), and accepting it is refused with TRANSFER_EXPIRED. With `email_live` off the code never
   arrives, so no transfer can be confirmed before email goes live.
 - **Support access (AA32, `sql/zella_support_access.sql`).** A platform admin with `support.manage` and two step sign
   in opens read only access to one business for an open ticket of that business, with a reason, for exactly 2 hours,

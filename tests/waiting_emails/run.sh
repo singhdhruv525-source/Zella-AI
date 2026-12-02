@@ -275,6 +275,15 @@ XB=$(treq "${U}06" "$BB" "${U}11"); as "${U}06" "select public.zella_ownership_t
 q "update public.business_members set status = 'suspended' where business_id = '$BB' and user_id = '${U}11'; update public.ownership_transfers set hold_until = now() - interval '1 minute' where id = '$XB'" > /dev/null
 [ "$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'cancelled'")/$(q "select role from public.business_members where business_id = '$BB' and user_id = '${U}06'")/$(m12 "$BB" cancelled)" = "1/owner/1" ] \
   && ok "M12: a new owner removed during the wait: canceled, nothing changes, the owner is told" || bad "M12 stale"
+# AA35: a request nobody accepts expires after 7 days, both told once; an expired one can't be accepted
+XE=$(treq "${U}12" "$BC" "${U}13"); as "${U}12" "select public.zella_ownership_transfer_confirm('$XE', '$(code "$XE")')" aal2 > /dev/null
+XK=$(treq "${U}02" "$BA" "${U}04")
+q "update public.ownership_transfers set requested_at = now() - interval '7 days 1 minute' where id in ('$XE', '$XK')" > /dev/null
+[ "$(as "${U}13" "select public.zella_ownership_transfer_accept('$XE')" aal2)" = TRANSFER_EXPIRED ] && ok "M12: a request older than 7 days can't be accepted (AA35)" || bad "M12 expired accept"
+[ "$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'expired'")/$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'expired'")" = "2/0" ] \
+  && [ "$(q "select string_agg(status, ',' order by status) from public.ownership_transfers where id in ('$XE', '$XK')")" = "expired,expired" ] && ok "M12: the sweep expires both once; the next run none" || bad "M12 expiry sweep"
+[ "$(m12 "$BC" expired)/$(people M12 "$BC")/$(m12 "$BA" expired)" = "1/${U}12,${U}13/0" ] && ok "M12: the expiry email is queued once, to the owner and the new owner; none while only the owner knew (code never entered)" || bad "M12 expiry email $(m12 "$BC" expired)/$(people M12 "$BC")"
+T=$(render M12 "$BC"); grep -q "didn't accept it within 7 days" <<< "$T" && grep -Eq "Expired $(AMDATE 'Los Angeles')" <<< "$T" && ok "M12: the expiry email renders strictly on the business's clock" || bad "M12 expiry render $(head -c 200 <<< "$T")"
 [ -n "$(as "${U}01" "select public.zella_ownership_transfer_complete_due(100)" | grep -i 'permission denied')" ] && ok "M12: signed in users can't run the completion (server only)" || bad "M12 server only"
 
 # ---- never another business's people (TEN-7); the claim; nothing leaves while email_live is off (NN-3)

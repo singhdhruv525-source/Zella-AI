@@ -1,5 +1,5 @@
 -- Zella Voice: ownership transfer with a code sent to the owner's email, the new owner's acceptance and a 48 hour wait,
--- with its email M12 at every step (owner decisions AA31 and B5; rules SEC-18, TEN-9, DB-13, NN-3, NN-11, AUT-3).
+-- with its email M12 at every step (owner decisions AA31, AA35 and B5; rules SEC-18, TEN-9, DB-13, NN-3, NN-11, AUT-3).
 -- Before: ownership could only change by hand; nothing confirmed, waited, notified or recorded it.
 -- Now:
 --   ownership_transfers (tenant owned): one row per transfer; at most one open per business. States:
@@ -9,6 +9,7 @@
 --     waiting              the new owner accepted; completes 48 hours later (hold_until) unless canceled
 --     completed            the new owner is an owner; the old owner stays as an admin (AA31)
 --     cancelled            by the current owner, the Zella Voice owner or the partner, or because it no longer fits
+--     expired              nobody accepted it within 7 days of the request (AA35); both people are told (stage expired)
 --   Row security on: the business's active owners and the new owner read it (never the code hash: column grants).
 --   zella_ownership_transfer_request(p_business, p_new_owner): an active owner of that business (two step sign in
 --     when the business requires it; zella_onboarding_authorize). The new owner must be an active member of the same
@@ -23,7 +24,8 @@
 --   zella_ownership_transfer_cancel(p_transfer, p_reason): an active owner of the business, or the Zella Voice owner or
 --     the partner (zella_platform_is_approver, two step sign in, a reason). Emails both (stage cancelled), except while
 --     the code was never confirmed (only the owner knew of it).
---   zella_ownership_transfer_complete_due(p_limit): server only, the pg_cron job zella_ownership_transfer_complete_due
+--   zella_ownership_transfer_complete_due(p_limit): server only, the pg_cron job (also expires requests older than
+--     7 days that nobody accepted, AA35; accepting one is refused with TRANSFER_EXPIRED) zella_ownership_transfer_complete_due
 --     every 15 minutes, at most 100 a run. After the wait: the new owner becomes owner and the old owner admin, in one
 --     transaction; emails both (stage completed). If either person is no longer what they were (removed, the old owner
 --     no longer an owner) or the business is canceled, it is canceled instead and both are told.
@@ -57,9 +59,9 @@ declare s text;
     "public.zella_ownership_transfer_new_code(uuid)": "06f0e94aec9f2bc43ece0c5a91d09286",
     "public.zella_ownership_transfer_request(uuid,uuid)": "f50e2ffa85973c803ffdf4479d59fc2b",
     "public.zella_ownership_transfer_confirm(uuid,text)": "ce061758090e24524b9f427aba570c2c",
-    "public.zella_ownership_transfer_accept(uuid)": "322572a7d01501893e6cd528be4af96b",
+    "public.zella_ownership_transfer_accept(uuid)": "e52d414647d725be08c0a999533fbb82",
     "public.zella_ownership_transfer_cancel(uuid,text)": "9ea38701e776264a5d9d481447137858",
-    "public.zella_ownership_transfer_complete_due(integer)": "91e41ef489f0ce9adbd8064a1c23d9d8"
+    "public.zella_ownership_transfer_complete_due(integer)": "b908614bd9d63c46dd586613b5c489a2"
   }';
 begin
   if to_regprocedure('public.zella_onboarding_authorize(uuid,boolean,boolean)') is null or to_regprocedure('public.zella_platform_is_approver(uuid)') is null
@@ -89,7 +91,8 @@ create table if not exists public.ownership_transfers (
   business_id uuid not null references public.businesses(id) on delete cascade,
   from_user uuid not null,
   to_user uuid not null,
-  status text not null default 'awaiting_code' check (status in ('awaiting_code', 'awaiting_acceptance', 'waiting', 'completed', 'cancelled')),
+  status text not null default 'awaiting_code' check (status in ('awaiting_code', 'awaiting_acceptance', 'waiting', 'completed', 'cancelled', 'expired')),
+  expired_at timestamptz,
   code_hash text,
   code_expires_at timestamptz,
   code_tries smallint not null default 0 check (code_tries between 0 and 5),
@@ -218,6 +221,7 @@ begin
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   if not exists (select 1 from public.business_members m where m.business_id = t.business_id and m.user_id = t.to_user and m.status = 'active') then raise exception 'NOT_ALLOWED'; end if;
   if t.status <> 'awaiting_acceptance' then raise exception 'NOT_WAITING_FOR_ACCEPTANCE'; end if;
+  if t.requested_at <= now() - interval '7 days' then raise exception 'TRANSFER_EXPIRED'; end if;
   update public.ownership_transfers set status = 'waiting', accepted_at = now(), hold_until = now() + interval '48 hours' where id = t.id returning * into t;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (t.business_id, auth.uid(), 'business.ownership_transfer_accepted', 'ownership_transfer', t.id, jsonb_build_object('status', 'awaiting_acceptance'),
@@ -259,8 +263,18 @@ end $$;
 -- after the 48 hours: the new owner becomes an owner, the old owner an admin (AA31), in one transaction
 create or replace function public.zella_ownership_transfer_complete_due(p_limit integer default 100) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare t public.ownership_transfers; v_done integer := 0; v_cancelled integer := 0; v_from text; v_to text;
+declare t public.ownership_transfers; v_done integer := 0; v_cancelled integer := 0; v_expired integer := 0; v_from text; v_to text; v_was text;
 begin
+  -- AA35: a request nobody accepted within 7 days expires; both people are told once (never while only the owner knew)
+  for t in select * from public.ownership_transfers where status in ('awaiting_code', 'awaiting_acceptance') and requested_at <= now() - interval '7 days'
+            order by requested_at, id limit least(greatest(coalesce(p_limit, 100), 1), 100) for update skip locked loop
+    v_was := t.status;
+    update public.ownership_transfers set status = 'expired', expired_at = now(), code_hash = null where id = t.id returning * into t;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (t.business_id, null, 'business.ownership_transfer_expired', 'ownership_transfer', t.id, jsonb_build_object('status', v_was), jsonb_build_object('status', 'expired'));
+    if v_was = 'awaiting_acceptance' then perform public.zella_ownership_transfer_email(t, 'expired', 'expired', '{}'::jsonb); end if;
+    v_expired := v_expired + 1;
+  end loop;
   for t in select * from public.ownership_transfers where status = 'waiting' and hold_until <= now()
             order by hold_until, id limit least(greatest(coalesce(p_limit, 100), 1), 100) for update skip locked loop
     if exists (select 1 from public.businesses b where b.id = t.business_id and b.cancelled_at is null)
@@ -285,7 +299,7 @@ begin
       v_cancelled := v_cancelled + 1;
     end if;
   end loop;
-  return jsonb_build_object('completed', v_done, 'cancelled', v_cancelled);
+  return jsonb_build_object('completed', v_done, 'cancelled', v_cancelled, 'expired', v_expired);
 end $$;
 
 revoke all on function public.zella_ownership_transfer_mask(text), public.zella_ownership_transfer_email(public.ownership_transfers, text, text, jsonb),
