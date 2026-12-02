@@ -194,3 +194,15 @@ Deno.test("admission receives the trusted provider caller fallback", async () =>
   await lookupOrder(d.rpc, "b1", "call-early", { order_number: "1001", caller_number: "+15125550199" }, found());
   assertEquals(d.calls[0].args.p_caller_number, "+15125550199");
 });
+
+Deno.test("the day an order was placed is the business's own day, not UTC's (audit row 46, DB-10)", async () => {
+  const late = { ...ORDER, createdAt: "2026-12-02T01:00:00Z" };   // 20:00 EST / 17:00 PST on 1 December; UTC is already the 2nd
+  assertEquals(disclosure(late, "two_factor", "America/New_York")!.facts.placed, "December 1");
+  assertEquals(disclosure(late, "two_factor", "America/Los_Angeles")!.facts.placed, "December 1");
+  assertEquals(disclosure(late, "two_factor", "Pacific/Kiritimati")!.facts.placed, "December 2");
+  assertEquals(disclosure(late, "two_factor", "Not/AZone")!.facts.placed, "December 1");   // an unknown zone: the platform default, New York
+  assertEquals(disclosure(late, "two_factor")!.facts.placed, "December 1");                // none given: New York
+  const r = await lookupOrder(db({ ...ctx, timezone: "America/Chicago" }).rpc, "b1", "c", { order_number: "1001", email: "ana@example.test" }, found(late));
+  assertEquals(r.level, "two_factor");
+  assert(String(r.say).includes("placed on December 1"), String(r.say));
+});
