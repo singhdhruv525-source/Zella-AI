@@ -246,8 +246,8 @@ and security stay plain and serious, one line each (see Writing guide above):
 - Each business sees the notifications for its own kind of business plus the general ones; the wording uses its
   terms (chairs, patients, tables, jobs, viewings, tenants).
 - No emoji, no dashes; jokes only where the Writing guide allows them. Motion (filling rings, fades) stops for people who prefer reduced motion.
-- Emails use one layout (`web/src/emails/businessEmails.js`): the Zella Voice name and the business, a tone badge,
-  the headline, the facts, one mocha button, and the reason for the email in the footer. Email clients can't read CSS
+- Emails use one layout (`web/supabase/functions/_shared/businessEmails.js`, re-exported for the admin preview by
+  `web/src/emails/businessEmails.js`; owner decision MA4). See **Emails** below. Email clients can't read CSS
   variables, so `EMAIL_COLORS` copies the hex values from `tokens.css`; `web/tests/businessEmails.test.mjs` fails if
   they drift.
 - Pop ups (`.ba-toast`) sit on the plain card colour: no colour wash, no confetti, and the bell doesn't shake. The
@@ -259,6 +259,33 @@ and security stay plain and serious, one line each (see Writing guide above):
   tones are classes `tone-good`, `tone-brand`, `tone-info`, `tone-heads` and `tone-urgent` on `.ba-toast`,
   `.ba-note-icon` and `.ba-kicker` (`BusinessApp.css`), built only from the `--ba-success`, `--ba-primary`,
   `--ba-info`, `--ba-warning` and `--ba-danger` tokens and their soft backgrounds.
+
+## Emails (owner decision MA4, 2 Dec 2026)
+
+One layout for every email to a business and its team; a catalogue entry says what to show, never how (no HTML, no
+colors, no industry branch). Approved mock-up: the email and PDF mock-up of 2 Dec 2026. Samples:
+`docs/admin/screenshots/emails/` (600 and 375 px, light and dark).
+
+- **Anatomy.** The official Zella Voice logo (`/brand/zella-voice-logo-sidebar.png`, 140 by 29, alt "Zella Voice"; the
+  white file in dark mode; never the wordmark alone), the business's logo from brand-assets (https only) or a tinted
+  initials tile, a tinted band with a label chip that always has a word (UX-14) and the date with its zone, the
+  summary card (one or two sentences, up to four stats, one tinted), the parts, one mocha button plus at most two quiet
+  links, and the footer: the business, who it was sent to and their role, why, how to stop or change it, support, the
+  legal line.
+- **Five tones.** good, info, heads (heads up), urgent (action needed), brand. The tone sets the band, chips and icon
+  tiles; the words don't change with it. Money, service, security and emergencies stay plain in every tone.
+- **Parts.** Icon rows, Now and After, receipt card (lines, period, total, currency), timeline (Done, Now, Next),
+  stats cards, meter (numbers written out), alert, checklist, paragraph. A new email picks parts; it never adds HTML.
+- **Email clients.** Tables and inline styles, 600 px with an Outlook only fixed table, system fonts only, PNG icons
+  from `/brand/email/` (48 px shown at half size, alt "", made by `web/scripts/email-icons.mjs`), under 100 KB.
+  Dark mode: light colors inline; `color-scheme` metas and dark classes for Apple Mail and Outlook.com
+  (`[data-ogsc]`); Gmail's own inversion is accepted as it is.
+- **Words.** "Zella Voice" in full, joined by a non breaking space; American dates with the zone ("Feb 1, 2027 at
+  9:00 AM, Chicago time"); amounts with their period and currency; no caller or customer details at all, for every
+  industry (the generic N1 email says only what kind of thing needs the reader); documents are links, never
+  attachments. Welcome, invitations, go live and summaries may have one light line; everything else is plain.
+- **Documents** (receipts and confirmations): one US Letter page in the same palette
+  (`_shared/businessDocuments.js`), printed or saved as PDF from the `/documents` page; amounts from stored cents.
 
 ## Shared components (every new admin page uses these)
 

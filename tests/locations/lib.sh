@@ -68,7 +68,7 @@ pilot_on() {
 }
 # every locations file in order
 LOC_FILES=(zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway
-  zella_location_time_zone zella_location_screens zella_location_close_choices zella_location_numbers)
+  zella_location_time_zone zella_location_screens zella_location_close_choices zella_location_numbers zella_location_emails)
 apply_until() { local f; for f in "${LOC_FILES[@]}"; do [ "$f" = "$1" ] && return 0; apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done; }
 # the standard apply, again, rollback, again, apply checks for one file
 apply_cycle() {

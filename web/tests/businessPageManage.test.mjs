@@ -60,9 +60,13 @@ test("Manage menu: lifecycle actions in the header, only with businesses.lifecyc
 });
 
 test("Billing tab: invoices filtered to this business on the server, shown only with billing.view", () => {
+  // the redesigned tab (owner decision MA5): one invoices and payments list, read from the server for this business
   const tab = src("business/BillingTab.jsx");
-  assert.match(tab, /can\?\.\("billing\.view"\) \? <Invoices businessId=\{businessId\} \/>/);
-  assert.match(tab, /can\?\.\("billing\.manage"\) && <GrantPack/);
+  assert.match(tab, /const viewer = Boolean\(can\?\.\("billing\.view"\)\);/);
+  assert.match(tab, /if \(!viewer\) return <div className="bt"><Empty>Billing is shown to admins who can see billing\.<\/Empty><\/div>;/);
+  assert.match(tab, /rpc\("zella_admin_billing_payments", \{ p_business_id: businessId, p_state: state, p_limit: PAGE, p_offset: offset \}\)/);
+  assert.match(tab, /const manager = Boolean\(can\?\.\("billing\.manage"\)\);/);
+  assert.match(tab, /action=\{manager && <GrantPack/);
   const records = src("admin/BillingRecords.jsx");
   assert.match(records, /p_business_id: businessId/);
 });
