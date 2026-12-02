@@ -90,5 +90,5 @@ internal costs, margins and vendor rates never go into code, screens or the repo
 
 | # | Decision |
 |---|---|
-| P7 | Rollover is for yearly plans only, as the price list says: up to 20% of unused minutes, texts and emails carries into the next month, used first, lasting one month. Monthly plans carry nothing over. |
+| P7 | Rollover is for monthly and yearly plans (corrected by the owner on 2 Dec 2026; the price list said yearly only): up to 20% of unused minutes, texts and emails carries into the next month, used first, lasting one month. |
 | P8 | The default spend cap ($100, $300, $600) is shown with a note that each business can change its own. |
