@@ -27,7 +27,7 @@ test("known routes open the same page as before, on every host", () => {
     const cases = {
       "/app": "business", "/app/": "business", "/app/settings/team": "business", "/welcome": "business", "/welcome/setup": "business",
       "/continue-plan": "continue", "/continue-plan/": "continue",
-      "/status": "status", "/status/": "status", "/privacy": "privacy", "/terms/": "terms",
+      "/status": "status", "/status/": "status", "/privacy": "privacy", "/terms/": "terms", "/documents": "documents", "/documents/": "documents",
       [`/r/${R64}`]: "reschedule", [`/u/${U32}/`]: "unsubscribe", [`/w/${R64}`]: "waitlist",
       "/r/": "broken-link", "/r": "broken-link", "/u/abc": "broken-link", [`/w/${R64}/x`]: "broken-link",
       "/businesses": "admin", "/businesses/new": "admin", "/settings/profile/appearance": "admin", "/voice/numbers": "admin",
