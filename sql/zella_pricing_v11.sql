@@ -139,7 +139,7 @@ create table if not exists public.pricing_plans (
   yearly_price_cents bigint check (yearly_price_cents > 0), -- null: quoted per business
   setup_fee_cents bigint not null check (setup_fee_cents >= 0),
   currency text not null default 'USD' check (currency = 'USD'),
-  rollover_applies_to text not null check (rollover_applies_to in ('yearly')),
+  rollover_applies_to text not null check (rollover_applies_to in ('monthly_and_yearly')),
   primary key (catalog_version, plan_code),
   unique (catalog_version, tier),
   check ((plan_code = 'plan_' || tier))
@@ -152,8 +152,8 @@ create table if not exists public.pricing_plan_limits (
   limit_key text not null check (limit_key in (
     'minutes', 'texts', 'emails', 'automation_runs', 'users', 'locations_included', 'phone_numbers_included',
     'concurrent_calls', 'ai_voices', 'max_call_minutes', 'crm_contacts', 'custom_fields', 'knowledge_words',
-    'texts_per_day', 'default_spend_cap_cents', 'rollover_percent', 'rollover_max_minutes', 'rollover_max_texts',
-    'rollover_max_emails', 'recording_retention_days', 'activation_business_days_min', 'activation_business_days_max',
+    'texts_per_day', 'default_spend_cap_cents', 'rollover_percent', 'rollover_max_minutes',
+    'recording_retention_days', 'activation_business_days_min', 'activation_business_days_max',
     'minute_packs_per_month_max', 'pack_minutes_per_month_max', 'automation_packs_max', 'single_automations_max',
     'eligibility_min_users', 'eligibility_min_locations', 'eligibility_min_minutes')),
   value bigint check (value >= 0),
@@ -294,13 +294,14 @@ begin
 
   -- prices: PRC p3 (Core, Nova), OWNER P5 (Apex $1,099 a month, $10,990 a year), PRC p20 (Custom "from" prices, quoted
   -- per business; its yearly price is quoted, so null). Yearly = 10 months' price (PRC p3, p32). Setup fees PRC p3, p20.
-  -- Rollover is for yearly plans only (PRC p8); Custom "the same as other plans" (PRC p20).
+  -- Rollover: minutes only, monthly and yearly plans (OWNER P7, final, which overrides "yearly only" in PRC p8); Custom
+  -- "the same as other plans" (PRC p20). Texts, emails and everything else never roll over.
   insert into public.pricing_plans (catalog_version, plan_code, tier, name, sort_order, priced_per_business, monthly_price_cents,
                                     yearly_price_cents, setup_fee_cents, rollover_applies_to) values
-    ('v11', 'plan_core',   'core',   'Core',   1, false,  23900,  239000,  19900, 'yearly'),
-    ('v11', 'plan_nova',   'nova',   'Nova',   2, false,  49900,  499000,  34900, 'yearly'),
-    ('v11', 'plan_apex',   'apex',   'Apex',   3, false, 109900, 1099000,  79900, 'yearly'),
-    ('v11', 'plan_custom', 'custom', 'Custom', 4, true,  249900,    null, 199900, 'yearly');
+    ('v11', 'plan_core',   'core',   'Core',   1, false,  23900,  239000,  19900, 'monthly_and_yearly'),
+    ('v11', 'plan_nova',   'nova',   'Nova',   2, false,  49900,  499000,  34900, 'monthly_and_yearly'),
+    ('v11', 'plan_apex',   'apex',   'Apex',   3, false, 109900, 1099000,  79900, 'monthly_and_yearly'),
+    ('v11', 'plan_custom', 'custom', 'Custom', 4, true,  249900,    null, 199900, 'monthly_and_yearly');
 
   -- limits (value null + unlimited = no limit). Sources:
   --   minutes, texts, emails: PRC p3, p21; Apex minutes 1,750 (OWNER P5); Custom PRC p20
@@ -310,8 +311,8 @@ begin
   --   calls at the same time: PRC p6, p21; AI voices PRC p3, p21 (Custom 12, PRC p6); longest call 10 minutes PRC p3, p20, p21
   --   CRM contacts PRC p4, p21, p20; custom fields PRC p21, p17, p19; knowledge words PRC p15, p17, p19
   --   texts per day, default spend cap: PRC p21 (Custom: set in the contract, PRC p20)
-  --   rollover 20% and caps: PRC p8, p21; Apex minutes cap 20% of 1,750 = 350 (OWNER P5); Custom 20% (PRC p20), its caps
-  --     follow its own quoted allowances, so none are stored
+  --   rollover: minutes only, 20%, capped at 20% of the plan's minutes (OWNER P7): Core 40, Nova 120, Apex 350 (20% of
+  --     1,750, P5); Custom 20% (PRC p20), its cap follows its own quoted minutes, so none is stored
   --   recording retention: OWNER P4 (Nova 30, Apex 90, Custom 365 days; Core by add-on). Recording stays switched off
   --     until counsel reviews consent and disclosures (P4, PRV-4): nothing here turns it on
   --   activation: PRC p3, p22 (Custom 10 to 15 business days, PRC p20)
@@ -337,8 +338,6 @@ begin
     ('core', 'default_spend_cap_cents', 10000), ('nova', 'default_spend_cap_cents', 30000), ('apex', 'default_spend_cap_cents', 60000),
     ('core', 'rollover_percent', 20), ('nova', 'rollover_percent', 20), ('apex', 'rollover_percent', 20), ('custom', 'rollover_percent', 20),
     ('core', 'rollover_max_minutes', 40), ('nova', 'rollover_max_minutes', 120), ('apex', 'rollover_max_minutes', 350),
-    ('core', 'rollover_max_texts', 80), ('nova', 'rollover_max_texts', 160), ('apex', 'rollover_max_texts', 350),
-    ('core', 'rollover_max_emails', 200), ('nova', 'rollover_max_emails', 500), ('apex', 'rollover_max_emails', 1000),
     ('nova', 'recording_retention_days', 30), ('apex', 'recording_retention_days', 90), ('custom', 'recording_retention_days', 365),
     ('core', 'activation_business_days_min', 3), ('nova', 'activation_business_days_min', 5), ('apex', 'activation_business_days_min', 7), ('custom', 'activation_business_days_min', 10),
     ('core', 'activation_business_days_max', 3), ('nova', 'activation_business_days_max', 5), ('apex', 'activation_business_days_max', 7), ('custom', 'activation_business_days_max', 15),

@@ -77,16 +77,16 @@ nova|49900|499000|34900|false"
 # tier|limit|value (U = unlimited); a limit the documents don't state has no row
 EXPECT_LIMITS="core|minutes|200 core|texts|400 core|emails|1000 core|automation_runs|1000 core|users|2 core|locations_included|1 core|phone_numbers_included|1
 core|concurrent_calls|2 core|ai_voices|2 core|max_call_minutes|10 core|crm_contacts|1000 core|custom_fields|0 core|knowledge_words|5000 core|texts_per_day|100
-core|default_spend_cap_cents|10000 core|rollover_percent|20 core|rollover_max_minutes|40 core|rollover_max_texts|80 core|rollover_max_emails|200
+core|default_spend_cap_cents|10000 core|rollover_percent|20 core|rollover_max_minutes|40
 core|activation_business_days_min|3 core|activation_business_days_max|3 core|minute_packs_per_month_max|2 core|pack_minutes_per_month_max|500
 core|automation_packs_max|2 core|single_automations_max|4
 nova|minutes|600 nova|texts|800 nova|emails|2500 nova|automation_runs|2500 nova|users|5 nova|locations_included|1 nova|phone_numbers_included|1
 nova|concurrent_calls|5 nova|ai_voices|6 nova|max_call_minutes|10 nova|crm_contacts|10000 nova|custom_fields|20 nova|knowledge_words|20000 nova|texts_per_day|300
-nova|default_spend_cap_cents|30000 nova|rollover_percent|20 nova|rollover_max_minutes|120 nova|rollover_max_texts|160 nova|rollover_max_emails|500
+nova|default_spend_cap_cents|30000 nova|rollover_percent|20 nova|rollover_max_minutes|120
 nova|recording_retention_days|30 nova|activation_business_days_min|5 nova|activation_business_days_max|5 nova|minute_packs_per_month_max|U nova|pack_minutes_per_month_max|1500
 apex|minutes|1750 apex|texts|1750 apex|emails|5000 apex|automation_runs|6000 apex|users|U apex|locations_included|3 apex|phone_numbers_included|3
 apex|concurrent_calls|10 apex|ai_voices|12 apex|max_call_minutes|10 apex|crm_contacts|50000 apex|custom_fields|U apex|knowledge_words|50000 apex|texts_per_day|750
-apex|default_spend_cap_cents|60000 apex|rollover_percent|20 apex|rollover_max_minutes|350 apex|rollover_max_texts|350 apex|rollover_max_emails|1000
+apex|default_spend_cap_cents|60000 apex|rollover_percent|20 apex|rollover_max_minutes|350
 apex|recording_retention_days|90 apex|activation_business_days_min|7 apex|activation_business_days_max|7 apex|minute_packs_per_month_max|U apex|pack_minutes_per_month_max|3000
 custom|minutes|4000 custom|texts|3500 custom|emails|10000 custom|users|U custom|locations_included|5 custom|phone_numbers_included|5 custom|concurrent_calls|20
 custom|ai_voices|12 custom|max_call_minutes|10 custom|crm_contacts|100000 custom|rollover_percent|20 custom|recording_retention_days|365
@@ -104,7 +104,7 @@ done
 # Apex rollover is 20% of 1,750 (P5); every rollover cap is 20% of its plan's allowance
 RC=$(q "select count(*) from public.pricing_plan_limits r join public.pricing_plan_limits a on a.plan_code = r.plan_code and a.limit_key = substr(r.limit_key, 14)
         where r.limit_key like 'rollover_max_%' and r.value * 5 <> a.value")
-[ "$RC" = 0 ] && ok "every rollover cap is exactly 20% of its allowance (Apex minutes: 350 of 1,750)" || bad "rollover caps: $RC off"
+[ "$RC" = 0 ] && [ "$(q "select count(*) from public.pricing_plan_limits where limit_key like 'rollover_max_%' and limit_key <> 'rollover_max_minutes'")" = 0 ] && [ "$(q "select count(*) from public.pricing_plan_limits where limit_key = 'rollover_max_minutes'")" = 3 ] && [ "$(q "select string_agg(distinct rollover_applies_to, ',') from public.pricing_plans")" = monthly_and_yearly ] && ok "the rollover cap is exactly 20% of the plan's minutes (Apex 350 of 1,750); no text or email rollover (P7)" || bad "rollover caps: $RC off"
 
 # add-ons: 6 automation, 22 service, 12 packs; price|availability on core,nova,apex,custom ($ = the price, $n = up to n)
 [ "$(q "select string_agg(kind || '=' || n, ',' order by kind) from (select kind, count(*) n from public.pricing_addons group by kind) x")" = "automation=6,pack=12,service=22" ] \

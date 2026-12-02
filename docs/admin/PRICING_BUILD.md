@@ -65,7 +65,8 @@ platform prices, so it isn't reused; it still records each business's own prices
 
 Limits (`pricing_plan_limits`, value or unlimited; a limit the documents don't state has no row): minutes, texts,
 emails, automation runs, users, locations and numbers included, calls at the same time, AI voices, longest call (10),
-CRM contacts, custom fields, knowledge words, texts per day, default spend cap (cents), rollover percent and caps,
+CRM contacts, custom fields, knowledge words, texts per day, default spend cap (cents), rollover percent and the minutes
+cap (minutes only, monthly and yearly, P7: Core 40, Nova 120, Apex 350),
 recording retention days (Nova 30, Apex 90, Custom 365; P4; recording stays off), activation business days (min, max),
 minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3), Core automation add-on caps (2 packs or 4
 singles), Custom eligibility (10 users and 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds the full
@@ -105,7 +106,7 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
 | CRM contacts | **Not built yet** | a trigger on `customers` insert, like the seat and number triggers |
 | Custom fields | **Not built yet** | the record-type field save functions |
 | Knowledge size (words) | **Not built yet** | the knowledge publish function |
-| Rollover | **Partly**: minutes roll over at 20% (`billing_rules.rollover_percent`) for **every** interval, minutes only (`zella_billing_allowances.sql`, period open) | yearly only (PRC p8), and texts and emails with their caps, in the same period-open function |
+| Rollover (P7: minutes only, monthly and yearly, cap 20% of the plan's minutes: Core 40, Nova 120, Apex 350) | **Yes**: `zella_billing_open_period` and `zella_billing_rollover_reconcile` (`zella_billing_allowances.sql`, live) carry up to 20% of the plan's unused minutes, used first, expiring after one month, never texts or emails; a cancellation loses it. The one gap, a downgrade keeping the higher plan's cap, is fixed by `sql/zella_rollover_minutes_cap.sql` (built, not applied; `tests/rollover_minutes/run.sh`). Minute packs keep their own 20% carry (D-42) | done once that file is applied |
 | Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000) | **Not built yet** (`zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
 | Users, phone numbers | Yes, from the business's saved plan (`zella_entitlement_allows`; closed by `zella_plan_limits_closed.sql`) | unchanged |
 | Minutes, texts, emails | Metered and gated behind the `usage_enforcement` switches (off) | unchanged |
@@ -143,7 +144,7 @@ Request: `{ action: "pricing_catalog" }`. Answer:
   "plans": [{
     "code": "plan_core", "tier": "core", "name": "Core", "priced_per_business": false,
     "monthly": { "amount_minor": 23900, "currency": "USD" }, "yearly": { "amount_minor": 239000, "currency": "USD" },
-    "setup_fee": { "amount_minor": 19900, "currency": "USD" }, "rollover_applies_to": "yearly",
+    "setup_fee": { "amount_minor": 19900, "currency": "USD" }, "rollover_applies_to": "monthly_and_yearly",
     "limits": { "minutes": 200, "users": 2, "custom_fields": 0, "minute_packs_per_month_max": 2, "...": "..." },
     "overage": { "minutes": { "amount_millicents": 40000, "currency": "USD" }, "texts": {}, "emails": {} }
   }],
