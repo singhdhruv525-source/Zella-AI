@@ -5,6 +5,8 @@
 #                                                   when the baseline, the manifest or any file it lists changes)
 #   tests/lib/build_live.sh <db> --until <name>     the state just before sql/<name>.sql was applied, for a test that
 #                                                   applies and rolls back that one migration
+#   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
+#   branches never rebuilds or drops another branch's template.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -12,6 +14,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
 
 mapfile -t FILES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
 if [ -n "$UNTIL" ]; then
@@ -36,14 +39,14 @@ if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
 fi
 
 inputs=$(cat "$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST" $(for f in "${FILES[@]}"; do echo "$REPO/sql/$f.sql"; done) | md5sum | cut -c1-12)
-have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = 'zlive'")
+have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'")
 if [ "$have" != "$inputs" ]; then
-  drop zlive
-  "$REPO/sql/baseline/restore.sh" zlive > /dev/null 2>&1 || { echo "build_live: restore failed" >&2; exit 1; }
-  apply_files zlive || { drop zlive; exit 1; }
-  "${P[@]}" -d postgres -c "comment on database zlive is '$inputs'" > /dev/null
+  drop $TPL
+  "$REPO/sql/baseline/restore.sh" $TPL > /dev/null 2>&1 || { echo "build_live: restore failed" >&2; exit 1; }
+  apply_files $TPL || { drop $TPL; exit 1; }
+  "${P[@]}" -d postgres -c "comment on database \"$TPL\" is '$inputs'" > /dev/null
 fi
-[ "$DB" = zlive ] && exit 0
-"${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'zlive' and pid <> pg_backend_pid()" > /dev/null
+[ "$DB" = $TPL ] && exit 0
+"${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 drop "$DB"
-"${P[@]}" -d postgres -c "create database \"$DB\" template zlive" > /dev/null || { echo "build_live: copy failed" >&2; exit 1; }
+"${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" > /dev/null || { echo "build_live: copy failed" >&2; exit 1; }

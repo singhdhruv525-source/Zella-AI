@@ -43,6 +43,8 @@ Each step needs its own approval. None of them turns a switch on or changes a se
    without a reason, an approver, or a matrix change by writing the tables directly.
 2. Apply `sql/zella_live_switches.sql` (needs step 1). The spam automation page can no longer switch its alerts on
    alone; that becomes a request on Live switches.
+2a. Apply `sql/zella_platform_approvers.sql` (needs step 2). From then on only the owner or the partner approve and
+   switch off, switching on needs both, and nothing can be switched on until the owner names the partner.
 3. Apply `sql/zella_ai_model_gate.sql`. The model settings can then only change through a request with a passing
    evaluation; there is no evaluation runner yet, so none can apply.
 4. Deploy `owner-provision-business`. Adding or changing an admin goes through `zella_admin_access_set`, so it fails

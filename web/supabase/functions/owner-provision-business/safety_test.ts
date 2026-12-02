@@ -117,3 +117,34 @@ Deno.test("database refusals become words with their status, matched on the code
 Deno.test("no message names a provider or a model", () => {
   for (const [, [words]] of Object.entries(SAFETY_REFUSALS)) assertEquals(/claude|gpt|gemini|openai|anthropic/i.test(words), false, words);
 });
+
+Deno.test("the owner's partner and asking to stop (sql/zella_platform_approvers.sql)", async () => {
+  // naming the partner: the owner only (the database checks), a fresh code, the signed in admin as the actor
+  assertEquals(SAFETY_PERMISSIONS.platform_partner_set, "admins.manage");
+  assertEquals(FRESH_CODE_ACTIONS.includes("platform_partner_set"), true);
+  let d = db();
+  await run(d, "platform_partner_set", { userId: ID, reason: "Business partner", p_actor: "someone-else" });
+  assertEquals(d.calls, [["zella_platform_partner_set", { p_actor: "signed-in-admin", p_user: ID, p_reason: "Business partner" }]]);
+  d = db();
+  await run(d, "platform_partner_set", { userId: null, reason: "No partner for now" });
+  assertEquals(d.calls[0][1].p_user, null);
+  await assertRejects(() => run(db(), "platform_partner_set", { userId: ID, reason: "x" }), InputError, "reason");
+  // asking to stop: any admin who can see switches may ask; the database decides who may (configure, on call)
+  d = db(() => ({ data: { id: ID, status: "open" } }));
+  await run(d, "live_switch_ask_stop", { key: "sms_live", reason: "Wrong texts going out" });
+  assertEquals(d.calls, [["zella_live_switch_ask_stop", { p_actor: "signed-in-admin", p_key: "sms_live", p_business: null, p_reason: "Wrong texts going out" }]]);
+  d = db();
+  await run(d, "live_switch_ask_stop", { businessId: BIZ, reason: "Wrong bookings" });
+  assertEquals(d.calls[0][1], { p_actor: "signed-in-admin", p_key: "full_service", p_business: BIZ, p_reason: "Wrong bookings" });
+  await assertRejects(() => run(db(), "live_switch_ask_stop", { key: "sms_live" }), InputError, "reason");
+  d = db(() => ({ data: "dismissed" }));
+  assertEquals(await run(d, "live_switch_stop_dismiss", { id: ID, reason: "Checked, fine" }), { status: "dismissed" });
+  // the database's refusals become words, with their status
+  for (const [code, status] of [["APPROVER_REQUIRED", 403], ["PARTNER_NOT_SET", 409], ["ALREADY_APPROVED", 409], ["PARTNER_IS_OWNER", 400], ["ALREADY_OFF", 409]] as const) {
+    const e = await assertRejects(() => run(db(() => ({ error: `${code}: refused` })), "live_switch_off", { key: "sms_live", confirm: "OFF", reason: "Wrong texts" }), InputError);
+    assertEquals([e.message, (e as InputError).status], SAFETY_REFUSALS[code]);
+  }
+  // half approved: the database's answer passes through as it is
+  d = db(() => ({ data: { id: ID, status: "waiting", waiting_for: "partner" } }));
+  assertEquals(await run(d, "live_switch_decide", { id: ID, approve: true, confirm: "ON" }), { id: ID, status: "waiting", waiting_for: "partner" });
+});
