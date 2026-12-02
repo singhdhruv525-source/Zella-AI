@@ -96,7 +96,6 @@ export function BillingPlanPanel({ w }) {
               <span className="bp-chip">{p.emails == null ? "Emails not set" : `${num(p.emails)} emails / month`}</span>
               <span className="bp-chip">{p.team_seats} {p.team_seats === 1 ? "user" : "users"}</span>
               <span className="bp-chip">{p.phone_numbers} phone {p.phone_numbers === 1 ? "number" : "numbers"}</span>
-              <span className="bp-chip">{p.locations} {p.locations === 1 ? "location" : "locations"}</span>
               <span className="bp-chip">{andList(p.languages.map((l) => LANG[l] ?? l))}</span>
               {p.overage_cents_per_minute != null && <span className="bp-chip">Pay as you go: {money(p.overage_cents_per_minute)} / extra minute</span>}
             </div>
