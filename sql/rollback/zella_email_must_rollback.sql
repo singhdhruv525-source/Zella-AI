@@ -18,7 +18,7 @@ declare s text; d text;
     "public.zella_email_message_only_trg()": "24ed8794b37b7ab5582846aa611c65ca",
     "public.zella_email_number_words(text)": "5497ab89c4f02f7bb38d71870f61678d",
     "public.zella_email_people(uuid,text[],uuid)": "f9585a8782e2d3c79a52c91cc8171369",
-    "public.zella_email_person(uuid,uuid)": "eb3126564fe7f9fc1f126966e4a1b888",
+    "public.zella_email_person(uuid,uuid)": "1389000654134a53a974a1b178cb5c86",
     "public.zella_email_privacy_due_sweep()": "469e266291143283a360e026eda1b2f9",
     "public.zella_email_reserve_trg()": "bd01d23d89e03cb710a0015f69ac8c37",
     "public.zella_email_role_trg()": "2936046ef8d0384ae9ae9de1081d6467",

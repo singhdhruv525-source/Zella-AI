@@ -62,7 +62,7 @@ declare s text; d text;
     "public.zella_email_message_only_trg()": "24ed8794b37b7ab5582846aa611c65ca",
     "public.zella_email_number_words(text)": "5497ab89c4f02f7bb38d71870f61678d",
     "public.zella_email_people(uuid,text[],uuid)": "f9585a8782e2d3c79a52c91cc8171369",
-    "public.zella_email_person(uuid,uuid)": "eb3126564fe7f9fc1f126966e4a1b888",
+    "public.zella_email_person(uuid,uuid)": "1389000654134a53a974a1b178cb5c86",
     "public.zella_email_privacy_due_sweep()": "469e266291143283a360e026eda1b2f9",
     "public.zella_email_reserve_trg()": "bd01d23d89e03cb710a0015f69ac8c37",
     "public.zella_email_role_trg()": "2936046ef8d0384ae9ae9de1081d6467",
@@ -110,11 +110,11 @@ returns jsonb language sql stable security definer set search_path = public as $
            where m.business_id = p_business and m.status = 'active' and (m.role = any (p_roles) or m.user_id = p_also)) m;
 $$;
 
--- a person in words, as the emails write them: "Morgan Hale, owner" for a member of this business, "Your admin" when
+-- a person in words, as the emails write them: "Morgan Hale, owner" for a member of this business, "An admin" when
 -- the member has no name yet, and "Zella Voice" for platform staff and the server (no other business's people)
 create or replace function public.zella_email_person(p_business uuid, p_user uuid)
 returns text language sql stable security definer set search_path = public as $$
-  select coalesce((select coalesce(nullif(btrim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), '') || ', ' || m.role, 'Your ' || m.role)
+  select coalesce((select coalesce(nullif(btrim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), '') || ', ' || m.role, case when m.role in ('owner', 'admin') then 'An ' else 'A ' end || m.role)
                      from public.business_members m left join public.profiles p on p.id = m.user_id
                     where m.business_id = p_business and m.user_id = p_user and m.status = 'active' limit 1), 'Zella Voice');
 $$;
