@@ -45,12 +45,13 @@ Deno.test("a location intent is rendered for each named person with their role, 
   assertEquals(await queueBillingEmails(s.rpc), { queued: 1 });
   const q = s.calls.filter((c) => c.fn === "zella_queue_platform_email");
   assertEquals(q.map((c) => [c.args.p_dedupe_key, c.args.p_user]), [["email:P3:r1:u1", "u1"], ["email:P3:r1:s1", null]]);
-  assert(String(q[0].args.p_text).includes("as the owner of Glow"));
-  assert(String(q[1].args.p_text).includes("a member of the team"));
+  // the footer names each reader and their real role (never "a member of the team")
+  assert(String(q[0].args.p_text).includes("Sent to owner@example.test, the owner of Glow."));
+  assert(String(q[1].args.p_text).includes("Sent to sam@example.test, a staff member of Glow."));
 });
 
 // ---- billing email fixes (sql/zella_billing_email_fixes.sql): no card, no fallback, the bank's reason, the owner's choice
-const base = { appUrl: "https://app.example.test", business: "Glow", plan: "Apex", hasFallback: true, fallbackPhone: "(555) 010 3000" };
+const base = { appUrl: "https://app.example.test", business: "Glow", role: "owner", plan: "Apex", hasFallback: true, fallbackPhone: "(555) 010 3000" };
 const render = (code: string, data: Record<string, unknown>) => (catalogue.renderEmail as unknown as (c: string, d: Record<string, unknown>, o: { strict: boolean }) => { subject: string; text: string })(code, { ...base, ...data }, { strict: true });
 
 Deno.test("with no card on file the billing emails say so in their own words, never a made up card", () => {
@@ -98,7 +99,7 @@ Deno.test("the extra location and number emails render strictly from the databas
   };
   for (const [code, f] of Object.entries(facts)) {
     const m = render(code, f);
-    assert(!/!/.test(m.subject) && /Zella Voice/.test(m.text), code);
+    assert(!/!/.test(m.subject) && /Zella\u00A0Voice/.test(m.text), code);
     for (const v of Object.values(f)) if (typeof v === "string" && v.length > 1) assert(m.text.includes(v), `${code} ${v}`);
   }
   assert(render("E12", facts.E12).text.includes("Nothing is refunded"));

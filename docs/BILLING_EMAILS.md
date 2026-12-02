@@ -158,13 +158,22 @@ our own row, e.g. the data-deletion schedule for E8), only to an owner who has g
 
 ## 4. What every email contains (one template)
 
+Every billing email is a catalogue entry of data only, rendered by the one shared email layout
+(`web/supabase/functions/_shared/businessEmails.js`, owner decision MA4): the Zella Voice logo, the business's own
+logo or initials, a tinted band with a label chip, the summary with stats, a **receipt card** wherever money moved or
+will move (lines, period, total, "Amounts in US dollars"), **Now and After** for a monthly total that changes, a
+**timeline** for what happens next, one button and at most two quiet links, and the footer. Plain words in every tone,
+no exclamation marks. Our own documents (a receipt with no Stripe invoice, the plan change confirmation that E11 links)
+are a printable page behind a signed link that works for 7 days (`/documents`, `sql/zella_email_documents.sql`); no
+email attaches a file or says one is attached. Stripe's PDF stays the link for invoices (C1) and credit notes (C7).
+
 - Zella Voice header, business name, the email's title in plain words.
 - The key facts first (amount, date, card ending, what the owner must do or "nothing to do").
 - Invoice details where there is an invoice: number, period, lines, credits, tax, total, currency (USD).
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
-- Footer: support contact, why they get this email, link to the email settings (for optional emails).
+- Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 
 ## 5. Settings the owner sees (Settings › Billing)
@@ -232,3 +241,14 @@ date, so the email is held for a person, never sent in UTC. D1 gives the bank's 
 plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
 D2. F2 follows the owner's choice at 100%; F3 names the pack's unit and says when Zella Voice added it. Not built:
 the read only stage after 3 days unpaid (it does not exist in the code, so no email may claim it) and coupons.
+
+**Usage at 80% and 100% (sql/zella_email_must.sql, owner decision MA4).** Minutes keep F1 and F2. Texts and emails get
+U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARCHITECTURE §28 now says 80% and 100%),
+and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
+and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
+D5 without a fallback number and M1 (the read only stage, waiting: the stage doesn't exist in the code yet).
+
+**Legal line and go live item (owner decision AA30).** Every email's footer and every document name the legal name,
+"Zella Voice LLC" (with a non breaking space in "Zella Voice"). The postal address is not given yet, so it is left
+out; it is the optional platform setting `legal_postal_address` and appears in every footer and document once it is
+set. **Go live item:** set `legal_postal_address` before `email_live` is switched on.

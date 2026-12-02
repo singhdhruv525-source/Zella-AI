@@ -7,6 +7,10 @@ businesses) and the server sender render from the same file. Billing emails keep
 
 ## How an email will be sent (intended flow; no sender is connected yet)
 
+Every entry is data only and the one shared layout draws it (owner decision MA4, `docs/DESIGN_SYSTEM.md`, Emails):
+logos, tinted band, summary, parts, one button and the footer, with a plain text copy from the same facts. Documents
+are links to a printable page (`/documents`), never attachments.
+
 1. The server renders it (`renderEmail(code, values)`) and queues it with `zella_queue_platform_email`, keyed
    `email:<code>:<object id>:<occurrence>`, unique per business. The same key again changes nothing, so an email is
    never sent twice.
@@ -110,6 +114,41 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 | U2 | Texts used up | texts reach 100% of the plan | No, always sent |
 | U3 | 80% of emails used | emails reach 80% of the plan | Yes |
 | U4 | Emails used up | emails reach 100% of the plan | No, always sent |
+
+### Service, access and safety (the Must emails, owner decision MA4)
+
+Queued by the database in each event's own transaction (`sql/zella_email_must.sql`), one key per event, to this
+business's people only. "Waiting" in the name: the event's own function doesn't exist yet; the template and its call
+point (`zella_business_email`) are ready and nothing calls them. M7, M19, M20 and M26 of the email review are P16, E14,
+E15 and D5. M18 is queued by the purge itself, just before the delete, in its own small queue that keeps the address
+only until it is sent (`sql/zella_email_purge_notice.sql`, AA29). The footer's legal line is "Zella Voice LLC", with
+the postal address once it is set (AA30).
+
+| Code | Email | Sent when | Can be switched off |
+|---|---|---|---|
+| M1 | Account read only (waiting) | an invoice is 3 days unpaid and the account becomes read only | No, always sent |
+| M2 | Message only | Zella Voice switches the receptionist to taking messages only | No, always sent |
+| M3 | Back to full service | message only ends | No, always sent |
+| M4 | Account suspended | Zella Voice suspends the business (policy, a disputed payment, misuse) | No, always sent |
+| M5 | Suspension lifted | a suspension by Zella Voice is lifted | No, always sent |
+| M6 | Emergency not acknowledged (waiting) | an emergency call is not acknowledged for 15 minutes | No, always sent |
+| M8 | Number move notice (waiting) | a move of the business's number to another account is approved | No, always sent |
+| M9 | Texting approved (waiting) | the carriers approve the business's texting registration | No, always sent |
+| M10 | Texting needs a change (waiting) | the carriers reject the texting registration or ask for changes | No, always sent |
+| M11 | Texts paused (waiting) | outbound texts are paused for carrier spam flags or complaints | No, always sent |
+| M12 | Ownership transfer (waiting) | a transfer of ownership is requested, and when it completes | No, always sent |
+| M13 | Support access opened (waiting) | Zella Voice support opens part of the account for a ticket | No, always sent |
+| M14 | Impersonation (waiting) | Zella Voice support starts or ends acting as a team member | No, always sent |
+| M15 | New owner or admin | someone is made an owner or admin of the business | No, always sent |
+| M16 | Data export started | an export of the business's data starts | No, always sent |
+| M17 | Privacy request due | a privacy request is 21 days old, 28 days old, and when it's overdue | No, always sent |
+| M18 | Data being deleted | just before an ended business's data is deleted (the purge's own job, owner decision AA29) | No, always sent |
+| M21 | All texts or emails stopped | texts or emails reach 105%: the reserve is used too | No, always sent |
+| M22 | Industry update (waiting) | an update to the business's industry setup is available, and its reminders | No, always sent |
+| M23 | Safety wording updated (waiting) | Zella Voice changes a safety line for every business | No, always sent |
+| M24 | Your receptionist's settings changed | Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it | No, always sent |
+| M25 | Where calls go changed | the transfer or fallback number changes | No, always sent |
+| M27 | Invitation expired | an owner's invitation expires before it's accepted | No, always sent |
 
 ### Service and privacy
 

@@ -25,5 +25,6 @@ test("each sheet dialog in the app has a drag strip as its first child", () => {
     });
   }
   // 18: the Verification desk's reject dialog (admin/VerificationDesk.jsx, 1 Dec 2026)
-  assert.equal(found.length, 18, `sheet dialogs found: ${found.join(", ")}`);
+  // 19: the admin safety guard dialog (admin/GuardDialog.jsx, claude/fix-admin-safety, 2 Dec 2026), with its drag strip
+  assert.equal(found.length, 19, `sheet dialogs found: ${found.join(", ")}`);
 });

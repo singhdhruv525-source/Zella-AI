@@ -1361,6 +1361,37 @@ owners), claimed by one function (`zella_billing_email_claim`) and written by on
 into the platform outbox, which holds everything while `email_live` is off. Billing dates are on the business's own
 clock in American style and name only facts the database holds (`sql/zella_billing_email_fixes.sql`).
 
+**One email layout and the Must emails (owner decision MA4; `sql/zella_email_must.sql` and
+`sql/zella_email_documents.sql`, built, not applied).** Every email to a business and its team is one catalogue entry
+of data only (tone, icon, label, subject, headline, summary, parts and a button) rendered by the one shared layout in
+`_shared/businessEmails.js` (ARC-7): the official Zella Voice logo from the app's own `/brand/` path (140 by 29, the
+white file in dark mode), the business's logo or an initials tile, a tinted band with a label chip, the summary card
+with stats, the parts (rows, now and after, receipt, timeline, stats, meter, alert, checklist), one button and at
+most two quiet links, and a footer naming who it was sent to and their real role, why, how to stop or change it and
+support. Tables and inline styles, 600 px with the Outlook wrapper, color scheme metas and dark classes, under 100 KB;
+icons are PNGs from `/brand/email/`. The plain text copy is written from the same facts, and the admin preview calls
+the same function. The generic notification email (N1) carries only the notification's kind in neutral words, never
+its title or text (COM-5, PRV-3). The Must emails of the email review are queued by the database in each event's
+transaction through the call point `zella_business_email` (one key per event, this business's people only, TEN-7):
+message only on and off (M2, M3), suspended by Zella Voice and lifted (M4, M5), someone made an owner or admin (M15),
+a whole business export starts (M16), a privacy request at 21 days, 28 days and overdue (M17, hourly sweep), texts or
+emails at 105% (M21), Zella Voice changes the receptionist's languages or greeting (M24), the fallback or transfer
+number changes (M25, last 4 digits only), an invitation expires (M27, to the invited address); and texts and emails at
+80% and 100% (U1 to U4). M7, M19, M20 and M26 are P16, E14, E15 and D5. Waiting for their event's own function:
+M1, M6, M8 to M14, M22 and M23 (template and call point ready). M24 also follows the voice: a business's own voice
+(`business_voice`, by anyone) or a new platform default voice it inherits (`voice_tts_voice_id`), named by display
+names from `voice_tts_choices`, never an id (AI-19). M18 (owner decision AA29, `sql/zella_email_purge_notice.sql`): the
+purge queues one notice per owner in its own transaction, before the business is deleted, into
+`business_purge_notices` (no business key); platform-emails sends it straight to the owner, and the address and facts
+are erased as soon as it is finished (sent, a dry run while `email_live` is off, or given up after 5 tries with an
+alert). If it can't be queued, the purge still runs and an alert is raised. The footer's legal line is the legal name,
+Zella Voice LLC, and the postal address once `legal_postal_address` is set (AA30). Documents (receipts with no Stripe invoice, plan
+change and location change confirmations) are a printable US Letter page, never an attachment and never a PDF
+library (ARC-10): `business_documents` (facts fixed when made, amounts in cents) behind `business_document_links`
+(the SHA-256 of a 64 character code, one document of one business, 7 days, SEC-16), opened by the public
+`document-link` edge function (rate limited, data only) for the app's `/documents` page, which prints it or saves it
+as a PDF. Stripe's PDF stays the document for invoices and credit notes.
+
 Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
 1. Event based first, like the n8n dispatcher: a new notification or a new outbox email wakes `platform-emails` at
    once (`zella_kick_platform_emails`, once per insert statement, never able to fail the insert). A once a minute job
@@ -2444,6 +2475,9 @@ AA11; the settings order platform → industry → business → location → rec
 | `sql/zella_location_close_choices.sql` | the close flow's choices: `zella_location_close_preview` (which future bookings fit at another location and why the others clash) and `zella_location_close_move` (move what fits, cancel clashes only when chosen, move open callbacks; customers told through queued items, drafts in regulated industries, COM-5) |
 | `sql/zella_location_numbers.sql` | each location's number: a new number through the existing number orders, landing at its location, or its own number forwarded and verified by the setup test call; `zella_location_add_with_number`, `zella_location_number_choose`, `zella_location_number_order` |
 | `sql/zella_location_emails.sql` | a confirmation email for every location and number change (P1 to P15, S7 reused): one intent per event in the same transaction (`location_email_intents`), written by platform-emails from the shared catalogue (strict) into the platform outbox, which holds everything while `email_live` is off; owners, the acting admin, or only the person affected; dates on the location's clock; wording awaits the owner (`docs/admin/EMAIL_DRAFTS_LOCATIONS.md`) |
+| `sql/zella_email_must.sql` | the Must emails (M1 to M27) and texts and emails at 80% and 100% (U1 to U4) through the one intent queue: triggers on `business_message_only`, `businesses` (suspension), `business_members` (owner or admin), `business_export_jobs`, `allowance_buckets` (reserve used), `business_languages`, `ai_agent_configs` (fallback and transfer number), `business_invitations` (expired), an hourly privacy request sweep; the call point `zella_business_email` for the events whose own function doesn't exist yet; `zella_location_when` in American order with the zone's own name |
+| `sql/zella_email_documents.sql` | our own documents behind signed links: `business_documents`, `business_document_links` (hash only, 7 days, one document of one business), `zella_document_create`, `zella_document_link_url`, `zella_document_link_new` (owners, admins, managers), `zella_document_open` (server only, for the `document-link` edge function); E11 and P7 link their confirmations |
+| `sql/zella_email_purge_notice.sql` | the data deletion notice (M18, AA29): `business_purge_notices` (the address only until the notice is finished, no business key), a trigger on `retention_purge_runs` (running, just before the purge's delete), `zella_purge_notice_claim` (dry run and erased while `email_live` is off) and `zella_purge_notice_finish` (sent or given up erases the address), both server only |
 | `sql/zella_location_time_zone.sql` | REQ-LOC-07: `zella_appointment_time_zone(appointment)`, the location's time zone when set there, otherwise the business's; the one function reminder planning and contact hours call (not yet called: the business-level planner is PR #168) |
 
 Functions the screens call: `zella_locations_list`, `zella_location_settings`, `zella_location_setting_set`,
@@ -2540,7 +2574,7 @@ item still unacknowledged escalates on the timing in the table below.
 | Medium-risk spam for review | managers | App | normal |
 | Unanswered question / AI draft ready | owner, admins, managers | App; weekly Email | info |
 | Integration disconnected | owner, admins | App, Email | warning; daily reminder |
-| Usage threshold reached (75%, 90%, 100%) | owner | App, Email | warning |
+| Usage threshold reached (80% and 100% of minutes, texts or emails; texts and emails also at 105%, when even reminders stop; BIL-5, REQ-BIL-21, owner decision MA4) | owner | App, Email (80% optional, 100% and 105% always) | warning; urgent at 100% and 105% |
 | Payment failed | owner | App, Email (always) | urgent |
 | Daily summary / weekly review | owner, admins (on by default) | Email | scheduled |
 | Sign-in from a new device, role change, export | the person; owner for role changes and exports | Email (always) | security |
