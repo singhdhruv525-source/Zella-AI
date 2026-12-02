@@ -96,6 +96,8 @@ srv "select public.zella_billing_next_bill_store('$BA', '{\"customer\":\"cus_A\"
 # ---- 4. payments: owed and in dispute totals, documents; an admin's fresh document link
 PAY=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at) values ('$BA', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_D1', now()) returning id" | head -1)
 q "insert into public.billing_disputes (business_id, payment_id, stripe_dispute_id, amount_minor, outcome, respond_by) values ('$BA', '$PAY', 'dp_1', 1000, 'open', '2026-12-20 16:00Z')" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'dispute_open'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'in_dispute_minor'")" = "paid_up/true/1000" ] \
+  && ok "an open dispute with nothing unpaid: the standing stays Paid up; the dispute is its own field (MA5)" || bad "dispute standing $(rd "${U}12" "$BA" "-> 'standing'")"
 DOC=$(q "select public.zella_document_create('$BA', 'plan_change', 'extra_line:$L1', '{\"what\":\"Extra number\"}')")
 pays() { as "$1" "select public.zella_admin_billing_payments('$BA', null, 50, 0) $2" aal2; }
 [ "$(pays "${U}12" "->> 'owed_minor'")/$(pays "${U}12" "->> 'in_dispute_minor'")" = "113800/1000" ] && ok "owed and in dispute totals" || bad "totals"
@@ -162,7 +164,6 @@ C=$(as "${U}07" "select concat_ws('/', c -> 'periods' -> 0 ->> 'cost_minor', c -
 RO="$(mktemp -d)/zella_billing_read_only.sql"
 if git -C "$REPO" show origin/claude/business-manage-backend:sql/zella_billing_read_only.sql > "$RO" 2>/dev/null; then
   "${P[@]}" -f "$RO" > /dev/null 2>&1 && ok "the read only stage applies on top" || bad "read only file: $("${P[@]}" -f "$RO" 2>&1 | grep -m1 ERROR)"
-  q "update public.billing_disputes set outcome = 'won', closed_at = now() where business_id = '$BA'" > /dev/null   # an open dispute is shown first
   q "update public.subscriptions set status = 'past_due' where business_id = '$BA'; update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BA'" > /dev/null
   [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "payment_failed/true" ] && ok "2 days unpaid: payment failed, read only on its date" || bad "ro day 2 $(rd "${U}12" "$BA" "-> 'standing'")"
   q "update public.subscriptions set past_due_since = now() - interval '4 days' where business_id = '$BA'" > /dev/null

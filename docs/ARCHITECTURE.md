@@ -1638,7 +1638,7 @@ branch's merge note.
 
 **The business Billing tab's reads (mock-up MA5; `sql/zella_billing_tab_reads.sql`, built, not applied).** Every
 total on the tab comes from the database in integer cents: the standing (paid up, payment failed, read only, paused,
-canceled, in dispute; read only comes from `sql/zella_billing_read_only.sql` on claude/business-manage-backend when that
+canceled: the payment stage only; an open dispute shows on its own, MA5; read only comes from `sql/zella_billing_read_only.sql` on claude/business-manage-backend when that
 file is applied, before or after this one), days unpaid and when service pauses, the owed
 total, the plan, its discount and whether Stripe's price matches, every line with its end date, the card (brand, last 4,
 expiry; nothing more, NN-9), the paid extras open and closed, the Payments list with owed and in dispute totals and each
