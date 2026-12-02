@@ -6,7 +6,10 @@ import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
 import { decimalText, moneyText } from "./lib/money.js";
 import { TIERS, tierLabel } from "./lib/tiers.js";
-import { DISCOUNT_NOTE, discountLines, readDiscountInput } from "./admin/planDiscount.js";
+import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "./admin/planDiscount.js";
+import { saveRefusal } from "./admin/plans.js";
+import { isUnknownAction } from "./businessList.js";
+import { callOwnerFunction } from "./wizard/api";
 
 // Create Business > Plan & pricing (ARCHITECTURE §17.1a, REQ-BIL-01, REQ-BIL-55–57). Every value is typed by hand for
 // this business; nothing is preset. The profit and limit checks run in the database (zella_plan_evaluate) and the
@@ -23,7 +26,7 @@ const WARNING_TEXT = {
 };
 const FIELD_TEXT = { tier: "label", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "minutes", texts: "texts",
   emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "trial",
-  overage_cents_per_minute: "pay as you go rate", discount_percent: "discount" };
+  overage_cents_per_minute: "pay as you go rate" };
 
 // one money formatter for the admin (lib/money.js): exactly from integer cents, "Not set" when unknown; plans are in US
 // dollars. Estimates may carry part of a cent, so they are rounded to whole cents first.
@@ -39,16 +42,14 @@ const whole = (v) => (String(v).trim() === "" || !/^\d+$/.test(String(v).trim())
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 const EMPTY = { tier: "", billing_interval: "monthly", price: "", setup_fee: "0", minutes: "", texts: "", emails: "", team_seats: "", phone_numbers: "1",
-  locations: "1", languages: ["en"], trial_enabled: false, overage: "", discount: "" };
+  locations: "1", languages: ["en"], trial_enabled: false, overage: "" };
 
 function fromPlan(p) {
   if (!p) return EMPTY;
   return { tier: p.tier, billing_interval: p.billing_interval, price: decimalText(p.price_cents, "USD"), setup_fee: decimalText(p.setup_fee_cents, "USD"),
     minutes: String(p.minutes), texts: String(p.texts), emails: String(p.emails), team_seats: String(p.team_seats), phone_numbers: String(p.phone_numbers),
     locations: String(p.locations), languages: p.languages, trial_enabled: p.trial_enabled,
-    overage: p.overage_cents_per_minute == null ? "" : decimalText(p.overage_cents_per_minute, "USD"),
-    // the percent the server saved (owner decision P3); none saved reads as no discount
-    discount: typeof p.discount_percent === "number" && p.discount_percent > 0 ? String(p.discount_percent) : "" };
+    overage: p.overage_cents_per_minute == null ? "" : decimalText(p.overage_cents_per_minute, "USD") };
 }
 
 function toValues(f) {
@@ -58,10 +59,7 @@ function toValues(f) {
     // empty = pay as you go not offered (D-44)
     // empty = not offered; anything else must be a valid amount, or the check reports it (never silently dropped)
     overage_cents_per_minute: String(f.overage ?? "").trim() === "" ? null
-      : Number.isNaN(dollarsToCents(f.overage)) ? "invalid" : dollarsToCents(f.overage),
-    // the discount on the plan fee (P3): the server works out the amount and records who entered it; a percent that
-    // isn't valid is sent as it is so the server's check reports it too
-    discount_percent: readDiscountInput(f.discount).value ?? "invalid" };
+      : Number.isNaN(dollarsToCents(f.overage)) ? "invalid" : dollarsToCents(f.overage) };
 }
 
 export async function loadPlanInfo(businessId) {
@@ -153,11 +151,6 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
     onSaved?.();
   }
 
-  // the server's discount for exactly what is on screen: the latest check, or the saved plan while nothing changed
-  const discountInput = readDiscountInput(form.discount);
-  const serverDiscount = current && check?.ok ? check.discount ?? null : !dirty ? info.plan?.discount ?? null : null;
-  const discountRows = discountLines({ percent: discountInput.value, priceMinor: values.price_cents, setupMinor: values.setup_fee_cents, interval: form.billing_interval, server: serverDiscount });
-
   const num = (label, k, extra = {}) => <Num label={label} value={form[k]} onChange={set(k)} invalid={bad(extra.errKey ?? k)} prefix={extra.prefix} suffix={extra.suffix} />;
 
   return (
@@ -175,19 +168,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           {yearly && <p className="bp-muted" style={{ marginTop: 12 }}>Charged once a year. Minutes, texts and emails still refresh every month.</p>}
         </section>
 
-        <section className="bp-card" aria-labelledby="plan-discount-title">
-          <div className="bp-card-head"><div><h3 id="plan-discount-title">Discount</h3><p>Optional. Entered by the admin creating this business and recorded with your name. It applies to the plan fee only.</p></div></div>
-          <div className="bp-grid">
-            <div>
-              <Num label="Discount on the plan fee" value={form.discount} onChange={set("discount")} invalid={Boolean(discountInput.error) || bad("discount_percent")} suffix="%" inputMode="decimal" />
-              {discountInput.error && <small style={{ color: "var(--zella-danger)" }} role="alert">{discountInput.error}</small>}
-            </div>
-            <dl className="bp-lines bp-discount" aria-live="polite">
-              {discountRows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
-          </div>
-          <p className="bp-muted" style={{ marginTop: 12 }}>{DISCOUNT_NOTE}</p>
-        </section>
+        <DiscountCard businessId={businessId} canEdit={Boolean(info.can_edit)} />
 
         <section className="bp-card">
           <div className="bp-card-head"><div><h3>Monthly allowances</h3><p>Refreshed every month. Up to 20% of unused minutes roll over for one month.</p></div></div>
@@ -262,7 +243,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
         {error && <ul className="bp-warn" role="alert"><li className="red">{error}</li></ul>}
         {saved && <div className="wiz-note" role="status">{saved}</div>}
         {!readOnly && (
-          <button type="button" className="bp-primary" disabled={checking || !current || !check?.ok || (!dirty && Boolean(info.plan))} onClick={openReview}>
+          <button type="button" className="owner-secondary-button bp-review" disabled={checking || !current || !check?.ok || (!dirty && Boolean(info.plan))} onClick={openReview}>
             {info.plan ? "Review changes" : "Review plan"}
           </button>
         )}
@@ -282,13 +263,95 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
   );
 }
 
-function Num({ label, value, onChange, invalid, prefix, suffix, inputMode }) {
+const newDiscountKey = () => `discount:${newKey()}`;
+const NOT_INSTALLED = "Discounts aren't installed on this server yet. Nothing was saved.";
+
+// The discount on the plan fee (owner decision P3), saved on its own with plan_discount_save (billing.manage) and read
+// back with business_plan_pricing (billing.view): docs/admin/PRICING_BUILD.md section 7. Every amount shown is the
+// server's; the percent is sent in basis points (10% = 1000).
+function DiscountCard({ businessId, canEdit }) {
+  const [pricing, setPricing] = useState({ loading: true });   // { loading } | { unavailable } | { error } | { data }
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState({ ok: "", error: "" });
+  const held = useRef(null);
+  const loadId = useRef(0);
+  const load = async () => {
+    const id = ++loadId.current;
+    setPricing((p) => ({ ...p, loading: true }));
+    try {
+      let data = null;
+      try { data = readPlanPricing(await callOwnerFunction("business_plan_pricing", { businessId })); } catch (e) { if (!isUnknownAction(e)) throw e; }
+      if (id !== loadId.current) return;
+      setPricing(data ? { data } : { unavailable: true });
+      if (data) setText(bpInput(data.discount?.percent_bp));
+    } catch (e) {
+      if (id === loadId.current) setPricing({ error: friendlyError(e) });
+    }
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { Promise.resolve().then(load); }, [businessId]);
+
+  const typed = percentToBp(text);
+  const savedBp = pricing.data?.discount?.percent_bp ?? 0;
+  const changed = typed.bp !== null && typed.bp !== savedBp;
+  async function save() {
+    if (busy || typed.bp === null) return;
+    held.current = discountKey(held.current, typed.bp, newDiscountKey);
+    setBusy(true); setSaid({ ok: "", error: "" });
+    try {
+      const answer = await callOwnerFunction("plan_discount_save", { businessId, discountBp: typed.bp, idempotencyKey: held.current.key });
+      // the server confirmed it: show its numbers and only then say so (UX-2)
+      const data = readPlanPricing({ available: true, ...(answer.prices ?? {}) });
+      setPricing({ data });
+      setText(bpInput(data.discount?.percent_bp));
+      held.current = null;
+      setSaid({ ok: discountSaveText(answer) || "The server answered. Check the discount below.", error: "" });
+    } catch (e) {
+      setSaid({ ok: "", error: e?.code === "NOT_INSTALLED" ? NOT_INSTALLED : saveRefusal(e, friendlyError(e)) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="bp-card" aria-labelledby="plan-discount-title">
+      <div className="bp-card-head"><div><h3 id="plan-discount-title">Discount</h3><p>Optional. Entered by the admin creating this business and recorded with your name.</p></div></div>
+      {pricing.loading && !pricing.data ? <p className="bp-muted" role="status" aria-busy="true">Loading the discount…</p>
+        : pricing.unavailable ? <div className="wiz-note" role="status">Discounts aren't on this server yet. Nothing was changed.</div>
+        : pricing.error ? (
+          <div className="wiz-note" role="alert">The discount didn't load: {pricing.error} Nothing was changed.{" "}
+            <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>
+        ) : (
+          <div className="bp-grid">
+            <div className="bp-discount-form">
+              <Num label="Discount on the plan fee" value={text} onChange={(e) => { setText(e.target.value); setSaid({ ok: "", error: "" }); }} invalid={Boolean(typed.error)} suffix="%" inputMode="decimal" disabled={!canEdit || busy} />
+              {typed.error && <small className="bp-discount-msg is-error" role="alert">{typed.error}</small>}
+              {changed && !typed.error && <small className="bp-discount-msg">Not saved yet. The fee after the discount shows once the server saves it.</small>}
+              {canEdit && (
+                <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || !changed}>{busy ? "Saving…" : "Save discount"}</button>
+              )}
+              {!canEdit && <small className="bp-discount-msg">Changing the discount needs billing permission.</small>}
+              {said.ok && <div className="wiz-note" role="status">{said.ok}</div>}
+              {said.error && <small className="bp-discount-msg is-error" role="alert">{said.error}</small>}
+            </div>
+            <dl className="bp-lines bp-discount" aria-live="polite">
+              {discountLines(pricing.data).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            </dl>
+          </div>
+        )}
+      <p className="bp-muted" style={{ marginTop: 12 }}>{DISCOUNT_NOTE}</p>
+    </section>
+  );
+}
+
+function Num({ label, value, onChange, invalid, prefix, suffix, inputMode, disabled }) {
   return (
     <label className="bp-field">
       <span>{label}</span>
       <div className="bp-affix" data-invalid={invalid}>
         {prefix && <em aria-hidden="true">{prefix}</em>}
-        <input inputMode={inputMode ?? (prefix ? "decimal" : "numeric")} value={value} onChange={onChange} aria-label={label} aria-invalid={invalid} />
+        <input inputMode={inputMode ?? (prefix ? "decimal" : "numeric")} value={value} onChange={onChange} disabled={disabled} aria-label={label} aria-invalid={invalid} />
         {suffix && <em aria-hidden="true">{suffix}</em>}
       </div>
     </label>
@@ -335,10 +398,8 @@ function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error 
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
   }, []);   // once, when the dialog opens: typing a reason never moves the focus
-  const discount = Object.fromEntries(discountLines({ percent: v.discount_percent, priceMinor: v.price_cents, setupMinor: v.setup_fee_cents, interval: v.billing_interval, server: review.result.discount }));
   const rows = [["Label", tierLabel(v.tier)], ["Price", `${money(v.price_cents)} ${v.billing_interval === "yearly" ? "a year" : "a month"}`],
     ["Setup fee", money(v.setup_fee_cents)],
-    ["Discount on the plan fee", discount["Discount on the plan fee"]], ["Plan fee after the discount", discount["Plan fee after the discount"]],
     ["Each month", `${v.minutes.toLocaleString("en-US")} minutes, ${v.texts.toLocaleString("en-US")} texts, ${v.emails.toLocaleString("en-US")} emails`],
     ["Users and phone numbers", `${v.team_seats}, ${v.phone_numbers}`], ["Languages", v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ")],
     // the trial length from the same settings the step shows, never a fixed number

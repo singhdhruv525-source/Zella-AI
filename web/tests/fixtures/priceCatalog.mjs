@@ -1,89 +1,2231 @@
-// A price_catalog answer in the provisional shape web/src/admin/priceList.js reads (until the backend's contract,
-// docs/admin/PRICING_BUILD.md on claude/pricing-catalog, lands). Numbers: the owner's price list v11 and add-ons v3, with
-// the owner's decisions of 2 Dec 2026 (Apex $1,099 with 1,750 minutes, yearly $10,990; 44 automations). Test data only:
+// A pricing_catalog answer (docs/admin/PRICING_BUILD.md section 7), generated from sql/zella_pricing_v11.sql on an
+// isolated database (tests/lib/build_live.sh, zella_admin_pricing_catalog without its sign in checks). Test data only:
 // used by web/tests/priceList.test.mjs and answered inside the browser by the screenshot script. No internal costs.
-
-const each = (core, nova, apex, custom) => ({ core, nova, apex, custom });
-const price = (amount_minor, per = "month") => ({ state: "price", amount_minor, per });
-const INC = { state: "included" };
-const inc = (note) => ({ state: "included", note });
-const NO = { state: "not_available" };
-const QUOTED = { state: "quoted" };
-const same = (p) => each(p, p, p, QUOTED);
-
-const pack = (key, name, names, core, nova, apex) => names.map((n, i) => ({ key: `${key}_${i + 1}`, name: n, pack: key, pack_name: name, plans: each(core, nova, apex, "included") }));
-
 export const priceCatalog = {
-  available: true,
-  version: "v11",
-  currency: "USD",
-  plans: [
-    { key: "core", name: "Core", custom: false, monthly_minor: 23900, yearly_minor: 239000, setup_fee_minor: 19900, included: { minutes: 200, texts: 400, emails: 1000 } },
-    { key: "nova", name: "Nova", custom: false, monthly_minor: 49900, yearly_minor: 499000, setup_fee_minor: 34900, included: { minutes: 600, texts: 800, emails: 2500 } },
-    { key: "apex", name: "Apex", custom: false, monthly_minor: 109900, yearly_minor: 1099000, setup_fee_minor: 79900, included: { minutes: 1750, texts: 1750, emails: 5000 } },
-    { key: "custom", name: "Custom", custom: true, monthly_minor: 249900, yearly_minor: null, setup_fee_minor: 199900, included: { minutes: 4000, texts: 3500, emails: 10000 } },
+ "available": true,
+ "plans": [
+  {
+   "code": "plan_core",
+   "name": "Core",
+   "tier": "core",
+   "limits": {
+    "texts": 400,
+    "users": 2,
+    "emails": 1000,
+    "minutes": 200,
+    "ai_voices": 2,
+    "crm_contacts": 1000,
+    "custom_fields": 0,
+    "texts_per_day": 100,
+    "automation_runs": 1000,
+    "knowledge_words": 5000,
+    "concurrent_calls": 2,
+    "max_call_minutes": 10,
+    "rollover_percent": 20,
+    "locations_included": 1,
+    "rollover_max_texts": 80,
+    "rollover_max_emails": 200,
+    "automation_packs_max": 2,
+    "rollover_max_minutes": 40,
+    "phone_numbers_included": 1,
+    "single_automations_max": 4,
+    "default_spend_cap_cents": 10000,
+    "minute_packs_per_month_max": 2,
+    "pack_minutes_per_month_max": 500,
+    "activation_business_days_max": 3,
+    "activation_business_days_min": 3
+   },
+   "yearly": {
+    "currency": "USD",
+    "amount_minor": 239000
+   },
+   "monthly": {
+    "currency": "USD",
+    "amount_minor": 23900
+   },
+   "overage": {
+    "texts": {
+     "currency": "USD",
+     "amount_millicents": 5000
+    },
+    "emails": {
+     "currency": "USD",
+     "amount_millicents": 300
+    },
+    "minutes": {
+     "currency": "USD",
+     "amount_millicents": 40000
+    }
+   },
+   "setup_fee": {
+    "currency": "USD",
+    "amount_minor": 19900
+   },
+   "priced_per_business": false,
+   "rollover_applies_to": "yearly"
+  },
+  {
+   "code": "plan_nova",
+   "name": "Nova",
+   "tier": "nova",
+   "limits": {
+    "texts": 800,
+    "users": 5,
+    "emails": 2500,
+    "minutes": 600,
+    "ai_voices": 6,
+    "crm_contacts": 10000,
+    "custom_fields": 20,
+    "texts_per_day": 300,
+    "automation_runs": 2500,
+    "knowledge_words": 20000,
+    "concurrent_calls": 5,
+    "max_call_minutes": 10,
+    "rollover_percent": 20,
+    "locations_included": 1,
+    "rollover_max_texts": 160,
+    "rollover_max_emails": 500,
+    "rollover_max_minutes": 120,
+    "phone_numbers_included": 1,
+    "default_spend_cap_cents": 30000,
+    "recording_retention_days": 30,
+    "minute_packs_per_month_max": "unlimited",
+    "pack_minutes_per_month_max": 1500,
+    "activation_business_days_max": 5,
+    "activation_business_days_min": 5
+   },
+   "yearly": {
+    "currency": "USD",
+    "amount_minor": 499000
+   },
+   "monthly": {
+    "currency": "USD",
+    "amount_minor": 49900
+   },
+   "overage": {
+    "texts": {
+     "currency": "USD",
+     "amount_millicents": 5000
+    },
+    "emails": {
+     "currency": "USD",
+     "amount_millicents": 300
+    },
+    "minutes": {
+     "currency": "USD",
+     "amount_millicents": 40000
+    }
+   },
+   "setup_fee": {
+    "currency": "USD",
+    "amount_minor": 34900
+   },
+   "priced_per_business": false,
+   "rollover_applies_to": "yearly"
+  },
+  {
+   "code": "plan_apex",
+   "name": "Apex",
+   "tier": "apex",
+   "limits": {
+    "texts": 1750,
+    "users": "unlimited",
+    "emails": 5000,
+    "minutes": 1750,
+    "ai_voices": 12,
+    "crm_contacts": 50000,
+    "custom_fields": "unlimited",
+    "texts_per_day": 750,
+    "automation_runs": 6000,
+    "knowledge_words": 50000,
+    "concurrent_calls": 10,
+    "max_call_minutes": 10,
+    "rollover_percent": 20,
+    "locations_included": 3,
+    "rollover_max_texts": 350,
+    "rollover_max_emails": 1000,
+    "rollover_max_minutes": 350,
+    "phone_numbers_included": 3,
+    "default_spend_cap_cents": 60000,
+    "recording_retention_days": 90,
+    "minute_packs_per_month_max": "unlimited",
+    "pack_minutes_per_month_max": 3000,
+    "activation_business_days_max": 7,
+    "activation_business_days_min": 7
+   },
+   "yearly": {
+    "currency": "USD",
+    "amount_minor": 1099000
+   },
+   "monthly": {
+    "currency": "USD",
+    "amount_minor": 109900
+   },
+   "overage": {
+    "texts": {
+     "currency": "USD",
+     "amount_millicents": 5000
+    },
+    "emails": {
+     "currency": "USD",
+     "amount_millicents": 300
+    },
+    "minutes": {
+     "currency": "USD",
+     "amount_millicents": 40000
+    }
+   },
+   "setup_fee": {
+    "currency": "USD",
+    "amount_minor": 79900
+   },
+   "priced_per_business": false,
+   "rollover_applies_to": "yearly"
+  },
+  {
+   "code": "plan_custom",
+   "name": "Custom",
+   "tier": "custom",
+   "limits": {
+    "texts": 3500,
+    "users": "unlimited",
+    "emails": 10000,
+    "minutes": 4000,
+    "ai_voices": 12,
+    "crm_contacts": 100000,
+    "concurrent_calls": 20,
+    "max_call_minutes": 10,
+    "rollover_percent": 20,
+    "locations_included": 5,
+    "eligibility_min_users": 10,
+    "phone_numbers_included": 5,
+    "eligibility_min_minutes": 3000,
+    "recording_retention_days": 365,
+    "eligibility_min_locations": 4,
+    "activation_business_days_max": 15,
+    "activation_business_days_min": 10
+   },
+   "yearly": null,
+   "monthly": {
+    "currency": "USD",
+    "amount_minor": 249900
+   },
+   "overage": {
+    "minutes": {
+     "currency": "USD",
+     "amount_millicents": 30000
+    }
+   },
+   "setup_fee": {
+    "currency": "USD",
+    "amount_minor": 199900
+   },
+   "priced_per_business": true,
+   "rollover_applies_to": "yearly"
+  }
+ ],
+ "addons": [
+  {
+   "code": "follow_up_plus_pack",
+   "kind": "automation",
+   "name": "Follow-up Plus pack (6 automations)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1900
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "win_back_recall_pack",
+   "kind": "automation",
+   "name": "Win-back and recall pack (7 automations)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2900
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "membership_package_pack",
+   "kind": "automation",
+   "name": "Membership and package pack (6 automations)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_industry_pack",
+   "kind": "automation",
+   "name": "Extra industry pack",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "single_automation",
+   "kind": "automation",
+   "name": "Single automation",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 700
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 700
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 700
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_custom_workflow",
+   "kind": "automation",
+   "name": "Extra custom workflow",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 4900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 4900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "call_recordings",
+   "kind": "service",
+   "name": "Call recordings and transcripts",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1900
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "recording_storage_1_year",
+   "kind": "service",
+   "name": "Longer recording storage (kept 1 year)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1500
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "call_intelligence",
+   "kind": "service",
+   "name": "Call intelligence",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2500
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "auto_knowledge_refresh",
+   "kind": "service",
+   "name": "Auto knowledge refresh",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1500
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "custom_brand_voice",
+   "kind": "service",
+   "name": "Custom brand voice",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_call_line",
+   "kind": "service",
+   "name": "Extra call line",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": 10
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": 2
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": 5
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2500
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "advanced_spam_protection",
+   "kind": "service",
+   "name": "Advanced spam protection",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "website_google_leads",
+   "kind": "service",
+   "name": "Website and Google leads",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1900
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "facebook_instagram_leads",
+   "kind": "service",
+   "name": "Facebook and Instagram leads",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3900
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "inbound_email_assistant",
+   "kind": "service",
+   "name": "Inbound email assistant (up to 1,000 emails a month)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "online_store_connection",
+   "kind": "service",
+   "name": "Online store connection",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_phone_number",
+   "kind": "service",
+   "name": "Extra phone number",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": 10
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": 2
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": 5
+    },
+    "custom": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1500
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "toll_free_number",
+   "kind": "service",
+   "name": "Toll-free number",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "number_porting",
+   "kind": "service",
+   "name": "Keep your existing number",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 0
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 0
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 0
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 0
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_location",
+   "kind": "service",
+   "name": "Extra location",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3900
+     },
+     "availability": "price",
+     "max_quantity": 2
+    },
+    "custom": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2000
+     },
+     "availability": "price",
+     "max_quantity": 5
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_user",
+   "kind": "service",
+   "name": "Extra user",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": 3
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": 10
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1500
+   },
+   "billing": "monthly",
+   "popular": true,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_synced_calendar",
+   "kind": "service",
+   "name": "Extra synced calendar",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 900
+     },
+     "availability": "price",
+     "max_quantity": 3
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 900
+     },
+     "availability": "price",
+     "max_quantity": 10
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_crm_contacts",
+   "kind": "service",
+   "name": "Extra CRM contacts (10,000 more)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": 10
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": 1
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2500
+     },
+     "availability": "price",
+     "max_quantity": 4
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2500
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": 10000
+  },
+  {
+   "code": "daily_owner_summary",
+   "kind": "service",
+   "name": "Daily owner summary",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1500
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "detailed_reports",
+   "kind": "service",
+   "name": "Detailed reports",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "included",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "extra_connector",
+   "kind": "service",
+   "name": "Extra connector",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 4900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 4900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 4900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "custom_integration",
+   "kind": "service",
+   "name": "Custom integration (two-way sync)",
+   "pack": null,
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 14900
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": null,
+     "availability": "not_available",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 14900
+   },
+   "billing": "monthly",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "minutes_100",
+   "kind": "pack",
+   "name": "100 minutes",
+   "pack": {
+    "quantity": 100,
+    "resource": "minutes",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "minutes_250",
+   "kind": "pack",
+   "name": "250 minutes",
+   "pack": {
+    "quantity": 250,
+    "resource": "minutes",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 7000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 7000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 7000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 7000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "minutes_500",
+   "kind": "pack",
+   "name": "500 minutes",
+   "pack": {
+    "quantity": 500,
+    "resource": "minutes",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 13000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 13000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 13000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 13000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "minutes_1000",
+   "kind": "pack",
+   "name": "1,000 minutes",
+   "pack": {
+    "quantity": 1000,
+    "resource": "minutes",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 25000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 25000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 25000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 25000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "texts_500",
+   "kind": "pack",
+   "name": "500 texts",
+   "pack": {
+    "quantity": 500,
+    "resource": "texts",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1800
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1800
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1800
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1800
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "texts_1000",
+   "kind": "pack",
+   "name": "1,000 texts",
+   "pack": {
+    "quantity": 1000,
+    "resource": "texts",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3400
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3400
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3400
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3400
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "texts_2500",
+   "kind": "pack",
+   "name": "2,500 texts",
+   "pack": {
+    "quantity": 2500,
+    "resource": "texts",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 8000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 8000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 8000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 8000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "texts_5000",
+   "kind": "pack",
+   "name": "5,000 texts",
+   "pack": {
+    "quantity": 5000,
+    "resource": "texts",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 15000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 15000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 15000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 15000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "emails_10000",
+   "kind": "pack",
+   "name": "10,000 emails",
+   "pack": {
+    "quantity": 10000,
+    "resource": "emails",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 1000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 1000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "emails_25000",
+   "kind": "pack",
+   "name": "25,000 emails",
+   "pack": {
+    "quantity": 25000,
+    "resource": "emails",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2200
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2200
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 2200
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 2200
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "emails_50000",
+   "kind": "pack",
+   "name": "50,000 emails",
+   "pack": {
+    "quantity": 50000,
+    "resource": "emails",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 4000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 4000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 4000
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 4000
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  },
+  {
+   "code": "automation_runs_1000",
+   "kind": "pack",
+   "name": "1,000 automation runs",
+   "pack": {
+    "quantity": 1000,
+    "resource": "automation_runs",
+    "valid_days": 90
+   },
+   "plans": {
+    "apex": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "core": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "nova": {
+     "price": {
+      "currency": "USD",
+      "amount_minor": 3500
+     },
+     "availability": "price",
+     "max_quantity": null
+    },
+    "custom": {
+     "price": null,
+     "availability": "contract",
+     "max_quantity": null
+    }
+   },
+   "price": {
+    "currency": "USD",
+    "amount_minor": 3500
+   },
+   "billing": "per_pack",
+   "popular": false,
+   "unit_quantity": null
+  }
+ ],
+ "currency": "USD",
+ "automations": {
+  "packs": [
+   {
+    "code": "essentials",
+    "name": "Essentials",
+    "plans": {
+     "apex": "included",
+     "core": "included",
+     "nova": "included",
+     "custom": "included"
+    },
+    "addon_code": null,
+    "automations": [
+     {
+      "code": "appointment_confirmation",
+      "name": "Appointment confirmation"
+     },
+     {
+      "code": "appointment_reminders",
+      "name": "Appointment reminders"
+     },
+     {
+      "code": "after_appointment_follow_up",
+      "name": "After-appointment follow-up"
+     },
+     {
+      "code": "no_show_follow_up",
+      "name": "No-show follow-up"
+     },
+     {
+      "code": "missed_call_recovery",
+      "name": "Missed-call recovery"
+     },
+     {
+      "code": "new_inquiry",
+      "name": "New inquiry"
+     },
+     {
+      "code": "inquiry_follow_up",
+      "name": "Inquiry follow-up"
+     },
+     {
+      "code": "inquiry_not_answered",
+      "name": "Inquiry not answered"
+     },
+     {
+      "code": "review_request",
+      "name": "Review request"
+     }
+    ]
+   },
+   {
+    "code": "follow_up_plus",
+    "name": "Follow-up Plus",
+    "plans": {
+     "apex": "included",
+     "core": "add_on",
+     "nova": "included",
+     "custom": "included"
+    },
+    "addon_code": "follow_up_plus_pack",
+    "automations": [
+     {
+      "code": "treatment_follow_up",
+      "name": "Treatment follow-up"
+     },
+     {
+      "code": "aftercare_check_in",
+      "name": "Aftercare check-in"
+     },
+     {
+      "code": "rebooking_reminder",
+      "name": "Rebooking reminder"
+     },
+     {
+      "code": "visit_feedback_request",
+      "name": "Visit feedback request"
+     },
+     {
+      "code": "replied_inquiry_follow_up",
+      "name": "Replied inquiry follow-up"
+     },
+     {
+      "code": "request_not_handled",
+      "name": "Request not handled"
+     }
+    ]
+   },
+   {
+    "code": "win_back_recall",
+    "name": "Win-back and recall",
+    "plans": {
+     "apex": "included",
+     "core": "add_on",
+     "nova": "included",
+     "custom": "included"
+    },
+    "addon_code": "win_back_recall_pack",
+    "automations": [
+     {
+      "code": "six_month_check_in",
+      "name": "Six-month check-in"
+     },
+     {
+      "code": "long_gap_check_in",
+      "name": "Long-gap check-in"
+     },
+     {
+      "code": "patient_recall",
+      "name": "Patient recall"
+     },
+     {
+      "code": "recall_due_contact",
+      "name": "Recall due contact"
+     },
+     {
+      "code": "recall_not_booked",
+      "name": "Recall not booked"
+     },
+     {
+      "code": "overdue_recall",
+      "name": "Overdue recall"
+     },
+     {
+      "code": "declined_recall_revisit",
+      "name": "Declined recall revisit"
+     }
+    ]
+   },
+   {
+    "code": "membership_package",
+    "name": "Membership and package",
+    "plans": {
+     "apex": "included",
+     "core": "add_on",
+     "nova": "included",
+     "custom": "included"
+    },
+    "addon_code": "membership_package_pack",
+    "automations": [
+     {
+      "code": "membership_welcome",
+      "name": "Membership welcome"
+     },
+     {
+      "code": "membership_renewal_reminder",
+      "name": "Membership renewal reminder"
+     },
+     {
+      "code": "membership_ended",
+      "name": "Membership ended"
+     },
+     {
+      "code": "membership_paused_check_in",
+      "name": "Membership paused check-in"
+     },
+     {
+      "code": "package_expiry_reminder",
+      "name": "Package expiry reminder"
+     },
+     {
+      "code": "package_used_up",
+      "name": "Package used up"
+     }
+    ]
+   },
+   {
+    "code": "industry_events",
+    "name": "Industry pack: Events",
+    "plans": {
+     "apex": "included",
+     "core": "if_own_industry",
+     "nova": "if_own_industry",
+     "custom": "included"
+    },
+    "addon_code": "extra_industry_pack",
+    "automations": [
+     {
+      "code": "event_inquiry_received",
+      "name": "Event inquiry received"
+     },
+     {
+      "code": "event_quote_chase",
+      "name": "Event quote chase"
+     },
+     {
+      "code": "event_confirmed",
+      "name": "Event confirmed"
+     },
+     {
+      "code": "event_reminder",
+      "name": "Event reminder"
+     },
+     {
+      "code": "event_thank_you",
+      "name": "Event thank you"
+     }
+    ]
+   },
+   {
+    "code": "industry_restaurants_walk_ins",
+    "name": "Industry pack: Restaurants and walk-ins",
+    "plans": {
+     "apex": "included",
+     "core": "if_own_industry",
+     "nova": "if_own_industry",
+     "custom": "included"
+    },
+    "addon_code": "extra_industry_pack",
+    "automations": [
+     {
+      "code": "table_ready",
+      "name": "Table ready"
+     },
+     {
+      "code": "notified_party_not_seated",
+      "name": "Notified party not seated"
+     },
+     {
+      "code": "walk_in_waiting_too_long",
+      "name": "Walk-in waiting too long"
+     },
+     {
+      "code": "walk_in_did_not_return",
+      "name": "Walk-in did not return"
+     },
+     {
+      "code": "waitlist_update",
+      "name": "Waitlist update"
+     }
+    ]
+   },
+   {
+    "code": "industry_education_tours",
+    "name": "Industry pack: Education and tours",
+    "plans": {
+     "apex": "included",
+     "core": "if_own_industry",
+     "nova": "if_own_industry",
+     "custom": "included"
+    },
+    "addon_code": "extra_industry_pack",
+    "automations": [
+     {
+      "code": "enrollment_welcome",
+      "name": "Enrollment welcome"
+     },
+     {
+      "code": "start_date_reminder",
+      "name": "Start date reminder"
+     },
+     {
+      "code": "tour_booked",
+      "name": "Tour booked"
+     },
+     {
+      "code": "tour_follow_up",
+      "name": "Tour follow-up"
+     },
+     {
+      "code": "withdrawn_follow_up",
+      "name": "Withdrawn follow-up"
+     }
+    ]
+   },
+   {
+    "code": "ai_call_back",
+    "name": "AI call-back",
+    "plans": {
+     "apex": "included",
+     "core": "not_available",
+     "nova": "not_available",
+     "custom": "included"
+    },
+    "addon_code": null,
+    "automations": [
+     {
+      "code": "new_lead_callback",
+      "name": "New lead callback"
+     }
+    ]
+   }
   ],
-  limits: [
-    { key: "team_seats", values: each(2, 5, "unlimited", 10), enforced: true },
-    { key: "locations", values: each(1, 1, 3, 5), enforced: false },
-    { key: "phone_numbers", values: each(1, 1, 3, 5), enforced: true },
-    { key: "concurrent_calls", values: each(2, 5, 10, 20), enforced: false },
-    { key: "longest_call_minutes", values: each(10, 10, 10, 10), enforced: false },
-    { key: "ai_voices", values: each(2, 6, 12, 13), enforced: false },
-    { key: "crm_contacts", values: each(1000, 10000, 50000, 100000), enforced: false },
-    { key: "custom_fields", values: each(0, 20, "unlimited", null), enforced: false },
-    { key: "knowledge_words", values: each(5000, 20000, 50000, null), enforced: false },
-    { key: "automation_runs", values: each(1000, 2500, 6000, null), enforced: false },
-    { key: "texts_per_day", values: each(100, 300, 750, null), enforced: false },
-    { key: "recording_days", values: each(0, 30, 90, 365), enforced: false },
-    { key: "spend_cap_minor", values: each(10000, 30000, 60000, null), enforced: false },
-  ],
-  addons: [
-    { key: "follow_up_plus", group: "automation", name: "Follow-up Plus pack (6 automations)", prices: each(price(1900), INC, INC, INC) },
-    { key: "win_back", group: "automation", name: "Win-back and recall pack (7 automations)", prices: each(price(2900), INC, INC, INC) },
-    { key: "membership", group: "automation", name: "Membership and package pack (6 automations)", prices: each(price(1900), INC, INC, INC) },
-    { key: "industry_pack", group: "automation", name: "Extra industry pack", prices: each(price(1900), price(1900), INC, INC) },
-    { key: "single_automation", group: "automation", name: "Single automation", prices: each(price(700), price(700), INC, INC) },
-    { key: "custom_workflow", group: "automation", name: "Extra custom workflow", prices: each(NO, NO, price(4900), QUOTED) },
-    { key: "recordings", group: "service", name: "Call recordings and transcripts", prices: each(price(1900), inc("30 days"), inc("90 days"), inc("1 year")) },
-    { key: "recording_year", group: "service", name: "Longer recording storage (1 year)", prices: each(NO, price(1500), price(1500), INC) },
-    { key: "call_intelligence", group: "service", name: "Call intelligence", prices: each(price(2500), price(2500), INC, QUOTED) },
-    { key: "knowledge_refresh", group: "service", name: "Auto knowledge refresh", prices: each(price(1500), price(1500), INC, QUOTED) },
-    { key: "brand_voice", group: "service", name: "Custom brand voice", prices: each(NO, price(3900), price(3900), INC) },
-    { key: "call_line", group: "service", name: "Extra call line", prices: same(price(2500)) },
-    { key: "spam_advanced", group: "service", name: "Advanced spam protection", prices: each(price(900), INC, INC, INC) },
-    { key: "web_leads", group: "service", name: "Website and Google leads", prices: each(price(1900), INC, INC, QUOTED) },
-    { key: "social_leads", group: "service", name: "Facebook and Instagram leads", prices: each(price(3900), price(3900), INC, QUOTED) },
-    { key: "email_assistant", group: "service", name: "Inbound email assistant", prices: each(price(3900), price(3900), INC, QUOTED) },
-    { key: "store", group: "service", name: "Online store connection", prices: each(price(2900), price(2900), INC, QUOTED) },
-    { key: "phone_number", group: "service", name: "Extra phone number", prices: same(price(1500)) },
-    { key: "toll_free", group: "service", name: "Toll free number", prices: same(price(1900)) },
-    { key: "porting", group: "service", name: "Keep the existing number", prices: same(price(0, "once")) },
-    { key: "location", group: "service", name: "Extra location", prices: each(NO, price(3900), price(3900), price(2000)) },
-    { key: "user", group: "service", name: "Extra user", prices: each(price(1500), price(1500), INC, QUOTED) },
-    { key: "calendar", group: "service", name: "Extra synced calendar", prices: each(price(900), price(900), INC, QUOTED) },
-    { key: "contacts", group: "service", name: "Extra CRM contacts (10,000 more)", prices: same(price(2500)) },
-    { key: "daily_summary", group: "service", name: "Daily owner summary", prices: each(price(1500), INC, INC, INC) },
-    { key: "detailed_reports", group: "service", name: "Detailed reports", prices: each(price(2900), INC, INC, INC) },
-    { key: "connector", group: "service", name: "Extra connector", prices: each(NO, price(4900), price(4900), QUOTED) },
-    { key: "custom_integration", group: "service", name: "Custom integration", prices: each(NO, NO, price(14900), QUOTED) },
-    ...[[100, 3000], [250, 7000], [500, 13000], [1000, 25000]].map(([n, c]) => ({ key: `minutes_${n}`, group: "usage_pack", name: `${n.toLocaleString("en-US")} minutes`, prices: same(price(c, "pack")) })),
-    ...[[500, 1800], [1000, 3400], [2500, 8000], [5000, 15000]].map(([n, c]) => ({ key: `texts_${n}`, group: "usage_pack", name: `${n.toLocaleString("en-US")} texts`, prices: same(price(c, "pack")) })),
-    ...[[10000, 1000], [25000, 2200], [50000, 4000]].map(([n, c]) => ({ key: `emails_${n}`, group: "usage_pack", name: `${n.toLocaleString("en-US")} emails`, prices: same(price(c, "pack")) })),
-    { key: "runs_1000", group: "usage_pack", name: "1,000 automation runs", prices: same(price(3500, "pack")) },
-    { key: "overage_minute", group: "overage", name: "Extra minute", prices: each(...[40000, 40000, 40000, 30000].map((m) => ({ state: "rate", amount_milli_minor: m, per: "minute" }))) },
-    { key: "overage_text", group: "overage", name: "Extra text", prices: same({ state: "rate", amount_milli_minor: 5000, per: "text" }) },
-    { key: "overage_email", group: "overage", name: "Extra email", prices: same({ state: "rate", amount_milli_minor: 300, per: "email" }) },
-  ],
-  automations: [
-    ...pack("essentials", "Essentials", ["Appointment confirmation", "Appointment reminders", "After appointment follow up", "No show follow up", "Missed call recovery",
-      "New inquiry", "Inquiry follow up", "Inquiry not answered", "Review request"], "included", "included", "included"),
-    ...pack("follow_up_plus", "Follow-up Plus", ["Treatment follow up", "Aftercare check in", "Rebooking reminder", "Visit feedback request", "Replied inquiry follow up", "Request not handled"], "add_on", "included", "included"),
-    ...pack("win_back", "Win-back and recall", ["Six month check in", "Long gap check in", "Patient recall", "Recall due contact", "Recall not booked", "Overdue recall", "Declined recall revisit"], "add_on", "included", "included"),
-    ...pack("membership", "Membership and package", ["Membership welcome", "Membership renewal reminder", "Membership ended", "Membership paused check in", "Package expiry reminder", "Package used up"], "add_on", "included", "included"),
-    ...pack("events", "Industry pack: Events", ["Event inquiry received", "Event quote chase", "Event confirmed", "Event reminder", "Event thank you"], "own_industry", "own_industry", "included"),
-    ...pack("restaurants", "Industry pack: Restaurants and walk ins", ["Table ready", "Notified party not seated", "Walk in waiting too long", "Walk in did not return", "Waitlist update"], "own_industry", "own_industry", "included"),
-    ...pack("education", "Industry pack: Education and tours", ["Enrollment welcome", "Start date reminder", "Tour booked", "Tour follow up", "Withdrawn follow up"], "own_industry", "own_industry", "included"),
-    ...pack("ai_callback", "AI call back", ["New lead callback"], "not_available", "not_available", "included"),
-  ],
+  "total": 44
+ },
+ "catalog_version": "v11"
 };

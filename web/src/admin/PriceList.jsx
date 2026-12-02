@@ -1,6 +1,7 @@
 // The Plans area's "Price list" view: Core, Nova and Apex side by side with Custom, the add-ons by group and the
 // automations by pack. Read only: only the owner sets prices (BIL-1), and changing them here comes later. Every
-// amount is from integer minor units through lib/money.js; the words and rules are in admin/priceList.js.
+// amount is from integer minor units through lib/money.js; the words and rules are in admin/priceList.js. It reads
+// pricing_catalog (billing.view; docs/admin/PRICING_BUILD.md section 7); a server without it says so.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { friendlyError } from "./adminOps";
@@ -39,7 +40,7 @@ export default function PriceList() {
     try {
       let catalog = null;
       try {
-        catalog = readPriceList(await callOwnerFunction("price_catalog"));
+        catalog = readPriceList(await callOwnerFunction("pricing_catalog"));
       } catch (e) {
         if (!isUnknownAction(e)) throw e;
       }
@@ -57,7 +58,7 @@ export default function PriceList() {
       return (
         <div className="owner-empty-state op-gap" role="status">
           <strong>The price list isn't on this server yet</strong>
-          <p>It shows here once the price catalog is installed. Nothing was changed.</p>
+          <p>It shows here once the price catalog is installed on this server. Nothing was changed.</p>
         </div>
       );
     }
@@ -100,6 +101,7 @@ export default function PriceList() {
                 <div><dt>Setup</dt><dd>{c.setup}</dd></div>
                 {c.included.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>
+              {c.eligibility && <p className="op-muted pr-card-note">{c.eligibility}</p>}
             </li>
           ))}
         </ul>
@@ -110,7 +112,7 @@ export default function PriceList() {
         <p className="op-muted">A limit marked {NOT_BUILT.toLowerCase()} is on the price list but the system doesn't enforce it yet.</p>
         <PlanTable label="Limits" first="Limit" columns={columns}
           rows={limits.map((l) => ({ key: l.key, cells: l.notBuilt ? l.cells.map((c) => ({ ...c, muted: true })) : l.cells,
-            head: <>{l.label}{l.notBuilt && <span className="pr-notbuilt">{NOT_BUILT}</span>}</> }))} />
+            head: <>{l.label}{l.notBuilt && <span className="pr-notbuilt">{NOT_BUILT}</span>}{l.note && <small className="pr-pack-items">{l.note}</small>}</> }))} />
       </section>
 
       <section className="pr-section" aria-labelledby="pr-addons-title">
@@ -130,7 +132,7 @@ export default function PriceList() {
         <p className="op-muted">{total} automations in {packs.length} packs. Own industry only: included when the pack is the business's own industry.</p>
         <PlanTable label="Automations by pack" first="Pack" columns={columns}
           rows={packs.map((p) => ({ key: p.key, cells: p.cells,
-            head: <><span className="pr-pack">{p.name} ({p.automations.length})</span><small className="pr-pack-items">{p.automations.join(", ")}</small></> }))} />
+            head: <><span className="pr-pack">{p.name} ({p.automations.length})</span><small className="pr-pack-items">{p.automations.join(", ")}</small>{p.note && <small className="pr-notbuilt">{p.note}</small>}</> }))} />
       </section>
     </div>
   );

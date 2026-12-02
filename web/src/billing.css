@@ -89,5 +89,12 @@
   /* phones: every control at least 44 px */
   .bp-seg button, .bp-primary { min-height: 44px; }
   .bp-affix { height: 46px; }   /* the input inside is 44 px */
+  /* the free trial switch keeps its look and gets a 44 px target: a clear border around the track */
+  .bp-trial .wiz-toggle { box-sizing: content-box; border: 11px solid transparent; background-clip: padding-box; margin: -11px; }
 }
 .bp-discount { border-top: 0; padding-top: 0; align-content: start; }
+.bp-layout .bp-review { width: 100%; height: auto; min-height: 44px; justify-content: center; }
+.bp-discount-form { display: grid; gap: 8px; align-content: start; }
+.bp-discount-form .owner-secondary-button { justify-self: start; min-height: 44px; }
+.bp-discount-msg { font-size: var(--zella-text-xs); color: var(--zella-text-secondary); }
+.bp-discount-msg.is-error { color: var(--zella-danger); }
