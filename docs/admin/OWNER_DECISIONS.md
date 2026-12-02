@@ -184,3 +184,40 @@ The owner accepted every recommendation below and approved the Plans and offers 
 |---|---|
 | L7 | When the launch gate goes live, every industry is launched except the regulated ones: legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until HIPAA is solved. |
 | L8 | A phone number that isn't a valid US number is refused with a clear message, never converted (for example "+33 12345678" is not turned into a US number). |
+
+## AI and phone (2 Dec 2026, accepted)
+
+| # | Decision |
+|---|---|
+| AP1 | One "AI and phone" area merges AI receptionists, Voice and numbers and the AI and switch panels; Settings keeps only provider keys. |
+| AP2 | Changing the platform default voice or adding to the approved list needs a passing evaluation and the owner; a business picking from the approved list doesn't. |
+| AP3 | A paused number sends callers to the business's fallback number, else a short "can't take calls right now" message; never silence. |
+| AP4 | Number orders are approved by R1 approvers, never the requester, escalating to the owner after 48 hours. |
+| AP5 | Spam labels: a manual "reported as spam" flag per number and "request a new number"; no new provider for now. |
+| AP6 | Forwarding first; porting a number in is a tracked request handled by staff. |
+| AP7 | Calls at once per business stay 10; peak use is shown; raising above 10 needs the owner. |
+| AP8 | Synthetic test calls to Zella Voice owned test numbers, later, behind their own switch, first switched on by the owner. |
+| AP9 | Every emergency call is acknowledged by a person within 15 minutes, otherwise on-call is alerted. |
+| AP10 | Provider rates are owner only; other admins see usage, not rates. |
+| AP11 | Platform AI changes roll out to 5% of live, non-regulated businesses for 48 hours, with an automatic hold on an evaluation or failure-rate regression. |
+| AP12 | Admins with the content permission review the weekly call samples; the owner sees the weekly summary and every "wrong fact" verdict. |
+
+## Locations (2 Dec 2026, accepted)
+
+| # | Decision |
+|---|---|
+| LO1 | Locations follow the price list: Core 1, Nova 1 with up to 2 extra at $39, Apex 3 included with more at $39, Custom 5 included up to 10 with more at $20. |
+| LO2 | Each location includes its own phone number in its price; extra numbers beyond one per location stay $15. |
+| LO3 | Each location answers on its own number at launch; a main number where the AI asks which location comes later. |
+| LO4 | When a location is closed, the AI offers the nearest open location and takes a message for the one called; no transfer to another location unless its destinations allow it. |
+| LO5 | An extra location is charged by the day from go-live and stops at the period end. |
+| LO6 | A downgrade below the location count is refused until the business chooses which locations to close or pause; never closed automatically. |
+| LO7 | A location can go live without bookable staff, with a warning: it answers and takes messages, no bookings. |
+| LO8 | Seats are per business. |
+| LO9 | A business owner or admin adds a location within the limit; only the owner closes one, with typed confirmation; platform admins act through audited functions with a reason. |
+| LO10 | The first location is named after the business by default, editable; "Main" shows only in admin screens. |
+| LO11 | Existing members keep access to all locations; limits are set explicitly; new staff get a location picker. |
+| LO12 | One texting registration per business covering every location's number. |
+| LO13 | A closed location's number is held 30 days with a "this location has closed" message, then the business owner chooses keep, move or release. |
+| LO14 | Pilot: one Apex business with two locations in different time zones, after the migration runs silently for 2 weeks with no change to what any receptionist knows; switched on by two people. |
+| LO15 | The double-booking guard (resource exclusion constraint, DB-9) is built as part of Locations. |
