@@ -406,7 +406,8 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
       .in("status", ["pending", "sent", "accepted"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
     const to = text((invite as { email?: string } | null)?.email ?? b.email, 254).toLowerCase();
     const masked = to ? `${to.slice(0, 1)}…@${to.split("@")[1] ?? ""}` : null;
-    const m = to ? renderEmail("S4", { business: String(b.name), appUrl: Deno.env.get("ZELLA_APP_URL") ?? "" } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
+    // S4 goes to the business's owner (the owner invitation's address, or the business's own): the footer says so
+    const m = to ? renderEmail("S4", { business: String(b.name), role: "owner", recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "" } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.
     const one = await admin.rpc("zella_request_documents", {
