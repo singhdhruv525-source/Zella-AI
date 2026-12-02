@@ -313,7 +313,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       <div className="sp-bmain">
       <div className="sp-bpage-head">
         <h2 className="sp-bpage-title">{tabs.find((t) => t.slug === shown)?.label}</h2>
-        <JourneyBar steps={journeyOf(checks.rows, checks.live)} />
+        {/* the Billing tab is about money only; its setup progress moved to the business Overview (owner decision AA37) */}
+        {shown !== "billing" && <JourneyBar steps={journeyOf(checks.rows, checks.live)} />}
       </div>
       {shown === "overview" && (
         <>
@@ -339,7 +340,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       </dl>
         </>
       )}
-      {shown !== "overview" && !isCancelled && nextStep.action.tab !== shown && (
+      {shown !== "overview" && shown !== "billing" && !isCancelled && nextStep.action.tab !== shown && (
         <p className="sp-bpage-next">Next for this business: <b>{nextStep.title}</b>. {nextStep.note}.</p>
       )}
       {!isCancelled && canManage && isSuspended && !setupDone && (

@@ -1,18 +1,16 @@
-// Paid extra locations and numbers on the admin's billing screens (owner decisions AA1, AA3, AA24; docs/PAYMENTS_ARCHITECTURE.md
+// Paid extra locations and numbers on Admin, Payments, and the approve or decline pop-up the Billing tab shares (owner decisions AA1, AA3, AA24; docs/PAYMENTS_ARCHITECTURE.md
 // §6.6a; sql/zella_billing_admin_reads.sql). The server decides everything (NN-6): the states, the amounts, the monthly
 // total and who may decide (can_decide) come from its reads, and every decision is checked again there
 // (zella_location_request_decide, zella_extra_line_decide: the owner or the partner, never the asker, two step sign in,
 // a reason).
 import { useState } from "react";
-import { Card, Empty } from "./shared";
+import { Empty } from "./shared";
 import { DataTable, ErrorNote, Filters, Pager, Pill, Select, friendlyError, rpc, useLoad, whenText } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
 import { ApprovalSlot, Approvals, Receipt } from "../ui/PopupParts";
-import { humanize } from "../copy/labels";
 import { supabase } from "../supabase";
 import {
-  PAYMENTS_OFF, PAYMENT_STATES, adminRequestView, billLineWords, canDecide, decisionRefusal, numberRequestView, paymentItemView, requestView,
-  usdCents, whoMayAct, zonedText,
+  PAYMENTS_OFF, PAYMENT_STATES, canDecide, decisionRefusal, numberRequestView, paymentItemView, requestView, usdCents, whoMayAct,
 } from "../lib/extraLines.js";
 
 const missing = (e) => /could not find the function|PGRST202|does not exist|needs the latest/i.test(String(e ?? ""));
@@ -24,51 +22,6 @@ async function decide(name, args) {
   return data;
 }
 const NOT_ON_DB = "Shown once the billing update is on this database.";
-
-// ---------- a business's Billing tab: the monthly bill and its paid extras, from zella_admin_business_billing ----------
-export function BusinessBilling({ businessId, zone }) {
-  const live = useLoad(() => rpc("zella_payments_live"), []);
-  const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId }), [businessId]);
-  const [deciding, setDeciding] = useState(null);
-  const b = bill.data;
-  const notOnDb = missing(bill.error);
-  const paymentsOff = live.data === false;
-  const rows = Array.isArray(b?.requests) ? b.requests.map((r, i) => ({ key: r.line_id ?? r.request_id ?? i, raw: { ...r, status: r.state }, view: adminRequestView(r, zone), at: r.requested_at })) : [];
-  return (
-    <>
-      <Card title="On each monthly bill" description="The plan, each extra location and extra number with its quantity and price, and the monthly total.">
-        {paymentsOff && <p className="op-muted">{PAYMENTS_OFF}</p>}
-        {notOnDb ? <Empty>{NOT_ON_DB}</Empty> : <>
-          <ErrorNote error={bill.error} onRetry={bill.reload} />
-          {bill.loading && !b ? <p className="op-muted">Loading…</p> : b && (
-            <dl className="op-facts">
-              <div><dt>Plan</dt><dd>{b.plan ? `${humanize(b.plan.tier)}, ${usdCents(b.plan.price_minor)} ${b.plan.interval === "yearly" ? "a year" : "a month"}${b.plan.stripe_price_minor != null && b.plan.stripe_price_minor !== b.plan.price_minor ? `; Stripe bills ${usdCents(b.plan.stripe_price_minor)}` : ""}` : "No plan saved yet"}</dd></div>
-              {(b.lines ?? []).map((l) => { const w = billLineWords(l); return <div key={`${l.kind}-${l.unit_price_minor}`}><dt>{w.what}</dt><dd>{w.detail}: {w.total}</dd></div>; })}
-              {!(b.lines ?? []).length && <div><dt>Extra locations and numbers</dt><dd>None on the bill</dd></div>}
-              <div><dt>Monthly total</dt><dd>{b.monthly_total_minor == null ? "Not available" : `${usdCents(b.monthly_total_minor)} a month, before any pay as you go minutes`}</dd></div>
-              <div><dt>Card</dt><dd>{b.card?.words ?? "Not available"}</dd></div>
-            </dl>
-          )}
-        </>}
-      </Card>
-      {/* the business page's own card markup (shared.jsx Card), across the grid like Go live readiness (op-wide): the table is wide */}
-      <section className="owner-panel op-card op-wide">
-        <div className="owner-panel-heading"><div><h2>Paid extra locations and numbers</h2>
-          <p>Asked for, approved and added. The owner or the partner decides; then the business owner confirms the exact charge and pays it.</p></div></div>
-        <div className="op-card-body">
-          {paymentsOff && <p className="op-muted">{PAYMENTS_OFF} An approval is recorded as a dry run and adds nothing.</p>}
-          {notOnDb ? <Empty>{NOT_ON_DB}</Empty> : <>
-            <ErrorNote error={bill.error} onRetry={bill.reload} />
-            <ExtrasTable rows={rows} loading={bill.loading && !b} error={Boolean(bill.error) && !b} date={(v) => zonedText(v, zone) || whenText(v, "Not available")}
-              empty="No paid extras. A request for an extra location or number appears here." onDecide={setDeciding} />
-          </>}
-          {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsOff ? false : live.data === true ? true : null}
-            onClose={() => setDeciding(null)} onDone={() => { setDeciding(null); bill.reload(); }} />}
-        </div>
-      </section>
-    </>
-  );
-}
 
 function ExtrasTable({ rows, loading, error, empty, date, onDecide, onOpenBusiness = null, withBusiness = false }) {
   return (
@@ -153,7 +106,7 @@ function PaymentsList({ onOpenBusiness }) {
 }
 
 // The approve or decline pop-up: the receipt card, the two approval slots and what happens, with a reason for the audit log.
-function Decide({ row, approve, paymentsLive, onClose, onDone }) {
+export function Decide({ row, approve, paymentsLive, onClose, onDone }) {
   const v = row.view;
   const price = row.raw.price_minor ?? row.raw.price_cents;
   const isLocation = row.kind === "location" || (row.raw.kind === "extra_location" && !row.raw.line_id);
