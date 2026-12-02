@@ -262,6 +262,7 @@ The rulebook text for AA1, AA2, AA10, AA12 to AA14 is proposed in https://github
 |---|---|
 | MA1 | The AI and phone mock-up (https://claude.ai/artifact/4WuoiYZHxNy389Z3qysFMb) is approved as the design to build ("Go ahead"). |
 | MA2 | The Locations mock-up (https://claude.ai/artifact/QP3PV7L2r6v7QGkzwm5nT9) is approved as the design to build ("Go ahead"). |
+| MA3 | The pop-up system mock-up (https://claude.ai/artifact/65QE2tHZypQ7m1uEa7xZeu) is approved ("I like the side pop up now"): Direction A, lively, no plain text, one shared component for every side panel, dialog and phone sheet in the admin (`ARC-7`, `UX-15`). |
 
 Build order for both: backend first (isolated databases only), then the builder; nothing is applied to production without
 the owner's approval of that specific change.
