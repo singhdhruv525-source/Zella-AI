@@ -41,6 +41,13 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   offer_code_switch: "billing.manage",      // off: billing.manage; back on: the owner (checked in the database)
   plan_change_preview: "billing.view",      // a plan change's price with the discount carried and the setup fee difference
   business_billing_view: "businesses.view", // support's read-only view of one business's billing; every read is audited
+  pricing_review: "billing.view",           // a price list draft's changes and the businesses per plan (sql/zella_pricing_versions.sql)
+  pricing_history: "billing.view",
+  pricing_draft_create: "billing.view",     // the price list steps below: the database lets only a Zella Voice owner (OWNER_ONLY)
+  pricing_draft_save: "billing.view",
+  pricing_draft_discard: "billing.view",
+  pricing_publish: "billing.view",
+  pricing_restore: "billing.view",
   spam_admin_rules: "security.view",
   spam_admin_overview: "security.view",
   spam_admin_incidents: "security.view",
@@ -116,6 +123,8 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   NOTE_REQUIRED: ["Say why the code is being turned off, in 5 to 500 characters. Nothing was changed.", 400],
   NO_PLAN: ["This business has no plan saved yet, so there is nothing to compare.", 409],
   CUSTOM_IS_QUOTED: ["Custom is priced per business. Save it from the plan step instead.", 400],
+  DRAFT_EXISTS: ["A price list draft is already open. Finish or discard it first. Nothing was changed.", 409],
+  CONFIRM_MISMATCH: ["Type the version exactly to confirm. Nothing was changed.", 400],
   DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
 };
 export const DISCOUNT_SHOW = ["all", "discounted", "pending_approval", "differs", "no_plan"] as const;
@@ -124,6 +133,7 @@ export const YEARLY_OFFER_RULES = ["refuse", "first_month_equivalent"] as const;
 export const OFFER_CLAIM_STATUSES = ["all", "pending", "confirmed", "cancelled", "lapsed", "reversed", "failed"] as const;
 export const PREVIEW_TIERS = ["core", "nova", "apex", "custom"] as const;
 export const PREVIEW_INTERVALS = ["monthly", "yearly"] as const;
+export const PRICE_SCOPES = ["new_only", "move_all"] as const;
 export const DISCOUNT_NOTE_MAX = 500;
 
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
@@ -561,6 +571,37 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
   const businessBillingView = async () => await pricingCall("zella_admin_business_billing_view", { p_business_id: requireId(fields.businessId) });
 
+  // sql/zella_pricing_versions.sql: the owner edits the price list (O5)
+  const versionOf = (v: unknown) => {
+    if (typeof v !== "string" || !/^v[0-9]{1,4}$/.test(v)) throw new InputError("Choose a price list version");
+    return v;
+  };
+  const pricingReview = async () => await pricingCall("zella_admin_pricing_review", { p_version: versionOf(fields.version) });
+  const pricingHistory = () => pricingCall("zella_admin_pricing_history", {});
+  const pricingDraftCreate = async () => {
+    const note = typeof fields.note === "string" ? fields.note.trim() : "";
+    if (note.length > DISCOUNT_NOTE_MAX) throw new InputError(`Keep the note to ${DISCOUNT_NOTE_MAX} characters`);
+    return await pricingWrite("zella_admin_pricing_draft_create", { p_note: note || null });
+  };
+  const pricingDraftSave = async () => {
+    const plans = obj(fields.plans);
+    if (!Object.keys(plans).length) throw new InputError("Nothing to change");
+    return await pricingWrite("zella_admin_pricing_draft_save", { p_version: versionOf(fields.version), p: { plans } });
+  };
+  const pricingDraftDiscard = async () => await pricingWrite("zella_admin_pricing_draft_discard", { p_version: versionOf(fields.version) });
+  const pricingPublish = async () => {
+    const version = versionOf(fields.version);
+    const scope = oneOf(fields.scope, PRICE_SCOPES, "new_only", "publish scope");
+    let when: string | null = null;
+    if (fields.scheduledFor !== undefined && fields.scheduledFor !== null) {
+      const t = typeof fields.scheduledFor === "string" ? Date.parse(fields.scheduledFor) : NaN;
+      if (!Number.isFinite(t)) throw new InputError("Choose a valid date and time");
+      when = new Date(t).toISOString();
+    }
+    return await pricingWrite("zella_admin_pricing_publish", { p_version: version, p_scope: scope, p_scheduled_for: when, p_confirm: typeof fields.confirm === "string" ? fields.confirm : null });
+  };
+  const pricingRestore = async () => await pricingWrite("zella_admin_pricing_restore", { p_version: versionOf(fields.version), p_confirm: typeof fields.confirm === "string" ? fields.confirm : null });
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -785,6 +826,13 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     offer_code_switch: offerCodeSwitch,         // zella_admin_offer_code_switch writes offer.code_disabled or offer.code_enabled itself
     plan_change_preview: planChangePreview,
     business_billing_view: businessBillingView, // zella_admin_business_billing_view writes support.billing_viewed itself
+    pricing_review: pricingReview,
+    pricing_history: pricingHistory,
+    pricing_draft_create: pricingDraftCreate,   // each price list step writes its own pricing.* audit row in the database
+    pricing_draft_save: pricingDraftSave,
+    pricing_draft_discard: pricingDraftDiscard,
+    pricing_publish: pricingPublish,
+    pricing_restore: pricingRestore,
   };
 
   const audited: Record<string, (r: Json) => Json> = {
