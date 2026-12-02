@@ -56,6 +56,9 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   pricing_draft_discard: "billing.view",
   pricing_publish: "billing.view",
   pricing_restore: "billing.view",
+  business_addons_quote: "billing.view",    // a business's add-ons, or a draft of them, priced from the catalog (O7)
+  setup_save_addons: "billing.manage",      // the setup wizard's Add ons step (sql/zella_business_addons.sql)
+  business_addons_set: "billing.manage",    // the business page: start now, stop at the end of the month
   spam_admin_rules: "security.view",
   spam_admin_overview: "security.view",
   spam_admin_incidents: "security.view",
@@ -145,6 +148,40 @@ export const PREVIEW_TIERS = ["core", "nova", "apex", "custom"] as const;
 export const PREVIEW_INTERVALS = ["monthly", "yearly"] as const;
 export const PRICE_SCOPES = ["new_only", "move_all"] as const;
 export const DISCOUNT_NOTE_MAX = 500;
+
+// ---- Add-ons (sql/zella_business_addons.sql, owner decision O7) ----
+// business_addons_quote is a read; setup_save_addons and business_addons_set write. All three run as the admin
+// themselves: the database checks the permission and the two step sign in, applies every rule (what the plan allows,
+// quantity limits), reads every price from the catalog and writes the audit row in its own transaction. Here only the
+// shape is checked: a request names add-ons by code and quantity, never a price (O4).
+export const ADDON_CODE_RE = /^[a-z][a-z0-9_]{1,60}$/;
+export const ADDONS_MAX_ITEMS = 60;
+export const ADDON_QUANTITY_MAX = 1000;
+export const ADDON_REASON = [5, 300] as const;
+export const ADDONS_NOT_INSTALLED = "Add ons need the latest Zella Voice database update. Nothing was changed.";
+// [words, HTTP status]; the code goes back too, and `addon` names the add-on a rule refused when there is one
+export const ADDON_ERRORS: Record<string, [string, number]> = {
+  NOT_ALLOWED: ["Your admin role can't do this (the quote needs billing.view; changing add ons needs billing.manage). Nothing was changed.", 403],
+  MFA_REQUIRED: ["Enter the code from your authenticator app to continue.", 403],
+  INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again. Nothing was changed.", 400],
+  REASON_REQUIRED: ["Say what the business asked for, in 5 to 300 characters. Nothing was changed.", 400],
+  NOT_FOUND: ["That business or price list wasn't found. Reload the page. Nothing was changed.", 404],
+  IDEMPOTENCY_CONFLICT: ["These add ons were already saved with different choices. Reload the page to see them. Nothing was changed.", 409],
+  PLAN_REQUIRED: ["Save the business's plan first. Add ons depend on the plan. Nothing was changed.", 409],
+  PLAN_NOT_IN_CATALOG: ["This business is on an older plan that isn't on the price list. Move it to Core, Nova, Apex or Custom first. Nothing was changed.", 409],
+  BUSINESS_CLOSED: ["This business is cancelled, so its add ons can't change. Nothing was changed.", 409],
+  NOT_IN_SETUP: ["This business is live. Change its add ons from the business page. Nothing was changed.", 409],
+  UNKNOWN_ADDON: ["That add on isn't on the price list. Reload the page. Nothing was changed.", 400],
+  NOT_SOLD_AS_ADDON: ["That's part of a plan, not an add on. AI call back comes with Apex and Custom. Nothing was changed.", 400],
+  LOCATIONS_NOT_SOLD: ["Extra locations aren't offered yet. Nothing was changed.", 400],
+  INCLUDED_IN_PLAN: ["The business's plan already includes that add on. Nothing was changed.", 409],
+  NOT_AVAILABLE_ON_PLAN: ["That add on isn't available on the business's plan. Nothing was changed.", 409],
+  CONTRACT_PRICED: ["On the Custom plan that add on is priced in the contract. Nothing was changed.", 409],
+  PACK_ONE_OFF: ["Usage packs are one time purchases, not monthly add ons. Grant or buy a pack instead. Nothing was changed.", 409],
+  QUANTITY_LIMIT: ["That's more than the business's plan allows for that add on. Nothing was changed.", 409],
+  AUTOMATION_LIMIT: ["Core allows up to 2 automation packs or 4 single automations. Nothing was changed.", 409],
+  PACK_LIMIT: ["That's more minute packs than the business's plan allows in a month. Nothing was changed.", 409],
+};
 
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
 
@@ -635,6 +672,64 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return await pricingWrite("zella_admin_approver_grant", { p_user_id: userId, p_grant: fields.approver, p_note: note || null });
   };
 
+  // ---- Add-ons. A list of { code, quantity } with nothing else in it (SEC-13); min is 1 for a full list, 0 for changes.
+  const addonItems = (v: unknown, min: number, label: string) => {
+    if (!Array.isArray(v) || v.length > ADDONS_MAX_ITEMS) throw new InputError(`${label} must be a list of at most ${ADDONS_MAX_ITEMS} add-ons`);
+    const seen = new Set<string>();
+    return v.map((item) => {
+      const o = obj(item);
+      const keys = Object.keys(o);
+      const { code, quantity } = o as { code?: unknown; quantity?: unknown };
+      if (keys.length !== 2 || typeof code !== "string" || !ADDON_CODE_RE.test(code) || seen.has(code) ||
+          typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < min || quantity > ADDON_QUANTITY_MAX) {
+        throw new InputError(`Each add-on needs only a code and a whole quantity from ${min} to ${ADDON_QUANTITY_MAX}, each code once`);
+      }
+      seen.add(code);
+      return { code, quantity };
+    });
+  };
+  const addonKey = () => {
+    const key = typeof fields.idempotencyKey === "string" ? fields.idempotencyKey.trim() : "";
+    if (!/^[A-Za-z0-9._:-]{8,100}$/.test(key)) throw new InputError("Reload the page and try again");
+    return key;
+  };
+  const addonError = (error: { message?: string; details?: string | null }) => {
+    const message = (error.message ?? "").trim();
+    const code = Object.keys(ADDON_ERRORS).find((c) => message === c) ?? Object.keys(ADDON_ERRORS).find((c) => message.includes(c));
+    if (!code) return error;
+    const addon = typeof error.details === "string" && ADDON_CODE_RE.test(error.details) ? error.details : null;
+    return Object.assign(new InputError(ADDON_ERRORS[code][0], ADDON_ERRORS[code][1]), { code, ...(addon ? { addon } : {}) });
+  };
+  const addonWrite = async (fn: string, args: Json) => {
+    const { data, error } = await needCaller().rpc(fn, args);
+    // a write never answers "not available" as if it were fine: nothing was saved
+    if (error?.code === "PGRST202") throw Object.assign(new InputError(ADDONS_NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
+    if (error) throw addonError(error);
+    return obj(data);
+  };
+  // the quote: a business's saved add-ons, or with `addons` a draft of every add-on as it would be (nothing written)
+  const businessAddonsQuote = async () => {
+    const args: Json = { p_business_id: requireId(fields.businessId) };
+    if (fields.addons !== undefined && fields.addons !== null) args.p_selection = addonItems(fields.addons, 1, "addons");
+    const { data, error } = await needCaller().rpc("zella_admin_addons_quote", args);
+    if (error?.code === "PGRST202") return { available: false };
+    if (error) throw addonError(error);
+    return { available: true, ...obj(data) };
+  };
+  // the setup wizard's Add ons step: every add-on the business wants ([] = none); the database records the step
+  const setupSaveAddons = async () => addonWrite("zella_admin_setup_save_addons", {
+    p_business_id: requireId(fields.businessId), p_addons: addonItems(fields.addons, 1, "addons"), p_idempotency_key: addonKey(),
+  });
+  // the business page: only the add-ons named change (quantity 0 stops one), with the business's request as the reason
+  const businessAddonsSet = async () => {
+    const businessId = requireId(fields.businessId);
+    const changes = addonItems(fields.changes, 0, "changes");
+    if (changes.length === 0) throw new InputError("Choose at least one add-on to change");
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    if (reason.length < ADDON_REASON[0] || reason.length > ADDON_REASON[1]) throw Object.assign(new InputError(ADDON_ERRORS.REASON_REQUIRED[0]), { code: "REASON_REQUIRED" });
+    return addonWrite("zella_admin_business_addons_set", { p_business_id: businessId, p_changes: changes, p_reason: reason, p_idempotency_key: addonKey() });
+  };
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -869,6 +964,9 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     pricing_draft_discard: pricingDraftDiscard,
     pricing_publish: pricingPublish,
     pricing_restore: pricingRestore,
+    business_addons_quote: businessAddonsQuote,
+    setup_save_addons: setupSaveAddons,     // the database writes billing.addons_setup_saved and the saved step itself
+    business_addons_set: businessAddonsSet, // the database writes billing.addons_changed itself
   };
 
   const audited: Record<string, (r: Json) => Json> = {

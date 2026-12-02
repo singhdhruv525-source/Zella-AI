@@ -1562,6 +1562,13 @@ configuration in the database, catalog version `v11` (`sql/zella_pricing_v11.sql
 applied). Catalog rows are never edited: a price change is a new catalog version applied by the owner and audited
 (`pricing.catalog_published`). The map, the read contract and what each limit enforces: `docs/admin/PRICING_BUILD.md`.
 
+A business's add-ons (owner decision O7) are `business_addons` (`sql/zella_business_addons.sql`; built, not applied):
+one row per add-on with its catalog version, quantity and status (chosen in setup, active, stopped), never a price. The
+database enforces what the plan allows and how many, refuses extra locations (E8) and AI call-back as an add-on, keeps
+usage packs one-off, starts add-ons at once and stops them at the end of the month, and stops paying for add-ons a new
+plan includes. `zella_admin_addons_quote` prices them from the catalog with the discount on the plan fee only.
+Contract and map: `docs/admin/ADDONS_BACKEND.md`.
+
 | Pack | Prices (v11) |
 |---|---|
 | AI minutes | $30 = 100 min · $70 = 250 min · $130 = 500 min · $250 = 1,000 min |

@@ -125,7 +125,8 @@ No voice-path enforcement was built here. Each row above needs its own change, t
    `'effective_prices', public.zella_plan_effective_prices(p_business_id)` to its answer (one line, new md5).
 4. The 44 catalog automations aren't linked to the automation preset keys; the switch that turns a pack on by plan is
    not built.
-5. Add-on purchase, the per-business add-on record and the automation-runs pack purchase are not built.
+5. Add-on purchase and the automation-runs pack purchase are not built. The per-business add-on record, its rules and
+   quote are built in `sql/zella_business_addons.sql` (`docs/admin/ADDONS_BACKEND.md`).
 6. `zella_admin_businesses_page` (another branch, not applied) still filters only `base` and `pro`; extend it there.
 7. The Plans page's shared plans (`plans`) still hold dollar decimals; retiring them is an owner decision.
 

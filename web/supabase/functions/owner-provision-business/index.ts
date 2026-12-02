@@ -3702,7 +3702,9 @@ Deno.serve(withCors(async (req: Request) => {
       if (error instanceof InputError) {
         // a database refusal's stable code (DB-12), when a module kept one, goes back with the words
         const code = (error as { code?: unknown }).code;
-        return respond(typeof code === "string" ? { error: error.message, code } : { error: error.message }, error.status);
+        // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
+        const addon = (error as { addon?: unknown }).addon;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
