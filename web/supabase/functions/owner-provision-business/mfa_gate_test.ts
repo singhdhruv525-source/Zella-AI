@@ -52,13 +52,15 @@ Deno.test("fresh code fails closed", () => {
   assertEquals(freshCode("", NOW), false);
 });
 
-Deno.test("only granting or changing admin access needs the fresh code", () => {
+Deno.test("only granting or changing admin access, switching on and model changes need the fresh code", () => {
   const stale = bearer({ aal: "aal2", amr: [{ method: "totp", timestamp: NOW - 3600 }] });
   const fresh = bearer({ aal: "aal2", amr: [{ method: "totp", timestamp: NOW - 10 }] });
   for (const action of FRESH_CODE_ACTIONS) {
     assertEquals(freshCodeGate(action, stale, NOW), { ok: false, status: 403, code: "FRESH_CODE_REQUIRED", error: "For this change, enter a new code from your authenticator app." });
     assertEquals(freshCodeGate(action, fresh, NOW), { ok: true });
   }
-  assertEquals(FRESH_CODE_ACTIONS, ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_remove", "me_password_change"]);
-  for (const action of ["admins_list", "dashboard_data", "me_admin", "roles_get", "me_mfa_added"]) assertEquals(freshCodeGate(action, stale, NOW), { ok: true });
+  assertEquals(FRESH_CODE_ACTIONS, ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_remove", "me_password_change",
+    "admin_owner_request", "roles_request", "access_request_decide", "live_switch_decide", "ai_model_decide"]);
+  // turning a switch off stays quick in an incident (INC-1)
+  for (const action of ["admins_list", "dashboard_data", "me_admin", "roles_get", "me_mfa_added", "live_switch_off"]) assertEquals(freshCodeGate(action, stale, NOW), { ok: true });
 });

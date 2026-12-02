@@ -1,0 +1,178 @@
+// Admin safety actions (owner decisions C2, R1, R2, D2 and E4, 2 Dec 2026): requests for a second person (the owner
+// role and the permission matrix), live switches and per business "message only", and AI model changes behind a
+// recorded passing evaluation. sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql, sql/zella_ai_model_gate.sql.
+//
+// Every action runs after index.ts has checked the caller's sign in, two step sign in, platform role and the permission
+// in SAFETY_PERMISSIONS. Each one asks a single database function, passing the signed in admin as the actor; the
+// database decides who may do it (an approver, never the requester; an owner for AI models; platform.configure or
+// platform.on_call to switch off) and writes the audit row in the same transaction, so nothing is audited here.
+// This file only checks the shape of the input and turns the database's refusals into words (NN-6, ARC-3).
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PlatformKit } from "./platform.ts";
+import { PERMISSION_CATALOG, RESTRICTED_ROLES } from "./settings.ts";
+
+type Json = Record<string, unknown>;
+
+export const SAFETY_PERMISSIONS: Record<string, string> = {
+  access_requests_list: "security.view",
+  admin_owner_request: "admins.manage",
+  roles_request: "roles.manage",
+  access_request_decide: "security.view",
+  access_request_cancel: "security.view",
+  live_switches: "businesses.view",
+  live_switch_off: "businesses.view",
+  live_switch_request: "businesses.view",
+  live_switch_decide: "businesses.view",
+  live_switch_cancel: "businesses.view",
+  ai_models: "businesses.view",
+  ai_model_request: "ai.configure",
+  ai_model_decide: "businesses.view",
+  ai_model_cancel: "businesses.view",
+  ai_model_choice_add: "ai.configure",
+};
+
+// What the admin types to confirm. The database checks it too.
+export const OFF_WORD = "OFF";
+export const ON_WORD = "ON";
+export const AI_MODEL_KEYS = ["voice_llm_provider", "voice_llm_model", "call_intel_model", "knowledge_ai_model", "review_ai_model", "spam_ai_model"];
+
+export const SAFETY_REFUSALS: Record<string, [string, number]> = {
+  NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
+  OWNER_REQUIRED: ["Only a Zella Voice owner can do this.", 403],
+  APPROVER_REQUIRED: ["Only a Zella Voice owner or an approving admin can decide this.", 403],
+  OWN_REQUEST: ["Someone else has to decide this. Nobody approves their own request, or one about themselves.", 403],
+  REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
+  DECISION_REQUIRED: ["Choose approve or reject.", 400],
+  CONFIRM_MISMATCH: ["What you typed doesn't match the word the dialog asks for.", 400],
+  SECOND_PERSON_REQUIRED: ["This needs a second person. Ask for it, and an owner or an approving admin approves it.", 409],
+  REQUEST_OPEN: ["There is already a request waiting for this. Decide or cancel that one first.", 409],
+  NOT_REQUESTED: ["This request was already decided, cancelled or expired.", 409],
+  ALREADY_OWNER: ["This person is already a Zella Voice owner.", 409],
+  ALREADY_ON: ["This is already on.", 409],
+  UNCHANGED: ["That's what it is already. Nothing to ask for.", 409],
+  INVALID_ROLE: ["Only the restricted roles can be changed.", 400],
+  INVALID_PERMISSION: ["One of those permissions can't be given to a role.", 400],
+  INVALID_KIND: ["That kind of request isn't known.", 400],
+  UNKNOWN_SWITCH: ["That switch can't be changed here.", 400],
+  BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
+  TARGET_GONE: ["That admin no longer has access, so nothing was changed.", 409],
+  UNKNOWN_SETTING: ["That isn't an AI model setting.", 400],
+  INVALID_VALUE: ["Enter the value exactly as the provider writes it (letters, numbers, dots, dashes).", 400],
+  ALREADY_LISTED: ["That value is already on the list.", 409],
+  NOT_IN_ALLOWED_LIST: ["Choose a value from the allowed list.", 400],
+  NEEDS_PASSING_EVAL: ["Needs a passing evaluation. There is no recorded passing evaluation run for this value, so nothing was changed.", 409],
+  NOT_FOUND: ["Not found.", 404],
+};
+
+// A database call. The refusal's code is the first word of the error, so BUSINESS_NOT_FOUND never reads as NOT_FOUND.
+function rpcWith(admin: SupabaseClient, kit: PlatformKit) {
+  return async (fn: string, args: Json) => {
+    const { data, error } = await admin.rpc(fn, args);
+    if (error) {
+      const message = String(error.message ?? "");
+      const code = (message.match(/^([A-Z_]+)\b/) ?? [])[1];
+      if (code && SAFETY_REFUSALS[code]) {
+        const e = new kit.InputError(SAFETY_REFUSALS[code][0], SAFETY_REFUSALS[code][1]);
+        (e as unknown as { code: string }).code = code;
+        throw e;
+      }
+      if ((error as { code?: string }).code === "PGRST202" || /Could not find the function/.test(message)) {
+        throw new kit.InputError("This isn't installed on the database yet, so nothing was changed.", 503);
+      }
+      throw error;
+    }
+    return data;
+  };
+}
+
+export function safetyHandlers(admin: SupabaseClient, fields: Json, kit: PlatformKit, userId: string) {
+  const { text, InputError, requireId } = kit;
+  const rpc = rpcWith(admin, kit);
+  const reason = (required = true) => {
+    const r = text(fields.reason, 300);
+    if (required && r.length < 3) throw new InputError("Give a short reason (it goes in the audit log).");
+    return r || null;
+  };
+  const decision = () => {
+    if (typeof fields.approve !== "boolean") throw new InputError("Choose approve or reject.");
+    return fields.approve;
+  };
+  // a business's switch is its full service; without a business, a platform switch by key
+  const target = () => {
+    if (fields.businessId !== undefined && fields.businessId !== null) return { key: "full_service", business: requireId(fields.businessId) };
+    const key = text(fields.key, 60);
+    if (!/^[a-z0-9_]+_(live|enabled)$/.test(key)) throw new InputError(SAFETY_REFUSALS.UNKNOWN_SWITCH[0]);
+    return { key, business: null };
+  };
+  const modelKey = () => {
+    const key = text(fields.key, 60);
+    if (!AI_MODEL_KEYS.includes(key)) throw new InputError("That isn't an AI model setting.");
+    return key;
+  };
+
+  const raw: Record<string, () => unknown> = {
+    access_requests_list: () => rpc("zella_access_requests", { p_actor: userId }),
+    admin_owner_request: async () => ({
+      id: await rpc("zella_access_request", { p_actor: userId, p_kind: "owner_role", p_target: requireId(fields.userId, "admin"), p_role: null, p_permissions: null, p_reason: reason() }),
+      status: "requested",
+    }),
+    roles_request: async () => {
+      const role = text(fields.role, 40);
+      if (!RESTRICTED_ROLES.includes(role)) throw new InputError("Only the restricted roles can be changed");
+      const known = new Set(PERMISSION_CATALOG.map(([p]) => p));
+      const permissions = [...new Set((Array.isArray(fields.permissions) ? fields.permissions : []).map((p) => text(p, 60)))].filter((p) => known.has(p));
+      const r = reason();
+      return { id: await rpc("zella_access_request", { p_actor: userId, p_kind: "role_permissions", p_target: null, p_role: role, p_permissions: permissions, p_reason: r }), role, status: "requested" };
+    },
+    access_request_decide: () => {
+      const id = requireId(fields.id, "request");
+      const approve = decision();
+      const r = reason(!approve);
+      return rpc("zella_access_decide", { p_actor: userId, p_id: id, p_approve: approve, p_reason: r });
+    },
+    access_request_cancel: async () => ({ status: await rpc("zella_access_cancel", { p_actor: userId, p_id: requireId(fields.id, "request") }) }),
+
+    live_switches: () => rpc("zella_live_switches", { p_actor: userId }),
+    live_switch_off: () => {
+      const t = target();
+      const confirm = text(fields.confirm, 20);
+      if (confirm.toUpperCase() !== OFF_WORD) throw new InputError(`Type ${OFF_WORD} to confirm.`);
+      return rpc("zella_live_switch_off", { p_actor: userId, p_key: t.key, p_business: t.business, p_confirm: confirm, p_reason: reason() });
+    },
+    live_switch_request: async () => {
+      const t = target();
+      return { id: await rpc("zella_live_switch_request_on", { p_actor: userId, p_key: t.key, p_business: t.business, p_reason: reason() }), status: "requested" };
+    },
+    live_switch_decide: () => {
+      const id = requireId(fields.id, "request");
+      const approve = decision();
+      const confirm = text(fields.confirm, 20);
+      if (approve && confirm.toUpperCase() !== ON_WORD) throw new InputError(`Type ${ON_WORD} to confirm.`);
+      const r = reason(!approve);
+      return rpc("zella_live_switch_decide", { p_actor: userId, p_id: id, p_approve: approve, p_confirm: approve ? confirm : null, p_reason: r });
+    },
+    live_switch_cancel: async () => ({ status: await rpc("zella_live_switch_cancel", { p_actor: userId, p_id: requireId(fields.id, "request") }) }),
+
+    ai_models: () => rpc("zella_ai_model_overview", { p_actor: userId }),
+    ai_model_request: async () => {
+      const key = modelKey();
+      const value = text(fields.value, 80);
+      if (!value) throw new InputError(SAFETY_REFUSALS.NOT_IN_ALLOWED_LIST[0]);
+      return { id: await rpc("zella_ai_model_request", { p_actor: userId, p_key: key, p_value: value, p_reason: reason() }), status: "requested" };
+    },
+    ai_model_decide: () => {
+      const id = requireId(fields.id, "request");
+      const approve = decision();
+      return rpc("zella_ai_model_decide", { p_actor: userId, p_id: id, p_approve: approve, p_reason: reason(!approve) });
+    },
+    ai_model_cancel: async () => ({ status: await rpc("zella_ai_model_cancel", { p_actor: userId, p_id: requireId(fields.id, "request") }) }),
+    ai_model_choice_add: () => {
+      const key = modelKey();
+      return rpc("zella_ai_model_choice_add", { p_actor: userId, p_key: key, p_value: text(fields.value, 80), p_reason: reason() });
+    },
+  };
+  // every handler answers with a promise, so a refusal before the database is asked is a rejection like any other
+  const handlers: Record<string, () => Promise<unknown>> = Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, async () => await f()]));
+  return { handlers, audited: {} as Record<string, (r: Json) => Json> };
+}
