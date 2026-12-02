@@ -33,8 +33,9 @@ Deno.test("a notification is written from the catalogue and queued once per pers
   assertEquals(st.queued, 2);
   const q = w.calls.filter((c) => c.fn === "zella_queue_platform_email");
   assertEquals(q.map((c) => c.args.p_dedupe_key), ["email:N1:n1:u1", "email:N1:n1:u2"]);
-  assertEquals(q[0].args.p_subject, "Gaps in this weekend's on call cover");
-  assertMatch(String(q[0].args.p_text), /Nobody is on call from Saturday 18:00\./);
+  // the kind in neutral words; never the notification's own title or text (COM-5, PRV-3)
+  assertEquals(q[0].args.p_subject, "Your on call cover has gaps");
+  assertEquals(/Nobody is on call|Saturday 18:00|Gaps in this weekend/.test(String(q[0].args.p_text) + String(q[0].args.p_html)), false);
   // links open the business app: on_call notifications open the Team page, where the rota lives
   assertMatch(String(q[0].args.p_html), /https:\/\/app\.example\.com\/app\/team\?business=b1|https:\/\/app\.example\.com\/app\/team"/);
   assertEquals(w.calls.filter((c) => c.fn === "zella_finish_owner_email").map((c) => c.args.p_result), ["sent"]);
@@ -77,17 +78,16 @@ Deno.test("without the provider key or a sender address nothing is claimed for s
   }
 });
 
-Deno.test("strict: a notification without a title is never sent with a made up one", () => {
-  let threw = false;
-  try { notificationEmail({ business_name: "B", role: "owner", severity: "info" }, null, null); } catch { threw = true; }
-  // a missing title renders as empty; the subject must not be the sample text
-  if (!threw) {
-    const m = notificationEmail({ business_name: "B", role: "owner", severity: "info", title: "" }, null, null);
-    assertEquals(m.subject, "");
-  }
-  const m = notificationEmail(note({ title: "<b>Hi</b>" }), null, null);
-  assertMatch(m.html, /&lt;b&gt;Hi&lt;\/b&gt;/);
-  assertEquals(/Maple Street Dental/.test(m.html + m.text), false);
+Deno.test("strict: a notification is written from its kind only, never from its title or text, and never from sample values", () => {
+  const m = notificationEmail({ business_name: "B", role: "owner", severity: "info" }, null, null);
+  assertEquals(m.subject, "You have a new notification");
+  const t = notificationEmail(note({ title: "New text from Taylor Brooks", body: "<b>Taylor</b>: my pain is worse", kind: "customer_reply" }), null, null);
+  assertEquals(t.subject, "A new message is waiting for you");
+  assertEquals(/Taylor|pain|&lt;b&gt;/.test(t.html + t.text + t.subject), false);
+  assertEquals(/Harbor Hair Studio|support@example\.com/.test(t.html + t.text), false);
+  let threw = "";
+  try { notificationEmail({ business_name: "B", severity: "info" }, null, null); } catch (e) { threw = String(e); }
+  assertMatch(threw, /MISSING_FIELD:N1:role/);
 });
 
 Deno.test("links open the right page in the business app", async () => {
@@ -148,6 +148,38 @@ Deno.test("every location email in the catalogue renders strictly from its own f
   for (const [code, f] of Object.entries(facts)) {
     const m = renderEmail(code, { business: "Test Acme Salons", appUrl: "https://app.example.com", role: "owner", ...f } as never, { strict: true });
     assert(m.subject.length > 0 && !/!/.test(m.subject), code);
-    assertMatch(m.text, /Zella Voice/);
+    assertMatch(m.text, /Zella\u00A0Voice/);
+  }
+});
+
+// ---- the data deletion notice (M18, owner decision AA29, sql/zella_email_purge_notice.sql)
+Deno.test("a purge notice is written strictly as M18, sent straight to the owner and finished, so the database erases the address", async () => {
+  const w = world();
+  const base = w.deps.rpc;
+  w.deps.rpc = (fn, args) => fn === "zella_purge_notice_claim"
+    ? (w.calls.push({ fn, args }), Promise.resolve({ data: [{ id: "p1", to_email: "owner@example.com", claim_token: "t1", data: { business: "Closed Salon", date: "Jan 21, 2027 at 9:00 AM, Chicago time" } }], error: null }))
+    : base(fn, args);
+  w.deps.legalAddress = "1 Example Street";
+  const st = await runOnce(w.deps);
+  assertEquals(st.purgeSent, 1);
+  const s = w.sends.find((x) => x.key === "purge:p1")!;
+  assertEquals(s.body.to, ["owner@example.com"]);
+  assertEquals(s.body.subject, "Closed Salon's data is being deleted");
+  assertMatch(String(s.body.text), /This is final/);
+  assertMatch(String(s.body.text), /Zella Voice LLC, 1 Example Street\./);
+  assertEquals(w.calls.find((c) => c.fn === "zella_purge_notice_finish")!.args, { p_id: "p1", p_claim_token: "t1", p_ok: true, p_provider_id: "re_1", p_error: null });
+});
+
+Deno.test("without a sender, or with a missing fact, the purge notice is finished as a failure (retried, then given up and erased)", async () => {
+  for (const [o, data, err] of [[{ canSend: false }, { business: "B", date: "d" }, /no provider key/], [{}, { business: "B" }, /MISSING_FIELD:M18:date/]] as const) {
+    const w = world(o);
+    const base = w.deps.rpc;
+    w.deps.rpc = (fn, args) => fn === "zella_purge_notice_claim" ? Promise.resolve({ data: [{ id: "p2", to_email: "o@example.com", claim_token: "t2", data }], error: null }) : base(fn, args);
+    const st = await runOnce(w.deps);
+    assertEquals(st.purgeFailed, 1);
+    assertEquals(w.sends.some((x) => x.key === "purge:p2"), false);
+    const f = w.calls.find((c) => c.fn === "zella_purge_notice_finish")!.args;
+    assertEquals(f.p_ok, false);
+    assertMatch(String(f.p_error), err);
   }
 });
