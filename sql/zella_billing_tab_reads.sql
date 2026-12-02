@@ -4,7 +4,8 @@
 -- Purpose:
 --   1. zella_admin_business_billing(business, limit, offset) replaces the one argument read of
 --      sql/zella_billing_admin_reads.sql (archived first): the standing word per BIL-6 (paid_up, payment_failed, paused,
---      canceled, in_dispute; read_only is never returned because that stage does not exist in the code), days unpaid
+--      read_only when sql/zella_billing_read_only.sql (claude/business-manage-backend) is applied and its stage has
+--      begun, canceled, suspended (by Zella Voice: payment_dispute, payment_overdue or policy, with the date); the payment stage only (MA5): an open dispute never changes it, it has its own fields), days unpaid
 --      and stage dates (unpaid since, pauses on, paused since), the owed total, the plan and its discount, every line
 --      with its end date, the card (brand, last 4, expiry), whether Stripe's price matches the plan, and the extras
 --      split into open and closed, each paged.
@@ -56,7 +57,7 @@ declare s text; d text; v_args text; v_new text;
     "public.zella_admin_billing_next_bill(uuid)": "e660b0f6b1134159ac417153b85b2d25",
     "public.zella_admin_billing_next_bill_target(uuid)": "7aa1654f035323435ff4f2b9f4dd6a1d",
     "public.zella_admin_billing_timeline(uuid,integer,integer)": "a5c8b8c152e19b777a928d9da03cd871",
-    "public.zella_admin_business_billing(uuid,integer,integer)": "2447ceab548d60fe83ded7a48747dba6",
+    "public.zella_admin_business_billing(uuid,integer,integer)": "b1fc38b8eff42497e5aecc79610b43e1",
     "public.zella_admin_card_reminder(uuid,text)": "42ae98f8cf05c939e8a3e8cee8fd6895",
     "public.zella_admin_disputes(uuid,integer)": "af34aa041bbd95e8fcf0cc3a2179f7c6",
     "public.zella_admin_document_link(uuid,text)": "2d3d11549d998fe662a1a1523b8e2ef9",
@@ -140,7 +141,7 @@ create or replace function public.zella_admin_business_billing(p_business_id uui
 language plpgsql stable security definer set search_path = public as $$
 declare pl public.business_plans; s public.subscriptions; v_stripe bigint; v_extras bigint; v_me uuid := auth.uid(); v_approver boolean;
   v_disc integer; v_after bigint; v_days int := coalesce((public.zella_setting('billing_rules', '{}'::jsonb) ->> 'pause_after_days')::int, 5);
-  v_limit integer := greatest(1, least(coalesce(p_limit, 20), 100)); v_offset integer := greatest(0, coalesce(p_offset, 0)); v_word text; v_open_dispute boolean;
+  v_limit integer := greatest(1, least(coalesce(p_limit, 20), 100)); v_offset integer := greatest(0, coalesce(p_offset, 0)); v_word text; v_open_dispute boolean; v_ro timestamptz; bz public.businesses; v_susp text; v_susp_at timestamptz;
 begin
   if not public.zella_admin_billing_reader() then raise exception 'NOT_ALLOWED'; end if;
   if not exists (select 1 from public.businesses where id = p_business_id) then raise exception 'NOT_FOUND'; end if;
@@ -153,9 +154,21 @@ begin
   select percent_bp into v_disc from public.business_plan_discounts where business_id = p_business_id order by seq desc limit 1;
   v_after := case when pl.id is null then null when v_disc is null then pl.price_cents else public.zella_plan_fee_after_discount(pl.price_cents, v_disc) end;
   v_open_dispute := exists (select 1 from public.billing_disputes d where d.business_id = p_business_id and d.outcome = 'open');
-  v_word := case when s.id is null then 'no_subscription'
-                 when s.status = 'suspended_dispute' or v_open_dispute then 'in_dispute'
+  -- suspended by Zella Voice (a payment dispute, an overdue payment outside Stripe, or policy): never "paused" (UX-1, M4)
+  select * into bz from public.businesses where id = p_business_id;
+  if s.status = 'suspended_dispute' then
+    v_susp := 'payment_dispute'; v_susp_at := coalesce(bz.suspended_at, (select max(d.created_at) from public.billing_disputes d where d.business_id = p_business_id));
+  elsif bz.suspended_at is not null then
+    v_susp := case when bz.suspension_reason = 'Payment overdue' then 'payment_overdue' else 'policy' end; v_susp_at := bz.suspended_at;
+  end if;
+  -- the read only stage (sql/zella_billing_read_only.sql, claude/business-manage-backend), when that file is applied
+  if to_regprocedure('public.zella_billing_read_only_at(uuid)') is not null then
+    execute 'select public.zella_billing_read_only_at($1)' into v_ro using p_business_id;
+  end if;
+  v_word := case when v_susp is not null then 'suspended'
+                 when s.id is null then 'no_subscription'
                  when s.status in ('active', 'trial', 'renewal_due') then 'paid_up'
+                 when s.status in ('past_due', 'grace_period') and v_ro <= now() then 'read_only'
                  when s.status in ('past_due', 'grace_period') then 'payment_failed'
                  when s.status = 'paused_nonpayment' then 'paused'
                  when s.status in ('cancelled', 'expired') then 'canceled'
@@ -166,7 +179,9 @@ begin
        'unpaid_since', s.past_due_since,
        'pauses_on', case when s.status in ('past_due', 'grace_period') and s.past_due_since is not null then s.past_due_since + make_interval(days => v_days) end,
        'paused_since', case when s.status = 'paused_nonpayment' then s.past_due_since + make_interval(days => v_days) end,
-       'period_end', s.current_period_end, 'read_only_built', false),
+       'read_only_on', v_ro, 'suspended_reason', v_susp, 'suspended_on', v_susp_at, 'dispute_open', v_open_dispute,
+       'in_dispute_minor', coalesce((select sum(d.amount_minor) from public.billing_disputes d where d.business_id = p_business_id and d.outcome = 'open'), 0), 'period_end', s.current_period_end,
+       'read_only_built', to_regprocedure('public.zella_billing_read_only_at(uuid)') is not null),
     'owed_minor', coalesce((select sum(greatest(i.amount_due_minor - i.amount_paid_minor, 0)) from public.billing_invoices i
                              where i.business_id = p_business_id and i.status in ('open', 'payment_failed')), 0),
     'plan', case when pl.id is not null then jsonb_build_object('tier', pl.tier, 'version', pl.version, 'interval', pl.billing_interval,

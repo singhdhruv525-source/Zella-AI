@@ -52,6 +52,12 @@ q "update public.subscriptions set status = 'past_due' where business_id = '$BA'
   = "payment_failed/3/$(q "select to_json(past_due_since + interval '5 days') #>> '{}' from public.subscriptions where business_id = '$BA'")" ] && ok "payment failed, 3 days unpaid, pauses on day 5 (BIL-6)" || bad "past due $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BA'" > /dev/null
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "paused/false" ] && ok "paused; read only is never claimed (that stage is not built)" || bad "paused"
+q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BA'" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_reason'")" = "suspended/payment_dispute" ] && ok "suspended over a payment dispute reads Suspended, never Paused (UX-1, M4)" || bad "suspended dispute $(rd "${U}12" "$BA" "-> 'standing'")"
+q "update public.subscriptions set status = 'active' where business_id = '$BA'; update public.businesses set suspended_at = '2026-11-30 18:00Z', suspension_reason = 'Abuse of service' where id = '$BA'" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_reason'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_on'")" = "suspended/policy/2026-11-30T18:00:00+00:00" ] \
+  && ok "suspended by Zella Voice for policy: Suspended, its reason category and date" || bad "suspended policy $(rd "${U}12" "$BA" "-> 'standing'")"
+q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$BA'" > /dev/null
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
 q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, billing_reason, number, total_minor, amount_due_minor, amount_paid_minor, invoice_pdf, hosted_invoice_url, lines, livemode, stripe_created_at, paid_at) values
    ('$BA', 'in_X1', 'upgrade', 'paid', 'subscription_update', 'ZV 1', 1000, 1000, 1000, 'https://pay.example.test/in_X1.pdf', 'https://pay.example.test/in_X1', '[]', false, now() - interval '5 days', now() - interval '5 days'),
@@ -96,6 +102,8 @@ srv "select public.zella_billing_next_bill_store('$BA', '{\"customer\":\"cus_A\"
 # ---- 4. payments: owed and in dispute totals, documents; an admin's fresh document link
 PAY=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at) values ('$BA', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_D1', now()) returning id" | head -1)
 q "insert into public.billing_disputes (business_id, payment_id, stripe_dispute_id, amount_minor, outcome, respond_by) values ('$BA', '$PAY', 'dp_1', 1000, 'open', '2026-12-20 16:00Z')" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'dispute_open'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'in_dispute_minor'")" = "paid_up/true/1000" ] \
+  && ok "an open dispute with nothing unpaid: the standing stays Paid up; the dispute is its own field (MA5)" || bad "dispute standing $(rd "${U}12" "$BA" "-> 'standing'")"
 DOC=$(q "select public.zella_document_create('$BA', 'plan_change', 'extra_line:$L1', '{\"what\":\"Extra number\"}')")
 pays() { as "$1" "select public.zella_admin_billing_payments('$BA', null, 50, 0) $2" aal2; }
 [ "$(pays "${U}12" "->> 'owed_minor'")/$(pays "${U}12" "->> 'in_dispute_minor'")" = "113800/1000" ] && ok "owed and in dispute totals" || bad "totals"
@@ -157,5 +165,17 @@ C=$(as "${U}07" "select concat_ws('/', c -> 'periods' -> 0 ->> 'cost_minor', c -
 [ "$C" = "160/1000/840/false/email" ] && ok "cost from the usage ledger (30 minutes at 5 cents, 10 texts at 1 cent), margin after what was paid; a missing cost is named" || bad "costs $C"
 [ "$(as "${U}10" "select public.zella_owner_billing_costs('$BA', 6) ->> 'business_id'" aal2)/$(as "${U}12" "select public.zella_owner_billing_costs('$BA', 6)" aal2)/$(as "${U}01" "select public.zella_owner_billing_costs('$BA', 6)" aal2)" = "$BA/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "the partner reads it; a billing admin and the business owner can't" || bad "costs who"
+# ---- 10. with the read only stage applied (sql/zella_billing_read_only.sql from claude/business-manage-backend, read
+# with git show, never merged): payment failed until day 3, read only from then (BIL-6)
+RO="$(mktemp -d)/zella_billing_read_only.sql"
+if git -C "$REPO" show origin/claude/business-manage-backend:sql/zella_billing_read_only.sql > "$RO" 2>/dev/null; then
+  "${P[@]}" -f "$RO" > /dev/null 2>&1 && ok "the read only stage applies on top" || bad "read only file: $("${P[@]}" -f "$RO" 2>&1 | grep -m1 ERROR)"
+  q "update public.subscriptions set status = 'past_due' where business_id = '$BA'; update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BA'" > /dev/null
+  [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "payment_failed/true" ] && ok "2 days unpaid: payment failed, read only on its date" || bad "ro day 2 $(rd "${U}12" "$BA" "-> 'standing'")"
+  q "update public.subscriptions set past_due_since = now() - interval '4 days' where business_id = '$BA'" > /dev/null
+  [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_on'")" = "read_only/$(q "select to_json(public.zella_billing_read_only_at('$BA')) #>> '{}'")" ] \
+    && ok "4 days unpaid: Read only, with the date it began" || bad "ro day 4 $(rd "${U}12" "$BA" "-> 'standing'")"
+  q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
+else bad "could not read sql/zella_billing_read_only.sql from origin/claude/business-manage-backend"; fi
 [ "$(rollback_err $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
 loc_done
