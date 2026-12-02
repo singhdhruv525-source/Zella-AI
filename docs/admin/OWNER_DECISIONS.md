@@ -114,3 +114,51 @@ internal costs, margins and vendor rates never go into code, screens or the repo
 | R3 | While a business is suspended, calls go to its fallback number; if none is set, the receptionist says the business can't take calls right now and takes no bookings. Calls are never left unanswered. |
 | R4 | Moving a phone number from one business to another needs a second admin's approval, the losing business's recorded consent and a 24 hour hold the owner can override. |
 | O7 | Creating a business has an Add ons step after the plan step: the admin picks the add ons the business wants (service add ons, automation packs, extra numbers, users or locations, usage packs), only those its plan allows, with prices from the price list, quantity limits per plan, and a monthly total before and after any discount (the discount applies to the plan fee only). Add ons can be changed later from the business page. |
+
+## Accepted recommendations (2 Dec 2026, "accept all")
+
+The owner accepted every recommendation below and approved the Plans and offers mock-up
+(https://claude.ai/artifact/6Q5dRcnae1avJKrVqcMwsC, version 3) for building.
+
+**Plans and offers**
+- A1 New prices reach new businesses only; current businesses keep their price for 12 months with 30 days' notice.
+- A2 Offers above 10% are approved once, for the offer, not per claim.
+- A3 An upgrade charges the setup fee difference, never discounted.
+- A4 A setup discount stays at the same percent through a plan change.
+- A5 One-time code batches for sales: later. One code per offer for campaigns.
+- A6 Codes ignore upper and lower case.
+- A7 Offer claims never expire while payments are off.
+- A8 Yearly plans take only offers made for yearly plans.
+- A9 A refunded discounted invoice doesn't give back the one discount a year.
+- A10 A business returning within 12 months still counts its old discount.
+- A11 Support staff see discounts and claims, read only, no costs, audited.
+
+**Businesses**
+- B1 Cancelling a yearly plan ends at the end of the paid year, no automatic refund; refunds are the owner's call.
+- B2 Free packs: up to $50 a month per business and $500 a month per admin without approval; above that needs approval (R1).
+- B3 Regulated industries: a second reviewer for documents, 1 business day target with an alert.
+- B4 Every admin change on a business shows in its activity, with the role (not the name) and the reason.
+- B5 Ownership transfer: requested from the current owner's account; if they can't sign in, ID matching the verified ID, a ticket, approval and a 48 hour wait.
+- B6 Exporting the businesses list needs a new permission, with no contact details, every export audited.
+
+**Operations and security**
+- C1 Incident notices go to affected businesses only; all businesses needs a Sev1 and the owner.
+- C2 New admins start as read only; Super admin needs a reason and is reviewed quarterly.
+- C3 The owner reviews access every 90 days; an admin not reviewed within 14 days of the due date is suspended, with notice.
+- C4 On-call paging by text or phone to Zella Voice staff only, behind its own switch.
+- C5 Impersonation later; first, ticket-scoped read access.
+- C6 Support access needs a ticket for transcripts, recordings and contact details; a typed reason to open a business page.
+- C7 Data requests: the business owns the 30 days; Zella Voice reminds at 21 and 28 days and escalates overdue ones (counsel to confirm).
+- C8 Billing stage wording: "Read only after 3 days unpaid" and "Answering paused after 5 days unpaid".
+- C9 A backup restore drill every quarter, timed and recorded.
+- C10 AI cost caps: a platform cap with alerts at 80% and 100%, never cutting the receptionist; per-plan caps once AI usage is measured.
+
+**Configuration**
+- D1 A business sends texts only after it has its own number and approved texting registration; until then texts go to the business owner only. The shared platform number is for Zella Voice staff alerts only.
+- D2 Live switches can be turned off from the app (typed word, reason); turning on needs two people (R2).
+- D3 Transfer and fallback numbers are US numbers only at launch; no premium or international numbers.
+- D4 Industry publishing: a second admin reviews every publish; the owner publishes anything touching safety lines, the booking model or regulated industries.
+- D5 The old live industry save is removed once drafts cover every section.
+- D6 Call samples: 5 per live business or 2%, whichever is smaller, up to 200 a week, reviewed by admins with a content permission, transcripts masked by default.
+- D7 Template changes need a second approver for marketing and regulated industries; platform service templates go live with an undo.
+- D8 Text pumping: texts to a number range pause automatically after a burst (20 in 10 minutes), with an alert; only a person lifts the pause.
