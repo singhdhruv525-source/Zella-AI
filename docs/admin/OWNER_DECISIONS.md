@@ -239,4 +239,7 @@ When anything collides with them, the team stops and asks the owner; nobody pick
 | AA8 | Texting registration per number (architecture) against per business (LO12, built code) | Per business, covering every number (LO12); the architecture is updated in the build PR. |
 | AA9 | Cross-business knowledge gaps against `TEN-8` | Cross-business views show counts per business and industry only; question text appears only inside one business. |
 
-The rulebook text for AA1 and AA2 changes only through a pull request the owner merges (rulebook ownership rule).
+| AA10 | "Same as Main" against `ARC-6` | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it. Screens say "Same as the business". |
+| AA11 | Locations mock-up against `SUP-4`, AA1, `COM-5`, `BIZ-8` | Per-location go-live adds services, location knowledge and owner sign-off; a platform admin only submits a paid location for owner or partner approval; closure messages in sensitive industries are drafts a person approves; the LO14 pilot is a non-regulated business. |
+
+The rulebook text for AA1, AA2 and AA10 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
