@@ -171,3 +171,9 @@ The owner accepted every recommendation below and approved the Plans and offers 
 | AD2 | Add ons take effect: an extra user raises the business's seat limit; an extra phone number creates a number order request that is approved (R1) before anything is bought. |
 | AD3 | Usage packs chosen at setup are granted when the business goes live, recorded, lasting 90 days from then. |
 | AD4 | On a downgrade, add ons the new plan doesn't offer stop at the end of the billing period, with a notice record. |
+
+## Roadmap (2 Dec 2026)
+
+| # | Decision |
+|---|---|
+| RM1 | Locations is its own project, started after the current work (plans and offers build, the ten live risk fixes, add ons): each location with its own number, hours, time zone, staff, calendar and greeting, calls routed to the right location, staff limited to their locations (TEN-14), priced as the price list says (Apex 3 included, extra $39; Custom 5 included, up to 10, extra $20). Same team, a mock-up for the owner first. Until then a second branch is set up as a second business, and "Extra location" shows "Not offered yet" (E8). |
