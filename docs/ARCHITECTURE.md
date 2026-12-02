@@ -1799,6 +1799,25 @@ failed identity check on the owner's onboarding step (`zella_onboarding_document
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
 
+**Live risk fixes, 2 Dec 2026 (ADMIN_GAPS #1, #3, #7, #8, #10; each built, not applied):**
+- *Second person on documents* (`sql/zella_document_second_person.sql`, SEC-18, B3): a trigger on
+  `business_verification_documents` refuses a decision by the uploader (SECOND_PERSON_REQUIRED) on every path, the old
+  `document_review` action included. For a regulated industry (`industries.regulated`) verifying takes two different
+  admins: the first "verify" is recorded as a first approval (`first_verified_by`), the second verifies; one admin may
+  reject, which clears a first approval. The desk says "First approval recorded" from the answer, never "Verified".
+- *Industry launch gate* (`sql/zella_industry_launch_gate.sql`, BIZ-8): a trigger on `businesses` lets a business be
+  created in, or moved to, only a `launched` industry, or a `pilot` one when the business has `industry_pilot`
+  (set at creation with a reason, or by `zella_admin_business_pilot_set`, audited). Healthcare and dental stay
+  `not_launched` (L6).
+- *Transfer and fallback numbers* (`sql/zella_transfer_numbers_us.sql`, D3, AI-14): a trigger on `ai_agent_configs`
+  refuses a new or changed number that isn't a US number (`zella_us_destination_problem`: international, Canada, the
+  Caribbean, Bermuda, 456 and premium 900 or 976 are refused); numbers saved before stay until changed (DB-5).
+- *Closed days* (`sql/zella_closures_local_day.sql`, DB-10): the receptionist's closures come from
+  `zella_brain_closures(business, at)`, in the business's own date.
+- *Honest numbers* (`sql/zella_honest_numbers.sql`, NN-11): no answer rate before a completed inbound call; Missing
+  routing reports how many receptionists it checked; Messaging's Sent counts provider accepted messages; the bell's
+  count is a count query, not the length of its 40 row list.
+
 **REQ-LC-19 audited support access (admin Business page):** each open of a business writes one `business.viewed`
 row per admin and business in 30 minutes (`VIEW_DEDUPE_MINUTES`). People's emails, caller numbers and connection
 accounts are masked on the page; `business_contacts_reveal` (`businesses.manage`) needs a reason of 10 to 300

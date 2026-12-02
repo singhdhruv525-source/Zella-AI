@@ -1,0 +1,30 @@
+// Honest numbers on the admin (ADMIN_GAPS #10; NN-11, UX-1). Pure: web/tests/honestNumbers.test.mjs.
+
+// The Voice page's answer rate: shown only when the server gives one (sql/zella_honest_numbers.sql gives none until
+// an inbound call has completed); otherwise the reason, never 100%.
+const RATE_REASON = { not_enough_calls: "Not enough calls for an answer rate", no_calls: "No calls yet" };
+export function answerRateNote(o, pct = (v) => `${v}%`) {
+  if (o?.answer_rate != null) return `Answer rate ${pct(o.answer_rate)}`;
+  return RATE_REASON[o?.answer_rate_reason] ?? "No answer rate yet";
+}
+
+// "Sent": messages the provider accepted (sent or delivered), from zella_admin_messaging_overview's sms.sent and
+// email.accepted; never outbound, which counts failed and blocked rows too. null when the server gave neither.
+export function sentCount(channel) {
+  const v = channel?.sent ?? channel?.accepted;
+  return typeof v === "number" ? v : null;
+}
+
+// Missing routing with nothing missing: say how many receptionists were checked, so none is never "every".
+export function routingEmptyWords(data) {
+  const n = Number(data?.receptionists);
+  if (data?.receptionists == null || !Number.isFinite(n)) return "None missing. Checking how many receptionists exist needs the latest Zella Voice update.";
+  if (n === 0) return "No business has an AI receptionist yet.";
+  if (n === 1) return "The 1 AI receptionist has a transfer and a fallback number.";
+  return `All ${n} AI receptionists have a transfer and a fallback number.`;
+}
+
+// The bell: the server's exact count (a count query), falling back to what the list shows only when it couldn't count.
+export function bellCount(result, fallback) {
+  return !result?.error && typeof result?.count === "number" ? result.count : fallback;
+}

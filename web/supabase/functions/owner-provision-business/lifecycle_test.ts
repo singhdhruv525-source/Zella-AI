@@ -587,3 +587,12 @@ Deno.test("latestAuditAt: one batched read per 500 businesses, the newest per bu
   const down = { rpc: async () => ({ data: null, error: { code: "57014", message: "timeout" } }) } as unknown as SupabaseClient;
   await assertRejects(() => latestAuditAt(down, [A]));
 });
+
+Deno.test("the industry launch gate's refusals become words; other errors are left alone", async () => {
+  const { INDUSTRY_GATE_WORDS, industryGateWords } = await import("./lifecycle.ts");
+  assertEquals(industryGateWords({ message: "INDUSTRY_NOT_LAUNCHED" }), INDUSTRY_GATE_WORDS.INDUSTRY_NOT_LAUNCHED);
+  assertEquals(industryGateWords({ message: "PILOT_REASON_REQUIRED" }), INDUSTRY_GATE_WORDS.PILOT_REASON_REQUIRED);
+  assertEquals(industryGateWords({ message: "INDUSTRY_NOT_FOUND" }), null);
+  assertEquals(industryGateWords(null), null);
+  for (const words of Object.values(INDUSTRY_GATE_WORDS)) assertEquals(/Nothing was saved\.$/.test(words), true);
+});

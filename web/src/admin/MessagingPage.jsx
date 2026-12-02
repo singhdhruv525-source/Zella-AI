@@ -1,3 +1,4 @@
+import { sentCount } from "./honestNumbers.js";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { navigate } from "../router";
 import { EmailConfig, SmsConfig } from "../settings/AdminPanels";
@@ -75,7 +76,7 @@ function Overview({ onTab, onFailed }) {
           })()}
           <h3 className="ao-h3">Texts</h3>
           <div className="owner-stat-grid ao-stats">
-            <Metric label="Sent" value={num(o.sms.outbound)} note={`${numText(o.sms.inbound)} received`} />
+            <Metric label="Sent" value={num(sentCount(o.sms))} note={`${numText(o.sms.inbound)} received`} />
             <Metric label="Delivered" value={num(o.sms.delivered)} note={o.sms_delivery_rate == null ? "No delivery rate yet" : `Delivery rate ${pct(o.sms_delivery_rate)}`} />
             <Metric label="Failed" value={num(o.sms.failed)} tone={o.sms.failed ? "danger" : null} />
             <Metric label="Waiting" value={num(o.sms.queued)} />
@@ -84,7 +85,7 @@ function Overview({ onTab, onFailed }) {
           </div>
           <h3 className="ao-h3">Emails</h3>
           <div className="owner-stat-grid ao-stats">
-            <Metric label="Sent" value={num(o.email.outbound)} note={`${numText(o.email.inbound)} received`} />
+            <Metric label="Sent" value={num(sentCount(o.email))} note={`${numText(o.email.inbound)} received`} />
             <Metric label="Accepted by provider" value={num(o.email.accepted)} />
             <Metric label="Delivered" value={num(o.email.delivered)} />
             <Metric label="Failed" value={num(o.email.failed)} tone={o.email.failed ? "danger" : null} />
@@ -133,7 +134,7 @@ function Messages({ channel, me, options, failedOnly, say, onOpenBusiness }) {
         <Select label="Period" value={String(f.days)} any={null} onChange={(v) => set("days")(Number(v))} options={PERIODS.map(([d, l]) => [String(d), l])} />
         <Select label="Business" value={f.business} onChange={set("business")} options={(options?.businesses ?? []).map((b) => [b.id, b.name])} />
         <Select label="Status" value={f.status} onChange={set("status")} options={STATUSES.map((s) => [s, STATUS_LABEL[s] ?? words(s)])} />
-        <Select label="Direction" value={f.direction} onChange={set("direction")} options={[["outbound", "Sent"], ["inbound", "Received"]]} />
+        <Select label="Direction" value={f.direction} onChange={set("direction")} options={[["outbound", "Outgoing"], ["inbound", "Received"]]} />
         <Select label="Type" value={f.kind} onChange={set("kind")} options={KINDS[channel]} />
       </Filters>
       <ErrorNote error={list.error} onRetry={list.reload} />
@@ -165,7 +166,7 @@ function MessageDrawer({ channel, id, me, onClose, onOpenBusiness, onRetried }) 
       {!m ? <p className="op-muted">Loading…</p> : (
         <>
           <Facts rows={[["Business", <button key="b" type="button" className="ao-link" onClick={() => onOpenBusiness(m.business_id)}>{m.business_name}</button>],
-            ["Direction", m.direction === "inbound" ? "Received" : "Sent"], ["To", m.to], ["From", m.from], m.subject ? ["Subject", m.subject] : null,
+            ["Direction", m.direction === "inbound" ? "Received" : "Outgoing"], ["To", m.to], ["From", m.from], m.subject ? ["Subject", m.subject] : null,
             ["Status", statusPill(m.status)], ["Provider id", m.provider_id ? <code key="p">{m.provider_id}</code> : null],
             m.meta?.error || m.meta?.failure_reason ? ["Error", m.meta.error ?? m.meta.failure_reason] : null,
             m.meta?.reminder_id ? ["Sent for", "Appointment reminder"] : m.meta?.task_id ? ["Sent for", "Follow up"] : null]} />

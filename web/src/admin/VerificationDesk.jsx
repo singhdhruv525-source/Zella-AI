@@ -19,7 +19,7 @@ import MissingDocuments from "../MissingDocuments";
 import IndustryBadge from "./spaces/IndustryBadge.jsx";
 import { identityOf } from "./spaces/identity.js";
 import { useMedia } from "./spaces/media.js";
-import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, outcomeUnknown, previewKind } from "./verification.js";
+import { CHECKS, ageTone, ageWords, checksComplete, decidedWords, decideError, deskState, kindLabel, outcomeUnknown, previewKind } from "./verification.js";
 
 const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
 const STATUS = { pending_review: ["warning", "Waiting for review"], verified: ["success", "Verified"], rejected: ["danger", "Rejected"] };
@@ -216,8 +216,8 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
     if (inFlight.current) return;   // a second click while the first is saving does nothing
     inFlight.current = true; setBusy(true); setProblem("");
     try {
-      await callOwnerFunction("document_decide", { documentId: doc.id, decision, expectedStatus: doc.status, reason, checks });
-      await onDecided(`${decision === "verify" ? "Verified" : "Rejected"}: ${kindLabel(doc.kind)} for ${doc.business_name}.`);
+      const answer = await callOwnerFunction("document_decide", { documentId: doc.id, decision, expectedStatus: doc.status, reason, checks });
+      await onDecided(decidedWords(decision, answer, doc));
     } catch (e) {
       const words = decideError(e);
       if (["STALE", "REPLACED", "NOT_FOUND"].includes(e?.code)) await onDecided(words);

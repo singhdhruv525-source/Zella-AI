@@ -55,6 +55,10 @@ export const DOCUMENT_ERRORS: Record<string, [string, number]> = {
   NO_CHANGE: ["This document already has that decision. Nothing was changed.", 409],
   CHECKS_INCOMPLETE: ["Confirm all three checks (the name matches, it is current, it is readable) before verifying. Nothing was changed.", 400],
   REASON_REQUIRED: ["Say why the document was rejected, in 10 to 500 characters, so the owner can fix it. Nothing was changed.", 400],
+  // sql/zella_document_second_person.sql (SEC-18, owner decision B3)
+  SECOND_PERSON_REQUIRED: ["You uploaded this document, so another Zella Voice admin must review it. Nothing was changed.", 409],
+  SECOND_REVIEWER_REQUIRED: ["You already gave this document its first approval. A different Zella Voice admin must give the second. Nothing was changed.", 409],
+  REVIEWER_REQUIRED: ["The decision couldn't be tied to a reviewer. Sign in again and retry. Nothing was changed.", 409],
 };
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
 

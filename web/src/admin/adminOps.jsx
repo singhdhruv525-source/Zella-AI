@@ -24,6 +24,8 @@ const ERRORS = {
   RECENT_CALLS: "This number had calls in the last 24 hours. Wait a day before releasing it.",
   NO_RECEPTIONIST: "This business has no AI receptionist yet, so it has no call routing to change.",
   INVALID_TRANSFER_NUMBER: "Enter the transfer number with its country code, like +15551234567.",
+  TRANSFER_NUMBER_NOT_ALLOWED: "The transfer number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.",
+  FALLBACK_NUMBER_NOT_ALLOWED: "The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.",
   INVALID_FALLBACK_NUMBER: "Enter the fallback number with its country code, like +15551234567.",
   FALLBACK_NEEDS_NUMBER: "Add a fallback number before routing calls to it.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",

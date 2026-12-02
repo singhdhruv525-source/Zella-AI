@@ -3,6 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
+import { bellCount } from "./admin/honestNumbers.js";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -21,7 +22,8 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);   // never shown as "all calm" when alerts couldn't be read
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [counts, setCounts] = useState(null);   // exact open counts from count queries; the list shows at most 40   // never shown as "all calm" when alerts couldn't be read
   const seen = useRef(null);
   const box = useRef(null);
   const bell = useRef(null);
@@ -31,6 +33,11 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     const { data, error: e } = await supabase.from("platform_alerts").select("id, kind, severity, title, detail, occurrences, last_seen_at, business_id")
       .eq("status", "open").order("last_seen_at", { ascending: false }).limit(40);
     if (e) { setLoadFailed(true); return; }   // keep the last list we had
+    // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
+    const count = (q) => q.then((r) => r, (err) => ({ error: err }));
+    const base = () => supabase.from("platform_alerts").select("id", { count: "exact", head: true }).eq("status", "open");
+    const [all, loudRes, urgentRes] = await Promise.all([count(base()), count(base().neq("severity", "info")), count(base().eq("severity", "urgent"))]);
+    setCounts({ all, loud: loudRes, urgent: urgentRes });
     setLoadFailed(false);
     const list = (data ?? []).sort((a, b) => (RANK[a.severity] ?? 3) - (RANK[b.severity] ?? 3) || new Date(b.last_seen_at) - new Date(a.last_seen_at));
     if (seen.current) {
@@ -51,7 +58,7 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     const timer = setInterval(load, 30000);
     return () => { clearInterval(timer); tabCount(0); };
   }, []);
-  useEffect(() => { tabCount((rows ?? []).filter((a) => a.severity !== "info").length); }, [rows]);
+  useEffect(() => { tabCount(bellCount(counts?.loud, (rows ?? []).filter((a) => a.severity !== "info").length)); }, [rows, counts]);
   useEffect(() => {
     if (!open) return undefined;
     dialog.current?.focus();
@@ -72,8 +79,9 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   }
 
   const list = rows ?? [];
-  const loud = list.filter((a) => a.severity !== "info").length;
-  const urgent = list.some((a) => a.severity === "urgent");
+  const loud = bellCount(counts?.loud, list.filter((a) => a.severity !== "info").length);
+  const urgent = bellCount(counts?.urgent, list.filter((a) => a.severity === "urgent").length) > 0;
+  const openTotal = bellCount(counts?.all, list.length);
   return (
     <div className="owner-bell" ref={box}>
       <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : loud ? `${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
@@ -82,13 +90,13 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
       </button>
       {open && (
         <div ref={dialog} tabIndex={-1} className="owner-bell-panel" role="dialog" aria-label="Platform alerts">
-          <div className="owner-bell-head"><strong>Platform alerts</strong><span>{list.length ? `${list.length} open` : ""}</span></div>
+          <div className="owner-bell-head"><strong>Platform alerts</strong><span>{openTotal ? `${openTotal} open${openTotal > list.length ? `, newest ${list.length} shown` : ""}` : ""}</span></div>
           {error && <p className="owner-bell-error" role="alert">{error}</p>}
           {loadFailed && <p className="owner-bell-error" role="alert">Alerts couldn't be loaded, so this list may be out of date.{" "}
             <button type="button" className="owner-bell-ack" onClick={load}>Try again</button></p>}
           {rows === null && !loadFailed ? (
             <p className="owner-bell-empty">Loading alerts…</p>
-          ) : !list.length && loadFailed ? null : !list.length ? (
+          ) : !list.length && loadFailed ? null : !list.length && !openTotal ? (
             <p className="owner-bell-empty"><Icon name="verified" /> All systems calm. Nothing needs you right now.</p>
           ) : (
             <ul>

@@ -1,0 +1,44 @@
+// Honest numbers on the admin (ADMIN_GAPS #10; NN-11, UX-1): no answer rate without a completed call, "Sent" counts
+// only messages the provider accepted, Missing routing never claims receptionists that don't exist, and the bell's
+// count comes from a count query, not a list capped at 40 rows.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { answerRateNote, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("answer rate: a rate only when the server gives one; otherwise why not, never 100%", () => {
+  assert.equal(answerRateNote({ answer_rate: 80, answer_rate_reason: null }, (v) => `${v}%`), "Answer rate 80%");
+  assert.equal(answerRateNote({ answer_rate: null, answer_rate_reason: "not_enough_calls" }), "Not enough calls for an answer rate");
+  assert.equal(answerRateNote({ answer_rate: null, answer_rate_reason: "no_calls" }), "No calls yet");
+  assert.equal(answerRateNote({ answer_rate: null }), "No answer rate yet");
+  assert.match(src("admin/VoiceNumbersPage.jsx"), /answerRateNote\(o, pct\)/);
+});
+
+test("Sent: only messages the provider accepted (sent or delivered), never every outbound row", () => {
+  assert.equal(sentCount({ outbound: 2, sent: 0, failed: 2 }), 0);
+  assert.equal(sentCount({ outbound: 5, accepted: 3 }), 3);
+  assert.equal(sentCount({ outbound: 5 }), null);
+  const page = src("admin/MessagingPage.jsx");
+  assert.doesNotMatch(page, /label="Sent" value=\{num\(o\.(sms|email)\.outbound\)\}/);
+  assert.match(page, /label="Sent" value=\{num\(sentCount\(o\.sms\)\)\}/);
+  assert.match(page, /label="Sent" value=\{num\(sentCount\(o\.email\)\)\}/);
+});
+
+test("Missing routing: with no receptionist it says so, it never claims every receptionist is routed", () => {
+  assert.equal(routingEmptyWords({ total: 0, receptionists: 0 }), "No business has an AI receptionist yet.");
+  assert.equal(routingEmptyWords({ total: 0, receptionists: 3 }), "All 3 AI receptionists have a transfer and a fallback number.");
+  assert.equal(routingEmptyWords({ total: 0, receptionists: 1 }), "The 1 AI receptionist has a transfer and a fallback number.");
+  assert.equal(routingEmptyWords({ total: 0 }), "None missing. Checking how many receptionists exist needs the latest Zella Voice update.");
+  assert.match(src("admin/VoiceNumbersPage.jsx"), /routingEmptyWords\(list\.data\)/);
+});
+
+test("the bell's count: the server's count of open alerts, not the length of a 40 row list", () => {
+  assert.equal(bellCount({ count: 57 }, 40), 57);
+  assert.equal(bellCount({ count: null }, 12), 12);
+  assert.equal(bellCount({ error: { message: "x" } }, 12), 12);
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /count: "exact", head: true/);
+  assert.match(bell, /bellCount\(/);
+});

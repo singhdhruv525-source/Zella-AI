@@ -98,3 +98,20 @@ Deno.test("document confirmation refused by the cleanup (FILE_REMOVED) keeps the
   await assertRejects(() => onboardingHandlers(admin, { kind: "owner_identity", fileName: name, mimeType: "application/pdf", size: 2, path }, "u", kit).handlers.setup_document_confirm(), InputError, "Upload the document again");
   assertEquals(replacedAny, false, "nothing marked replaced");
 });
+Deno.test("document_review: the database's second person refusals come back as words, and nothing else is hidden", async () => {
+  const { DOCUMENT_REVIEW_REFUSALS } = await import("./onboarding.ts");
+  const row = { id: "doc", business_id: B, kind: "owner_identity", file_path: `${B}/owner_identity/x.pdf`, status: "pending_review" };
+  const run = (error: unknown) => {
+    const admin = {
+      from: () => ({
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }),
+        update: () => ({ eq: () => ({ select: () => ({ single: async () => ({ data: null, error }) }) }) }),
+      }),
+    } as unknown as SupabaseClient;
+    return onboardingHandlers(admin, { documentId: "doc", status: "verified" }, "u", kit).handlers.document_review();
+  };
+  for (const code of ["SECOND_PERSON_REQUIRED", "SECOND_REVIEWER_REQUIRED", "REVIEWER_REQUIRED"]) {
+    await assertRejects(() => run({ code: "P0001", message: code }), InputError, DOCUMENT_REVIEW_REFUSALS[code]);
+  }
+  await assertRejects(() => run(new Error("connection reset")), Error, "connection reset");
+});

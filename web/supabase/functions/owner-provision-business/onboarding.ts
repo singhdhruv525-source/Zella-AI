@@ -71,6 +71,14 @@ export function cleanHours(input: Json, kit: OnboardingKit) {
   return { rows, kb };
 }
 
+// The database's refusals of a document decision (sql/zella_document_second_person.sql, SEC-18, owner decision B3).
+// The database decides, for this older action too; these only say why nothing was saved.
+export const DOCUMENT_REVIEW_REFUSALS: Record<string, string> = {
+  SECOND_PERSON_REQUIRED: "You uploaded this document, so another Zella Voice admin must review it. Nothing was saved.",
+  SECOND_REVIEWER_REQUIRED: "This business is in a regulated industry: two different admins must verify the document. Use the Verification desk. Nothing was saved.",
+  REVIEWER_REQUIRED: "The decision couldn't be tied to a reviewer. Sign in again and retry. Nothing was saved.",
+};
+
 export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: OnboardingKit) {
   const { text, bool, obj, requireId, InputError } = kit;
 
@@ -288,6 +296,8 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     const { data, error } = await admin.from("business_verification_documents")
       .update({ status, review_note: note || null, reviewed_by: userId, reviewed_at: now, updated_at: now })
       .eq("id", doc.id).select("id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at").single();
+    const refusal = Object.keys(DOCUMENT_REVIEW_REFUSALS).find((code) => String((error as { message?: string } | null)?.message ?? "").includes(code));
+    if (refusal) throw new InputError(DOCUMENT_REVIEW_REFUSALS[refusal], 409);
     if (error) throw error;
     return { businessId: doc.business_id, before: doc.status, document: data };
   };

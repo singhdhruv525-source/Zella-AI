@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
+import { answerRateNote, routingEmptyWords } from "./honestNumbers.js";
 import { navigate } from "../router";
 import { TelephonyProviders, VoiceCosts, VoiceUsage } from "../settings/AdminPanels";
 import ProviderOrders from "./ProviderOrders";
@@ -69,7 +70,7 @@ function Overview({ onTab, onOpenCalls }) {
           {/* Grouped under Calls and Numbers, like Messaging's Texts and Emails (owner approved 25 Nov 2026) */}
           <h3 className="ao-h3">Calls</h3>
           <div className="owner-stat-grid ao-stats vn-stats">
-            <Tile onOpen={() => onOpenCalls(tileFilter("inbound", days))} label="Open the inbound calls"><Metric label="Inbound calls" value={num(o.inbound)} note={o.answer_rate == null ? "No answer rate yet" : `Answer rate ${pct(o.answer_rate)}`} /></Tile>
+            <Tile onOpen={() => onOpenCalls(tileFilter("inbound", days))} label="Open the inbound calls"><Metric label="Inbound calls" value={num(o.inbound)} note={answerRateNote(o, pct)} /></Tile>
             <Tile onOpen={() => onOpenCalls(tileFilter("outbound", days))} label="Open the outbound calls"><Metric label="Outbound calls" value={num(o.outbound)} /></Tile>
             <Metric label="In progress now" value={num(o.in_progress)} />
             <Tile onOpen={() => onOpenCalls(tileFilter("completed", days))} label="Open the completed calls"><Metric label="Completed" value={num(o.completed)} note={o.avg_seconds == null ? "No average yet" : `Average ${durationText(o.avg_seconds)}`} /></Tile>
@@ -341,7 +342,7 @@ function MissingRouting({ onOpen, refresh = 0 }) {
       <DataTable error={list.error} loading={list.loading} rows={list.data?.rows} rowKey={(r) => r.business_id} onRow={open}
         empty={!list.data || !Number.isFinite(Number(list.data.total)) ? "Couldn't read Missing routing."
           : Number(list.data.total) > 0 ? "Nothing on this page. Go back a page to see the businesses still missing a number."
-            : "Every business with an AI receptionist has a transfer and a fallback number."}
+            : routingEmptyWords(list.data)}
         columns={[["Business", (r) => <strong>{r.name}</strong>],
           ["Missing", (r) => <span className="ao-flags">{r.missing_transfer && <Pill tone="warning">Transfer number</Pill>}{r.missing_fallback && <Pill tone="warning">Fallback number</Pill>}</span>],
           ["Business status", (r) => (r.suspended ? <Pill tone="neutral">Suspended</Pill> : "Open")]]} />
