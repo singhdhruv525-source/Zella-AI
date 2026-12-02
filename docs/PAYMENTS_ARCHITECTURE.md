@@ -555,7 +555,7 @@ this business to `zella_stripe_grant_extra_line`, anything else to the plan chan
 and not ended (BIL-4). A downgrade schedule keeps the extra items in both phases. Failed monthly bills follow §6.3 for
 the whole account (BIL-6); a live call is never cut (BIL-5).
 
-**The business owner's confirm screen (CRM, not built; look approved separately).** RPCs, all for the business owner
+**The business owner's confirm screen (CRM, built on the screens only, `web/src/settings/BillingPanels.jsx`; look approved separately).** RPCs, all for the business owner
 only (`zella_onboarding_authorize`: active owner, two step sign in; confirm, retry, refresh and cancel need a code
 verified session): `zella_owner_extra_lines(business)` (read), `zella_owner_extra_line_confirm(business, line)`,
 `zella_owner_extra_line_refresh(business, line)`, `zella_owner_extra_line_retry(business, line)`,
@@ -578,6 +578,19 @@ confirm_by, pay_by, ends_at, pay_url, can_confirm, can_refresh, can_retry, can_c
    through", and "Added" only once `stage` is active;
 7. for an ending line: "Ends on <date>. Nothing is refunded for the days left";
 8. a business admin or anyone else gets no screen (the read refuses: NOT_ALLOWED).
+
+**The screens (branch claude/billing-screens; words in `web/src/lib/extraLines.js`, tested in
+`web/tests/extraLines.test.mjs`; screenshots in `docs/admin/screenshots/billing/`).** Only additions inside the three
+existing screens. CRM, Current plan: a "Please confirm a charge" card per previewed line, a card for each line that needs
+the owner (pay again, finish with the bank, get a new amount), the extra lines and monthly total on the plan card, the
+other lines with what happens next, and Documents (`zella_owner_invoices`: Stripe's PDF; our receipt page not built).
+Admin, a business's Billing tab (`web/src/business/BillingExtras.jsx`): "On each monthly bill" and paid extras from
+`zella_location_requests(business)` and `zella_extra_lines_requested`, approve and decline in the pop-up only where the
+server's `can_decide` (or `own_request = false`) allows. Admin, Payments: a Paid extras tab (requests waiting for a
+decision). **Not built, because no read exists:** an admin read of a business's extra lines (their payment states, the
+lines on the bill, the monthly total), invoice lines or extra states in `zella_admin_invoices` (so "Waiting for payment"
+and "Expired, nothing added" across businesses), the card's brand and last 4 in `zella_owner_extra_lines`, and the
+signed printable receipt or confirmation page (MA4). Each says "Not built yet" on screen.
 
 ### 6.7 Refund request with server-side eligibility (`REQ-BIL-38`…`45`)
 

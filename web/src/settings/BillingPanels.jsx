@@ -225,10 +225,54 @@ function useOwnerExtras(w) {
 const extrasCtx = (x, w) => ({ zone: x?.time_zone ?? w?.timezone ?? null, paymentsLive: x?.payments_live, planMinor: x?.plan_monthly_minor, extrasMinor: x?.extras_monthly_minor });
 const views = (x, w) => (Array.isArray(x?.items) ? x.items.map((it) => ({ it, v: ownerLineView(it, extrasCtx(x, w)) })) : []);
 
-// One card per charge waiting for the owner's confirmation, at the top of Current plan (E10's words).
+// A line needing the owner's next step (pay again, finish with the bank, get a new amount) gets its own card, so the
+// action is never hidden in a table's sideways scroll on a phone.
+const needsOwner = (v) => !v.confirm && (v.actions.retry || Boolean(v.actions.payUrl) || v.actions.refresh);
+
+// One card per charge waiting for the owner, at the top of Current plan (E10's words for a confirmation).
 function ConfirmCharges({ w, extras, o }) {
-  const list = views(extras.data, w).filter(({ v }) => v.confirm);
-  return list.map(({ it, v }) => <ConfirmCharge key={v.id} w={w} it={it} v={v} zone={extrasCtx(extras.data, w).zone} o={o} onDone={extras.reload} />);
+  const list = views(extras.data, w);
+  return <>
+    {list.filter(({ v }) => v.confirm).map(({ it, v }) => <ConfirmCharge key={v.id} w={w} it={it} v={v} zone={extrasCtx(extras.data, w).zone} o={o} onDone={extras.reload} />)}
+    {list.filter(({ v }) => needsOwner(v)).map(({ it, v }) => <ActionCharge key={v.id} w={w} it={it} v={v} onDone={extras.reload} />)}
+  </>;
+}
+
+function ActionCharge({ w, it, v, onDone }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState({ tone: "", text: "" });
+  const [ask, setAsk] = useState(false);
+  async function act(kind) {
+    if (busy) return;
+    setBusy(kind); setMsg({ tone: "", text: "" });
+    try {
+      await ownerRpc(kind === "retry" ? "zella_owner_extra_line_retry" : "zella_owner_extra_line_refresh", { p_business_id: w.id, p_line_id: v.id });
+      setMsg({ tone: "success", text: kind === "retry" ? "Sent. We'll add it when the payment goes through." : "Asked for a new amount. It appears here to confirm." });
+      onDone?.();
+    } catch (err) { setMsg({ tone: "error", text: refused(err) }); }
+    finally { setBusy(""); }
+  }
+  async function cancel() {
+    try { await ownerRpc("zella_owner_extra_line_cancel", { p_business_id: w.id, p_line_id: v.id }); }
+    catch (err) { throw new Error(refused(err)); }
+    onDone?.();
+  }
+  return (
+    <Card title={v.label} sub={v.next}>
+      <Facts rows={[["For", v.what], it.amount_today_minor != null ? ["Charged today", `${v.amountToday} for the rest of this billing period`] : null,
+        ["Then", v.monthly], ["Last day to pay", v.payBy]]} />
+      <Banner tone={msg.tone}>{msg.text}</Banner>
+      <div className="zs-savebar">
+        {v.actions.cancel && <button type="button" className="zs-btn" onClick={() => setAsk(true)} disabled={Boolean(busy)}>Don&apos;t add it</button>}
+        {v.actions.refresh && <button type="button" className="zs-btn primary" disabled={Boolean(busy)} onClick={() => act("refresh")}>{busy === "refresh" ? "Asking…" : "Get a new amount"}</button>}
+        {v.actions.retry && <button type="button" className={`zs-btn${v.actions.payUrl ? "" : " primary"}`} disabled={Boolean(busy)} onClick={() => act("retry")}>{busy === "retry" ? "Sending…" : "Pay again"}</button>}
+        {v.actions.payUrl && <a className="zs-btn primary" href={v.actions.payUrl} target="_blank" rel="noreferrer">Finish with your bank</a>}
+      </div>
+      {ask && <Confirm title={`Don't add ${v.what}?`} confirmLabel="Don't add it" onClose={() => setAsk(false)} onConfirm={cancel}>
+        Nothing is added and nothing is charged. You can ask for it again at any time.
+      </Confirm>}
+    </Card>
+  );
 }
 
 function ConfirmCharge({ w, it, v, zone, o, onDone }) {
@@ -277,7 +321,7 @@ function ExtrasOnPlan({ extras, w }) {
   const total = newMonthlyTotal(extras.plan_monthly_minor, extras.extras_monthly_minor, 0);
   return (
     <dl className="bp-lines" style={{ marginTop: 14 }} aria-label="On each monthly bill">
-      {on.map(({ it, v }) => <div key={v.id}><dt>{v.what}{it.stage === "ending" ? `, ${v.label.toLowerCase()}` : ""}</dt><dd>{usdCents(it.monthly_price_minor)} a month</dd></div>)}
+      {on.map(({ it, v }) => <div key={v.id}><dt>{v.what}{it.stage === "ending" ? `, ${v.label.replace(/^Ends/, "ends")}` : ""}</dt><dd>{usdCents(it.monthly_price_minor)} a month</dd></div>)}
       <div><dt>Monthly total, before any pay as you go minutes</dt><dd>{total === null ? "Not available" : `${usdCents(total)} a month`}</dd></div>
     </dl>
   );
@@ -286,23 +330,11 @@ function ExtrasOnPlan({ extras, w }) {
 // Every other extra line: its state in words, what happens next, and the owner's next action.
 function ExtrasCard({ w, extras }) {
   const x = extras.data;
-  const [msg, setMsg] = useState({ tone: "", text: "" });
-  const [busy, setBusy] = useState("");
   const [ask, setAsk] = useState(null);
   if (extras.error && !x) return <Card title="Extra locations and numbers"><LoadState state={extras}>{() => null}</LoadState></Card>;
   if (!x || x.missing || x.notOwner) return null;
-  const rows = views(x, w).filter(({ v, it }) => !v.confirm && it.stage !== "active");
+  const rows = views(x, w).filter(({ v, it }) => !v.confirm && !needsOwner(v) && it.stage !== "active");
   if (!rows.length && !extras.error) return null;
-  async function act(kind, v) {
-    if (busy) return;
-    setBusy(`${kind}:${v.id}`); setMsg({ tone: "", text: "" });
-    try {
-      await ownerRpc(kind === "retry" ? "zella_owner_extra_line_retry" : "zella_owner_extra_line_refresh", { p_business_id: w.id, p_line_id: v.id });
-      setMsg({ tone: "success", text: kind === "retry" ? "Sent. We'll add it when the payment goes through." : "Asked for a new amount. It appears here to confirm." });
-      extras.reload();
-    } catch (err) { setMsg({ tone: "error", text: refused(err) }); }
-    finally { setBusy(""); }
-  }
   async function cancel() {
     try { await ownerRpc("zella_owner_extra_line_cancel", { p_business_id: w.id, p_line_id: ask.id }); }
     catch (err) { throw new Error(refused(err)); }
@@ -316,13 +348,7 @@ function ExtrasCard({ w, extras }) {
         columns={[["What", ({ v }) => v.what], ["Status", ({ v }) => <Pill tone={v.tone}>{v.label}</Pill>], ["What happens next", ({ v }) => v.next],
           ["Price", ({ it }) => `${usdCents(it.monthly_price_minor)} a month`],
           ["", ({ v }) => (
-            <div className="zs-actions">
-              {v.actions.payUrl && <a className="zs-btn sm primary" href={v.actions.payUrl} target="_blank" rel="noreferrer">Finish with your bank</a>}
-              {v.actions.retry && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => act("retry", v)}>{busy === `retry:${v.id}` ? "Sending…" : "Pay again"}</button>}
-              {v.actions.refresh && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => act("refresh", v)}>{busy === `refresh:${v.id}` ? "Asking…" : "Get a new amount"}</button>}
-              {v.actions.cancel && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => setAsk(v)}>Don&apos;t add it</button>}
-            </div>)]]} />
-      <Banner tone={msg.tone}>{msg.text}</Banner>
+            v.actions.cancel ? <button type="button" className="zs-btn sm" onClick={() => setAsk(v)}>Don&apos;t add it</button> : null)]]} />
       {ask && <Confirm title={`Don't add ${ask.what}?`} confirmLabel="Don't add it" onClose={() => setAsk(null)} onConfirm={cancel}>
         Nothing is added and nothing is charged. You can ask for it again at any time.
       </Confirm>}

@@ -80,10 +80,10 @@ export function BillingExtras({ businessId = null, zone = null, onOpenBusiness, 
               : <span className="op-muted">{whoMayAct(r.raw)}</span>), "col-actions"],
           ]} />
       </>}
-      {all && refusedCode(locs.error) && <p className="op-muted">Requests waiting for a decision are shown only to the owner and the partner.</p>}
-      {refusedCode(nums.error) && <p className="op-muted">Extra numbers waiting for a decision are shown only to the owner and the partner.</p>}
+      {all && refusedCode(locs.error) && <p className="op-muted op-gap-top">Requests waiting for a decision are shown only to the owner and the partner.</p>}
+      {refusedCode(nums.error) && <p className="op-muted op-gap-top">Extra numbers waiting for a decision are shown only to the owner and the partner.</p>}
       {nums.error && !refusedCode(nums.error) && !missing(nums.error) && <ErrorNote error={`Extra numbers didn't load. ${nums.error}`} onRetry={nums.reload} />}
-      <p className="op-muted">{all
+      <p className="op-muted op-gap-top">{all
         ? `Waiting for payment, Expired, nothing added, and the other states after approval: ${NOT_BUILT.toLowerCase()} across businesses. The server answers only requests waiting for a decision here; each business's page shows its own.`
         : `After approval, the payment steps (waiting for the business owner to confirm, waiting for payment, failed with the bank's reason) are shown to the business owner in Billing settings. Here they are ${NOT_BUILT.toLowerCase()}: the server has no admin read for them.`}</p>
       {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsLive} onClose={() => setDeciding(null)}
@@ -91,10 +91,13 @@ export function BillingExtras({ businessId = null, zone = null, onOpenBusiness, 
     </>
   );
   if (bare) return body;
+  // the business page's own card markup (shared.jsx Card), across the grid like Go live readiness (op-wide): the table is wide
   return (
-    <Card title="Paid extra locations and numbers" description="Asked for, approved and added. The owner or the partner decides; then the business owner confirms the exact charge and pays it.">
-      {body}
-    </Card>
+    <section className="owner-panel op-card op-wide">
+      <div className="owner-panel-heading"><div><h2>Paid extra locations and numbers</h2>
+        <p>Asked for, approved and added. The owner or the partner decides; then the business owner confirms the exact charge and pays it.</p></div></div>
+      <div className="op-card-body">{body}</div>
+    </section>
   );
 }
 
