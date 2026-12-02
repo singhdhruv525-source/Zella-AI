@@ -245,6 +245,8 @@ When anything collides with them, the team stops and asks the owner; nobody pick
 | AA14 | R4 number move against AA1 | Any admin prepares it; the owner or the partner approves, with consent and the 24 hour hold. |
 | AA15 | AP4 48 hour escalation now that only the owner and partner approve | My call: after 48 hours the request reminds both of them again; nothing approves itself. |
 | AA16 | Architecture lists Voice and numbers and Providers as separate admin pages against AP1 | My call: the architecture is updated to the one "AI and phone" area in the build PR (`ARC-11`). |
+| AA17 | "Book anyway" lets any editor book over an appointment, against `DB-9` | Off by default. The business owner can turn it on for the team; each use is recorded. Double booking is otherwise blocked by the database. |
+| AA18 | LO6 downgrade and paused locations | A paused location still counts against the plan and still bills (it keeps its number and future bookings). To downgrade, the business closes a location. |
 
 The rulebook text for AA1, AA2, AA10, AA12 to AA14 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
 
