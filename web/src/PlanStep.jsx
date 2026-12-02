@@ -5,6 +5,8 @@ import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
 import { decimalText, moneyText } from "./lib/money.js";
+import { TIERS, tierLabel } from "./lib/tiers.js";
+import { DISCOUNT_NOTE, discountLines, readDiscountInput } from "./admin/planDiscount.js";
 
 // Create Business > Plan & pricing (ARCHITECTURE §17.1a, REQ-BIL-01, REQ-BIL-55–57). Every value is typed by hand for
 // this business; nothing is preset. The profit and limit checks run in the database (zella_plan_evaluate) and the
@@ -21,7 +23,7 @@ const WARNING_TEXT = {
 };
 const FIELD_TEXT = { tier: "label", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "minutes", texts: "texts",
   emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "trial",
-  overage_cents_per_minute: "pay as you go rate" };
+  overage_cents_per_minute: "pay as you go rate", discount_percent: "discount" };
 
 // one money formatter for the admin (lib/money.js): exactly from integer cents, "Not set" when unknown; plans are in US
 // dollars. Estimates may carry part of a cent, so they are rounded to whole cents first.
@@ -37,14 +39,16 @@ const whole = (v) => (String(v).trim() === "" || !/^\d+$/.test(String(v).trim())
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 const EMPTY = { tier: "", billing_interval: "monthly", price: "", setup_fee: "0", minutes: "", texts: "", emails: "", team_seats: "", phone_numbers: "1",
-  locations: "1", languages: ["en"], trial_enabled: false, overage: "" };
+  locations: "1", languages: ["en"], trial_enabled: false, overage: "", discount: "" };
 
 function fromPlan(p) {
   if (!p) return EMPTY;
   return { tier: p.tier, billing_interval: p.billing_interval, price: decimalText(p.price_cents, "USD"), setup_fee: decimalText(p.setup_fee_cents, "USD"),
     minutes: String(p.minutes), texts: String(p.texts), emails: String(p.emails), team_seats: String(p.team_seats), phone_numbers: String(p.phone_numbers),
     locations: String(p.locations), languages: p.languages, trial_enabled: p.trial_enabled,
-    overage: p.overage_cents_per_minute == null ? "" : decimalText(p.overage_cents_per_minute, "USD") };
+    overage: p.overage_cents_per_minute == null ? "" : decimalText(p.overage_cents_per_minute, "USD"),
+    // the percent the server saved (owner decision P3); none saved reads as no discount
+    discount: typeof p.discount_percent === "number" && p.discount_percent > 0 ? String(p.discount_percent) : "" };
 }
 
 function toValues(f) {
@@ -54,7 +58,10 @@ function toValues(f) {
     // empty = pay as you go not offered (D-44)
     // empty = not offered; anything else must be a valid amount, or the check reports it (never silently dropped)
     overage_cents_per_minute: String(f.overage ?? "").trim() === "" ? null
-      : Number.isNaN(dollarsToCents(f.overage)) ? "invalid" : dollarsToCents(f.overage) };
+      : Number.isNaN(dollarsToCents(f.overage)) ? "invalid" : dollarsToCents(f.overage),
+    // the discount on the plan fee (P3): the server works out the amount and records who entered it; a percent that
+    // isn't valid is sent as it is so the server's check reports it too
+    discount_percent: readDiscountInput(f.discount).value ?? "invalid" };
 }
 
 export async function loadPlanInfo(businessId) {
@@ -146,21 +153,40 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
     onSaved?.();
   }
 
+  // the server's discount for exactly what is on screen: the latest check, or the saved plan while nothing changed
+  const discountInput = readDiscountInput(form.discount);
+  const serverDiscount = current && check?.ok ? check.discount ?? null : !dirty ? info.plan?.discount ?? null : null;
+  const discountRows = discountLines({ percent: discountInput.value, priceMinor: values.price_cents, setupMinor: values.setup_fee_cents, interval: form.billing_interval, server: serverDiscount });
+
   const num = (label, k, extra = {}) => <Num label={label} value={form[k]} onChange={set(k)} invalid={bad(extra.errKey ?? k)} prefix={extra.prefix} suffix={extra.suffix} />;
 
   return (
     <div className="bp-layout">
       <fieldset disabled={readOnly} className="bp-form" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <section className="bp-card">
-          <div className="bp-card-head"><div><h3>Pricing</h3><p>Every value is set for this business. Base and Pro are labels only; they fill in nothing.</p></div>
+          <div className="bp-card-head"><div><h3>Pricing</h3><p>Every value is set for this business. Core, Nova, Apex and Custom are labels only; they fill in nothing. Custom is priced per business.</p></div>
             {info.plan ? <Badge tone="success">{`Version ${info.plan.version} saved`}</Badge> : <Badge tone="danger">Not saved yet</Badge>}</div>
           <div className="bp-grid">
-            <Seg label="Label" value={form.tier} options={[["base", "Base"], ["pro", "Pro"]]} onPick={set("tier")} disabled={readOnly} />
+            <Seg label="Label" value={form.tier} options={TIERS} onPick={set("tier")} disabled={readOnly} />
             <Seg label="Billing" value={form.billing_interval} options={[["monthly", "Monthly"], ["yearly", "Yearly"]]} onPick={set("billing_interval")} disabled={readOnly} />
             {num(yearly ? "Price per year" : "Price per month", "price", { prefix: "USD", suffix: yearly ? "/ year" : "/ month", errKey: "price_cents" })}
             {num("Setup fee", "setup_fee", { prefix: "USD", suffix: "once", errKey: "setup_fee_cents" })}
           </div>
           {yearly && <p className="bp-muted" style={{ marginTop: 12 }}>Charged once a year. Minutes, texts and emails still refresh every month.</p>}
+        </section>
+
+        <section className="bp-card" aria-labelledby="plan-discount-title">
+          <div className="bp-card-head"><div><h3 id="plan-discount-title">Discount</h3><p>Optional. Entered by the admin creating this business and recorded with your name. It applies to the plan fee only.</p></div></div>
+          <div className="bp-grid">
+            <div>
+              <Num label="Discount on the plan fee" value={form.discount} onChange={set("discount")} invalid={Boolean(discountInput.error) || bad("discount_percent")} suffix="%" inputMode="decimal" />
+              {discountInput.error && <small style={{ color: "var(--zella-danger)" }} role="alert">{discountInput.error}</small>}
+            </div>
+            <dl className="bp-lines bp-discount" aria-live="polite">
+              {discountRows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            </dl>
+          </div>
+          <p className="bp-muted" style={{ marginTop: 12 }}>{DISCOUNT_NOTE}</p>
         </section>
 
         <section className="bp-card">
@@ -207,7 +233,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
 
       <aside className="bp-card bp-summary" aria-label="Plan summary">
         <div>
-          <p className="bp-muted">{form.tier ? (form.tier === "pro" ? "Pro" : "Base") : "Choose a label"}, {yearly ? "billed yearly" : "billed monthly"}</p>
+          <p className="bp-muted">{form.tier ? tierLabel(form.tier) : "Choose a label"}, {yearly ? "billed yearly" : "billed monthly"}</p>
           <div className="bp-price"><strong>{Number.isNaN(values.price_cents) ? "Not set" : money(values.price_cents)}</strong><span>{yearly ? "/ year" : "/ month"}</span></div>
           {values.setup_fee_cents > 0 && <p className="bp-sub">+ {money(values.setup_fee_cents)} setup fee</p>}
         </div>
@@ -245,7 +271,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           <div>
             <p className="bp-muted" style={{ marginBottom: 6 }}>Saved versions</p>
             <ul className="bp-versions">
-              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {v.tier === "pro" ? "Pro" : "Base"}, {money(v.price_cents)}</b><span>{new Date(v.saved_at).toLocaleDateString()}</span></li>)}
+              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {tierLabel(v.tier)}, {money(v.price_cents)}</b><span>{new Date(v.saved_at).toLocaleDateString()}</span></li>)}
             </ul>
           </div>
         )}
@@ -256,13 +282,13 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
   );
 }
 
-function Num({ label, value, onChange, invalid, prefix, suffix }) {
+function Num({ label, value, onChange, invalid, prefix, suffix, inputMode }) {
   return (
     <label className="bp-field">
       <span>{label}</span>
       <div className="bp-affix" data-invalid={invalid}>
         {prefix && <em aria-hidden="true">{prefix}</em>}
-        <input inputMode={prefix ? "decimal" : "numeric"} value={value} onChange={onChange} aria-label={label} aria-invalid={invalid} />
+        <input inputMode={inputMode ?? (prefix ? "decimal" : "numeric")} value={value} onChange={onChange} aria-label={label} aria-invalid={invalid} />
         {suffix && <em aria-hidden="true">{suffix}</em>}
       </div>
     </label>
@@ -309,8 +335,11 @@ function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error 
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
   }, []);   // once, when the dialog opens: typing a reason never moves the focus
-  const rows = [["Label", v.tier === "pro" ? "Pro" : "Base"], ["Price", `${money(v.price_cents)} ${v.billing_interval === "yearly" ? "a year" : "a month"}`],
-    ["Setup fee", money(v.setup_fee_cents)], ["Each month", `${v.minutes.toLocaleString("en-US")} minutes, ${v.texts.toLocaleString("en-US")} texts, ${v.emails.toLocaleString("en-US")} emails`],
+  const discount = Object.fromEntries(discountLines({ percent: v.discount_percent, priceMinor: v.price_cents, setupMinor: v.setup_fee_cents, interval: v.billing_interval, server: review.result.discount }));
+  const rows = [["Label", tierLabel(v.tier)], ["Price", `${money(v.price_cents)} ${v.billing_interval === "yearly" ? "a year" : "a month"}`],
+    ["Setup fee", money(v.setup_fee_cents)],
+    ["Discount on the plan fee", discount["Discount on the plan fee"]], ["Plan fee after the discount", discount["Plan fee after the discount"]],
+    ["Each month", `${v.minutes.toLocaleString("en-US")} minutes, ${v.texts.toLocaleString("en-US")} texts, ${v.emails.toLocaleString("en-US")} emails`],
     ["Users and phone numbers", `${v.team_seats}, ${v.phone_numbers}`], ["Languages", v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ")],
     // the trial length from the same settings the step shows, never a fixed number
     ["Trial", v.trial_enabled ? (Number.isInteger(trialDays) ? `On, ${trialDays} ${trialDays === 1 ? "day" : "days"}` : "On") : "Off"],

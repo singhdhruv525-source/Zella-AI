@@ -6,6 +6,7 @@
 
 import { planFacts } from "../businessPlans.js";
 import { moneyText } from "../lib/money.js";
+import { TIERS, tierLabel } from "../lib/tiers.js";
 
 export { moneyText };
 
@@ -45,7 +46,6 @@ export function planStatus(row) {
   return planWord(row.subscription.status);
 }
 
-const TIER = { base: "Base", pro: "Pro" };
 // a business that isn't running is still shown, with its state in words
 const BUSINESS_STATE = { suspended: "Business suspended", cancelled: "Business canceled" };
 
@@ -82,7 +82,7 @@ export function planRows(answer) {
     const version = !p ? "" : p.nextPeriod && Number.isInteger(p.inForceVersion)
       ? `Version ${p.version}, from the next billing date (version ${p.inForceVersion} now)` : `Version ${p.version}`;
     return {
-      id: b.businessId, businessId: b.businessId, name: b.businessName, plan: p ? TIER[p.tier] ?? words(p.tier) : "No plan saved", version,
+      id: b.businessId, businessId: b.businessId, name: b.businessName, plan: p ? tierLabel(p.tier) || "No plan" : "No plan saved", version,
       price: p ? priceWords({ minor: p.priceCents, currency: p.currency || "USD", interval: p.billingInterval, setupMinor: p.setupFeeCents }) : "",
       // each business has its own plan, so "1 business on it" would say nothing
       businesses: "", status: planStatus(b), state: BUSINESS_STATE[b.businessState] ?? "", row: b,
@@ -92,8 +92,8 @@ export function planRows(answer) {
 
 // Chips with the server's counts (plans_page totals, for the search before any filter); today's list has none.
 export const PLAN_CHIPS = Object.freeze([
-  ["all", "All", (t) => t.businesses], ["no_plan", "No plan", (t) => t.without_plan], ["base", "Base", (t) => t.by_tier?.base],
-  ["pro", "Pro", (t) => t.by_tier?.pro], ["trial", "Trial", (t) => t.subscriptions_by_status?.trial],
+  ["all", "All", (t) => t.businesses], ["no_plan", "No plan", (t) => t.without_plan],
+  ...TIERS.map(([key, label]) => [key, label, (t) => t.by_tier?.[key]]), ["trial", "Trial", (t) => t.subscriptions_by_status?.trial],
   ["past_due", "Past due", (t) => t.subscriptions_by_status?.past_due], ["grace_period", "Grace period", (t) => t.subscriptions_by_status?.grace_period],
 ]);
 export function planChips(totals) {
@@ -103,7 +103,7 @@ export function planChips(totals) {
 // what each chip asks plans_page for
 export function planChipFilter(key) {
   if (key === "no_plan") return { plan: "none" };
-  if (key === "base" || key === "pro") return { tier: key };
+  if (TIERS.some(([k]) => k === key)) return { tier: key };
   if (["trial", "past_due", "grace_period"].includes(key)) return { subscription: key };
   return {};
 }

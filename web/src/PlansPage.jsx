@@ -13,6 +13,7 @@ import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
 import { Facts, PAGE, can, friendlyError, rpc } from "./admin/adminOps";
 import BillingRecords from "./admin/BillingRecords";
+import PriceList from "./admin/PriceList";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
@@ -29,8 +30,20 @@ function EmptyValue({ label = "Not set" }) {
   return <span className="empty-value">{label}</span>;
 }
 
+// The two views of the Plans area: each business's plan, and the owner's price list (read only)
+const VIEWS = [["businesses", "Businesses"], ["prices", "Price list"]];
+
 export default function PlansPage({ onOpenBusiness }) {
   const wide = useMedia(WIDE);
+  const [view, setView] = useState("businesses");
+  const viewKeys = (e) => {
+    const to = chipMove(VIEWS.findIndex(([k]) => k === view), VIEWS.length, e.key);
+    if (to === null) return;
+    e.preventDefault();
+    setView(VIEWS[to][0]);
+    e.currentTarget.querySelectorAll('[role="tab"]')[to]?.focus();
+  };
+  const prices = view === "prices";
   const [me, setMe] = useState(null);
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
@@ -182,7 +195,7 @@ export default function PlansPage({ onOpenBusiness }) {
           <h1 className="sp-bpage-title">Plans and offers</h1>
           <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>
         </div>
-        <div className="pd-head-actions">
+        {!prices && <div className="pd-head-actions">
           {loadedAt && <span className="pp-updated">{state === "stale" ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
           <button type="button" className="owner-secondary-button" onClick={refresh} disabled={listLoading}>
             <Icon name="refresh" size="sm" />{listLoading ? "Loading…" : "Refresh"}
@@ -190,12 +203,21 @@ export default function PlansPage({ onOpenBusiness }) {
           {canEditCatalog && !editing && (
             <button type="button" className="owner-primary-button" onClick={() => startEdit({ ...EMPTY_PLAN })} disabled={busy}><Icon name="add" size="sm" />New shared plan</button>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* the one payments line; plans_page will say whether payments are on (today's list can't, and they are off) */}
       <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
+
+      <div className="op-tabs op-gap pd-tabs" role="tablist" aria-label="Plans area" onKeyDown={viewKeys}>
+        {VIEWS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`pd-view-${k}`} aria-controls="pd-view" aria-selected={view === k} tabIndex={view === k ? 0 : -1}
+            className={view === k ? "active" : ""} onClick={() => setView(k)}>{label}</button>
+        ))}
+      </div>
+
+      {prices ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
 
       {editing && (
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">
@@ -356,6 +378,8 @@ export default function PlansPage({ onOpenBusiness }) {
             ) : <div className="owner-empty-state"><strong>No shared plans yet</strong><p>A shared plan sets limits for businesses without a plan of their own.</p></div>
         )}
       </section>
+
+      </div>}
 
       {/* Payments (invoices, refunds, disputes) stays reachable here until Stripe is connected, folded away */}
       <details className="owner-panel op-gap pd-payments-records">

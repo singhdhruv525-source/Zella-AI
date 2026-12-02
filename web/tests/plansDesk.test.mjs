@@ -284,7 +284,7 @@ import { offerCountsFrom, planChipFilter, readOffersPage } from "../src/admin/pl
 
 const pageAnswer = {
   available: true, view: "business", page: 0, size: 25, total: 2,
-  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { base: 400, pro: 612 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
+  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { core: 400, nova: 500, apex: 100, custom: 12 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
   rows: [
     { business_id: "b1", business_name: "Alpha Plumbing", business_state: "active",
       plan: { id: "p", name: "Pro", tier: "pro", current_version: 3, versions: 3, in_force_version: 2, status: "next_period",
@@ -312,9 +312,11 @@ test("plans_page: unavailable means the older read; rows read like today's, with
 
 test("plans_page chips: counts from the server's totals; each chip asks the server for its filter", () => {
   const chips = planChips(readPlansPage(pageAnswer).totals);
-  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["base", "Base", 400], ["pro", "Pro", 612], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
+  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["core", "Core", 400], ["nova", "Nova", 500], ["apex", "Apex", 100], ["custom", "Custom", 12], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
   assert.deepEqual(planChipFilter("no_plan"), { plan: "none" });
-  assert.deepEqual(planChipFilter("pro"), { tier: "pro" });
+  assert.deepEqual(planChipFilter("apex"), { tier: "apex" });
+  // Base and Pro are gone (owner's price list, 2 Dec 2026): no chip asks for them
+  assert.deepEqual(planChipFilter("pro"), {});
   assert.deepEqual(planChipFilter("past_due"), { subscription: "past_due" });
   assert.deepEqual(planChipFilter("all"), {});
 });
