@@ -257,6 +257,8 @@ When anything collides with them, the team stops and asks the owner; nobody pick
 | AA26 | Calling hours that never overlap the customer's 07:00 to 21:00 | Supervisor's call on the recommended option, owner may change it: no automated call; marked "no allowed time" and a staff task is created (`AUT-4`, nothing silently dropped). |
 | AA27 | Date style in emails and PDFs (`BRD-3`) | American style everywhere, "Feb 1, 2027", in every email, PDF and screen, changed at once. |
 | AA28 | Location and number email wording (P1 to P15, `docs/admin/EMAIL_DRAFTS_LOCATIONS.md`) | Approved together with the new email design, not before (`COM-9`). |
+| AA29 | The "your data has been deleted" email (M18) when the purge removes the owner's address | Sent to the owner's email **just before** the purge runs: what will be deleted and that it is final. Then the address is deleted with everything else; only the audit record stays (PRV-4, PRV-5). |
+| AA30 | Legal line in every email footer | The legal name is **Zella Voice LLC**. The postal address is still to come from the owner; until then the footer shows the legal name only, and the address is a go-live checklist item. |
 | Merge note | Number orders and Locations | `zella_number_order_approvers.sql` (claude/aiphone-backend, owner or partner) is applied before the Locations number functions; the Locations branch still carries the older owner-only `zella_number_order_decide`. |
 
 The rulebook text for AA1, AA2, AA10, AA12 to AA14 is proposed in https://github.com/singhdhruv525-source/Zella-AI/pull/178 for the owner to merge.
