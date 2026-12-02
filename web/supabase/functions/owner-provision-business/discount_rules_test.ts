@@ -64,7 +64,12 @@ Deno.test("discount_policy_save: only the three rules, typed, are sent", async (
   const c = caller({ data: { result: "saved" } });
   assertEquals(await run("discount_policy_save", { offerWithSetupDiscount: false, setupCountsOnePerYear: true, approvalAboveBp: 1000, extra: 1 }, c.client), { result: "saved" });
   assertEquals(c.calls, [["zella_admin_discount_policy_save", { p: { offer_with_setup_discount: false, setup_counts_one_per_year: true, approval_above_bp: 1000 } }]]);
-  for (const fields of [{}, { offerWithSetupDiscount: "no" }, { approvalAboveBp: 10001 }, { approvalAboveBp: 12.5 }, { approvalAboveBp: -1 }]) {
+  const e = caller({ data: { result: "saved" } });
+  await run("discount_policy_save", { approvalExpireDays: 14, adminDailyDiscountLimit: 10, yearlyOfferRule: "refuse", offerApprovalAtOffer: true, foreverOffersAllowed: false }, e.client);
+  assertEquals(e.calls, [["zella_admin_discount_policy_save", { p: { offer_approval_at_offer: true, forever_offers_allowed: false, approval_expire_days: 14,
+    admin_daily_discount_limit: 10, yearly_offer_rule: "refuse" } }]]);
+  for (const fields of [{}, { offerWithSetupDiscount: "no" }, { approvalAboveBp: 10001 }, { approvalAboveBp: 12.5 }, { approvalAboveBp: -1 },
+                        { approvalExpireDays: 0 }, { approvalExpireDays: 91 }, { adminDailyDiscountLimit: 1001 }, { yearlyOfferRule: "stack" }]) {
     const d = caller({});
     await assertRejects(() => run("discount_policy_save", fields, d.client), InputError);
     assertEquals(d.calls, []);
@@ -87,7 +92,7 @@ Deno.test("discount_decide: approve or decline with a short note; the owner chec
 });
 
 Deno.test("refusals come back in words with their code, and a write is never 'not available'", async () => {
-  for (const code of ["OWNER_ONLY", "MFA_REQUIRED", "NOT_PENDING", "DISCOUNT_LOCKED", "OFFER_HELD", "ONE_PER_YEAR"]) {
+  for (const code of ["OWNER_ONLY", "MFA_REQUIRED", "NOT_PENDING", "DISCOUNT_LOCKED", "OFFER_HELD", "ONE_PER_YEAR", "DAILY_LIMIT_REACHED"]) {
     const err = await assertRejects(() => run("discount_decide", { approvalId: APPR, decision: "approve" }, caller({ error: { message: code } }).client), InputError);
     assertEquals([(err as InputError).message, (err as InputError).status, (err as unknown as { code: string }).code], [PRICING_ERRORS[code][0], PRICING_ERRORS[code][1], code]);
   }

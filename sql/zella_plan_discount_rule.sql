@@ -60,12 +60,14 @@ declare s text;
     "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "ff9d3148e570fe8fc2b9d414fa778309"],
     "public.zella_plan_effective_prices(uuid)": ["555895d605d0ee92703c67cc632bc324", "f10aa376982e05f490a9108963a31d5d"],
     "public.zella_admin_plan_pricing(uuid)": ["dd85ce133461e92282e8c607f978d22d", "2caf72f4690a13261bc3ec125835644a"],
-    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "77ef450a570430b3fa1bc6c7d9cd8e35"],
-    "public.zella_offer_reason_text(text)": ["961a7b6246f6a9c49252615d3afe9070", "5dce4e49bf2e25f120001570bf9c23b5"]
+    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "e1a624906222638dd66caa3b6a6dda04"],
+    "public.zella_offer_reason_text(text)": ["961a7b6246f6a9c49252615d3afe9070", "cd23fbfa7eb0cadd5109ea58a3abc99a"]
   }';
   owned constant text[] := array['public.zella_discount_policy()', 'public.zella_plan_discount_in_force(uuid)',
     'public.zella_plan_discount_pending(uuid)', 'public.zella_offer_redemption_running(public.offer_redemptions)',
-    'public.zella_plan_invoice_paid(uuid)', 'public.zella_offer_setup_discount_block(uuid)',
+    'public.zella_plan_invoice_paid(uuid)', 'public.zella_offer_discount_block(uuid,public.offers)',
+    'public.zella_offer_for_yearly(jsonb)', 'public.zella_discount_approvals_sweep()', 'public.zella_discount_daily_digest()',
+    'public.zella_plan_discount_limit_trg()', 'public.zella_offer_terms_guard_trg()',
     'public.zella_offer_claim_needs_approval(public.offer_redemptions)', 'public.zella_plan_effective_price(uuid)',
     'public.zella_admin_effective_plan_price(uuid)', 'public.zella_admin_discount_decide(uuid,text,text)',
     'public.zella_admin_discount_policy()', 'public.zella_admin_discount_policy_save(jsonb)',
@@ -102,6 +104,14 @@ create table if not exists public.billing_discount_policy (
   offer_with_setup_discount boolean not null default false,   -- O1: false = a business with a setup discount can't claim an offer
   setup_counts_one_per_year boolean not null default true,    -- O1: the setup discount counts toward one discount a year
   approval_above_bp integer not null default 1000 check (approval_above_bp between 0 and 10000),   -- O2: above 10% waits
+  -- proposals the owner may change (the owner review's recommendations, sections 8 and 9 of the missing-controls report):
+  approval_expire_days integer not null default 14 check (approval_expire_days between 1 and 90),   -- a request waits at most this long
+  offer_approval_at_offer boolean not null default true,      -- an offer a Zella Voice owner made or approved needs no approval per claim
+  yearly_offer_rule text not null default 'refuse' check (yearly_offer_rule in ('refuse', 'first_month_equivalent')),
+                                                             -- offers on yearly plans: refused unless made for yearly plans, or one month's worth
+  forever_offers_allowed boolean not null default false,      -- "forever" offers; when allowed, every claim still waits for the owner
+  admin_daily_discount_limit integer not null default 10 check (admin_daily_discount_limit between 0 and 1000),
+                                                             -- setup discounts one admin (not an owner) may enter in 24 hours
   updated_by uuid,
   updated_at timestamptz not null default now()
 );
@@ -116,7 +126,8 @@ create table if not exists public.discount_approvals (
   percent_bp integer check (percent_bp between 0 and 10000),
   amount_off_minor bigint check (amount_off_minor > 0),
   currency text check (currency ~ '^[A-Z]{3}$'),
-  status text not null default 'pending' check (status in ('pending', 'approved', 'declined', 'withdrawn')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'declined', 'withdrawn', 'expired')),
+  expires_at timestamptz,
   requested_by uuid,
   requested_at timestamptz not null default now(),
   decided_by uuid,
@@ -124,7 +135,7 @@ create table if not exists public.discount_approvals (
   note text check (note is null or length(note) <= 500),
   check ((source = 'setup') = (plan_discount_id is not null) and (source = 'offer') = (redemption_id is not null)),
   check ((percent_bp is null) <> (amount_off_minor is null)),
-  check ((status in ('pending', 'withdrawn')) = (decided_at is null) or status = 'withdrawn')
+  check ((status in ('pending', 'withdrawn', 'expired')) = (decided_at is null) or status in ('withdrawn', 'expired'))
 );
 create index if not exists discount_approvals_status_idx on public.discount_approvals (status, requested_at);
 create index if not exists discount_approvals_business_idx on public.discount_approvals (business_id, requested_at desc);
@@ -179,12 +190,25 @@ language sql stable security definer set search_path = public as $$
                    and p.metadata ->> 'billing_reason' in ('subscription_create', 'subscription_cycle', 'subscription_update'));
 $$;
 
+-- an offer made for yearly plans: its eligibility requires the yearly billing interval (match all)
+create or replace function public.zella_offer_for_yearly(p_eligibility jsonb) returns boolean
+language sql immutable set search_path = public as $$
+  select coalesce(p_eligibility ->> 'match', 'all') = 'all' and exists (
+    select 1 from jsonb_array_elements(coalesce(p_eligibility -> 'rules', '[]'::jsonb)) r
+     where r ->> 'field' = 'billing_interval' and r -> 'values' = '["yearly"]'::jsonb);
+$$;
+
 -- O1 for offers: a setup discount above 0 (in force or waiting) blocks a claim, unless the owner allows both; then it
--- still counts toward one a year for 12 months from when it was entered
-create or replace function public.zella_offer_setup_discount_block(p_business_id uuid) returns text
+-- still counts toward one a year for 12 months from when it was entered. Yearly plans: an offer not made for them is
+-- refused while the owner's rule says so (the price list: no extra discount on top of yearly billing).
+create or replace function public.zella_offer_discount_block(p_business_id uuid, p_offer public.offers) returns text
 language plpgsql stable security definer set search_path = public as $$
 declare pol public.billing_discount_policy := public.zella_discount_policy(); d public.business_plan_discounts;
+        b public.business_plans := public.zella_billing_plan_current(p_business_id);
 begin
+  if b.billing_interval = 'yearly' and pol.yearly_offer_rule = 'refuse' and not public.zella_offer_for_yearly(p_offer.eligibility) then
+    return 'not_on_yearly_plans';
+  end if;
   select x.* into d from public.business_plan_discounts x left join public.discount_approvals a on a.plan_discount_id = x.id
    where x.business_id = p_business_id and (a.id is null or a.status in ('approved', 'pending'))
    order by x.seq desc limit 1;
@@ -195,11 +219,16 @@ begin
 end $$;
 
 -- O2 for offers: a claim above the threshold of the plan fee (a fixed amount against the saved plan's fee; with no plan
--- saved a fixed amount always waits)
+-- saved a fixed amount always waits). 100% and "forever" always wait. With offer_approval_at_offer, an offer a Zella
+-- Voice owner made or approved is already the owner's approval.
 create or replace function public.zella_offer_claim_needs_approval(r public.offer_redemptions) returns boolean
 language plpgsql stable security definer set search_path = public as $$
-declare pol public.billing_discount_policy := public.zella_discount_policy(); b public.business_plans;
+declare pol public.billing_discount_policy := public.zella_discount_policy(); b public.business_plans; o public.offers;
 begin
+  if coalesce((r.terms ->> 'percent_off_bp')::int, 0) >= 10000 or r.terms ->> 'duration' = 'forever' then return true; end if;
+  select * into o from public.offers where id = r.offer_id;
+  if pol.offer_approval_at_offer and exists (select 1 from public.platform_admins pa where pa.role = 'zella_owner' and pa.is_active
+       and pa.user_id in (o.approved_by, o.created_by)) then return false; end if;
   if r.terms ->> 'discount_kind' = 'percent' then
     return coalesce((r.terms ->> 'percent_off_bp')::int, 0) > pol.approval_above_bp;
   end if;
@@ -216,9 +245,11 @@ language plpgsql security definer set search_path = public as $$
 declare v_owner boolean := public.zella_is_zella_owner(); a public.discount_approvals;
 begin
   insert into public.discount_approvals (business_id, source, plan_discount_id, redemption_id, percent_bp, amount_off_minor, currency, status,
-                                         requested_by, decided_by, decided_at)
+                                         requested_by, decided_by, decided_at, expires_at, note)
   values (p_business_id, p_source, p_plan_discount_id, p_redemption_id, p_percent_bp, p_amount_off_minor, p_currency,
-          case when v_owner then 'approved' else 'pending' end, p_by, case when v_owner then p_by end, case when v_owner then now() end)
+          case when v_owner then 'approved' else 'pending' end, p_by, case when v_owner then p_by end, case when v_owner then now() end,
+          case when not v_owner then now() + make_interval(days => (public.zella_discount_policy()).approval_expire_days) end,
+          case when v_owner then 'Entered by a Zella Voice owner (self-approved)' end)
   returning * into a;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (p_business_id, p_by, 'billing.discount_approval_requested', 'discount_approval', a.id,
@@ -231,6 +262,88 @@ begin
   return a;
 end $$;
 
+-- fraud limit (owner review 9.3): an admin who isn't a Zella Voice owner may enter at most admin_daily_discount_limit
+-- setup discounts above 0 in 24 hours (DAILY_LIMIT_REACHED); the owner's digest lists every one
+create or replace function public.zella_plan_discount_limit_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_limit int := (public.zella_discount_policy()).admin_daily_discount_limit;
+begin
+  if new.percent_bp > 0 and not exists (select 1 from public.platform_admins pa where pa.user_id = new.entered_by and pa.is_active and pa.role = 'zella_owner')
+     and (select count(*) from public.business_plan_discounts d where d.entered_by = new.entered_by and d.percent_bp > 0
+           and d.entered_at > now() - interval '24 hours') >= v_limit then
+    raise exception 'DAILY_LIMIT_REACHED';
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_plan_discount_limit on public.business_plan_discounts;
+create trigger zella_plan_discount_limit before insert on public.business_plan_discounts for each row execute function public.zella_plan_discount_limit_trg();
+
+-- 100% and "forever" (owner review 9.2): a 100% offer must end (duration repeating, so it has an end), and "forever" is
+-- refused unless the owner allows it (claims of either always wait for the owner). Checked when terms are written only,
+-- so pausing or ending an existing offer is never blocked.
+create or replace function public.zella_offer_terms_guard_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' and new.percent_off_bp is not distinct from old.percent_off_bp and new.duration is not distinct from old.duration then return new; end if;
+  if new.percent_off_bp >= 10000 and new.duration <> 'repeating' then raise exception 'END_REQUIRED'; end if;
+  if new.duration = 'forever' and not (public.zella_discount_policy()).forever_offers_allowed then raise exception 'FOREVER_NOT_ALLOWED'; end if;
+  return new;
+end $$;
+drop trigger if exists zella_offer_terms_guard on public.offers;
+create trigger zella_offer_terms_guard before insert or update of percent_off_bp, duration on public.offers for each row execute function public.zella_offer_terms_guard_trg();
+
+-- approvals don't wait forever (owner review 4): a request older than its expiry is expired (a setup discount never comes
+-- into force; an offer claim is cancelled) with an audit row, and while any waits the owner gets one reminder record a
+-- day (a platform alert, never a message: NN-3). Server only; zella_offers_tick runs it (zella_discount_controls.sql).
+create or replace function public.zella_discount_approvals_sweep() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a public.discount_approvals; n int := 0; w int;
+begin
+  for a in select * from public.discount_approvals where status = 'pending' and expires_at <= now() order by expires_at for update skip locked limit 500 loop
+    update public.discount_approvals set status = 'expired', note = 'Not approved in time' where id = a.id;
+    insert into public.audit_logs (business_id, action, entity_type, entity_id, old_data, new_data)
+    values (a.business_id, 'billing.discount_approval_expired', 'discount_approval', a.id, jsonb_build_object('status', 'pending'),
+            jsonb_build_object('status', 'expired', 'expires_at', a.expires_at));
+    if a.redemption_id is not null then
+      update public.offer_redemptions set status = 'cancelled', ended_at = now(), note = 'Approval expired', updated_at = now()
+       where id = a.redemption_id and status = 'pending';
+    end if;
+    n := n + 1;
+  end loop;
+  select count(*) into w from public.discount_approvals where status = 'pending';
+  if w > 0 then
+    perform public.zella_platform_alert('discount_approvals_waiting', 'Discounts are waiting for your approval',
+      format('%s discount(s) wait for a Zella Voice owner. Each expires if not approved in time.', w), 'info', null,
+      'discount_waiting:' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD'), '{}'::jsonb);
+  end if;
+  return jsonb_build_object('expired', n, 'waiting', w);
+end $$;
+
+-- the owner's daily digest of every discount granted (owner review 9.3): one record a day (a platform alert, never a
+-- message), counting setup discounts entered, by whom, self-approved ones and offer claims in the last 24 hours
+create or replace function public.zella_discount_daily_digest() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  select jsonb_build_object(
+      'setup_discounts', (select count(*) from public.business_plan_discounts where percent_bp > 0 and entered_at > now() - interval '24 hours'),
+      'by_admin', coalesce((select jsonb_object_agg(coalesce(u.email, d.entered_by::text), d.n) from (
+          select entered_by, count(*) as n from public.business_plan_discounts where percent_bp > 0 and entered_at > now() - interval '24 hours'
+           group by entered_by) d left join auth.users u on u.id = d.entered_by), '{}'::jsonb),
+      'self_approved', (select count(*) from public.discount_approvals where status = 'approved' and decided_by = requested_by
+                         and decided_at > now() - interval '24 hours'),
+      'offer_claims', (select count(*) from public.offer_redemptions where created_at > now() - interval '24 hours'),
+      'waiting', (select count(*) from public.discount_approvals where status = 'pending'),
+      'expired', (select count(*) from public.discount_approvals where status = 'expired' and requested_at > now() - interval '15 days'))
+    into v;
+  if (v ->> 'setup_discounts')::int + (v ->> 'offer_claims')::int > 0 then
+    perform public.zella_platform_alert('discount_digest', 'Discounts granted in the last 24 hours',
+      format('%s setup discount(s), %s offer claim(s), %s self-approved, %s waiting.', v ->> 'setup_discounts', v ->> 'offer_claims',
+             v ->> 'self_approved', v ->> 'waiting'), 'info', null, 'discount_digest:' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD'), v);
+  end if;
+  return v;
+end $$;
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- 3. The effective plan price: list, then the setup discount, then the offer, by the rule (server only)
 -- ---------------------------------------------------------------------------------------------------------------
@@ -238,7 +351,7 @@ create or replace function public.zella_plan_effective_price(p_business_id uuid)
 language plpgsql stable security definer set search_path = public as $$
 declare b public.business_plans; d public.business_plan_discounts; pa public.discount_approvals; pol public.billing_discount_policy;
         v_list bigint; v_after bigint; v_setup bigint := 0; v_steps jsonb := '[]'; v_offers jsonb := '[]'; v_best jsonb; o jsonb;
-        r public.offer_redemptions; v_approval text; v_off bigint; v_reason text; v_applied text;
+        r public.offer_redemptions; v_approval text; v_off bigint; v_reason text; v_applied text; v_yearly text;
 begin
   pol := public.zella_discount_policy();
   b := public.zella_billing_plan_current(p_business_id);
@@ -269,10 +382,18 @@ begin
                   when r.terms ->> 'discount_kind' = 'percent' then v_list - public.zella_plan_fee_after_discount(v_list, (r.terms ->> 'percent_off_bp')::int)
                   when upper(coalesce(r.terms ->> 'currency', '')) <> b.currency then null
                   else least((r.terms ->> 'amount_off_cents')::bigint, v_list) end;
+    -- yearly plans (the owner's yearly_offer_rule): refused, or one month's worth of the discount, unless made for yearly plans
+    v_yearly := null;
+    if b.billing_interval = 'yearly' and v_off is not null
+       and not public.zella_offer_for_yearly((select x.eligibility from public.offers x where x.id = r.offer_id)) then
+      if pol.yearly_offer_rule = 'refuse' then v_yearly := 'not_on_yearly_plans'; else v_off := (v_off + 6) / 12; end if;
+    end if;
     v_reason := case when v_approval = 'pending' then 'waiting_for_approval'
                      when v_approval = 'declined' then 'declined'
                      when v_list is null then 'no_plan_saved'
-                     when v_off is null then 'currency_differs' end;
+                     when v_approval = 'expired' then 'approval_expired'
+                     when v_off is null then 'currency_differs'
+                     when v_yearly is not null then v_yearly end;
     v_offers := v_offers || jsonb_build_object('source', 'offer', 'redemption_id', r.id, 'offer_id', r.offer_id, 'offer_name', r.terms ->> 'offer_name',
       'status', r.status, 'approval', v_approval, 'kind', r.terms ->> 'discount_kind', 'percent_off_bp', (r.terms ->> 'percent_off_bp')::int,
       'amount_off_minor', (r.terms ->> 'amount_off_cents')::bigint, 'duration', r.terms ->> 'duration',
@@ -360,8 +481,8 @@ do $$ begin
     E'      v_reason := ''one_per_year'';\n',
     E'      v_reason := ''one_per_year'';\n'
     || E'    -- O1: one discount at a time; the setup discount wins and counts toward one a year /* zella_plan_discount_rule */\n'
-    || E'    elsif public.zella_offer_setup_discount_block(p_business) is not null then\n'
-    || E'      v_reason := public.zella_offer_setup_discount_block(p_business);\n');
+    || E'    elsif public.zella_offer_discount_block(p_business, o) is not null then\n'
+    || E'      v_reason := public.zella_offer_discount_block(p_business, o);\n');
   perform pg_temp.zella_plan_discount_rule_swap('public.zella_offer_redeem_core(uuid,uuid,text,text,text)', 'd1617bad35a3e0f3a12ab22476b3b851',
     E'  perform public.zella_offer_log(o.id, ''claimed'', null, null, jsonb_build_object(''source'', p_source, ''redemption_id'', r.id), p_business);\n',
     E'  perform public.zella_offer_log(o.id, ''claimed'', null, null, jsonb_build_object(''source'', p_source, ''redemption_id'', r.id), p_business);\n'
@@ -379,6 +500,7 @@ do $$ begin
   perform pg_temp.zella_plan_discount_rule_swap('public.zella_offer_reason_text(text)', '961a7b6246f6a9c49252615d3afe9070',
     E'    when ''too_many_attempts'' then',
     E'    when ''has_setup_discount'' then ''Your business already has a discount on its plan fee, and only one discount can be used at a time.''\n'
+    || E'    when ''not_on_yearly_plans'' then ''This offer is not available on yearly plans, which already include a discount.''\n'
     || E'    when ''too_many_attempts'' then');
 end $$;
 
@@ -440,7 +562,10 @@ begin
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   pol := public.zella_discount_policy();
   return jsonb_build_object('offer_with_setup_discount', pol.offer_with_setup_discount, 'setup_counts_one_per_year', pol.setup_counts_one_per_year,
-    'approval_above_bp', pol.approval_above_bp, 'can_change', public.zella_is_zella_owner(), 'updated_at', pol.updated_at,
+    'approval_above_bp', pol.approval_above_bp, 'approval_expire_days', pol.approval_expire_days,
+    'offer_approval_at_offer', pol.offer_approval_at_offer, 'yearly_offer_rule', pol.yearly_offer_rule,
+    'forever_offers_allowed', pol.forever_offers_allowed, 'admin_daily_discount_limit', pol.admin_daily_discount_limit,
+    'can_change', public.zella_is_zella_owner(), 'updated_at', pol.updated_at,
     'updated_by', case when pol.updated_by is null then null else jsonb_build_object('id', pol.updated_by,
                   'email', (select u.email from auth.users u where u.id = pol.updated_by)) end,
     'pending_approvals', (select count(*) from public.discount_approvals where status = 'pending'));
@@ -451,36 +576,42 @@ end $$;
 -- Audited before and after in the same transaction. Codes: NOT_ALLOWED, OWNER_ONLY, MFA_REQUIRED, INVALID_INPUT.
 create or replace function public.zella_admin_discount_policy_save(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_uid uuid; old public.billing_discount_policy; v_new public.billing_discount_policy;
+declare v_uid uuid; old jsonb; v_new jsonb; k text;
+  c_bool constant text[] := array['offer_with_setup_discount', 'setup_counts_one_per_year', 'offer_approval_at_offer', 'forever_offers_allowed'];
+  c_int constant jsonb := '{"approval_above_bp": [0, 10000], "approval_expire_days": [1, 90], "admin_daily_discount_limit": [0, 1000]}';
 begin
   v_uid := public.zella_admin_require('billing.view');
   if not public.zella_is_zella_owner() then raise exception 'OWNER_ONLY'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
-  if p is null or jsonb_typeof(p) <> 'object' or p = '{}'::jsonb
-     or exists (select 1 from jsonb_object_keys(p) k where k not in ('offer_with_setup_discount', 'setup_counts_one_per_year', 'approval_above_bp'))
-     or coalesce(jsonb_typeof(p -> 'offer_with_setup_discount'), 'boolean') <> 'boolean'
-     or coalesce(jsonb_typeof(p -> 'setup_counts_one_per_year'), 'boolean') <> 'boolean'
-     or (p ? 'approval_above_bp' and (jsonb_typeof(p -> 'approval_above_bp') <> 'number' or (p ->> 'approval_above_bp') !~ '^[0-9]{1,5}$'
-         or (p ->> 'approval_above_bp')::int > 10000)) then
-    raise exception 'INVALID_INPUT';
-  end if;
-  select * into old from public.billing_discount_policy where id for update;
+  if p is null or jsonb_typeof(p) <> 'object' or p = '{}'::jsonb then raise exception 'INVALID_INPUT'; end if;
+  for k in select jsonb_object_keys(p) loop
+    if k = any (c_bool) then
+      if jsonb_typeof(p -> k) <> 'boolean' then raise exception 'INVALID_INPUT'; end if;
+    elsif c_int ? k then
+      if jsonb_typeof(p -> k) <> 'number' or (p ->> k) !~ '^[0-9]{1,5}$'
+         or (p ->> k)::int not between (c_int -> k ->> 0)::int and (c_int -> k ->> 1)::int then raise exception 'INVALID_INPUT'; end if;
+    elsif k = 'yearly_offer_rule' then
+      if coalesce(p ->> k, '') not in ('refuse', 'first_month_equivalent') then raise exception 'INVALID_INPUT'; end if;
+    else
+      raise exception 'INVALID_INPUT';
+    end if;
+  end loop;
+  select to_jsonb(x) - 'id' - 'updated_by' - 'updated_at' into old from public.billing_discount_policy x where id for update;
   update public.billing_discount_policy set
     offer_with_setup_discount = coalesce((p ->> 'offer_with_setup_discount')::boolean, offer_with_setup_discount),
     setup_counts_one_per_year = coalesce((p ->> 'setup_counts_one_per_year')::boolean, setup_counts_one_per_year),
-    approval_above_bp = coalesce((p ->> 'approval_above_bp')::int, approval_above_bp)
-   where id returning * into v_new;
-  if row(v_new.offer_with_setup_discount, v_new.setup_counts_one_per_year, v_new.approval_above_bp)
-     is not distinct from row(old.offer_with_setup_discount, old.setup_counts_one_per_year, old.approval_above_bp) then
-    return jsonb_build_object('result', 'unchanged') || public.zella_admin_discount_policy();
-  end if;
+    approval_above_bp = coalesce((p ->> 'approval_above_bp')::int, approval_above_bp),
+    approval_expire_days = coalesce((p ->> 'approval_expire_days')::int, approval_expire_days),
+    offer_approval_at_offer = coalesce((p ->> 'offer_approval_at_offer')::boolean, offer_approval_at_offer),
+    yearly_offer_rule = coalesce(p ->> 'yearly_offer_rule', yearly_offer_rule),
+    forever_offers_allowed = coalesce((p ->> 'forever_offers_allowed')::boolean, forever_offers_allowed),
+    admin_daily_discount_limit = coalesce((p ->> 'admin_daily_discount_limit')::int, admin_daily_discount_limit)
+   where id;
+  select to_jsonb(x) - 'id' - 'updated_by' - 'updated_at' into v_new from public.billing_discount_policy x where id;
+  if v_new = old then return jsonb_build_object('result', 'unchanged') || public.zella_admin_discount_policy(); end if;
   update public.billing_discount_policy set updated_by = v_uid, updated_at = now() where id;
   insert into public.audit_logs (user_id, action, entity_type, old_data, new_data)
-  values (v_uid, 'billing.discount_policy_saved', 'platform_setting',
-          jsonb_build_object('offer_with_setup_discount', old.offer_with_setup_discount, 'setup_counts_one_per_year', old.setup_counts_one_per_year,
-                             'approval_above_bp', old.approval_above_bp),
-          jsonb_build_object('offer_with_setup_discount', v_new.offer_with_setup_discount, 'setup_counts_one_per_year', v_new.setup_counts_one_per_year,
-                             'approval_above_bp', v_new.approval_above_bp));
+  values (v_uid, 'billing.discount_policy_saved', 'platform_setting', old, v_new);
   return jsonb_build_object('result', 'saved') || public.zella_admin_discount_policy();
 end $$;
 
@@ -488,11 +619,16 @@ end $$;
 -- 6. Grants (SEC-6, SEC-7): helpers and the combined price are server only; the admin reads and writes check inside
 -- ---------------------------------------------------------------------------------------------------------------
 revoke all on function public.zella_discount_policy() from public, anon, authenticated;
+revoke all on function public.zella_plan_discount_limit_trg() from public, anon, authenticated;
+revoke all on function public.zella_offer_terms_guard_trg() from public, anon, authenticated;
+revoke all on function public.zella_discount_approvals_sweep() from public, anon, authenticated;
+revoke all on function public.zella_discount_daily_digest() from public, anon, authenticated;
 revoke all on function public.zella_plan_discount_in_force(uuid) from public, anon, authenticated;
 revoke all on function public.zella_plan_discount_pending(uuid) from public, anon, authenticated;
 revoke all on function public.zella_offer_redemption_running(public.offer_redemptions) from public, anon, authenticated;
 revoke all on function public.zella_plan_invoice_paid(uuid) from public, anon, authenticated;
-revoke all on function public.zella_offer_setup_discount_block(uuid) from public, anon, authenticated;
+revoke all on function public.zella_offer_discount_block(uuid, public.offers) from public, anon, authenticated;
+revoke all on function public.zella_offer_for_yearly(jsonb) from public, anon, authenticated;
 revoke all on function public.zella_offer_claim_needs_approval(public.offer_redemptions) from public, anon, authenticated;
 revoke all on function public.zella_plan_effective_price(uuid) from public, anon, authenticated;
 revoke all on function public.zella_discount_approval_request(uuid, text, uuid, uuid, integer, bigint, text, uuid) from public, anon, authenticated;
@@ -513,8 +649,8 @@ declare s text;
     "public.zella_admin_plan_discount_set(uuid,integer,text)": "ff9d3148e570fe8fc2b9d414fa778309",
     "public.zella_plan_effective_prices(uuid)": "f10aa376982e05f490a9108963a31d5d",
     "public.zella_admin_plan_pricing(uuid)": "2caf72f4690a13261bc3ec125835644a",
-    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": "77ef450a570430b3fa1bc6c7d9cd8e35",
-    "public.zella_offer_reason_text(text)": "5dce4e49bf2e25f120001570bf9c23b5"
+    "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": "e1a624906222638dd66caa3b6a6dda04",
+    "public.zella_offer_reason_text(text)": "cd23fbfa7eb0cadd5109ea58a3abc99a"
   }';
 begin
   for s in select jsonb_object_keys(changed) loop

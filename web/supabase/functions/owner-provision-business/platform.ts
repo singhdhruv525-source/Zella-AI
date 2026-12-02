@@ -105,9 +105,11 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   DISCOUNT_LOCKED: ["This business has paid a plan invoice, so its setup discount can't change. Use an offer instead. Nothing was changed.", 409],
   OFFER_HELD: ["This business holds an offer, and only one discount can be used at a time. Nothing was changed.", 409],
   ONE_PER_YEAR: ["This business used an offer in the last 12 months. Only one discount a year can be used. Nothing was changed.", 409],
+  DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
 };
 export const DISCOUNT_SHOW = ["all", "discounted", "pending_approval", "differs", "no_plan"] as const;
 export const DISCOUNT_DECISIONS = ["approve", "decline"] as const;
+export const YEARLY_OFFER_RULES = ["refuse", "first_month_equivalent"] as const;
 export const DISCOUNT_NOTE_MAX = 500;
 
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
@@ -491,16 +493,20 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
   const discountPolicySave = async () => {
     const p: Json = {};
-    for (const [field, key] of [["offerWithSetupDiscount", "offer_with_setup_discount"], ["setupCountsOnePerYear", "setup_counts_one_per_year"]] as const) {
+    for (const [field, key] of [["offerWithSetupDiscount", "offer_with_setup_discount"], ["setupCountsOnePerYear", "setup_counts_one_per_year"],
+                                ["offerApprovalAtOffer", "offer_approval_at_offer"], ["foreverOffersAllowed", "forever_offers_allowed"]] as const) {
       if (fields[field] === undefined) continue;
       if (typeof fields[field] !== "boolean") throw new InputError("Each rule is on or off");
       p[key] = fields[field];
     }
-    if (fields.approvalAboveBp !== undefined) {
-      const bp = fields.approvalAboveBp;
-      if (typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > DISCOUNT_BP_MAX) throw new InputError("The approval limit must be a whole number of basis points from 0 to 10000");
-      p.approval_above_bp = bp;
+    for (const [field, key, min, max] of [["approvalAboveBp", "approval_above_bp", 0, DISCOUNT_BP_MAX], ["approvalExpireDays", "approval_expire_days", 1, 90],
+                                          ["adminDailyDiscountLimit", "admin_daily_discount_limit", 0, 1000]] as const) {
+      if (fields[field] === undefined) continue;
+      const n = fields[field];
+      if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max) throw new InputError(`That number must be a whole number from ${min} to ${max}`);
+      p[key] = n;
     }
+    if (fields.yearlyOfferRule !== undefined) p.yearly_offer_rule = oneOf(fields.yearlyOfferRule, YEARLY_OFFER_RULES, null, "yearly offer rule");
     if (!Object.keys(p).length) throw new InputError("Nothing to change");
     return await pricingWrite("zella_admin_discount_policy_save", { p });
   };

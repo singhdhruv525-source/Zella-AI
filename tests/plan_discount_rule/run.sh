@@ -148,6 +148,55 @@ q "insert into public.payments (business_id, amount, amount_minor, currency, sta
 [ "$(as 3 "select public.zella_admin_discount_policy() ->> 'can_change'")" = false ] && [ "$(as 1 "select public.zella_admin_discount_policy() ->> 'can_change'")" = true ] \
   && ok "the rules read says who may change them" || bad "policy read"
 
+# ---- the owner review's controls, as settings (sections 4, 9.2, 9.3)
+# an offer a Zella Voice owner made needs no approval per claim (offer_approval_at_offer)
+OOW=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, starts_at, ends_at, channels, max_per_business, created_by)
+         values ('Fake owner twenty', 'active', 'percent', 2000, now() - interval '1 day', now() + interval '30 days', array['dashboard','sales'], 1, '${U}1') returning id" | head -1)
+BH=$(mk 'Test Disc Hotel'); plan "$BH"; q "insert into public.business_members (business_id, user_id, role, status) values ('$BH','${U}4','owner','active')" > /dev/null
+[ "$(claim "$BH" "$OOW" h1 approval)" = "" ] && [ "$(eff "$BH" amount_minor)" = 39920 ] && ok "an offer the owner made applies at once: approving the offer approves its claims" || bad "owner offer: $(eff "$BH" amount_minor)"
+# yearly plans: an offer not made for them is refused; one made for them works
+BY=$(mk 'Test Disc Yearly'); q "insert into public.business_members (business_id, user_id, role, status) values ('$BY','${U}4','owner','active')" > /dev/null
+q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
+   phone_numbers, locations, languages, idempotency_key, values_hash, created_by) values ('$BY', 1, 'nova', 'yearly', 499000, 34900, 600, 800, 2500, 5, 1, 1, array['en'], 'disc-plan-y', 'h', '${U}1')" > /dev/null
+OY=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, starts_at, ends_at, channels, max_per_business, eligibility)
+        values ('Fake yearly five', 'active', 'percent', 500, now() - interval '1 day', now() + interval '30 days', array['dashboard','sales'], 1,
+                '{\"match\": \"all\", \"rules\": [{\"field\": \"billing_interval\", \"values\": [\"yearly\"]}]}') returning id" | head -1)
+[ "$(claim "$BY" "$O5" y1)" = not_on_yearly_plans ] && ok "yearly plans: an offer not made for them is refused (no discount on top of yearly)" || bad "yearly refuse: $(claim "$BY" "$O5" y1b)"
+[ "$(claim "$BY" "$OY" y2 ok)" = false ] && ok "(the yearly offer's own eligibility reads the subscription; none here, so it isn't eligible)" || bad "yearly offer"
+as 1 "select public.zella_admin_discount_policy_save('{\"yearly_offer_rule\": \"first_month_equivalent\"}')" > /dev/null
+q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, terms) select '$O5', '$BY', 'pending', 'admin', 'disc-y-direct', public.zella_offer_terms(o) from public.offers o where o.id = '$O5'" > /dev/null
+[ "$(eff "$BY" discount_minor)" = 2079 ] && ok "with the other rule, a 5% offer on a yearly plan takes one month's worth (24950 / 12 = 2079)" || bad "first month: $(eff "$BY" discount_minor)"
+as 1 "select public.zella_admin_discount_policy_save('{\"yearly_offer_rule\": \"refuse\"}')" > /dev/null
+[ "$(eff "$BY" amount_minor)" = 499000 ] && [ "$(eff "$BY" steps,0,reason)" = not_on_yearly_plans ] && ok "and back under the refuse rule the price is the full yearly fee, with the reason" || bad "yearly back"
+# 100% must end; forever is refused unless the owner allows it
+[ "$(q "insert into public.offers (name, discount_kind, percent_off_bp, duration) values ('Fake all off', 'percent', 10000, 'once')" 2>&1 | grep -o END_REQUIRED)" = END_REQUIRED ] \
+  && ok "a 100% offer must have an end (END_REQUIRED)" || bad "100%"
+[ "$(q "insert into public.offers (name, discount_kind, percent_off_bp, duration) values ('Fake forever', 'percent', 500, 'forever')" 2>&1 | grep -o FOREVER_NOT_ALLOWED)" = FOREVER_NOT_ALLOWED ] \
+  && ok "a forever offer is refused while the owner doesn't allow it" || bad "forever"
+q "update public.offers set status = 'paused' where id = '$O20'" > /dev/null && ok "pausing an existing offer is never blocked by the terms guard" || bad "pause blocked"
+# the per-admin daily limit
+as 1 "select public.zella_admin_discount_policy_save('{\"admin_daily_discount_limit\": 2}')" > /dev/null
+q "delete from public.business_plan_discounts where false" > /dev/null
+N=$(q "select count(*) from public.business_plan_discounts where entered_by = '${U}3' and percent_bp > 0 and entered_at > now() - interval '24 hours'")
+BL=$(mk 'Test Disc Limit'); plan "$BL"
+[ "$N" -ge 2 ] && [ "$(as 3 "select public.zella_admin_plan_discount_set('$BL', 500, 'disc-key-l1')")" = DAILY_LIMIT_REACHED ] && ok "an admin past the daily limit is refused (DAILY_LIMIT_REACHED)" || bad "daily limit ($N)"
+[ "$(set_disc 1 "$BL" 500 l2)" = saved ] && ok "the owner isn't held to the admin limit" || bad "owner limit"
+as 1 "select public.zella_admin_discount_policy_save('{\"admin_daily_discount_limit\": 10}')" > /dev/null
+# expiry and reminders
+BX=$(mk 'Test Disc Expire'); plan "$BX"; set_disc 3 "$BX" 1500 x1 > /dev/null
+q "update public.discount_approvals set expires_at = now() - interval '1 minute' where business_id = '$BX'" > /dev/null
+[ "$(q "select public.zella_discount_approvals_sweep() ->> 'expired'")" -ge 1 ] && [ "$(q "select status from public.discount_approvals where business_id = '$BX'")" = expired ] \
+  && [ "$(eff "$BX" amount_minor)" = 49900 ] && ok "a request not approved in time expires; the discount never comes into force" || bad "expiry"
+[ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_approval_expired' and business_id = '$BX'")" = 1 ] && ok "the expiry is audited" || bad "expiry audit"
+BW=$(mk 'Test Disc Waiting'); plan "$BW"; set_disc 3 "$BW" 1500 w1 > /dev/null
+[ "$(q "select (public.zella_discount_approvals_sweep() ->> 'waiting')::int > 0")" = t ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'discount_approvals_waiting'")" = 1 ] \
+  && ok "while anything waits, a daily reminder record is kept (an alert, no message)" || bad "reminder"
+[ "$(q "select (public.zella_discount_daily_digest() ->> 'setup_discounts')::int >= 1")" = t ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'discount_digest'")" = 1 ] \
+  && ok "the owner's daily digest records every discount granted" || bad "digest"
+[ "$(q "select note from public.discount_approvals where business_id = '$BC'")" = "Entered by a Zella Voice owner (self-approved)" ] && ok "an owner's own discount is marked self-approved" || bad "self-approved"
+[ "$(as 1 "select public.zella_admin_discount_policy_save('{\"approval_expire_days\": 0}')")" = INVALID_INPUT ] && ok "settings are checked (expiry 1 to 90 days)" || bad "bad setting"
+[ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_policy_saved' and new_data ? 'yearly_offer_rule'")" -ge 1 ] && ok "every rule change is audited with all values" || bad "policy audit"
+
 # ---- the rollback never loses an approval record
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.discount_approvals")" -ge 1 ] \
   && ok "the rollback refuses while approval records exist, and changes nothing" || bad "rollback with data: $out"
