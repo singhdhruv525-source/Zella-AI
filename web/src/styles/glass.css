@@ -60,6 +60,7 @@ html[data-zella-theme="glass"]:has(.ba-root, .owner-app) {
   --zella-live-ink: #FF9B85;
   --zella-on-danger: #2A0E0A;
   --zella-scrim: rgba(0, 0, 0, 0.55);
+  --zella-pop-surface: #1D1F27; --zella-pop-alt: #252833;
   --zella-pop-core-tint: #1C2A3B; --zella-pop-core-deep: #3E5F86; --zella-pop-core-ink: #CFE2F6;
   --zella-pop-nova-tint: #271F3B; --zella-pop-nova-deep: #5B4A8E; --zella-pop-nova-ink: #DCD0F7;
   --zella-pop-apex-tint: #3A2718; --zella-pop-apex-deep: #8A5530; --zella-pop-apex-ink: #F8D6BC;

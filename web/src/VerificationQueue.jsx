@@ -236,7 +236,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
       )}
 
       {verifying && (
-        <Popup size="dialog" tint="cust" icon="verified" title="Mark this document verified?" describedBy="vq-verify-body" busy={Boolean(busy)} onClose={closeDialog}
+        <Popup size="dialog" tint="cust" icon="verified" title="Mark this document verified?" describedBy="vq-verify-body" dialogKey="verify" busy={Boolean(busy)} onClose={closeDialog}
           footer={<>
             <button type="button" className="zp-btn ghost" data-autofocus onClick={closeDialog} disabled={Boolean(busy)}>Cancel</button>
             <span className="zp-sp" />
@@ -244,17 +244,17 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
               {busy ? <Saving>Verifying</Saving> : "Confirm: mark verified"}
             </button>
           </>}>
-          <div id="vq-verify-body" className="zp-fg" data-dialog="verify">
+          <div id="vq-verify-body" className="zp-fg">
             <IconRows>
               <IconRow icon="storefront" label="Business" value={verifying.business_name} />
               <IconRow icon="description" label="Document" value={KIND[verifying.kind] ?? verifying.kind} />
               <IconRow icon="attach_file" label="File" value={verifying.file_name} />
+              <IconRow icon="task_alt" label="Action" value={`Mark as verified${verifying.status === "rejected" ? " (replaces the earlier rejection)" : ""}`} />
             </IconRows>
-            <BeforeAfter label="Status" now={verifying.status === "rejected" ? "Rejected" : "Waiting for review"} after="Verified"
-              afterNote={verifying.status === "rejected" ? "Replaces the earlier rejection" : null} />
+            <BeforeAfter label="Status" now={verifying.status === "rejected" ? "Rejected" : "Waiting for review"} after="Verified" />
             <p className="zp-muted">Only confirm after opening the file and checking it. This is recorded in the audit log.</p>
+            {dialogError && <Alert tone="d" title="Not verified">{dialogError}</Alert>}
           </div>
-          {dialogError && <Alert tone="d" title="Not verified">{dialogError}</Alert>}
         </Popup>
       )}
     </section>

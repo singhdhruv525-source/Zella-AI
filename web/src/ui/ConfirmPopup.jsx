@@ -21,7 +21,7 @@ const plainError = (e) => e?.message ?? String(e);
 //     closes the pop-up itself; anything else closes it (UX-2: only after the server confirmed).
 export function ConfirmPopup({
   title, icon = "task_alt", tint, danger = false, eyebrow = null, sub = null, size = "dialog", what = null, children = null,
-  reason = null, word = "", caseless = false, wordMessage = null, check = "disable", mfa = false, ready = true,
+  reason = null, word = "", wordVerb = "confirm", caseless = false, wordMessage = null, check = "disable", mfa = false, ready = true,
   confirmLabel = "Confirm", cancelLabel = "Cancel", busyLabel = "Working", errorText = plainError, after = null,
   onConfirm, onClose,
 }) {
@@ -76,7 +76,7 @@ export function ConfirmPopup({
       <form id={formId} className="zp-fg" onSubmit={(e) => { e.preventDefault(); go(); }}>
         {what && <What items={what} danger={isDanger} />}
         {children}
-        {word && <TypedConfirm word={word} value={typed} onChange={setTyped} caseless={caseless} disabled={busy} />}
+        {word && <TypedConfirm word={word} value={typed} onChange={setTyped} verb={wordVerb} caseless={caseless} disabled={busy} />}
         {reason && (
           <Field label={reason.label ?? "Reason"} icon="chat" hint={reason.hint === undefined ? "Kept in the audit log." : reason.hint}>
             {area

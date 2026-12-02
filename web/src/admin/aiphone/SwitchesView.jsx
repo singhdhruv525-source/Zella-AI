@@ -213,7 +213,7 @@ function SwitchDialog({ dialog, onClose, done }) {
   const scope = q.business_name ? `On, ${q.business_name} only` : "On, every business";
   return (
     <GuardConfirm size={dialog.approve ? "narrow" : "dialog"} tint="calm" icon={dialog.approve ? "bolt" : "block"}
-      title={dialog.approve ? `Approve: switch on ${switchName(q.key)}` : "Decline this request"} tone={dialog.approve ? "" : "danger"} word={dialog.approve ? "ON" : ""}
+      title={dialog.approve ? `Approve: switch on ${switchName(q.key)}` : "Decline this request"} tone={dialog.approve ? "" : "danger"} word={dialog.approve ? "ON" : ""} wordVerb="approve"
       eyebrow={<span>AI and phone, Switches</span>} sub={<Tag tone="w">{`${count} of 2 approvals`}</Tag>}
       reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note" : "Why not"}
       confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={onClose}

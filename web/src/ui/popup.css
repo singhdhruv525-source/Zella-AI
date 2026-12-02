@@ -19,7 +19,7 @@
 }
 /* dark: the plan tints in their deep versions, the surface nearly solid so text over text stays readable */
 html[data-zella-theme="glass"] .zp-layer {
-  --zp-surf: var(--glass-solid, var(--zella-card));
+  --zp-surf: var(--zella-pop-surface); --zp-alt: var(--zella-pop-alt);
   --zp-core: var(--zella-pop-core-tint); --zp-core-d: var(--zella-pop-core-deep); --zp-core-k: var(--zella-pop-core-ink);
   --zp-nova: var(--zella-pop-nova-tint); --zp-nova-d: var(--zella-pop-nova-deep); --zp-nova-k: var(--zella-pop-nova-ink);
   --zp-apex: var(--zella-pop-apex-tint); --zp-apex-d: var(--zella-pop-apex-deep); --zp-apex-k: var(--zella-pop-apex-ink);
@@ -90,7 +90,7 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp-link { all: unset; cursor: pointer; font-weight: 600; font-size: var(--zella-text-base); text-decoration: underline; text-underline-offset: 3px; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; }
 .zp-link:disabled { opacity: 0.5; cursor: not-allowed; }
 .zp-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-:is(.zp-btn, .zp-link, .zp-x, .zp-stp, .zp-ck):focus-visible, .zp-ck:focus-within, .zp-opt:focus-within { outline: 2px solid var(--zp-coral); outline-offset: 2px; }
+:is(.zp-btn, .zp-link, .zp-x, .zp-stp, .zp-ck):focus-visible, .zp-ck:has(input:focus-visible), .zp-opt:has(input:focus-visible) { outline: 2px solid var(--zp-coral); outline-offset: 2px; }
 .zp-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--zp-onmid) 35%, transparent); border-top-color: var(--zp-onmid); animation: zp-spin 0.8s linear infinite; }
 @keyframes zp-spin { to { transform: rotate(360deg); } }
 
@@ -372,3 +372,10 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp :is(.owner-table, .ap-table) :is(th, td) { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--zp-line); }
 .zp :is(.owner-table, .ap-table) th { color: var(--zp-mute); font-weight: 600; background: var(--zp-alt); }
 .zp code { font-family: var(--zella-font-mono); font-size: var(--zella-text-sm); background: var(--zp-alt); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
+
+/* a long name or email in an approval slot stays on one line */
+.zp-appr b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a text box keeps its icon at the first line; no theme paints a second well inside the field */
+.zp-inp:has(textarea) { align-items: flex-start; }
+.zp-inp:has(textarea) > .ba-icon { margin-top: 13px; }
+.zp-layer .zp-inp :is(input, select, textarea) { background: transparent !important; box-shadow: none !important; border: 0 !important; }

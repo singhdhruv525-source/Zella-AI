@@ -126,9 +126,8 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
       eyebrow={<span>AI and phone, Numbers</span>}
       sub={<><Tag tone={tagTone(s.tone)}>{s.word}</Tag><span>{row.business_name}</span></>}
       footer={<>
-        {actions.map((a) => (
-          <button key={a.key} type="button" className={a.key === "release" ? "zp-btn quiet" : "zp-btn ghost"} disabled={Boolean(a.disabled)} title={a.disabled || undefined}
-            onClick={() => onAction({ kind: a.key, row })}>{a.label}</button>
+        {actions.filter((a) => a.key === "pause" || a.key === "resume").map((a) => (
+          <button key={a.key} type="button" className={a.key === "pause" ? "zp-btn quiet" : "zp-btn ghost"} onClick={() => onAction({ kind: a.key, row })}>{a.label}</button>
         ))}
         <span className="zp-sp" />
         {ctx.onOpenBusiness ? <button type="button" className="zp-btn" onClick={() => ctx.onOpenBusiness(row.business_id)}>Open business</button>
@@ -157,6 +156,14 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
         <div className="zp-acts">
           <button type="button" className="zp-btn ghost" aria-disabled={!testOn} disabled={!testOn} onClick={() => onAction({ kind: "test", row })}>Place a setup test call</button>
           {!testOn && <span className="zp-muted">{tests.loading ? "Checking the switch…" : "Setup test calls is off. The owner and the partner switch it on."}</span>}
+        </div>
+      )}
+      {actions.some((a) => a.key === "move" || a.key === "release") && (
+        <div className="zp-acts">
+          {actions.filter((a) => a.key === "move" || a.key === "release").map((a) => (
+            <button key={a.key} type="button" className={a.key === "release" ? "zp-btn quiet sm" : "zp-btn ghost sm"} disabled={Boolean(a.disabled)} title={a.disabled || undefined}
+              onClick={() => onAction({ kind: a.key, row })}>{a.label}</button>
+          ))}
         </div>
       )}
       {blocked && <p className="zp-muted">{blocked.disabled}</p>}

@@ -28,7 +28,7 @@ const pickFocus = (danger) => (box, items) => initialFocus({
 export function Popup({
   size = "narrow", tint = "biz", icon = "info", eyebrow = null, title, titleTag, sub = null, steps = null, step = 0, onStep = null,
   footer = null, preview = null, busy = false, dirty = false, danger = false, closable = true, closeButton = true, role = "dialog",
-  guard = null, scrimCloses = true, onClose, label, describedBy, className = "", bodyClassName = "", children,
+  guard = null, scrimCloses = true, dialogKey, onClose, label, describedBy, className = "", bodyClassName = "", children,
 }) {
   const titleId = useId();
   const [guardOpen, setGuardOpen] = useState(false);
@@ -66,7 +66,7 @@ export function Popup({
   const box = (
     <div className="zp-layer" onMouseDown={(e) => { if (e.target === e.currentTarget && scrimCloses) request(); }}>
       <section ref={ref} tabIndex={-1} role={role} aria-modal="true" aria-labelledby={label ? undefined : titleId} aria-label={label}
-        aria-describedby={describedBy} aria-busy={busy || undefined}
+        aria-describedby={describedBy} aria-busy={busy || undefined} data-dialog={dialogKey}
         className={[popupClass({ size, tint }), steps ? "has-steps" : "", className].filter(Boolean).join(" ")}
         style={dy ? { "--zp-drag": `${dy}px` } : undefined}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
