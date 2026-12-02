@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  COMPACT_AT, EXPAND_UNDER, compactNext, fadeEdges, flatTabs, foldActions, rowScrollTarget, stepName, tabMove, tabName,
+  COMPACT_AT, EXPAND_UNDER, compactNext, reserveFor, fadeEdges, flatTabs, foldActions, rowScrollTarget, stepName, tabMove, tabName,
 } from "../src/ui/topTabsLogic.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -30,6 +30,22 @@ test("a page too short to stay scrolled once the header shrinks never compacts (
   assert.equal(compactNext(false, 60, { spare: 400, shrink: 90 }), true);
   // once compact, only the scroll position decides
   assert.equal(compactNext(true, 20, { spare: 30, shrink: 90 }), true);
+});
+
+test("compacting never moves the content: the header keeps the height it gave up as space below it", () => {
+  // without this the browser's scroll anchoring pulled the page back by the shrink (120 px to 5), under 8 px, and the
+  // header flipped between full and compact dozens of times a second on a phone
+  assert.equal(reserveFor(242, 126), 116);
+  assert.equal(reserveFor(242, 242), 0);
+  assert.equal(reserveFor(0, 126), 0, "not measured yet: nothing reserved");
+  assert.equal(reserveFor(120, 130), 0, "never negative");
+  const css = src("ui/topTabs.css");
+  assert.match(css, /\.zt\.is-compact \{[^}]*margin-bottom: calc\(var\(--zt-gap, var\(--zella-space-4\)\) \+ var\(--zt-reserve, 0px\)\);/);
+  assert.match(css, /html:has\(\.zt\) \{ overflow-anchor: none; \}/);
+  // a page that sets its own gap sets --zt-gap, never margin-bottom, so the reserve always applies
+  assert.doesNotMatch(src("PlansPage.css") + src("CreateBusinessWizard.css") + src("settings/settings.css") + src("IndustryConfiguration.css"), /\.zt\b[^{]*\{[^}]*margin-bottom/);
+  const shell = src("ui/TopTabs.jsx");
+  assert.match(shell, /el\.style\.setProperty\("--zt-reserve", `\$\{reserveFor\(/);
 });
 
 // ---------------------------------------------------------------- keyboard

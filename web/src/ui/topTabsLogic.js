@@ -14,6 +14,11 @@ export function compactNext(prev, y, { spare = Infinity, shrink = 0 } = {}) {
   return y > COMPACT_AT && spare - shrink > COMPACT_AT;
 }
 
+// The space a compact header keeps below itself (px): the height it gave up, so the content under it never moves when it
+// compacts. Without it the browser's scroll anchoring pulled the page back by the shrink, under 8 px, and the header
+// flipped between full and compact many times a second. full: its height when full (0 until measured).
+export const reserveFor = (full, current) => Math.max(0, Math.round(full - current));
+
 // The tabs of every group in the order shown, each with its group's key: the keyboard moves through this list
 export const flatTabs = (groups) => (groups ?? []).flatMap((g) => (g.tabs ?? []).map((t) => ({ ...t, group: g.key })));
 

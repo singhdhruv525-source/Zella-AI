@@ -58,17 +58,40 @@ async function keyboard(p, list, name) {
   return n;
 }
 
+// Waits for the real state, never a fixed time: the scroll position the check asked for (or the page's end) and the
+// header's class settled for 600 ms. Returns how many times the class changed in the second after the scroll (a header
+// that loops between full and compact changes it dozens of times).
+async function scrollSettled(p, y) {
+  return p.evaluate((v) => new Promise((res) => {
+    const zt = document.querySelector(".zt"); let flips = 0, last = performance.now();
+    const mo = new MutationObserver(() => { flips++; last = performance.now(); });
+    mo.observe(zt, { attributes: true, attributeFilter: ["class"] });
+    window.scrollTo(0, v);
+    const start = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      if (now - start >= 1000 && now - last >= 600) { mo.disconnect(); res(flips); } else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), y);
+}
 async function stickyChecks(p, name) {
-  await scrollTo(p, 0);
+  // the page must be long enough to compact: wait for its content (the loaded section), not a timeout
+  await p.waitForFunction(() => document.documentElement.scrollHeight - innerHeight > 600);
+  await scrollSettled(p, 0);
   check(`${name}: full header at the top`, (await compact(p)) === false);
-  await scrollTo(p, 120);
+  const contentTop = () => p.evaluate(() => Math.round(document.querySelector(".zt").nextElementSibling.getBoundingClientRect().top + scrollY));
+  const before = await contentTop();
+  const flips = await scrollSettled(p, 120);
+  const dbg = await p.evaluate(() => [Math.round(window.scrollY), document.documentElement.scrollHeight - innerHeight, Math.round(document.querySelector(".zt").getBoundingClientRect().top), getComputedStyle(document.querySelector(".zt")).top].join(" "));
   const pinned = await p.evaluate(() => { const r = document.querySelector(".zt").getBoundingClientRect(); const top = parseFloat(getComputedStyle(document.querySelector(".zt")).top) || 0; return Math.abs(r.top - top) < 2; });
-  const dbg = await p.evaluate(() => [Math.round(window.scrollY), document.documentElement.scrollHeight - innerHeight, Math.round(document.querySelector(".zt").getBoundingClientRect().top), getComputedStyle(document.querySelector(".zt")).top, Math.round(document.querySelector(".zt").offsetHeight)].join(" "));
   check(`${name}: past 48 px the header compacts and pins`, (await compact(p)) === true && pinned, dbg);
-  await scrollTo(p, 30);
-  check(`${name}: between 8 and 48 px it stays compact (no flicker)`, (await compact(p)) === true);
-  await scrollTo(p, 0);
-  check(`${name}: under 8 px the full header returns`, (await compact(p)) === false);
+  check(`${name}: compacting changes the header once, never back and forth`, flips === 1, `${flips} changes`);
+  check(`${name}: compacting doesn't move the content or the scroll`, (await contentTop()) === before && (await p.evaluate(() => Math.round(scrollY))) === 120, `${before} to ${await contentTop()}`);
+  const stay = await scrollSettled(p, 30);
+  check(`${name}: between 8 and 48 px it stays compact (no flicker)`, (await compact(p)) === true && stay === 0, `${stay} changes`);
+  const back = await scrollSettled(p, 0);
+  check(`${name}: under 8 px the full header returns`, (await compact(p)) === false && back === 1, `${back} changes`);
 }
 
 const views = [];   // [file, path-or-fn] for screenshots

@@ -14,34 +14,50 @@ import { Icon } from "../BusinessUI";
 import ManageMenu from "../business/ManageMenu";
 import { useMedia } from "../admin/spaces/media.js";
 import { PHONE_QUERY } from "../navigation/phoneTabs.js";
-import { compactNext, fadeEdges, flatTabs, foldActions, rowScrollTarget, stepName, tabMove, tabName } from "./topTabsLogic.js";
+import { compactNext, reserveFor, fadeEdges, flatTabs, foldActions, rowScrollTarget, stepName, tabMove, tabName } from "./topTabsLogic.js";
 
 const TINTS = ["biz", "core", "nova", "apex", "cust", "calm", "ind"];
 
-// Whether the page has scrolled the header compact (window scroll; the admin page scrolls the window)
+// Whether the page has scrolled the header compact (window scroll; the admin page scrolls the window). While compact the
+// header keeps the height it gave up as space below it (--zt-reserve), so the content never moves: the page's height and
+// scroll position stay what the person made them, and only their scrolling changes the state (no flicker, no loop).
 function useCompact(ref) {
   const [compact, setCompact] = useState(false);
-  const heights = useRef({ full: 0, compact: 0 });
+  const state = useRef({ compact: false, full: 0 });
   useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
     let frame = 0;
+    const reserve = () => {
+      const h = state.current;
+      if (!h.compact) h.full = el.offsetHeight;
+      el.style.setProperty("--zt-reserve", `${reserveFor(h.compact ? h.full : 0, el.offsetHeight)}px`);
+    };
     const check = () => {
       frame = 0;
-      const el = ref.current;
-      if (!el) return;
       const doc = document.documentElement;
-      setCompact((prev) => {
-        const h = heights.current;
-        if (prev) h.compact = el.offsetHeight; else h.full = el.offsetHeight;
-        const shrink = h.full - (h.compact || Math.round(h.full * 0.55));
-        return compactNext(prev, window.scrollY, { spare: doc.scrollHeight - window.innerHeight, shrink });
-      });
+      const next = compactNext(state.current.compact, window.scrollY, { spare: doc.scrollHeight - window.innerHeight });
+      if (next === state.current.compact) return;
+      state.current.compact = next;
+      setCompact(next);
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(check); };
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reserve);
+    ro?.observe(el);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
+    reserve();
     check();
-    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); if (frame) cancelAnimationFrame(frame); };
+    return () => { ro?.disconnect(); window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); if (frame) cancelAnimationFrame(frame); };
   }, [ref]);
+  // the reserve follows the class in the same frame, before the browser lays out the shorter header
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const h = state.current;
+    if (!compact) { el.style.setProperty("--zt-reserve", "0px"); return; }
+    el.style.setProperty("--zt-reserve", `${reserveFor(h.full, el.offsetHeight)}px`);
+  }, [compact, ref]);
   return compact;
 }
 

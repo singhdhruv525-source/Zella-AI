@@ -256,7 +256,7 @@
    band and the plan picker in its actions, then one plan's facts at the full width. Read only. Tokens only. No card uses
    the selection tint unless it is chosen. */
 .pr-page { display: grid; gap: 12px; margin-top: 12px; min-width: 0; }
-.pr-page > .zt { margin-bottom: 0; }
+.pr-page > .zt { --zt-gap: 0px; }
 .pr-head-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pr-chips { margin: 0; }
 .zt-band .pr-chips .pd-chip { min-height: 44px; }
