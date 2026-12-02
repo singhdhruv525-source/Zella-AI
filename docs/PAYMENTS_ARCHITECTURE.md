@@ -555,6 +555,15 @@ this business to `zella_stripe_grant_extra_line`, anything else to the plan chan
 and not ended (BIL-4). A downgrade schedule keeps the extra items in both phases. Failed monthly bills follow §6.3 for
 the whole account (BIL-6); a live call is never cut (BIL-5).
 
+**Admin and Payments reads (`sql/zella_billing_admin_reads.sql`).** `zella_admin_business_billing(business)` gives one
+business's plan, extra lines (kind, unit price, quantity, ending), monthly total, card and every paid extra request with
+its state (`requested` = waiting for the owner or the partner, `waiting_for_confirm` = the business owner,
+`waiting_for_payment`, `failed` + reason code, `added`, `expired` = not paid in 7 days, nothing added, `declined`,
+`cancelled`, `dry_run`) and `can_decide` (the owner or the partner, never on their own request).
+`zella_admin_billing_payments(business, state, limit, offset)` is the Payments list: invoices with their lines, plus
+`waiting_for_payment` and `expired_nothing_added`, newest first, at most 200 a page. `zella_owner_billing_card(business)`
+gives the business owner's card for the confirm card: "Visa ending 4242", or "No card on file" (brand and last 4 only).
+
 **The business owner's confirm screen (CRM, not built; look approved separately).** RPCs, all for the business owner
 only (`zella_onboarding_authorize`: active owner, two step sign in; confirm, retry, refresh and cancel need a code
 verified session): `zella_owner_extra_lines(business)` (read), `zella_owner_extra_line_confirm(business, line)`,
