@@ -2412,6 +2412,8 @@ AA11; the settings order platform → industry → business → location → rec
 | `sql/zella_location_pilot.sql` | the LO14 pilot: the live switch `locations_pilot_enabled` (on needs the owner and the partner) and the one pilot business, named by the owner or the partner: Apex, known non-regulated industry, 14 days after the migration |
 | `sql/zella_location_lifecycle.sql` | allowance from the business's plan and the price list (LO1, LO2), add, paid extra requests approved by the owner or the partner (AA1, AA3), rename, pause, resume, main, close (owner, typed name), 30 day number hold (LO13), metered extra days (LO5), downgrade refusal (LO6) |
 | `sql/zella_location_go_live.sql` | the ten step go-live checklist per location (AA11), owner sign-off, setup test calls behind the `setup_test_calls_enabled` live switch (AA6) |
+| `sql/zella_location_book_anyway.sql` | AA17: "book anyway" off by default; only the business owner turns it on (`zella_book_anyway_set`, audited); while off an attempt is checked like any booking (SLOT_TAKEN); while on each use is recorded in `book_anyway_uses` (who, when, which booking) and only that booking's reservation may overlap |
+| `sql/zella_location_time_zone.sql` | REQ-LOC-07: `zella_appointment_time_zone(appointment)`, the location's time zone when set there, otherwise the business's; the one function reminder planning and contact hours call (not yet called: the business-level planner is PR #168) |
 
 Functions the screens call: `zella_locations_list`, `zella_location_settings`, `zella_location_setting_set`,
 `zella_location_setting_reset`, `zella_member_locations`, `zella_member_locations_set`, `zella_location_allowance`,
@@ -2419,21 +2421,21 @@ Functions the screens call: `zella_locations_list`, `zella_location_settings`, `
 `zella_location_rename`, `zella_location_pause`, `zella_location_resume`, `zella_location_make_main`,
 `zella_location_close`, `zella_location_number_holds`, `zella_location_number_decide`, `zella_location_extra_days`,
 `zella_location_go_live_state`, `zella_location_signoff`, `zella_location_test_call_request`, `zella_location_go_live`,
-`zella_location_pilot_state`, `zella_location_pilot_set`, `zella_reservation_conflicts`. Business owners and admins act
+`zella_location_pilot_state`, `zella_location_pilot_set`, `zella_reservation_conflicts`, `zella_book_anyway_set`,
+`zella_book_anyway_uses`. Business owners and admins act
 by role; platform admins act with `businesses.manage` (reads `businesses.view`), a two step sign in and a reason;
 everything is audited.
 
 Not built yet (each needs the pilot and, for the voice path, the evaluation set, `AI-15`): the call path answering as
 the called number's location (hours, greeting, transfers, availability, LO3, LO4); staff linked to locations (the
 staff step counts the business's staff); location limits enforced on appointments, calls and callbacks for limited
-members (only the locations tables honour them today); location time zones in reminders and contact hours
-(REQ-LOC-07); the worker that places a setup test call; the contract step making `location_id` required (DB-6).
+members (only the locations tables honour them today); calling `zella_appointment_time_zone` from the reminder
+planner and contact hours (PR #168, at merge); the worker that places a setup test call; the contract step making
+`location_id` required (DB-6). Restaurant tables keep their own guard (`zella_tables_free` under the per-business booking
+lock, tested with two bookings racing for one table); they have no exclusion constraint of their own.
 
-Open questions for the owner (not decided by the build):
-- The existing "book anyway" team override (`metadata.allow_overlap`, any member who can edit) is kept and does not
-  block in `resource_reservations`; `REQ-APT-ISO-06` and `DB-9` say an override exists only when the owner enables it.
-- LO6 says a downgrade waits until the business closes or pauses locations, while the approved design counts a paused
-  location; the build counts paused locations, so only closing lowers the count.
+Decided by the owner (2 Dec 2026): AA17, "book anyway" is off by default and only the business owner turns it on, each
+use recorded; AA18, a paused location still counts against the plan and still bills.
 
 ## 27. Role and permission matrix (business roles)
 

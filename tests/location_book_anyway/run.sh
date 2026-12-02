@@ -1,0 +1,66 @@
+#!/bin/bash
+# AA17 (sql/zella_location_book_anyway.sql): "book anyway" is off by default; only the business owner turns it on, with
+# a reason, audited; while off an attempt is refused like any double booking; while on each use is recorded (who, when,
+# which booking); another business is never affected (TEN-7). Exact rollback (DB-4).
+set -u
+. "$(dirname "$0")/../locations/lib.sh"
+loc_build ${ZT_DB:-zloc_bookanyway}
+M=zella_location_book_anyway
+loc_people
+BA=$(mkbiz 'Test Acme Salons'); BB=$(mkbiz 'Test Other Salon')
+member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null; member "$BA" "${U}03" manager > /dev/null; member "$BA" "${U}04" staff > /dev/null
+member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
+SA=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Sam') returning id" | head -1)
+SB=$(q "insert into public.staff_members (business_id, name) values ('$BB', 'Sam B') returning id" | head -1)
+T0="date_trunc('hour', now()) + interval '3 days'"
+for f in zella_locations zella_location_reservations; do apply $f || { bad "needs $f"; loc_done; exit 1; }; done
+# an overlap placed before this file by the team (allowed then): must stay
+q "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Old 1', '$SA', $T0 + interval '50 hours', $T0 + interval '51 hours')" > /dev/null
+as "${U}01" "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$BA', 'Old 2', '$SA', $T0 + interval '50 hours', $T0 + interval '51 hours', '{\"allow_overlap\":true}')" > /dev/null
+[ "$(q "select count(*) from public.appointments where title like 'Old %'")" = 2 ] || bad "fixture: the old override did not save"
+BEFORE=$(snapshot)
+apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
+AFTER=$(snapshot)
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly (the reservation sync as it was)" || bad "rollback: $(rollback_err $M)"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+[ "$(q "select count(*) from public.book_anyway_uses where kind = 'existing'")" = 1 ] && ok "the overlap that already existed is recorded once as existing; nothing is cancelled" || bad "existing"
+q "update public.appointments set status = 'confirmed' where title = 'Old 2'" > /dev/null 2>&1 && ok "and it can still be edited without being refused" || bad "existing edit refused"
+
+book() { as "$1" "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$2', '$3', '$4', $T0 + interval '$5 hours', $T0 + interval '$5 hours' + interval '1 hour', '$6') returning id"; }
+book "${U}01" "$BA" First "$SA" 10 '{}' > /dev/null
+# ---- off by default: an attempt is refused like any double booking
+[ "$(as "${U}01" "select public.zella_book_anyway_uses('$BA') ->> 'book_anyway'")" = false ] && ok "book anyway starts off for every business" || bad "default"
+[ "$(book "${U}01" "$BA" Over "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "while off, the owner's own book anyway attempt is refused: SLOT_TAKEN" || bad "off owner"
+[ "$(book "${U}02" "$BA" Over "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "while off, an admin's attempt is refused too" || bad "off admin"
+[ "$(q "select count(*) from public.book_anyway_uses where kind = 'used'")" = 0 ] && ok "nothing is recorded for a refused attempt" || bad "recorded while off"
+# ---- only the business owner turns it on (wrong roles, other business, platform)
+for who in 02 03 04 06 11; do [ "$(as "${U}$who" "select public.zella_book_anyway_set('$BA', true, 'We need it')")" = NOT_ALLOWED ] || bad "person $who turned it on"; done
+ok "an admin, a manager, staff, and the owner and admin of another business can't turn it on (5 refused)"
+[ "$(as "${U}07" "select public.zella_book_anyway_set('$BA', true, 'Platform')" aal2)" = NOT_ALLOWED ] && ok "a Zella Voice platform owner can't either (AA17: the business owner only)" || bad "platform"
+[ "$(as "${U}01" "select public.zella_book_anyway_set('$BA', true, '')")" = REASON_REQUIRED ] && ok "turning it on needs a reason" || bad "reason"
+[ "$(as "${U}01" "select public.zella_book_anyway_set('$BA', true, 'Double booked clients at the front desk') ->> 'book_anyway'")" = true ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'booking.book_anyway_on' and business_id = '$BA'")" = 1 ] && ok "the business owner turns it on; audited" || bad "on"
+# ---- on: each use recorded
+OV=$(book "${U}02" "$BA" Over "$SA" 10 '{"allow_overlap":true}')
+[ -n "$(echo "$OV" | grep -E '^[0-9a-f-]{36}$')" ] && ok "while on, an admin books over another appointment" || bad "on use: $OV"
+[ "$(q "select used_by || '|' || kind || '|' || (used_at > now() - interval '1 minute') from public.book_anyway_uses where appointment_id = '$OV'")" = "${U}02|used|true" ] \
+  && ok "the use is recorded: who, when, which booking" || bad "record"
+[ "$(q "select count(*) from public.audit_logs where action = 'booking.book_anyway_used' and entity_id = '$OV'")" = 1 ] && ok "and audited" || bad "use audit"
+[ "$(q "select bool_and(overlap_allowed) from public.resource_reservations where appointment_id = '$OV'")" = t ] && ok "its reservation is the one allowed to overlap" || bad "reservation"
+[ "$(as "${U}03" "update public.appointments set start_time = start_time + interval '15 minutes', end_time = end_time + interval '15 minutes' where id = '$OV'")" = SLOT_TAKEN ] \
+  && ok "moving it later without book anyway is checked again: refused" || bad "move"
+[ "$(q "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$BA', 'Server', '$SA', $T0 + interval '10 hours', $T0 + interval '11 hours', '{\"allow_overlap\":true}')" 2>&1 | grep -o SLOT_TAKEN)" = SLOT_TAKEN ] \
+  && ok "a server caller still can't use it (only a person who can edit)" || bad "server"
+[ "$(as "${U}01" "select jsonb_array_length(public.zella_book_anyway_uses('$BA') -> 'items')")" = 2 ] && ok "the owner reads the uses" || bad "read uses"
+[ "$(as "${U}06" "select public.zella_book_anyway_uses('$BA')")" = NOT_ALLOWED ] && ok "another business can't read them" || bad "cross read"
+# ---- the other business is untouched
+book "${U}06" "$BB" First "$SB" 10 '{}' > /dev/null
+[ "$(book "${U}06" "$BB" Over "$SB" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "Acme turning it on changes nothing for another business: its attempt is refused" || bad "cross effect"
+# ---- off again
+as "${U}01" "select public.zella_book_anyway_set('$BA', false, 'Back to normal')" > /dev/null
+[ "$(book "${U}01" "$BA" Over2 "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "turned off again, attempts are refused at once" || bad "off again"
+[ "$(q "select count(*) from pg_class where relname in ('business_book_anyway','book_anyway_uses') and relrowsecurity")" = 2 ] && ok "row security on both tables, no client grants" || bad "rls"
+[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a person has used it (DB-4)" || bad "rollback not blocked"
+loc_done

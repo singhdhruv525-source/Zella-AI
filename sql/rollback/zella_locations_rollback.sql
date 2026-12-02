@@ -32,7 +32,8 @@ declare f record; t text; v boolean;
   }';
 begin
   if to_regclass('public.resource_reservations') is not null or to_regclass('public.location_requests') is not null
-     or to_regclass('public.location_go_live_checks') is not null or to_regclass('public.location_pilot') is not null then
+     or to_regclass('public.location_go_live_checks') is not null or to_regclass('public.location_pilot') is not null
+     or to_regprocedure('public.zella_appointment_time_zone(uuid)') is not null then
     raise exception 'ROLLBACK_ORDER: roll back the later locations files first';
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop

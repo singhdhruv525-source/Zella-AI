@@ -137,6 +137,15 @@ q "update public.locations set status = 'active', went_live_at = now() - interva
 [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', (now() - interval '30 days')::date, now()::date) -> 'items' -> 0 ->> 'days'")" = 11 ] && ok "an extra live for 10 days counts 11 calendar days so far, by the day (LO5)" || bad "days"
 [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', now()::date, now()::date) ->> 'charged'")" = false ] && ok "it is metered only: nothing is charged (payments off)" || bad "charged"
 [ "$(as "${U}02" "select public.zella_location_extra_days('$BA', now()::date, now()::date)")" = NOT_ALLOWED ] && ok "a business admin can't read billing days (TEN-9)" || bad "admin days"
+# AA18: a paused location still counts against the plan and still bills
+U0=$(al "${U}01" "$BA" used)
+as "${U}01" "select public.zella_location_pause('$LHB', null, 'Closed for repairs')" > /dev/null
+[ "$(q "select status from public.locations where id = '$LHB'")" = paused ] && [ "$(al "${U}01" "$BA" used)" = "$U0" ] \
+  && ok "AA18: pausing the paid extra leaves the count unchanged ($U0 used): a paused location counts against the plan" || bad "AA18 count"
+[ "$(q "select count(*) from public.location_extra_periods where location_id = '$LHB' and ends_at is null")" = 1 ] \
+  && [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', (now() - interval '30 days')::date, now()::date) -> 'items' -> 0 ->> 'days'")" = 11 ] \
+  && ok "AA18: while paused its metered days keep running (still billed)" || bad "AA18 billing"
+as "${U}01" "select public.zella_location_resume('$LHB')" > /dev/null
 R=$(as "${U}01" "select public.zella_location_close('$LHB', 'Harbor', 'Did not work out') ->> 'extra_ends_at'")
 [ -n "$R" ] && [ "$(q "select ends_at > now() from public.location_extra_periods where location_id = '$LHB'")" = t ] && ok "closing an extra ends its days at the end of the period, not today (LO5)" || bad "extra end: $R"
 

@@ -29,7 +29,7 @@
 -- zella_appointment_holds_time (live). Creates the btree_gist extension in schema extensions when it is missing.
 -- Who can do what after it: nobody writes reservations directly (no grants); members of a business read their own.
 -- Version guard (DB-3): sql/zella_locations.sql must be applied; every function here must be absent or exactly this
--- file's. Safe to run twice. Production note: the (business_id, id) keys and the gist indexes are built in the approved
+-- file's (or, for zella_reservation_sync, sql/zella_location_book_anyway.sql's, which is kept). Safe to run twice. Production note: the (business_id, id) keys and the gist indexes are built in the approved
 -- window. Verify: tests/location_reservations/run.sh. Rollback: sql/rollback/zella_location_reservations_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
@@ -51,7 +51,8 @@ begin
     raise exception 'VERSION_MISMATCH: a different resource_reservations table already exists';
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
-    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
+       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = '6dd65e1ebbd6781492a550760aa59cf8') then   -- AA17's version
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -122,8 +123,13 @@ drop policy if exists resource_reservations_member_read on public.resource_reser
 create policy resource_reservations_member_read on public.resource_reservations for select to authenticated
   using (public.is_business_member(business_id));
 
+-- created here unless sql/zella_location_book_anyway.sql already replaced it (running this file again keeps that version)
+do $outer$ begin
+  if to_regprocedure('public.zella_reservation_sync()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = '6dd65e1ebbd6781492a550760aa59cf8' then return; end if;
+  execute $sql$
 create or replace function public.zella_reservation_sync()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql security definer set search_path = public as $fn$
 declare v_period tstzrange; v_overlap boolean;
 begin
   delete from public.resource_reservations r where r.appointment_id = new.id;
@@ -148,7 +154,9 @@ begin
     raise exception 'SLOT_TAKEN' using detail = 'someone or something in this booking is already booked then', hint = 'Pick another time.';
   end;
   return null;
-end $$;
+end $fn$;
+$sql$;
+end $outer$;
 revoke all on function public.zella_reservation_sync() from public, anon, authenticated;
 drop trigger if exists zella_reservation_sync on public.appointments;
 create trigger zella_reservation_sync after insert or update of business_id, start_time, end_time, staff_id, crew_staff_ids, resource_ids,

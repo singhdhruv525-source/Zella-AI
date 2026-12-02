@@ -13,7 +13,8 @@ declare f record;
     "public.zella_reservation_conflicts(uuid)": "8e9ee3853e3eeb926be6a9cb2fb7900f"
   }';
 begin
-  if to_regclass('public.location_requests') is not null or to_regclass('public.location_go_live_checks') is not null then
+  if to_regclass('public.location_requests') is not null or to_regclass('public.location_go_live_checks') is not null
+     or to_regclass('public.book_anyway_uses') is not null then
     raise exception 'ROLLBACK_ORDER: roll back the later locations files first';
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
