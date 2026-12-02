@@ -1,7 +1,12 @@
 # The admin redesign team (owner's instructions, 1 and 2 Dec 2026)
 
-Every page is worked by this team at the same time. The lead starts all of them together when a page opens and builds
-what they find before moving on.
+Order of work (owner's instruction, 2 Dec 2026): the team works in sequence on each page or project, each step
+building on the one before:
+
+1. Owner controls (the senior admin reviewer): what the owner needs to run it, over its whole lifecycle.
+2. Dashboard design: the layout and how the data shows, from the reviewer's findings.
+3. UX and content: the flows, words and a clickable mock-up for the owner's approval.
+4. The rest: backend and builder, after the owner approves the mock-up; then the lead reviews, tests and opens the PR.
 
 | Role | Plugins | Brief |
 |---|---|---|
