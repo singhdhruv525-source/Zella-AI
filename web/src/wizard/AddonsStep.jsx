@@ -11,7 +11,8 @@ import "../admin/plansOffers.css";
 import { callOwnerFunction } from "./api";
 import { isUnknownAction } from "../businessList.js";
 import { readPriceList } from "../admin/priceList.js";
-import { addonGroups, addonRefusal, quoteView, saveText, selectionList, stepLimit } from "./addonsRules.js";
+import { addonGroups, addonRefusal, numbersNeeded, quoteView, saveText, selectionList, stepLimit, withNumbers } from "./addonsRules.js";
+import NumberPicker from "./NumberPicker";
 
 const newKey = () => `addons-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 const fromQuote = (q) => Object.fromEntries([...(q?.monthly_addons ?? []), ...(q?.one_off_packs ?? [])].filter((l) => !l.included_in_plan).map((l) => [l.code, l.quantity]));
@@ -28,13 +29,16 @@ export function Stepper({ name, value, max, room, onChange }) {
   );
 }
 
-export function QuotePanel({ quote, state, planName }) {
+export function QuotePanel({ quote, state, planName, names }) {
   if (state === "loading") return <div className="po-tot" role="status"><span className="po-muted">Working out the total…</span></div>;
   if (state === "error") return <div className="po-tot" role="alert"><span className="po-error">{quote}</span></div>;
   if (!quote) return <div className="po-tot"><span className="po-muted">The total shows once the server can price add ons.</span></div>;
-  const v = quoteView(quote);
+  const v = quoteView(quote, names);
   return (
     <>
+      {v.notices.length > 0 && (
+        <div className="po-tot" role="note"><span className="po-muted">Notices, records only: nothing was sent</span><ul className="po-does po-doesnt">{v.notices.map((t) => <li key={t}>{t}</li>)}</ul></div>
+      )}
       <div className="po-tot" aria-live="polite">
         <span className="po-muted">Each month, after the discount</span>
         <span className="po-big">{v.monthly}</span>
@@ -63,6 +67,13 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
   const [msg, setMsg] = useState({ text: "", bad: false });
   const key = useRef(null);
   const ask = useRef(0);
+  const [numbers, setNumbers] = useState([]);
+  const [telephony, setTelephony] = useState(false);
+  useEffect(() => {
+    let live = true;
+    callOwnerFunction("me_admin").then((m) => live && setTelephony(m?.role === "zella_owner" || Boolean(m?.permissions?.includes("telephony.manage")))).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   const load = useCallback(async () => {
     setLoadError("");
@@ -108,13 +119,17 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
 
   async function save() {
     if (busy) return;
-    if (!key.current || key.current.list !== listKey) key.current = { list: listKey, key: newKey() };
+    const need = numbersNeeded(fromQuote(saved), sel);
+    if (numbers.length < need) { setMsg({ text: `Choose a number for each extra number added: ${need - numbers.length} more. Nothing was saved.`, bad: true }); return; }
+    const body = withNumbers(list, numbers.slice(0, need));
+    const sent = JSON.stringify(body);
+    if (!key.current || key.current.list !== sent) key.current = { list: sent, key: newKey() };
     setBusy(true); setMsg({ text: "", bad: false });
     try {
-      const a = await callOwnerFunction("setup_save_addons", { businessId, addons: list, idempotencyKey: key.current.key });
+      const a = await callOwnerFunction("setup_save_addons", { businessId, addons: body, idempotencyKey: key.current.key });
       setMsg({ text: saveText(a) || "Add ons saved.", bad: false });
       if (a?.quote) { setSaved(a.quote); setQuote(a.quote); setSel(fromQuote(a.quote)); setQState("ready"); }
-      key.current = null;
+      key.current = null; setNumbers([]);
       onSaved?.(a);
     } catch (e) {
       setMsg({ text: addonRefusal(e, names), bad: true });
@@ -125,7 +140,8 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
   if (saved === false) return <div className="po-card" role="alert"><p className="po-error po-m0">Add ons didn't load. {loadError} Nothing was changed.</p><button type="button" className="owner-secondary-button po-mt" onClick={load}>Try again</button></div>;
   if (saved === null || !catalog) return <div className="po-card"><h3>Add ons</h3><p className="po-muted po-m0">Add ons aren't on this server yet. Nothing here can be saved.</p></div>;
   const planName = saved.plan?.name || tier;
-  const groups = addonGroups(catalog, tier);
+  const groups = addonGroups(catalog, tier, { telephony });
+  const need = numbersNeeded(fromQuote(saved), sel);
 
   return (
     <div className="po-ao">
@@ -152,13 +168,14 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
             })}
           </section>
         ))}
+        <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} />
         <div className="po-savebar">
           <span className={`po-msg${msg.bad ? " is-bad" : ""}`} role="status">{msg.text || (dirty ? "Unsaved changes." : "Nothing changed since the last save.")}</span>
           <button type="button" className="owner-primary-button" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save add ons"}</button>
         </div>
       </section>
       <aside className="po-prev" aria-label="Live total">
-        <QuotePanel quote={dirty ? quote : saved} state={dirty ? qState : "ready"} planName={planName} />
+        <QuotePanel quote={dirty ? quote : saved} state={dirty ? qState : "ready"} planName={planName} names={names} />
       </aside>
     </div>
   );

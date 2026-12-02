@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { priceCatalog } from "./fixtures/priceCatalog.mjs";
-import { addonGroups, addonRefusal, changeLines, quoteView, saveText, selectionList, stepLimit } from "../src/wizard/addonsRules.js";
+import { addonGroups, addonRefusal, changeLines, numbersNeeded, noticeLines, quoteView, saveText, selectionList, stepLimit, withNumbers } from "../src/wizard/addonsRules.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const item = (groups, code) => groups.flatMap((g) => g.items).find((i) => i.code === code);
@@ -107,4 +107,43 @@ test("the step and the card use the add ons actions, with an idempotency key", (
   const c = src("admin/BusinessAddons.jsx");
   assert.match(c, /callOwnerFunction\("business_addons_set"/);
   assert.match(c, /reason/);
+});
+
+test("the automation runs pack can't be chosen yet; extra numbers hide without telephony.manage", () => {
+  const g = addonGroups(priceCatalog, "nova");
+  assert.equal(item(g, "automation_runs_1000").state, "Not available yet");
+  assert.equal(item(g, "automation_runs_1000").pickable, false);
+  assert.equal(item(addonGroups(priceCatalog, "nova", { telephony: false }), "extra_phone_number").state, "Needs telephony access");
+  assert.equal(item(addonGroups(priceCatalog, "nova", { telephony: false }), "extra_phone_number").pickable, false);
+});
+
+test("each extra number added needs one chosen number; the list carries them on extra_phone_number only", () => {
+  assert.equal(numbersNeeded({ extra_phone_number: 1 }, { extra_phone_number: 3 }), 2);
+  assert.equal(numbersNeeded({ extra_phone_number: 3 }, { extra_phone_number: 1 }), 0);
+  assert.equal(numbersNeeded({}, {}), 0);
+  assert.deepEqual(withNumbers([{ code: "extra_phone_number", quantity: 2 }, { code: "extra_user", quantity: 1 }], ["+15555550101"]),
+    [{ code: "extra_phone_number", quantity: 2, numbers: ["+15555550101"] }, { code: "extra_user", quantity: 1 }]);
+  assert.deepEqual(withNumbers([{ code: "extra_user", quantity: 1 }], []), [{ code: "extra_user", quantity: 1 }]);
+  assert.equal(addonRefusal({ status: 400, code: "NUMBERS_REQUIRED", addon: "extra_phone_number" }, {}), "Choose a number for each extra number added. Nothing was changed.");
+  assert.equal(addonRefusal({ status: 403, code: "TELEPHONY_MANAGE_REQUIRED" }, {}), "Asking for numbers needs telephony access. Nothing was changed.");
+  assert.equal(addonRefusal({ status: 409, code: "PACK_NOT_AVAILABLE_YET", addon: "automation_runs_1000" }, { automation_runs_1000: "1,000 automation runs" }), "1,000 automation runs: not available yet. Nothing was changed.");
+});
+
+test("the quote's notices in words, above the totals, as records only", () => {
+  const names = { extra_user: "Extra user", custom_brand_voice: "Custom brand voice", minutes_250: "250 minutes", extra_phone_number: "Extra phone number" };
+  const lines = noticeLines({ notices: [
+    { kind: "over_seat_limit", code: "extra_user", effective_at: "2027-01-01T05:00:00Z", detail: { used: 4, limit_after: 2 } },
+    { kind: "over_number_limit", code: "extra_phone_number", effective_at: "2027-01-01T05:00:00Z", detail: { used: 3, limit_after: 2 } },
+    { kind: "downgrade_stop", code: "custom_brand_voice", effective_at: "2027-01-01T05:00:00Z", detail: { from: 1, to: 0 } },
+    { kind: "pack_waiting_for_period", code: "minutes_250", effective_at: null, detail: {} },
+    { kind: "something_new", code: "x", detail: {} },
+  ] }, names);
+  assert.deepEqual(lines, [
+    "After Jan 1, 2027 this business will have 4 people on 2 seats. Nobody is removed.",
+    "After Jan 1, 2027 this business will have 3 numbers with 2 allowed. No number is released.",
+    "Custom brand voice stops on Jan 1, 2027, because the new plan doesn't include it.",
+    "250 minutes waits for the business's first billing period before it's given.",
+    "Something new.",
+  ]);
+  assert.deepEqual(quoteView({ notices: [{ kind: "pack_waiting_for_period", code: "minutes_250", detail: {} }] }, names).notices, ["250 minutes waits for the business's first billing period before it's given."]);
 });

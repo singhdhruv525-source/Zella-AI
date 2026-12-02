@@ -33,7 +33,7 @@ export default function BillingTab({ data, businessId, can, load, edit }) {
       {/* Change plan needs both permissions: billing.manage to change a plan (the server checks it again) and
           businesses.manage to open the setup wizard where the Plan & pricing step lives (the edit helper checks it) */}
       <PlanCard plan={data.plan} action={can?.("billing.manage") && <PlanAction key={businessId} businessId={businessId} edit={edit} />} />
-      {can?.("billing.view") && <BusinessAddons businessId={businessId} canManage={Boolean(can?.("billing.manage"))} />}
+      {can?.("billing.view") && <BusinessAddons businessId={businessId} canManage={Boolean(can?.("billing.manage"))} canTelephony={Boolean(can?.("telephony.manage"))} />}
       <UsageCard usage={data.usage} action={can?.("billing.manage") && <GrantPack businessId={businessId} onGranted={() => load()} />} />
       <Card title="Invoices" description="What Stripe billed this business, as Zella Voice recorded it."
         action={can?.("billing.view") && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/plans")}>All payments and refunds</button>}>

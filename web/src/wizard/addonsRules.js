@@ -17,12 +17,16 @@ const date = (iso) => {
 
 // E8: multi-location isn't sold at launch
 const NOT_OFFERED = new Set(["extra_location"]);
+// AD3: packs the pack catalog can't grant yet (the database refuses them: PACK_NOT_AVAILABLE_YET)
+const NOT_YET = new Set(["automation_runs_1000"]);
 
-function itemOf(a, tier) {
+function itemOf(a, tier, ctx = {}) {
   const plan = tierLabel(tier);
   const ap = a.plans?.[tier] ?? {};
   const base = { code: a.code, name: a.name, kind: a.kind, popular: Boolean(a.popular), max: Number.isSafeInteger(ap.max_quantity) ? ap.max_quantity : null };
   if (NOT_OFFERED.has(a.code)) return { ...base, pickable: false, state: "Not offered yet", note: "Locations aren't built yet" };
+  if (NOT_YET.has(a.code)) return { ...base, pickable: false, state: "Not available yet" };
+  if (a.code === "extra_phone_number" && ctx.telephony === false && ap.availability !== "included") return { ...base, pickable: false, state: "Needs telephony access", note: "Asking for numbers needs telephony access" };
   if (ap.availability === "included") return { ...base, pickable: false, state: `Included in ${plan}` };
   if (ap.availability === "contract") return { ...base, pickable: false, state: "Priced in the contract" };
   if (!["price", "if_own_industry"].includes(ap.availability) || !isAmount(ap.price)) return { ...base, pickable: false, state: `Not available on ${plan}` };
@@ -31,8 +35,8 @@ function itemOf(a, tier) {
   return { ...base, pickable: true, state: "", price, stepper: one || base.max !== null || a.code.startsWith("extra_") || a.code === "single_automation" };
 }
 
-export function addonGroups(catalog, tier) {
-  const all = (catalog?.addons ?? []).map((a) => itemOf(a, tier));
+export function addonGroups(catalog, tier, ctx = {}) {
+  const all = (catalog?.addons ?? []).map((a) => itemOf(a, tier, ctx));
   const packs = all.filter((i) => i.kind === "pack");
   const days = (catalog?.addons ?? []).find((a) => a.pack?.valid_days)?.pack.valid_days ?? 90;
   return [
@@ -76,7 +80,7 @@ export function stepLimit(catalog, tier, sel, code) {
 export const selectionList = (sel) => Object.entries(sel ?? {}).filter(([, q]) => Number(q) > 0).sort(([a], [b]) => a.localeCompare(b)).map(([code, q]) => ({ code, quantity: Number(q) }));
 
 // the server's quote in lines; every amount the server's
-export function quoteView(q) {
+export function quoteView(q, names = {}) {
   const cur = q?.totals?.currency || q?.currency || "USD";
   const m = (n) => moneyText(n, cur);
   const t = q?.totals ?? {};
@@ -96,7 +100,32 @@ export function quoteView(q) {
     waiting: d?.status === "waiting_for_approval" ? `The ${bpText(d.percent_bp)} discount waits for approval. Until then the total is ${m(mo.before_discount_minor)} a month.` : "",
     incomplete: complete ? "" : "An add on isn't priced on this plan, so this total isn't final.",
     charging: "Not charged: payments are off.",
+    notices: noticeLines(q, names),
   };
+}
+
+// AD2: one chosen number for each extra number added
+export function numbersNeeded(before, after) {
+  return Math.max(0, (Number(after?.extra_phone_number) || 0) - (Number(before?.extra_phone_number) || 0));
+}
+export function withNumbers(list, numbers) {
+  return list.map((i) => (i.code === "extra_phone_number" && numbers?.length ? { ...i, numbers: [...numbers] } : i));
+}
+
+// the quote's notices (records only, nothing was sent), in words
+export function noticeLines(q, names = {}) {
+  return (q?.notices ?? []).map((n) => {
+    const d = n.detail ?? {};
+    const name = names?.[n.code] || String(n.code ?? "An add on").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    const when = n.effective_at ? date(n.effective_at) : "";
+    switch (n.kind) {
+      case "over_seat_limit": return `After ${when || "the end of the month"} this business will have ${d.used} people on ${d.limit_after} seats. Nobody is removed.`;
+      case "over_number_limit": return `After ${when || "the end of the month"} this business will have ${d.used} numbers with ${d.limit_after} allowed. No number is released.`;
+      case "downgrade_stop": return `${name} stops on ${when || "the end of the month"}, because the new plan doesn't include it.`;
+      case "pack_waiting_for_period": return `${name} waits for the business's first billing period before it's given.`;
+      default: return `${String(n.kind ?? "A notice").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}.`;
+    }
+  });
 }
 
 export function saveText(a) {
@@ -107,14 +136,15 @@ const WORDS = {
   QUANTITY_LIMIT: "more than this plan allows", AUTOMATION_LIMIT: "more automations than this plan allows", PACK_LIMIT: "more minute packs than this plan allows",
   INCLUDED_IN_PLAN: "already included in this plan", NOT_AVAILABLE_ON_PLAN: "not available on this plan", CONTRACT_PRICED: "priced in the contract",
   LOCATIONS_NOT_SOLD: "not offered yet", NOT_SOLD_AS_ADDON: "part of a plan, not an add on", UNKNOWN_ADDON: "not on the price list",
-  PACK_ONE_OFF: "a pack paid once: give it as a pack instead",
+  PACK_ONE_OFF: "a pack paid once: give it as a pack instead", PACK_NOT_AVAILABLE_YET: "not available yet",
 };
 const PLAIN = {
   PLAN_REQUIRED: "Save a plan first, in Plan and pricing.", PLAN_NOT_IN_CATALOG: "This business's plan isn't on the price list. Save a plan first.",
   NOT_IN_SETUP: "This business is live. Change its add ons on the business page.", BUSINESS_CLOSED: "This business is closed.",
   NOT_INSTALLED: "Add ons aren't on this server yet.", MFA_REQUIRED: "Sign in again with your second step first.",
   REASON_REQUIRED: "Add what the business asked for, 5 to 300 characters.", IDEMPOTENCY_CONFLICT: "This form changed after it was sent. Reload and try again.",
-  NOT_FOUND: "This business no longer exists.", INVALID_INPUT: "One of the add ons isn't valid.",
+  NOT_FOUND: "This business no longer exists.", NUMBERS_REQUIRED: "Choose a number for each extra number added.",
+  TELEPHONY_MANAGE_REQUIRED: "Asking for numbers needs telephony access.", INVALID_INPUT: "One of the add ons isn't valid.",
 };
 export function addonRefusal(e, names = {}) {
   const raw = String(e?.message ?? "");

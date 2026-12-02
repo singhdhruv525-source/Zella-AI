@@ -8,12 +8,13 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { readPriceList } from "./priceList.js";
-import { addonRefusal, changeLines, quoteView, stepLimit } from "../wizard/addonsRules.js";
+import { addonRefusal, changeLines, numbersNeeded, quoteView, stepLimit, withNumbers } from "../wizard/addonsRules.js";
+import NumberPicker from "../wizard/NumberPicker";
 import { Stepper } from "../wizard/AddonsStep";
 
 const newKey = () => `addonsset.${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 
-export default function BusinessAddons({ businessId, canManage }) {
+export default function BusinessAddons({ businessId, canManage, canTelephony = false }) {
   const [quote, setQuote] = useState(undefined);
   const [catalog, setCatalog] = useState(null);
   const [error, setError] = useState("");
@@ -22,6 +23,7 @@ export default function BusinessAddons({ businessId, canManage }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState({ lines: [], bad: "" });
   const key = useRef(null);
+  const [numbers, setNumbers] = useState([]);
 
   const load = useCallback(async () => {
     try {
@@ -41,22 +43,24 @@ export default function BusinessAddons({ businessId, canManage }) {
   const names = Object.fromEntries(lines.map((l) => [l.code, l.name]));
   const now = Object.fromEntries(lines.map((l) => [l.code, l.quantity]));
   const changes = Object.entries(want).filter(([c, q]) => q !== (now[c] ?? 0)).map(([code, quantity]) => ({ code, quantity }));
-  const changesKey = JSON.stringify(changes);
+  const need = numbersNeeded(now, { ...now, ...want });
+  const body = withNumbers(changes, numbers.slice(0, need));
+  const changesKey = JSON.stringify(body);
 
   async function save() {
     if (!key.current || key.current.changes !== changesKey || key.current.reason !== reason.trim()) key.current = { changes: changesKey, reason: reason.trim(), key: newKey() };
     setBusy(true); setSaid({ lines: [], bad: "" });
     try {
-      const a = await callOwnerFunction("business_addons_set", { businessId, changes, reason: reason.trim(), idempotencyKey: key.current.key });
+      const a = await callOwnerFunction("business_addons_set", { businessId, changes: body, reason: reason.trim(), idempotencyKey: key.current.key });
       setSaid({ lines: a?.result === "unchanged" ? ["No changes to save."] : changeLines(a, names), bad: "" });
       if (a?.quote) setQuote(a.quote);
-      setWant({}); setReason(""); key.current = null;
+      setWant({}); setReason(""); setNumbers([]); key.current = null;
     } catch (e) {
       setSaid({ lines: [], bad: addonRefusal(e, names) });
     } finally { setBusy(false); }
   }
 
-  const v = quote ? quoteView(quote) : null;
+  const v = quote ? quoteView(quote, names) : null;
   return (
     <section className="po-card" aria-labelledby="po-bao-title">
       <h3 id="po-bao-title">Add ons</h3>
@@ -65,6 +69,7 @@ export default function BusinessAddons({ businessId, canManage }) {
           : quote === false ? <p className={error.startsWith("No plan") ? "po-muted po-m0" : "po-error po-m0"} role={error.startsWith("No plan") ? undefined : "alert"}>{error}{error.startsWith("No plan") ? "" : " Nothing was changed."}</p>
             : (
               <>
+                {v.notices.length > 0 && <ul className="po-does po-doesnt po-mb" role="note">{v.notices.map((t) => <li key={t}>{t}</li>)}</ul>}
                 <p className="po-muted po-mb">Monthly, after the discount on the plan fee: <b>{v.monthly}</b>. {v.charging} Starting or adding one is immediate; stopping or lowering one runs to the end of the month.</p>
                 {!lines.length ? <p className="po-muted">No add ons yet.</p> : (
                   <div className="po-rows">
@@ -73,7 +78,7 @@ export default function BusinessAddons({ businessId, canManage }) {
                       return (
                         <div key={l.code} className="po-aitem">
                           <span><b>{l.name}</b><span className="po-pr">{l.stop_at ? `${l.quantity} now, ${l.quantity_after_stop} from ${new Date(l.stop_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : `${l.quantity} now`}{l.warning ? `, ${l.warning === "QUANTITY_LIMIT" ? "more than the plan allows" : "not on this plan any more"}` : ""}</span></span>
-                          {canManage ? <Stepper name={l.name} value={q} max={l.max_quantity ?? null} room={catalog && quote?.plan?.tier ? (stepLimit(catalog, quote.plan.tier, { ...now, ...want }, l.code)) : null} onChange={(n) => setWant((w) => ({ ...w, [l.code]: Math.max(0, n) }))} />
+                          {canManage && (l.code !== "extra_phone_number" || canTelephony) ? <Stepper name={l.name} value={q} max={l.max_quantity ?? null} room={catalog && quote?.plan?.tier ? (stepLimit(catalog, quote.plan.tier, { ...now, ...want }, l.code)) : null} onChange={(n) => setWant((w) => ({ ...w, [l.code]: Math.max(0, n) }))} />
                             : <span className="po-pill">{l.quantity}</span>}
                         </div>
                       );
@@ -83,10 +88,11 @@ export default function BusinessAddons({ businessId, canManage }) {
                 {canManage && changes.length > 0 && (
                   <div className="bd-confirm" role="group" aria-labelledby="po-bao-confirm">
                     <h3 id="po-bao-confirm">Change {changes.length} {changes.length === 1 ? "add on" : "add ons"}?</h3>
+                    <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} />
                     <label className="po-field"><span>What the business asked for</span><span className="po-inp"><input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></span></label>
                     <div className="ic-actions">
                       <button type="button" className="owner-secondary-button" onClick={() => { setWant({}); setReason(""); }} disabled={busy}>Undo</button>
-                      <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || reason.trim().length < 5}>{busy ? "Saving…" : "Save changes"}</button>
+                      <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || reason.trim().length < 5 || numbers.length < need}>{busy ? "Saving…" : "Save changes"}</button>
                     </div>
                   </div>
                 )}
