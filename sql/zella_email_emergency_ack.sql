@@ -10,6 +10,11 @@
 --     AA27). Never the caller's name, number or words (COM-5, PRV-3). The business is the one that owns the call row,
 --     re-read from calls, never the one written on the alert (TEN-3); a mismatch queues nothing.
 --   Later alerts for the same call (the source raises up to 4) update the row and queue nothing more.
+--   zella_claim_platform_emails (replaced, archived first; owner decision AA34): just before the outbox hands emails to
+--     the provider (or records them as a dry run), an M6 whose call was acknowledged or resolved meanwhile is withdrawn
+--     (status suppressed, "withdrawn: the emergency call was acknowledged"), never sent late (NN-11). Only queued
+--     rows: a row already sending may have reached the provider and keeps its key. Everything else in the claim is
+--     unchanged.
 --   An email that can't be queued never fails the check: it raises a platform alert (zella_email_failed, AUT-4).
 -- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_emergency_ack.sql from
 --   claude/aiphone-backend (e5720ad8; after sql/zella_platform_approvers.sql there). Absent or a different version:
@@ -17,9 +22,11 @@
 -- Who can do what after it: nothing new for signed in users. The trigger function is server only (revoked from public,
 --   anon and authenticated) and runs as its definer inside the source's own server-only check.
 -- Version guard (DB-3): the source function and the email call point must be the versions this file was written
---   against; the new function absent or this file's. Safe to run twice (DB-2).
+--   against; zella_claim_platform_emails the live version (archived) or this file's; the new function absent or this
+--   file's. Safe to run twice (DB-2).
 -- Verify: tests/waiting_emails/run.sh (M6 section).
--- Rollback: sql/rollback/zella_email_emergency_ack_rollback.sql (exact; queued emails are kept as the record).
+-- Rollback: sql/rollback/zella_email_emergency_ack_rollback.sql (exact: the claim restored from the archive; queued
+--   emails are kept as the record).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here: the platform outbox holds every
 -- email while email_live is off (NN-3, ARC-8).
 begin;
@@ -36,7 +43,17 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_email_emergency_ack_trg()": "453765ff82231c52215401fa177a8520"
   }';
+  claim constant text := 'public.zella_claim_platform_emails(integer)';
+  claim_live constant text := '37785b054c46bffc72ff418e90846f39';
+  claim_mine constant text := 'dd68d0353955bc968199bb84d3857f14';
 begin
+  if to_regprocedure(claim) is null then raise exception 'VERSION_MISMATCH: % is missing (sql/zella_email_delivery.sql)', claim; end if;
+  if md5(pg_get_functiondef(claim::regprocedure)) = claim_live then
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_email_emergency_ack', claim, pg_get_functiondef(claim::regprocedure), claim_live) on conflict (migration, signature) do nothing;
+  elsif md5(pg_get_functiondef(claim::regprocedure)) <> claim_mine then
+    raise exception 'VERSION_MISMATCH: % is not a version this file was written for', claim;
+  end if;
   if to_regclass('public.emergency_ack_alerts') is null or not exists (
        select 1 from pg_description where objoid = to_regclass('public.emergency_ack_alerts') and objsubid = 0 and description like 'Zella Voice emergency calls alerted%') then
     raise exception 'VERSION_MISMATCH: emergency_ack_alerts is missing: apply sql/zella_emergency_ack.sql (claude/aiphone-backend) first';
@@ -73,5 +90,49 @@ revoke all on function public.zella_email_emergency_ack_trg() from public, anon,
 
 drop trigger if exists zella_email_emergency_ack on public.emergency_ack_alerts;
 create trigger zella_email_emergency_ack after insert on public.emergency_ack_alerts for each row execute function public.zella_email_emergency_ack_trg();
+
+-- AA34: the outbox claim withdraws an M6 whose call was acknowledged meanwhile (everything else as before)
+create or replace function public.zella_claim_platform_emails(p_limit integer DEFAULT 20)
+ RETURNS SETOF platform_emails
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_live boolean := coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false);
+        r record;
+begin
+  -- zella_email_delivery: members. An email for one person who is no longer an active member is cancelled.
+  update public.platform_emails e set status = 'suppressed', last_error = 'no longer an active member of the business'
+   where e.status in ('queued', 'sending') and e.user_id is not null
+     and not exists (select 1 from public.business_members bm where bm.business_id = e.business_id and bm.user_id = e.user_id and bm.status = 'active');
+  -- zella_email_emergency_ack (AA34): an M6 whose call was acknowledged or resolved since it was queued is withdrawn just
+  -- before it could be sent (dry run included), never sent late (NN-11)
+  update public.platform_emails e set status = 'suppressed', last_error = 'withdrawn: the emergency call was acknowledged'
+   where e.status = 'queued' and e.code = 'M6'
+     and exists (select 1 from public.calls c
+                  where c.id::text = substring(e.dedupe_key from '^email:M6:([0-9a-f-]{36})') and c.business_id = e.business_id
+                    and (c.escalation_acknowledged_at is not null or c.escalation_resolved_at is not null));
+  -- held: a send that kept failing or never answered; a person decides
+  for r in update public.platform_emails set status = 'held', last_error = coalesce(last_error, 'no answer from the provider')
+            where status in ('queued', 'sending') and attempts >= 5 and next_attempt_at <= now()
+            returning id, business_id, code, dedupe_key loop
+    perform public.zella_platform_alert('platform_email_held', 'An email to a business is held', 'Email ' || r.code || ' was tried 5 times. Check it before sending it again.',
+                                        'warning', r.business_id, 'platform_email_held:' || r.dedupe_key, jsonb_build_object('email_id', r.id));
+  end loop;
+  if not v_live then
+    update public.platform_emails set status = 'dry_run' where status = 'queued' and next_attempt_at <= now();
+    return;
+  end if;
+  return query
+    update public.platform_emails e set status = 'sending', attempts = e.attempts + 1, claimed_at = now(), claim_token = gen_random_uuid(),
+           next_attempt_at = now() + interval '10 minutes'   -- not answered in 10 minutes: claimed again with the same key
+     where e.id in (select id from public.platform_emails
+                     where status in ('queued', 'sending') and next_attempt_at <= now() and attempts < 5
+                     order by next_attempt_at limit least(greatest(coalesce(p_limit, 20), 1), 100)
+                     for update skip locked)
+    returning e.*;
+end $function$;
+revoke all on function public.zella_claim_platform_emails(integer) from public, anon, authenticated;
+grant execute on function public.zella_claim_platform_emails(integer) to service_role;
 
 commit;

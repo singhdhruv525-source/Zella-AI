@@ -349,9 +349,9 @@
  },
  "M10": {
   "subject": "Your texting registration needs a change",
-  "preheader": "Fix it by Dec 16, 2026.",
-  "text": "Zella Voice, Harbor Hair Studio\nNeeds a change\n\nYour texting registration needs a change\n\nThe phone carriers didn't approve it yet. Texts still go only to you until it's fixed.\n* Fix by: Dec 16, 2026\n* Calls: Not affected\n\nWhat the carriers said: The business name doesn't match the name on your tax record.\n\nFix the registration: https://app.example.com/settings/messaging\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "08d98235c8ae5cc61e3c92ead4729dcb5d3f3c63c838d96b9c48af3b8f0b777a"
+  "preheader": "Texts still go only to you until it's fixed.",
+  "text": "Zella Voice, Harbor Hair Studio\nNeeds a change\n\nYour texting registration needs a change\n\nThe phone carriers didn't approve it yet. Texts still go only to you until it's fixed.\n* Texts to customers: Not yet\n* Calls: Not affected\n\nWhat the carriers said: The business name doesn't match the name on your tax record.\n\nFix the registration: https://app.example.com/settings/messaging\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "d1b18d4e51bf480a8d357bd40b0a2319d1c7c49764ae9e7bd050602c696ae749"
  },
  "M11": {
   "subject": "Texts from Harbor Hair Studio are paused",
@@ -361,9 +361,9 @@
  },
  "M12": {
   "subject": "A request to transfer ownership of Harbor Hair Studio",
-  "preheader": "It completes Dec 2, 2026 at 12:00 PM, Chicago time unless you cancel it.",
-  "text": "Zella Voice, Harbor Hair Studio\nOwnership\n\nA request to transfer ownership\nRequested Dec 2, 2026 at 9:12 AM, Chicago time\n\nOwnership of Harbor Hair Studio moves after a 48 hour wait. If you didn't ask for this, cancel it now.\n* Completes: Dec 2, 2026 at 12:00 PM, Chicago time\n* Wait: 48 hours\n\nThe request\n* Asked by: Morgan Hale, owner\n* New owner's email: jo***@example.com\n\nCancel the transfer: https://app.example.com/settings/team\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this is about who can use this account.\nChange who gets it: Security and access emails are always sent and can't be turned off.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "7e6c2c245b0d3a8642029235930725f6fd1a8ac0a2b778284c90833dc7fbce5a"
+  "preheader": "Nothing changes until the new owner accepts.",
+  "text": "Zella Voice, Harbor Hair Studio\nOwnership\n\nA request to transfer ownership\nRequested Dec 2, 2026 at 9:12 AM, Chicago time\n\nMorgan Hale, owner asked to transfer ownership of Harbor Hair Studio. Nothing changes until the new owner accepts. Then there's a 48 hour wait, and the current owner or Zella Voice can cancel it until it completes.\n* Waiting for: The new owner to accept\n* Then: 48 hour wait\n\nThe request\n* Asked by: Morgan Hale, owner\n* New owner's email: jo***@example.com\n\nSee the transfer: https://app.example.com/settings/team\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this is about who can use this account.\nChange who gets it: Security and access emails are always sent and can't be turned off.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "9a10907530013bdfc74edb036004bf66c497fb8e4a8cdad21312d9e8da2f1fa0"
  },
  "M13": {
   "subject": "Zella Voice support opened your account",

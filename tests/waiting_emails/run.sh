@@ -1,7 +1,9 @@
 #!/bin/bash
-# The waiting Must emails whose events now exist (docs/BUSINESS_EMAILS.md, "The waiting emails"): M1 (read only after 3
-# days unpaid), M6 (emergency not acknowledged in 15 minutes), M8 (number move approved), M9 (texting approved), M22
-# (industry update: available, reminders, applied by itself) and M23 (safety wording applied to every business).
+# The waiting Must emails (docs/BUSINESS_EMAILS.md, "The waiting emails"): M1 (read only after 3 days unpaid), M6
+# (emergency not acknowledged in 15 minutes, withdrawn at the outbox if acknowledged meanwhile, AA34), M8 (number move
+# approved), M9 and M10 (texting approved, needs a change), M11 (the per-business texting pause, AA33), M12 (ownership
+# transfer, AA31), M13 (support access, AA32), M22 (industry update: available, reminders, applied by itself) and M23
+# (safety wording applied to every business).
 # Each event lives on another branch, so this test builds the isolated database with that branch's migration files
 # first, read with git show into a scratch folder (never into this branch), pinned to the commits below:
 #   claude/aiphone-backend         e5720ad8  zella_emergency_ack, zella_number_moves
@@ -27,6 +29,7 @@ src() { # commit file: the source branch's migration, from git into the scratch 
 
 loc_build ${ZT_DB:-zwait_emails}
 loc_people
+q "insert into public.platform_role_permissions (role, permission) values ('support_admin', 'support.manage')" > /dev/null
 q "insert into auth.users (id, email, invited_at) values ('${U}12', 'person12@locations.test', now()), ('${U}13', 'person13@locations.test', now())" > /dev/null
 BA=$(mkbiz 'Test Acme Salons' 'America/Chicago'); BB=$(mkbiz 'Test Other Diner' 'America/Denver'); BC=$(mkbiz 'Test Coast Salon' 'America/Los_Angeles')
 industry "$BA" beauty-salon; industry "$BB" restaurant; industry "$BC" beauty-salon
@@ -37,13 +40,16 @@ member "$BC" "${U}12" owner > /dev/null; member "$BC" "${U}13" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
 
-FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines)
+FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
+  zella_texting_pause zella_email_texting_pause zella_support_access zella_ownership_transfer)
+SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
+  zella_texting_pause zella_email_texting_pause)
 # ---- without its source each file refuses clearly and changes nothing (DB-3)
 S0=$(snapshot); refused=0
-for M in "${FILES[@]}"; do
+for M in "${SOURCED[@]}"; do
   e=$(apply_err $M); if grep -q VERSION_MISMATCH <<< "$e" && [ "$(snapshot)" = "$S0" ]; then refused=$((refused + 1)); else bad "$M without its source: $e"; fi
 done
-[ "$refused" = ${#FILES[@]} ] && ok "each of the ${#FILES[@]} email files refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
+[ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
 # ---- the sources, in the order recorded in docs/BUSINESS_EMAILS.md
 src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; src $TEXTING zella_texting_registration; src $MANAGE zella_billing_read_only
@@ -76,6 +82,19 @@ q "update public.emergency_ack_alerts set last_alerted_at = now() - interval '16
 [ "$(fact M6 minutes "$BA")" -ge 15 ] 2> /dev/null && ok "M6: says how many minutes it has waited ($(fact M6 minutes "$BA"))" || bad "M6 minutes"
 dated M6 "$BA" cameIn "$(AMDATE Chicago)"; dated M6 "$BB" cameIn "$(AMDATE Denver)"
 [ -z "$(q "select 1 from public.billing_email_intents where code = 'M6' and data::text ~* 'taylor|brooks|boiler|0142'")" ] && ok "M6: never the caller's name, number or words (COM-5, PRV-3)" || bad "M6 caller data"
+# AA34: checked again just before sending; an M6 whose call was acknowledged meanwhile is withdrawn, never sent late
+TA6=$(render M6 "$BA"); TB6=$(render M6 "$BB")
+srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$CA:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+srv "select public.zella_queue_platform_email('$BB', 'M6', 'email:M6:$CB:${U}06', 'person6@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TB6\$t\$, true, '${U}06', '{}')" > /dev/null
+q "update public.calls set escalation_acknowledged_at = now() where id = '$CA'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+GOT=$(srv "select string_agg(dedupe_key, ',') from public.zella_claim_platform_emails(20) where code = 'M6'")
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+[ "$GOT" = "email:M6:$CB:${U}06" ] && [ "$(q "select status || '/' || last_error from public.platform_emails where dedupe_key = 'email:M6:$CA:${U}01'")" = "suppressed/withdrawn: the emergency call was acknowledged" ] \
+  && ok "M6: just before sending, the email for an acknowledged call is withdrawn; the unacknowledged one is handed over (AA34, NN-11)" || bad "M6 withdraw $GOT / $(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CA:${U}01'")"
+q "update public.platform_emails set status = 'queued', next_attempt_at = now(), attempts = 0 where dedupe_key = 'email:M6:$CB:${U}06'; update public.calls set escalation_resolved_at = now() where id = '$CB'" > /dev/null
+srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
+[ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CB:${U}06'")" = suppressed ] && ok "M6: a resolved call's email is withdrawn too, also while email_live is off" || bad "M6 resolved"
 
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null
@@ -166,28 +185,124 @@ as "${U}07" "select public.zella_admin_industry_safety_apply_all('$SAL', 'safety
   && ok "M23: the new safety wording itself, never the owner's free text reason" || bad "M23 change"
 dated M23 "$BA" time "$(AMDATE Chicago)"; dated M23 "$BC" time "$(AMDATE 'Los Angeles')"
 
+# ---- M10: texting registration needs a change (AA33: no fix-by date), to the owners
+[ "$(as "${U}01" "select public.zella_admin_set_texting_registration('$BA', 'rejected', 'The owner tries', 'camp_1', 'Name mismatch')" aal2)/$(n M10)" = "NOT_ALLOWED/0" ] \
+  && ok "M10: a business owner can't record a rejection; nothing is queued" || bad "M10 role"
+reg "$BA" rejected "'The business name does not match the tax record.'" > /dev/null; reg "$BA" rejected "'Again'" > /dev/null
+[ "$(n M10 "$BA")/$(people M10 "$BA")/$(n M10 "$BB")" = "1/${U}01/0" ] && ok "M10: a rejection queues one email to the owners; recording rejected again none; the other business none" || bad "M10 $(n M10 "$BA")/$(people M10 "$BA")"
+T=$(render M10 "$BA"); grep -q "The business name does not match the tax record." <<< "$T" && ! grep -qi "fix by" <<< "$T" && ! grep -q '^ERROR' <<< "$T" \
+  && ok "M10: renders strictly with what the carriers said, and no fix-by date (AA33)" || bad "M10 render $(head -c 200 <<< "$T")"
+
+# ---- M11: the per-business texting pause (AA33): comms.manage pauses, only the owner or the partner switches it back on
+CU=$(q "insert into public.customers (business_id, first_name, phone) values ('$BA', 'Casey', '+15555550150') returning id" | head -1)
+TK=$(q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, status) values ('$BA', '$CU', 'missed_call', 'sms', now(), 'in_progress') returning id" | head -1)
+logsms() { local m='{}'; [ -n "${4:-}" ] && m=$4; srv "select public.zella_log_outbound_sms('$1', null, '+15555550150', '+15555550199', 'Hello', '$2', '${3:-queued}', \$j\$$m\$j\$::jsonb) ->> 'duplicate'"; }
+[ "$(as "${U}01" "select public.zella_admin_texting_pause('$BA', 'Owner tries to pause')" aal2)/$(as "${U}08" "select public.zella_admin_texting_pause('$BA', 'No comms permission')" aal2)/$(n M11)" = "NOT_ALLOWED/NOT_ALLOWED/0" ] \
+  && ok "M11: a business owner, or an admin without comms.manage, can't pause; nothing is queued" || bad "M11 role"
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'comms.manage')" > /dev/null
+PZ=$(as "${U}09" "select public.zella_admin_texting_pause('$BA', 'Carrier flagged the texts as spam') ->> 'id'" aal2)
+[ "$(as "${U}09" "select public.zella_admin_texting_pause('$BA', 'Again') ->> 'changed'" aal2)/$(n M11 "$BA")/$(people M11 "$BA")/$(n M11 "$BB")" = "false/1/${U}01/0" ] \
+  && ok "M11: the pause queues one email to the owners; pausing again changes nothing; the other business none" || bad "M11 count $(n M11 "$BA")"
+dated M11 "$BA" since "$(AMDATE Chicago)"
+[ -z "$(q "select 1 from public.billing_email_intents where code = 'M11' and data::text like '%Carrier flagged the texts%'")" ] && ok "M11: the staff note is never emailed; the reason is fixed plain words" || bad "M11 note"
+[ "$(logsms "$BA" pause-test-1 queued "{\"task_id\":\"$TK\"}")/$(q "select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'pause-test-1'")/$(q "select status || ':' || outcome from public.followup_tasks where id = '$TK'")" = "true/0/pending:held: texting_paused" ] \
+  && ok "M11: at the dispatch boundary a paused business's live text is not logged or sent; its task is held for later" || bad "M11 boundary $(q "select status || ':' || coalesce(outcome,'') from public.followup_tasks where id = '$TK'")"
+[ "$(logsms "$BA" pause-test-2 dry_run)/$(logsms "$BB" pause-test-3)" = "false/false" ] && ok "M11: a dry run, and another business's text, are not held" || bad "M11 others"
+q "insert into public.sms_messages (business_id, direction, status, to_number, message_body, metadata) values ('$BA', 'outbound', 'queued', '+15555550151', 'Team alert', '{\"dedupe_key\":\"staffsms:t1\",\"staff_alert\":\"true\"}')" > /dev/null
+[ "$(q "select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'staffsms:t1'")" = 1 ] && ok "M11: texts to the business's own team still go" || bad "M11 team"
+[ "$(as "${U}09" "select public.zella_admin_texting_unpause('$PZ', 'Carrier cleared it')" aal2)/$(as "${U}08" "select public.zella_admin_texting_unpause('$PZ', 'Carrier cleared it')" aal2)" = "APPROVER_REQUIRED/APPROVER_REQUIRED" ] \
+  && ok "M11: only the Zella Voice owner or the partner switch texting back on" || bad "M11 unpause role"
+as "${U}10" "select public.zella_admin_texting_unpause('$PZ', 'Carrier cleared the flag')" aal2 > /dev/null
+[ "$(logsms "$BA" pause-test-4)/$(q "select count(*) from public.audit_logs where action in ('comms.texting_paused', 'comms.texting_unpaused') and business_id = '$BA'")/$(n M11 "$BA")" = "false/2/1" ] \
+  && ok "M11: after the partner switches it back on texts are logged again; both steps audited; no extra email" || bad "M11 unpause"
+
+# ---- M13: support access (AA32): a ticket and a reason, 2 hours, support.manage only, read only, every view audited
+TA=$(q "insert into public.support_tickets (business_id, subject) values ('$BA', 'Booking question') returning id" | head -1)
+TB=$(q "insert into public.support_tickets (business_id, subject) values ('$BB', 'Other question') returning id" | head -1)
+op() { as "$1" "select public.zella_support_access_open('$2', '$3', array['transcripts'], '${4:-The owner asked us to check a booking call}') ->> 'id'" aal2; }
+[ "$(op "${U}01" "$BA" "$TA")/$(op "${U}09" "$BA" "$TA")/$(op "${U}08" "$BA" "$TB")/$(op "${U}08" "$BA" "$TA" short)/$(n M13)" = "NOT_ALLOWED/NOT_ALLOWED/TICKET_REQUIRED/REASON_REQUIRED/0" ] \
+  && ok "M13: a business owner or an admin without support.manage can't open; another business's ticket and a missing reason are refused; nothing queued" || bad "M13 roles"
+GA=$(op "${U}08" "$BA" "$TA")
+[ "$(n M13 "$BA")/$(people M13 "$BA")/$(n M13 "$BB")" = "1/${U}01/0" ] && ok "M13: opening queues one email to the owners at once; the other business none" || bad "M13 count"
+[ "$(q "select expires_at - opened_at from public.support_access_grants where id = '$GA'")" = "02:00:00" ] && ok "M13: access lasts exactly 2 hours" || bad "M13 2h"
+dated M13 "$BA" time "$(AMDATE Chicago)"; dated M13 "$BA" until "$(AMDATE Chicago)"
+R=$(as "${U}08" "select (public.zella_support_access_read('$GA', 'transcripts', 20, 0) -> 'rows')::text" aal2)
+grep -q "boiler" <<< "$R" && [ "$(q "select count(*) from public.audit_logs where action = 'support.access_viewed' and entity_id = '$GA'")" = 1 ] && ! grep -q "$CB" <<< "$R" \
+  && ok "M13: the opener reads this business's transcripts only, and the view is audited" || bad "M13 read $R"
+[ "$(as "${U}08" "select public.zella_support_access_read('$GA', 'contact_details', 20, 0)" aal2)/$(as "${U}07" "select public.zella_support_access_read('$GA', 'transcripts', 20, 0)" aal2)" = "AREA_NOT_OPEN/NOT_ALLOWED" ] \
+  && ok "M13: an area not opened, and another admin, are refused" || bad "M13 area"
+[ "$(as "${U}12" "select public.zella_support_access_close('$GA', null)" aal2)/$(as "${U}01" "select public.zella_support_access_close('$GA', 'Done') ->> 'changed'" aal2)/$(as "${U}01" "select public.zella_support_access_close('$GA', 'Done') ->> 'changed'" aal2)" = "NOT_ALLOWED/true/false" ] \
+  && ok "M13: another business's owner can't close it; the owner closes it, once" || bad "M13 close"
+[ "$(as "${U}08" "select public.zella_support_access_read('$GA', 'transcripts', 20, 0)" aal2)/$(as "${U}01" "select public.zella_support_access_list('$BA') -> 0 ->> 'state'" aal2)/$(n M13 "$BA")" = "ACCESS_ENDED/closed/1" ] \
+  && ok "M13: closed means no more reads; the business sees it closed; no extra email" || bad "M13 after close"
+G2=$(op "${U}08" "$BA" "$TA"); q "update public.support_access_grants set opened_at = opened_at - interval '3 hours', expires_at = expires_at - interval '3 hours' where id = '$G2'" > /dev/null
+[ "$(as "${U}08" "select public.zella_support_access_read('$G2', 'transcripts', 20, 0)" aal2)" = ACCESS_ENDED ] && ok "M13: after 2 hours access ends by itself" || bad "M13 expiry"
+[ "$(q "select count(*) from public.audit_logs where action in ('support.access_opened', 'support.access_viewed', 'support.access_closed') and business_id = '$BA'")" = 4 ] && ok "M13: opening (2), viewing and closing are audited (SUP-1, TEN-6)" || bad "M13 audit"
+
+# ---- M12: ownership transfer (AA31): code to the owner, the new owner accepts, 48 hour wait, the old owner stays as admin
+treq() { as "$1" "select public.zella_ownership_transfer_request('$2', '$3') ->> 'id'" aal2; }
+code() { q "select data ->> 'code' from public.billing_email_intents where code = 'M12' and dedupe_key like 'email:M12:$1:code%' order by created_at desc limit 1"; }
+m12() { q "select count(*) from public.billing_email_intents where code = 'M12' and data ->> 'stage' = '$2' and business_id = '$1'"; }
+[ "$(treq "${U}02" "$BA" "${U}04")/$(treq "${U}01" "$BA" "${U}06")/$(treq "${U}01" "$BA" "${U}01")/$(n M12)" = "NOT_ALLOWED/NEW_OWNER_NOT_MEMBER/NEW_OWNER_REQUIRED/0" ] \
+  && ok "M12: only an owner asks; never to someone outside the business, or to themselves; nothing queued" || bad "M12 request roles"
+XA=$(treq "${U}01" "$BA" "${U}02")
+[ "$(treq "${U}01" "$BA" "${U}04")/$(m12 "$BA" code)/$(people M12 "$BA")" = "TRANSFER_OPEN/1/${U}01" ] && [ "$(code "$XA" | grep -Ecx '[0-9]{6}')" = 1 ] \
+  && ok "M12: the code goes to the asking owner only; one open transfer per business" || bad "M12 code $(m12 "$BA" code)/$(people M12 "$BA")"
+[ "$(q "select code_hash ~ '^[0-9a-f]{64}' from public.ownership_transfers where id = '$XA'")" = t ] && [ -z "$(q "select 1 from public.audit_logs where entity_id = '$XA' and new_data::text like '%$(code "$XA")%'")" ] \
+  && ok "M12: only the code's hash is kept; the audit never holds the code" || bad "M12 hash"
+W=$(as "${U}01" "select public.zella_ownership_transfer_confirm('$XA', '000000x')::text" aal2)
+[ "$(as "${U}02" "select public.zella_ownership_transfer_confirm('$XA', '$(code "$XA")')" aal2)/$(q "select code_tries from public.ownership_transfers where id = '$XA'")" = "NOT_ALLOWED/1" ] && grep -q CODE_WRONG <<< "$W" \
+  && ok "M12: a wrong code counts a try (kept); the new owner can't confirm for the owner" || bad "M12 confirm roles $W"
+as "${U}01" "select public.zella_ownership_transfer_confirm('$XA', '$(code "$XA")')" aal2 > /dev/null
+[ "$(q "select status || ':' || (code_hash is null) from public.ownership_transfers where id = '$XA'")/$(m12 "$BA" requested)/$(people M12 "$BA")" = "awaiting_acceptance:true/1/${U}01,${U}02" ] \
+  && ok "M12: the right code is the second confirmation (SEC-18); the owners and the new owner are told" || bad "M12 requested $(people M12 "$BA")"
+dated M12 "$BA" time "$(AMDATE Chicago)"
+[ "$(as "${U}01" "select public.zella_ownership_transfer_accept('$XA')" aal2)/$(as "${U}02" "select public.zella_ownership_transfer_accept('$XA') ->> 'status'" aal2)/$(as "${U}02" "select public.zella_ownership_transfer_accept('$XA')" aal2)" = "NOT_ALLOWED/waiting/NOT_WAITING_FOR_ACCEPTANCE" ] \
+  && [ "$(m12 "$BA" accepted)" = 1 ] && ok "M12: only the new owner accepts, once; the 48 hour wait starts and both are told" || bad "M12 accept"
+dated M12 "$BA" until "$(AMDATE Chicago)"
+[ "$(q "select hold_until - accepted_at from public.ownership_transfers where id = '$XA'")/$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'completed'")" = "2 days/0" ] && ok "M12: nothing moves during the 48 hours" || bad "M12 hold"
+q "update public.ownership_transfers set hold_until = now() - interval '1 minute' where id = '$XA'" > /dev/null
+[ "$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'completed'")/$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'completed'")" = "1/0" ] \
+  && [ "$(q "select string_agg(user_id || ':' || role, ',' order by user_id) from public.business_members where business_id = '$BA' and user_id in ('${U}01', '${U}02')")" = "${U}01:admin,${U}02:owner" ] \
+  && [ "$(m12 "$BA" completed)" = 1 ] && ok "M12: after the wait the new owner is owner and the old owner an admin (AA31); both told once" || bad "M12 complete"
+[ "$(q "select count(*) from public.audit_logs where entity_id = '$XA' and action like 'business.ownership_transfer%'")" = 6 ] && ok "M12: every step audited (requested, code sent, wrong code, confirmed, accepted, transferred)" || bad "M12 audit $(q "select string_agg(action, ',') from public.audit_logs where entity_id = '$XA'")"
+XC=$(treq "${U}12" "$BC" "${U}13"); as "${U}12" "select public.zella_ownership_transfer_confirm('$XC', '$(code "$XC")')" aal2 > /dev/null
+[ "$(as "${U}13" "select public.zella_ownership_transfer_cancel('$XC', null)" aal2)/$(as "${U}10" "select public.zella_ownership_transfer_cancel('$XC', null)" aal2)/$(as "${U}10" "select public.zella_ownership_transfer_cancel('$XC', 'The owner called to stop it') ->> 'status'" aal2)" = "NOT_ALLOWED/REASON_REQUIRED/cancelled" ] \
+  && [ "$(m12 "$BC" cancelled)/$(fact M12 cancelledBy "$BC")/$(people M12 "$BC")" = "1/Zella Voice/${U}12,${U}13" ] && ok "M12: the new owner can't cancel; the partner cancels with a reason; both are told" || bad "M12 cancel"
+XB=$(treq "${U}06" "$BB" "${U}11"); as "${U}06" "select public.zella_ownership_transfer_cancel('$XB', null)" aal2 > /dev/null
+[ "$(m12 "$BB" cancelled)/$(m12 "$BB" code)" = "0/1" ] && ok "M12: canceled before the code was entered: only the owner knew, nobody else is emailed" || bad "M12 early cancel"
+XB=$(treq "${U}06" "$BB" "${U}11"); as "${U}06" "select public.zella_ownership_transfer_confirm('$XB', '$(code "$XB")')" aal2 > /dev/null; as "${U}11" "select public.zella_ownership_transfer_accept('$XB')" aal2 > /dev/null
+q "update public.business_members set status = 'suspended' where business_id = '$BB' and user_id = '${U}11'; update public.ownership_transfers set hold_until = now() - interval '1 minute' where id = '$XB'" > /dev/null
+[ "$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'cancelled'")/$(q "select role from public.business_members where business_id = '$BB' and user_id = '${U}06'")/$(m12 "$BB" cancelled)" = "1/owner/1" ] \
+  && ok "M12: a new owner removed during the wait: canceled, nothing changes, the owner is told" || bad "M12 stale"
+[ -n "$(as "${U}01" "select public.zella_ownership_transfer_complete_due(100)" | grep -i 'permission denied')" ] && ok "M12: signed in users can't run the completion (server only)" || bad "M12 server only"
+
 # ---- never another business's people (TEN-7); the claim; nothing leaves while email_live is off (NN-3)
-[ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code in ('M1','M6','M8','M9','M22','M23')
+[ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')
         and not exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = (p ->> 'user_id')::uuid)")" = 0 ] \
   && ok "no waiting email names a person of another business" || bad "cross people"
-C=$(q "select count(*) from public.zella_billing_email_claim(200) c, jsonb_array_elements(c.recipients) r where c.code in ('M1','M6','M8','M9','M22','M23')
+C=$(q "select count(*) from public.zella_billing_email_claim(200) c, jsonb_array_elements(c.recipients) r where c.code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')
           and not exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id where m.business_id = c.business_id and u.email = r ->> 'email')")
-[ "$C" = 0 ] && [ "$(q "select count(*) from public.billing_email_intents where status = 'pending' and code in ('M1','M6','M8','M9','M22','M23')")" = 0 ] \
+[ "$C" = 0 ] && [ "$(q "select count(*) from public.billing_email_intents where status = 'pending' and code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')")" = 0 ] \
   && ok "the claim hands every waiting email to the worker, each to its own business's people only" || bad "claim $C"
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 held=0
-for c in M1 M6 M8 M9 M22 M23; do
+for c in M1 M6 M8 M9 M10 M11 M12 M13 M22 M23; do
   T=$(render $c "$BA"); k="email:$c:held-test:${U}01"
   srv "select public.zella_queue_platform_email('$BA', '$c', '$k', 'person1@locations.test', 'Subject', '<p>x</p>', \$t\$$T\$t\$, true, '${U}01', '{}')" > /dev/null
   [ "$(srv "select count(*) from public.zella_claim_platform_emails(20)")/$(q "select status from public.platform_emails where dedupe_key = '$k'")" = "0/dry_run" ] && held=$((held + 1)) || bad "$c email_live"
 done
-[ "$held" = 6 ] && ok "with email_live off none of the 6 is handed to the provider; each is kept as a dry run (NN-3)" || true
+[ "$held" = 10 ] && ok "with email_live off none of the 10 is handed to the provider; each is kept as a dry run (NN-3)" || true
 
-# ---- rollback with emails queued keeps them (they are the record), and the source still works after it
+# ---- rollback with emails queued keeps them (they are the record); the three new features refuse once they hold records
+EMAILS=(zella_email_texting_pause zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines)
 Q0=$(q "select count(*) from public.billing_email_intents")
-for M in "${FILES[@]}"; do rollback $M || bad "rollback $M: $(rollback_err $M)"; done
-[ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ('public.emergency_ack_alerts'::regclass, 'public.number_moves'::regclass, 'public.texting_registrations'::regclass, 'public.business_industry_updates'::regclass, 'public.business_industry_update_reminders'::regclass, 'public.industry_safety_applications'::regclass)")" = 0 ] \
-  && ok "the six rollbacks run with emails queued, keep every queued email and remove every trigger" || bad "rollback with emails"
+for M in "${EMAILS[@]}"; do rollback $M || bad "rollback $M: $(rollback_err $M)"; done
+[ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ('public.emergency_ack_alerts'::regclass, 'public.number_moves'::regclass, 'public.texting_registrations'::regclass, 'public.business_industry_updates'::regclass, 'public.business_industry_update_reminders'::regclass, 'public.industry_safety_applications'::regclass, 'public.business_texting_pauses'::regclass)")" = 0 ] \
+  && [ -z "$(q "select 1 from pg_proc where proname = 'zella_claim_platform_emails' and prosrc like '%withdrawn: the emergency%'")" ] \
+  && ok "the ${#EMAILS[@]} email rollbacks run with emails queued, keep every queued email, remove every trigger and restore the outbox claim" || bad "rollback with emails"
+[ "$(rollback_err zella_texting_pause)/$(rollback_err zella_support_access)/$(rollback_err zella_ownership_transfer)" = "ROLLBACK_BLOCKED/ROLLBACK_BLOCKED/ROLLBACK_BLOCKED" ] \
+  && ok "the pause, support access and ownership transfer rollbacks refuse once they hold records (roll forward)" || bad "feature rollbacks"
 CD=$(call "$BA" emergency 30); srv "select public.zella_emergency_ack_check()" > /dev/null
 [ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/1" ] && ok "after the rollback the source works as before and queues nothing" || bad "source after rollback"
 loc_done

@@ -1,4 +1,5 @@
--- Rollback of sql/zella_email_emergency_ack.sql: drops the M6 trigger on emergency_ack_alerts and its function.
+-- Rollback of sql/zella_email_emergency_ack.sql: drops the M6 trigger on emergency_ack_alerts and its function, and
+-- restores zella_claim_platform_emails exactly from the archive (AA34's withdrawal step goes).
 -- Queued emails are kept: they are the record of what was (or will be) sent, and the queue holds them without this
 -- file. Refuses (ROLLBACK_DRIFT) if a function that file made has changed since. Roll this back before the source
 -- migration it needs. Safe to run twice.
@@ -15,6 +16,14 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the version zella_email_emergency_ack.sql made', s;
     end if;
   end loop;
+  if to_regprocedure('public.zella_claim_platform_emails(integer)') is not null
+     and md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) not in ('dd68d0353955bc968199bb84d3857f14', '37785b054c46bffc72ff418e90846f39') then
+    raise exception 'ROLLBACK_DRIFT: zella_claim_platform_emails is not a version zella_email_emergency_ack.sql knows';
+  end if;
+  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) = 'dd68d0353955bc968199bb84d3857f14' then
+    execute (select definition from public.zella_function_archive where migration = 'zella_email_emergency_ack' and signature = 'public.zella_claim_platform_emails(integer)');
+  end if;
+  delete from public.zella_function_archive where migration = 'zella_email_emergency_ack';
   if to_regclass('public.emergency_ack_alerts') is not null then drop trigger if exists zella_email_emergency_ack on public.emergency_ack_alerts; end if;
 end $$;
 drop function if exists public.zella_email_emergency_ack_trg();

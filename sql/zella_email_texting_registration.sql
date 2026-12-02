@@ -1,5 +1,6 @@
--- Zella Voice: M9, "Texting is approved for {business}", queued when a business's texting registration is recorded as
--- approved (owner decisions D1 and LO12; rules COM-10, COM-11, NN-3, NN-11, AUT-3).
+-- Zella Voice: M9, "Texting is approved for {business}", and M10, "Your texting registration needs a change", queued
+-- when a business's texting registration is recorded as approved or rejected (owner decisions D1, LO12 and AA33;
+-- rules COM-10, COM-11, NN-3, NN-11, AUT-3).
 -- Purpose: the event exists on claude/fix-texting-sender, PR #174 (sql/zella_texting_registration.sql): the audited
 --   admin function zella_admin_set_texting_registration (comms.manage, a reason) records each registration step in
 --   texting_registrations, one row per business covering every number (LO12). This file adds the email to the same
@@ -11,9 +12,10 @@
 --     active numbers it covers.
 --   A business with no active number of its own can't text its customers yet (D1), so the email, which says it can,
 --     is not queued (NN-11); a platform alert asks a person to follow up.
--- Not built here (stopped, owner questions in docs/BUSINESS_EMAILS.md): M10 (needs a change: the registration records
---   no "fix by" date, which the approved wording shows) and M11 (texts paused for carrier flags or complaints: no such
---   pause exists; the D8 range pause is per number range, not per business).
+--   When the status becomes rejected, one M10 intent per rejection (key email:M10:<business>:<rejected_at in
+--     microseconds>) to the active owners, with what the carriers said as the admin recorded it. No fix-by date: the
+--     carriers give none (owner decision AA33), and the wording says none.
+--   M11 (texts paused) is sql/zella_email_texting_pause.sql, on the pause of sql/zella_texting_pause.sql.
 -- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_texting_registration.sql from
 --   claude/fix-texting-sender (00521174). Absent or a different version: VERSION_MISMATCH, nothing changes.
 -- Who can do what after it: nothing new for signed in users. Only admins with comms.manage record a registration step
@@ -35,7 +37,7 @@ declare s text;
     "public.zella_admin_set_texting_registration(uuid,text,text,text,text)": ["b82b84cf59ce7ed4452505ab06bbdd7a", "sql/zella_texting_registration.sql (claude/fix-texting-sender)"]
   }';
   owned constant jsonb := '{
-    "public.zella_email_texting_registration_trg()": "f2ed688bdc0aaf127c0ee3d6e1d436d8"
+    "public.zella_email_texting_registration_trg()": "9cd23b7d0fcc537338e124f34f1ab274"
   }';
 begin
   if to_regclass('public.texting_registrations') is null or not exists (
@@ -54,11 +56,19 @@ begin
   end loop;
 end $$;
 
--- M9: the registration becomes approved
+-- M9: the registration becomes approved. M10: it is rejected (AA33: the carriers give no fix-by date)
 create or replace function public.zella_email_texting_registration_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v_numbers integer;
 begin
+  if new.status = 'rejected' and new.rejected_at is not null and (tg_op = 'INSERT' or old.status is distinct from 'rejected') then
+    begin
+      perform public.zella_business_email(new.business_id, 'M10', new.business_id::text || ':' || (extract(epoch from new.rejected_at) * 1000000)::bigint,
+        jsonb_build_object('carrierSaid', new.rejection_reason), public.zella_email_people(new.business_id, array['owner']));
+    exception when others then perform public.zella_email_failed(new.business_id, 'M10');
+    end;
+    return null;
+  end if;
   if new.status is distinct from 'approved' or new.approved_at is null or (tg_op = 'UPDATE' and old.status = 'approved') then return null; end if;
   begin
     select count(*) into v_numbers from public.business_phone_numbers n where n.business_id = new.business_id and n.status = 'active';
