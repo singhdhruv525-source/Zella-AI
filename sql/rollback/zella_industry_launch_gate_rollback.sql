@@ -6,6 +6,7 @@
 --                                      still not_launched everywhere and regulated is still exactly the BIZ-8 slugs;
 --                                      kept otherwise, and always kept when claude/admin-industries-page's
 --                                      zella_admin_industry_status_set exists (that file owns them then).
+-- The industries this file launched (owner decision L7) go back to not_launched first, audited.
 -- Refuses (ROLLBACK_DRIFT) if zella_create_business_draft is neither this file's version nor production's. Deletes no
 -- customer data; audit rows stay. Safe to run twice.
 begin;
@@ -27,6 +28,25 @@ begin
     execute d;
   end loop;
   delete from public.zella_function_archive where migration = 'zella_industry_launch_gate';
+end $$;
+
+-- owner decision L7: put back exactly the launches this file made (an industry still launched whose latest launch state
+-- audit row is this file's), audited; a launch state a person changed since is left alone
+do $$
+declare r record;
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then return; end if;
+  for r in execute $q$
+    select i.id from public.industries i
+     where i.launch_state = 'launched'
+       and (select a.new_data ->> 'migration' from public.audit_logs a where a.action = 'industry.status_changed' and a.entity_id = i.id
+             order by a.created_at desc, a.id desc limit 1) = 'zella_industry_launch_gate' for update$q$ loop
+    execute 'update public.industries set launch_state = ''not_launched'' where id = $1' using r.id;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (null, null, 'industry.status_changed', 'industry', r.id, jsonb_build_object('launch_state', 'launched'),
+            jsonb_build_object('launch_state', 'not_launched', 'reason', 'Rollback of the launch gate (owner decision L7 undone)',
+                               'migration', 'zella_industry_launch_gate_rollback'));
+  end loop;
 end $$;
 
 drop trigger if exists zella_business_industry_gate_trg on public.businesses;

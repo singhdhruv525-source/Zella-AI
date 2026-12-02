@@ -36,16 +36,29 @@ else
   AFTER=$(fn)
   [ "$(q "select string_agg(slug, ',' order by slug) from public.industries where regulated")" = "childcare,dental,financial-services,healthcare,insurance,legal" ] \
     && ok "regulated set for the BIZ-8 industries when the column is added (I4)" || bad "regulated: $(q "select string_agg(slug, ',' order by slug) from public.industries where regulated")"
-  [ "$(q "select count(*) from public.industries where launch_state <> 'not_launched'")" = 0 ] && ok "every industry starts not launched (the owner launches each one)" || bad "launch states"
-  "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 1/1/2/1 ] && [ "$(fn)" = "$AFTER" ] && ok "applies twice, same result" || bad "second apply"
-  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/0/0 ] && [ "$(fn)" = "$LIVE" ] && ok "rollback restores zella_create_business_draft exactly and removes what this file added" || bad "rollback: $(state) $(fn)"
+  # L7 (owner, 2 Dec 2026): every industry launched except the six regulated ones, by stable key, audited
+  [ "$(q "select string_agg(slug, ',' order by slug) from public.industries where launch_state = 'not_launched'")" = "childcare,dental,financial-services,healthcare,insurance,legal" ] \
+    && [ "$(q "select count(*) from public.industries where launch_state = 'launched'")" = 22 ] && ok "L7: 22 industries launched; healthcare, dental, legal, financial services, insurance and childcare stay not launched" \
+    || bad "L7 states: $(q "select string_agg(slug || '=' || launch_state, ',' order by slug) from public.industries")"
+  [ "$(q "select count(*) from public.audit_logs where action = 'industry.status_changed' and new_data ->> 'migration' = 'zella_industry_launch_gate'")" = 22 ] && ok "L7: each launch is audited" || bad "L7 audit"
+  "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 1/1/2/1 ] && [ "$(fn)" = "$AFTER" ] \
+    && [ "$(q "select count(*) from public.audit_logs where action = 'industry.status_changed'")" = 22 ] && ok "applies twice, same result (no second launch or audit row)" || bad "second apply"
+  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/0/0 ] && [ "$(fn)" = "$LIVE" ] && ok "rollback restores zella_create_business_draft and the launch states exactly and removes what this file added" || bad "rollback: $(state) $(fn)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/0/0 ] && ok "rollback runs twice" || bad "second rollback"
   # wt-ind first, then this file: its columns are reused, nothing else changes; rollback keeps wt-ind's columns
   q "$WTIND" > /dev/null
   q "update public.industries set regulated = true where slug = 'legal'" > /dev/null
+  # choices someone already made: dental keyed by its stable key, plumbing in pilot, restaurant kept not launched on purpose
+  q "update public.industries set key = 'dental' where slug = 'dental'; update public.industries set launch_state = 'pilot' where slug = 'plumbing'" > /dev/null
+  q "insert into public.audit_logs (action, entity_type, entity_id, old_data, new_data) select 'industry.status_changed', 'industry', id, '{\"launch_state\":\"not_launched\"}', '{\"launch_state\":\"not_launched\",\"reason\":\"Owner keeps it closed\"}' from public.industries where slug = 'restaurant'" > /dev/null
   "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 1/1/2/1 ] && [ "$(q "select string_agg(slug, ',') from public.industries where regulated")" = legal ] \
-    && ok "after wt-ind's columns: applies, keeps their values (sets nothing)" || bad "after wt-ind: $(state)"
-  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/2/0 ] && ok "rollback after wt-ind's columns keeps them" || bad "rollback with wt-ind: $(state)"
+    && ok "after wt-ind's columns: applies, keeps their regulated values" || bad "after wt-ind: $(state)"
+  [ "$(q "select string_agg(slug || '=' || launch_state, ',' order by slug) from public.industries where slug in ('beauty-salon','dental','legal','plumbing','restaurant')")" = "beauty-salon=launched,dental=not_launched,legal=not_launched,plumbing=pilot,restaurant=not_launched" ] \
+    && ok "L7 never overwrites a launch state someone set (plumbing pilot, restaurant kept closed); regulated by stable key stay closed" \
+    || bad "L7 with choices: $(q "select string_agg(slug || '=' || launch_state, ',' order by slug) from public.industries where slug in ('beauty-salon','dental','legal','plumbing','restaurant')")"
+  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/2/0 ] && [ "$(q "select string_agg(slug || '=' || launch_state, ',' order by slug) from public.industries where launch_state <> 'not_launched'")" = "plumbing=pilot" ] \
+    && ok "rollback after wt-ind's columns keeps them, undoes only its own launches" || bad "rollback with wt-ind: $(state) $(q "select string_agg(slug || '=' || launch_state, ',') from public.industries where launch_state <> 'not_launched'")"
+  q "delete from public.audit_logs where action = 'industry.status_changed'" > /dev/null
   "${P[@]}" -c "alter table public.industries drop column key, drop column launch_state, drop column regulated" > /dev/null
   # this file first, then wt-ind's expand block: no error, same columns
   "${P[@]}" -f "$F" > /dev/null && q "$WTIND" > /dev/null && [ "$(state)" = 1/1/2/1 ] \
@@ -62,13 +75,12 @@ fi
 
 ind() { q "select id from public.industries where slug = '$1'"; }
 SAL=$(ind beauty-salon); PLU=$(ind plumbing); HVA=$(ind hvac); DEN=$(ind dental); HEA=$(ind healthcare)
-q "update public.industries set launch_state = 'launched' where slug in ('beauty-salon','plumbing')" > /dev/null
-q "update public.industries set launch_state = 'pilot' where slug = 'hvac'" > /dev/null
+q "update public.industries set launch_state = 'pilot' where slug = 'hvac'" > /dev/null   # an owner's later choice
 draft() { q "select public.zella_create_business_draft('$1'::jsonb) ->> 'business_id'"; }
 uuid_ok() { [[ "$1" =~ ^[0-9a-f-]{36}$ ]]; }
 
 # ---- creating a business (service role path the edge uses, and the keyed path)
-R=$(draft "{\"name\":\"Closed Industry Co\",\"industry_id\":\"$(ind restaurant)\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: a not launched industry is refused" || bad "create not launched: $R"
+R=$(draft "{\"name\":\"Closed Industry Co\",\"industry_id\":\"$(ind legal)\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: legal is refused (not launched until legal review, L7)" || bad "create legal: $R"
 R=$(draft "{\"name\":\"Smile Co\",\"industry_id\":\"$DEN\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: dental stays closed (L6)" || bad "dental: $R"
 R=$(draft "{\"name\":\"Clinic Co\",\"industry_id\":\"$HEA\",\"industry_pilot\":true,\"industry_pilot_reason\":\"Pilot clinic chosen by the owner\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: healthcare stays closed, even with a pilot flag (L6)" || bad "healthcare: $R"
 R=$(draft "{\"name\":\"Glow Salon\",\"industry_id\":\"$SAL\"}"); uuid_ok "$R" && SALB=$R && ok "create: a launched industry is allowed" || bad "launched: $R"
@@ -77,8 +89,8 @@ R=$(draft "{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\",\"industry_pilot\":tr
 R=$(draft "{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\",\"industry_pilot\":true,\"industry_pilot_reason\":\"First HVAC pilot, owner approved\"}"); uuid_ok "$R" && PIL=$R && ok "create: a pilot industry with the pilot flag and a reason is allowed" || bad "pilot flagged: $R"
 [ "$(q "select new_data ->> 'reason' from public.audit_logs where business_id = '$PIL' and action = 'business.industry_pilot_set'")" = "First HVAC pilot, owner approved" ] \
   && ok "create: the pilot flag is audited with its reason, in the same transaction" || bad "pilot audit"
-R=$(q "select public.zella_create_business_draft('{\"name\":\"Keyed Co\",\"industry_id\":\"$(ind restaurant)\"}'::jsonb, gen_random_uuid()) ->> 'business_id'"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create (with a creation key): refused too" || bad "keyed: $R"
-R=$(q "insert into public.businesses (name, industry_id) values ('Direct Insert', '$(ind restaurant)') returning id"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "a direct insert (any path, service role included) is refused" || bad "direct insert: $R"
+R=$(q "select public.zella_create_business_draft('{\"name\":\"Keyed Co\",\"industry_id\":\"$(ind legal)\"}'::jsonb, gen_random_uuid()) ->> 'business_id'"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create (with a creation key): refused too" || bad "keyed: $R"
+R=$(q "insert into public.businesses (name, industry_id) values ('Direct Insert', '$(ind legal)') returning id"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "a direct insert (any path, service role included) is refused" || bad "direct insert: $R"
 R=$(q "insert into public.businesses (name, industry_id, industry_pilot) values ('Direct Insert', '$DEN', true) returning id"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "a pilot flag doesn't open a not launched industry" || bad "flag on not launched: $R"
 
 # ---- changing the industry (zella_change_business_industry, the path the setup wizard uses)

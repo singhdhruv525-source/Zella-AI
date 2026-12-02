@@ -10,8 +10,9 @@
 --                            applied in either order (that file's "add column if not exists" then skips them; its key
 --                            backfill sets regulated by preset key, which only adds to the slugs set here). When this
 --                            file adds regulated, it sets it for the BIZ-8 industries by slug (I4): healthcare, dental,
---                            legal, financial-services, insurance, childcare. Every industry starts not launched; the
---                            owner launches each one (zella_admin_industry_status_set in that file).
+--                            legal, financial-services, insurance, childcare. Owner decision L7: every other industry is
+--                            launched when this file is applied (see below); later changes go through
+--                            zella_admin_industry_status_set in that file.
 --   businesses.industry_pilot  false by default; true marks a business chosen for an industry's pilot. Set at creation
 --                            (zella_create_business_draft fields industry_pilot and industry_pilot_reason, 10 to 500
 --                            characters, PILOT_REASON_REQUIRED otherwise) or later by zella_admin_business_pilot_set.
@@ -25,9 +26,8 @@
 --   zella_admin_business_pilot_set(p_business_id, p_pilot, p_reason)   platform.configure and two step sign in.
 -- Existing businesses are untouched (DB-5): a business already in a not launched industry keeps working; only choosing
 -- or changing an industry is gated.
--- Merge order: either order with claude/admin-industries-page. Before this is applied to production the owner sets the
--- launch state of every industry that should stay open (all start not_launched, so creating a business is refused
--- until then). Once this file joins sql/MANIFEST, test fixtures that create businesses need launched industries.
+-- Merge order: either order with claude/admin-industries-page. Applying it launches every industry except the six
+-- regulated ones (L7), so creating businesses keeps working for them. Once this file joins sql/MANIFEST, test fixtures that create businesses need launched industries.
 -- One function changed by exact text replacement of production's version (md5 checked first, archived for the
 -- rollback). Safe to run twice. Needs the owner's approval before it is applied to production (NN-4).
 -- Verify: select slug, launch_state, regulated from public.industries order by slug; creating a business in a not
@@ -71,6 +71,29 @@ begin
   end if;
 end $$;
 alter table public.businesses add column if not exists industry_pilot boolean not null default false;
+
+-- ---- owner decision L7 (2 Dec 2026): launch every industry except the regulated ones, once, by stable key
+-- (industries.key when claude/admin-industries-page set it, else the slug in the same form). Healthcare and dental stay
+-- not launched until HIPAA is solved; legal, financial services, insurance and childcare until legal review. A launch
+-- state someone already chose is never overwritten: only industries still not_launched with no
+-- industry.status_changed audit row of a person's are launched. Each launch is audited with the migration's name, so
+-- the rollback undoes exactly these and nothing else.
+do $$
+declare r record; v_regulated constant text[] := array['healthcare','dental','legal','financial_services','insurance','childcare'];
+begin
+  for r in select i.id from public.industries i
+            where i.launch_state = 'not_launched' and not i.regulated
+              and coalesce(nullif(to_jsonb(i) ->> 'key', ''), replace(i.slug, '-', '_')) <> all (v_regulated)
+              and not exists (select 1 from public.audit_logs a where a.action = 'industry.status_changed' and a.entity_id = i.id
+                                and coalesce(a.new_data ->> 'migration', '') not in ('zella_industry_launch_gate', 'zella_industry_launch_gate_rollback'))
+            order by i.slug for update loop
+    update public.industries set launch_state = 'launched' where id = r.id;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (null, null, 'industry.status_changed', 'industry', r.id, jsonb_build_object('launch_state', 'not_launched'),
+            jsonb_build_object('launch_state', 'launched', 'reason', 'Owner decision L7: every industry except the regulated ones is launched with the launch gate',
+                               'migration', 'zella_industry_launch_gate'));
+  end loop;
+end $$;
 
 -- ---- the gate
 create or replace function public.zella_business_industry_gate() returns trigger
