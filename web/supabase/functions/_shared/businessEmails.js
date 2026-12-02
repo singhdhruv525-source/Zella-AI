@@ -546,7 +546,12 @@ export const EMAILS = [
       blocks: [{ t: "meter", label: `${up(w)} used this month`, pct: 100, marks: [`${d.used} used`, `${d.included} in your plan`] }],
       button: [`Add a ${w} pack`, L(d, BILLING)], footer: BILL_FOOT };
   }),
-  e("M22", "must", "Industry update (waiting)", "an update to the business's industry setup is available, and its reminders", M, (d) => ({
+  // stage "applied" (sql/zella_email_industry_updates.sql): the 90 days ended and the update applied by itself (I3); the
+  // owner can undo it for 30 days. New wording, for the owner's review with the others before email_live (COM-9).
+  e("M22", "must", "Industry update (waiting)", "an update to the business's industry setup is available, and its reminders", M, (d) => (has(d, "stage") && d.stage === "applied" ? {
+    tone: "info", icon: "refresh", label: "Update", subject: "An update to how your AI receptionist works was applied", headline: "The update to your AI receptionist was applied", sub: `Applied ${d.time}`,
+    summary: { text: "The time to review it ended, so it applied by itself. Your own changes are kept.", tiles: [["Applied", d.time, null, true], ["You can undo it until", d.undoUntil]] },
+    blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/settings/receptionist")], footer: SVC_FOOT } : {
     tone: "info", icon: "refresh", label: "Update", subject: "An update to how your AI receptionist works", headline: "An update to how your AI receptionist works",
     summary: { text: "Your own changes are kept. Review the update and accept it, or it applies by itself on the date below.", tiles: [["Accept by", d.acceptBy, null, true], ["Applies by itself", d.autoApply]] },
     blocks: [rows("What changes", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
