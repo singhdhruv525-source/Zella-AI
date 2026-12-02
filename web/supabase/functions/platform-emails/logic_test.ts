@@ -1,5 +1,7 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
-import { type Deps, type Json, locationEmail, notificationEmail, runOnce } from "./logic.ts";
+import { type Deps, type Json, notificationEmail, runOnce } from "./logic.ts";
+// @ts-ignore: plain JavaScript module shared with the web app
+import { renderEmail } from "../_shared/businessEmails.js";
 
 const note = (over: Json = {}): Json => ({
   notification_id: "n1", business_id: "b1", business_name: "Test Clinic", user_id: "u1", role: "owner", to: "owner@example.com",
@@ -96,7 +98,8 @@ Deno.test("links open the right page in the business app", async () => {
   }
 });
 
-// ---- location and number emails (sql/zella_location_emails.sql)
+// ---- location and number emails (sql/zella_location_emails.sql), through the one intent queue and worker
+// (sql/zella_email_intents_one_queue.sql, _shared/billingEmails.ts)
 const intent = (over: Json = {}): Json => ({
   id: "i1", business_id: "b1", code: "P5", dedupe_key: "email:P5:loc1:1767225600",
   data: { business: "Test Acme Salons", location: "Uptown", changedBy: "Jordan", resumeDate: "15 Jan 2027 at 9:00 AM, Chicago time" },
@@ -105,28 +108,28 @@ const intent = (over: Json = {}): Json => ({
 function locWorld(intents: Json[]) {
   const w = world();
   const base = w.deps.rpc;
-  w.deps.rpc = (fn, args) => fn === "zella_location_email_claim" ? (w.calls.push({ fn, args }), Promise.resolve({ data: intents, error: null })) : base(fn, args);
+  w.deps.rpc = (fn, args) => fn === "zella_billing_email_claim" ? (w.calls.push({ fn, args }), Promise.resolve({ data: intents, error: null })) : base(fn, args);
   return w;
 }
 
 Deno.test("a location email is written from the catalogue once per person, keyed per event and person, with the location's own date", async () => {
   const w = locWorld([intent()]);
   const st = await runOnce(w.deps);
-  assertEquals(st.locationQueued, 2);
+  assertEquals(st.intentsQueued, 1);
   const q = w.calls.filter((c) => c.fn === "zella_queue_platform_email");
   assertEquals(q.map((c) => c.args.p_dedupe_key), ["email:P5:loc1:1767225600:u1", "email:P5:loc1:1767225600:u2"]);
   assertEquals(q[0].args.p_subject, "Uptown is paused");
   assertMatch(String(q[0].args.p_text), /15 Jan 2027 at 9:00 AM, Chicago time/);
   assert(!/UTC|Z\b/.test(String(q[0].args.p_text)));
-  assertEquals(w.calls.find((c) => c.fn === "zella_location_email_done")!.args.p_status, "queued");
+  assertEquals(w.calls.find((c) => c.fn === "zella_billing_email_done")!.args.p_status, "queued");
 });
 
 Deno.test("a missing fact holds the location email: no copy is queued for anyone", async () => {
   const w = locWorld([intent({ code: "P4", data: { business: "Test Acme Salons", location: "Uptown", hours: "Mon 9:00 AM to 5:00 PM", firstCall: "Now" } })]);
   const st = await runOnce(w.deps);
-  assertEquals([st.locationQueued, st.locationHeld], [0, 1]);
+  assertEquals([st.intentsQueued, st.intentsHeld], [0, 1]);
   assertEquals(w.calls.filter((c) => c.fn === "zella_queue_platform_email").length, 0);
-  const done = w.calls.find((c) => c.fn === "zella_location_email_done")!;
+  const done = w.calls.find((c) => c.fn === "zella_billing_email_done")!;
   assertEquals(done.args.p_status, "held");
   assertMatch(String(done.args.p_error), /MISSING_FIELD:P4:phone/);
 });
@@ -143,7 +146,7 @@ Deno.test("every location email in the catalogue renders strictly from its own f
     S7: { phone: "+15555550155" },
   };
   for (const [code, f] of Object.entries(facts)) {
-    const m = locationEmail({ code, data: { business: "Test Acme Salons", ...f } }, { role: "owner" }, "https://app.example.com", null);
+    const m = renderEmail(code, { business: "Test Acme Salons", appUrl: "https://app.example.com", role: "owner", ...f } as never, { strict: true });
     assert(m.subject.length > 0 && !/!/.test(m.subject), code);
     assertMatch(m.text, /Zella Voice/);
   }

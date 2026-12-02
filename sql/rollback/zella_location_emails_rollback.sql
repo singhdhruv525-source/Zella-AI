@@ -22,6 +22,9 @@ declare f record; v boolean;
     "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
   }';
 begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'billing_email_intents' and column_name = 'people') then
+    raise exception 'ROLLBACK_ORDER: roll back sql/zella_email_intents_one_queue.sql first';
+  end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_location_emails.sql', f.sig;

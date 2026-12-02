@@ -3,8 +3,9 @@
 //   1. notifications that go by email (zella_claim_notification_emails) are written from the shared catalogue
 //      (email N1, strict: a missing fact stops that email) and queued in the outbox (zella_queue_platform_email),
 //      keyed email:N1:<notification>:<person>, so a retry never queues twice
-//   1b. location and number emails (zella_location_email_claim, codes P1 to P15 and S7) are written from the same
-//      catalogue, strict, one copy per person, keyed email:<code>:<event>:<person>; a missing fact holds the intent
+//   1b. every email intent (zella_billing_email_claim: billing codes A to I, location and number codes P and S7) is
+//      written by the one shared worker (_shared/billingEmails.ts), strict, one copy per person, keyed
+//      email:<code>:<object>:<person>; a missing fact holds the intent
 //   2. due outbox emails (zella_claim_platform_emails) are sent through Resend with Idempotency-Key
 //      <business>:<key>, and finished with the claim token they came with (zella_finish_platform_email)
 // While email_live is off the database hands out nothing to send (rows become test mode). Without a sender address or
@@ -13,6 +14,7 @@
 import { renderEmail } from "../_shared/businessEmails.js";
 // @ts-ignore: plain JavaScript module shared with the web app
 import { appPath } from "../_shared/pageKeys.js";
+import { queueBillingEmails } from "../_shared/billingEmails.ts";
 
 export type Json = Record<string, unknown>;
 export type Rpc = (fn: string, args: Json) => Promise<{ data: unknown; error: unknown }>;
@@ -24,7 +26,7 @@ export type Deps = {
   appUrl: string | null;        // ZELLA_APP_URL, for the button
   supportEmail: string | null;  // platform_settings.support_email
 };
-export type Stats = { notifications: number; queued: number; queueFailed: number; locationQueued: number; locationHeld: number; sent: number; sendFailed: number; skippedSend: string | null };
+export type Stats = { notifications: number; queued: number; queueFailed: number; intentsQueued: number; intentsHeld: number; intentsFailed: number; sent: number; sendFailed: number; skippedSend: string | null };
 
 const arr = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Json[] : []);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -40,16 +42,8 @@ export function notificationEmail(n: Json, appUrl: string | null, supportEmail: 
   return renderEmail("N1", data as never, { strict: true });
 }
 
-// one location or number email for one person: the intent's facts, the person's role, strict (a missing fact throws)
-export function locationEmail(it: Json, person: Json, appUrl: string | null, supportEmail: string | null) {
-  const data: Json = { ...(it.data && typeof it.data === "object" ? it.data as Json : {}), role: str(person.role) };
-  if (appUrl) data.appUrl = appUrl;
-  if (supportEmail) data.supportEmail = supportEmail;
-  return renderEmail(str(it.code), data as never, { strict: true });
-}
-
 export async function runOnce(d: Deps): Promise<Stats> {
-  const st: Stats = { notifications: 0, queued: 0, queueFailed: 0, locationQueued: 0, locationHeld: 0, sent: 0, sendFailed: 0, skippedSend: null };
+  const st: Stats = { notifications: 0, queued: 0, queueFailed: 0, intentsQueued: 0, intentsHeld: 0, intentsFailed: 0, sent: 0, sendFailed: 0, skippedSend: null };
 
   // 1. notifications -> outbox
   const claimed = await d.rpc("zella_claim_notification_emails", { p_limit: 20 });
@@ -78,29 +72,15 @@ export async function runOnce(d: Deps): Promise<Stats> {
     if (allQueued) await d.rpc("zella_finish_owner_email", { p_id: noteId, p_result: "sent", p_note: "queued in the platform outbox" });
   }
 
-  // 1b. location and number emails -> outbox
-  const intents = await d.rpc("zella_location_email_claim", { p_limit: 20 });
-  for (const it of intents.error ? [] : arr(intents.data)) {
-    let status = "queued"; let error: string | null = null;
-    try {
-      const people = arr(it.recipients);
-      if (!people.length) throw new Error("NO_RECIPIENT");
-      const rendered = people.map((p) => ({ p, m: locationEmail(it, p, d.appUrl, d.supportEmail) }));   // all or none: a gap stops every copy
-      for (const { p, m } of rendered) {
-        const q = await d.rpc("zella_queue_platform_email", {
-          p_business: it.business_id, p_code: it.code, p_dedupe_key: `${str(it.dedupe_key)}:${str(p.key)}`, p_to: p.email,
-          p_subject: m.subject, p_html: m.html, p_text: m.text, p_mandatory: m.mandatory, p_user: p.user_id ?? null, p_cc: [],
-        });
-        if (q.error) throw new Error("QUEUE_FAILED");
-        st.locationQueued++;
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "unknown";
-      status = msg.startsWith("MISSING_FIELD") || msg === "NO_RECIPIENT" ? "held" : "retry"; error = msg.slice(0, 300);
-      if (status === "held") st.locationHeld++;
-    }
-    await d.rpc("zella_location_email_done", { p_id: it.id, p_status: status, p_error: error });
-  }
+  // 1b. every email intent (billing A to I, locations and numbers P and S7) -> outbox, through the one shared worker
+  try {
+    const c = await queueBillingEmails(async (fn, args) => {
+      const r = await d.rpc(fn, args);
+      if (r.error) throw new Error(fn === "zella_queue_platform_email" ? "QUEUE_FAILED" : "RPC_FAILED");
+      return r.data;
+    });
+    st.intentsQueued = c.queued ?? 0; st.intentsHeld = c.held ?? 0;
+  } catch { st.intentsFailed = 1; }
 
   // 2. outbox -> provider
   if (!d.canSend || !d.from) { st.skippedSend = !d.canSend ? "no_provider_key" : "no_sender_address"; return st; }

@@ -15,10 +15,13 @@ apply_until $M
 cron() { q "select count(*) from cron.job where jobname = 'zella_location_email_sweep'"; }
 apply_cycle $M
 [ "$(cron)" = 1 ] && ok "the 7 day reminder runs as a database scheduled job (ARC-5)" || bad "cron"
+# one email intent queue for billing and location emails (sql/zella_email_intents_one_queue.sql, ARC-7): every check
+# below reads that one queue and its one claim
+apply zella_email_intents_one_queue && ok "the one intent queue applies over the location emails" || { bad "one queue: $(apply_err zella_email_intents_one_queue)"; loc_done; exit 1; }
 pilot_on "$BA"
-n() { q "select count(*) from public.location_email_intents where code = '$1'${2:+ and business_id = '$2'}"; }
-people() { q "select string_agg(p ->> 'user_id', ',' order by p ->> 'user_id') from public.location_email_intents i, jsonb_array_elements(i.people) p where i.code = '$1'${2:+ and i.dedupe_key like '%$2%'}"; }
-fact() { q "select data ->> '$2' from public.location_email_intents where code = '$1'${3:+ and dedupe_key like '%$3%'} order by created_at desc limit 1"; }
+n() { q "select count(*) from public.billing_email_intents where code = '$1'${2:+ and business_id = '$2'}"; }
+people() { q "select string_agg(p ->> 'user_id', ',' order by p ->> 'user_id') from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code = '$1'${2:+ and i.dedupe_key like '%$2%'}"; }
+fact() { q "select data ->> '$2' from public.billing_email_intents where code = '$1'${3:+ and dedupe_key like '%$3%'} order by created_at desc limit 1"; }
 
 # ---- P1, with who gets it
 LUP=$(as "${U}01" "select public.zella_location_add('$BA', 'Uptown', 'America/Chicago', '{\"line1\":\"5 Oak Ave\",\"city\":\"Chicago\",\"state\":\"IL\"}') ->> 'location_id'")
@@ -67,10 +70,10 @@ q "update public.location_number_choices set mode = 'forward', status = 'forward
    update public.location_number_choices set status = 'forward_verified', verified_at = now() where location_id = '$LUP'" > /dev/null
 [ "$(n P12)" = 1 ] && fact P12 time | grep -q 'Chicago time' && ok "P12: forwarding verified queues one email, on the location's clock" || bad "P12"
 q "update public.business_phone_numbers set business_id = '$BB' where e164 = '+15555550142'" > /dev/null
-[ "$(n P13 "$BA")/$(n P13 "$BB")" = "1/1" ] && [ "$(q "select data ->> 'direction' from public.location_email_intents where code = 'P13' and business_id = '$BB'")" = in ] \
+[ "$(n P13 "$BA")/$(n P13 "$BB")" = "1/1" ] && [ "$(q "select data ->> 'direction' from public.billing_email_intents where code = 'P13' and business_id = '$BB'")" = in ] \
   && ok "P13: a number moved between businesses queues one email for each side, each about its own side" || bad "P13"
-[ "$(q "select count(*) from public.location_email_intents i, jsonb_array_elements(i.people) p where i.code = 'P13' and i.business_id = '$BB' and p ->> 'user_id' <> '${U}06'")" = 0 ] \
-  && q "select data ->> 'time' from public.location_email_intents where code = 'P13' and business_id = '$BB'" | grep -q 'Denver time' \
+[ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code = 'P13' and i.business_id = '$BB' and p ->> 'user_id' <> '${U}06'")" = 0 ] \
+  && q "select data ->> 'time' from public.billing_email_intents where code = 'P13' and business_id = '$BB'" | grep -q 'Denver time' \
   && ok "the receiving business's email goes to its own owner only, in Denver time" || bad "P13 people"
 OID=$(q "insert into public.number_orders (kind, e164, business_id, idempotency_key, requested_by, request_reason) values ('release', '+15555550155', '$BA', gen_random_uuid(), '${U}09', 'Release it') returning id" | head -1)
 q "update public.number_orders set status = 'completed' where id = '$OID'" > /dev/null
@@ -80,22 +83,26 @@ as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LUP']::uui
 [ "$(n P15)/$(people P15)/$(fact P15 locations)" = "1/${U}04/Uptown" ] && ok "P15: a person's locations changing queues one email, to that person only" || bad "P15 $(n P15) $(people P15)"
 S1=$(q "insert into public.staff_members (business_id, name, email) values ('$BA', 'Sam', 'sam@example.com') returning id" | head -1)
 as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LUP']::uuid[])" > /dev/null
-[ "$(n P15)/$(q "select count(*) from public.location_email_intents i, jsonb_array_elements(i.people) p where p ->> 'staff_id' = '$S1'")" = "2/1" ] && ok "and to a bookable staff member at their own address" || bad "P15 staff"
+[ "$(n P15)/$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where p ->> 'staff_id' = '$S1'")" = "2/1" ] && ok "and to a bookable staff member at their own address" || bad "P15 staff"
 
 # ---- never another business's owners (TEN-7)
-[ "$(q "select count(*) from public.location_email_intents i, jsonb_array_elements(i.people) p where i.business_id = '$BA' and p ->> 'user_id' = '${U}06'")" = 0 ] \
+[ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.business_id = '$BA' and p ->> 'user_id' = '${U}06'")" = 0 ] \
   && ok "no email about Acme names another business's owner" || bad "cross people"
 # ---- the worker's claim and the outbox: nothing leaves while email_live is off
-R=$(srv "select count(*) from public.zella_location_email_claim(100) c, jsonb_array_elements(c.recipients) r where (c.business_id = '$BA' and r ->> 'email' like 'person6@%')")
+R=$(srv "select count(*) from public.zella_billing_email_claim(100) c, jsonb_array_elements(c.recipients) r where (c.business_id = '$BA' and r ->> 'email' like 'person6@%')")
 [ "$R" = 0 ] && ok "the worker's claim resolves addresses from each intent's own business only" || bad "claim cross $R"
-[ "$(q "select count(*) from public.location_email_intents where status = 'claimed'")" = "$(q "select count(*) from public.location_email_intents")" ] && ok "every intent was handed to the worker once" || bad "claimed"
+[ "$(q "select count(*) from public.billing_email_intents where status = 'claimed'")" = "$(q "select count(*) from public.billing_email_intents")" ] && ok "every intent was handed to the worker once" || bad "claimed"
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 [ "$(q "select count(*) from public.platform_emails where dedupe_key = 'email:P5:test:${U}01'")" = 1 ] && ok "the outbox keeps one copy per event and person" || bad "outbox once"
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 [ "$(srv "select count(*) from public.zella_claim_platform_emails(20)")/$(q "select status from public.platform_emails where dedupe_key = 'email:P5:test:${U}01'")" = "0/dry_run" ] \
   && ok "with email_live off nothing is handed to the provider; the email is kept as a dry run (NN-3)" || bad "email_live"
-[ -n "$(as "${U}01" "select * from public.zella_location_email_claim(1)" | grep -i 'permission denied')" ] && ok "signed in users can't claim intents (server only)" || bad "claim grant"
-[ "$(q "select count(*) from pg_class where relname = 'location_email_intents' and relrowsecurity")" = 1 ] && ok "row security on, no client grants" || bad "rls"
+[ -n "$(as "${U}01" "select * from public.zella_billing_email_claim(1)" | grep -i 'permission denied')" ] && ok "signed in users can't claim intents (server only)" || bad "claim grant"
+[ "$(q "select count(*) from pg_class where relname = 'billing_email_intents' and relrowsecurity")" = 1 ] && ok "row security on, no client grants" || bad "rls"
+[ "$(rollback_err $M)" = ROLLBACK_ORDER ] && ok "the location emails can't be rolled back under the one queue" || bad "rollback order: $(rollback_err $M)"
+N=$(q "select count(*) from public.billing_email_intents where people is not null")
+rollback zella_email_intents_one_queue && [ "$(q "select count(*) from public.location_email_intents")" = "$N" ] && [ "$N" -gt 0 ] \
+  && ok "rolling back the one queue moves the $N location intents back to their own queue" || bad "one queue rollback: $(rollback_err zella_email_intents_one_queue)"
 [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while intents wait for the worker" || bad "rollback not blocked"
 loc_done
