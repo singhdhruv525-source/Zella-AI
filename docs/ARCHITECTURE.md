@@ -1739,8 +1739,8 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-04 | Users & platform roles | manage platform staff | Zella Voice owner |
 | REQ-ADM-05 | Plans & offers | define plans and promotions | `plans.manage` |
 | REQ-ADM-06 | Billing | subscriptions, failed payments, credits | `billing.*` |
-| REQ-ADM-07 | Voice & numbers | buy/assign/release numbers, caller-ID status, assistants | `telephony.manage` |
-| REQ-ADM-08 | Providers & integrations health | provider status, credentials present (not values), test results | `integrations.manage` |
+| REQ-ADM-07 | **AI and phone** (one area, owner decisions AP1 and AA16, 2 Dec 2026; §18.5b) | Today, Numbers, Receptionists, Calls, Quality, Providers and Switches in one sidebar item: buy, assign, move and release numbers, caller-ID and texting registration status, assistants, calls and the per-call explainer, call samples, emergencies, provider health and (owner and partner only) rates, live switches | `businesses.view` to read; each action's own rule in the database |
+| REQ-ADM-08 | Provider keys (Settings) | the provider keys only, as "Added" or "Not added" (never the values); provider health and test results moved into AI and phone (AP1) | `integrations.manage` |
 | REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry | ops |
 | REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
 | REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
@@ -1865,6 +1865,31 @@ a fresh authenticator code; switching off and asking to stop do not. The server 
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
+### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
+
+One admin area, **AI and phone** (REQ-ADM-07), replaces Voice and numbers, AI receptionists, Providers and the AI and
+switch panels (AP1, AA16); Settings keeps only the provider keys. Built and tested on isolated copies, **not applied**
+(`docs/SCHEMA_STATUS.md`). Every read and action is one database function called by `owner-provision-business`
+(`aiphone.ts`, `safety.ts`, `providers.ts`, `settings.ts`) with the signed in admin as the actor; the database decides
+(NN-6). "The owner or the partner" is `zella_platform_is_approver` (§18.5a).
+
+| Part | Rule | Database |
+|---|---|---|
+| Today | One read: what waits for the owner or the partner (number orders, moves, switch requests, asks to stop, AI rollouts, wrong fact verdicts) with who may decide; answer rate (none under 20 calls), failed calls and top reason, tool p95 against 800 ms (none under 100 tool calls), numbers needing attention; emergencies, unlinked numbers, numbers on closed businesses; the switch strip | `zella_aiphone_today` (`sql/zella_aiphone_today.sql`) |
+| Setup test calls (AA6, `COM-11`) | Live switch `setup_test_calls_live`, off by default, on only with the owner and the partner. An admin with `businesses.manage` asks for a test call to a business **still in setup**, only to its own phone or its own Zella Voice number, at most 5 a day, with a reason; a dry run while the switch is off. Only recorded: nothing in the repository places a call. Synthetic test calls (AP8) keep their own switch, not built | `setup_test_calls`, `zella_setup_test_call_request`, `zella_setup_test_calls` (`sql/zella_setup_test_calls.sql`) |
+| Number orders (AP4, AA15) | Asked by `telephony.manage`; decided, placed, finished and resolved by the owner or the partner, never the person who asked. Waiting 48 hours: one urgent alert to both again, every 48 hours; nothing approves itself | `zella_number_order_*`, `number_orders.reminded_at`, `zella_number_orders_remind`, job `zella_number_orders_remind` hourly, created off (`sql/zella_number_order_approvers.sql`) |
+| Number moves (AA14, R4) | Prepared by `telephony.manage` with the losing business's consent (who, how, when); approved by the owner or the partner, not the preparer; a 24 hour hold; completed by the owner or the partner after it, the number arriving **paused** at the new business (its fallback answers until it is linked, AP3). Audited on both businesses. No hold override is built | `number_moves`, `zella_number_move_prepare`, `_decide`, `_complete`, `_cancel`, `zella_number_moves` (`sql/zella_number_moves.sql`) |
+| Emergencies (AP9) | An emergency call not acknowledged by a person within 15 minutes alerts the business's team and on call again and raises an urgent platform alert, every 15 minutes, at most 4 times; acknowledging stops it | `emergency_ack_alerts`, `zella_emergency_ack_check`, job `zella_emergency_ack_check` every 5 minutes, created off; `zella_aiphone_emergencies` (`sql/zella_emergency_ack.sql`) |
+| Call samples (AP12, AA5, D6, `AI-17`) | Weekly: 2% of each live business's answered calls rounded up, at most 5, at most 200; regulated and other sensitive industries never. The queue shows no caller details; opening a transcript asks for a reason, is audited (`calls.sample_transcript_opened`) under the named permission `calls.content`, and is masked (numbers to the last 4, emails, the customer's name). Verdicts once; a wrong fact alerts the owner and the partner, who read the weekly summary | `call_samples`, `zella_call_samples_build` (job Mondays, created off), `zella_call_samples`, `zella_call_sample_open`, `zella_call_sample_verdict`, `zella_call_samples_summary`, `zella_mask_call_text` (`sql/zella_call_samples.sql`) |
+| Find a call (AA5, `SUP-1`) | `support.manage` or `calls.content`, a reason every time, a business name or the caller's last 4 digits, at most 31 days; masked results, paginated; every search audited (`calls.searched`) | `zella_aiphone_call_search` (`sql/zella_call_search.sql`) |
+| Knowledge gaps (AA9, `TEN-8`) | Across businesses: counts per industry and per business only; question text stays inside one business | `zella_aiphone_knowledge_gaps` (`sql/zella_knowledge_gap_counts.sql`) |
+| Platform AI changes (AA4, AP11) | States only: proposed (`ai.configure`) → approved for a pilot by the owner or the partner, not the proposer, only with a passing evaluation (`NEEDS_PASSING_EVAL`; no runner exists, so it stays blocked) → one live, non-regulated pilot business → 5% for 48 hours, held automatically on a reported regression → awaiting the owner → approved for every business. Nothing is applied to a receptionist | `ai_change_rollouts`, `zella_ai_rollout_*`, `zella_ai_rollouts_tick` (job hourly, created off), `zella_ai_rollouts` (`sql/zella_ai_rollouts.sql`) |
+| Provider rates (AP10, O3) | Seen and added only by the owner and the partner; other admins see calls and minutes with no money keys | `zella_provider_rates`, `zella_provider_rate_add`, `zella_voice_usage` (`sql/zella_provider_rates.sql`) |
+| Spam labels (AP5, AA7) | A manual "reported as spam" flag per number and "request a new number"; no provider monitoring. Not built yet | — |
+| Texting registration (AA8, LO12) | Per business, covering every number; shown on each number row | existing per business record |
+
+Every timed job above is created switched off; each needs the owner's approval to switch on (ARC-5, NN-3).
+
 ### 18.6 Create Business (REQ-ADM-03)
 
 ```mermaid
@@ -1914,7 +1939,7 @@ flowchart TD
 | Provider type | Choice | Notes |
 |---|---|---|
 | Voice orchestration | Vapi | inbound assistant per call; outbound assistant per business; server tools |
-| Phone numbers / carrier | **Telnyx**: a dedicated number per business and location, either published as the business line or used as the forwarding target (D-07) | caller-ID and SMS registration per business; spam-label monitoring |
+| Phone numbers / carrier | **Telnyx**: a dedicated number per business and location, either published as the business line or used as the forwarding target (D-07) | caller-ID and SMS registration per business, one texting registration covering every number of the business (owner decisions LO12 and AA8); spam labels are a manual "reported as spam" flag per number with "request a new number", no provider check or new provider for now (owner decisions AP5 and AA7) |
 | SMS | Telnyx (planned) | A2P 10DLC or local equivalent before live; delivery receipts required |
 | Email | Resend | verified domain; inbound domain; events |
 | Calendars | Google, Microsoft | OAuth, push notifications preferred |
@@ -2480,7 +2505,7 @@ Conventions for every tenant table:
 | | `suppressions` | channel, address_normalised, reason | unique (business_id, channel, address_normalised) |
 | | `lead_events` | customer_id, source, source_ref, payload jsonb, idempotency_key | unique (business_id, idempotency_key) |
 | | `customer_notes`, `customer_tags` | customer_id, body / tag | — |
-| Voice | `phone_numbers` | location_id, e164, provider_ref, mode, purpose, forwarding_verified_at, registration_status | **e164 globally unique** (a number maps to exactly one business) |
+| Voice | `phone_numbers` | location_id, e164, provider_ref, mode, purpose, forwarding_verified_at | **e164 globally unique** (a number maps to exactly one business). Texting registration is per business, covering every number (AA8, LO12), not a column per number |
 | | `assistants` | location_id, kind (inbound, outbound), version, config_hash, status | — |
 | | `calls` | location_id, customer_id, direction, from_e164, to_e164, provider_call_id, status, end_reason, classification, started/answered/ended_at, duration_s, handled_by, transfer_status, summary, correlation_id | unique (business_id, provider_call_id) |
 | | `call_tool_calls` | call_id, tool, idempotency_key, args_keys, result jsonb, verified | unique (business_id, idempotency_key) |

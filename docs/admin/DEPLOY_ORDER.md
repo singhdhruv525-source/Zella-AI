@@ -52,6 +52,22 @@ Each step needs its own approval. None of them turns a switch on or changes a se
    before steps 2 and 3.
 5. Deploy the web app.
 
+## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
+
+Each step needs its own approval; none turns a switch or a timed job on. After `zella_platform_approvers.sql`:
+
+1. `sql/zella_setup_test_calls.sql`, `sql/zella_number_order_approvers.sql`, `sql/zella_number_moves.sql`,
+   `sql/zella_emergency_ack.sql`, `sql/zella_call_samples.sql`, `sql/zella_call_search.sql`,
+   `sql/zella_knowledge_gap_counts.sql`, `sql/zella_ai_rollouts.sql` (needs `zella_ai_model_gate.sql`),
+   `sql/zella_provider_rates.sql`, in that order.
+2. `sql/zella_aiphone_today.sql` (needs every file in step 1).
+3. Deploy `owner-provision-business` (`aiphone.ts`; number order decisions and provider rates now ask the database for
+   the owner or the partner). Provider rates and the usage summary fail closed until step 1 is applied.
+4. The four timed jobs (`zella_number_orders_remind`, `zella_emergency_ack_check`, `zella_call_samples_build`,
+   `zella_ai_rollouts_tick`) are created switched off; each is switched on separately with the owner's approval.
+
+Rollback: newest first, each file's `sql/rollback/` counterpart, after redeploying the previous edge function.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in

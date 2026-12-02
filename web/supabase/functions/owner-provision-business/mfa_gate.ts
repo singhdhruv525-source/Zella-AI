@@ -46,7 +46,9 @@ export const FRESH_CODE_ACTIONS = ["admin_invite", "admin_update", "admin_sessio
   // safety.ts: asking for or deciding a second person's change, switching something on, changing an AI model
   "admin_owner_request", "roles_request", "access_request_decide", "live_switch_decide", "ai_model_decide",
   // naming or clearing the owner's partner (sql/zella_platform_approvers.sql)
-  "platform_partner_set"];
+  "platform_partner_set",
+  // aiphone.ts: approving or completing a number move, approving a platform AI change
+  "number_move_decide", "number_move_complete", "ai_rollout_approve"];
 export const FRESH_CODE_MESSAGE = "For this change, enter a new code from your authenticator app.";
 
 // When the caller last entered an authenticator code (seconds since 1970), or null.
