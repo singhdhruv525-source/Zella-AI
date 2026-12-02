@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
-import { Banner, Card, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
+import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
 import "../billing.css";
 import { autoReloadChoices } from "./autoReload";
 import { tierLabel } from "../lib/tiers.js";
+import { NOT_BUILT, PACK_LIFETIME, PAYMENTS_OFF, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
+import { INVOICE_STATUS } from "../admin/billingRecords";
 
 // Billing & Subscription for the business owner (REQ-BIL-05). Everything comes from zella_billing_overview, which the
 // database answers only for the owner (and billing admins): staff and other businesses are refused there, not here.
@@ -72,6 +74,7 @@ function UsageTile({ resource, u }) {
 // Settings > Billing and subscription > Current plan
 export function BillingPlanPanel({ w }) {
   const state = useBillingOverview(w);
+  const extras = useOwnerExtras(w);
   return (
     <LoadState state={state}>{(o) => {
       if (o.notOwner) return <NotOwner />;
@@ -81,6 +84,7 @@ export function BillingPlanPanel({ w }) {
         : s.status === "active" ? ["success", "Active"] : ["warning", (s.status.charAt(0).toUpperCase() + s.status.slice(1)).replace(/_/g, " ")];
       return (
         <>
+          <ConfirmCharges w={w} extras={extras} o={o} />
           <section className="zs-card"><div className="zs-card-body bp-pad">
             <div className="bp-hero">
               <div>
@@ -99,6 +103,7 @@ export function BillingPlanPanel({ w }) {
               <span className="bp-chip">{andList(p.languages.map((l) => LANG[l] ?? l))}</span>
               {p.overage_cents_per_minute != null && <span className="bp-chip">Pay as you go: {money(p.overage_cents_per_minute)} / extra minute</span>}
             </div>
+            <ExtrasOnPlan extras={extras.data} w={w} />
           </div></section>
           <section className="zs-card">
             <div className="zs-card-head bp-pad-head"><div><h3>This month</h3>
@@ -108,6 +113,8 @@ export function BillingPlanPanel({ w }) {
             <p className="zs-muted" style={{ margin: "14px 0 0" }}>We tell you at 80% and 100%. A call in progress is never cut. For now, nothing is stopped at 100%: texts and emails keep sending and anything over your allowance is recorded. When limits are switched on, routine texts and emails will pause at 100% while appointment confirmations and reminders keep a small 5% buffer.</p>
             </div>
           </section>
+          <ExtrasCard w={w} extras={extras} />
+          <DocumentsCard w={w} extras={extras.data} />
         </>
       );
     }}</LoadState>
@@ -120,7 +127,6 @@ export function BillingBalancesPanel({ w }) {
   return (
     <LoadState state={state}>{(o) => {
       if (o.notOwner) return <NotOwner />;
-      const days = o.period?.days_left;
       return (
         <>
           <Card title="What you have this month" sub="Used in this order: rolled over minutes, your plan, then packs (oldest first).">
@@ -129,11 +135,11 @@ export function BillingBalancesPanel({ w }) {
                 ["Included", (b) => num(b.granted)], ["Used", (b) => num(b.used)], ["Left", (b) => num(b.remaining)], ["Expires", (b) => day(b.expires_at)]]} />
           </Card>
           <Card title="How rollover works">
-            <Facts rows={[["Minutes", "Unused minutes roll over for one month, up to 20% of your plan's minutes (and 20% of each minutes pack), then expire"],
+            <Facts rows={[["Minutes", "Unused minutes roll over for one month, up to 20% of your plan's minutes, then expire"],
               ["Texts and emails", "Don't roll over; they refresh every month"],
               ["Yearly plans", "Charged once a year; minutes, texts and emails still refresh every month"]]} />
           </Card>
-          <Card title="Add on packs" sub={`Packs last until the end of the month you buy them in${days != null ? ` (${days} ${days === 1 ? "day" : "days"} left now)` : ""}. Only part of a minutes pack rolls over.`}>
+          <Card title="Add on packs" sub={PACK_LIFETIME}>
             <Table rows={o.packs} rowKey={(p) => p.code} columns={[["Pack", (p) => `${num(p.quantity)} ${RES[p.resource][1]}`], ["Price", (p) => money(p.price_cents)],
               ["Rolls over if unused", (p) => (p.rollover_if_unused > 0 ? `up to ${num(p.rollover_if_unused)} minutes` : "No")]]} />
             <Banner>Packs can't be bought online yet. Ask Zella Voice support to add one.</Banner>
@@ -188,6 +194,168 @@ function AutoReloadForm({ w, resource, packs, current, onSaved }) {
       <Banner>This saves your preference only. Nothing is bought automatically until online payments are switched on.</Banner>
       <Banner tone="error">{error}</Banner>
       <SaveBar form={form} disabled={Boolean(problem)} onSave={save} />
+    </Card>
+  );
+}
+
+// ---------- Paid extra locations and numbers (owner decisions AA3, AA24; docs/PAYMENTS_ARCHITECTURE.md §6.6a) ----------
+// Everything comes from zella_owner_extra_lines, which the database answers only to the business's active owner. The
+// owner confirms Stripe's exact amount, pays again, gets a new amount or doesn't add it; the database checks each again.
+
+const missingFn = (err) => /does not exist|schema cache|Could not find the|PGRST202/i.test(String(err?.message ?? err ?? ""));
+
+async function ownerRpc(name, args) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+
+// the server's refusal in words, saying nothing changed (UX-10)
+const refused = (err) => refusalWords(err?.message) ?? `${friendly(err)} Nothing changed.`;
+
+function useOwnerExtras(w) {
+  // not built on this database yet: there can be no extra lines, so nothing is shown
+  return useAsync(() => ownerRpc("zella_owner_extra_lines", { p_business_id: w.id }).catch((err) => {
+    if (missingFn(err)) return { missing: true, items: [] };
+    if (ownerOnly(err)) return { notOwner: true, items: [] };
+    throw new Error(friendly(err));
+  }), [w.id]);
+}
+
+const extrasCtx = (x, w) => ({ zone: x?.time_zone ?? w?.timezone ?? null, paymentsLive: x?.payments_live, planMinor: x?.plan_monthly_minor, extrasMinor: x?.extras_monthly_minor });
+const views = (x, w) => (Array.isArray(x?.items) ? x.items.map((it) => ({ it, v: ownerLineView(it, extrasCtx(x, w)) })) : []);
+
+// One card per charge waiting for the owner's confirmation, at the top of Current plan (E10's words).
+function ConfirmCharges({ w, extras, o }) {
+  const list = views(extras.data, w).filter(({ v }) => v.confirm);
+  return list.map(({ it, v }) => <ConfirmCharge key={v.id} w={w} it={it} v={v} zone={extrasCtx(extras.data, w).zone} o={o} onDone={extras.reload} />);
+}
+
+function ConfirmCharge({ w, it, v, zone, o, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({ tone: "", text: "" });
+  const [ask, setAsk] = useState(false);
+  const periodEnd = zonedText(o?.subscription?.current_period_end, zone);
+  const card = it.card_brand && /^\d{4}$/.test(String(it.card_last4 ?? "")) ? `${it.card_brand} ending ${it.card_last4}`
+    : "Your card on file with Stripe. Its brand and last 4 digits aren't shown here yet.";
+  async function confirm() {
+    if (busy) return;
+    setBusy(true); setMsg({ tone: "", text: "" });
+    try {
+      await ownerRpc("zella_owner_extra_line_confirm", { p_business_id: w.id, p_line_id: v.id });
+      setMsg({ tone: "success", text: "Confirmed. We'll add it when the payment goes through." });
+      onDone?.();
+    } catch (err) { setMsg({ tone: "error", text: refused(err) }); }
+    finally { setBusy(false); }
+  }
+  async function cancel() {
+    try { await ownerRpc("zella_owner_extra_line_cancel", { p_business_id: w.id, p_line_id: v.id }); }
+    catch (err) { throw new Error(refused(err)); }
+    onDone?.();
+  }
+  return (
+    <Card title="Please confirm a charge" sub={`${v.what} was approved by a person at Zella Voice. To add it, confirm the charge. Nothing is charged until you confirm.`}>
+      <Facts rows={[["For", v.what], ["Charged today", `${v.amountToday} for the rest of this billing period${periodEnd ? `, to ${periodEnd}` : ""}`],
+        ["Then", v.monthly], ["New monthly total", v.newTotal], ["Charged to", card], ["Confirm by", v.confirmBy], ["Last day to pay", v.payBy]]} />
+      <p className="zs-muted" style={{ margin: "12px 0 0" }}>Only the business owner can confirm. After the confirm by time, get a new amount here first. If you don&apos;t add it, nothing changes and nothing is charged.</p>
+      <Banner tone={msg.tone}>{msg.text}</Banner>
+      <div className="zs-savebar">
+        {v.actions.cancel && <button type="button" className="zs-btn" onClick={() => setAsk(true)} disabled={busy}>Don&apos;t add it</button>}
+        <button type="button" className="zs-btn primary" onClick={confirm} disabled={busy}>{busy ? "Confirming…" : `Confirm ${v.amountToday}`}</button>
+      </div>
+      {ask && <Confirm title={`Don't add ${v.what}?`} confirmLabel="Don't add it" onClose={() => setAsk(false)} onConfirm={cancel}>
+        Nothing is added and nothing is charged. You can ask for it again at any time.
+      </Confirm>}
+    </Card>
+  );
+}
+
+// The extra lines on the plan card: each one on the bill, and the monthly total from the server's own amounts.
+function ExtrasOnPlan({ extras, w }) {
+  const on = views(extras, w).filter(({ it }) => it.stage === "active" || it.stage === "ending");
+  if (!on.length) return null;
+  const total = newMonthlyTotal(extras.plan_monthly_minor, extras.extras_monthly_minor, 0);
+  return (
+    <dl className="bp-lines" style={{ marginTop: 14 }} aria-label="On each monthly bill">
+      {on.map(({ it, v }) => <div key={v.id}><dt>{v.what}{it.stage === "ending" ? `, ${v.label.toLowerCase()}` : ""}</dt><dd>{usdCents(it.monthly_price_minor)} a month</dd></div>)}
+      <div><dt>Monthly total, before any pay as you go minutes</dt><dd>{total === null ? "Not available" : `${usdCents(total)} a month`}</dd></div>
+    </dl>
+  );
+}
+
+// Every other extra line: its state in words, what happens next, and the owner's next action.
+function ExtrasCard({ w, extras }) {
+  const x = extras.data;
+  const [msg, setMsg] = useState({ tone: "", text: "" });
+  const [busy, setBusy] = useState("");
+  const [ask, setAsk] = useState(null);
+  if (extras.error && !x) return <Card title="Extra locations and numbers"><LoadState state={extras}>{() => null}</LoadState></Card>;
+  if (!x || x.missing || x.notOwner) return null;
+  const rows = views(x, w).filter(({ v, it }) => !v.confirm && it.stage !== "active");
+  if (!rows.length && !extras.error) return null;
+  async function act(kind, v) {
+    if (busy) return;
+    setBusy(`${kind}:${v.id}`); setMsg({ tone: "", text: "" });
+    try {
+      await ownerRpc(kind === "retry" ? "zella_owner_extra_line_retry" : "zella_owner_extra_line_refresh", { p_business_id: w.id, p_line_id: v.id });
+      setMsg({ tone: "success", text: kind === "retry" ? "Sent. We'll add it when the payment goes through." : "Asked for a new amount. It appears here to confirm." });
+      extras.reload();
+    } catch (err) { setMsg({ tone: "error", text: refused(err) }); }
+    finally { setBusy(""); }
+  }
+  async function cancel() {
+    try { await ownerRpc("zella_owner_extra_line_cancel", { p_business_id: w.id, p_line_id: ask.id }); }
+    catch (err) { throw new Error(refused(err)); }
+    extras.reload();
+  }
+  return (
+    <Card title="Extra locations and numbers" sub="Approved by a person at Zella Voice; added only after you confirm the exact charge and it is paid.">
+      {x.payments_live === false && <Banner>{PAYMENTS_OFF}</Banner>}
+      {extras.error && <Banner tone="warn">Couldn&apos;t refresh this list, so it may be out of date. <button type="button" className="zs-link" onClick={extras.reload}>Try again</button></Banner>}
+      <Table rows={rows} rowKey={({ v }) => v.id} empty="Nothing waiting."
+        columns={[["What", ({ v }) => v.what], ["Status", ({ v }) => <Pill tone={v.tone}>{v.label}</Pill>], ["What happens next", ({ v }) => v.next],
+          ["Price", ({ it }) => `${usdCents(it.monthly_price_minor)} a month`],
+          ["", ({ v }) => (
+            <div className="zs-actions">
+              {v.actions.payUrl && <a className="zs-btn sm primary" href={v.actions.payUrl} target="_blank" rel="noreferrer">Finish with your bank</a>}
+              {v.actions.retry && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => act("retry", v)}>{busy === `retry:${v.id}` ? "Sending…" : "Pay again"}</button>}
+              {v.actions.refresh && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => act("refresh", v)}>{busy === `refresh:${v.id}` ? "Asking…" : "Get a new amount"}</button>}
+              {v.actions.cancel && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => setAsk(v)}>Don&apos;t add it</button>}
+            </div>)]]} />
+      <Banner tone={msg.tone}>{msg.text}</Banner>
+      {ask && <Confirm title={`Don't add ${ask.what}?`} confirmLabel="Don't add it" onClose={() => setAsk(null)} onConfirm={cancel}>
+        Nothing is added and nothing is charged. You can ask for it again at any time.
+      </Confirm>}
+    </Card>
+  );
+}
+
+// Documents: each invoice with Stripe's PDF (MA4); our receipt and confirmation page isn't built yet, and says so.
+function DocumentsCard({ w, extras }) {
+  const docs = useAsync(() => ownerRpc("zella_owner_invoices", { p_business_id: w.id }).then((v) => {
+    if (!Array.isArray(v)) throw new Error("The list didn't load. Try again.");
+    return v;
+  }).catch((err) => {
+    if (missingFn(err)) return { missing: true };
+    throw new Error(err?.message === "The list didn't load. Try again." ? err.message : friendly(err));
+  }), [w.id]);
+  const zone = extrasCtx(extras, w).zone;
+  const rows = Array.isArray(docs.data) ? docs.data : null;
+  return (
+    <Card title="Documents" sub="Your invoices from our payment provider, Stripe, with their PDFs. Receipts and confirmations from Zella Voice will be listed here too.">
+      {extras?.payments_live === false && <Banner>{PAYMENTS_OFF}</Banner>}
+      {docs.data?.missing ? <Banner>Invoices aren&apos;t available yet. Nothing is charged from Zella Voice today.</Banner>
+        : docs.error && !rows ? <LoadState state={docs}>{() => null}</LoadState>
+        : !rows ? <LoadState state={docs}>{() => null}</LoadState>
+        : <>
+          {docs.error && <Banner tone="warn">Couldn&apos;t refresh the documents, so they may be out of date. <button type="button" className="zs-link" onClick={docs.reload}>Try again</button></Banner>}
+          <Table rows={rows} rowKey={(d) => `${d.number}-${d.created_at}`} empty={extras?.payments_live === false ? "No invoices yet. They appear here once payments are switched on." : "No invoices yet."}
+            columns={[["Document", (d) => `Invoice ${d.number ?? ""}`.trim()],
+              ["Status", (d) => { const [label, tone] = INVOICE_STATUS[d.status] ?? [String(d.status ?? "Unknown"), ""]; return <Pill tone={{ success: "success", danger: "danger", warning: "warning", info: "accent" }[tone] ?? ""}>{label}</Pill>; }],
+              ["Total", (d) => usdCents(d.total_minor)], ["Date", (d) => zonedText(d.created_at, zone) || day(d.created_at)],
+              ["Invoice PDF", (d) => { const l = invoiceDocuments(d); return l.pdf ? <a href={l.pdf} target="_blank" rel="noreferrer">Invoice PDF</a> : "Not available"; }],
+              ["Receipt", () => <span className="zs-muted">{NOT_BUILT}</span>]]} />
+        </>}
     </Card>
   );
 }

@@ -145,3 +145,27 @@ test("packs last 90 days and never roll over (owner decision P9)", () => {
   assert.equal(PACK_LIFETIME, "Packs last 90 days from purchase and never roll over.");
   assert.doesNotMatch(PACK_LIFETIME, /end of the month/);
 });
+
+test("a refused action says why in words and that nothing changed (UX-10)", async () => {
+  const { refusalWords } = await import("../src/lib/extraLines.js");
+  assert.equal(refusalWords("PAYMENTS_NOT_LIVE"), "Nothing is charged yet: payments are off. Nothing changed.");
+  assert.equal(refusalWords("PREVIEW_EXPIRED"), "The amount expired. Get a new amount, then confirm. Nothing changed.");
+  assert.equal(refusalWords("MFA_REQUIRED"), "Sign in again with your verification code, then try again. Nothing changed.");
+  assert.equal(refusalWords("NOT_ALLOWED"), "Only the business owner can do this. Nothing changed.");
+  for (const c of ["PLAN_CHANGE_OPEN", "LINE_CHANGE_OPEN", "REQUEST_EXPIRED", "INVALID_INPUT", "BUSINESS_NOT_AVAILABLE", "NOT_FOUND"]) {
+    assert.match(refusalWords(c), /Nothing changed\.$/, c);
+    assert.doesNotMatch(refusalWords(c), /[A-Z]{3,}_/, c);
+  }
+  assert.equal(refusalWords("something else"), null, "not a known code: the caller shows its own words");
+});
+
+test("an approver's refused decision says why in words (AA1)", async () => {
+  const { decisionRefusal } = await import("../src/lib/extraLines.js");
+  assert.equal(decisionRefusal("OWN_REQUEST"), "You asked for this, so the other approver decides. Nothing changed.");
+  assert.equal(decisionRefusal("APPROVER_REQUIRED"), "Only the owner or the partner decides this, with two step sign in. Nothing changed.");
+  for (const c of ["NOT_REQUESTED", "REQUEST_EXPIRED", "LOCATION_LIMIT_REACHED", "LOCATIONS_NOT_ENABLED", "REASON_REQUIRED", "NOT_FOUND"]) {
+    assert.match(decisionRefusal(c), /Nothing changed\.$/, c);
+    assert.doesNotMatch(decisionRefusal(c), /[A-Z]{3,}_/, c);
+  }
+  assert.equal(decisionRefusal("other"), null);
+});

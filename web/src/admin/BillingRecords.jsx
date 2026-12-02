@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { DISPUTE_STATUS, INVOICE_STATUS, REFUND_KIND, REFUND_STATUS, usd } from "./billingRecords";
+import { NOT_BUILT, invoiceDocuments } from "../lib/extraLines.js";
+import { BillingExtras } from "../business/BillingExtras";
 import { DataTable, ErrorNote, Filters, Panel, Pill, Select, Tabs, can, rpc, useLoad, when } from "./adminOps";
 
 // Admin > Plans & subscriptions: what Stripe charged and refunded, as Zella Voice recorded it from verified Stripe
@@ -13,7 +15,10 @@ const notSetUp = (e) => /needs a database update|PGRST202/i.test(String(e ?? "")
 const list = (name, args) => rpc(name, args).then((v) => { if (!Array.isArray(v)) throw new Error("The list didn't load. Try again."); return v; });
 
 // businessId: only that business's invoices (its page's Billing tab), without the Business column; the server filters.
+// With a businessId the table also lists the documents: Stripe's PDF and our receipt or confirmation page (MA4; that
+// page is not built yet, and says so).
 export function Invoices({ onOpenBusiness, businessId = null }) {
+  const documents = Boolean(businessId);
   const [st, setSt] = useState(null);
   const r = useLoad(() => list("zella_admin_invoices", { p_business_id: businessId, p_status: st, p_limit: 200 }), [st, businessId]);
   return (
@@ -29,6 +34,10 @@ export function Invoices({ onOpenBusiness, businessId = null }) {
           ["Paid", (x) => usd(x.amount_paid_minor), "op-num"],
           ["Date", (x) => when(x.created_at)],
           ["", (x) => x.hosted_invoice_url ? <a href={x.hosted_invoice_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Open</a> : null],
+          ...(documents ? [
+            ["PDF", (x) => { const d = invoiceDocuments(x); return d.pdf ? <a href={d.pdf} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Invoice PDF</a> : <span className="op-muted">Not available</span>; }],
+            ["Receipt or confirmation", () => <span className="op-muted">{NOT_BUILT}</span>],
+          ] : []),
         ]}
         onRow={onOpenBusiness ? (x) => onOpenBusiness(x.business_id) : undefined} />
     </>
@@ -99,7 +108,7 @@ function Disputes({ onOpenBusiness }) {
   );
 }
 
-const TABS = [["invoices", "Invoices"], ["refunds", "Refunds"], ["disputes", "Disputes"]];
+const TABS = [["invoices", "Invoices"], ["refunds", "Refunds"], ["disputes", "Disputes"], ["extras", "Paid extras"]];
 
 export default function BillingRecords({ onOpenBusiness, me }) {
   const [tab, setTab] = useState("invoices");
@@ -109,6 +118,7 @@ export default function BillingRecords({ onOpenBusiness, me }) {
       {tab === "invoices" && <Invoices onOpenBusiness={onOpenBusiness} />}
       {tab === "refunds" && <Refunds me={me} />}
       {tab === "disputes" && <Disputes onOpenBusiness={onOpenBusiness} />}
+      {tab === "extras" && <BillingExtras onOpenBusiness={onOpenBusiness} bare />}
     </Panel>
   );
 }

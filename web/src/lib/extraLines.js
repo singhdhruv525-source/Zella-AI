@@ -150,3 +150,38 @@ export function whoMayAct(item) {
 export function invoiceDocuments(inv) {
   return { pdf: safeUrl(inv?.invoice_pdf), page: safeUrl(inv?.hosted_invoice_url), receipt: null };
 }
+
+// The owner's confirm, retry, refresh and cancel refused by the server, in words (UX-10: what happened, nothing saved,
+// what to do). null for anything else, so the caller shows its own friendly words.
+const REFUSED = {
+  PAYMENTS_NOT_LIVE: PAYMENTS_OFF,
+  PREVIEW_EXPIRED: "The amount expired. Get a new amount, then confirm.",
+  REQUEST_EXPIRED: "The time to pay for this has passed. Ask for it again.",
+  PLAN_CHANGE_OPEN: "A plan change is waiting. Finish or cancel it first.",
+  LINE_CHANGE_OPEN: "Another extra is waiting for payment. Finish or cancel it first.",
+  MFA_REQUIRED: "Sign in again with your verification code, then try again.",
+  NOT_ALLOWED: "Only the business owner can do this.",
+  BUSINESS_NOT_AVAILABLE: "Billing changes aren't possible while the account is paused or canceled.",
+  INVALID_INPUT: "This can't be done in its current state. Reload to see where it is.",
+  NOT_FOUND: "This charge wasn't found. Reload to see where it is.",
+};
+export function refusalWords(code) {
+  const c = String(code ?? "").trim();
+  return REFUSED[c] ? `${REFUSED[c]} Nothing changed.` : null;
+}
+
+// The owner's or the partner's approve or decline refused by the server, in words. null for anything else.
+const DECISION_REFUSED = {
+  OWN_REQUEST: "You asked for this, so the other approver decides.",
+  APPROVER_REQUIRED: "Only the owner or the partner decides this, with two step sign in.",
+  NOT_REQUESTED: "It was already decided. Reload to see where it is.",
+  REQUEST_EXPIRED: "The request expired before a decision.",
+  LOCATION_LIMIT_REACHED: "The plan allows no more locations.",
+  LOCATIONS_NOT_ENABLED: "Locations aren't switched on for this business.",
+  REASON_REQUIRED: "Give a short reason (at least 3 characters).",
+  NOT_FOUND: "This request wasn't found. Reload to see where it is.",
+};
+export function decisionRefusal(code) {
+  const c = String(code ?? "").trim();
+  return DECISION_REFUSED[c] ? `${DECISION_REFUSED[c]} Nothing changed.` : null;
+}
