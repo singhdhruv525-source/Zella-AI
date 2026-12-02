@@ -35,6 +35,12 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   discount_policy: "billing.view",          // the owner's discount rules (O1, O2)
   discount_policy_save: "billing.view",     // the database lets only a Zella Voice owner change them (OWNER_ONLY)
   discount_decide: "billing.view",          // the database lets only a Zella Voice owner approve or decline (OWNER_ONLY)
+  discount_report: "billing.view",          // businesses with a discount and the value at list price (sql/zella_discount_controls.sql)
+  offer_claims_page: "billing.view",        // who used an offer or its code, paginated
+  offer_code_generate: "billing.manage",    // the database lets only a Zella Voice owner generate a code (OWNER_ONLY)
+  offer_code_switch: "billing.manage",      // off: billing.manage; back on: the owner (checked in the database)
+  plan_change_preview: "billing.view",      // a plan change's price with the discount carried and the setup fee difference
+  business_billing_view: "businesses.view", // support's read-only view of one business's billing; every read is audited
   spam_admin_rules: "security.view",
   spam_admin_overview: "security.view",
   spam_admin_incidents: "security.view",
@@ -105,11 +111,19 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   DISCOUNT_LOCKED: ["This business has paid a plan invoice, so its setup discount can't change. Use an offer instead. Nothing was changed.", 409],
   OFFER_HELD: ["This business holds an offer, and only one discount can be used at a time. Nothing was changed.", 409],
   ONE_PER_YEAR: ["This business used an offer in the last 12 months. Only one discount a year can be used. Nothing was changed.", 409],
+  NOT_DRAFT: ["A code can be generated only while the offer is a draft. Nothing was changed.", 409],
+  NO_CODE: ["This offer has no code. Nothing was changed.", 409],
+  NOTE_REQUIRED: ["Say why the code is being turned off, in 5 to 500 characters. Nothing was changed.", 400],
+  NO_PLAN: ["This business has no plan saved yet, so there is nothing to compare.", 409],
+  CUSTOM_IS_QUOTED: ["Custom is priced per business. Save it from the plan step instead.", 400],
   DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
 };
 export const DISCOUNT_SHOW = ["all", "discounted", "pending_approval", "differs", "no_plan"] as const;
 export const DISCOUNT_DECISIONS = ["approve", "decline"] as const;
 export const YEARLY_OFFER_RULES = ["refuse", "first_month_equivalent"] as const;
+export const OFFER_CLAIM_STATUSES = ["all", "pending", "confirmed", "cancelled", "lapsed", "reversed", "failed"] as const;
+export const PREVIEW_TIERS = ["core", "nova", "apex", "custom"] as const;
+export const PREVIEW_INTERVALS = ["monthly", "yearly"] as const;
 export const DISCOUNT_NOTE_MAX = 500;
 
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
@@ -520,6 +534,33 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return await pricingWrite("zella_admin_discount_decide", { p_id: id, p_decision: decision, p_note: note || null });
   };
 
+  // sql/zella_discount_controls.sql: report, claims, codes, plan change preview, support's view
+  const discountReport = () => pricingCall("zella_admin_discount_report", {});
+  const offerClaimsPage = async () => {
+    const p: Json = { offer_id: requireId(fields.offerId, "offer"), status: oneOf(fields.status, OFFER_CLAIM_STATUSES, "all", "claim status") };
+    const page = Math.floor(Number(fields.page));
+    p.page = Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0;
+    const size = Number(fields.size);
+    p.size = (PLANS_PAGE_SIZES as readonly number[]).includes(size) ? size : 25;
+    return await pricingCall("zella_admin_offer_claims_page", { p });
+  };
+  const offerCodeGenerate = async () => await pricingWrite("zella_admin_offer_code_generate", { p_offer_id: requireId(fields.offerId, "offer") });
+  const offerCodeSwitch = async () => {
+    const offerId = requireId(fields.offerId, "offer");
+    if (typeof fields.enabled !== "boolean") throw new InputError("Say whether the code is on or off");
+    const note = typeof fields.note === "string" ? fields.note.trim() : "";
+    if (!fields.enabled && (note.length < 5 || note.length > DISCOUNT_NOTE_MAX)) throw new InputError("Say why the code is being turned off, in 5 to 500 characters");
+    return await pricingWrite("zella_admin_offer_code_switch", { p_offer_id: offerId, p_enabled: fields.enabled, p_note: note || null });
+  };
+  const planChangePreview = async () => {
+    const businessId = requireId(fields.businessId);
+    const tier = oneOf(fields.tier, PREVIEW_TIERS, null, "plan");
+    const interval = oneOf(fields.interval, PREVIEW_INTERVALS, null, "billing interval");
+    if (!tier || !interval) throw new InputError("Choose the plan and how often it's billed");
+    return await pricingCall("zella_admin_plan_change_preview", { p_business_id: businessId, p_tier: tier, p_interval: interval });
+  };
+  const businessBillingView = async () => await pricingCall("zella_admin_business_billing_view", { p_business_id: requireId(fields.businessId) });
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -738,6 +779,12 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     discount_policy: discountPolicy,
     discount_policy_save: discountPolicySave,   // zella_admin_discount_policy_save writes billing.discount_policy_saved itself
     discount_decide: discountDecide,            // zella_admin_discount_decide writes billing.discount_approval_decided itself
+    discount_report: discountReport,
+    offer_claims_page: offerClaimsPage,
+    offer_code_generate: offerCodeGenerate,     // audited by the offer terms trigger (offer.terms_changed)
+    offer_code_switch: offerCodeSwitch,         // zella_admin_offer_code_switch writes offer.code_disabled or offer.code_enabled itself
+    plan_change_preview: planChangePreview,
+    business_billing_view: businessBillingView, // zella_admin_business_billing_view writes support.billing_viewed itself
   };
 
   const audited: Record<string, (r: Json) => Json> = {

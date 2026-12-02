@@ -103,3 +103,29 @@ Deno.test("refusals come back in words with their code, and a write is never 'no
     caller({ error: { message: "DISCOUNT_LOCKED" } }).client), InputError);
   assertEquals((e2 as unknown as { code: string }).code, "DISCOUNT_LOCKED");
 });
+
+Deno.test("controls: report, claims page, codes, plan change preview and support's view go to the database as the caller", async () => {
+  assertEquals(PLATFORM_PERMISSIONS.business_billing_view, "businesses.view");
+  const OFFER = "3e000000-0000-0000-0000-00000000f001";
+  const cases: [string, Record<string, unknown>, string, unknown][] = [
+    ["discount_report", {}, "zella_admin_discount_report", {}],
+    ["offer_claims_page", { offerId: OFFER, status: "pending", page: 1, size: 50 }, "zella_admin_offer_claims_page", { p: { offer_id: OFFER, status: "pending", page: 1, size: 50 } }],
+    ["offer_code_generate", { offerId: OFFER }, "zella_admin_offer_code_generate", { p_offer_id: OFFER }],
+    ["offer_code_switch", { offerId: OFFER, enabled: false, note: " Leaked on a forum " }, "zella_admin_offer_code_switch", { p_offer_id: OFFER, p_enabled: false, p_note: "Leaked on a forum" }],
+    ["offer_code_switch", { offerId: OFFER, enabled: true }, "zella_admin_offer_code_switch", { p_offer_id: OFFER, p_enabled: true, p_note: null }],
+    ["plan_change_preview", { businessId: BIZ, tier: "nova", interval: "yearly" }, "zella_admin_plan_change_preview", { p_business_id: BIZ, p_tier: "nova", p_interval: "yearly" }],
+    ["business_billing_view", { businessId: BIZ }, "zella_admin_business_billing_view", { p_business_id: BIZ }],
+  ];
+  for (const [action, fields, fn, args] of cases) {
+    const c = caller({ data: { ok: 1 } });
+    await run(action, fields, c.client);
+    assertEquals(c.calls, [[fn, args]], action);
+  }
+  for (const [action, fields] of [["offer_claims_page", { offerId: "x" }], ["offer_claims_page", { offerId: OFFER, status: "gone" }],
+      ["offer_code_switch", { offerId: OFFER, enabled: false, note: "no" }], ["offer_code_switch", { offerId: OFFER }],
+      ["plan_change_preview", { businessId: BIZ, tier: "base", interval: "monthly" }], ["plan_change_preview", { businessId: BIZ, tier: "nova" }]] as const) {
+    const d = caller({});
+    await assertRejects(() => run(action, fields as Record<string, unknown>, d.client), InputError);
+    assertEquals(d.calls, [], action);
+  }
+});
