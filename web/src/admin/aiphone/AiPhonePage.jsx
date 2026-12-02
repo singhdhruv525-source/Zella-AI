@@ -36,7 +36,7 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
     navigate(id ? `${viewPath(next)}/${id}` : viewPath(next));
   }, []);
   const refresh = () => { today.reload(); reloaders.current.forEach((fn) => fn()); };
-  const say = useCallback((text) => setToast(text), []);
+  const say = useCallback((text) => setToast(text), [setToast]);
   const viewer = today.data?.me ?? null;   // "owner", "partner" or null, from zella_platform_approver_kind
   const View = VIEW[view];
   const ctx = { me, viewer, today, go, register, say, onOpenBusiness, refreshToday: today.reload, intent: intent?.view === view ? intent : null, itemId };
@@ -45,7 +45,7 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
     <section className="owner-page ap-page" aria-label="AI and phone">
       <div className="ap-top">
         {/* the shared pills (owner decision MA6, ui/TopTabs.jsx PillNav): each view is an address, the current one aria-current */}
-        <PillNav label="AI and phone views" className="ap-tabs" current={view} onGo={(key) => go(key)}
+        <PillNav label="AI and phone views" className="ap-tabs" current={view} onGo={go}
           items={VIEWS.map(([key, label]) => ({ key, label, href: viewPath(key), badge: badges[key] || null, badgeLabel: badges[key] ? `${badges[key]} waiting for you` : undefined }))} />
         <div className="ap-hright">
           {today.okAt && <span className="ap-muted" data-updated>{today.status === "stale" ? "Last updated" : "Updated"} {clock(today.okAt)}</span>}

@@ -1986,6 +1986,21 @@ uses it; the business CRM keeps its own approved pop-ups (`Modal`, `BottomSheet`
 the notification bell, its settings confirm), unchanged. GuardDialog, IncidentDialog, ActionDialog, ReasonDialog,
 Drawer, the Verification desk's RejectDialog and the wizard's UnsavedDialog were replaced and removed.
 
+**REQ-ADM-23 Top tabs (owner decision MA6, 2 Dec 2026):** no admin page has a second sidebar. The shared shell
+`TopTabs` in `web/src/ui/TopTabs.jsx` (rules in `web/src/ui/topTabsLogic.js`, unit tested in `web/tests/topTabs.test.mjs`;
+styles `web/src/ui/topTabs.css`) puts a header band in the context's tint and one pinned row of grouped pill tabs, or the
+setup stepper, above content at the full width; it compacts after 48 px of scroll and returns under 8 px, folds Edit
+setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA tabs keyboard (`tabKeyTarget`, always
+horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
+setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
+(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`), the admin's Settings (`SettingsWorkspace` with
+`layout="tabs"`; the business CRM keeps its tree) and Industry configuration (an industry picker). `PillTabs` and
+`PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:
+no read, write or server call moved. One read was added on the business page: the Billing tab's badge reads
+`zella_admin_business_billing` (the Billing tab's own read, `billing.view` only) and shows its standing word only for
+Payment failed, Read only, Paused or Suspended (`billingHint` in `business/sections.js`; UX-1), replacing the old "No
+plan" guess from `business_detail`.
+
 ### 18.5a Guarded admin changes (owner decisions C2, D2, E4, AA1, AA2, AA12 to AA14, 2 Dec 2026)
 
 Built and tested on an isolated copy, **not applied** (docs/SCHEMA_STATUS.md). The database decides each rule; the

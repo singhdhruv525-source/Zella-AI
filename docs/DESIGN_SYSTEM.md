@@ -92,13 +92,43 @@ items that people judge one at a time:
   the radio, never inside it, and never select.
 - Disabled: the chosen card only, nothing moves.
 
-## Tabs on one business's page
+## Top tabs (owner decision MA6, 2 Dec 2026): the one pattern for a page's sections
 
-`BusinessDetails.jsx` (`.bd-tabs`, `web/src/business/businessDetail.css`) follows the WAI-ARIA tabs pattern: a
-`tablist` with a label, each tab `aria-controls` its `tabpanel`, the panel is `aria-labelledby` its tab, one tab stop
-(roving `tabIndex`), arrow keys wrap, Home and End jump, and the open tab is in the address. On a phone the row's edges
-fade into `--zella-bg` to show it scrolls, and the open tab is scrolled into view. Other pages' tabs (`adminOps.jsx`)
-are not changed by this.
+Wherever an admin page had a second sidebar next to the main admin sidebar, it is now the top tabs shell, `TopTabs` in
+`web/src/ui/TopTabs.jsx` (ARC-7, UX-15), built from the approved top tabs mock-up ("Sticky and keyboard" and "Which
+screens change"). Its look is `web/src/ui/topTabs.css`, tokens only (UX-13); its rules are `web/src/ui/topTabsLogic.js`,
+unit tested in `web/tests/topTabs.test.mjs`. Only the layout: each page passes its own content, actions and server calls.
+
+- **Header band** in the context's tint: an industry's identity colours (`tint="ind"`), a plan's (`core`, `nova`,
+  `apex`, `cust`, the pop-up system's dark versions in Glass), the business tint or calm. Left to right: a back link
+  (44 px, its label hides on a phone), a 52 px mark (the industry or plan picture, or an icon), eyebrow, the name, one
+  line, status chips (each on the surface, never straight on the tint, so it reads in Glass), and the actions on the
+  right with Manage (`ManageMenu`). The decoration sits in its own clipped layer, so Manage and pickers open over the page.
+- **Sticky:** header and tabs pin to the top (under the phone's top bar). Past 48 px of scroll the header compacts to one
+  line (back, small mark, name, the first chip, the actions); it returns only under 8 px, so it never flickers; a page
+  too short to stay scrolled once it shrinks stays full. Compact or on a phone, actions marked `fold` move into Manage
+  (Edit setup when compact; Refresh too on a phone). A soft shadow shows it is pinned. Reduce motion: no transitions.
+- **Tabs** (`PillTabs`): one `tablist`, `aria-orientation="horizontal"`, of pills in groups with a thin line between
+  groups; group names are visual only (`aria-hidden`) and hide when compact and on a phone. The selected pill is
+  `--zella-primary-soft` with a `--zella-primary-border` hairline, never a midnight fill. A hint is a small chip beside the
+  name and part of the tab's name ("People, No owner"): warning, quiet grey for counts, danger for a billing standing.
+  Keyboard: one tab stop; Left, Right, Home and End move and open (automatic activation), wrapping across the groups
+  (`tabKeyTarget` in `business/tabs.js`, always horizontal); Up and Down are left to the page; Escape closes Manage only.
+  Each tab is 44 px tall while the pill stays light. The row scrolls sideways with a fade on the edge that has more, and
+  the current tab is scrolled into the row only (never the page).
+- **Links as pills** (`PillNav`): the same pills where each view is its own address (AI and phone, the Settings pages
+  row); the current one has `aria-current="page"`.
+- **Stepper** (setup wizard): a `nav` named Setup steps with one ordered list per journey group, each step a button with
+  a dot, its name and its saved state in words from the server (Done, Optional, Not yet, Needs attention) and the name
+  "Step 11 of 12, Locations: optional, not set up"; the open one is `aria-current="step"`. Compact: numbered dots, and
+  the open step keeps its name. The live preview stays on the right (in view under the pinned header) and moves under
+  the form on a phone.
+
+Where it is used: one business's page (sections in Run it, Set up, Money and support), the setup wizard, the price list
+(the plan in the band, the plan picker as a radio group in the actions), plan detail, Settings (the 14 categories as
+tabs and the open category's pages as a second row, search in the band), Industry configuration (a searchable industry
+picker in the band instead of 28 tabs). The pages that already had top tabs use the same pills: AI and phone, Security
+and abuse, and `Tabs` in `adminOps.jsx` (Automations, Messaging, Billing records). The business CRM is out of scope.
 
 **Section links** (`web/src/navigation/SectionLinks.jsx`, `.zs-section-links`): the pages of one admin menu section,
 as a row of pill links in one outlined capsule above the page heading; the open page is `--zella-primary-soft` with
@@ -303,7 +333,7 @@ All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styl
 | `Pager` | The one table footer (`.owner-table-foot`): "Showing 1 to 25 of 96" (or "3 shown") on the left, Previous and Next small buttons on the right, chevrons only under 600px. |
 | Side panels and dialogs | One pattern: `Popup` (see "Pop-ups" below). `Facts` inside a pop-up draws as icon rows. |
 | `Filters({ active, onClear })`, `Search`, `Select`, `Toggle` | One row of filters at 36px: search first, then selects and dates, yes or no filters as toggle chips (`aria-pressed`), Clear filters as a text button at the end. Under 600px they fold behind a "Filters (2)" button. |
-| `Tabs` | Page tabs in one line that scrolls sideways. The selected tab (and selected filter chip) is the soft tint with a hairline, never a midnight fill. |
+| `Tabs` | Page tabs in one line that scrolls sideways: the top tabs shell's pills (`PillTabs`, see Top tabs). The selected tab (and selected filter chip) is the soft tint with a hairline, never a midnight fill. |
 | Badges: `Pill` (`.op-pill`, `.owner-badge`), `statusTone(word)` | One 22px pill. Tones come from the status tokens; neutral is `--zella-subtle`. |
 | `EmptyValue({ label })` | The word for a missing value, in faint text. See Writing. |
 | Banners: `.banner-info`, `.owner-info-banner`, `.banner-warning` | An `info` icon (20px), the lead phrase in the tone colour at 600, the rest in body text at 400. In the admin an information note is neutral (see "Admin pages polish"). Two lines at most; more goes in a disclosure. `.banner-warning` is for inline notices next to a table ("1 job is not in the state recorded for it"). |

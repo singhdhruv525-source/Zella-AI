@@ -125,7 +125,7 @@ test("docs/PRODUCT.md describes the page as built: the grouped top tabs, their h
   const doc = readFileSync(new URL("../../docs/PRODUCT.md", import.meta.url), "utf8");
   const page = doc.slice(doc.indexOf("### 9.1 One business's page"), doc.indexOf("- **Header:**", doc.indexOf("### 9.1 One business's page")));
   for (const g of ["Run it", "Set up", "Money and support"]) assert.ok(page.includes(`**${g}**`), g);
-  for (const words of ["No owner", "No number", "No plan", "next step card", "vital tiles", "Up and Down"]) assert.ok(page.includes(words), words);
+  for (const words of ["No owner", "No number", "Payment failed", "next step card", "vital tiles", "Up and Down"]) assert.ok(page.includes(words), words);
 });
 
 // Coordinator note (UX-1): the Billing tab's badge comes from the same read the Billing tab shows

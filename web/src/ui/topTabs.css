@@ -76,7 +76,7 @@ html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: 
 .zt-chip { display: inline-flex; align-items: center; border-radius: var(--zella-radius-full); background: var(--zella-card); color: var(--zella-text); }
 .zt-chip > :only-child:not(.owner-status, .op-pill) { padding: 2px 10px; }
 .zt-acts { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.zt-act { display: inline-flex; }
+.zt-act { display: inline-flex; min-width: 0; max-width: 100%; }
 .zt-acts :is(.owner-secondary-button, .owner-primary-button, .bd-manage-menu > button) { min-height: 44px; }
 
 /* compact: one line */
@@ -177,6 +177,8 @@ html[data-zella-theme="glass"] .zt-row::before, html[data-zella-theme="glass"] .
   /* a grid, so the chips and the actions get the full width under the name */
   .zt-band { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 2px 10px; padding: 8px 10px 12px 4px; }
   .zt-id, .zt-txt { display: contents; }
+  /* nothing in the band may widen it past the screen (a long picker scrolls inside itself) */
+  .zt-band > *, .zt-txt > * { min-width: 0; max-width: 100%; }
   .zt-back { grid-column: 1; grid-row: 1 / 3; width: 44px; padding: 0; justify-content: center; align-self: center; border-right: 0; }
   .zt-back-label { display: none; }
   .zt-mark { grid-column: 2; grid-row: 1 / 3; width: 44px; height: 44px; border-radius: 12px; }
