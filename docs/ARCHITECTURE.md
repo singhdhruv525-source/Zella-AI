@@ -1578,6 +1578,26 @@ business's plan-fee discount (0 to 100%, entered at creation, owner decision P3)
 applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
 purchase and never rolls over (P9, D-42); only the plan's own minutes roll over (REQ-BIL-19).
 
+### 17.3a Discounts, offers and price list versions (owner decisions O1 to O6; built, not applied)
+
+- **One plan-fee discount at a time (O1).** `zella_plan_effective_price(business)` is the only place that combines the
+  list price, the setup discount in force and a running offer: a setup discount wins, offers are refused while one
+  exists, and it counts toward one discount a year. Plan fee only; integer cents, half up. Nothing reaches a Stripe
+  charge yet (`charged_by_stripe: false`); `docs/admin/OFFERS_BACKEND_MAP.md` §5 says what connecting it would take.
+- **Approval above 10% (O2).** `discount_approvals` holds requests; only a Zella Voice owner decides
+  (`zella_admin_discount_decide`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
+  are settings in `billing_discount_policy` (expiry, approval per offer, yearly offers, forever offers, a per-admin
+  daily limit), changed only by the owner and audited.
+- **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
+  version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
+  price. Costs and margins are returned only to the owner, after the discount.
+- **Price list versions (O5).** `pricing_catalog_versions.status` (draft, scheduled, published, superseded): the owner
+  drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after the 12 month
+  hold and 30 days' notice; records only, NN-3), schedules (the offers job publishes when due) and restores an earlier
+  version as a new forward publish.
+- **Claims and codes (O6).** A claim stays pending while payments are off (it lapses only after a plan invoice paid
+  without it); one code can be turned off without ending its offer; offer edits are audited before and after.
+
 ### 17.4 How usage is counted
 
 | ID | Requirement |
