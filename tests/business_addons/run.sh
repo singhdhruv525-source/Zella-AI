@@ -14,7 +14,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $D
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_business_addons.sql"; RB="$REPO/sql/rollback/zella_business_addons_rollback.sql"
-for f in zella_admin_plans_page zella_pricing_v11; do
+for f in zella_admin_plans_page zella_pricing_v11 zella_plan_limits_closed; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
 done
 
@@ -66,7 +66,7 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@addons.
 q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin'), ('${U}5','read_only_admin'), ('${U}6','billing_admin')" > /dev/null
 q "delete from public.platform_role_permissions where role in ('support_admin','read_only_admin','billing_admin');
    insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.view'), ('read_only_admin','billing.view'),
-     ('billing_admin','billing.view'), ('billing_admin','billing.manage')" > /dev/null
+     ('billing_admin','billing.view'), ('billing_admin','billing.manage'), ('billing_admin','telephony.manage')" > /dev/null
 mk() { q "insert into public.businesses (name, onboarding_status) values ('$1', '${2:-business_info}') returning id" | head -1; }
 plan() { # business tier price setup [interval]
   q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
@@ -86,7 +86,10 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 # as <user digit> <sql> [aal]: runs as that signed in person; prints the first line, or the error code
 as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', '${3:-aal2}')::text, true);
   set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
-items() { local out="" x; for x in "$@"; do out="$out,{\"code\":\"${x%%=*}\",\"quantity\":${x##*=}}"; done; echo "[${out#,}]"; }
+# code=quantity, or code=quantity@number,number for the numbers asked for with extra phone numbers (AD2)
+items() { local out="" x c n nums; for x in "$@"; do c=${x%%=*}; n=${x#*=}; nums=""
+  if [[ $n == *@* ]]; then nums=",\"numbers\":[\"${n#*@}\"]"; nums=${nums//,/\",\"}; nums=",${nums#\",\"}"; n=${n%%@*}; fi
+  out="$out,{\"code\":\"$c\",\"quantity\":$n$nums}"; done; echo "[${out#,}]"; }
 setup() { local b=$1 k=$2; shift 2; as 6 "select public.zella_admin_setup_save_addons('$b', '$(items "$@")'::jsonb, '$k')"; }
 setr() { local b=$1 k=$2; shift 2; as 6 "select public.zella_admin_business_addons_set('$b', '$(items "$@")'::jsonb, 'The owner asked by phone', '$k')"; }
 draft() { local b=$1; shift; as 5 "select public.zella_admin_addons_quote('$b', '$(items "$@")'::jsonb)"; }
@@ -143,7 +146,8 @@ USR=""; for t in "$BA:3" "$BB:10"; do b=${t%%:*}; m=${t##*:}
   && [ "$(draft "$BA" single_automation=4 | jq -r '.monthly_addons[0].quantity')" = 4 ] && [ "$(draft "$BA" single_automation=5)" = AUTOMATION_LIMIT ] \
   && [ "$(draft "$BA" follow_up_plus_pack=1 single_automation=2 | jq -r '.monthly_addons | length')" = 2 ] && [ "$(draft "$BA" follow_up_plus_pack=1 single_automation=3)" = AUTOMATION_LIMIT ] \
   && [ "$(draft "$BA" extra_industry_pack=3)" = AUTOMATION_LIMIT ] \
-  && ok "Core automations: up to 2 packs or 4 single automations (a pack uses half): AUTOMATION_LIMIT past it" || bad "core automations"
+  && [ "$(draft "$BA" follow_up_plus_pack=1 win_back_recall_pack=1 single_automation=1)" = AUTOMATION_LIMIT ] \
+  && ok "AD1: Core's automation allowance is shared: 2 packs, or 1 pack and 2 singles, or 4 singles; a pack uses half (AUTOMATION_LIMIT past it)" || bad "core automations"
 [ "$(draft "$BB" single_automation=12 extra_industry_pack=3 | jq -r '.monthly_addons | length')" = 2 ] && ok "Nova has no automation cap" || bad "nova automations"
 [ "$(draft "$BA" minutes_100=2 | jq -r '.one_off_packs[0].quantity')" = 2 ] && [ "$(draft "$BA" minutes_100=3)" = PACK_LIMIT ] && [ "$(draft "$BA" minutes_500=1 minutes_100=1)" = PACK_LIMIT ] \
   && [ "$(draft "$BB" minutes_1000=1 minutes_500=1 | jq -r '.one_off_packs | length')" = 2 ] && [ "$(draft "$BB" minutes_1000=1 minutes_500=1 minutes_100=1)" = PACK_LIMIT ] \
@@ -182,7 +186,7 @@ BY=$(mk 'Test Yearly Nova'); plan "$BY" nova 499000 34900 yearly
 
 # ---- the setup save (chosen rows, the saved step, audit, idempotency)
 q "update public.businesses set setup_data = '{\"draft\":{\"x\":1},\"saved_steps\":{\"plan\":\"2026-12-01T10:00:00Z\"}}' where id = '$BA'" > /dev/null
-R=$(setup "$BA" addons-setup-0001 extra_phone_number=2 extra_user=3 follow_up_plus_pack=1 minutes_100=1)
+R=$(setup "$BA" addons-setup-0001 extra_phone_number=2@+15555550201,+15555550202 extra_user=3 follow_up_plus_pack=1 minutes_100=1)
 [ "$(echo "$R" | jq -c '[.result, .saved_step, (.changes | length), .quote.source, .quote.totals.monthly.before_discount_minor]')" = '["saved","addons",4,"saved",33300]' ] \
   && [ "$(rows "$BA")" = "extra_phone_number:2:chosen,extra_user:3:chosen,follow_up_plus_pack:1:chosen,minutes_100:1:chosen" ] \
   && ok "setup save: four add-ons chosen (not paid until the business goes live), with its quote" || bad "setup save: $R / $(rows "$BA")"
@@ -190,7 +194,7 @@ R=$(setup "$BA" addons-setup-0001 extra_phone_number=2 extra_user=3 follow_up_pl
   && ok "the step is recorded in setup_data.saved_steps.addons; other steps and keys are kept" || bad "saved step"
 A1=$(q "select jsonb_build_object('who', user_id = '${U}6', 'old', jsonb_array_length(old_data -> 'addons'), 'new', jsonb_array_length(new_data -> 'addons'), 'changes', jsonb_array_length(new_data -> 'changes')) from public.audit_logs where business_id = '$BA' and action = 'billing.addons_setup_saved'")
 [ "$A1" = '{"new": 4, "old": 0, "who": true, "changes": 4}' ] && ok "audited in the same transaction: who, before (none) and after (four)" || bad "audit: $A1"
-[ "$(setup "$BA" addons-setup-0001 extra_phone_number=2 extra_user=3 follow_up_plus_pack=1 minutes_100=1 | jq -r .result)" = duplicate ] && [ "$(audits "$BA" billing.addons_setup_saved)" = 1 ] \
+[ "$(setup "$BA" addons-setup-0001 extra_phone_number=2@+15555550201,+15555550202 extra_user=3 follow_up_plus_pack=1 minutes_100=1 | jq -r .result)" = duplicate ] && [ "$(audits "$BA" billing.addons_setup_saved)" = 1 ] \
   && ok "the same key again answers duplicate and writes nothing" || bad "duplicate"
 [ "$(setup "$BA" addons-setup-0001 extra_user=1)" = IDEMPOTENCY_CONFLICT ] && ok "the same key with other add-ons: IDEMPOTENCY_CONFLICT" || bad "conflict"
 [ "$(setup "$BA" addons-setup-0002 extra_phone_number=2 extra_user=3 follow_up_plus_pack=1 minutes_100=1 | jq -r .result)" = unchanged ] && [ "$(audits "$BA" billing.addons_setup_saved)" = 1 ] \
@@ -205,7 +209,7 @@ R=$(setup "$BA" addons-setup-0003 extra_phone_number=1 extra_user=3 follow_up_pl
 
 # ---- business page on a live business: a start is immediate, a stop runs to the end of the month
 [ "$(as 6 "select public.zella_admin_business_addons_set('$BL', '[{\"code\":\"extra_user\",\"quantity\":2}]'::jsonb, 'no', 'addons-set-0000')")" = REASON_REQUIRED ] && ok "a change needs the business's request as a reason (REASON_REQUIRED)" || bad "reason"
-R=$(setr "$BL" addons-set-0001 extra_user=2 extra_phone_number=1)
+R=$(setr "$BL" addons-set-0001 extra_user=2 extra_phone_number=1@+15555550203)
 [ "$(echo "$R" | jq -c '[.result, [.changes[].effective]]')" = '["saved",["now","now"]]' ] && [ "$(rows "$BL")" = "extra_phone_number:1:active,extra_user:2:active" ] \
   && [ "$(q "select bool_and(starts_at is not null) from public.business_addons where business_id = '$BL'")" = t ] && ok "a start on a live business is immediate: active, with its start time" || bad "live start: $R / $(rows "$BL")"
 [ "$(setr "$BL" addons-set-0002 minutes_100=1)" = PACK_ONE_OFF ] && ok "usage packs aren't monthly: on the business page they go through the pack flow (PACK_ONE_OFF)" || bad "pack one-off"
@@ -234,12 +238,12 @@ setr "$BL" addons-set-0011 extra_user=5 > /dev/null
   && ok "the next save writes the stop as it happened" || bad "settle"
 A2=$(q "select count(*) filter (where new_data ? 'reason' and old_data ? 'addons') || '/' || count(*) from public.audit_logs where business_id = '$BL' and action = 'billing.addons_changed'")
 [ "$A2" = "6/6" ] && ok "every business page change is audited with before, after and the reason (6 changes, 6 rows)" || bad "set audits: $A2"
-[ "$(setr "$BL" addons-set-0001 extra_user=2 extra_phone_number=1 | jq -r .result)" = duplicate ] && [ "$(setr "$BL" addons-set-0001 extra_user=3)" = IDEMPOTENCY_CONFLICT ] \
+[ "$(setr "$BL" addons-set-0001 extra_user=2 extra_phone_number=1@+15555550203 | jq -r .result)" = duplicate ] && [ "$(setr "$BL" addons-set-0001 extra_user=3)" = IDEMPOTENCY_CONFLICT ] \
   && ok "business page saves are idempotent too" || bad "set idempotency"
 
 # ---- upgrading stops paying for add-ons the new plan includes
 BU=$(mk 'Test Upgrade Salon'); plan "$BU" core 23900 19900
-setup "$BU" addons-up-0001 follow_up_plus_pack=1 extra_user=2 extra_phone_number=1 > /dev/null
+setup "$BU" addons-up-0001 follow_up_plus_pack=1 extra_user=2 extra_phone_number=1@+15555550204 > /dev/null
 plan "$BU" nova 49900 34900
 [ "$(rows "$BU")" = "extra_phone_number:1:chosen,extra_user:2:chosen" ] && [ "$(q "select stop_reason from public.business_addons where business_id = '$BU' and addon_code = 'follow_up_plus_pack'")" = included_in_plan ] \
   && [ "$(audits "$BU" billing.addons_included_in_plan)" = 1 ] && ok "Core to Nova in setup: the Follow-up Plus pack stops at once (Nova includes it), audited" || bad "upgrade nova: $(rows "$BU")"
@@ -255,6 +259,92 @@ plan "$BU" core 23900 19900
 q "update public.businesses set onboarding_status = 'active' where id = '$BA'" > /dev/null
 [ "$(rows "$BA")" = "extra_phone_number:1:active,extra_user:3:active,follow_up_plus_pack:1:active,minutes_100:1:chosen,texts_500:1:chosen" ] \
   && [ "$(audits "$BA" billing.addons_activated)" = 1 ] && ok "going live starts the monthly add-ons chosen in setup (audited); packs stay chosen" || bad "go live: $(rows "$BA")"
+
+# ---- AD2: an extra user raises the enforced seat limit; an extra number asks for a number order (never a purchase)
+lim() { q "select public.zella_plan_limits('$1') ->> '$2'"; }
+BS=$(mk 'Test Seats Salon'); plan "$BS" core 23900 19900
+q "insert into auth.users (id, email, invited_at) select ('c8100000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'seat' || g || '@addons.test', now() from generate_series(1, 12) g;
+   insert into public.business_members (business_id, user_id, role, status) select '$BS', ('c8100000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'staff', 'active' from generate_series(1, 2) g" > /dev/null
+[ "$(lim "$BS" team_members)/$(q "select public.zella_entitlement_allows('$BS', 'team_members', 1)")" = "2/f" ] && ok "Core: 2 seats, both used, a third is refused by the enforced check" || bad "seats before: $(lim "$BS" team_members)"
+setup "$BS" addons-seat-0001 extra_user=3 > /dev/null
+[ "$(lim "$BS" team_members)/$(q "select public.zella_entitlement_allows('$BS', 'team_members', 3)")/$(q "select public.zella_entitlement_allows('$BS', 'team_members', 4)")" = "5/t/f" ] \
+  && ok "AD2: 3 extra users raise the enforced seat limit to 5 (zella_plan_limits, read by zella_entitlement_allows and invites)" || bad "seats after: $(lim "$BS" team_members)"
+[ "$(setup "$BS" addons-num-0001 extra_user=3 extra_phone_number=2)" = NUMBERS_REQUIRED ] \
+  && [ "$(as 6 "select public.zella_admin_setup_save_addons('$BS', '[{\"code\":\"extra_user\",\"quantity\":3},{\"code\":\"extra_phone_number\",\"quantity\":2,\"numbers\":[\"+15555550101\"]}]'::jsonb, 'addons-num-0002')")" = NUMBERS_REQUIRED ] \
+  && [ "$(as 6 "select public.zella_admin_setup_save_addons('$BS', '[{\"code\":\"extra_user\",\"quantity\":3,\"numbers\":[\"+15555550101\"]}]'::jsonb, 'addons-num-0003')")" = INVALID_INPUT ] \
+  && ok "extra numbers need one number per number added (NUMBERS_REQUIRED); numbers on another add-on are INVALID_INPUT" || bad "numbers required"
+q "delete from public.platform_role_permissions where role = 'billing_admin' and permission = 'telephony.manage'" > /dev/null
+NUMS='[{"code":"extra_user","quantity":3},{"code":"extra_phone_number","quantity":2,"numbers":["+15555550101","+15555550102"]}]'
+[ "$(as 6 "select public.zella_admin_setup_save_addons('$BS', '$NUMS'::jsonb, 'addons-num-0004')")" = TELEPHONY_MANAGE_REQUIRED ] && [ "$(q "select count(*) from public.number_orders where business_id = '$BS'")" = 0 ] \
+  && [ "$(lim "$BS" phone_numbers)" = 1 ] && ok "asking for numbers needs telephony.manage too (TELEPHONY_MANAGE_REQUIRED); nothing was saved" || bad "telephony refusal"
+q "insert into public.platform_role_permissions (role, permission) values ('billing_admin','telephony.manage')" > /dev/null
+R=$(as 6 "select public.zella_admin_setup_save_addons('$BS', '$NUMS'::jsonb, 'addons-num-0005')")
+ORD=$(q "select string_agg(e164 || ':' || kind || ':' || status || ':' || (requested_by = '${U}6'), ',' order by e164) from public.number_orders where business_id = '$BS'")
+[ "$ORD" = "+15555550101:purchase:requested:true,+15555550102:purchase:requested:true" ] && [ "$(echo "$R" | jq -r '[.changes[] | select(.code == "extra_phone_number") | .number_orders | length] | .[0]')" = 2 ] \
+  && [ "$(lim "$BS" phone_numbers)" = 3 ] && [ "$(audits "$BS" telephony.number_order_requested)" = 2 ] \
+  && ok "AD2: 2 extra numbers make 2 number order requests (audited) and raise the number limit to 3; nothing is bought" || bad "orders: $ORD / $R"
+[ "$(as 6 "select public.zella_admin_setup_save_addons('$BS', '$NUMS'::jsonb, 'addons-num-0005')" | jq -r .result)" = duplicate ] && [ "$(q "select count(*) from public.number_orders where business_id = '$BS'")" = 2 ] \
+  && ok "a repeated save asks for no more numbers" || bad "orders repeated"
+O1=$(q "select id from public.number_orders where e164 = '+15555550101'")
+[ "$(q "select public.zella_number_order_decide('${U}6', '$O1', true, 'Looks right')" 2>&1 | grep -o 'SECOND_PERSON_REQUIRED\|OWNER_REQUIRED' | head -1)" != "" ] \
+  && [ "$(q "select public.zella_number_order_decide('${U}1', '$O1', true, 'Approved for the add on') ->> 'status'")" = approved ] \
+  && [ "$(q "select status from public.number_orders where e164 = '+15555550102'")" = requested ] \
+  && ok "AD2: the request needs approval from someone other than the requester (the existing decide); approval buys nothing" || bad "decide"
+
+# ---- AD2: stopping extra users or numbers lowers the limit at the period end, never removes anyone, and flags the business
+BW=$(mk 'Test Seats Live' active); plan "$BW" nova 49900 34900
+q "insert into public.business_members (business_id, user_id, role, status) select '$BW', ('c8100000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'staff', 'active' from generate_series(1, 4) g" > /dev/null
+setr "$BW" addons-seatl-0001 extra_user=2 > /dev/null
+[ "$(lim "$BW" team_members)" = 4 ] && ok "the plan's 2 seats + 2 extra users = 4, all used" || bad "live seats: $(lim "$BW" team_members)"
+setr "$BW" addons-seatl-0002 extra_user=0 > /dev/null
+NT=$(q "select kind || ':' || (detail ->> 'used') || ':' || (detail ->> 'limit_after') || ':' || (effective_at = (select stop_at from public.business_addons where business_id = '$BW' and addon_code = 'extra_user' and status <> 'stopped')) from public.business_addon_notices where business_id = '$BW'")
+[ "$(lim "$BW" team_members)" = 4 ] && [ "$NT" = "over_seat_limit:4:2:true" ] && [ "$(q "select count(*) from public.business_members where business_id = '$BW' and status = 'active'")" = 4 ] \
+  && ok "AD2: stopping 2 extra users keeps 4 seats to the period end, flags the business (4 used, 2 after) and removes nobody" || bad "seat flag: $NT"
+q "update public.business_addons set stop_at = now() - interval '1 minute' where business_id = '$BW' and addon_code = 'extra_user' and status <> 'stopped'" > /dev/null
+[ "$(lim "$BW" team_members)" = 2 ] && [ "$(q "select count(*) from public.business_members where business_id = '$BW' and status = 'active'")" = 4 ] \
+  && ok "at the period end the limit is 2; the 4 members stay (new invites are refused until it's back under)" || bad "seat after period: $(lim "$BW" team_members)"
+[ "$(quote "$BW" | jq -c '[.notices[] | .kind]')" = '["over_seat_limit"]' ] && ok "the quote shows the business's notices" || bad "quote notices"
+
+# ---- AD3: packs chosen in setup are granted at go live, for 90 days
+BP=$(mk 'Test Packs Salon'); plan "$BP" core 23900 19900
+[ "$(setup "$BP" addons-pack-0000 automation_runs_1000=1)" = PACK_NOT_AVAILABLE_YET ] && ok "a pack nothing can grant yet (automation runs) is refused: PACK_NOT_AVAILABLE_YET" || bad "runs pack"
+setup "$BP" addons-pack-0001 minutes_100=2 texts_500=1 extra_user=1 > /dev/null
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$BP', 'active', now() - interval '3 days', now() + interval '27 days')" > /dev/null
+q "update public.businesses set onboarding_status = 'active' where id = '$BP'" > /dev/null
+PK=$(q "select string_agg(pp.pack_code || ':' || pp.status || ':' || (b.expires_at between now() + interval '89 days' and now() + interval '91 days'), ',' order by pp.pack_code, pp.id)
+        from public.pack_purchases pp join public.allowance_buckets b on b.pack_purchase_id = pp.id where pp.business_id = '$BP'")
+[ "$PK" = "minutes_100:granted:true,minutes_100:granted:true,texts_500:granted:true" ] && [ "$(audits "$BP" billing.pack_granted)" = 3 ] \
+  && [ "$(rows "$BP")" = "extra_user:1:active,minutes_100:2:active:0,texts_500:1:active:0" ] \
+  && [ "$(q "select bool_and(stop_at between now() + interval '89 days' and now() + interval '91 days') from public.business_addons where business_id = '$BP' and addon_code like '%\\_%00'")" = t ] \
+  && ok "AD3: going live grants the chosen packs (3 grants, audited), each lasting 90 days from then" || bad "pack grant: $PK / $(rows "$BP")"
+q "update public.businesses set onboarding_status = 'testing' where id = '$BP'; update public.businesses set onboarding_status = 'active' where id = '$BP'" > /dev/null
+[ "$(q "select count(*) from public.pack_purchases where business_id = '$BP'")" = 3 ] && ok "going live again grants nothing twice" || bad "pack grant twice"
+[ "$(setr "$BP" addons-pack-0002 minutes_100=0)" = PACK_ONE_OFF ] && ok "a granted pack can't be stopped or changed from the add-ons (PACK_ONE_OFF)" || bad "granted pack change"
+BQ=$(mk 'Test Packs Waiting'); plan "$BQ" core 23900 19900
+setup "$BQ" addons-pack-0003 minutes_100=1 > /dev/null
+q "update public.businesses set onboarding_status = 'active' where id = '$BQ'" > /dev/null
+[ "$(rows "$BQ")" = "minutes_100:1:chosen" ] && [ "$(q "select kind from public.business_addon_notices where business_id = '$BQ'")" = pack_waiting_for_period ] \
+  && ok "no billing period yet (no subscription): the pack waits, with a notice" || bad "pack waiting: $(rows "$BQ")"
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$BQ', 'active', now() - interval '1 day', now() + interval '29 days');
+   select public.zella_billing_open_period('$BQ', now())" > /dev/null
+[ "$(q "select count(*) from public.pack_purchases where business_id = '$BQ'")" = 1 ] && [ "$(rows "$BQ")" = "minutes_100:1:active:0" ] \
+  && ok "AD3: the first billing period opening grants the waiting pack" || bad "pack after period: $(rows "$BQ")"
+
+# ---- AD4: a downgrade stops add-ons the new plan doesn't offer at the period end, with a notice
+BD=$(mk 'Test Downgrade Live' active); plan "$BD" nova 49900 34900
+as 6 "select public.zella_admin_business_addons_set('$BD', '[{\"code\":\"recording_storage_1_year\",\"quantity\":1},{\"code\":\"custom_brand_voice\",\"quantity\":1},{\"code\":\"extra_phone_number\",\"quantity\":3,\"numbers\":[\"+15555550111\",\"+15555550112\",\"+15555550113\"]},{\"code\":\"extra_user\",\"quantity\":2}]'::jsonb, 'The owner asked by phone', 'addons-down-0001')" > /dev/null
+plan "$BD" core 23900 19900
+[ "$(rows "$BD")" = "custom_brand_voice:1:active:0,extra_phone_number:3:active:2,extra_user:2:active,recording_storage_1_year:1:active:0" ] \
+  && [ "$(q "select count(*) from public.business_addons where business_id = '$BD' and stop_at is not null and stop_at <> public.zella_business_addons_period_end('$BD')")" = 0 ] \
+  && ok "AD4: Nova to Core: add-ons Core doesn't offer stop at the period end; 3 extra numbers drop to Core's 2; extra users (2 on Core too) stay" || bad "downgrade: $(rows "$BD")"
+NK=$(q "select string_agg(kind || ':' || addon_code || ':' || (detail ->> 'to'), ',' order by addon_code) from public.business_addon_notices where business_id = '$BD'")
+[ "$NK" = "downgrade_stop:custom_brand_voice:0,downgrade_stop:extra_phone_number:2,downgrade_stop:recording_storage_1_year:0" ] && [ "$(audits "$BD" billing.addons_not_on_plan)" = 1 ] \
+  && ok "AD4: one notice record per add-on (records only, nothing is sent) and an audit row" || bad "downgrade notices: $NK"
+BE=$(mk 'Test Downgrade Setup'); plan "$BE" nova 49900 34900
+setup "$BE" addons-down-0002 custom_brand_voice=1 extra_user=10 > /dev/null
+plan "$BE" core 23900 19900
+[ "$(rows "$BE")" = "extra_user:3:chosen" ] && [ "$(q "select count(*) from public.business_addon_notices where business_id = '$BE' and kind = 'downgrade_stop'")" = 2 ] \
+  && ok "in setup a downgrade applies at once: the brand voice stops, 10 extra users become Core's 3" || bad "setup downgrade: $(rows "$BE")"
 
 # ---- across businesses (TEN-1, TEN-7): a business's own owners and admins read only their rows; staff and others nothing
 own() { as $1 "select coalesce(string_agg(distinct business_id::text, ','), '-') from public.business_addons"; }

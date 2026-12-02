@@ -41,6 +41,7 @@
     "billing.addons_activated": "Started add ons chosen in setup",
     "billing.addons_changed": "Changed a business's add ons",
     "billing.addons_included_in_plan": "Stopped add ons the new plan includes",
+    "billing.addons_not_on_plan": "Stopped add ons the new plan doesn't offer",
     "billing.addons_setup_saved": "Saved add ons in setup",
     "billing.auto_reload_updated": "Updated auto reload",
     "billing.checkout_started": "Started plan checkout",

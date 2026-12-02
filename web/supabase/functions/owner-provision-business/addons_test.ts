@@ -63,6 +63,24 @@ Deno.test("business_addons_set: changes (0 stops one) with the reason and the ke
   assertEquals(c.calls, [["zella_admin_business_addons_set", { p_business_id: BIZ, p_changes: [{ code: "extra_user", quantity: 0 }], p_reason: "The owner called", p_idempotency_key: KEY }]]);
 });
 
+Deno.test("AD2: numbers go with extra phone numbers only, to the database as given", async () => {
+  const c = caller({ data: { result: "saved" } });
+  const addons = [{ code: "extra_phone_number", quantity: 2, numbers: ["+15555550101", "+15555550102"] }, { code: "extra_user", quantity: 1 }];
+  await run("setup_save_addons", { businessId: BIZ, addons, idempotencyKey: KEY }, c.client);
+  assertEquals(c.calls, [["zella_admin_setup_save_addons", { p_business_id: BIZ, p_addons: addons, p_idempotency_key: KEY }]]);
+  for (const bad of [
+    [{ code: "extra_user", quantity: 1, numbers: ["+15555550101"] }],
+    [{ code: "extra_phone_number", quantity: 1, numbers: "+15555550101" }],
+    [{ code: "extra_phone_number", quantity: 1, numbers: ["+15555550101", "+15555550101"] }],
+    [{ code: "extra_phone_number", quantity: 1, numbers: [15555550101] }],
+    [{ code: "extra_phone_number", quantity: 1, numbers: Array.from({ length: 11 }, (_, i) => `+1555555010${i}`) }],
+  ]) {
+    const c2 = caller({});
+    await assertRejects(() => run("setup_save_addons", { businessId: BIZ, addons: bad, idempotencyKey: KEY }, c2.client), InputError);
+    assertEquals(c2.calls, [], JSON.stringify(bad));
+  }
+});
+
 Deno.test("bad input is refused before the database is asked: never a price, never a fraction", async () => {
   const many = Array.from({ length: ADDONS_MAX_ITEMS + 1 }, (_, i) => ({ code: `addon_${i}`, quantity: 1 }));
   const cases: [string, Record<string, unknown>][] = [
@@ -94,6 +112,9 @@ Deno.test("bad input is refused before the database is asked: never a price, nev
 });
 
 Deno.test("the database's refusals come back in words with their code and the refused add-on", async () => {
+  for (const code of ["NUMBERS_REQUIRED", "TELEPHONY_MANAGE_REQUIRED", "PACK_NOT_AVAILABLE_YET", "INVALID_NUMBER", "ALREADY_OURS", "ORDER_OPEN"]) {
+    assertEquals(code in ADDON_ERRORS, true, code);
+  }
   for (const code of Object.keys(ADDON_ERRORS)) {
     const err = await assertRejects(() => run("setup_save_addons", { businessId: BIZ, addons: [{ code: "extra_user", quantity: 4 }], idempotencyKey: KEY },
       caller({ error: { message: code, code: "P0001", details: "extra_user" } }).client)) as InputError & { code: string; addon?: string };

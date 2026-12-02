@@ -103,11 +103,13 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
 // business_addons_quote is a read; setup_save_addons and business_addons_set write. All three run as the admin
 // themselves: the database checks the permission and the two step sign in, applies every rule (what the plan allows,
 // quantity limits), reads every price from the catalog and writes the audit row in its own transaction. Here only the
-// shape is checked: a request names add-ons by code and quantity, never a price (O4).
+// shape is checked: a request names add-ons by code and quantity, never a price (O4). An extra phone number also names
+// the numbers to ask for (AD2), one per number added, at most 10.
 export const ADDON_CODE_RE = /^[a-z][a-z0-9_]{1,60}$/;
 export const ADDONS_MAX_ITEMS = 60;
 export const ADDON_QUANTITY_MAX = 1000;
 export const ADDON_REASON = [5, 300] as const;
+export const ADDON_NUMBERS_MAX = 10;
 export const ADDONS_NOT_INSTALLED = "Add ons need the latest Zella Voice database update. Nothing was changed.";
 // [words, HTTP status]; the code goes back too, and `addon` names the add-on a rule refused when there is one
 export const ADDON_ERRORS: Record<string, [string, number]> = {
@@ -131,6 +133,14 @@ export const ADDON_ERRORS: Record<string, [string, number]> = {
   QUANTITY_LIMIT: ["That's more than the business's plan allows for that add on. Nothing was changed.", 409],
   AUTOMATION_LIMIT: ["Core allows up to 2 automation packs or 4 single automations. Nothing was changed.", 409],
   PACK_LIMIT: ["That's more minute packs than the business's plan allows in a month. Nothing was changed.", 409],
+  PACK_NOT_AVAILABLE_YET: ["That pack can't be granted yet. Nothing was changed.", 409],
+  // AD2: each extra phone number added asks for a number order (a request only; another owner approves it)
+  NUMBERS_REQUIRED: ["Choose one phone number for each extra number added. Nothing was changed.", 400],
+  TELEPHONY_MANAGE_REQUIRED: ["Asking for phone numbers needs telephony.manage too. Nothing was changed.", 403],
+  INVALID_NUMBER: ["One of the phone numbers isn't a valid number. Nothing was changed.", 400],
+  ALREADY_OURS: ["One of the phone numbers is already a Zella Voice number. Choose another. Nothing was changed.", 409],
+  ORDER_OPEN: ["One of the phone numbers already has an open order. Choose another. Nothing was changed.", 409],
+  KEY_REUSED: ["Reload the page and try again. Nothing was changed.", 409],
 };
 
 const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
@@ -495,20 +505,26 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return obj(data);
   };
 
-  // ---- Add-ons. A list of { code, quantity } with nothing else in it (SEC-13); min is 1 for a full list, 0 for changes.
+  // ---- Add-ons. A list of { code, quantity } with nothing else in it (SEC-13), plus { numbers } on extra_phone_number;
+  // min is 1 for a full list, 0 for changes.
   const addonItems = (v: unknown, min: number, label: string) => {
     if (!Array.isArray(v) || v.length > ADDONS_MAX_ITEMS) throw new InputError(`${label} must be a list of at most ${ADDONS_MAX_ITEMS} add-ons`);
     const seen = new Set<string>();
     return v.map((item) => {
       const o = obj(item);
       const keys = Object.keys(o);
-      const { code, quantity } = o as { code?: unknown; quantity?: unknown };
-      if (keys.length !== 2 || typeof code !== "string" || !ADDON_CODE_RE.test(code) || seen.has(code) ||
+      const { code, quantity, numbers } = o as { code?: unknown; quantity?: unknown; numbers?: unknown };
+      if (keys.some((k) => !["code", "quantity", "numbers"].includes(k)) || typeof code !== "string" || !ADDON_CODE_RE.test(code) || seen.has(code) ||
           typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < min || quantity > ADDON_QUANTITY_MAX) {
         throw new InputError(`Each add-on needs only a code and a whole quantity from ${min} to ${ADDON_QUANTITY_MAX}, each code once`);
       }
       seen.add(code);
-      return { code, quantity };
+      if (numbers === undefined) return { code, quantity };
+      if (code !== "extra_phone_number" || !Array.isArray(numbers) || numbers.length > ADDON_NUMBERS_MAX ||
+          numbers.some((n) => typeof n !== "string" || n.length > 20) || new Set(numbers).size !== numbers.length) {
+        throw new InputError(`Phone numbers go only with extra phone numbers: at most ${ADDON_NUMBERS_MAX}, each once`);
+      }
+      return { code, quantity, numbers };
     });
   };
   const addonKey = () => {
