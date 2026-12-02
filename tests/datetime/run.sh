@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -48,9 +48,10 @@ if [ "${BEFORE:-}" != 1 ]; then
     run "$MRB" && [ "$(state)" = "$before" ] && ok "$m: the rollback runs twice" || bad "$m: second rollback"
     run "$M" && [ "$(state)" = "$after" ] && ok "$m: applies again after the rollback" || bad "$m: re-apply"
   done
+  # the helpers can't be taken away from under the later files
+  st=$(state); ! run "$REPO/sql/rollback/zella_ai_dates_rollback.sql" && [ "$(state)" = "$st" ] && ok "zella_ai_dates: its rollback refuses while a later date file uses its helpers (DEPENDENT_FIRST)" || bad "rollback order"
   # a drifted function stops the first migration (DB-3) and nothing changes
-  run "$REPO/sql/rollback/zella_ai_dates_rollback.sql"
-  before=$(state)
+  for ((i = ${#MIGS[@]} - 1; i >= 0; i--)); do run "$REPO/sql/rollback/${MIGS[$i]}_rollback.sql" || bad "rollback ${MIGS[$i]} in reverse order"; done
   "${P[@]}" -c "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language sql as 'select ''drifted''::text'" > /dev/null
   drifted=$(state)
   ! run "$REPO/sql/zella_ai_dates.sql" && [ "$(state)" = "$drifted" ] && ok "zella_ai_dates: a drifted zella_brain_prompt stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused"
@@ -140,8 +141,60 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select to_char(public.zella_business_moment('${B}1', timestamp '2027-03-14 02:30') at time zone 'UTC', 'HH24:MI') || ' ' || to_char(public.zella_business_moment('${B}1', timestamp '2027-11-07 01:30') at time zone 'UTC', 'HH24:MI')" \
     "07:30 06:30"
 
+  # ---- F3, F7, F8, F10: money and account dates on the business's clock
+  LA="'America/Los_Angeles'"; WORDS="'Mon FMDD, YYYY \"at\" FMHH12:MI AM'"
+  q "set session_replication_role = replica;
+     insert into public.subscriptions (id, business_id, provider, status, trial_end_at, current_period_end)
+     values ('d7000000-0000-0000-0000-000000000003', '${B}3', 'stripe', 'pending_payment', timestamptz '2027-01-01 03:00+00', null),
+            ('d7000000-0000-0000-0000-000000000005', '${B}5', 'stripe', 'active', null, (date_trunc('day', now() at time zone 'UTC') + interval '2 days 3 hours') at time zone 'UTC')" > /dev/null
+  q "update public.subscriptions set status = 'trial' where id = 'd7000000-0000-0000-0000-000000000003'" > /dev/null
+  t "[$1] F3: the trial-start email says when the trial really ends in Los Angeles: 31 Dec at 7:00 PM (was '1 Jan 2027', the UTC date)" \
+    "select data ->> 'trialEnd' from public.billing_email_intents where business_id = '${B}3' and code = 'A2'" "Dec 31, 2026 at 7:00 PM, Los Angeles time"
+  q "insert into public.platform_settings (key, value) values ('payments_live', 'true'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null
+  q "select public.zella_billing_email_sweep()" > /dev/null
+  t "[$1] F3: the renewal email (sweep) gives the Honolulu date and time of a renewal at 03:00Z (still the day before there)" \
+    "select (data ->> 'renewDate') = to_char(s.current_period_end at time zone 'Pacific/Honolulu', $WORDS) || ', Honolulu time'
+              and to_char(s.current_period_end at time zone 'Pacific/Honolulu', 'DD') <> to_char(s.current_period_end at time zone 'UTC', 'DD')
+       from public.billing_email_intents i join public.subscriptions s on s.business_id = i.business_id where i.business_id = '${B}5' and i.code = 'B1'" t
+  for f in zella_billing_email_invoice_trg zella_billing_email_pack_trg zella_stripe_on_customer_subscription_trial_will_end zella_stripe_on_payment_intent_succeeded; do
+    t "[$1] F3: $f writes its dates on the business's clock, American style (no UTC date left)" \
+      "select count(*) from pg_proc where proname = '$f' and prosrc ~ 'zella_when_words' and prosrc !~ 'at time zone ''UTC''' and prosrc !~ 'FMDD Mon'" 1
+  done
+  # F7: a pack bought 30 minutes before the business's month began is last month's; one 30 minutes after, this month's
+  q "set session_replication_role = replica;
+     insert into public.pack_purchases (business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, purchased_at)
+     select '${B}3', 'minutes_100', 'minutes', 100, v.cents, 'granted', 'auto_reload', 'Auto reload test', gen_random_uuid(), 'reload-test-' || v.cents,
+            (public.zella_business_month('${B}3', now())).month_start + v.shift
+       from (values (2900, interval '-30 minutes'), (8900, interval '30 minutes')) v(cents, shift)" > /dev/null
+  t "[$1] F7: the auto-reload cap counts the Los Angeles month: only the pack bought after its local midnight on the 1st (8900 cents, not 11800)" \
+    "select public.zella_auto_reload_spent('${B}3')" 8900
+  t "[$1] F7: the cap check and the call gate both use it (no UTC month left)" \
+    "select count(*) from pg_proc where proname in ('zella_billing_maybe_reload', 'zella_call_gate') and prosrc ~ 'zella_auto_reload_spent' and prosrc !~ 'date_trunc\(''month'', now\(\)\)'" 2
+  # F8: AI caps count the business's month (sql/zella_business_clock.sql): a summary claimed 30 minutes before it doesn't count
+  q "insert into public.platform_settings (key, value) values ('call_intel_live', 'true'::jsonb), ('call_intel_model', '\"test-model\"'::jsonb), ('call_intel_monthly_limit', '1'::jsonb)
+       on conflict (key) do update set value = excluded.value;
+     set session_replication_role = replica;
+     insert into public.calls (id, business_id, direction, status) values ('d8000000-0000-0000-0000-000000000001', '${B}3', 'inbound', 'completed'), ('d8000000-0000-0000-0000-000000000002', '${B}3', 'inbound', 'completed');
+     insert into public.call_insights (business_id, call_id, status, claimed_at, created_at) values
+       ('${B}3', 'd8000000-0000-0000-0000-000000000001', 'done', (public.zella_business_month('${B}3', now())).month_start - interval '30 minutes', now() - interval '1 hour'),
+       ('${B}3', 'd8000000-0000-0000-0000-000000000002', 'pending', null, now())" > /dev/null
+  t "[$1] F8: with a cap of 1, last month's summary (claimed before Los Angeles's month began, after UTC's) doesn't use up this month's" \
+    "select jsonb_array_length(public.zella_claim_call_insights(5))" 1
+  # F10: cancellation, deletion and retention dates
+  q "update public.businesses set cancel_at = (date_trunc('day', now() at time zone 'UTC') + interval '2 days 3 hours') at time zone 'UTC' where id = '${B}3'" > /dev/null
+  q "select public.zella_apply_scheduled_cancellations()" > /dev/null
+  t "[$1] F10: 'Your account will be cancelled on' the Los Angeles date and time (a 03:00Z cancellation is the evening before there)" \
+    "select n.title = 'Your account will be cancelled on ' || to_char(b.cancel_at at time zone $LA, $WORDS) || ', Los Angeles time'
+       from public.staff_notifications n join public.businesses b on b.id = n.business_id where n.business_id = '${B}3' and n.kind = 'cancellation_coming'" t
+  q "update public.businesses set cancelled_at = now() where id = '${B}5'" > /dev/null
+  t "[$1] F10: 'Your records are kept until' the Honolulu date of the retention end, American style" \
+    "select n.body = 'Everything is stopped. Your records are kept until ' || to_char(b.retention_until at time zone 'Pacific/Honolulu', 'Mon FMDD, YYYY') || ' so you can ask for an export or come back.'
+       from public.staff_notifications n join public.businesses b on b.id = n.business_id where n.business_id = '${B}5' and n.kind = 'account_cancelled'" t
+  t "[$1] F10: the deletion notice gives the purge's date and time on the business's clock" \
+    "select count(*) from pg_proc where proname = 'zella_admin_business_deletion_confirm' and prosrc ~ 'public.zella_when_words\(r.purge_after, public.zella_subject_time_zone\(p_business_id, null\)\)'" 1
+
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
-    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant') and has_function_privilege(r, p.oid, 'execute')")
+    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent') and has_function_privilege(r, p.oid, 'execute')")
   [ "$PRIV" = 0 ] && ok "[$1] signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "[$1] execute grants: $PRIV"
 }
 
