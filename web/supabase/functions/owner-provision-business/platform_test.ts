@@ -8,23 +8,24 @@ const kit: PlatformKit = {
   obj: (v) => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {},
   requireId: () => "business", InputError,
 };
-Deno.test("live switches enforce role, reason and boolean values before writing", async () => {
+Deno.test("live switches: off works with boolean values; on is never one person's write here (R2)", async () => {
   for (const field of ["live", "ai_live"]) {
+    const key = field === "live" ? "spam_workflow_live" : "spam_ai_live";
     for (const role of [null, "admin", "zella_owner", "super_admin"]) {
-      for (const [value, reason] of [[true, "  approved  "], [true, " a "], [false, ""], ["true", "approved"], [1, "approved"], [null, "approved"]]) {
+      for (const [value, reason, wasOn] of [[true, "  approved  ", false], [true, " a ", false], [true, "approved", true], [false, "", false], [false, "stop", true], ["true", "approved", false], [1, "approved", false], [null, "approved", false]] as const) {
         const writes: unknown[] = [];
+        const before = wasOn ? [{ key, value: true }] : [];
         const admin = { from: () => ({
-          select: () => ({ in: async () => ({ data: [], error: null }) }),
+          select: () => ({ in: async () => ({ data: before, error: null }) }),
           upsert: async (rows: unknown) => { writes.push(rows); return { error: null }; },
         }) } as unknown as SupabaseClient;
         const run = platformHandlers(admin, { automation: { [field]: value }, reason }, kit, "user", role).handlers.spam_admin_automation_save;
-        const authorized = role === "zella_owner" || role === "super_admin";
-        if (typeof value !== "boolean" || (value && (!authorized || String(reason).trim().length < 3))) {
+        if (typeof value !== "boolean" || (value && !wasOn)) {
           const err = await assertRejects(run, InputError);
-          assertEquals((err as InputError).status, value === true && !authorized ? 403 : 400);
+          assertEquals((err as InputError).status, typeof value !== "boolean" ? 400 : 409);
           assertEquals(writes, []);
         } else {
-          assertEquals(await run(), { before: {}, after: { [field === "live" ? "spam_workflow_live" : "spam_ai_live"]: value }, reason: String(reason).trim() || null });
+          assertEquals(await run(), { before: wasOn ? { [key]: true } : {}, after: { [key]: value }, reason: String(reason).trim() || null });
           assertEquals(writes.length, 1);
         }
       }

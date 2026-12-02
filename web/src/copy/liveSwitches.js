@@ -7,6 +7,20 @@ export const LIVE_SWITCHES = {
   email_live: { thing: "Emails", on: "Emails are live", off: "Emails are in test mode" },
   calls_live: { thing: "Outbound AI calls", on: "Outbound AI calls are on", off: "Outbound AI calls are off" },
   provider_checks_live: { thing: "Provider checks", on: "Provider checks are on", off: "Provider checks are off" },
+  // the rest of the switches on Live switches (sql/zella_live_switches.sql live_switch_catalog)
+  n8n_dispatch_enabled: { thing: "Background workers", on: "Background workers are on", off: "Background workers are off" },
+  call_intel_live: { thing: "Call summaries", on: "Call summaries are on", off: "Call summaries are off" },
+  knowledge_ai_live: { thing: "Knowledge drafting", on: "Knowledge drafting is on", off: "Knowledge drafting is off" },
+  reviews_live: { thing: "Review requests", on: "Review requests are on", off: "Review requests are off" },
+  review_ai_live: { thing: "Review reply drafts", on: "Review reply drafts are on", off: "Review reply drafts are off" },
+  spam_workflow_live: { thing: "Spam alerts", on: "Spam alerts are on", off: "Spam alerts are off" },
+  spam_ai_live: { thing: "Spam AI review", on: "Spam AI review is on", off: "Spam AI review is off" },
+  calendar_sync_live: { thing: "Calendar sync", on: "Calendar sync is on", off: "Calendar sync is off" },
+  call_reconcile_live: { thing: "Call record checks", on: "Call record checks are on", off: "Call record checks are off" },
+  website_crawl_live: { thing: "Website reading", on: "Website reading is on", off: "Website reading is off" },
+  voice_samples_live: { thing: "Voice samples", on: "Voice samples are on", off: "Voice samples are off" },
+  vapi_deletion_live: { thing: "Voice assistant clean up", on: "Voice assistant clean up is on", off: "Voice assistant clean up is off" },
+  number_orders_enabled: { thing: "Number buying", on: "Number buying is on", off: "Number buying is off" },
 };
 
 // "Texts are in test mode", "Outbound AI calls are on"; an unknown key still reads as words.

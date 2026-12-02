@@ -235,3 +235,19 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .owner-secondary-button.sp-quiet-danger { color: var(--status-danger); border-color: var(--status-danger-bg); }
 .sp-doc-done { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .sp-doc-done p { margin: 0; width: 100%; color: var(--text-primary); }
+
+/* guarded changes (owner decisions R1, R2, D2, E4): requests for a second person, live switches, message only, AI
+   model choices. Theme tokens only (UX-13); every state has its word (UX-14); rows wrap at 360 px (UX-21). */
+.sp-requests, .sp-switches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sp-request, .sp-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px;
+  border-radius: 12px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
+.sp-request-text, .sp-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; color: var(--text-primary); }
+.sp-request-text span, .sp-switch-text span { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.sp-request-side, .sp-switch-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sp-request-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-request-side .owner-secondary-button, .sp-switch-side .owner-secondary-button { min-height: 44px; }
+.sp-guard-form { display: flex; flex-direction: column; gap: 10px; }
+.sp-guard-word input { font-family: var(--zella-font-mono); letter-spacing: 0.08em; }
+.sp-section-title { margin: 16px 0 8px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.sp-inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.sp-inline-form .owner-field { flex: 1 1 220px; min-width: 0; }

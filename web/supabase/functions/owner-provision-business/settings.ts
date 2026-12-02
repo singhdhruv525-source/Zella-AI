@@ -71,6 +71,7 @@ export const PERMISSION_CATALOG: [string, string][] = [
   ["reports.view", "Weekly platform report"],
   ["legal.manage", "Draft, review and publish legal documents"],
   ["platform.configure", "Platform profile, branding, maintenance and preferences"],
+  ["platform.on_call", "On call: turn live switches off and put a business in message only"],
 ];
 export const RESTRICTED_ROLES = ["platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin"];
 const ROLE_LABELS: Record<string, string> = {
@@ -180,18 +181,10 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       };
     },
 
-    roles_save: async () => {
-      const role = k.text(fields.role, 40);
-      if (!RESTRICTED_ROLES.includes(role)) throw new k.InputError("Only the restricted roles can be changed", 400);
-      const valid = new Set(PERMISSION_CATALOG.map(([p]) => p));
-      const wanted = [...new Set((Array.isArray(fields.permissions) ? fields.permissions : []).map((p) => k.text(p, 60)))].filter((p) => valid.has(p));
-      const before = ((check(await admin.from("platform_role_permissions").select("permission").eq("role", role)) ?? []) as { permission: string }[]).map((r) => r.permission);
-      const remove = before.filter((p) => !wanted.includes(p));
-      const add = wanted.filter((p) => !before.includes(p));
-      if (remove.length) check(await admin.from("platform_role_permissions").delete().eq("role", role).in("permission", remove));
-      if (add.length) check(await admin.from("platform_role_permissions").insert(add.map((permission) => ({ role, permission, updated_by: ctx.userId }))));
-      return { role, before, after: wanted };
-    },
+    // Owner decision R1 (sql/zella_admin_access_safety.sql): what a role may do changes only through a request a second
+    // person approves (safety.ts roles_request). An older web app still sending roles_save is told so; nothing changes.
+    roles_save: () =>
+      Promise.reject(new k.InputError("Changing what a role may do now needs a second person. Reload the page, then ask for approval.", 409)),
 
     admins_security: async () => {
       const rows = (check(await admin.from("platform_admins").select("user_id, role, is_active, created_at")) ?? []) as { user_id: string; role: string; is_active: boolean; created_at: string }[];
@@ -731,7 +724,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const ref = (url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/) ?? [])[1] ?? null;
       const settings = (check(await admin.from("platform_settings").select("key, value, updated_at").order("updated_at", { ascending: false })) ?? []) as { key: string; value: unknown; updated_at: string }[];
       // when and who only: the values themselves are in the audit log, which needs audit.view
-      const history = check(await admin.from("audit_logs").select("action, user_id, created_at, key:new_data->>key, section:new_data->>section, role:new_data->>role").in("action", ["platform.setting_updated", "platform.profile_updated", "platform.maintenance_updated", "platform.roles_updated"]).order("created_at", { ascending: false }).limit(25));
+      const history = check(await admin.from("audit_logs").select("action, user_id, created_at, key:new_data->>key, section:new_data->>section, role:new_data->>role").in("action", ["platform.setting_updated", "platform.profile_updated", "platform.maintenance_updated", "admin.access_approved"]).order("created_at", { ascending: false }).limit(25));
       return {
         projectRef: ref, environment: ref ? "production (Supabase project " + ref + ")" : "unknown",
         flags: settings.filter((s) => /_live$|_enabled$|_allowed$/.test(s.key)).map((s) => ({ key: s.key, on: s.value === true, updated_at: s.updated_at })),
@@ -741,7 +734,6 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
   };
 
   const audited: Record<string, (r: Json) => Json> = {
-    roles_save: (r) => ({ action: "platform.roles_updated", entity_type: "platform_role", old_data: { role: r.role, permissions: r.before }, new_data: { role: r.role, permissions: r.after } }),
     platform_profile_save: (r) => ({ action: "platform.profile_updated", entity_type: "platform_setting", old_data: { section: r.section, value: r.before }, new_data: { section: r.section, value: r.value } }),
     maintenance_save: (r) => ({ action: "platform.maintenance_updated", entity_type: "platform_setting", old_data: r.before as Json, new_data: { ...(r.value as Json), reason: r.reason } }),
     plan_entitlements_save: (r) => ({ action: "plan.entitlements_updated", entity_type: "plan", entity_id: r.planId, old_data: r.before as Json, new_data: r.after as Json }),

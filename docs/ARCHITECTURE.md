@@ -1862,6 +1862,31 @@ components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everyw
 `web/src/settings/AdminPanels.jsx` and the `Facts`, `when` and `money` helpers in `SettingsKit.jsx` still print "None"
 for some empty cells; they move to the shared helpers in their own change.
 
+### 18.5a Guarded admin changes (owner decisions C2, D2, E4, AA1, AA2, AA12 to AA14, 2 Dec 2026)
+
+Built and tested on an isolated copy, **not applied** (docs/SCHEMA_STATUS.md). The database decides each rule; the
+admin screens only ask (NN-6). Writes the API roles (`service_role`, `authenticated`, `anon`, `authenticator`) send
+straight to the tables are refused by guards; the functions below run as the database owner.
+
+| Change | Who | Database |
+|---|---|---|
+| Add an admin | A Zella Voice owner. A new admin is **Read only admin** by default. **Super admin** needs a typed reason, recorded in the audit (`admin.super_admin_granted`). | `zella_admin_access_set`, `platform_admins.role` default `read_only_admin` (`sql/zella_admin_access_safety.sql`) |
+| Who approves (AA1, replaces R1) | **The owner or the owner's partner, nobody else.** The partner is data: at most one active platform admin who is not a Zella Voice owner, named, changed or cleared only by a Zella Voice owner with a reason (`admin.partner_set`, `admin.partner_cleared`; fresh authenticator code). Never seeded. `platform_admins.can_approve` no longer makes an approver and can't be set (`PARTNER_FUNCTION_REQUIRED`); the column stays unread until a later contract step. | `zella_platform_is_approver(user)`, `zella_platform_approver_kind(user)` (`owner`, `partner` or null), `platform_partner`, `zella_platform_partner_set`, `zella_platform_approvers`; `zella_actor_is_approver` asks `zella_platform_is_approver` (`sql/zella_platform_approvers.sql`) |
+| Make an admin a Zella Voice owner; change what a restricted role may do | An owner asks with a reason; the owner or the partner, who did not ask and is not the person it is about, approves. Applied in the same transaction; 7 days to decide. | `platform_access_requests`, `zella_access_request`, `zella_access_decide`, `zella_access_cancel`, `zella_access_requests` |
+| Turn a live switch **off**, or put one business in **message only** | **The owner or the partner** alone, the typed word OFF and a reason (AA12). Other admins with `platform.configure` or `platform.on_call` **ask to stop**: one open ask per switch, an urgent platform alert for both (`live_switch_stop_asked`); switching off closes it, or the owner or the partner dismisses it with a reason. | `zella_live_switch_off`, `zella_live_switch_ask_stop`, `zella_live_switch_stop_dismiss`, `live_switch_stop_asks`; `live_switch_catalog` (17 switches; payments and retention purges keep their own owner paths); `business_message_only` (`sql/zella_live_switches.sql`, `sql/zella_platform_approvers.sql`) |
+| Turn a live switch **on**, or return a business to full service | **The owner and the partner, both** (AA2, AA13). One asks and the other approves; when another admin asks (`platform.configure`), both approve. Until both have said yes the request is half approved (`waiting_for` names who is missing) and nothing changes. Nobody approves their own request or approves twice; a former partner's yes no longer counts; with no partner named nothing can be switched on (`PARTNER_NOT_SET`). Typed word ON; 2 days to decide. | `live_switch_requests`, `live_switch_approvals`, `zella_live_switch_request_on`, `zella_live_switch_decide`, `zella_live_switch_cancel`, `zella_live_switches` |
+| Change an AI model setting | A value from the owner kept allowed list (`ai_model_choices`, starting with the stored values), asked for with `ai.configure`; applied only when a Zella Voice owner who did not ask approves **and** the latest recorded evaluation run for that value passed (`NEEDS_PASSING_EVAL` otherwise). No evaluation runner exists yet, so no change can apply. | `ai_model_eval_runs` (written only by `zella_ai_model_eval_record`, for the future runner), `ai_model_change_requests`, `zella_ai_model_request`, `zella_ai_model_decide` (`sql/zella_ai_model_gate.sql`) |
+
+**Message only** (`zella_message_only`): the receptionist answers and takes messages, emergencies and transfers work;
+`zella_setup_disabled_tools` adds the booking, appointment change, caller update and follow up tools; `zella_prepare_sms`
+and `zella_prepare_email` refuse with reason `message_only`; a due automatic callback goes to `needs_review` (a person
+calls back) and a due follow up call is skipped with outcome `message_only`. Edge actions: `safety.ts` in
+`owner-provision-business`; screens: Users and access, Platform roles, System configuration (Live switches), AI
+providers. Asking for or deciding a second person's change, switching on, naming the partner and changing a model need
+a fresh authenticator code; switching off and asking to stop do not. The server key can still write a listed switch
+**off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
+open question for the owner in `docs/SCHEMA_STATUS.md`.
+
 ### 18.6 Create Business (REQ-ADM-03)
 
 ```mermaid
