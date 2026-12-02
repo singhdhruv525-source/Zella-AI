@@ -117,7 +117,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
         <div className="bt-col">
           <Usage ov={ov} zone={zone} narrow={narrow} action={manager && <GrantPack businessId={businessId} onGranted={() => { load?.(); ov.reload(); }} />} />
           <Section icon="lock" title="Owner only: cost and margin" meta="Owner and partner" className="bt-own" collapsible narrow={narrow}>
-            <NotBuilt>cost and margin per period come from the owner-only cost read (O3)</NotBuilt>
+            <NotBuilt>cost and margin per period need a cost read for the owner and the partner</NotBuilt>
           </Section>
         </div>
       </div>
@@ -125,7 +125,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
       <div className="bt-two">
         <Extras bill={bill} zone={zone} narrow={narrow} />
         <Section icon="history" title="Billing timeline" meta="Newest first" collapsible narrow={narrow}>
-          <div className="bt-empty"><b>{NOT_BUILT}</b><span className="bt-muted">Plan changes, payments, failures, refunds, disputes, packs and decisions, with who acted, need the per-business timeline read.</span></div>
+          <div className="bt-empty"><b>{NOT_BUILT}</b><span className="bt-muted">Plan changes, payments, failures, refunds, disputes, packs and decisions, with who acted, need a timeline read for one business.</span></div>
         </Section>
       </div>
       {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsOff ? false : live.data === true ? true : null}
