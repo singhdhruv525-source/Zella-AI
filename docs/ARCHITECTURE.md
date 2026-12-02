@@ -2400,6 +2400,41 @@ flowchart TB
 | REQ-LOC-07 | Contact hours use the location's opening hours and time zone. |
 | REQ-LOC-08 | The number of locations is a plan dimension. |
 
+### 26.1 How locations are built (2 Dec 2026; built, not applied)
+
+Five migrations, applied in this order, each with a tested rollback (owner decisions LO1 to LO15, AA1, AA3, AA6, AA10,
+AA11; the settings order platform → industry → business → location → record is REQ-LOC-09, proposed in PR #178):
+
+| File | What it adds |
+|---|---|
+| `sql/zella_locations.sql` | `locations` (one main per business, named after it, made for every business and by a trigger for new ones; status `setting_up`, `active`, `paused`, `closed`; never deleted), `location_settings` (only what is changed for a location: time zone, address, hours, closed days, greeting, transfers, services, location knowledge), `member_locations` (no rows = every location, so today's members keep all, LO11), nullable `location_id` with a composite foreign key and an index on appointments, calls, callbacks, resources and phone numbers (new rows filled by a trigger; older rows by `zella_location_backfill` in batches once the owner approves, DB-5) |
+| `sql/zella_location_reservations.sql` | `resource_reservations` with two exclusion constraints, (business, staff member, period) and (business, exclusive resource, period), kept by a trigger under the booking lock (LO15, DB-9) |
+| `sql/zella_location_pilot.sql` | the LO14 pilot: the live switch `locations_pilot_enabled` (on needs the owner and the partner) and the one pilot business, named by the owner or the partner: Apex, known non-regulated industry, 14 days after the migration |
+| `sql/zella_location_lifecycle.sql` | allowance from the business's plan and the price list (LO1, LO2), add, paid extra requests approved by the owner or the partner (AA1, AA3), rename, pause, resume, main, close (owner, typed name), 30 day number hold (LO13), metered extra days (LO5), downgrade refusal (LO6) |
+| `sql/zella_location_go_live.sql` | the ten step go-live checklist per location (AA11), owner sign-off, setup test calls behind the `setup_test_calls_enabled` live switch (AA6) |
+
+Functions the screens call: `zella_locations_list`, `zella_location_settings`, `zella_location_setting_set`,
+`zella_location_setting_reset`, `zella_member_locations`, `zella_member_locations_set`, `zella_location_allowance`,
+`zella_location_add`, `zella_location_requests`, `zella_location_request_decide`, `zella_location_request_cancel`,
+`zella_location_rename`, `zella_location_pause`, `zella_location_resume`, `zella_location_make_main`,
+`zella_location_close`, `zella_location_number_holds`, `zella_location_number_decide`, `zella_location_extra_days`,
+`zella_location_go_live_state`, `zella_location_signoff`, `zella_location_test_call_request`, `zella_location_go_live`,
+`zella_location_pilot_state`, `zella_location_pilot_set`, `zella_reservation_conflicts`. Business owners and admins act
+by role; platform admins act with `businesses.manage` (reads `businesses.view`), a two step sign in and a reason;
+everything is audited.
+
+Not built yet (each needs the pilot and, for the voice path, the evaluation set, `AI-15`): the call path answering as
+the called number's location (hours, greeting, transfers, availability, LO3, LO4); staff linked to locations (the
+staff step counts the business's staff); location limits enforced on appointments, calls and callbacks for limited
+members (only the locations tables honour them today); location time zones in reminders and contact hours
+(REQ-LOC-07); the worker that places a setup test call; the contract step making `location_id` required (DB-6).
+
+Open questions for the owner (not decided by the build):
+- The existing "book anyway" team override (`metadata.allow_overlap`, any member who can edit) is kept and does not
+  block in `resource_reservations`; `REQ-APT-ISO-06` and `DB-9` say an override exists only when the owner enables it.
+- LO6 says a downgrade waits until the business closes or pauses locations, while the approved design counts a paused
+  location; the build counts paused locations, so only closing lowers the count.
+
 ## 27. Role and permission matrix (business roles)
 
 ✓ = allowed · R = read only · A = only items assigned to them or their team · — = not allowed.
@@ -2490,7 +2525,9 @@ Conventions for every tenant table:
 | Context | Table | Key columns (beyond the conventions) | Key constraints and indexes |
 |---|---|---|---|
 | Tenancy | `businesses` | name, industry_key, status, primary_time_zone, locale, plan_id, primary_language | status check |
-| | `locations` | name, address, time_zone, status | unique (business_id, name) |
+| | `locations` | name, is_main, status (setting_up, active, paused, closed), paused_at/until, closed_at, close_reason, is_extra, went_live_at | unique (business_id, id); one main per business; open names unique per business (lower(name)) |
+| | `location_settings` | location_id, setting_key, value (overrides only, §26.1) | primary key (location_id, setting_key) |
+| | `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls` | paid extra requests, 30 day number holds, metered extra days, owner sign-off, setup test calls (§26.1) | composite keys to `locations` |
 | | `business_members` | user_id, role, status | unique (business_id, user_id) |
 | | `member_locations` | member_id, location_id | unique (business_id, member_id, location_id) |
 | | `business_invitations` | email, role, token_hash, expires_at, status | one open invite per (business_id, email) |
@@ -2520,7 +2557,7 @@ Conventions for every tenant table:
 | | `resources` | location_id, kind (staff, room, chair, table, dining_area, class, vehicle, equipment, technician), member_id, name, capacity, seats_min/max, active | tables have capacity 1 and seats |
 | | `opening_hours`, `closures` | location_id, weekday / date range, open, close | — |
 | | `appointments` | location_id, customer_id, service_id, starts_at, ends_at, status, source, party_size, request_key, record_id, attendance timestamps, notes | unique (business_id, request_key) |
-| | `resource_reservations` | appointment_id or hold, resource_id, period tstzrange, units, exclusive, active | **EXCLUDE (business_id =, resource_id =, period &&) WHERE active AND exclusive**; capacity trigger for shared resources |
+| | `resource_reservations` | appointment_id, location_id, staff_id or resource_id, period tstzrange, exclusive, overlap_allowed, hold_expires_at, active | **EXCLUDE (business_id =, staff_id =, period &&)** and **(business_id =, resource_id =, period &&) WHERE active AND exclusive AND NOT overlap_allowed** (built, `sql/zella_location_reservations.sql`); shared resources stay counted by `zella_resource_free` |
 | | `table_combinations`, `table_combination_members` | location, seats min/max; member tables | restaurant tables that can be joined |
 | | `external_busy` | resource_id, period, provider_event_ref, fetched_at | — |
 | | `waitlist_entries`, `waitlist_offers` | preferences jsonb / entry_id, period, token_hash, expires_at, state | one open offer per freed slot |

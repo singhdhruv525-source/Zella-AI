@@ -1,0 +1,45 @@
+-- Rollback of sql/zella_location_go_live.sql: drops the six functions, location_test_calls, location_go_live_checks,
+-- the setup_test_calls_enabled setting and its catalog row.
+-- Refuses, changing nothing: ROLLBACK_DRIFT (a function changed since); ROLLBACK_BLOCKED (a test call was logged, an
+-- owner signed off, the switch is on or a request to turn it on is open: records and live state, DB-4). Safe to run twice.
+begin;
+
+do $$
+declare f record; v boolean;
+  owned constant jsonb := '{
+    "public.zella_location_go_live_steps(uuid)": "34ff4fad6c3d316dbcdd27c50ea2b633",
+    "public.zella_location_go_live_state(uuid)": "812dd61b882b27f6ef05b5dd1f8e40f7",
+    "public.zella_location_signoff(uuid,text)": "fd3f09abf8bc323b4e5b2f0904233118",
+    "public.zella_location_test_call_request(uuid,text)": "7d2b37420f0365671b636f579de27a2a",
+    "public.zella_location_test_call_result(uuid,boolean,text)": "a9e151f7bf08117cbea9a2f08e3b2d75",
+    "public.zella_location_go_live(uuid,text)": "30e79c161f66df9f8f1363d2a171da8c"
+  }';
+begin
+  for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
+      raise exception 'ROLLBACK_DRIFT: % has changed since zella_location_go_live.sql', f.sig;
+    end if;
+  end loop;
+  if exists (select 1 from public.platform_settings where key = 'setup_test_calls_enabled' and value = 'true'::jsonb)
+     or (to_regclass('public.live_switch_requests') is not null
+         and exists (select 1 from public.live_switch_requests where switch_key = 'setup_test_calls_enabled' and status = 'requested')) then
+    raise exception 'ROLLBACK_BLOCKED: the Setup test calls switch is on or asked for';
+  end if;
+  if to_regclass('public.location_test_calls') is not null then
+    execute 'select exists (select 1 from public.location_test_calls) or exists (select 1 from public.location_go_live_checks)' into v;
+    if v then raise exception 'ROLLBACK_BLOCKED: test calls or owner sign-offs are recorded'; end if;
+  end if;
+end $$;
+
+drop function if exists public.zella_location_go_live(uuid, text);
+drop function if exists public.zella_location_test_call_result(uuid, boolean, text);
+drop function if exists public.zella_location_test_call_request(uuid, text);
+drop function if exists public.zella_location_signoff(uuid, text);
+drop function if exists public.zella_location_go_live_state(uuid);
+drop function if exists public.zella_location_go_live_steps(uuid);
+drop table if exists public.location_test_calls;
+drop table if exists public.location_go_live_checks;
+delete from public.platform_settings where key = 'setup_test_calls_enabled';
+delete from public.live_switch_catalog where key = 'setup_test_calls_enabled';
+
+commit;
