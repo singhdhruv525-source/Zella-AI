@@ -1,0 +1,147 @@
+// Paid extra locations and numbers on the billing screens (owner decisions AA1, AA3, AA18, AA24, AA27, P9, MA4;
+// docs/PAYMENTS_ARCHITECTURE.md §6.6a). The pure rules behind the words: money from integer cents, dates on the
+// business's own clock in American style, each state in words with what happens next, the new monthly total, and who
+// may decide, taken from the server's own answer. Nothing here decides anything (NN-6).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  usdCents, zonedText, newMonthlyTotal, reasonWords, ownerLineView, requestView, numberRequestView, whoMayAct, canDecide,
+  invoiceDocuments, PACK_LIFETIME, PAYMENTS_OFF, NOT_BUILT,
+} from "../src/lib/extraLines.js";
+
+test("money comes from integer cents, exactly; a missing amount is never $0.00", () => {
+  assert.equal(usdCents(3900), "$39.00");
+  assert.equal(usdCents("1500"), "$15.00");
+  assert.equal(usdCents(2768), "$27.68");
+  assert.equal(usdCents(0), "$0.00");
+  assert.equal(usdCents(123456789), "$1,234,567.89");
+  for (const v of [null, undefined, "", "abc", 12.5, NaN]) assert.equal(usdCents(v), "Not available");
+});
+
+test("dates are written on the business's clock in American style (AA21, AA27), like the emails", () => {
+  const at = "2026-12-03T20:40:00Z";
+  assert.equal(zonedText(at, "America/Chicago"), "Dec 3, 2026");
+  assert.equal(zonedText(at, "America/Chicago", { time: true }), "Dec 3, 2026 at 2:40 PM, Chicago time");
+  assert.equal(zonedText(at, "America/New_York", { time: true }), "Dec 3, 2026 at 3:40 PM, New York time");
+  assert.equal(zonedText("2027-01-01T04:59:00Z", "America/Chicago"), "Dec 31, 2026", "the day is the business's day, not UTC's");
+  // no zone, an unknown zone or no time: nothing, so the screen says "Not available" instead of a wrong clock
+  assert.equal(zonedText(at, null), "");
+  assert.equal(zonedText(at, "Not/AZone"), "");
+  assert.equal(zonedText(null, "America/Chicago"), "");
+});
+
+test("the new monthly total is plan + extras + this line, in cents; any unknown part makes it unknown", () => {
+  assert.equal(newMonthlyTotal(14900, 3900, 1500), 20300);
+  assert.equal(newMonthlyTotal(14900, 0, 3900), 18800);
+  assert.equal(newMonthlyTotal(null, 0, 3900), null);
+  assert.equal(newMonthlyTotal(14900, undefined, 3900), null);
+  assert.equal(newMonthlyTotal(14900, 0, "x"), null);
+  assert.equal(newMonthlyTotal("14900", "0", "1500"), 16400, "jsonb numbers may arrive as strings");
+});
+
+test("every reason code has plain words (UX-14, PAYMENTS 6.6a point 5)", () => {
+  for (const code of ["PAYMENT_FAILED", "PAYMENT_NEEDS_ACTION", "PAYMENT_NOT_COMPLETED", "STRIPE_REFUSED", "NOT_PAID", "CANCELLED_BY_OWNER",
+    "LATE_PAYMENT_REFUNDED", "LOCATION_NOT_CREATED"]) {
+    const w = reasonWords(code, { payBy: "Dec 9, 2026" });
+    assert.ok(w.length > 10, code);
+    assert.doesNotMatch(w, /[A-Z]{3,}_/, `${code} shows no code`);
+  }
+  assert.equal(reasonWords("PAYMENT_FAILED"), "The card was declined.");
+  assert.equal(reasonWords("PAYMENT_NEEDS_ACTION"), "Your bank needs you to confirm the payment.");
+  assert.equal(reasonWords("NOT_PAID", { payBy: "Dec 9, 2026" }), "Nothing was added because it wasn't paid by Dec 9, 2026.");
+  assert.equal(reasonWords(null), "");
+  assert.equal(reasonWords("SOMETHING_NEW"), "Something went wrong with the payment. Nothing was added.");
+});
+
+const base = { line_id: "l1", kind: "extra_location", what: "Extra location: Bayside", monthly_price_minor: 3900, pay_by: "2026-12-09T20:40:00Z",
+  can_confirm: false, can_refresh: false, can_retry: false, can_cancel: false };
+const ctx = { zone: "America/Chicago", paymentsLive: true, planMinor: 14900, extrasMinor: 1500 };
+
+test("owner: a previewed line is the confirm card, with Stripe's exact amount and the new monthly total", () => {
+  const v = ownerLineView({ ...base, stage: "waiting_for_payment", status: "previewed", amount_today_minor: 2768, confirm_by: "2026-12-02T20:55:00Z", can_confirm: true, can_cancel: true }, ctx);
+  assert.equal(v.confirm, true);
+  assert.equal(v.label, "Please confirm a charge");
+  assert.equal(v.amountToday, "$27.68");
+  assert.equal(v.monthly, "$39.00 a month on each bill");
+  assert.equal(v.newTotal, "$203.00 a month");
+  assert.equal(v.confirmBy, "Dec 2, 2026 at 2:55 PM, Chicago time");
+  assert.equal(v.payBy, "Dec 9, 2026");
+  assert.deepEqual(v.actions, { confirm: true, refresh: false, retry: false, payUrl: null, cancel: true });
+});
+
+test("owner: every stage and status reads in words, with what happens next", () => {
+  const view = (o) => ownerLineView({ ...base, ...o }, ctx);
+  assert.equal(view({ stage: "waiting_for_approval", status: "requested" }).label, "Waiting for approval");
+  assert.equal(view({ stage: "waiting_for_payment", status: "approved", can_refresh: true }).label, "Waiting for payment");
+  assert.match(view({ stage: "waiting_for_payment", status: "approved", can_refresh: true }).next, /Get the amount/);
+  assert.match(view({ stage: "waiting_for_payment", status: "preparing" }).next, /Getting the exact amount/);
+  const expired = view({ stage: "waiting_for_payment", status: "preview_expired", can_refresh: true });
+  assert.equal(expired.confirm, false);
+  assert.match(expired.next, /Get a new amount/);
+  assert.equal(view({ stage: "waiting_for_payment", status: "confirmed" }).next, "Confirmed. We'll add it when the payment goes through.");
+  const failed = view({ stage: "waiting_for_payment", status: "payment_failed", reason_code: "PAYMENT_FAILED", can_retry: true });
+  assert.equal(failed.label, "Payment failed");
+  assert.match(failed.next, /^The card was declined\. Nothing was added\./);
+  const bank = view({ stage: "waiting_for_payment", status: "payment_failed", reason_code: "PAYMENT_NEEDS_ACTION", can_retry: true, pay_url: "https://invoice.stripe.com/i/test" });
+  assert.equal(bank.actions.payUrl, "https://invoice.stripe.com/i/test");
+  assert.equal(view({ stage: "active", status: "active" }).label, "On your plan");
+  const ending = view({ stage: "ending", status: "ending", ends_at: "2027-01-01T05:00:00Z" });
+  assert.equal(ending.label, "Ends on Dec 31, 2026");
+  assert.equal(ending.next, "Ends on Dec 31, 2026. Nothing is refunded for the days left.");
+  assert.equal(view({ stage: "ended", status: "ending" }).label, "Ended");
+  const notPaid = view({ stage: "cancelled", status: "cancelled", reason_code: "NOT_PAID" });
+  assert.equal(notPaid.label, "Canceled, nothing added");
+  assert.equal(notPaid.next, "Nothing was added because it wasn't paid by Dec 9, 2026.");
+  assert.equal(view({ stage: "cancelling", status: "cancelling" }).label, "Canceling, nothing added");
+  assert.equal(view({ stage: "dry_run", status: "dry_run" }).label, "Not added");
+  assert.match(view({ stage: "dry_run", status: "dry_run" }).next, /payments are off/i);
+  assert.equal(view({ stage: "something_new", status: "x" }).label, "Status not known");
+});
+
+test("owner: no zone means no made up clock; payments off says nothing is charged", () => {
+  const v = ownerLineView({ ...base, stage: "waiting_for_payment", status: "previewed", amount_today_minor: 2768, confirm_by: "2026-12-02T20:55:00Z", can_confirm: true },
+    { ...ctx, zone: null, planMinor: null });
+  assert.equal(v.confirmBy, "Not available");
+  assert.equal(v.newTotal, "Not available");
+  assert.equal(PAYMENTS_OFF, "Nothing is charged yet: payments are off.");
+});
+
+test("admin: a location request reads in words, with what happens next", () => {
+  const r = { id: "r1", name: "Bayside", price_cents: 3900, status: "requested", can_decide: true };
+  assert.deepEqual(requestView(r, { paymentsLive: true }).label, "Waiting for the owner or partner");
+  assert.equal(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: true }).label, "Waiting for the business owner");
+  assert.match(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: true }).next, /confirm the exact charge/);
+  assert.equal(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: false }).label, "Not added: payments are off");
+  assert.equal(requestView({ ...r, status: "approved", location_id: "loc1" }, { paymentsLive: true }).label, "Added");
+  assert.equal(requestView({ ...r, status: "rejected" }).label, "Declined");
+  assert.equal(requestView({ ...r, status: "expired" }).label, "Expired, nothing added");
+  assert.equal(requestView({ ...r, status: "cancelled" }).label, "Canceled, nothing added");
+  assert.equal(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: null }).label, "Approved, not added yet");
+  assert.equal(requestView(r).what, "Extra location: Bayside");
+  assert.equal(requestView(r).price, "$39.00 a month");
+  assert.equal(numberRequestView({ what: "Extra number for Main", price_cents: 1500 }).label, "Waiting for the owner or partner");
+});
+
+test("who may decide comes from the server's own answer (AA1): never the person who asked", () => {
+  assert.equal(canDecide({ can_decide: true }), true);
+  assert.equal(canDecide({ can_decide: false }), false);
+  assert.equal(canDecide({ own_request: false }), true, "the numbers list is answered to approvers only");
+  assert.equal(canDecide({ own_request: true }), false);
+  assert.equal(canDecide({}), false, "unknown: no buttons (SEC-9)");
+  assert.equal(whoMayAct({ can_decide: true }), "");
+  assert.equal(whoMayAct({ own_request: true }), "You asked for this, so the other approver decides.");
+  assert.equal(whoMayAct({ can_decide: false, status: "requested" }), "Only the owner or the partner decides this.");
+  assert.equal(whoMayAct({ can_decide: false, status: "approved" }), "");
+});
+
+test("documents: Stripe's PDF for an invoice; our receipt page is not built yet (MA4)", () => {
+  assert.deepEqual(invoiceDocuments({ invoice_pdf: "https://pay.stripe.com/invoice/acct/test/pdf", hosted_invoice_url: "https://invoice.stripe.com/i/x" }),
+    { pdf: "https://pay.stripe.com/invoice/acct/test/pdf", page: "https://invoice.stripe.com/i/x", receipt: null });
+  assert.deepEqual(invoiceDocuments({ invoice_pdf: "javascript:alert(1)", hosted_invoice_url: null }), { pdf: null, page: null, receipt: null });
+  assert.equal(NOT_BUILT, "Not built yet");
+});
+
+test("packs last 90 days and never roll over (owner decision P9)", () => {
+  assert.equal(PACK_LIFETIME, "Packs last 90 days from purchase and never roll over.");
+  assert.doesNotMatch(PACK_LIFETIME, /end of the month/);
+});
