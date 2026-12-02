@@ -1,0 +1,151 @@
+#!/bin/bash
+# Locations step 1 (sql/zella_locations.sql): every business gets one main location named after it, settings are the
+# business's unless changed for a location, members keep every location, location_id on five tables with composite
+# foreign keys, who may read and change what (TEN-7, TEN-15), and the exact rollback (DB-4). Isolated server only.
+set -u
+. "$(dirname "$0")/lib.sh"
+loc_build ${ZT_DB:-zloc_locations}
+M=zella_locations
+loc_people
+BA=$(mkbiz 'Test Acme Salons'); BB=$(mkbiz 'Test Other Dental' 'America/Chicago'); BC=$(mkbiz '   ')
+q "update public.businesses set address_line_1 = '1 Main St', city = 'Springfield', state = 'IL' where id = '$BA'" > /dev/null
+MOA=$(member "$BA" "${U}01" owner); MAA=$(member "$BA" "${U}02" admin); MMA=$(member "$BA" "${U}03" manager)
+MSA=$(member "$BA" "${U}04" staff); MVA=$(member "$BA" "${U}05" viewer); MOB=$(member "$BB" "${U}06" owner); MAB=$(member "$BB" "${U}11" admin)
+q "insert into public.business_hours (business_id, weekday, opens, closes) values ('$BA', 1, '09:00', '17:00'), ('$BA', 2, '09:00', '17:00')" > /dev/null
+q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('$BA', '2026-12-25', '2026-12-25', 'Holiday')" > /dev/null
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550100', 'active'), ('$BB', '+15555550101', 'active')" > /dev/null
+q "insert into public.appointments (business_id, title, start_time, end_time) values ('$BA', 'Old visit', now() - interval '3 days', now() - interval '3 days' + interval '1 hour')" > /dev/null
+q "insert into public.calls (business_id, direction, to_number) values ('$BA', 'inbound', '+15555550100')" > /dev/null
+
+# ---- apply, again, roll back, again, apply again (DB-2, DB-4)
+BEFORE=$(snapshot)
+apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
+AFTER=$(snapshot)
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+[ "$(q "select count(*) from public.appointments where location_id is not null")/$(q "select count(*) from public.calls where location_id is not null")" = "0/0" ] \
+  && ok "existing rows are not rewritten by the migration (DB-5: batch fill waits for approval)" || bad "existing rows were rewritten"
+
+# ---- every business has exactly one main location, named after it (REQ-LOC-01, LO10)
+[ "$(q "select count(*) from public.businesses b where (select count(*) from public.locations l where l.business_id = b.id and l.is_main) <> 1")" = 0 ] \
+  && ok "every existing business has exactly one main location" || bad "main per business"
+[ "$(q "select name || '|' || status from public.locations where business_id = '$BA'")" = "Test Acme Salons|active" ] && ok "the main location is named after the business and active" || bad "main name"
+[ "$(q "select name from public.locations where business_id = '$BC'")" = "Main" ] && ok "a business with a blank name gets 'Main' (never an empty name)" || bad "blank name"
+BN=$(mkbiz 'Test New Bakery')
+[ "$(q "select name || '|' || is_main from public.locations where business_id = '$BN'")" = "Test New Bakery|true" ] && ok "a new business gets its main location at once" || bad "new business main"
+LA=$(q "select id from public.locations where business_id = '$BA'"); LB=$(q "select id from public.locations where business_id = '$BB'")
+q "insert into public.locations (business_id, name, is_main) values ('$BA', 'Second Main', true)" > /dev/null 2>&1 && bad "a second main was allowed" || ok "a business can't have two main locations"
+q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'test' where id = '$LA'" > /dev/null 2>&1 && bad "main closed" || ok "the main location can't be closed"
+# a second location (written here as fixture data; adding through the app is tests/location_lifecycle)
+LA2=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Uptown', 'setting_up') returning id" | head -1)
+q "insert into public.locations (business_id, name) values ('$BA', 'uptown')" > /dev/null 2>&1 && bad "duplicate name" || ok "open location names are unique in a business, ignoring case"
+
+# ---- structure: row security, grants, definer functions (TEN-2, SEC-5, SEC-6, SEC-8)
+[ "$(q "select count(*) from pg_class where relname in ('locations','location_settings','member_locations') and relrowsecurity")" = 3 ] && ok "row security on all three new tables" || bad "rls"
+[ "$(q "select count(*) from information_schema.role_table_grants where table_name in ('locations','location_settings','member_locations') and grantee in ('anon','authenticated','PUBLIC') and (grantee <> 'authenticated' or privilege_type <> 'SELECT')")" = 0 ] \
+  && ok "signed out users get nothing; signed in users only read through the policies; no client writes" || bad "table grants"
+SD=$(q "select count(*) from pg_proc where proname ~ '^zella_(location|locations|member_locations)' and (not prosecdef or not coalesce(array_to_string(proconfig, ','), '') like '%search_path=public%')")
+[ "$SD" = 0 ] && ok "every location function is security definer with a pinned search_path" || bad "definer: $SD"
+ANON=$(q "select count(*) from pg_proc where proname ~ '^zella_(location|locations|member_locations)' and has_function_privilege('anon', oid, 'execute')")
+SRV=$(q "select string_agg(proname, ',' order by proname) from pg_proc where proname ~ '^zella_(location|locations|member_locations)' and has_function_privilege('authenticated', oid, 'execute')")
+[ "$ANON" = 0 ] && [ "$SRV" = "zella_location_setting_reset,zella_location_setting_set,zella_location_settings,zella_location_visible,zella_locations_list,zella_member_locations,zella_member_locations_set" ] \
+  && ok "signed out callers run nothing; helpers and the batch fill are server only (SEC-7)" || bad "execute: anon $ANON, signed in $SRV"
+FK=$(q "select string_agg(conrelid::regclass::text, ',' order by conrelid::regclass::text) from pg_constraint where conname like '%\_location\_fkey' and conkey::int[] @> array[(select attnum from pg_attribute where attrelid = conrelid and attname = 'business_id')::int]")
+[ "$FK" = "appointments,business_phone_numbers,callbacks,calls,location_settings,member_locations,resources" ] && ok "every link to a location is a composite foreign key with business_id (TEN-5)" || bad "fks: $FK"
+IX=$(q "select count(*) from pg_indexes where indexname in ('appointments_location_idx','calls_location_idx','callbacks_location_idx','resources_location_idx','business_phone_numbers_location_idx')")
+[ "$IX" = 5 ] && ok "each new location_id has an index (DB-15)" || bad "indexes $IX"
+
+# ---- composite keys and the fill trigger
+q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LA')" > /dev/null 2>&1 \
+  && bad "a row linked to another business's location" || ok "a row can't point at another business's location (TEN-5)"
+q "update public.business_phone_numbers set location_id = '$LA2' where e164 = '+15555550100'" > /dev/null
+q "insert into public.calls (business_id, direction, to_number) values ('$BA', 'inbound', '+15555550100')" > /dev/null
+[ "$(q "select location_id from public.calls where business_id = '$BA' and location_id is not null")" = "$LA2" ] && ok "a new call takes the called number's location" || bad "call fill"
+CID=$(q "select id from public.calls where location_id = '$LA2'")
+q "insert into public.callbacks (business_id, call_id) values ('$BA', '$CID')" > /dev/null
+[ "$(q "select location_id from public.callbacks where call_id = '$CID'")" = "$LA2" ] && ok "a callback takes its call's location" || bad "callback fill"
+q "insert into public.appointments (business_id, title, start_time, end_time) values ('$BA', 'New visit', now() + interval '2 days', now() + interval '2 days 1 hour')" > /dev/null
+[ "$(q "select location_id from public.appointments where title = 'New visit'")" = "$LA" ] && ok "a new appointment without a location takes the main location" || bad "appointment fill"
+q "update public.business_phone_numbers set business_id = '$BB' where e164 = '+15555550100'" > /dev/null 2>&1
+[ "$(q "select location_id from public.business_phone_numbers where e164 = '+15555550100'")" = "$LB" ] && ok "a number moved to another business takes that business's main location" || bad "number move"
+q "update public.business_phone_numbers set business_id = '$BA', location_id = '$LA' where e164 = '+15555550100'" > /dev/null
+
+# ---- batch fill (server only, waits for the owner's approval)
+[ "$(q "select public.zella_location_backfill('appointments', 1)")" = 1 ] && ok "the batch fill does one batch of the size asked" || bad "batch size"
+q "select public.zella_location_backfill('appointments', 100)" > /dev/null
+[ "$(q "select count(*) from public.appointments a where location_id is distinct from (select id from public.locations l where l.business_id = a.business_id and l.is_main)")" = 0 ] \
+  && ok "the batch fill puts every older appointment at its business's main location" || bad "backfill"
+[ -n "$(as "${U}01" "select public.zella_location_backfill('calls', 10)" | grep -i 'permission denied')" ] && ok "signed in users can't run the batch fill" || bad "backfill grant"
+q "select public.zella_location_backfill('businesses', 10)" > /dev/null 2>&1 && bad "backfill on another table" || ok "the batch fill refuses any other table"
+
+# ---- settings: same as the business until changed here (AA10, REQ-LOC-09)
+st() { as "$1" "select string_agg((s ->> 'key') || '=' || (s ->> 'state'), ',') from jsonb_array_elements(public.zella_location_settings('$2') -> 'settings') s" "${3:-aal1}"; }
+[ "$(st "${U}01" "$LA2")" = "time_zone=same_as_business,address=same_as_business,hours=same_as_business,closures=same_as_business,greeting=same_as_business,transfers=same_as_business,services=same_as_business,knowledge=same_as_business" ] \
+  && ok "a new location's eight settings all read 'same as the business'" || bad "initial states: $(st "${U}01" "$LA2")"
+[ "$(as "${U}01" "select public.zella_location_settings('$LA2') -> 'settings' -> 0 ->> 'value'")" = "America/New_York" ] && ok "its time zone is the business's" || bad "tz value"
+R=$(as "${U}02" "select public.zella_location_setting_set('$LA2', 'hours', '[{\"weekday\":1,\"opens\":\"10:00\",\"closes\":\"18:00\"}]') -> 'settings' -> 2 ->> 'state'")
+[ "$R" = changed_here ] && ok "an admin changes the hours here: 'changed here'" || bad "set hours: $R"
+[ "$(as "${U}01" "select public.zella_location_settings('$LA') -> 'settings' -> 2 ->> 'state'")" = same_as_business ] && ok "changing one location never changes another" || bad "other location changed"
+[ "$(q "select count(*) from public.business_hours where business_id = '$BA' and opens = '09:00'")" = 2 ] && ok "the business's own hours are untouched" || bad "business hours changed"
+q "select public.zella_location_effective('$LA2', 'hours')" | grep -q '10:00' && ok "the effective hours at that location are its own" || bad "effective hours"
+as "${U}01" "select public.zella_location_setting_set('$LA2', 'closures', '[{\"starts_on\":\"2027-01-03\",\"ends_on\":\"2027-01-03\",\"label\":\"Inventory\"}]')" > /dev/null
+[ "$(q "select jsonb_array_length(public.zella_location_effective('$LA2', 'closures'))")" = 2 ] && ok "closed days add to the business's (holiday entered once for all)" || bad "closures"
+for bad_value in "'hours'|'[{\"weekday\":1,\"opens\":\"18:00\",\"closes\":\"10:00\"}]'" "'hours'|'[{\"weekday\":1,\"opens\":\"09:00\",\"closes\":\"12:00\"},{\"weekday\":1,\"opens\":\"11:00\",\"closes\":\"13:00\"}]'" \
+    "'time_zone'|'\"Mars/Olympus\"'" "'time_zone'|'\"UTC\"'" "'transfers'|'{\"transfer_number\":\"+445555550100\"}'" "'transfers'|'{\"transfer_number\":\"+15555550102\",\"other\":1}'" \
+    "'services'|'[\"Not a service\"]'" "'greeting'|'\"\"'" "'address'|'{\"line1\":\"1 St\",\"evil\":\"x\"}'" "'knowledge'|'[{\"question\":\"Q?\",\"answer\":\"\"}]'" \
+    "'closures'|'[{\"starts_on\":\"2027-02-30\",\"ends_on\":\"2027-02-30\"}]'" "'nonsense'|'1'"; do
+  k=${bad_value%%|*}; v=${bad_value#*|}
+  R=$(as "${U}01" "select public.zella_location_setting_set('$LA2', $k, $v)")
+  [ "$R" = INVALID_SETTING ] || [ "$R" = BAD_SETTING ] || bad "accepted $k $v: $R"
+done
+ok "12 malformed values are refused with INVALID_SETTING or BAD_SETTING (SEC-13)"
+as "${U}01" "select public.zella_location_setting_set('$LA2', 'transfers', '{\"transfer_number\":\"+15555550102\"}')" > /dev/null
+[ "$(as "${U}03" "select public.zella_location_settings('$LA2') -> 'settings' -> 5 -> 'value' ->> 'transfer_number'")" = "•••0102" ] && ok "a manager sees transfer numbers masked (section 27)" || bad "mask"
+[ "$(as "${U}01" "select public.zella_location_settings('$LA2') -> 'settings' -> 5 -> 'value' ->> 'transfer_number'")" = "+15555550102" ] && ok "the owner sees the transfer number" || bad "owner transfers"
+[ "$(q "select count(*) from public.audit_logs where action = 'location.setting_changed' and new_data -> 'value' = '\"changed\"' and old_data -> 'value' = 'null' and new_data ->> 'key' = 'transfers'")" = 1 ] \
+  && ok "transfer numbers are audited as 'changed' only (DB-13)" || bad "transfer audit"
+R=$(as "${U}01" "select public.zella_location_setting_reset('$LA2', 'hours') -> 'settings' -> 2 ->> 'state'")
+[ "$R" = same_as_business ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.setting_reset' and entity_id = '$LA2'")" = 1 ] && ok "'use the business's again' resets and is audited" || bad "reset: $R"
+
+# ---- who may do what (TEN-7, TEN-9, LO9)
+[ "$(as "${U}03" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"')")" = NOT_ALLOWED ] && ok "a manager can't change location settings" || bad "manager write"
+[ "$(as "${U}04" "select public.zella_location_settings('$LA2')")" = NOT_ALLOWED ] && ok "staff can't read location settings" || bad "staff read"
+[ "$(as "${U}06" "select public.zella_location_settings('$LA2')")" = NOT_ALLOWED ] && ok "another business's owner can't read them" || bad "cross read"
+[ "$(as "${U}06" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"')")" = NOT_ALLOWED ] && ok "another business's owner can't change them" || bad "cross write"
+[ "$(as "${U}11" "select public.zella_locations_list('$BA')")" = NOT_ALLOWED ] && ok "another business's admin can't list them" || bad "cross list"
+[ "$(as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"', 'Owner asked by phone')" aal1)" = NOT_ALLOWED ] && ok "a platform admin without a two step sign in is refused" || bad "no mfa"
+[ "$(as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"')" aal2)" = REASON_REQUIRED ] && ok "a platform admin must give a reason (LO9)" || bad "no reason"
+[ "$(as "${U}08" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"', 'Asked')" aal2)" = NOT_ALLOWED ] && ok "businesses.view alone can't change settings" || bad "view write"
+as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Thank you for calling Acme Salons, Uptown.\"', 'Owner asked by phone')" aal2 > /dev/null
+[ "$(q "select new_data ->> 'by' || '|' || (new_data ->> 'reason') from public.audit_logs where action = 'location.setting_changed' and new_data ->> 'key' = 'greeting'")" = "platform|Owner asked by phone" ] \
+  && ok "a platform admin with businesses.manage changes it with a reason, audited (TEN-6)" || bad "platform write"
+[ "$(as "${U}08" "select public.zella_locations_list('$BA') ->> 'total'" aal2)" = 2 ] && ok "a platform admin with businesses.view reads the list" || bad "platform read"
+[ "$(as "${U}05" "select public.zella_locations_list('$BA') ->> 'total'")" = 2 ] && ok "a viewer reads the list" || bad "viewer list"
+[ "$(as "${U}05" "select public.zella_locations_list('$BA', 0)")" = BAD_INPUT ] && ok "an out of range page size is refused (SCL-1)" || bad "limit"
+[ "$(as "${U}01" "select public.zella_locations_list('$BA', 1, 1) -> 'items' -> 0 ->> 'name'")" = "Uptown" ] && ok "the list pages: main first, then by name" || bad "paging"
+q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$LA2'" > /dev/null
+[ "$(as "${U}01" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"')")" = LOCATION_CLOSED ] && ok "a closed location's settings can't change" || bad "closed write"
+q "update public.locations set status = 'setting_up', closed_at = null, close_reason = null where id = '$LA2'" > /dev/null
+
+# ---- member limits (REQ-LOC-06, LO11)
+[ "$(as "${U}04" "select count(*) from public.locations")" = 2 ] && ok "staff with no limit see every location (LO11)" || bad "staff all"
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MOA', array['$LA2']::uuid[])")" = ROLE_SEES_ALL_LOCATIONS ] && ok "an owner can't be limited" || bad "limit owner"
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LB']::uuid[])")" = LOCATION_NOT_IN_BUSINESS ] && ok "a member can't be limited to another business's location" || bad "cross limit"
+[ "$(as "${U}03" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[])")" = NOT_ALLOWED ] && ok "a manager can't set limits" || bad "manager limit"
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[])" > /dev/null
+[ "$(as "${U}04" "select string_agg(name, ',') from public.locations")" = "Uptown" ] && ok "a limited staff member sees only their location (row security)" || bad "limited rls"
+[ "$(as "${U}04" "select public.zella_locations_list('$BA') ->> 'total'")" = 1 ] && ok "and only that one in the list" || bad "limited list"
+[ "$(as "${U}01" "select public.zella_member_locations('$BA') -> 'members' -> 3 -> 'locations' ->> 0")" = "$LA2" ] && ok "the owner sees who is limited where" || bad "member read"
+[ "$(as "${U}04" "select public.zella_member_locations('$BA')")" = NOT_ALLOWED ] && ok "staff can't read everyone's limits" || bad "staff member read"
+as "${U}02" "select public.zella_member_locations_set('$MSA', '{}')" > /dev/null
+[ "$(as "${U}04" "select count(*) from public.locations")" = 2 ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.member_limits_changed'")" = 2 ] \
+  && ok "an empty list gives every location back; both changes audited" || bad "unlimit"
+[ "$(as "${U}06" "select count(*) from public.locations where business_id = '$BA'")" = 0 ] && ok "another business's owner sees none of these rows" || bad "cross rls"
+
+# ---- the rollback refuses once there is customer data (DB-4), and works again once it is gone
+[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while a business has a second location" || bad "rollback not blocked"
+q "delete from public.location_settings; update public.calls set location_id = null where location_id = '$LA2'; update public.callbacks set location_id = null; delete from public.locations where not is_main" > /dev/null
+rollback $M && [ "$(q "select to_regclass('public.locations') is null")" = t ] && ok "rollback works once the extra data is gone" || bad "rollback after clean: $(rollback_err $M)"
+loc_done

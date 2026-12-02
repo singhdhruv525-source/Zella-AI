@@ -1,0 +1,51 @@
+#!/bin/bash
+# Shared by the locations tests (tests/locations, tests/location_*): builds an isolated copy of production
+# (tests/lib/build_live.sh) with the files the locations work stacks on, and gives helpers to act as a person.
+# Isolated server only; never production (QA-1). Fake businesses, people and numbers only (SEC-4).
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+loc_build() { # db
+  DB=$1
+  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+  local f
+  for f in zella_admin_plans_page zella_pricing_v11; do
+    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
+  done
+}
+q() { "${P[@]}" -c "$1"; }
+apply() { "${P[@]}" -f "$REPO/sql/$1.sql" > /dev/null 2>&1; }
+apply_err() { "${P[@]}" -f "$REPO/sql/$1.sql" 2>&1 | grep -m1 ERROR; }
+rollback() { "${P[@]}" -f "$REPO/sql/rollback/$1_rollback.sql" > /dev/null 2>&1; }
+rollback_err() { local o; o=$("${P[@]}" -f "$REPO/sql/rollback/$1_rollback.sql" 2>&1); echo "$o" | grep -m1 -oE 'ROLLBACK_[A-Z_]+' || echo "$o" | grep -m1 ERROR; }
+# as <user uuid> <sql> [aal]: runs the statement as that signed in person; prints the result or the error code only
+as() {
+  local aal=${3:-aal1}
+  "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','$1','role','authenticated','aal','$aal')::text, true) is null; set local role authenticated; $2; commit;" 2>&1 \
+    | grep -v '^f$' | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | grep -v '^CONTEXT\|^DETAIL\|^HINT\|^PL/pgSQL\|^SQL statement' | head -1
+}
+# one structure fingerprint plus grants, constraints and comments, so a rollback can be compared with the state before
+snapshot() {
+  local FP; FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
+  q "select md5(string_agg(x, '|' order by x)) from (
+    select grp || hash || items as x from ($FP) f
+    union all select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'
+    union all select conrelid::regclass::text || conname || pg_get_constraintdef(oid) from pg_constraint where connamespace = 'public'::regnamespace
+    union all select p.oid::regprocedure::text || coalesce(array_to_string(p.proacl, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+    union all select relname || coalesce(array_to_string(relacl, ','), '') || relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
+    union all select key || value::text from public.platform_settings
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2>&1 | tail -1
+}
+U=d1000000-0000-0000-0000-0000000000
+# people: 01 owner A, 02 admin A, 03 manager A, 04 staff A, 05 viewer A, 06 owner B, 07 platform owner, 08 support admin
+# (businesses.view), 09 platform manager (businesses.manage), 10 partner, 11 admin B
+loc_people() {
+  q "insert into auth.users (id, email, invited_at) select ('${U}' || lpad(i::text, 2, '0'))::uuid, 'person' || i || '@locations.test', now() from generate_series(1, 11) i" > /dev/null
+  q "insert into public.platform_admins (user_id, role) values ('${U}07','zella_owner'), ('${U}08','support_admin'), ('${U}09','platform_operations'), ('${U}10','zella_owner')" > /dev/null
+  q "delete from public.platform_role_permissions where role in ('support_admin','platform_operations');
+     insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.view'), ('platform_operations','businesses.view'), ('platform_operations','businesses.manage')" > /dev/null
+}
+mkbiz() { q "insert into public.businesses (name, onboarding_status, timezone) values ('$1', 'active', '${2:-America/New_York}') returning id" | head -1; }
+member() { q "insert into public.business_members (business_id, user_id, role, status) values ('$1','$2','$3','active') returning id" | head -1; }
+loc_done() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
