@@ -104,3 +104,10 @@ export const tagTone = (tone) => TAG_TONES[tone] ?? "";
 // "Zella Voice" is never split across a line (BRD-1): in text a pop-up draws, the space between the two words is a
 // no-break space. Anything that isn't text is left as it is.
 export const keepBrand = (text) => (typeof text === "string" ? text.replace(/Zella Voice/g, "Zella Voice") : text);
+
+// Whether a reason is still too short: a required one needs its minimum (after trimming); an optional one takes any
+// length, empty included.
+export function reasonShort(text, reason) {
+  if (!reason || reason.required === false) return false;
+  return String(text ?? "").trim().length < (reason.min ?? 3);
+}

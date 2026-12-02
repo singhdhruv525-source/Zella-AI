@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Popup, Saving } from "./ui/Popup";
-import { Alert, BeforeAfter, Field, IconRow, IconRows, Tag, What } from "./ui/PopupParts";
+import { Alert, BeforeAfter, CheckRow, Field, Fill, IconRow, IconRows, Tag, What } from "./ui/PopupParts";
 import "./OwnerPages.css";
+import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
 import MissingDocuments from "./MissingDocuments";
+import { CHECKS, checksComplete, decideError } from "./admin/verification.js";
 
 // Every business's verification documents in one place: the business registration and the owner's photo ID
 // collected in the Create Business wizard. Files are private; "View" asks the server for a link that works for one
@@ -42,10 +44,12 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   // Verify asks first (B2-06): business, document, file and what will happen; one request per confirmation.
   const [verifying, setVerifying] = useState(null);
   const [dialogError, setDialogError] = useState("");
+  // the checklist the server requires before a verify (document_review refuses one without all three)
+  const [checks, setChecks] = useState({});
   const inFlight = useRef(false);
   const returnFocus = useRef(null);
   const heading = useRef(null);
-  const openDialog = (setter, doc) => { returnFocus.current = document.activeElement; setDialogError(""); setter(doc); };
+  const openDialog = (setter, doc) => { returnFocus.current = document.activeElement; setDialogError(""); setChecks({}); setter(doc); };
   const closeDialog = useCallback(() => {
     setVerifying(null); setRejecting(null); setDialogError("");
     const el = returnFocus.current; returnFocus.current = null;
@@ -94,7 +98,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
     setDialogError("");
     setNotice("");
     try {
-      await callOwnerFunction("document_review", { documentId: doc.id, status: next, note });
+      await callOwnerFunction("document_review", { documentId: doc.id, status: next, note, expectedStatus: doc.status, checks });
       setNotice(`${KIND[doc.kind] ?? doc.kind} for ${doc.business_name} marked ${next}.`);
       setReason("");
       inFlight.current = false;
@@ -103,7 +107,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
       await load();
     } catch (err) {
       // the dialog stays open with the reason; the document's status is whatever the server still has
-      setDialogError(friendlyError(err));
+      setDialogError(err?.code ? decideError(err) : friendlyError(err));
     } finally {
       inFlight.current = false;
       setBusy("");
@@ -223,14 +227,14 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
           footer={<>
             <button type="button" className="zp-btn ghost" data-safe onClick={closeDialog} disabled={Boolean(busy)}>Go back</button>
             <span className="zp-sp" />
-            <button type="button" className="zp-btn danger" disabled={!reason.trim() || Boolean(busy)} onClick={() => review(rejecting, "rejected", reason.trim())}>
+            <button type="button" className="zp-btn danger" disabled={reason.trim().length < 10 || Boolean(busy)} onClick={() => review(rejecting, "rejected", reason.trim())}>
               {busy ? <Saving>Rejecting</Saving> : "Reject document"}
             </button>
           </>}>
           <What danger items={[["storefront", `${rejecting.business_name} can't finish setup until a new copy is uploaded`], ["chat", "Say what's wrong so it can be fixed"]]} />
           {dialogError && <Alert tone="d" title="Not rejected">{dialogError}</Alert>}
-          <Field label="Reason" icon="chat" hint="Shown in setup. Kept in the audit log.">
-            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Like: the name doesn't match the business" />
+          <Field label="Reason" icon="chat" hint="10 to 500 characters. The owner sees it in setup. Kept in the audit log.">
+            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="For example, the name doesn't match the business" />
           </Field>
         </Popup>
       )}
@@ -240,7 +244,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
           footer={<>
             <button type="button" className="zp-btn ghost" data-autofocus onClick={closeDialog} disabled={Boolean(busy)}>Cancel</button>
             <span className="zp-sp" />
-            <button type="button" className="zp-btn" disabled={Boolean(busy)} onClick={() => review(verifying, "verified")}>
+            <button type="button" className="zp-btn" disabled={Boolean(busy) || !checksComplete(checks)} onClick={() => review(verifying, "verified")}>
               {busy ? <Saving>Verifying</Saving> : "Confirm: mark verified"}
             </button>
           </>}>
@@ -253,6 +257,15 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
             </IconRows>
             <BeforeAfter label="Status" now={verifying.status === "rejected" ? "Rejected" : "Waiting for review"} after="Verified" />
             <p className="zp-muted">Only confirm after opening the file and checking it. This is recorded in the audit log.</p>
+            {/* the checklist the server requires before a verify (document_review refuses one without all three) */}
+            <Fill label="Before you verify" value={`${CHECKS.filter((c) => checks[c.key] === true).length} of ${CHECKS.length} checks`}
+              part={CHECKS.filter((c) => checks[c.key] === true).length / CHECKS.length} />
+            <fieldset className="zp-fg" style={{ gap: "var(--zella-space-2)" }}>
+              <legend className="zp-sr">Before you verify</legend>
+              {CHECKS.map((c) => (
+                <CheckRow key={c.key} checked={checks[c.key] === true} disabled={Boolean(busy)} onChange={(v) => setChecks((x) => ({ ...x, [c.key]: v }))}>{c.label}</CheckRow>
+              ))}
+            </fieldset>
             {dialogError && <Alert tone="d" title="Not verified">{dialogError}</Alert>}
           </div>
         </Popup>

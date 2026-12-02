@@ -1,0 +1,48 @@
+// The setup wizard's owner step decides documents with the same checklist as the Verification desk: the server refuses
+// a verify without all three checks (CHECKS_INCOMPLETE) and a reject without a 10 to 500 character reason
+// (REASON_REQUIRED), and both carry the status the admin saw (expectedStatus, refused as STALE when it moved on).
+//   cd web && node --test tests/ownerDocumentReview.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { reasonReady, reviewRequest } from "../src/wizard/documentReview.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const doc = { id: "doc-1", status: "pending_review" };
+const all = { name_matches: true, current: true, readable: true };
+
+test("a verify sends the status as shown and all three checks", () => {
+  assert.deepEqual(reviewRequest(doc, "verified", all, "ignored"), {
+    documentId: "doc-1", status: "verified", expectedStatus: "pending_review",
+    checks: { name_matches: true, current: true, readable: true }, note: "",
+  });
+});
+
+test("a verify without every check is not sent", () => {
+  assert.equal(reviewRequest(doc, "verified", { name_matches: true, current: true }, ""), null);
+  assert.equal(reviewRequest(doc, "verified", { ...all, readable: "yes" }, ""), null);
+});
+
+test("a reject needs a reason of 10 to 500 characters, trimmed", () => {
+  assert.equal(reasonReady("too short"), false);
+  assert.equal(reasonReady("   ten chars   ".padEnd(9)), false);
+  assert.equal(reasonReady("Name doesn't match"), true);
+  assert.equal(reasonReady("x".repeat(500)), true);
+  assert.equal(reasonReady("x".repeat(501)), false);
+  assert.equal(reviewRequest(doc, "rejected", {}, "short"), null);
+  assert.deepEqual(reviewRequest(doc, "rejected", { current: true }, "  Name doesn't match  "), {
+    documentId: "doc-1", status: "rejected", expectedStatus: "pending_review",
+    checks: { name_matches: false, current: true, readable: false }, note: "Name doesn't match",
+  });
+});
+
+test("the owner step shows the desk's checklist and says refusals in words", () => {
+  const owner = src("wizard/OwnerStep.jsx");
+  assert.match(owner, /import \{ CHECKS, checksComplete, decideError \} from "\.\.\/admin\/verification\.js";/);
+  assert.match(owner, /CHECKS\.map\(/);
+  assert.match(owner, /disabled=\{!checksComplete\(checks\) \|\| Boolean\(busy\)\}/);
+  assert.match(owner, /disabled=\{!reasonReady\(note\) \|\| Boolean\(busy\)\}/);
+  assert.match(owner, /callOwnerFunction\("document_review", body\)/);
+  assert.match(owner, /setProblem\(decideError\(err\)\)/);
+  assert.doesNotMatch(owner, /note: status === "rejected" \? note : ""/, "the old request without checks is gone");
+});

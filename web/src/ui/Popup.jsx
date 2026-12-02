@@ -21,7 +21,7 @@ const pickFocus = (danger) => (box, items) => initialFocus({
   danger,
   safe: box?.querySelector("[data-safe]:not([disabled])"),
   fields: [...(box?.querySelectorAll(FIELDS) ?? [])],
-  buttons: items,
+  buttons: items.filter((el) => !el.classList?.contains("zp-x")),
   box,
 });
 

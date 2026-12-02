@@ -128,3 +128,14 @@ test("M2, M3, M5: Refresh reaches Missing documents; no claimed reload; a broken
   assert.match(d, /onError=\{\(\) => setView\(\{ url: "", error: "failed", loading: false \}\)\}/);
   for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.doesNotMatch(decideError({ code }), /been reloaded|has been reloaded/, code);
 });
+
+test("both Verification pages show the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
+  for (const f of ["admin/VerificationDesk.jsx", "VerificationQueue.jsx"]) {
+    const d = src(f);
+    assert.match(d, /<Fill label="Before you verify"/, f);
+    assert.match(d, /\{CHECKS\.map\(\(c\) => \(\s*<CheckRow key=\{c\.key\} checked=\{checks\[c\.key\] === true\}/, f);
+    assert.match(d, /reason\.trim\(\)\.length < 10/, f);
+  }
+  // the server's rule says the same (verification.js REFUSAL.REASON_REQUIRED)
+  assert.match(decideError({ code: "REASON_REQUIRED" }), /10 to 500 characters/);
+});

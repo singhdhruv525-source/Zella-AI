@@ -143,3 +143,21 @@ test("Zella Voice never breaks across a line in a pop-up's text", async () => {
   const node = { type: "b" };
   assert.equal(keepBrand(node), node, "an element is left as it is");
 });
+
+test("a reason: required ones need their minimum, optional ones take any length (as GuardDialog did)", async () => {
+  const { reasonShort } = await import("../src/ui/popupLogic.js");
+  assert.equal(reasonShort("", { required: true, min: 3 }), true);
+  assert.equal(reasonShort(" ab ", { required: true, min: 3 }), true);
+  assert.equal(reasonShort("abc", { required: true, min: 3 }), false);
+  assert.equal(reasonShort("", { required: false, min: 3 }), false, "optional and empty is fine");
+  assert.equal(reasonShort("ab", { required: false, min: 3 }), false, "optional and short is fine too");
+  assert.equal(reasonShort("123456789", { required: true, min: 10 }), true, "the Verification reject's 10 characters");
+  assert.equal(reasonShort("anything", null), false, "no reason asked for");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8"), /const short = reasonShort\(text, reason\);/);
+});
+
+test("the first focus never lands on Close when there is something else to focus", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/ui/Popup.jsx", import.meta.url), "utf8"), /buttons: items\.filter\(\(el\) => !el\.classList\?\.contains\("zp-x"\)\)/);
+});

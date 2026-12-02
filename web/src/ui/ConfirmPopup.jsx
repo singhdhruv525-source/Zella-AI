@@ -6,8 +6,8 @@
 // closes): only the look changed (NN-6). The server checks the reason and the word again.
 import { useId, useState } from "react";
 import { Popup, FootNote, Saving } from "./Popup";
-import { Alert, Field, TypedConfirm, What } from "./PopupParts";
-import { typedState } from "./popupLogic.js";
+import { Alert, Field, IconRow, IconRows, Tag, TypedConfirm, What } from "./PopupParts";
+import { reasonShort, typedState } from "./popupLogic.js";
 import { needsFreshCode } from "../adminAccess";
 import { verifyMfaCode } from "../mfa";
 import { friendlyError } from "../admin/adminOps";
@@ -31,9 +31,7 @@ export function ConfirmPopup({
   const [code, setCode] = useState(null);   // null until the server asks for a new authenticator code
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const required = reason && reason.required !== false;
-  const min = reason ? (reason.min ?? (required ? 3 : 0)) : 0;
-  const short = Boolean(reason) && (required || text.trim()) && text.trim().length < min;
+  const short = reasonShort(text, reason);
   const wordOk = typedState(typed, word, { caseless }) === "match";
   const codeOk = code === null || code.length === 6;
   const filled = !short && wordOk && codeOk && ready;
@@ -137,5 +135,23 @@ export function ActionConfirm({ body = null, button, reason = null, onRun, onDon
       onConfirm={({ reason: text }) => onRun(text)} after={(result) => { onDone?.(result); return { done: true }; }}>
       {children}
     </ConfirmPopup>
+  );
+}
+
+// Asked before leaving a wizard step with unsaved changes (it was wizard/UnsavedDialog.jsx): save, discard or stay.
+// Save takes focus first; Escape and the scrim mean stay; focus stays inside and goes back where it was.
+export function UnsavedConfirm({ stepLabel, closing, onSave, onDiscard, onStay }) {
+  return (
+    <Popup size="dialog" tint="calm" icon="edit_note" role="alertdialog" closeButton={false} title={`Save changes to ${stepLabel}?`}
+      eyebrow={<Tag tone="w">Not saved</Tag>} onClose={onStay}
+      footer={<>
+        <button type="button" className="zp-btn ghost" onClick={onStay}>Stay on this step</button>
+        <button type="button" className="zp-btn quiet" onClick={onDiscard}>Discard changes</button>
+        <span className="zp-sp" />
+        <button type="button" className="zp-btn" data-autofocus onClick={onSave}>Save changes</button>
+      </>}>
+      <p className="zp-p">You changed this step but haven&apos;t saved it. {closing ? "Closing" : "Moving to another step"} without saving loses those changes.</p>
+      <IconRows><IconRow icon="edit_note" label="Step" value={stepLabel} right={<Tag tone="c">Changed</Tag>} /></IconRows>
+    </Popup>
   );
 }

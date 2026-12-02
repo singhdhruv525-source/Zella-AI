@@ -32,7 +32,7 @@ begin
              'staff', 'Hotel Staff', 'staff_plural', 'Hotel Staff', 'visit', 'Stay', 'visits', 'Stays',
              'service', 'Room', 'services', 'Rooms and Services',
              'voice', coalesce(c.terminology -> 'voice', '{}'::jsonb) || jsonb_build_object(
-               'greeting', 'Thank you for calling. I''m Zella, your virtual hotel receptionist. How can I help with your stay today?',
+               'greeting', 'Thank you for calling. You''re speaking with the Zella Voice AI receptionist. How can I help with your stay today?',
                'staff_role', 'Front Desk', 'booking_action', 'Reservation')),
            c.statuses,
            coalesce(c.features, '{}'::jsonb) || jsonb_build_object('operations_label', 'Hotel operations')
