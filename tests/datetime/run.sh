@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -243,8 +243,20 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F23: inviting and re-sending count the 60 a day on the business's day" \
     "select count(*) from pg_proc where proname in ('zella_invite_staff', 'zella_resend_invitation') and prosrc ~ 'zella_rate_limit_day' and prosrc !~ '86400'" 2
 
+  # ---- AA23: a person's own zone, display only
+  t "[$1] AA23: Sam saves Los Angeles as his own zone and reads it back from zella_my_profile" \
+    "$(echo "select '$(as 3 "select public.zella_save_my_display_timezone('America/Los_Angeles') ->> 'display_timezone'")|$(as 3 "select public.zella_my_profile() ->> 'display_timezone'")'")" "America/Los_Angeles|America/Los_Angeles"
+  [ "$(as 3 "select public.zella_save_my_display_timezone('Mars/Olympus')")" = BAD_TIMEZONE ] && ok "[$1] AA23: an unknown zone is refused (BAD_TIMEZONE)" || bad "[$1] AA23 bad zone"
+  [ "$(as 1 "update public.profiles set display_timezone = 'UTC' where id = '${U}3' returning 'changed'")" != changed ] && [ "$(q "select display_timezone from public.profiles where id = '${U}3'")" = America/Los_Angeles ] \
+    && ok "[$1] AA23: another person can't change it (row security: own row only)" || bad "[$1] AA23 other row"
+  [ "$(as 3 "select coalesce(public.zella_save_my_display_timezone('  ') ->> 'display_timezone', 'device')")" = device ] && ok "[$1] AA23: blank clears it (follow the device)" || bad "[$1] AA23 clear"
+  t "[$1] AA23: display only: no rule reads it (only the trigger, the save and zella_my_profile mention it)" \
+    "select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'display_timezone'" \
+    "zella_my_profile,zella_profile_timezone_trg,zella_save_my_display_timezone"
+  t "[$1] AA23: signed-out callers can't save one" "select has_function_privilege('anon', 'public.zella_save_my_display_timezone(text)', 'execute')" f
+
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
-    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent','zella_appointment_timezone_trg','zella_business_timezone_follow_trg','zella_rate_limit_day') and has_function_privilege(r, p.oid, 'execute')")
+    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent','zella_appointment_timezone_trg','zella_business_timezone_follow_trg','zella_rate_limit_day','zella_profile_timezone_trg') and has_function_privilege(r, p.oid, 'execute')")
   [ "$PRIV" = 0 ] && ok "[$1] signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "[$1] execute grants: $PRIV"
 }
 
