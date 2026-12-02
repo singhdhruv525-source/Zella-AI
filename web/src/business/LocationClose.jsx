@@ -7,9 +7,19 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
-import { Reason } from "./LocationsTab";
+import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
+import "../ui/popup.css";
 import { clashWord, closeBilling, closeTiles, errorWords, stateOf, termsOf } from "./locations.js";
 import "./locations.css";
+
+// the reason the server requires and audits, in the pop-up system's field
+function Reason({ value, onChange, placeholder = "Who asked, and why", bad = false }) {
+  return (
+    <Field label="Reason" icon="chat" hint="Kept in the business's history. At least 3 characters." error={bad ? "Add a reason of at least 3 characters." : null}>
+      <textarea rows={2} maxLength={300} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+    </Field>
+  );
+}
 
 const STEPS = ["What is affected", "Appointments", "Number", "People and callbacks", "Confirm"];
 
@@ -105,7 +115,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     <div className="lc-scard"><div className="lc-scard-h"><h3>{tiles.fits} that fit at {toName}</h3></div><p>They move to {toName}. {told}</p></div>
     {clashes.length > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{clashes.length} that clash</h3><span className="lc-tag is-warning">Can't move</span></div>
       <ul className="lc-ol is-plain">{clashes.map((c) => <li key={c.appointment_id}>{when(c.start_time)}: {clashWord(c.clash, toName)}.</li>)}</ul>
-      <label className="lc-check"><input type="checkbox" checked={cancelClashes} onChange={(e) => setCancelClashes(e.target.checked)} /> Cancel these {clashes.length} and tell the {terms.customers}</label>
+      <CheckRow checked={cancelClashes} onChange={setCancelClashes} disabled={busy}>Cancel these {clashes.length} and tell the {terms.customers}</CheckRow>
       {!cancelClashes && <p className="lc-muted">Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</p>}</div>}
     {regulated && <div className="lc-field"><span>Drafts for you to approve</span><p className="lc-note">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></div>}
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
@@ -150,19 +160,16 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       </>}</div>
   </>;
   if (n === 5) body = <>
-    <ul className="lc-does">
-      <li>{word} stops taking {terms.appointments} and moves to Closed locations.</li>
-      {nums.length > 0 && <li>{nums.map((x) => formatPhone(x.e164)).join(", ")} held for 30 days, then the owner chooses.</li>}
-      <li>History stays under Closed locations.</li>
-    </ul>
-    <p className="lc-p">{billing}</p>
+    <What danger items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
+      nums.length > 0 && ["call", `${nums.map((x) => formatPhone(x.e164)).join(", ")} held for 30 days, then the owner chooses.`],
+      ["history", "History stays under Closed locations."], ["receipt_long", billing]]} />
+    <BeforeAfter label={word} now={stateOf(l) === "paused" ? "Paused" : stateOf(l) === "setup" ? "Setting up" : "Live"} after="Closed" afterNote="History kept, read only" danger />
     <Reason value={reason} onChange={setReason} placeholder="Who asked, and how" bad={Boolean(err) && reason.trim().length < 3} />
-    <label className={`lc-field${err && typed.trim() !== l.name ? " is-bad" : ""}`}><span>Type {word} to confirm</span>
-      <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>
+    <TypedConfirm word={l.name} value={typed} onChange={setTyped} verb="close it" disabled={busy} />
   </>;
 
   return (
-    <section className="owner-page lc-close">
+    <section className="owner-page lc-close zp-parts">
       <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />{word}</button>
       <div className="lc-flow">
         <ol className="lc-srail" aria-label="Close steps">
@@ -185,13 +192,10 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
         </div>
         <aside className="lc-scard" aria-label="What happens">
           <h3>What happens</h3>
-          <ul className="lc-does">
-            <li>{word} stops taking {terms.appointments} and moves to Closed locations.</li>
-            {preview && bookings.length > 0 && <li>{tiles.fits} {terms.appointments} move to {toName}{clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}</li>}
-            {preview && tiles.callbacks > 0 && <li>{tiles.callbacks} callbacks move</li>}
-            <li>Number held 30 days</li>
-            <li>{billing}</li>
-          </ul>
+          <What items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
+            preview && bookings.length > 0 && ["swap_horiz", `${tiles.fits} ${terms.appointments} move to ${toName}${clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}`],
+            preview && tiles.callbacks > 0 && ["phone_callback", `${tiles.callbacks} callbacks move`],
+            ["call", "Number held 30 days"], ["receipt_long", billing]]} />
           <p className="lc-muted">{terms.customers[0].toUpperCase() + terms.customers.slice(1)} and their consent stay with the business.</p>
         </aside>
       </div>

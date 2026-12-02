@@ -139,8 +139,6 @@
 .lc-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 
 /* dialogs and the add panel */
-.lc-dialog { display: grid; gap: 12px; max-width: 520px; width: min(520px, calc(100vw - 32px)); }
-.lc-dialog-title { margin: 0; font-size: 20px; }
 .lc-field { display: grid; gap: 4px; font-size: 14px; align-content: start; }
 .lc-field > span { font-weight: 600; }
 .lc-field > small { color: var(--zella-text-secondary); font-size: 13px; }
@@ -156,34 +154,6 @@
 .lc-choice input[type="radio"] { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--zella-primary); }
 .lc-choice small, .lc-choice .lc-select { grid-column: 2; color: var(--zella-text-secondary); font-size: 13px; }
 .lc-choice .lc-select { color: var(--zella-text); margin-top: 6px; }
-.lc-qa { display: grid; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--zella-border); }
-.lc-does { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
-.lc-does li { display: flex; gap: 10px; }
-.lc-does li::before { content: "✓"; flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--zella-primary); color: var(--zella-on-primary); }
-.lc-does.is-no li::before { content: "×"; background: var(--zella-subtle); color: var(--zella-text); }
-.lc-scrim { position: fixed; inset: 0; background: var(--zella-overlay); z-index: 1000; }
-.lc-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--zella-card); border-left: 1px solid var(--zella-border);
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; box-shadow: var(--zella-shadow-pop); }
-.lc-panel-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--zella-border); display: grid; gap: 10px; }
-.lc-panel-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.lc-panel-title h2 { margin: 0; font-size: 20px; }
-.lc-psteps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.lc-psteps li { display: grid; gap: 4px; font-size: 12px; color: var(--zella-text-secondary); }
-.lc-psteps i { height: 5px; border-radius: var(--zella-radius-full); background: var(--zella-border); }
-.lc-psteps .is-done i { background: var(--zella-primary); }
-.lc-psteps .is-now i { background: var(--zella-danger); }
-.lc-psteps .is-now { color: var(--zella-text); font-weight: 600; }
-.lc-panel-body { overflow: auto; padding: 16px 18px; display: grid; gap: 14px; align-content: start; }
-.lc-panel-foot { padding: 12px 18px; border-top: 1px solid var(--zella-border); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
-.lc-panel-why { margin: 0; padding: 0 18px 12px; font-size: 13px; color: var(--zella-text-secondary); text-align: right; }
-.lc-cost { background: var(--zella-alt); border-radius: 14px; padding: 14px 16px; display: grid; gap: 8px; }
-.lc-cost p { margin: 0; font-size: 14px; }
-.lc-cost-big { font-size: 30px; font-weight: 700; line-height: 1.1; }
-.lc-tl { margin: 0; display: grid; gap: 4px; font-size: 14px; }
-.lc-tl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.lc-tl dt { color: var(--zella-text-secondary); }
-.lc-tl dd { margin: 0; font-weight: 600; text-align: right; }
-.lc-payoff { background: var(--zella-card); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 
 /* the close flow: the setup builder's three columns */
 .lc-flow { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
@@ -213,7 +183,6 @@
   .lc-srail { display: none; }
   .lc-stepword { display: block; }
   .lc-bigtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lc-panel { width: 100%; border-left: 0; }
 }
 @media (max-width: 600px) {
   .lc-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -225,7 +194,7 @@
   .lc-fgrid { grid-template-columns: 1fr; }
   .lc-row { grid-template-columns: 76px minmax(0, 1fr); }
   .lc-kv > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
-  .lc-ffoot button, .lc-panel-foot button { flex: 1; justify-content: center; }
+  .lc-ffoot button { flex: 1; justify-content: center; }
   .lc-num b { font-size: 28px; }
   .lc-link { min-height: 44px; }
 }
@@ -259,3 +228,20 @@
 .lc-ol.is-plain { list-style: none; padding-left: 0; }
 .lc-choice.is-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; } .lc-choice.is-row .lc-legend { flex-basis: 100%; } .lc-choice.is-row .lc-select { flex-basis: 100%; }
 .lc-choice.is-row label { display: flex; border: 0; padding: 0; box-shadow: none; }
+
+/* inside the pop-ups (ui/Popup): the Add location preview card and the review column */
+.lc-plain { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.lc-f3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
+.lc-rv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.lc-ghost { border-style: dashed; }
+.lc-ghost-name { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.lc-ghost-name.is-ph, .lc-bubble.is-ph { color: var(--zella-text-secondary); font-weight: 500; font-size: 14px; }
+.lc-qa { display: grid; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--zella-border); }
+@media (max-width: 760px) { .lc-f3, .lc-rv { grid-template-columns: 1fr; } }
+.lc-title2 { margin: 0; font-size: 20px; }
+.lc-tl { margin: 0; display: grid; gap: 4px; font-size: 14px; }
+.lc-tl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.lc-tl dt { color: var(--zella-text-secondary); }
+.lc-tl dd { margin: 0; font-weight: 600; text-align: right; }
+.lc-payoff { background: var(--zella-alt); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.lc-sum .zp-mini b { font-size: 15px; line-height: 1.3; }

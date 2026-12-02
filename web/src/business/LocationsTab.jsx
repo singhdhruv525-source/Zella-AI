@@ -5,74 +5,25 @@
 // Words: locations.js (pure, tested in web/tests/locations.test.mjs).
 import { useEffect, useMemo, useState } from "react";
 import { callOwnerFunction } from "../wizard/api";
-import { createPortal } from "react-dom";
-import { DialogFocus } from "../useDialogFocus";
-import { SheetGrip } from "../navigation/SheetGrip";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
 import { moneyText } from "../lib/money.js";
 import ManageMenu from "./ManageMenu";
+import { AddLocationPopup, LocConfirm, PausePopup } from "./LocationPopups";
+import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
-  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, termsOf, cardRows, holdLine, pauseLines, planName,
+  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, termsOf, cardRows, holdLine, 
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
 } from "./locations.js";
 import "./locations.css";
 
-const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const addressText = (a) => (a ? [a.line1, a.line2, a.city, [a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "");
 const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 export function StateTag({ state }) {
   return <span className={`lc-tag is-${STATE_TONE[state] ?? "neutral"}`}>{STATE_WORD[state] ?? STATE_WORD.unknown}</span>;
-}
-
-// One dialog pattern (UX-15): focus moves in, stays in and returns; Escape closes the top one only (UX-17)
-export function LocDialog({ title, children, onClose, busy, wide }) {
-  return createPortal(
-    <DialogFocus onClose={onClose} busy={busy}>
-      <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-        <div className={`bd-confirm owner-modal lc-dialog${wide ? " is-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="lc-dialog-title">
-          <SheetGrip />
-          <h2 id="lc-dialog-title" className="lc-dialog-title">{title}</h2>
-          {children}
-        </div>
-      </div>
-    </DialogFocus>, document.body);
-}
-
-export function Reason({ value, onChange, label = "Reason", placeholder = "Who asked, and why", bad }) {
-  return (
-    <label className={`lc-field${bad ? " is-bad" : ""}`}>
-      <span>{label}</span>
-      <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={2} maxLength={300} placeholder={placeholder} aria-invalid={bad ? "true" : undefined} />
-      <small>Kept in the business's history. At least 3 characters.</small>
-    </label>
-  );
-}
-
-// A small write with a reason: the server's answer decides the words shown after (UX-2)
-export function ReasonDialog({ title, lines = [], button, danger, onRun, onDone, onClose, terms, children, ready = true }) {
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  async function run() {
-    setBusy(true); setErr("");
-    try { const r = await onRun(reason.trim()); onDone(r); } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
-  }
-  return (
-    <LocDialog title={title} onClose={onClose} busy={busy}>
-      {lines.map((l) => <p key={l} className="lc-p">{l}</p>)}
-      {children}
-      <Reason value={reason} onChange={setReason} />
-      {err && <div className="owner-form-error" role="alert">{err}</div>}
-      <div className="ic-actions">
-        <button type="button" className="owner-secondary-button" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" className={danger ? "bd-danger-button" : "owner-primary-button"} onClick={run} disabled={busy || reason.trim().length < 3 || !ready}>{busy ? "Working…" : button}</button>
-      </div>
-    </LocDialog>
-  );
 }
 
 function Tile({ label, value, note, need, quiet, small }) {
@@ -248,9 +199,9 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
           })}
         </div>
       </details>
-      {adding && <AddPanel businessId={businessId} b={b} al={al} main={main} open={open} terms={terms}
-        onClose={() => setAdding(false)} onDone={(text) => { setAdding(false); setNotice(text); locs.reload(); }} />}
-      {cancelReq && <ReasonDialog title={`Cancel the request for ${cancelReq.name}?`} lines={["Nothing was added or charged for it. Canceling ends the request."]} button="Cancel request"
+      {adding && <AddLocationPopup businessId={businessId} b={b} al={al} main={main} open={open} reads={reads} terms={terms}
+        onClose={() => setAdding(false)} onDone={() => locs.reload()} />}
+      {cancelReq && <LocConfirm title={`Cancel the request for ${cancelReq.name}?`} lines={["Nothing was added or charged for it. Canceling ends the request."]} button="Cancel request"
         terms={terms} onClose={() => setCancelReq(null)} onRun={(r) => api.cancelRequest(cancelReq.id, r)}
         onDone={() => { setCancelReq(null); setNotice(`Request for ${cancelReq.name} canceled. Nothing was added or charged.`); locs.reload(); }} />}
       {holdOpen && <HoldDialog h={holdOpen} open={open} terms={terms} onClose={() => setHoldOpen(null)}
@@ -264,178 +215,22 @@ function HoldDialog({ h, open, terms, onClose, onDone }) {
   const [target, setTarget] = useState(open.find((l) => !l.is_main)?.id ?? "");
   const words = { keep: "kept as an extra number on the main location", move: "moved", release: "marked to be released" };
   return (
-    <ReasonDialog title={`${formatPhone(h.e164)}: keep, move or release?`} lines={["The 30 days are over. Only the business's owner chooses: say who asked, in the reason."]}
+    <LocConfirm title={`${formatPhone(h.e164)}: keep, move or release?`} lines={["The 30 days are over. Only the business's owner chooses: say who asked, in the reason."]}
       button="Save the choice" terms={terms} onClose={onClose} ready={choice !== "move" || Boolean(target)}
       onRun={(r) => api.decideNumber(h.id, choice, choice === "move" ? target : null, r)}
       onDone={() => onDone(`${formatPhone(h.e164)} ${words[choice]}.`)}>
-      <fieldset className="lc-choice">
+      <fieldset className="lc-plain">
         <legend className="zs-sr-only">What happens to the number</legend>
-        {[["keep", "Keep it as an extra number"], ["move", "Move it to another location"], ["release", "Release it"]].map(([k, t]) => (
-          <label key={k}><input type="radio" name="hold" value={k} checked={choice === k} onChange={() => setChoice(k)} /><b>{t}</b>
-            {k === "move" && choice === "move" && (
-              <select className="lc-select" aria-label="Move to" value={target} onChange={(e) => setTarget(e.target.value)}>
-                {open.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select>)}
-          </label>
-        ))}
+        <div className="zp-opts">
+          {[["keep", "Keep it as an extra number", "store"], ["move", "Move it to another location", "swap_horiz"], ["release", "Release it", "call_end"]].map(([k, t, ic]) => (
+            <label key={k} className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name={ic} /></span><b>{t}</b>
+              <input type="radio" name="hold" value={k} checked={choice === k} onChange={() => setChoice(k)} /></label>
+          ))}
+        </div>
       </fieldset>
-    </ReasonDialog>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Add a location: a side panel over the list, 4 steps, the cost from the server's allowance (LO1, LO2, LO5, AA1, AA3)
-// ---------------------------------------------------------------------------------------------------------------------
-function AddPanel({ businessId, b, al, main, open, terms, onClose, onDone }) {
-  const [step, setStep] = useState(1);
-  const [f, setF] = useState({ name: "", line1: "", city: "", state: "", postal: "", zone: main?.time_zone ?? b.timezone ?? "America/New_York", copy: "", num: "new", fwd: "", reason: "" });
-  const [leave, setLeave] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const dirty = Boolean(f.name || f.line1 || f.city || f.reason);
-  const close = () => (dirty ? setLeave(true) : onClose());
-  const paid = al?.next === "paid";
-  const price = moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
-  const plan = planName(al?.tier);
-  const mainTz = main?.time_zone ?? b.timezone;
-  const steps = ["Name and place", "Settings", "Number", "Review and cost"];
-  const can1 = f.name.trim().length > 0 && f.line1.trim().length > 0;
-  const copyFrom = open.filter((l) => !l.is_main && (l.changed_settings ?? []).length);
-  const address = { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, postal_code: f.postal.trim() || undefined, country: "US" };
-
-  async function submit() {
-    if (f.reason.trim().length < 3) { setErr("Add what the business asked for. Nothing was changed."); return; }
-    setBusy(true); setErr("");
-    try {
-      const r = await api.addWithNumber(businessId, f.name.trim(), f.zone, address, f.copy || null, f.num, f.num === "forward" ? f.fwd.trim() : null, f.reason.trim());
-      onDone(r?.result === "requested"
-        ? `Sent for approval. The Zella Voice owner or partner approves ${f.name.trim()} as a paid location. Nothing was added or charged yet. Its number is chosen once it's approved.`
-        : `${f.name.trim()} added. It isn't taking calls yet: its go live checks are to do.${r?.number?.status === "waiting_for_order" ? " Its new number is waiting to be ordered." : r?.number?.status === "forward_unverified" ? " Its own number is recorded; a setup test call verifies forwarding." : ""}`);
-    } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
-  }
-
-  return createPortal(
-    <DialogFocus onClose={busy ? null : close} busy={busy}>
-      <div className="lc-scrim" onMouseDown={(e) => e.target === e.currentTarget && !busy && close()}>
-        <aside className="lc-panel" role="dialog" aria-modal="true" aria-labelledby="lc-add-title">
-          <div className="lc-panel-head">
-            <div className="lc-panel-title"><h2 id="lc-add-title">Add a location</h2><button type="button" className="owner-secondary-button" onClick={close} disabled={busy}>Close</button></div>
-            <ol className="lc-psteps">{steps.map((s, i) => <li key={s} className={i + 1 < step ? "is-done" : i + 1 === step ? "is-now" : ""} aria-current={i + 1 === step ? "step" : undefined}><i />{i + 1}. {s}</li>)}</ol>
-            {leave && <div className="lc-warnline" role="alert">Leave without adding? What you entered here is lost. <button type="button" className="lc-link" onClick={onClose}>Leave</button> <button type="button" className="lc-link" onClick={() => setLeave(false)}>Keep editing</button></div>}
-          </div>
-          <div className="lc-panel-body">
-            {step === 1 && <>
-              <label className="lc-field"><span>Location name</span><input value={f.name} onChange={set("name")} maxLength={80} autoComplete="off" data-autofocus />
-                <small>The business's other locations can't have the same name.</small></label>
-              <label className="lc-field"><span>Address</span><input value={f.line1} onChange={set("line1")} maxLength={200} autoComplete="off" placeholder="Street and number" /></label>
-              <div className="lc-fgrid">
-                <label className="lc-field"><span>City</span><input value={f.city} onChange={set("city")} maxLength={200} /></label>
-                <label className="lc-field"><span>State</span><input value={f.state} onChange={set("state")} maxLength={40} /></label>
-                <label className="lc-field"><span>ZIP code</span><input value={f.postal} onChange={set("postal")} maxLength={20} inputMode="numeric" /></label>
-              </div>
-              <label className="lc-field"><span>Time zone</span>
-                <select value={f.zone} onChange={set("zone")}>{[...new Set([mainTz, ...ZONES].filter(Boolean))].map((z) => <option key={z} value={z}>{zoneWord(z)} ({z.split("/").pop().replace(/_/g, " ")})</option>)}</select>
-                <small>{zoneDiffers(f.zone, mainTz) ? "Different time zone from Main: its times will show their zone on admin screens." : "Same time zone as Main."}</small></label>
-              <div className="lc-field"><span>Main, for reference</span><p className="lc-ro">{[b.address_line_1, b.city, b.state, b.postal_code].filter(Boolean).join(", ") || "No address saved"}, {zoneWord(mainTz)}</p></div>
-            </>}
-            {step === 2 && <>
-              <fieldset className="lc-choice">
-                <legend className="lc-legend">Start from</legend>
-                <label><input type="radio" name="copy" checked={!f.copy} onChange={() => setF((x) => ({ ...x, copy: "" }))} /><b>The business's settings</b>
-                  <small>Hours, closed days, greeting, transfers and services stay the same as the business's until you change them at {f.name.trim() || "this location"}.</small></label>
-                {copyFrom.map((l) => (
-                  <label key={l.id}><input type="radio" name="copy" checked={f.copy === l.id} onChange={() => setF((x) => ({ ...x, copy: l.id }))} /><b>What was changed at {l.name}</b>
-                    <small>Copies {l.changed_settings.filter((k) => k !== "knowledge").join(", ")}. Location knowledge is never copied.</small></label>
-                ))}
-              </fieldset>
-              <p className="lc-muted">Staff choose where they work on the People page. {terms.customers[0].toUpperCase() + terms.customers.slice(1)}, consent, templates and automations are shared by every location.</p>
-            </>}
-            {step === 3 && <>
-              <p className="lc-muted">Every location answers on its own number.</p>
-              <fieldset className="lc-choice">
-                <legend className="zs-sr-only">How {f.name.trim() || "the location"} gets its number</legend>
-                <label><input type="radio" name="num" checked={f.num === "new"} onChange={() => setF((x) => ({ ...x, num: "new" }))} /><b>New Zella Voice number</b>
-                  <small>It becomes a number order. A platform admin who manages numbers orders it, and the Zella Voice owner approves it.</small></label>
-                <label><input type="radio" name="num" checked={f.num === "forward"} onChange={() => setF((x) => ({ ...x, num: "forward" }))} /><b>Forward the location's own number</b>
-                  <small>The location keeps its number and forwards calls to Zella Voice. A setup test call verifies it later.</small></label>
-                {f.num === "forward" && <label className="lc-field"><span>Its number</span><input inputMode="tel" placeholder="+1 555 555 0190" value={f.fwd} onChange={set("fwd")} /></label>}
-              </fieldset>
-            </>}
-            {step === 4 && <>
-              <dl className="lc-kv">
-                <div><dt>Name</dt><dd>{f.name}</dd></div>
-                <div><dt>Address</dt><dd>{addressText(address)}</dd></div>
-                <div><dt>Time zone</dt><dd>{zoneWord(f.zone)}</dd></div>
-                <div><dt>Settings</dt><dd>{f.copy ? `Copied from ${open.find((l) => l.id === f.copy)?.name}` : "The business's, until changed here"}</dd></div>
-                <div><dt>Number</dt><dd>{f.num === "new" ? "New Zella Voice number" : `Forwarded ${f.fwd.trim() || "number"}`}</dd></div>
-              </dl>
-              <div className="lc-cost">
-                {paid ? <>
-                  <span className="lc-muted">Extra location</span><span className="lc-cost-big">{price} a month</span>
-                  <dl className="lc-tl"><div><dt>{plan} includes</dt><dd>{al.included} locations, all used</dd></div><div><dt>This one</dt><dd>1 extra location</dd></div><div><dt>Its phone number</dt><dd>Included</dd></div></dl>
-                  <p>Charged by the day from the day it goes live. If it closes, the charge stops at the end of that billing period.</p>
-                  <p>You're adding it for the business, so you send it for approval. The Zella Voice owner or partner approves it, and then {f.name.trim() || "it"} is added.</p>
-                  <p className="lc-payoff">Nothing is charged yet: payments are off.</p>
-                </> : <>
-                  <span className="lc-cost-big">No extra cost</span>
-                  <p>Uses 1 of the {al?.included} locations {plan} includes. Its phone number is included.</p>
-                </>}
-              </div>
-              <Reason value={f.reason} onChange={(v) => setF((x) => ({ ...x, reason: v }))} label="What the business asked for" placeholder="Who asked, and how" bad={Boolean(err) && f.reason.trim().length < 3} />
-              {err && <div className="owner-form-error" role="alert">{err}</div>}
-            </>}
-          </div>
-          <div className="lc-panel-foot">
-            {step > 1 ? <button type="button" className="owner-secondary-button" onClick={() => setStep(step - 1)} disabled={busy}>Back</button> : <span />}
-            {step < 4
-              ? <button type="button" className="owner-primary-button" onClick={() => setStep(step + 1)} disabled={(step === 1 && !can1) || (step === 3 && f.num === "forward" && !f.fwd.trim())}>Continue</button>
-              : <button type="button" className="owner-primary-button" onClick={submit} disabled={busy}>{busy ? (paid ? "Sending…" : "Adding…") : paid ? "Send for approval" : "Add location"}</button>}
-          </div>
-          {step === 1 && !can1 && <p className="lc-panel-why">Add a name and an address to continue.</p>}
-          {step === 3 && f.num === "forward" && !f.fwd.trim() && <p className="lc-panel-why">Add the number it forwards to continue.</p>}
-        </aside>
-      </div>
-    </DialogFocus>, document.body);
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Pause (LO4, AA18)
-// ---------------------------------------------------------------------------------------------------------------------
-export function PauseDialog({ l, al, terms, onClose, onDone }) {
-  const [until, setUntil] = useState("open");
-  const [date, setDate] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const lines = pauseLines(l.name, terms, al);
-  async function run() {
-    if (reason.trim().length < 3) { setErr("Add a reason. Nothing was changed."); return; }
-    if (until === "date" && !date) { setErr("Choose the date it resumes. Nothing was changed."); return; }
-    setBusy(true); setErr("");
-    try {
-      const r = await api.pause(l.id, until === "date" ? `${date}T00:00:00` : null, reason.trim());
-      onDone(`${l.name} paused. Callers hear it's closed for now and can leave a message.${Number.isFinite(r?.future_bookings) ? ` ${r.future_bookings} future ${terms.appointments} stay.` : ""}`);
-    } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
-  }
-  return (
-    <LocDialog title={`Pause ${l.name}?`} onClose={onClose} busy={busy}>
-      <ul className="lc-does">{lines.yes.map((t) => <li key={t}>{t}</li>)}</ul>
-      <ul className="lc-does is-no">{lines.no.map((t) => <li key={t}>{t}</li>)}</ul>
-      <p className="lc-p">{lines.counts}</p>
-      <fieldset className="lc-choice">
-        <legend className="lc-legend">Until</legend>
-        <label><input type="radio" name="until" checked={until === "open"} onChange={() => setUntil("open")} data-autofocus /><b>Until someone resumes it</b></label>
-        <label><input type="radio" name="until" checked={until === "date"} onChange={() => setUntil("date")} /><b>Resume on a date</b>
-          {until === "date" && <input type="date" className="lc-select" aria-label="Resume date" value={date} onChange={(e) => setDate(e.target.value)} />}</label>
-      </fieldset>
-      <Reason value={reason} onChange={setReason} bad={Boolean(err) && reason.trim().length < 3} />
-      {err && <div className="owner-form-error" role="alert">{err}</div>}
-      <div className="ic-actions">
-        <button type="button" className="owner-secondary-button" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" className="owner-primary-button" onClick={run} disabled={busy}>{busy ? "Pausing…" : `Pause ${l.name}`}</button>
-      </div>
-    </LocDialog>
+      {choice === "move" && <Field label="Move to" icon="location_on"><select value={target} onChange={(e) => setTarget(e.target.value)}>
+        {open.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>}
+    </LocConfirm>
   );
 }
 
@@ -452,23 +247,23 @@ function SettingDialog({ l, kind, value, terms, onClose, onDone }) {
     : kind === "transfers" ? Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.replace(/[^\d+]/g, "")]).filter(([, v]) => v))
       : qa.filter((x) => x.question.trim() || x.answer.trim()).map((x) => ({ question: x.question.trim(), answer: x.answer.trim() }));
   return (
-    <ReasonDialog title={title} button="Save for this location" terms={terms} onClose={onClose}
+    <LocConfirm title={title} button="Save for this location" terms={terms} onClose={onClose}
       onRun={(r) => api.setSetting(l.id, kind, payload(), r)} onDone={() => onDone(`${title.replace(/ at .*/, "")} saved for ${l.name}. It now says Changed here.`)}>
-      {kind === "greeting" && <label className="lc-field"><span>What callers hear first</span><textarea rows={3} maxLength={300} value={greeting} onChange={(e) => setGreeting(e.target.value)} data-autofocus /></label>}
+      {kind === "greeting" && <Field label="What callers hear first" icon="chat"><textarea rows={3} maxLength={300} value={greeting} onChange={(e) => setGreeting(e.target.value)} /></Field>}
       {kind === "transfers" && <>
-        <label className="lc-field"><span>Transfer number</span><input inputMode="tel" value={t.transfer_number} onChange={(e) => setT({ ...t, transfer_number: e.target.value })} placeholder="+1 555 555 0190" data-autofocus /><small>A US number with its country code.</small></label>
-        <label className="lc-field"><span>If nobody answers, try (optional)</span><input inputMode="tel" value={t.fallback_number} onChange={(e) => setT({ ...t, fallback_number: e.target.value })} /></label>
+        <Field label="Transfer number" icon="call" hint="A US number with its country code."><input inputMode="tel" value={t.transfer_number} onChange={(e) => setT({ ...t, transfer_number: e.target.value })} placeholder="+1 555 555 0190" /></Field>
+        <Field label="If nobody answers, try (optional)" icon="call"><input inputMode="tel" value={t.fallback_number} onChange={(e) => setT({ ...t, fallback_number: e.target.value })} /></Field>
       </>}
       {kind === "knowledge" && <>
         {qa.map((x, i) => (
           <div key={i} className="lc-qa">
-            <label className="lc-field"><span>Question {i + 1}</span><input value={x.question} maxLength={200} onChange={(e) => setQa(qa.map((y, j) => (j === i ? { ...y, question: e.target.value } : y)))} /></label>
-            <label className="lc-field"><span>Answer {i + 1}</span><textarea rows={2} maxLength={1000} value={x.answer} onChange={(e) => setQa(qa.map((y, j) => (j === i ? { ...y, answer: e.target.value } : y)))} /></label>
+            <Field label={`Question ${i + 1}`}><input value={x.question} maxLength={200} onChange={(e) => setQa(qa.map((y, j) => (j === i ? { ...y, question: e.target.value } : y)))} /></Field>
+            <Field label={`Answer ${i + 1}`}><textarea rows={2} maxLength={1000} value={x.answer} onChange={(e) => setQa(qa.map((y, j) => (j === i ? { ...y, answer: e.target.value } : y)))} /></Field>
           </div>
         ))}
-        {qa.length < 20 && <button type="button" className="lc-link" onClick={() => setQa([...qa, { question: "", answer: "" }])}>Add another answer</button>}
+        {qa.length < 20 && <button type="button" className="zp-link" onClick={() => setQa([...qa, { question: "", answer: "" }])}>Add another answer</button>}
       </>}
-    </ReasonDialog>
+    </LocConfirm>
   );
 }
 
@@ -625,17 +420,17 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
         <div><button type="button" className="lc-link" onClick={() => onTab("calls")}>See them in Calls</button></div></section>
       <History l={l} abbr={abbr} />
 
-      {dialog?.kind === "pause" && <PauseDialog l={l} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === "pause" && <PausePopup l={l} b={b} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "rename" && <RenameDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === "resume" && <ReasonDialog title={`Resume ${l.name}?`} lines={[`${l.name} starts taking ${terms.appointments} again.`]} button={`Resume ${l.name}`} terms={terms}
+      {dialog?.kind === "resume" && <LocConfirm title={`Resume ${l.name}?`} lines={[`${l.name} starts taking ${terms.appointments} again.`]} button={`Resume ${l.name}`} terms={terms}
         onClose={() => setDialog(null)} onRun={(r) => api.resume(l.id, r)} onDone={() => done(`${l.name} resumed. It's taking ${terms.appointments} again.`)} />}
-      {dialog?.kind === "main" && <ReasonDialog title={`Make ${l.name} the main location?`} lines={["Main is the location the business is named after. Only the label moves; nothing else changes."]} button="Make main" terms={terms}
+      {dialog?.kind === "main" && <LocConfirm title={`Make ${l.name} the main location?`} lines={["Main is the location the business is named after. Only the label moves; nothing else changes."]} button="Make main" terms={terms}
         onClose={() => setDialog(null)} onRun={(r) => api.makeMain(l.id, r)} onDone={() => done(`${l.name} is now the main location.`)} />}
-      {dialog?.kind === "test_call" && <ReasonDialog title={`Request a test call to ${l.name}?`} lines={[`The request is recorded. A test call goes only to ${num ? formatPhone(num.e164) : "its own number"}, and every test call is logged.`]} button="Request a test call" terms={terms}
+      {dialog?.kind === "test_call" && <LocConfirm title={`Request a test call to ${l.name}?`} lines={[`The request is recorded. A test call goes only to ${num ? formatPhone(num.e164) : "its own number"}, and every test call is logged.`]} button="Request a test call" terms={terms}
         onClose={() => setDialog(null)} onRun={(r) => api.testCall(l.id, r)} onDone={() => done("Test call requested. Its result shows here once it's recorded.")} />}
-      {dialog?.kind === "go_live" && <ReasonDialog title={`Put ${l.name} live?`} lines={[`Every go live check is done. ${l.name} starts answering as itself.`]} button="Go live" terms={terms}
+      {dialog?.kind === "go_live" && <LocConfirm title={`Put ${l.name} live?`} lines={[`Every go live check is done. ${l.name} starts answering as itself.`]} button="Go live" terms={terms}
         onClose={() => setDialog(null)} onRun={(r) => api.goLiveNow(l.id, r)} onDone={() => done(`${l.name} is live.`)} />}
-      {dialog?.kind === "reset" && <ReasonDialog title="Use the business's setting?" lines={[`${l.name} goes back to the business's setting. What was changed here is removed.`]} button="Use the business's setting" terms={terms}
+      {dialog?.kind === "reset" && <LocConfirm title="Use the business's setting?" lines={[`${l.name} goes back to the business's setting. What was changed here is removed.`]} button="Use the business's setting" terms={terms}
         onClose={() => setDialog(null)} onRun={(r) => api.resetSetting(l.id, dialog.key, r)} onDone={() => done(`${l.name} uses the business's setting again.`)} />}
       {dialog?.kind === "staff" && <StaffDialog l={l} businessId={b.id} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "choose" && <ChooseNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
@@ -679,20 +474,20 @@ function StaffDialog({ l, businessId, terms, onClose, onDone }) {
   }, [businessId]);
   const changed = Object.entries(pick).filter(([, v]) => v !== "keep");
   return (
-    <ReasonDialog title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} ready={changed.length > 0}
+    <LocConfirm title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} ready={changed.length > 0}
       onRun={async (r) => { for (const [id, v] of changed) await api.staffSet(id, v === "here" ? [l.id] : [], r); return changed.length; }}
       onDone={(n) => onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`)}>
-      <p className="lc-muted">Someone who works at every location can be booked at any of them, never at two at once.</p>
-      {err && <div className="owner-form-error" role="alert">The team couldn't load. {err}</div>}
+      <p className="zp-muted">Someone who works at every location can be booked at any of them, never at two at once.</p>
+      {err && <Alert tone="d" title="The team couldn't load">{err}</Alert>}
       {!staff && !err && <p className="lc-muted" role="status">Loading the team</p>}
       {staff?.length === 0 && <p className="lc-muted">No staff yet. Add them on the setup's Team step.</p>}
       {staff?.map((s) => (
-        <label key={s.id} className="lc-field"><span>{s.name}</span>
+        <Field key={s.id} label={s.name} icon="person">
           <select value={pick[s.id] ?? "keep"} onChange={(e) => setPick({ ...pick, [s.id]: e.target.value })}>
             <option value="keep">Keep as it is</option><option value="here">Works only at {l.name}</option><option value="all">Works at every location</option>
-          </select></label>
+          </select></Field>
       ))}
-    </ReasonDialog>
+    </LocConfirm>
   );
 }
 
@@ -701,16 +496,20 @@ function ChooseNumberDialog({ l, terms, onClose, onDone }) {
   const [mode, setMode] = useState("new");
   const [fwd, setFwd] = useState("");
   return (
-    <ReasonDialog title={`How ${l.name} gets its number`} button="Save the choice" terms={terms} onClose={onClose} ready={mode === "new" || Boolean(fwd.trim())}
+    <LocConfirm title={`How ${l.name} gets its number`} button="Save the choice" terms={terms} onClose={onClose} ready={mode === "new" || Boolean(fwd.trim())}
       onRun={(r) => api.numberChoose(l.id, mode, mode === "forward" ? fwd.trim() : null, r)}
       onDone={() => onDone(mode === "new" ? `${l.name} gets a new Zella Voice number. It's waiting to be ordered.` : `${l.name} forwards its own number. A setup test call verifies it.`)}>
-      <fieldset className="lc-choice">
+      <fieldset className="lc-plain">
         <legend className="zs-sr-only">The number</legend>
-        <label><input type="radio" name="cn" checked={mode === "new"} onChange={() => setMode("new")} data-autofocus /><b>New Zella Voice number</b><small>Ordered through Number orders; the Zella Voice owner approves it.</small></label>
-        <label><input type="radio" name="cn" checked={mode === "forward"} onChange={() => setMode("forward")} /><b>Forward the location's own number</b></label>
-        {mode === "forward" && <label className="lc-field"><span>Its number</span><input inputMode="tel" placeholder="+1 555 555 0190" value={fwd} onChange={(e) => setFwd(e.target.value)} /></label>}
+        <div className="zp-opts">
+          <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="bolt" /></span><b>A new Zella Voice number</b>
+            <input type="radio" name="cn" checked={mode === "new"} onChange={() => setMode("new")} /><small>Ordered through Number orders; the Zella Voice owner approves it.</small></label>
+          <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="call" /></span><b>Its own number, forwarded</b>
+            <input type="radio" name="cn" checked={mode === "forward"} onChange={() => setMode("forward")} /><small>A setup test call verifies it.</small></label>
+        </div>
       </fieldset>
-    </ReasonDialog>
+      {mode === "forward" && <Field label="Its number" icon="call"><input inputMode="tel" placeholder="+1 555 555 0190" value={fwd} onChange={(e) => setFwd(e.target.value)} /></Field>}
+    </LocConfirm>
   );
 }
 
@@ -719,23 +518,22 @@ function OrderNumberDialog({ l, terms, onClose, onDone }) {
   const [number, setNumber] = useState("");
   const [key] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null));
   return (
-    <ReasonDialog title={`Order ${l.name}'s new number`} lines={["The order waits for the Zella Voice owner's approval. Nothing is bought until then."]} button="Send the order" terms={terms}
+    <LocConfirm title={`Order ${l.name}'s new number`} lines={["The order waits for the Zella Voice owner's approval. Nothing is bought until then."]} button="Send the order" terms={terms}
       onClose={onClose} ready={Boolean(number.trim()) && Boolean(key)} onRun={(r) => api.numberOrder(l.id, number.trim(), r, key)}
       onDone={() => onDone(`Order sent for ${formatPhone(number.trim())}. It lands at ${l.name} once it's approved and added.`)}>
-      <label className="lc-field"><span>The number to order</span><input inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 555 0190" data-autofocus />
-        <small>A US number, chosen from the provider's available numbers.</small></label>
-    </ReasonDialog>
+      <Field label="The number to order" icon="call" hint="A US number, chosen from the provider's available numbers."><input inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 555 0190" /></Field>
+    </LocConfirm>
   );
 }
 
 function RenameDialog({ l, terms, onClose, onDone }) {
   const [name, setName] = useState(l.name);
   return (
-    <ReasonDialog title={`Rename ${l.name}`} button="Rename" terms={terms} onClose={onClose} ready={name.trim().length > 0 && name.trim() !== l.name}
+    <LocConfirm title={`Rename ${l.name}`} button="Rename" terms={terms} onClose={onClose} ready={name.trim().length > 0 && name.trim() !== l.name}
       onRun={(r) => api.rename(l.id, name.trim(), r)} onDone={() => onDone(`${l.name} renamed to ${name.trim()}.`)}>
-      <label className="lc-field"><span>New name</span><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} data-autofocus /></label>
-      <p className="lc-muted">Where the name is used: the team's screens, and a greeting or message written with it.</p>
-    </ReasonDialog>
+      <Field label="New name" icon="store"><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
+      <p className="zp-muted">Where the name is used: the team's screens, and a greeting or message written with it.</p>
+    </LocConfirm>
   );
 }
 

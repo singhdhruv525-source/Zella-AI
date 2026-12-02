@@ -2,7 +2,8 @@
    footer and one set of visual parts for every admin pop-up. Values come only from the tokens in styles/tokens.css
    (UX-13); the pop-up's own names below just point at them. Dark: the admin's dark look (Glass) re-points the tints. */
 
-.zp-layer {
+/* the variables also serve the parts used on a full page (.zp-parts: the Close location flow) */
+.zp-layer, .zp-parts {
   --zp-surf: var(--zella-card); --zp-alt: var(--zella-subtle); --zp-ink: var(--zella-text); --zp-mute: var(--zella-text-secondary);
   --zp-line: var(--zella-border); --zp-mid: var(--zella-primary); --zp-onmid: var(--zella-on-primary);
   --zp-coral: var(--zella-live); --zp-coralbg: var(--zella-primary-soft); --zp-coralink: var(--zella-live-ink); --zp-oncoral: var(--zella-on-coral);
@@ -14,19 +15,21 @@
   --zp-apex: var(--zella-plan-apex-tint); --zp-apex-d: var(--zella-plan-apex-deep); --zp-apex-k: var(--zella-plan-apex-ink);
   --zp-cust: var(--zella-plan-custom-tint); --zp-cust-d: var(--zella-plan-custom-deep); --zp-cust-k: var(--zella-plan-custom-ink);
   --zp-r: var(--zella-radius-panel); --zp-rc: var(--zella-radius-card);
+}
+.zp-layer {
   position: fixed; inset: 0; z-index: 1000; background: var(--zella-scrim); font-family: var(--zella-font); color: var(--zp-ink);
   font-size: var(--zella-text-base); line-height: var(--zella-leading); text-align: left;
 }
 /* dark: the plan tints in their deep versions, the surface nearly solid so text over text stays readable */
-html[data-zella-theme="glass"] .zp-layer {
+html[data-zella-theme="glass"] :is(.zp-layer, .zp-parts) {
   --zp-surf: var(--zella-pop-surface); --zp-alt: var(--zella-pop-alt);
   --zp-core: var(--zella-pop-core-tint); --zp-core-d: var(--zella-pop-core-deep); --zp-core-k: var(--zella-pop-core-ink);
   --zp-nova: var(--zella-pop-nova-tint); --zp-nova-d: var(--zella-pop-nova-deep); --zp-nova-k: var(--zella-pop-nova-ink);
   --zp-apex: var(--zella-pop-apex-tint); --zp-apex-d: var(--zella-pop-apex-deep); --zp-apex-k: var(--zella-pop-apex-ink);
   --zp-cust: var(--zella-pop-custom-tint); --zp-cust-d: var(--zella-pop-custom-deep); --zp-cust-k: var(--zella-pop-custom-ink);
 }
-.zp-layer *, .zp-layer *::before, .zp-layer *::after { box-sizing: border-box; min-width: 0; }
-.zp-layer .ba-icon { font-size: 18px; }
+.zp-layer *, .zp-layer *::before, .zp-layer *::after, .zp-parts * { box-sizing: border-box; min-width: 0; }
+:is(.zp-layer, .zp-parts) .ba-icon { font-size: 18px; }
 
 /* the box */
 .zp { position: absolute; background: var(--zp-surf); box-shadow: var(--zella-lift); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; outline: none; }
@@ -52,7 +55,7 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp-t-danger .zp-mark { color: var(--zp-dang); }
 .zp-mark { width: 52px; height: 52px; border-radius: 16px; background: color-mix(in srgb, var(--zp-surf) 72%, transparent); display: grid; place-items: center;
   box-shadow: 0 1px 0 color-mix(in srgb, var(--d) 60%, transparent); grid-row: span 1; }
-.zp-layer .zp-mark .ba-icon { font-size: 28px; }
+:is(.zp-layer, .zp-parts) .zp-mark .ba-icon { font-size: 28px; }
 .zp-eb { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: var(--zella-text-sm); font-weight: 600; }
 .zp-title { margin: 0; font-size: 23px; letter-spacing: -0.02em; line-height: 1.15; overflow-wrap: anywhere; font-weight: 700; color: inherit; font-family: var(--zella-font); }
 .zp-sub { grid-column: 2 / 4; font-size: var(--zella-text-sm); display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; position: relative; z-index: 1; }
@@ -117,7 +120,7 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp-stp:hover:not(:disabled) { background: var(--zp-alt); }
 .zp-ic { position: relative; width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--zp-alt); color: var(--zp-mute); grid-row: span 2; }
 .zp-ok { position: absolute; right: -5px; bottom: -5px; width: 19px; height: 19px; border-radius: 50%; background: var(--zp-mid); color: var(--zp-onmid); display: grid; place-items: center; border: 2px solid var(--zp-surf); }
-.zp-layer .zp-ok .ba-icon { font-size: 12px; }
+:is(.zp-layer, .zp-parts) .zp-ok .ba-icon { font-size: 12px; }
 .zp-stp b { font-size: var(--zella-text-base); line-height: 1.2; }
 .zp-stp em { font-style: normal; font-size: var(--zella-text-xs); color: var(--zp-mute); }
 .zp-stp.done .zp-ic { background: color-mix(in srgb, var(--zp-biz) 80%, var(--zp-surf)); color: var(--zp-biz-k); }
@@ -141,8 +144,8 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp-err { color: var(--zp-dang); font-size: var(--zella-text-sm); font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .zp-match { font-size: var(--zella-text-sm); font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .zp-fg { display: grid; gap: 14px; }
-.zp-layer fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.zp-layer legend { font-weight: 600; font-size: var(--zella-text-base); margin-bottom: 8px; padding: 0; }
+:is(.zp-layer, .zp-parts) fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+:is(.zp-layer, .zp-parts) legend { font-weight: 600; font-size: var(--zella-text-base); margin-bottom: 8px; padding: 0; }
 .zp-opts { display: grid; gap: 10px; }
 .zp-opt { display: grid; grid-template-columns: 40px minmax(0, 1fr) 22px; gap: 4px 12px; align-items: start; border: 1.5px solid var(--zp-line); border-radius: 16px; padding: 14px; cursor: pointer; font-size: var(--zella-text-base); background: var(--zp-surf); }
 .zp-opt:has(input:checked) { border-color: var(--zp-mid); box-shadow: 0 0 0 1px var(--zp-mid); }
@@ -188,7 +191,7 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp-tl li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 2px 12px; position: relative; padding-bottom: 14px; font-size: var(--zella-text-base); }
 .zp-tl li:last-child { padding-bottom: 0; }
 .zp-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--zp-alt); color: var(--zp-mute); grid-column: 1; grid-row: 1 / 3; position: relative; z-index: 1; }
-.zp-layer .zp-dot .ba-icon { font-size: 16px; }
+:is(.zp-layer, .zp-parts) .zp-dot .ba-icon { font-size: 16px; }
 .zp-tl li::after { content: ""; position: absolute; left: 14px; top: 32px; bottom: 2px; width: 2px; background: var(--zp-line); }
 .zp-tl li:last-child::after { display: none; }
 .zp-tl li.done .zp-dot { background: var(--zp-mid); color: var(--zp-onmid); }
@@ -308,7 +311,7 @@ html[data-zella-theme="glass"] .zp-layer {
   .zp-head { padding: 24px 12px 12px 16px; gap: 2px 12px; }
   .zp-dialog .zp-head { padding: 24px 12px 12px 16px; }
   .zp-mark, .zp-dialog .zp-mark { width: 42px; height: 42px; border-radius: 13px; }
-  .zp-layer .zp-mark .ba-icon { font-size: 23px; }
+  :is(.zp-layer, .zp-parts) .zp-mark .ba-icon { font-size: 23px; }
   .zp-title, .zp-dialog .zp-title { font-size: 20px; }
   .zp-sub { grid-column: 1 / -1; }
   .zp-body, .zp-cols > .zp-body { padding: 16px; }
@@ -378,4 +381,4 @@ html[data-zella-theme="glass"] .zp-layer {
 /* a text box keeps its icon at the first line; no theme paints a second well inside the field */
 .zp-inp:has(textarea) { align-items: flex-start; }
 .zp-inp:has(textarea) > .ba-icon { margin-top: 13px; }
-.zp-layer .zp-inp :is(input, select, textarea) { background: transparent !important; box-shadow: none !important; border: 0 !important; }
+:is(.zp-layer, .zp-parts) .zp-inp :is(input, select, textarea) { background: transparent !important; box-shadow: none !important; border: 0 !important; }

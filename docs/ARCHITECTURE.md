@@ -2576,6 +2576,8 @@ Number step of Add location and of the wizard, and the location page's number st
 yet count for Main until the approved fill runs; the screens say "until older records are sorted by location" (UX-1). Still not on the screens:
 editors for hours, closed days, services and address; a read of each staff member's current locations (so "Change who
 works here" offers "Keep as it is" for each person).
+Its pop-ups use the shared pop-up system (`web/src/ui/Popup.jsx`, owner decision MA3): Add location is a wide Popup,
+Pause a narrow one, every other change a ReasonConfirm; the Close flow stays a full page built from the same parts.
 
 Open gap in the server (reported 2 Dec 2026): the go-live texting step reads `texting_registrations`, which no file
 creates, so it is always "not recorded" and to do. No location can pass every check, so `zella_location_go_live`

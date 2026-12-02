@@ -13,7 +13,7 @@ export default function LocationsOverview({ onOpenBusiness }) {
   if (!c) return null;
   return (
     <section className="lc-scard" aria-labelledby="lc-ov-title">
-      <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-dialog-title">Locations</h2><span className="lc-muted">Shown once any business has 2 or more</span></div>
+      <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2><span className="lc-muted">Shown once any business has 2 or more</span></div>
       <div className="lc-nums lc-ovnums">
         <div className="lc-num"><span>Businesses with several</span><b>{c.several}</b><small>The Locations pilot</small></div>
         <div className="lc-num"><span>Locations live</span><b>{c.live}</b></div>

@@ -573,7 +573,7 @@ and `wizard/LocationsStep.jsx`. Tokens only.
 | Allowance strip | The plan tint (`--zella-plan-apex-*`): one slot per included location, dashed when free, darker for an extra, "+ $39" when there is no most, and the same in words. |
 | Setting chip | "Same as the business" (neutral) or "Changed here" (plan tint), with "Use the business's setting" as a text action. |
 | Go-live stepper | Ten steps in the server's order with Done, Next (danger), To do, Warning (amber) and "Blocked, switch off" (amber stripes). Scrolls inside itself on a phone. |
-| Add location | A right side panel (560px, full width under 860px) with a four part step bar, a sticky foot, an unsaved changes guard on Close and Escape. |
-| Close location | The setup builder's three columns (steps, the step, "What happens"); under 860px the steps become "Step 2 of 5" and the summary moves under the step. Danger button only on the last step, after the typed name. |
-| Dialogs | One pattern (`LocDialog`): drag strip, title, the consequences as a check and cross list, a required reason, Cancel and the action. Focus moves in, stays in and returns; Escape closes the top one. |
+| Add location | A wide Popup (ui/Popup, 940px, tint biz): the 4 steps with icons, the live preview column (the card building as you type and how a call will sound), the slot bar, the receipt, the approval slots and the sent state, a sticky footer that says what is missing, busy and unsaved guards. |
+| Close location | A full page in the setup builder's three columns, built from the pop-up parts (`.zp-parts`): the what happens list, Now and After, the typed confirm as letter tiles, check rows. Under 860px the steps become "Step 2 of 5" and the summary moves under the step. |
+| Dialogs | Pause is a narrow Popup; rename, resume, make main, the number hold, cancel request, test call, go live and the setting changes are ReasonConfirm (ui/ConfirmPopup), each with the server's refusal in words. |
 
