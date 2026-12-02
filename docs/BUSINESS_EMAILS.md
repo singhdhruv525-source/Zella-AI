@@ -51,6 +51,7 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 | P13 | Number moved | a number moves to or from this business | No |
 | P14 | Number released | a number is released | No |
 | P15 | Your locations changed | where a team member works changes (sent only to that person) | No |
+| P16 | Number order declined | a new number ordered for the business is declined or canceled (P11 promised a follow up) | No |
 
 ### Notifications
 
@@ -165,6 +166,8 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 | D5 | Service paused | 5 days after the failed payment | No, always sent |
 | D6 | Payment recovered | the overdue invoice is paid | No, always sent |
 | D7 | Payment reversed by the bank | a payment is reversed outside a dispute | No, always sent |
+| D8 | Account suspended for payment | the business is suspended because a payment is overdue | No, always sent |
+| D9 | Account active again | a suspension for an overdue payment is lifted | No, always sent |
 
 ### Billing: plan changes and cancelling
 
@@ -179,6 +182,12 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 | E7 | Plan reactivated | an ended business subscribes again | No, always sent |
 | E8 | Data deletion warning | 7 days before an ended business's data is deleted | No, always sent |
 | E9 | Account paused or restored | an admin pauses or restores the account for billing reasons | No, always sent |
+| E10 | Please confirm a charge | a paid extra location or number waits for the business owner's confirmation | No, always sent |
+| E11 | Added to your plan | the paid invoice adds an extra location or number | No, always sent |
+| E12 | Ends at the end of this period | a paid extra location is closed or an extra number is released | No, always sent |
+| E13 | Nothing was added | a paid extra waited 7 days without payment | No, always sent |
+| E14 | Plan changed by Zella Voice | Zella Voice saves a new version of a paying business's plan | No, always sent |
+| E15 | Discount on your plan | a discount on the plan fee is entered | No, always sent |
 
 ### Billing: minutes, packs and auto reload
 

@@ -1353,6 +1353,14 @@ with Reply-To support@, so a reply is never lost. The sender name customers see 
 receipts, renewal notices and the rest) are to be built now, with their tests (not built yet), and stay held: nothing queues or sends them
 until Stripe is live (billing step 4) and `email_live` is on, each switched on with the owner's approval.
 
+**One intent queue (`sql/zella_email_intents_one_queue.sql`, built, not applied; ARC-7).** Billing emails (A to I) and
+location and number emails (P, S7) are decided by the database into one queue, `billing_email_intents` (one key per
+notice, `email:<code>:<business object>[:<occurrence>]`; `people` names who it is for, or null for the business's
+owners), claimed by one function (`zella_billing_email_claim`) and written by one worker
+(`_shared/billingEmails.ts`, run by the billing worker and by `platform-emails`) with the catalogue's strict rendering
+into the platform outbox, which holds everything while `email_live` is off. Billing dates are on the business's own
+clock in American style and name only facts the database holds (`sql/zella_billing_email_fixes.sql`).
+
 Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
 1. Event based first, like the n8n dispatcher: a new notification or a new outbox email wakes `platform-emails` at
    once (`zella_kick_platform_emails`, once per insert statement, never able to fail the insert). A once a minute job
@@ -1577,6 +1585,25 @@ a month. Overage is stored in thousandths of a cent (minute 40 cents, Custom 30;
 business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts`; it never
 applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
 purchase and never rolls over (P9, D-42); only the plan's own minutes roll over (REQ-BIL-19).
+
+**Paying for a paid extra location or number (AA24; owner's payment notes, 2 Dec 2026; built, not applied,
+`sql/zella_location_number_billing.sql`).** An extra location ($39 a month, $20 on Custom) and an extra number ($15 a
+month; a location's own number is included, LO2) are their own lines ("Extra location", "Extra number") on the
+business's existing Stripe subscription: one Stripe Price per business, kind and amount, created by key, and one
+subscription item per Price with the quantity of active lines (`billing_extra_lines`, tenant owned). Prices come from
+the price list (`pricing_addon_plans`), in integer cents. The flow copies the plan upgrade (§6.6 of
+`docs/PAYMENTS_ARCHITECTURE.md`): the owner or the partner approves (AA1) → the line waits for payment (nothing is
+created, counted against the allowance, ordered or put on the subscription) → Stripe's preview with one stored
+proration time → the **business owner** confirms the exact amount in the business app (TEN-9) → the update with
+`pending_if_incomplete` → only a paid invoice at the preview's total adds the line (a location is created then and goes
+through its own go-live; its metered days start at go-live, LO5). A failed card or bank check changes nothing and says
+why (`PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`); the owner retries the same invoice or cancels it. A line not paid within
+7 days (the owner's default) is cancelled `NOT_PAID`, its invoice voided and the owners emailed; a payment that still
+arrives is refunded automatically and alerted. Closing a location or releasing a number ends the line at the period
+end (no mid-period refund); a paused location still bills (AA18). Later monthly bills follow the account's grace policy
+(BIL-6), nothing separate. Payments off: a dry run (ARC-8). The admin side of `zella_admin_business_addons_set`
+(claude/business-addons-backend) can still start an extra number without this approval and confirmation: see that
+branch's merge note.
 
 ### 17.4 How usage is counted
 
@@ -2410,7 +2437,7 @@ AA11; the settings order platform → industry → business → location → rec
 | `sql/zella_locations.sql` | `locations` (one main per business, named after it, made for every business and by a trigger for new ones; status `setting_up`, `active`, `paused`, `closed`; never deleted), `location_settings` (only what is changed for a location: time zone, address, hours, closed days, greeting, transfers, services, location knowledge), `member_locations` (no rows = every location, so today's members keep all, LO11), nullable `location_id` with a composite foreign key and an index on appointments, calls, callbacks, resources and phone numbers (new rows filled by a trigger; older rows by `zella_location_backfill` in batches once the owner approves, DB-5) |
 | `sql/zella_location_reservations.sql` | `resource_reservations` with two exclusion constraints, (business, staff member, period) and (business, exclusive resource, period), kept by a trigger under the booking lock (LO15, DB-9) |
 | `sql/zella_location_pilot.sql` | the LO14 pilot: the live switch `locations_pilot_enabled` (on needs the owner and the partner) and the one pilot business, named by the owner or the partner: Apex, known non-regulated industry, 14 days after the migration |
-| `sql/zella_location_lifecycle.sql` | allowance from the business's plan and the price list (LO1, LO2), add, paid extra requests approved by the owner or the partner (AA1, AA3), rename, pause, resume, main, close (owner, typed name), 30 day number hold (LO13), metered extra days (LO5), downgrade refusal (LO6) |
+| `sql/zella_location_lifecycle.sql` | allowance from the business's plan and the price list (LO1, LO2), add, paid extra requests approved by the owner or the partner (AA1, AA3), rename, pause, resume, main, close (owner, typed name), 30 day number hold (LO13), metered extra days (LO5), downgrade refusal (LO6) | Since `sql/zella_location_number_billing.sql`, approving a paid extra location no longer creates it: the paid invoice does (§17.3).
 | `sql/zella_location_go_live.sql` | the ten step go-live checklist per location (AA11), owner sign-off, setup test calls behind the `setup_test_calls_enabled` live switch (AA6) |
 | `sql/zella_location_book_anyway.sql` | AA17: "book anyway" off by default; only the business owner turns it on (`zella_book_anyway_set`, audited); while off an attempt is checked like any booking (SLOT_TAKEN); while on each use is recorded in `book_anyway_uses` (who, when, which booking) and only that booking's reservation may overlap |
 | `sql/zella_location_screens.sql` | `staff_locations` (a staff member linked to chosen locations; none = everywhere); reads for the screens: `zella_location_card` and `zella_location_cards` (open now on the location's clock with today's hours and next opening, AA21; waiting by location, with rows that have no location counted for main and said so; staff, bookable, who works only here; calls today against the same weekday last week) and `zella_location_history` (audit rows, paginated) |

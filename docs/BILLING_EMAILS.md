@@ -79,6 +79,8 @@ can turn it off in Settings › Billing › Emails).
 | D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
+| D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
+| D9 | Account active again | a suspension for an overdue payment is lifted | date (business's zone) | M |
 
 ### E. Plan changes and cancel
 
@@ -93,6 +95,12 @@ can turn it off in Settings › Billing › Emails).
 | E7 | Plan reactivated | a cancelled or ended business subscribes again | plan, amount, next renewal | M |
 | E8 | Data deletion warning | 7 days before an ended business's data is deleted | date, how to export or reactivate | M |
 | E9 | Account paused by an admin / restored | an admin pauses or restores the account for billing reasons | reason, what stops, how to restore | M |
+| E10 | Please confirm a charge | a paid extra location or number is approved and waits for the business owner (AA24) | what it is, Stripe's exact amount today, the monthly price, confirm by (business's zone), nothing charged until confirmed | M |
+| E11 | Added to your plan | the paid invoice adds the extra location or number | what, monthly price, new monthly total, date | M |
+| E12 | Ends on <date> | an extra location is closed or an extra number released | what, the period end date (business's zone), no refund for the days left | M |
+| E13 | Nothing was added | an approved extra waited 7 days without payment | what, the date, nothing owed, the open invoice canceled | M |
+| E14 | Zella Voice changed your plan | Zella Voice saves a new version of a paying business's plan | price and allowances before and after, from when (business's zone) | M |
+| E15 | A discount is on your plan | a discount on the plan fee is entered | percent, from when, plan fee only | M |
 
 ### F. Usage, packs, auto-reload
 
@@ -215,3 +223,12 @@ renewal reminder 3 days before, and also 7 days before for yearly plans; urgent 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
 adds its email here in the same change.
+
+**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Every billing email gets `hasCard` and, only when
+Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
+never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
+is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
+date, so the email is held for a person, never sent in UTC. D1 gives the bank's own reason (Stripe's decline code in
+plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
+D2. F2 follows the owner's choice at 100%; F3 names the pack's unit and says when Zella Voice added it. Not built:
+the read only stage after 3 days unpaid (it does not exist in the code, so no email may claim it) and coupons.
