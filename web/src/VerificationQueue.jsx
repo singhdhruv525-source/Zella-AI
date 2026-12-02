@@ -3,12 +3,14 @@ import { SheetGrip } from "./navigation/SheetGrip";
 import { trapTab } from "./useDialogFocus";
 import { createPortal } from "react-dom";
 import "./OwnerPages.css";
+import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
 import MissingDocuments from "./MissingDocuments";
+import { CHECKS, checksComplete, decideError } from "./admin/verification.js";
 
 // Every business's verification documents in one place: the business registration and the owner's photo ID
 // collected in the Create Business wizard. Files are private; "View" asks the server for a link that works for one
@@ -43,11 +45,13 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   // Verify asks first (B2-06): business, document, file and what will happen; one request per confirmation.
   const [verifying, setVerifying] = useState(null);
   const [dialogError, setDialogError] = useState("");
+  // the checklist the server requires before a verify (document_review refuses one without all three)
+  const [checks, setChecks] = useState({});
   const inFlight = useRef(false);
   const returnFocus = useRef(null);
   const heading = useRef(null);
   const dialog = useRef(null);
-  const openDialog = (setter, doc) => { returnFocus.current = document.activeElement; setDialogError(""); setter(doc); };
+  const openDialog = (setter, doc) => { returnFocus.current = document.activeElement; setDialogError(""); setChecks({}); setter(doc); };
   const closeDialog = useCallback(() => {
     setVerifying(null); setRejecting(null); setDialogError("");
     const el = returnFocus.current; returnFocus.current = null;
@@ -106,7 +110,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
     setDialogError("");
     setNotice("");
     try {
-      await callOwnerFunction("document_review", { documentId: doc.id, status: next, note });
+      await callOwnerFunction("document_review", { documentId: doc.id, status: next, note, expectedStatus: doc.status, checks });
       setNotice(`${KIND[doc.kind] ?? doc.kind} for ${doc.business_name} marked ${next}.`);
       setReason("");
       inFlight.current = false;
@@ -115,7 +119,7 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
       await load();
     } catch (err) {
       // the dialog stays open with the reason; the document's status is whatever the server still has
-      setDialogError(friendlyError(err));
+      setDialogError(err?.code ? decideError(err) : friendlyError(err));
     } finally {
       inFlight.current = false;
       setBusy("");
@@ -240,11 +244,12 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
             {dialogError && <div className="owner-form-error" role="alert">{dialogError}</div>}
             <label className="owner-field">
               <span>Reason (shown in setup, kept in the audit log)</span>
-              <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="e.g. The name doesn't match the business" autoFocus />
+              <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="For example, the name doesn't match the business" autoFocus />
             </label>
+            <p className="op-muted">10 to 500 characters. The owner sees it.</p>
             <div className="ic-actions">
               <button type="button" className="owner-secondary-button" onClick={closeDialog} disabled={Boolean(busy)}>Go back</button>
-              <button type="button" className="bd-danger-button" disabled={!reason.trim() || Boolean(busy)} onClick={() => review(rejecting, "rejected", reason.trim())}>
+              <button type="button" className="bd-danger-button" disabled={reason.trim().length < 10 || Boolean(busy)} onClick={() => review(rejecting, "rejected", reason.trim())}>
                 {busy ? "Rejecting…" : "Reject document"}
               </button>
             </div>
@@ -269,11 +274,18 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
                 <dt>Action</dt><dd>Mark as verified{verifying.status === "rejected" ? " (replaces the earlier rejection)" : ""}</dd>
               </dl>
               <p className="op-muted">Only confirm after opening the file and checking it. This is recorded in the audit log.</p>
+              <fieldset className="sp-doc-checks">
+                <legend>Before you verify</legend>
+                {CHECKS.map((c) => (
+                  <label key={c.key}><input type="checkbox" checked={checks[c.key] === true} disabled={Boolean(busy)}
+                    onChange={(e) => setChecks((x) => ({ ...x, [c.key]: e.target.checked }))} /> {c.label}</label>
+                ))}
+              </fieldset>
             </div>
             {dialogError && <div className="owner-form-error" role="alert">{dialogError}</div>}
             <div className="ic-actions">
               <button type="button" className="owner-secondary-button" onClick={closeDialog} disabled={Boolean(busy)} autoFocus>Cancel</button>
-              <button type="button" className="owner-primary-button" disabled={Boolean(busy)} onClick={() => review(verifying, "verified")}>
+              <button type="button" className="owner-primary-button" disabled={Boolean(busy) || !checksComplete(checks)} onClick={() => review(verifying, "verified")}>
                 {busy ? "Verifying…" : "Confirm: mark verified"}
               </button>
             </div>

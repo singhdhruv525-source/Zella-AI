@@ -4,30 +4,34 @@
 // Server progress, in order (businesses.onboarding_status). A save of a step moves it forward.
 export const STATUS_ORDER = ["started", "business_info", "owner_setup", "industry_setup", "ai_setup", "communications_setup",
   "automation_setup", "testing", "ready", "active"];
-// The setup wizard's steps, in order (CreateBusinessWizard.jsx). Essentials first (business, owner, hours), then what
-// the AI and the phone need, then optional fine tuning.
+// The setup wizard's steps, in the business journey's order (owner decision, 1 Dec 2026; the Setup builder's rail
+// groups them as Business, Owner, Phone number, AI receptionist, Before calls). Save and continue follows this order.
 export const WIZARD_STEPS = [
   { key: "business", label: "Business" },
   { key: "owner", label: "Owner & verification" },
+  { key: "integrations", label: "Phone & integrations", optional: true },
+  { key: "receptionist", label: "AI receptionist" },
   { key: "operations", label: "Hours & services" },
   { key: "team", label: "Team", optional: true },
-  { key: "receptionist", label: "AI receptionist" },
-  { key: "integrations", label: "Phone & integrations", optional: true },
   { key: "automations", label: "Automations" },
   { key: "crm", label: "CRM setup", optional: true },
   { key: "plan", label: "Plan & pricing" },
   { key: "review", label: "Review" },
 ];
 
-// Where a saved draft reopens: the step after the last one that moved setup forward. Any other status reopens at the
-// first step. The stage labels on the Businesses list name this step (ownerFormat.js).
+// The next step from onboarding_status alone: the stage labels on the Businesses list name it (ownerFormat.js). The
+// wizard itself reopens at resumeKey, from what was saved. onboarding_status is a one way ladder in the older step order
+// (business, owner, hours, team, receptionist, phone, automations), so a status names the journey order's next step
+// only where both orders agree. communications_setup is ambiguous: in the journey order it means Phone was saved (next:
+// AI receptionist); in the older order everything through Phone was (next: Automations). It names the earlier one,
+// "receptionist", so nothing is skipped. Any other status reopens at the first step.
 export const RESUME_AT = {
   started: "business",
   business_info: "owner",
-  owner_setup: "operations",
-  industry_setup: "team",
+  owner_setup: "integrations",
+  industry_setup: "integrations",
   ai_setup: "integrations",
-  communications_setup: "automations",
+  communications_setup: "receptionist",
   automation_setup: "crm",
   testing: "review",
   ready: "review",
@@ -46,13 +50,19 @@ const rank = (status) => Math.max(0, STATUS_ORDER.indexOf(status));
 const SAVED_AT = { receptionist: "ai_setup", integrations: "communications_setup", automations: "automation_setup", review: "testing" };
 
 // rows: the review rows ({ key, ok, required }) computed from saved data. savedKeys: steps saved in this session.
+// savedSteps: setup_data.saved_steps from the server ({ [stepKey]: ISO time }, each save records its own step). A draft
+// with none at all is older and was set up in the older order, where the ladder (status) says what was saved.
 // Returns { [stepKey]: "done" | "todo" | "optional" }.
-export function stepProgress(steps, rows, status, savedKeys) {
+export function stepProgress(steps, rows, status, savedKeys, savedSteps) {
   const out = {};
+  const recorded = savedSteps && typeof savedSteps === "object" && Object.keys(savedSteps).length > 0;
   for (const step of steps) {
     const mine = rows.filter((r) => r.key === step.key);
     const dataOk = mine.length > 0 && mine.every((r) => r.ok);
-    const saved = savedKeys.has(step.key) || (SAVED_AT[step.key] && rank(status) >= rank(SAVED_AT[step.key]));
+    const byServer = step.key === "review" || !recorded
+      ? SAVED_AT[step.key] && rank(status) >= rank(SAVED_AT[step.key])
+      : Object.hasOwn(savedSteps, step.key);
+    const saved = savedKeys.has(step.key) || byServer;
     let done;
     if (step.key === "review") done = Boolean(saved);
     else if (SAVED_AT[step.key]) done = Boolean(saved) && (mine.length === 0 || dataOk);
@@ -61,6 +71,10 @@ export function stepProgress(steps, rows, status, savedKeys) {
   }
   return out;
 }
+
+// Where the wizard reopens a draft: the first step in the journey order that isn't done (optional steps can wait),
+// else Review. progress: stepProgress(...).
+export const resumeKey = (steps, progress) => steps.find((s) => progress[s.key] === "todo")?.key ?? "review";
 
 // Unsaved changes: compare what is on screen with what was last saved. Documents upload straight away, so they
 // never count as unsaved.

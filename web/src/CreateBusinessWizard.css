@@ -6,112 +6,8 @@
   gap: 20px;
 }
 
-.wiz-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.wiz-header h1 {
-  margin: 0;
-  font-size: clamp(23px, 2vw, 29px);
-  font-weight: 600;
-}
-
-.wiz-header p {
-  margin: 8px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-/* Stepper */
-/* Ten steps in two even rows of five on desktop and tablet, so every step (Review included) is visible at 1440 px
-   and narrower (UI-30). On phones the numbers (and the current step's name) wrap onto a second row instead. */
-.wiz-stepper {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  scrollbar-width: thin;
-}
-
-.wiz-stepper li {
-  min-width: 0;
-}
-
-.wiz-stepper button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 7px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.wiz-step-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .wiz-back-first {
   visibility: hidden;
-}
-
-.wiz-stepper button:hover:not(:disabled) {
-  background: var(--bg-surface-alt);
-}
-
-.wiz-stepper button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.wiz-stepper button.current {
-  background: var(--color-primary-subtle);
-  color: var(--text-primary);
-}
-
-.wiz-stepper button.done {
-  color: var(--text-secondary);
-}
-
-.wiz-step-num {
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  background: var(--bg-surface);
-  font-size: 11px;
-}
-
-.current .wiz-step-num {
-  border-color: var(--text-primary);
-  background: var(--text-primary);
-  color: var(--text-inverse);
-}
-
-.done .wiz-step-num {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--text-inverse);
 }
 
 /* Sections */
@@ -288,9 +184,8 @@
 }
 
 .wiz-choice.selected {
-  border-color: var(--color-primary);
-  background: var(--color-primary-subtle);
-  box-shadow: 0 0 0 1px var(--color-primary);
+  border-color: var(--zella-primary-border);
+  background: var(--zella-primary-soft);
 }
 
 /* Checkbox grid */
@@ -719,10 +614,19 @@
   color: var(--status-success);
 }
 
-.wiz-review-dot.missing {
+/* not done yet is grey, never red; red is only for a check that failed */
+.wiz-review-dot.notyet {
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.wiz-review-dot.failed {
   background: var(--status-danger-bg);
   color: var(--status-danger);
 }
+
+.wiz-review-word { display: block; margin-top: 2px; font-size: var(--zella-text-xs); font-weight: 600; color: var(--text-muted); }
+.wiz-review-word.is-failed { color: var(--status-danger); }
 
 .wiz-review-dot.later {
   background: var(--bg-surface-subdued);
@@ -748,15 +652,20 @@
   position: sticky;
   bottom: 0;
   z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: 0 -6px 20px rgba(43, 33, 26, 0.06);
+}
+
+.wiz-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .wiz-footer-right {
@@ -855,30 +764,8 @@
 }
 
 @media (max-width: 700px) {
-  .wiz-stepper {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .wiz-stepper li {
-    flex: 0 0 auto;
-    min-width: max-content;
-  }
-
-  .wiz-step-label {
-    display: none;
-  }
-
-  .wiz-stepper .current .wiz-step-label {
-    display: inline;
-  }
-
   .wiz-section {
     padding: 16px;
-  }
-
-  .wiz-header {
-    flex-direction: column;
   }
 
   .wiz-term-head {
@@ -943,19 +830,13 @@
 
 .wiz-group-title { margin: 22px 0 4px; font-size: 15px; font-weight: 600; }
 
-/* Progress, and steps that move: the bar fills as setup advances, each step eases in, the current step's number pulses
-   once. All of it is switched off for people who prefer less motion. */
-.wiz-progress { position: relative; display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
-.wiz-progress::before { content: ""; height: 4px; border-radius: 999px; background: var(--bg-surface-subdued); }
-.wiz-progress span { position: absolute; top: 0; left: 0; height: 4px; border-radius: 999px; background: var(--color-primary); transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.wiz-progress small { color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+/* Steps that move: each step eases in. Switched off for people who prefer less motion. */
 .wiz-module, .wiz-section { transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease; }
 .wiz-module:hover { box-shadow: 0 6px 18px rgba(60, 40, 20, 0.07); }
 @media (prefers-reduced-motion: no-preference) {
   .wiz-body > * { animation: wiz-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .wiz-body > :nth-child(2) { animation-delay: 50ms; }
   .wiz-body > :nth-child(n + 3) { animation-delay: 100ms; }
-  .wiz-stepper button.current .wiz-step-num { animation: wiz-pop 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .wiz-error { animation: wiz-shake 0.3s ease; }
   .wiz-done { animation: wiz-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .wiz-done-icon { animation: wiz-pop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
@@ -989,7 +870,7 @@
 .wiz-hours-row.closed { opacity: 0.6; }
 .wiz-segment { display: inline-flex; width: max-content; justify-self: start; align-self: start; padding: 3px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-surface-subdued); }
 .wiz-segment button { min-width: 64px; padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
-.wiz-segment button.on { background: var(--color-primary); color: var(--text-inverse); }
+.wiz-segment button.on { background: var(--zella-primary-soft); color: var(--text-primary); outline: 1px solid var(--zella-primary-border); outline-offset: -1px; }
 .wiz-prompts { align-items: center; margin-bottom: 12px; }
 button.wiz-chip { background: var(--bg-surface); font: inherit; font-size: 12px; cursor: pointer; }
 button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-primary); }
@@ -1070,3 +951,97 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-ladder { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; }
 .wiz-ladder li { padding: 4px 10px; border: 1px solid var(--zella-border, #d9d6cf); border-radius: 999px; font-size: 13px; color: var(--zella-text-secondary, #6b6b6b); }
 .wiz-ladder li.done { background: var(--zella-success-bg, #e7f4ea); border-color: transparent; color: var(--zella-success, #1f6b3a); font-weight: 600; }
+
+/* ---------- The Setup builder (admin redesign screen 3, owner approved mock-up, 1 Dec 2026) ----------
+   Slim header; the steps grouped by the business journey in a rail; the step's form; a live preview at 1200 px and
+   wider (under the form below that, behind a Preview button on phones). Current = soft tint, never a midnight fill. */
+.wiz-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.wiz-head-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.wiz-head h1 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.wiz-head-saved { font-size: 13px; color: var(--text-muted); }
+.wiz-head-saved.is-failed { color: var(--status-danger); font-weight: 600; }
+.wiz-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wiz-load-error { display: grid; gap: 10px; justify-items: start; }
+.wiz-load-error p { margin: 0; }
+
+.wiz-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.wiz-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.wiz-rail { display: grid; gap: 2px; align-content: start; min-width: 0; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
+.wiz-rail-count { margin: 4px 10px 6px; font-size: var(--zella-text-xs); font-weight: 600; color: var(--text-secondary); }
+.wiz-rail-group { display: grid; gap: 2px; }
+.wiz-rail-group + .wiz-rail-group { margin-top: 6px; }
+.wiz-rail-group ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.wiz-rail-name { padding: 6px 10px 2px; font-size: var(--zella-text-xs); font-weight: 600; color: var(--text-muted); }
+.wiz-rail-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.wiz-rail-item:hover:not(:disabled) { background: var(--bg-surface-alt); }
+.wiz-rail-item:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+.wiz-rail-item:disabled { cursor: not-allowed; opacity: 0.6; }
+.wiz-rail-item.is-current { background: var(--zella-primary-soft); border-color: var(--zella-primary-border); color: var(--text-primary); font-weight: 600; }
+.wiz-rail-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border: 2px solid var(--border-strong); border-radius: 50%; background: var(--bg-surface); color: var(--text-muted); }
+.wiz-rail-mark .ba-icon { font-size: 14px; }
+.wiz-rail-item.is-done .wiz-rail-mark { border-color: var(--status-success); background: var(--status-success-bg); color: var(--status-success); }
+.wiz-rail-item.is-failed .wiz-rail-mark { border-color: var(--status-danger); background: var(--status-danger-bg); color: var(--status-danger); }
+.wiz-rail-item.is-current .wiz-rail-mark { border-color: var(--zella-primary); }
+.wiz-rail-label { flex: 1; min-width: 0; }
+.wiz-rail-word { flex: none; font-size: var(--zella-text-xs); font-weight: 500; color: var(--text-muted); }
+.wiz-rail-item.is-done .wiz-rail-word { color: var(--status-success); }
+.wiz-rail-item.is-failed .wiz-rail-word { color: var(--status-danger); }
+
+.wiz-error:focus { outline: none; }
+.wiz-error:focus-visible { box-shadow: var(--zella-focus); }
+.wiz-footer-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--status-danger); }
+.wiz-blockers { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--text-secondary); }
+.wiz-blockers li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.wiz-blockers .wiz-link { min-height: 44px; }
+
+.wiz-live { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.wiz-live-toggle { display: none; }
+.wiz-live-body { display: grid; gap: 12px; }
+.wiz-live h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.wiz-live-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; padding: 14px; border-radius: 16px; background: var(--ind-tint); color: var(--ind-ink); }
+.wiz-live-card small { display: block; font-size: var(--zella-text-xs); font-weight: 600; }
+.wiz-live-card b { display: block; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
+.wiz-live-pill { grid-column: 1 / -1; justify-self: start; padding: 3px 10px; border-radius: 999px; font-size: var(--zella-text-xs); font-weight: 600;
+  background: var(--bg-surface); color: var(--text-secondary); }
+.wiz-live-pill.is-success { background: var(--status-success-bg); color: var(--status-success); }
+.wiz-live-pill.is-warning { background: var(--status-warning-bg); color: var(--status-warning); }
+.wiz-live-pill.is-info { background: var(--status-info-bg); color: var(--status-info); }
+.wiz-live-pill.is-danger { background: var(--status-danger-bg); color: var(--status-danger); }
+.wiz-live-call, .wiz-live-checks { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); font-size: 13px; }
+.wiz-live-checks p, .wiz-live-note { margin: 0; color: var(--text-secondary); }
+.wiz-live-note { font-size: var(--zella-text-xs); color: var(--text-muted); }
+.wiz-bubble { max-width: 92%; margin: 0; padding: 8px 10px; border-radius: 12px; background: var(--bg-surface-alt); color: var(--text-primary); line-height: 1.4; overflow-wrap: anywhere; }
+.wiz-bubble.is-caller { justify-self: end; background: var(--zella-primary-soft); border: 1px solid var(--zella-primary-border); }
+.wiz-bubble.is-missing { max-width: none; background: transparent; border: 1px dashed var(--border-strong); color: var(--text-muted); }
+
+@media (min-width: 900px) {
+  .wiz-layout { grid-template-columns: 230px minmax(0, 1fr); }
+  .wiz-rail { position: sticky; top: 12px; }
+  .wiz-live { grid-column: 2; }
+}
+@media (min-width: 1200px) {
+  .wiz-layout { grid-template-columns: 230px minmax(0, 1fr) 300px; }
+  .wiz-live { grid-column: 3; grid-row: 1; position: sticky; top: 12px; }
+}
+/* under 900 px the rail is one row that scrolls inside itself; the labels are never cut */
+@media (max-width: 899px) {
+  .wiz-rail { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .wiz-rail-count { flex: none; margin: 0 6px; white-space: nowrap; }
+  .wiz-rail-group, .wiz-rail-group ul { display: flex; gap: 4px; }
+  .wiz-rail-group + .wiz-rail-group { margin-top: 0; }
+  .wiz-rail-name { display: none; }
+  .wiz-rail-item { width: auto; white-space: nowrap; }
+}
+/* phones: the preview waits behind its button; controls are 44 px; the footer clears the app's bottom bar */
+@media (max-width: 699px) {
+  .wiz-live-toggle { display: inline-flex; justify-self: start; }
+  .wiz-live:not(.is-open) .wiz-live-body { display: none; }
+  .wiz :is(button, input, select, .owner-secondary-button, .owner-primary-button, .wiz-check, .wiz-choice) { min-height: 44px; }
+  .wiz input[type="checkbox"], .wiz input[type="radio"] { min-height: 0; }
+}
+html.pn-phone .wiz-footer { bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }
+html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
+.wiz-doc-checks { display: grid; gap: 6px; margin: 10px 0 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.wiz-doc-checks legend { padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--text-primary); }

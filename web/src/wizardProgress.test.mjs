@@ -57,3 +57,46 @@ test("voices load again each time the Receptionist or Review step is entered (th
   assert.equal(voicesNeedLoading({ ...base, step: "plan", previousStep: "receptionist" }), false);
   assert.equal(voicesNeedLoading({ ...base, businessId: null, previousStep: "plan" }), false);
 });
+
+// ---- Journey order (owner decision, 1 Dec 2026): the server records which step was saved (setup_data.saved_steps),
+// because onboarding_status stays a ladder in the old order.
+import { RESUME_AT, WIZARD_STEPS, resumeKey } from "./wizardProgress.js";
+
+test("the wizard's steps follow the journey order", () => {
+  assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
+    ["business", "owner", "integrations", "receptionist", "operations", "team", "automations", "crm", "plan", "review"]);
+});
+
+test("with saved_steps, a step is saved only when it was saved itself, never because the ladder moved past it", () => {
+  // Phone saved first in the new order: the ladder reads communications_setup, which used to mean the receptionist
+  // (ai_setup) was saved too
+  const p = stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", owner: "t", integrations: "t" });
+  assert.equal(p.integrations, "done");
+  assert.equal(p.receptionist, "todo", "not saved itself");
+  assert.equal(p.automations, "todo");
+  // the same status without saved_steps (an older draft, old order): the ladder still decides
+  const old = stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), {});
+  assert.equal(old.receptionist, "done");
+  assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), undefined).receptionist, "done");
+  // saved in this session counts too
+  assert.equal(stepProgress(WIZARD_STEPS, rows(), "business_info", new Set(["receptionist"]), { business: "t" }).receptionist, "done");
+  // review is done only once setup is finished
+  assert.equal(stepProgress(WIZARD_STEPS, rows(), "testing", new Set(), { business: "t" }).review, "done");
+});
+
+test("a draft reopens at the first step not done yet, in the journey order", () => {
+  const steps = WIZARD_STEPS;
+  assert.equal(resumeKey(steps, { business: "done", owner: "done", integrations: "optional", receptionist: "todo" }), "receptionist");
+  assert.equal(resumeKey(steps, { business: "done", owner: "todo" }), "owner");
+  assert.equal(resumeKey(steps, Object.fromEntries(steps.map((s) => [s.key, s.key === "team" ? "optional" : "done"]))), "review");
+  assert.equal(resumeKey(steps, Object.fromEntries(steps.map((s) => [s.key, "todo"]))), "business");
+});
+
+test("the list's next step from status alone follows the journey order where the status settles it", () => {
+  assert.equal(RESUME_AT.started, "business");
+  assert.equal(RESUME_AT.business_info, "owner");
+  for (const s of ["owner_setup", "industry_setup", "ai_setup"]) assert.equal(RESUME_AT[s], "integrations", s);
+  assert.equal(RESUME_AT.communications_setup, "receptionist", "ambiguous: the earlier of the two flows' next steps");
+  assert.equal(RESUME_AT.automation_setup, "crm");
+  for (const s of ["testing", "ready", "active"]) assert.equal(RESUME_AT[s], "review", s);
+});

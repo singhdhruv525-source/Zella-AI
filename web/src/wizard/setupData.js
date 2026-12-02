@@ -207,6 +207,8 @@ export function fromServer(data, industries = []) {
     : { ...SPAM_DEFAULTS, booking_daily_limit: cfg.spamBookingLimit ?? SPAM_DEFAULTS.booking_daily_limit };
 
   setup.onboardingStatus = b.onboarding_status;
+  // which steps the server recorded as saved, each by itself (owner-provision-business saved_steps.ts)
+  setup.savedSteps = setupData.saved_steps && typeof setupData.saved_steps === "object" ? setupData.saved_steps : {};
   return setup;
 }
 
@@ -242,6 +244,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
       detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
     { key: "owner", title: "Verification documents", ok: docsReady, required: setup.documentsAvailable,
+      failed: docs.some((d) => d.doc?.status === "rejected"),
       detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
         : docs.map((d) => `${d.label}: ${d.doc ? ({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] : "missing"}`).join(", ") },
     { key: "operations", title: "Hours & services", ok: openDays > 0 && missing.length === 0, required: true,
@@ -259,6 +262,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
       detail: `${enabledModules.length} modules, ${termFor(setup.terminology, "customers")}, ${termFor(setup.terminology, "appointments")}` },
     // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
     { key: "plan", title: "Plan & pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
+      failed: setup.planStatus?.state === "error",
       detail: !setup.planStatus || setup.planStatus.state === "loading" ? "Checking the saved plan…"
         : setup.planStatus.state === "error" ? "The saved plan couldn't be checked. Select Try again below."
         : setup.planStatus.saved ? `Version ${setup.planStatus.version} saved` : "Not saved yet: a billing admin reviews and saves it" },

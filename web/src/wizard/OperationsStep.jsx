@@ -17,7 +17,7 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
 
   return (
     <>
-      <Section title="Opening hours" description="Used everywhere: when the AI receptionist books, when it says you're closed, and when follow ups are allowed to go out.">
+      <Section title="Opening hours" description="Used everywhere: when the AI receptionist books, when it says the business is closed, and when follow ups are allowed to go out.">
         <div className="wiz-hours">
           {DAYS.map(([day, label]) => {
             const h = value.hours[day];
@@ -92,7 +92,7 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
           fields={[
             { key: "name", label: "Name", required: true },
             { key: "price", label: "Price", placeholder: "Leave empty if the AI receptionist shouldn't quote it" },
-            { key: "duration", label: "Duration", placeholder: "e.g. 45 minutes" },
+            { key: "duration", label: "Duration", placeholder: "For example, 45 minutes" },
             { key: "description", label: "Description", full: true, multiline: true },
           ]}
         />
