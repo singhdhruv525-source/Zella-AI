@@ -96,7 +96,7 @@ export function renderDocument(doc, o = {}) {
       + status("In effect", "good", [f.effective ? `From ${f.effective}` : null, f.invoice ? `Paid with invoice ${f.invoice}` : null]);
     const before = money(f.monthlyBeforeCents), after = money(f.monthlyAfterCents);
     body = `<h2>What changed</h2>`
-      + (before && after ? `<div class="na"><div><small>Before</small><b>${tx(f.plan ? `${f.plan} plan` : "Your plan")}</b><small>${before} a month</small></div><div style="text-align:center">&rarr;</div>`
+      + (before && after ? `<div class="na"><div><small>Before</small><b>${tx(f.plan ? `${f.plan} plan` : "Your plan")}</b><small>${before} a month</small></div><span style="text-align:center">&rarr;</span>`
         + `<div class="after"><small>After</small><b>${tx(f.plan ? `${f.plan} plan, with ${f.what}` : f.what)}</b><small>${after} a month</small></div></div>` : "")
       + `<table><tr><th>Item</th><th>Change</th><th class="r">Monthly</th></tr><tr><td><b>${tx(f.what)}</b></td><td>Added</td><td class="r">${tx(money(f.monthlyCents) ?? "")}</td></tr></table>`
       + `<div class="tot">${money(f.chargedCents) ? `<div><span>Charged now${f.periodText ? `, ${tx(f.periodText)}` : ""}</span><span>${money(f.chargedCents)}</span></div>` : ""}`
@@ -104,7 +104,7 @@ export function renderDocument(doc, o = {}) {
       + `<div class="box"><b>Where the amounts come from</b>The amount charged now is the paid invoice's, from our payment provider. Monthly amounts are your plan's prices.</div>`;
   } else {
     meta = biz + from + row("Requested", f.requestedBy ? `By ${f.requestedBy}` : null) + status(f.change === "closed" ? "Closed" : "Changed", "heads", [f.effective ? `Takes effect ${f.effective}` : null, `Change reference ${doc.ref}`]);
-    body = `<h2>What changes</h2><div class="na"><div><small>Now</small><b>${tx(f.location)} open</b>${f.phone ? `<small>Answers on ${tx(f.phone)}</small>` : ""}</div><div style="text-align:center">&rarr;</div>`
+    body = `<h2>What changes</h2><div class="na"><div><small>Now</small><b>${tx(f.location)} open</b>${f.phone ? `<small>Answers on ${tx(f.phone)}</small>` : ""}</div><span style="text-align:center">&rarr;</span>`
       + `<div class="after"><small>After</small><b>${tx(f.location)} closed</b><small>Its history stays in Zella&nbsp;Voice</small>${f.holdUntil ? `<small>Number held until ${tx(f.holdUntil)}</small>` : ""}</div></div>`
       + `<h2>Effect on billing</h2><table><tr><th>Item</th><th>Change</th><th class="r">Monthly</th></tr>`
       + (money(f.monthlyEndingCents) ? `<tr><td>${tx(f.location)}<small>A paid extra</small></td><td>Ends at the end of this billing period</td><td class="r">${money(f.monthlyEndingCents)}</td></tr>` : `<tr><td>${tx(f.location)}<small>Included in your plan</small></td><td>No change</td><td class="r">$0.00</td></tr>`)

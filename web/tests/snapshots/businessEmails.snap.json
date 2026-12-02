@@ -182,8 +182,8 @@
  "R3": {
   "subject": "Harbor Hair Studio: your month with Zella Voice",
   "preheader": "Here is December at Harbor Hair Studio.",
-  "text": "Zella Voice, Harbor Hair Studio\nYour month\n\nYour month in numbers\n\nHere is December at Harbor Hair Studio.\n* Calls answered: 87\n* Booked: 23\n* Minutes used: 1600 of 2000\n\nOpen reports: https://app.example.com/reports\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you chose to get this email.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio.",
-  "html": "7807a3d469bb806342c2099426e1d49cd8506a6b85b0d67e4199402f116d53c7"
+  "text": "Zella Voice, Harbor Hair Studio\nYour month\n\nYour month in numbers\n\nHere is December at Harbor Hair Studio.\n* Calls answered: 87\n* Booked: 23\n* Minutes used: 1,600 of 2,000\n\nOpen reports: https://app.example.com/reports\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you chose to get this email.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio.",
+  "html": "84933f5028ee88b9ba18c3543af9f8f3124b26739fb04eb38184a5e9087e4c74"
  },
  "L1": {
   "subject": "Urgent: a caller needs a person now",
@@ -692,8 +692,8 @@
  "F1": {
   "subject": "You've used 80% of this month's minutes",
   "preheader": "Calls are still answered as usual, with 9 days to go.",
-  "text": "Zella Voice, Harbor Hair Studio\nMinutes\n\nYou've used 80% of your minutes\n\nCalls are still answered as usual, with 9 days to go.\n* Used: 1600 (of 2000)\n* Days left: 9\n\nMinutes used this month: 80% (1600 used, 2000 in your plan)\n\nYour options\n* A minutes pack: Added at once\n* Auto reload: A pack when you need one\n* An upgrade: More minutes every month\n\nAdd minutes: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications. The email at 100% is always sent.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio.",
-  "html": "f3f75e97cb7d65b54bbd99358ce5aaf99917833370c3105223eee9f668cb6f0b"
+  "text": "Zella Voice, Harbor Hair Studio\nMinutes\n\nYou've used 80% of your minutes\n\nCalls are still answered as usual, with 9 days to go.\n* Used: 1,600 (of 2,000)\n* Days left: 9\n\nMinutes used this month: 80% (1,600 used, 2,000 in your plan)\n\nYour options\n* A minutes pack: Added at once\n* Auto reload: A pack when you need one\n* An upgrade: More minutes every month\n\nAdd minutes: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications. The email at 100% is always sent.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio.",
+  "html": "43e814da775773d2a7bdd91084fd70e68a2fa539df1d194e46757fb69c7606b5"
  },
  "F2": {
   "subject": "This month's minutes are used up",
@@ -740,8 +740,8 @@
  "F9": {
   "subject": "Fresh minutes, texts and emails",
   "preheader": "A new month starts with a full allowance.",
-  "text": "Zella Voice, Harbor Hair Studio\nRenewed\n\nYour allowance is renewed\n\nA new month starts with a full allowance.\n* Minutes: 2000 (plus 120 rolled over)\n* Texts: 1,000\n* Emails: 10,000\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio.",
-  "html": "9a4dc0a551782db17c8299d6c31080ac5adb8a09c531187540a19c224c732c65"
+  "text": "Zella Voice, Harbor Hair Studio\nRenewed\n\nYour allowance is renewed\n\nA new month starts with a full allowance.\n* Minutes: 2,000 (plus 120 rolled over)\n* Texts: 1,000\n* Emails: 10,000\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio.",
+  "html": "3635ece85720f7ba66c1e8ddc481f8309158180550fa1e81bc88b16b81f0592e"
  },
  "G1": {
   "subject": "We received your refund request",

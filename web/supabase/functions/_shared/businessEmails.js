@@ -111,6 +111,8 @@ const has = (d, k) => k in d && d[k] !== null && d[k] !== undefined && d[k] !== 
 const rows = (title, list, tone) => ({ t: "rows", title, rows: list, ...(tone ? { tone } : {}) });
 const alert = (title, text, icon = "info", tone) => ({ t: "alert", title, text, icon, ...(tone ? { tone } : {}) });
 const up = (s) => s[0].toUpperCase() + s.slice(1);
+// a count as people read it: 1,600 (a number written by the database already arrives as words)
+const num = (v) => (typeof v === "number" ? v.toLocaleString("en-US") : String(v));
 const BILLING = "/settings/billing";
 
 // The shared footers (approved with the mock-up, MA4): why this person got it, and how to stop or change it. A mandatory
@@ -345,7 +347,7 @@ export const EMAILS = [
     blocks: [rows("Worth a look", [["info", "Questions it couldn't answer", String(d.questions)]])], button: ["See the full week", L(d, "/reports")] })),
   e("R3", "summaries", "Monthly report", "the first of each month", O, (d) => ({
     tone: "brand", icon: "chart", label: "Your month", subject: `${d.business}: your month with Zella Voice`, headline: "Your month in numbers",
-    summary: { text: `Here is ${d.month} at ${d.business}.`, tiles: [["Calls answered", String(d.calls)], ["Booked", String(d.booked), null, true], ["Minutes used", `${d.minutesUsed} of ${d.minutesIncluded}`]] },
+    summary: { text: `Here is ${d.month} at ${d.business}.`, tiles: [["Calls answered", String(d.calls)], ["Booked", String(d.booked), null, true], ["Minutes used", `${num(d.minutesUsed)} of ${num(d.minutesIncluded)}`]] },
     button: ["Open reports", L(d, "/reports")] })),
 
   // ---- alerts (no caller or customer details, ever)
@@ -757,8 +759,8 @@ export const EMAILS = [
     button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
   e("F1", "billing_f", "80% of minutes used", "minutes reach 80% of the plan", O, (d) => ({
     tone: "heads", icon: "clock", label: "Minutes", subject: "You've used 80% of this month's minutes", headline: "You've used 80% of your minutes",
-    summary: { text: `Calls are still answered as usual, with ${d.daysLeft} days to go.`, tiles: [["Used", String(d.minutesUsed), `of ${d.minutesIncluded}`, true], ["Days left", String(d.daysLeft)]] },
-    blocks: [{ t: "meter", label: "Minutes used this month", pct: Math.min(100, Math.round((100 * d.minutesUsed) / Math.max(1, d.minutesIncluded))), marks: [`${d.minutesUsed} used`, `${d.minutesIncluded} in your plan`] },
+    summary: { text: `Calls are still answered as usual, with ${d.daysLeft} days to go.`, tiles: [["Used", num(d.minutesUsed), `of ${num(d.minutesIncluded)}`, true], ["Days left", num(d.daysLeft)]] },
+    blocks: [{ t: "meter", label: "Minutes used this month", pct: Math.min(100, Math.round((100 * d.minutesUsed) / Math.max(1, d.minutesIncluded))), marks: [`${num(d.minutesUsed)} used`, `${num(d.minutesIncluded)} in your plan`] },
       rows("Your options", [["money", "A minutes pack", "Added at once"], ["refresh", "Auto reload", "A pack when you need one"], ["bolt", "An upgrade", "More minutes every month"]])],
     button: ["Add minutes", L(d, BILLING)], footer: { why: "you're on the billing list for this account.", stop: "You can turn this email off in Settings > Notifications. The email at 100% is always sent." } })),
   e("F2", "billing_f", "Minutes used up", "minutes reach 100% of the plan", M, (d) => ({
@@ -796,7 +798,7 @@ export const EMAILS = [
     summary: { text: "Some pack minutes are about to expire.", tiles: [["Minutes left", String(d.packLeft), null, true], ["Expire", d.renewDate]] }, footer: BILL_FOOT_OPT })),
   e("F9", "billing_f", "Allowance renewed", "at each renewal", O, (d) => ({
     tone: "good", icon: "refresh", label: "Renewed", subject: "Fresh minutes, texts and emails", headline: "Your allowance is renewed",
-    summary: { text: "A new month starts with a full allowance.", tiles: [["Minutes", `${d.minutesIncluded}`, `plus ${d.rolledOver} rolled over`, true], ["Texts", d.texts], ["Emails", d.emails]] }, footer: BILL_FOOT_OPT })),
+    summary: { text: "A new month starts with a full allowance.", tiles: [["Minutes", num(d.minutesIncluded), `plus ${num(d.rolledOver)} rolled over`, true], ["Texts", d.texts], ["Emails", d.emails]] }, footer: BILL_FOOT_OPT })),
 
   e("G1", "billing_g", "Refund requested", "the owner asks for a refund", M, (d) => ({
     tone: "info", icon: "money", label: "Refund", subject: "We received your refund request", headline: "Refund request received",
