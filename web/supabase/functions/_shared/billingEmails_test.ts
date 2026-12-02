@@ -1,6 +1,7 @@
 // deno test --no-lock web/supabase/functions/_shared/billingEmails_test.ts   (no network: the database is stubbed)
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { queueBillingEmails } from "./billingEmails.ts";
+import * as catalogue from "./businessEmails.js";
 
 function stub(intents: unknown[]) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
@@ -14,7 +15,7 @@ function stub(intents: unknown[]) {
 const owner = { user_id: "u1", email: "owner@example.test", owner: "Jordan" };
 
 Deno.test("a notice with every fact is rendered once per owner into the platform outbox, keyed on the business object", async () => {
-  const s = stub([{ id: "i1", business_id: "b1", code: "D5", dedupe_key: "email:D5:sub1:20261116", data: { appUrl: "https://app.example.test", fallbackPhone: "+15550100000", business: "Glow" }, recipients: [owner, { ...owner, user_id: "u2", email: "two@example.test" }] }]);
+  const s = stub([{ id: "i1", business_id: "b1", code: "D5", dedupe_key: "email:D5:sub1:20261116", data: { appUrl: "https://app.example.test", hasFallback: true, fallbackPhone: "+15550100000", business: "Glow" }, recipients: [owner, { ...owner, user_id: "u2", email: "two@example.test" }] }]);
   assertEquals(await queueBillingEmails(s.rpc), { queued: 1 });
   const q = s.calls.filter((c) => c.fn === "zella_queue_platform_email");
   assertEquals(q.map((c) => c.args.p_dedupe_key), ["email:D5:sub1:20261116:u1", "email:D5:sub1:20261116:u2"]);
@@ -31,5 +32,74 @@ Deno.test("a missing fact holds the email instead of inventing a value; no owner
   assertEquals(await queueBillingEmails(s.rpc), { held: 2 });
   assertEquals(s.calls.filter((c) => c.fn === "zella_queue_platform_email").length, 0);
   const done = s.calls.filter((c) => c.fn === "zella_billing_email_done").map((c) => [c.args.p_status, c.args.p_error]);
-  assertEquals(done, [["held", "MISSING_FIELD:C3:card"], ["held", "NO_RECIPIENT"]]);
+  // the database always says whether a card is known (hasCard); an intent without that fact is held, never sent with a guess
+  assertEquals(done, [["held", "MISSING_FIELD:C3:hasCard"], ["held", "NO_RECIPIENT"]]);
+});
+
+// ---- the one intent queue (sql/zella_email_intents_one_queue.sql): named people, their role, the catalogue's own
+// mandatory flag; billing intents keep mandatory true
+Deno.test("a location intent is rendered for each named person with their role, keyed per person", async () => {
+  const s = stub([{ id: "i4", business_id: "b1", code: "P3", dedupe_key: "email:P3:r1", mandatory: null,
+    data: { appUrl: "https://app.example.test", business: "Glow", location: "Uptown" },
+    recipients: [{ key: "u1", user_id: "u1", email: "owner@example.test", role: "owner" }, { key: "s1", user_id: null, email: "sam@example.test", role: "staff" }] }]);
+  assertEquals(await queueBillingEmails(s.rpc), { queued: 1 });
+  const q = s.calls.filter((c) => c.fn === "zella_queue_platform_email");
+  assertEquals(q.map((c) => [c.args.p_dedupe_key, c.args.p_user]), [["email:P3:r1:u1", "u1"], ["email:P3:r1:s1", null]]);
+  assert(String(q[0].args.p_text).includes("as the owner of Glow"));
+  assert(String(q[1].args.p_text).includes("a member of the team"));
+});
+
+// ---- billing email fixes (sql/zella_billing_email_fixes.sql): no card, no fallback, the bank's reason, the owner's choice
+const base = { appUrl: "https://app.example.test", business: "Glow", plan: "Apex", hasFallback: true, fallbackPhone: "(555) 010 3000" };
+const render = (code: string, data: Record<string, unknown>) => (catalogue.renderEmail as unknown as (c: string, d: Record<string, unknown>, o: { strict: boolean }) => { subject: string; text: string })(code, { ...base, ...data }, { strict: true });
+
+Deno.test("with no card on file the billing emails say so in their own words, never a made up card", () => {
+  for (const [code, f] of [["A2", { amount: "$299.00", trialEnd: "Feb 1, 2027" }], ["A3", { amount: "$299.00", trialEnd: "Feb 1, 2027" }],
+    ["B1", { amount: "$299.00", renewDate: "Feb 1, 2027" }], ["C1", { invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] }],
+    ["C3", { invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027" }], ["D6", { total: "$299.00" }]] as const) {
+    const m = render(code, { hasCard: false, ...f });
+    assert(!/ending/.test(m.text), `${code}: ${m.text}`);
+  }
+  const withCard = render("C3", { hasCard: true, card: "4242", cardBrand: "Visa", invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027" });
+  assert(withCard.text.includes("Card: Visa ending 4242"));
+});
+
+Deno.test("A1 never claims an attachment; D1 gives the bank's reason and a retry date only when there is one", () => {
+  const a1 = render("A1", { amount: "$299.00", period: "Jan 1 to Jan 31, 2027" });
+  assert(!/attached/.test(a1.text) && /View your receipt/.test(a1.text));
+  const d1 = render("D1", { hasCard: false, total: "$299.00", reason: "Your bank didn't say why.", retryDate: "" });
+  assert(d1.text.includes("Your bank didn't say why.") && !/try again/.test(d1.text));
+  assert(render("D1", { hasCard: false, total: "$299.00", reason: "The card has expired.", retryDate: "Feb 3, 2027" }).text.includes("We will try again on Feb 3, 2027."));
+});
+
+Deno.test("D5 and D8 without a fallback number say what callers hear instead of being held", () => {
+  for (const code of ["D5", "D8"]) {
+    const m = render(code, { hasFallback: false, fallbackPhone: undefined, date: "Feb 1, 2027" });
+    assert(m.text.includes("Callers hear a short message"), code);
+  }
+});
+
+Deno.test("F2 follows the owner's choice at 100%; F3 names texts and emails packs as such", () => {
+  const stop = render("F2", { overageMode: "stop", fallbackChoice: "take_message" });
+  assert(!/charged at/.test(stop.text) && /nothing extra is charged/.test(stop.text));
+  assert(/charged at \$0\.40 a minute/.test(render("F2", { overageMode: "pay_as_you_go", rate: "$0.40", limit: "$300.00" }).text));
+  const texts = render("F3", { hasCard: false, packQuantity: "1,000", packUnit: "texts", packPrice: "$34.00", addedBy: "you", date: "Feb 1, 2027" });
+  assert(texts.subject === "1,000 texts added" && !/minutes/.test(texts.subject));
+  assert(/nothing to pay/i.test(render("F3", { packQuantity: "100", packUnit: "minutes", packPrice: "$0.00", addedBy: "Zella Voice", date: "Feb 1, 2027" }).text));
+});
+
+Deno.test("the extra location and number emails render strictly from the database's facts, dates as written there", () => {
+  const facts: Record<string, Record<string, unknown>> = {
+    E10: { what: "Extra location: Bayside", amountToday: "$26.00", monthly: "$39.00", confirmBy: "Dec 2, 2026 at 8:15 AM, Los Angeles time" },
+    E11: { what: "Extra location: Bayside", monthly: "$39.00", newTotal: "$1,138.00", date: "Dec 2, 2026" },
+    E12: { what: "Extra location: Bayside", endDate: "Dec 22, 2026" }, E13: { what: "Extra number for Main", date: "Dec 9, 2026" },
+    E14: { oldValue: "$299.00 a month", newValue: "$399.00 a month", allowanceBefore: "a", allowanceAfter: "b", priceDate: "Feb 1, 2027" },
+    E15: { percent: "15%", date: "Feb 1, 2027" }, D9: { date: "Feb 1, 2027" }, P16: { phone: "(555) 555 0142", location: "Uptown" },
+  };
+  for (const [code, f] of Object.entries(facts)) {
+    const m = render(code, f);
+    assert(!/!/.test(m.subject) && /Zella Voice/.test(m.text), code);
+    for (const v of Object.values(f)) if (typeof v === "string" && v.length > 1) assert(m.text.includes(v), `${code} ${v}`);
+  }
+  assert(render("E12", facts.E12).text.includes("Nothing is refunded"));
 });

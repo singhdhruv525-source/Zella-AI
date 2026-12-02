@@ -43,6 +43,9 @@ export const SAMPLE = {
   priceDate: "1 Jan 2027", newTotal: "$150.80", retryDate: "3 Dec", proratedToday: "$42.10", newPlan: "Base", newPlanMinutes: 500,
   newInterval: "Yearly", intervalAmount: "$1,490.00", unusedCredit: "$74.50", nextRenewal: "1 Dec 2027",
   paygMinutes: 41, paygAmount: "$14.35", packLeft: 120, rolledOver: 120, correctedCalls: 3, year: 2026, month: "November",
+  cardBrand: "Visa", hasCard: true, hasFallback: true, overageMode: "pay_as_you_go", fallbackChoice: "take_message", packQuantity: "250", packUnit: "minutes",
+  addedBy: "you", percent: "15%", allowanceBefore: "500 minutes, 200 texts, 200 emails", allowanceAfter: "1000 minutes, 500 texts, 500 emails",
+  what: "Extra location: Uptown", amountToday: "$18.20", monthly: "$39.00", confirmBy: "Dec 2, 2026 at 10:15 AM PST", newTotal: "$188.00", endDate: "Dec 31, 2026",
   invoiced: "$163.40", paid: "$163.40", credits: "$0.00", balance: "$0.00",
   // two way events: which way it went
   mfaOn: true, billingAccessGranted: true, autoPayOn: false, accountPaused: true, disputeWon: true,
@@ -56,6 +59,9 @@ export const SAMPLE = {
 const M = true, O = false;
 const e = (code, group, name, when, mandatory, build) => ({ code, group, name, when, mandatory, build });
 const L = (d, path) => `${d.appUrl}${path}`;
+// the saved card in words, only when the database knows one (hasCard); never a made up card
+const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
+const cardFacts = (d) => (d.hasCard ? [["Card", cardText(d)]] : []);
 
 export const EMAILS = [
   // ---- notifications: the bell's own words, emailed (daily summary, weekly review, warnings and urgent alerts).
@@ -142,6 +148,10 @@ export const EMAILS = [
   e("P11", "locations", "New number ordered", "a new number is ordered for a location", M, (d) => ({
     tone: "info", subject: `A new number for ${d.location} is ordered`, heading: "Your number is on its way",
     intro: [`We've asked for ${d.phone} for ${d.location}. Every number order is approved by Zella Voice first, and we'll email you when it's connected.`] })),
+  e("P16", "locations", "Number order declined", "a new number ordered for the business is declined or canceled", M, (d) => ({
+    tone: "info", subject: `About the number for ${d.location}`, heading: "This number was not ordered",
+    intro: [`The order for ${d.phone} for ${d.location} did not go ahead, so nothing was bought and nothing is charged for it.`,
+      "You can ask for another number, or forward a number you already have."], button: ["Phone settings", L(d, "/settings/phone")] })),
   e("P12", "locations", "Forwarding verified", "the setup test call to a forwarded location number passes", M, (d) => ({
     tone: "good", subject: `Forwarding for ${d.location} is verified`, heading: "Forwarding works",
     intro: [`Our test call reached ${d.location}, so calls forwarded from ${d.phone} come through to Zella Voice.`], facts: [["Checked", d.time]] })),
@@ -253,13 +263,13 @@ export const EMAILS = [
   // ---- billing (docs/BILLING_EMAILS.md)
   e("A1", "billing_a", "Welcome, payment received", "the first invoice is paid", M, (d) => ({
     tone: "good", subject: `Welcome to Zella Voice: payment of ${d.amount} received`, heading: "Payment received. Welcome aboard",
-    intro: ["Thank you. Your plan is active and your receipt is attached."], facts: [["Plan", d.plan], ["Amount", d.amount], ["Period", d.period]], button: ["View receipt", L(d, "/settings/billing")] })),
+    intro: ["Thank you. Your plan is active."], facts: [["Plan", d.plan], ["Amount", d.amount], ["Period", d.period]], button: ["View your receipt", L(d, "/settings/billing")] })),
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
-    tone: "brand", subject: "Your 5 day trial has started", heading: "Your trial has started",
-    intro: [`Nothing is charged today. Unless you cancel, we will charge card ending ${d.card} ${d.amount} on ${d.trialEnd}.`], facts: [["Trial ends", d.trialEnd], ["First charge", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
+    tone: "brand", subject: "Your trial has started", heading: "Your trial has started",
+    intro: [`Nothing is charged today. Unless you cancel, we will charge ${d.hasCard ? `your ${cardText(d)}` : "the card you saved"} ${d.amount} on ${d.trialEnd}.`], facts: [["Trial ends", d.trialEnd], ["First charge", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", subject: `Your trial ends on ${d.trialEnd}`, heading: "Your trial ends soon",
-    intro: [`On ${d.trialEnd} we will charge card ending ${d.card} ${d.amount} and your plan continues. Nothing to do.`], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`On ${d.trialEnd} we will charge ${d.hasCard ? `your ${cardText(d)}` : "the card you saved"} ${d.amount} and your plan continues. Nothing to do.`], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", subject: `Payment received: ${d.amount}`, heading: "Your plan is active",
     intro: ["Your trial is over and your first payment went through. Thank you."], facts: [["Amount", d.amount], ["Card", `ending ${d.card}`]], button: ["View receipt", L(d, "/settings/billing")] })),
@@ -272,7 +282,7 @@ export const EMAILS = [
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
     tone: "info", subject: `Your plan renews on ${d.renewDate}`, heading: "Your plan renews soon",
-    intro: [`On ${d.renewDate} we will charge card ending ${d.card} about ${d.amount} plus any pay as you go minutes. Nothing to do.`], facts: [["Plan", d.plan], ["Estimated amount", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`On ${d.renewDate} we will charge ${d.hasCard ? `your ${cardText(d)}` : "your saved card"} about ${d.amount} plus any pay as you go minutes.`], facts: [["Plan", d.plan], ["Estimated amount", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", subject: "Your card expires before your next renewal", heading: "Time for a new card",
     intro: [`The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.`], button: ["Update card", L(d, "/settings/billing")] })),
@@ -288,14 +298,14 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", subject: `Invoice ${d.invoice}: ${d.total}`, heading: "Your invoice is ready",
-    intro: [`We will charge card ending ${d.card} on ${d.date}.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
+    intro: [d.hasCard ? `We will charge your ${cardText(d)} for it.` : "You can pay it in Zella Voice, under Settings, Billing."], facts: [["Invoice", d.invoice], ["Issued", d.date], ["Period", d.period]], lines: d.lines, total: d.total,
     button: ["View invoice", L(d, "/settings/billing")], secondary: [["Download PDF", L(d, "/settings/billing")]] })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", subject: `Receipt: ${d.packPrice}`, heading: "Here's your receipt",
     facts: [["For", `${d.packMinutes} minutes pack`], ["Amount", d.packPrice], ["Card", `ending ${d.card}`], ["Date", d.date]], button: ["View receipt", L(d, "/settings/billing")] })),
   e("C3", "billing_c", "Paid", "every successful payment", M, (d) => ({
     tone: "good", subject: `Payment received: ${d.total}`, heading: "Thank you, payment received",
-    facts: [["Invoice", d.invoice], ["Amount", d.total], ["Card", `ending ${d.card}`], ["Date", d.date]], button: ["Download receipt", L(d, "/settings/billing")] })),
+    facts: [["Invoice", d.invoice], ["Amount", d.total], ...cardFacts(d), ["Date", d.date]], button: ["Download receipt", L(d, "/settings/billing")] })),
   e("C4", "billing_c", "Invoice canceled", "an invoice already emailed is canceled", M, (d) => ({
     tone: "info", subject: `Invoice ${d.invoice} was canceled`, heading: "No need to pay this invoice",
     intro: [`Invoice ${d.invoice} was canceled, so you don't need to pay it.`], button: ["Billing history", L(d, "/settings/billing")] })),
@@ -311,11 +321,18 @@ export const EMAILS = [
 
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
     tone: "urgent", subject: `Payment of ${d.total} didn't go through`, heading: "Your payment didn't go through",
-    intro: [`${d.reason} We will try again on ${d.retryDate}. Pay now or update your card to keep your AI receptionist answering.`], facts: [["Amount", d.total], ["Card", `ending ${d.card}`]],
+    intro: [`${d.reason}${d.retryDate ? ` We will try again on ${d.retryDate}.` : ""} Pay now or update your card to keep your AI receptionist answering.`], facts: [["Amount", d.total], ...cardFacts(d)],
     button: ["Pay now", L(d, "/pay")], secondary: [["Update card", L(d, "/settings/billing")]] })),
   e("D2", "billing_d", "Confirm your payment", "the bank asks for confirmation (3D Secure)", M, (d) => ({
     tone: "heads", subject: "Your bank needs you to confirm a payment", heading: "Please confirm your payment",
     intro: [`Your bank asked you to confirm the payment of ${d.total}. It takes a moment on Stripe's secure page.`], button: ["Confirm the payment", L(d, "/pay")] })),
+  e("D8", "billing_d", "Account suspended for payment", "the business is suspended because a payment is overdue", M, (d) => ({
+    tone: "urgent", subject: "Your Zella Voice account is suspended: payment overdue", heading: "Your account is suspended",
+    intro: [`Your Zella Voice account was suspended on ${d.date} because a payment is overdue. ${d.hasFallback ? `Calls go to ${d.fallbackPhone} until it is paid.` : "Callers hear a short message that the business can't take their call right now."}`,
+      "Your data is kept. Pay the overdue invoice and your account is active again."], button: ["Pay now", L(d, "/pay")] })),
+  e("D9", "billing_d", "Account active again", "a suspension for an overdue payment is lifted", M, (d) => ({
+    tone: "good", subject: "Your Zella Voice account is active again", heading: "Your account is active again",
+    intro: [`Your account is active again from ${d.date}. Your AI receptionist is answering calls.`], button: ["Open Zella Voice", L(d, "/")] })),
   e("D3", "billing_d", "Retry failed", "each failed retry", M, (d) => ({
     tone: "urgent", subject: `Payment attempt ${d.attempt} failed`, heading: "We still couldn't take the payment",
     intro: [`${d.reason} Your AI receptionist pauses on ${d.pauseDate} unless the invoice is paid.`], button: ["Pay now", L(d, "/pay")], secondary: [["Update card", L(d, "/settings/billing")]] })),
@@ -324,10 +341,11 @@ export const EMAILS = [
     intro: [`Unless ${d.total} is paid today, calls go to ${d.fallbackPhone} from tomorrow and your AI receptionist stops answering.`], button: ["Pay now", L(d, "/pay")] })),
   e("D5", "billing_d", "Service paused", "5 days after the failed payment", M, (d) => ({
     tone: "urgent", subject: "Your service is paused: payment overdue", heading: "Your AI receptionist is paused",
-    intro: [`Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`], button: ["Pay now", L(d, "/pay")] })),
+    intro: [d.hasFallback ? `Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`
+      : "Callers hear a short message that the business can't take their call right now. Pay now and your AI receptionist answers again within a minute."], button: ["Pay now", L(d, "/pay")] })),
   e("D6", "billing_d", "Payment recovered", "the overdue invoice is paid", M, (d) => ({
     tone: "good", subject: "Payment received: everything is back on", heading: "Welcome back",
-    intro: ["Thank you. Your AI receptionist is answering calls again."], facts: [["Amount", d.total], ["Card", `ending ${d.card}`]], button: ["Download receipt", L(d, "/settings/billing")] })),
+    intro: ["Thank you. Your AI receptionist is answering calls again."], facts: [["Amount", d.total], ...cardFacts(d)], button: ["Download receipt", L(d, "/settings/billing")] })),
   e("D7", "billing_d", "Payment reversed by the bank", "a payment is reversed outside a dispute", M, (d) => ({
     tone: "heads", subject: "Your bank reversed a payment", heading: "A payment was reversed",
     intro: [`Your bank reversed ${d.refund} of a payment. Please check with your bank, or pay the amount again so your plan stays active.`], button: ["Billing settings", L(d, "/settings/billing")] })),
@@ -362,16 +380,56 @@ export const EMAILS = [
     intro: [d.accountPaused ? `Your account was paused because an invoice is unpaid. Calls go to ${d.fallbackPhone} until it is settled.` : "Your account is active again and your AI receptionist is answering calls."],
     button: d.accountPaused ? ["Pay now", L(d, "/pay")] : ["Open Zella Voice", L(d, "/")] })),
 
+  // paid extra locations and numbers (sql/zella_location_number_billing.sql, owner decision AA24). Dates and times are
+  // written in the business's own time zone by the database (AA21).
+  e("E10", "billing_e", "Please confirm a charge", "a paid extra location or number is approved and waits for the owner's confirmation", M, (d) => ({
+    tone: "heads", subject: `Please confirm a charge of ${d.amountToday}`, heading: "Please confirm this charge",
+    intro: [`${d.what} was approved for ${d.business}. To add it, confirm the charge in Zella Voice. Nothing is charged until you confirm.`],
+    facts: [["For", d.what], ["Charged today", `${d.amountToday} for the rest of this billing period`], ["Then", `${d.monthly} a month on each bill`], ["Confirm by", d.confirmBy]],
+    outro: ["After that time, ask for a fresh amount in the app before you confirm."], button: ["Review and confirm", L(d, "/settings/billing")] })),
+  e("E11", "billing_e", "Added to your plan", "the paid invoice adds an extra location or number", M, (d) => ({
+    tone: "good", subject: `${d.what} is added to your plan`, heading: "Added to your plan",
+    intro: [`${d.what} is now on your plan. It is on every monthly bill from now on.`],
+    facts: [["Added", d.what], ["Price", `${d.monthly} a month`], ["New monthly total", `${d.newTotal} before any pay as you go minutes`], ["Date", d.date]],
+    button: ["Billing settings", L(d, "/settings/billing")] })),
+  e("E12", "billing_e", "Ends at the end of this period", "a paid extra location is closed or an extra number is released", M, (d) => ({
+    tone: "info", subject: `${d.what} ends on ${d.endDate}`, heading: "This charge is ending",
+    intro: [`${d.what} stays on your plan until ${d.endDate}, the end of this billing period. It is not on your bills after that.`,
+      "Nothing is refunded for the days left in this period."],
+    button: ["Billing settings", L(d, "/settings/billing")] })),
+  e("E13", "billing_e", "Nothing was added", "a paid extra location or number waited 7 days without payment", M, (d) => ({
+    tone: "info", subject: "Nothing was added to your plan", heading: "Nothing was added",
+    intro: [`${d.what} was approved for ${d.business}, but its payment was not completed by ${d.date}. Nothing was added and nothing is owed for it.`,
+      "Any unpaid invoice for it is canceled. You can ask for it again at any time."],
+    button: ["Billing settings", L(d, "/settings/billing")] })),
+
+  e("E14", "billing_e", "Plan changed by Zella Voice", "Zella Voice saves a new version of a paying business's plan", M, (d) => ({
+    tone: "info", subject: "Zella Voice changed your plan", heading: "Your plan changed",
+    intro: [`Zella Voice saved a new version of your plan. It applies from ${d.priceDate}.`],
+    facts: [["Price before", d.oldValue], ["Price now", d.newValue], ["Allowance before", d.allowanceBefore], ["Allowance now", d.allowanceAfter]],
+    button: ["Billing settings", L(d, "/settings/billing")] })),
+  e("E15", "billing_e", "Discount on your plan", "Zella Voice puts a discount on the plan fee", M, (d) => ({
+    tone: "good", subject: `A ${d.percent} discount is on your plan`, heading: "A discount is on your plan",
+    intro: [`From ${d.date}, your plan fee is ${d.percent} lower. The discount is on the plan fee only, not on add ons or usage.`],
+    button: ["Billing settings", L(d, "/settings/billing")] })),
   e("F1", "billing_f", "80% of minutes used", "minutes reach 80% of the plan", O, (d) => ({
     tone: "heads", subject: "You've used 80% of this month's minutes", heading: "Your AI receptionist has been busy",
     intro: [`${d.minutesUsed} of ${d.minutesIncluded} minutes are used with ${d.daysLeft} days to go. Every call is still answered.`],
     facts: [["Options", "A minutes pack, auto reload or an upgrade"]], button: ["Add minutes", L(d, "/settings/billing")] })),
   e("F2", "billing_f", "Minutes used up", "minutes reach 100% of the plan", M, (d) => ({
-    tone: "heads", subject: "This month's minutes are used up", heading: "Every call is still being answered",
-    intro: [`New minutes are charged at ${d.rate} a minute, up to your monthly limit of ${d.limit}. Calls in progress are never cut off.`], button: ["Add minutes", L(d, "/settings/billing")] })),
+    // what happens next follows the owner's own choice at 100% (pay as you go, stop, or auto reload)
+    tone: "heads", subject: "This month's minutes are used up", heading: d.overageMode === "stop" ? "This month's minutes are used up" : "Every call is still being answered",
+    intro: [d.overageMode === "pay_as_you_go" ? `New minutes are charged at ${d.rate} a minute, up to your monthly limit of ${d.limit}. Calls in progress are never cut off.`
+      : d.overageMode === "auto_top_up" ? "Auto reload adds a minutes pack when you need one, and you get a receipt each time. Calls in progress are never cut off."
+      : `You chose to stop at your plan's minutes, so nothing extra is charged. ${({ take_message: "Your AI receptionist still answers new calls and takes a message for you.",
+          forward_to_business: "New calls go to your business number.", voicemail_only: "New callers can leave a voicemail." })[d.fallbackChoice] ?? "New calls follow the choice in your billing settings."} Calls in progress are never cut off.`],
+    button: ["Add minutes", L(d, "/settings/billing")] })),
   e("F3", "billing_f", "Pack purchased", "a pack is paid", M, (d) => ({
-    tone: "good", subject: `${d.packMinutes} minutes added`, heading: "Minutes added",
-    facts: [["Pack", `${d.packMinutes} minutes`], ["Amount", d.packPrice], ["Card", `ending ${d.card}`]], button: ["View receipt", L(d, "/settings/billing")] })),
+    // the pack's own unit (minutes, texts or emails); a pack Zella Voice added costs nothing and names no card
+    tone: "good", subject: `${d.packQuantity} ${d.packUnit} added`, heading: `${d.packUnit.charAt(0).toUpperCase()}${d.packUnit.slice(1)} added`,
+    intro: d.addedBy === "Zella Voice" ? ["Zella Voice added these to your account. There is nothing to pay."] : [],
+    facts: d.addedBy === "Zella Voice" ? [["Pack", `${d.packQuantity} ${d.packUnit}`], ["Date", d.date]]
+      : [["Pack", `${d.packQuantity} ${d.packUnit}`], ["Amount", d.packPrice], ...cardFacts(d), ["Date", d.date]], button: ["View receipt", L(d, "/settings/billing")] })),
   e("F4", "billing_f", "Auto reload charged", "auto reload succeeds", M, (d) => ({
     tone: "good", subject: `Topped up: ${d.packMinutes} minutes added`, heading: "Topped up automatically",
     intro: [`Every caller got an answer. ${d.packPrice} charged; ${d.limitLeft} left of your ${d.limit} monthly limit.`], button: ["View receipt", L(d, "/settings/billing")] })),
