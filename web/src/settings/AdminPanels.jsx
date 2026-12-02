@@ -13,6 +13,10 @@ import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Missin
 import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
+import AccessRequests from "../admin/AccessRequests";
+import GuardDialog from "../admin/GuardDialog";
+import LiveSwitches from "../admin/LiveSwitches";
+import AiModelGate from "../admin/AiModelGate";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
 
 
@@ -285,16 +289,25 @@ export function SettingNumber({ me, keyName, label, current, hint }) {
 
 export function PlatformRoles({ me }) {
   const state = useAsync(() => call("roles_get"), []);
-  return <LoadState state={state}>{(d) => <RoleMatrix data={d} reload={state.reload} canEdit={d.canEdit && can(me, "roles.manage")} />}</LoadState>;
+  return <LoadState state={state}>{(d) => (
+    <>
+      <RoleMatrix data={d} reload={state.reload} canEdit={d.canEdit && can(me, "roles.manage")} />
+      <AccessRequests kind="role_permissions" catalog={d.catalog} onChanged={state.reload} />
+    </>
+  )}</LoadState>;
 }
 
 function RoleMatrix({ data, reload, canEdit }) {
   const initial = Object.fromEntries(data.roles.map((r) => [r.key, r.permissions]));
   const form = useForm(initial);
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState("");
+  const changed = data.roles.filter((r) => !r.fixed && JSON.stringify([...form.values[r.key]].sort()) !== JSON.stringify([...initial[r.key]].sort()));
   const toggle = (role, perm) => form.setValues((v) => ({ ...v, [role]: v[role].includes(perm) ? v[role].filter((p) => p !== perm) : [...v[role], perm] }));
   return (
-    <Card title="Permission matrix" sub="Zella Voice owner and super admin are fixed. The five restricted roles only get what is ticked. Checked on the server for every action.">
-      {!canEdit && <Banner tone="warn">Only a Zella Voice owner can change role permissions.</Banner>}
+    <Card title="Permission matrix" sub="Zella Voice owner and super admin are fixed. The five restricted roles only get what is ticked. Checked on the server for every action. A change applies once a second person approves it.">
+      {!canEdit && <Banner tone="warn">Only a Zella Voice owner can ask to change role permissions.</Banner>}
+      <Banner tone="success">{asked}</Banner>
       <div className="zs-table-wrap" tabIndex={0}>
         <table className="zs-matrix">
           <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.key}>{r.label}<br /><small className="zs-muted">{r.admins} admin{r.admins === 1 ? "" : "s"}</small></th>)}</tr></thead>
@@ -308,12 +321,23 @@ function RoleMatrix({ data, reload, canEdit }) {
           </tbody>
         </table>
       </div>
-      {canEdit && <SaveBar form={form} onSave={() => form.save(async (v) => {
-        for (const r of data.roles.filter((x) => !x.fixed)) {
-          if (JSON.stringify([...v[r.key]].sort()) !== JSON.stringify([...initial[r.key]].sort())) await call("roles_save", { role: r.key, permissions: v[r.key] });
-        }
-        reload();
-      })} />}
+      {canEdit && (
+        <div className="ic-actions">
+          <button type="button" className="owner-secondary-button" disabled={!changed.length} onClick={() => form.setValues(initial)}>Discard changes</button>
+          <button type="button" className="owner-primary-button" disabled={!changed.length} onClick={() => setAsking(true)}>Ask for approval</button>
+        </div>
+      )}
+      {asking && (
+        <GuardDialog title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
+          onConfirm={async ({ reason }) => {
+            for (const r of changed) await call("roles_request", { role: r.key, permissions: form.values[r.key], reason });
+            setAsked(`Asked for ${changed.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
+            form.setValues(initial);
+            reload();
+          }}>
+          <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>
+        </GuardDialog>
+      )}
     </Card>
   );
 }
@@ -546,7 +570,7 @@ export function BillingConfig({ me }) {
 
 /* ---------------- 6. AI ---------------- */
 
-export function AiProviders({ me }) {
+export function AiProviders() {
   const state = useAsync(() => Promise.all([call("platform_settings_list"), call("platform_status"), supabase.rpc("zella_platform_health_summary").then((r) => r.data ?? null)]), []);
   return (
     <LoadState state={state}>{([s, status, health]) => {
@@ -562,9 +586,8 @@ export function AiProviders({ me }) {
               ...((health?.providers ?? []).map((p) => [`${p.provider} health`, `${p.ok ? "OK" : "Failing"}, checked ${when(p.checked_at)}`]))]} />
             {!(health?.providers ?? []).length && <p className="zs-muted">No provider health checks have run yet (they run once provider checks are switched on).</p>}
           </Card>
-          {["voice_llm_provider", "voice_llm_model", "call_intel_model", "knowledge_ai_model"].map((k) => row(k) && (
-            <SettingText key={k} me={me} row={row(k)} />
-          ))}
+          {/* E4: chosen from the owner's allowed list, applied after a passing evaluation and an owner's approval */}
+          <AiModelGate />
           <Needs title="Usage, costs and errors per AI provider aren't collected yet." have="AI tool calls and their results are recorded per business." />
         </>
       );
@@ -1307,8 +1330,10 @@ export function SystemConfig() {
   return (
     <LoadState state={state}>{(d) => (
       <>
-        <Card title="Feature switches" sub="Read only here. They're switched on at go live in order (n8n/GO LIVE.md).">
-          <Table rowKey={(f) => f.key} rows={d.flags} columns={[["Switch", (f) => <code>{f.key}</code>], ["State", (f) => <Pill tone={f.on ? "success" : ""}>{f.on ? "On" : "Off"}</Pill>], ["Changed", (f) => when(f.updated_at)]]} />
+        {/* D2 and R2: off by one person with a reason, on by two people, and per business message only */}
+        <LiveSwitches />
+        <Card title="Every feature setting" sub="Read only list of every on and off setting. Change them above, or on their own owner only pages (payments, data purges).">
+          <Table rowKey={(f) => f.key} rows={d.flags} columns={[["Setting", (f) => <code>{f.key}</code>], ["State", (f) => <Pill tone={f.on ? "success" : ""}>{f.on ? "On" : "Off"}</Pill>], ["Changed", (f) => when(f.updated_at)]]} />
         </Card>
         <Card title="Change history">
           <Table rowKey={(h) => h.created_at + h.action} rows={d.history} empty="No configuration changes recorded yet." columns={[["When", (h) => when(h.created_at)], ["Change", (h) => words(h.action.replace(/\./g, " "))],

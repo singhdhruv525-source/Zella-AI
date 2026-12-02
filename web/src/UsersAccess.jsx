@@ -11,13 +11,15 @@ import { friendlyError } from "./admin/adminOps";
 import { SIGNED_OUT_EVERYWHERE, needsFreshCode, signedOutText } from "./adminAccess";
 import { verifyMfaCode } from "./mfa";
 import SecurityRefusals from "./settings/panels/SecurityRefusals";
+import { RESTRICTED, ROLE_LABELS } from "./copy/adminRoles";
+import AccessRequests from "./admin/AccessRequests";
+import GuardDialog from "./admin/GuardDialog";
 
-const ROLE_LABELS = {
-  zella_owner: "Zella Voice owner", super_admin: "Super admin", platform_operations: "Platform operations",
-  billing_admin: "Billing admin", support_admin: "Support admin", security_admin: "Security admin", read_only_admin: "Read only admin",
-};
 // What each restricted role can do is set in Settings > Users, roles & access > Platform roles.
-const RESTRICTED = ["platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin"];
+// C2: a new admin starts read only, so it comes first; Super admin last, and it needs a reason. The owner role is never
+// chosen here: it is asked for on an existing admin and a second person approves it (R1).
+const INVITE_ROLES = ["read_only_admin", ...RESTRICTED.filter((r) => r !== "read_only_admin"), "super_admin"];
+const NEW_INVITE = { email: "", role: "read_only_admin", reason: "", canApprove: false };
 
 // What a role may do, in words, from the server's own role definitions (roles_get: the permission catalog and each
 // restricted role's permissions). The owner and super admin rules match the server's check in owner-provision-business.
@@ -40,7 +42,9 @@ export default function UsersAccess() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [inviting, setInviting] = useState(false);
-  const [invite, setInvite] = useState({ email: "", role: "super_admin" });
+  const [invite, setInvite] = useState(NEW_INVITE);
+  const [ownerAsk, setOwnerAsk] = useState(null);   // the admin an owner asks to make an owner
+  const [requestsKey, setRequestsKey] = useState(0);
   const [confirm, setConfirm] = useState(null);
   // { retry, code, error }: the server asked for a new authenticator code before this change (ACC-19)
   const [fresh, setFresh] = useState(null);
@@ -101,8 +105,9 @@ export default function UsersAccess() {
   async function submitInvite(event) {
     event.preventDefault();
     if (busy || checkEmail(invite.email, { required: true })) return;
+    if (invite.role === "super_admin" && invite.reason.trim().length < 3) return;
     const label = ROLE_LABELS[invite.role] ?? invite.role;
-    await run("admin_invite", { ...invite, email: invite.email.trim() }, (r) =>
+    await run("admin_invite", { ...invite, email: invite.email.trim(), reason: invite.reason.trim() }, (r) =>
       r.resent
         ? `Invitation reemailed to ${r.email}. Their existing role was not changed.`
         : r.invited
@@ -110,7 +115,7 @@ export default function UsersAccess() {
         : `${r.email} already had a Zella Voice login and can now use the admin dashboard as ${label}.`,
     () => {
       setInviting(false);
-      setInvite({ email: "", role: "super_admin" });
+      setInvite(NEW_INVITE);
     });
   }
 
@@ -165,18 +170,28 @@ export default function UsersAccess() {
             <label className="owner-field">
               <span>Role</span>
               <select value={invite.role} onChange={(e) => setInvite({ ...invite, role: e.target.value })}>
-                <option value="super_admin">Super admin: manages businesses and setup</option>
-                <option value="zella_owner">Zella Voice owner: also manages admins</option>
-                {RESTRICTED.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}: only the permissions set for this role</option>)}
+                {INVITE_ROLES.map((r) => <option key={r} value={r}>{r === "super_admin" ? "Super admin: manages businesses and setup (needs a reason)" : `${ROLE_LABELS[r]}: only the permissions set for this role`}</option>)}
               </select>
             </label>
+            {invite.role === "super_admin" && (
+              <label className="owner-field">
+                <span>Why they need Super admin *</span>
+                <textarea rows={2} maxLength={300} required value={invite.reason} onChange={(e) => setInvite({ ...invite, reason: e.target.value })} />
+                <small className="op-muted">Kept in the audit log and reviewed every quarter.</small>
+              </label>
+            )}
+            <label className="owner-field us-check">
+              <span><input type="checkbox" checked={invite.canApprove} onChange={(e) => setInvite({ ...invite, canApprove: e.target.checked })} /> Can approve other admins&apos; requests</span>
+              <small className="op-muted">An approving admin can say yes to a request someone else made: a new owner, role permissions, a live switch on. Never their own.</small>
+            </label>
           </div>
+          <p className="wiz-note op-gap">To make someone a Zella Voice owner, add them with another role first, then use Ask to make owner. A second person approves it.</p>
           <p className="wiz-note op-gap" role="status" aria-live="polite" data-role-explanation>
             <strong>{ROLE_LABELS[invite.role]}:</strong> {roleExplanation(invite.role, roles)}
           </p>
           <div className="ic-actions">
             <button type="button" className="owner-secondary-button" onClick={() => setInviting(false)} disabled={busy}>Cancel</button>
-            <button type="submit" className="owner-primary-button" disabled={busy || !invite.email.trim()}>
+            <button type="submit" className="owner-primary-button" disabled={busy || !invite.email.trim() || (invite.role === "super_admin" && invite.reason.trim().length < 3)}>
               {busy ? "Adding…" : "Add admin"}
             </button>
           </div>
@@ -217,9 +232,16 @@ export default function UsersAccess() {
       {confirm && (
         <div className="ic-warning op-gap">
           <span>{confirm.message}{confirm.role ? ` ${roleExplanation(confirm.role, roles)}` : ""}</span>
+          {confirm.needsReason && (
+            <label className="owner-field">
+              <span>Why they need Super admin (kept in the audit log)</span>
+              <textarea rows={2} maxLength={300} value={confirm.reason ?? ""} onChange={(e) => setConfirm({ ...confirm, reason: e.target.value })} />
+            </label>
+          )}
           <div>
             <button type="button" className="owner-secondary-button op-small" onClick={() => setConfirm(null)} disabled={busy}>Cancel</button>
-            <button type="button" className="owner-primary-button op-small" onClick={confirm.run} disabled={busy}>
+            <button type="button" className="owner-primary-button op-small" onClick={() => confirm.run(confirm.reason?.trim() ?? "")}
+              disabled={busy || (confirm.needsReason && (confirm.reason ?? "").trim().length < 3)}>
               {busy ? "Saving…" : confirm.label}
             </button>
           </div>
@@ -253,23 +275,37 @@ export default function UsersAccess() {
                           setConfirm({
                             message: `Change ${a.email} to ${ROLE_LABELS[role]}? ${SIGNED_OUT_EVERYWHERE}`,
                             role,
+                            needsReason: role === "super_admin",
                             label: "Change role",
-                            run: () => run("admin_update", { userId: a.user_id, role }, (r) => `${a.email} is now a ${ROLE_LABELS[role]}. ${signedOutText(r)}`.trim()),
+                            run: (reason) => run("admin_update", { userId: a.user_id, role, reason }, (r) => `${a.email} is now a ${ROLE_LABELS[role]}. ${signedOutText(r)}`.trim()),
                           });
                         }}
                       >
-                        <option value="super_admin">Super admin</option>
-                        <option value="zella_owner">Zella Voice owner</option>
-                        {RESTRICTED.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                        {a.role === "zella_owner" && <option value="zella_owner">Zella Voice owner</option>}
+                        {INVITE_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                       </select>
                     ) : (
                       ROLE_LABELS[a.role] ?? a.role
                     )}
+                    {a.can_approve && a.is_active && <> <Pill tone="neutral">Approver</Pill></>}
                   </td>
                   <td><Pill tone={a.is_active ? "success" : "neutral"}>{a.is_active ? "Active" : "Removed"}</Pill></td>
                   <td>{a.last_sign_in_at ? timeAgo(a.last_sign_in_at) : "Never"}</td>
                   <td>{formatDate(a.created_at)}</td>
                   <td>
+                    {isOwner && !a.isYou && a.is_active && a.role !== "zella_owner" && (
+                      <button type="button" className="op-link us-action" disabled={busy} onClick={() => setOwnerAsk(a)}>Ask to make owner</button>
+                    )}
+                    {isOwner && !a.isYou && a.is_active && (
+                      <button type="button" className="op-link us-action" disabled={busy}
+                        onClick={() => setConfirm({
+                          message: a.can_approve ? `Stop ${a.email} approving other admins' requests?` : `Let ${a.email} approve other admins' requests (a new owner, role permissions, a live switch on)? Never their own.`,
+                          label: a.can_approve ? "Stop approving" : "Make approver",
+                          run: () => run("admin_update", { userId: a.user_id, canApprove: !a.can_approve }, () => a.can_approve ? `${a.email} can no longer approve requests.` : `${a.email} can now approve other admins' requests.`),
+                        })}>
+                        {a.can_approve ? "Stop approving" : "Make approver"}
+                      </button>
+                    )}
                     {isOwner && !a.isYou && (
                       <button
                         type="button"
@@ -308,6 +344,19 @@ export default function UsersAccess() {
           <span>Zella Voice always keeps at least one active owner, and nobody can change their own access.</span>
         </div>
       </section>
+
+      {ownerAsk && (
+        <GuardDialog title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
+          onConfirm={async ({ reason }) => {
+            await callOwnerFunction("admin_owner_request", { userId: ownerAsk.user_id, reason });
+            setNotice(`Asked. ${ownerAsk.email} becomes an owner once another owner or an approving admin approves it. Nothing has changed yet.`);
+            setRequestsKey((k) => k + 1);
+          }}>
+          <p>An owner can add and remove admins and change what every role may do. Another owner or an approving admin has to approve this; you can&apos;t approve it yourself.</p>
+        </GuardDialog>
+      )}
+
+      <AccessRequests catalog={roles?.catalog} refreshKey={requestsKey} onChanged={load} />
 
       <SecurityRefusals />
     </section>

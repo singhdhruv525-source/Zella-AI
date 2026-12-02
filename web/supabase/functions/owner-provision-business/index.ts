@@ -2167,10 +2167,16 @@ async function findUserByEmail(admin: SupabaseClient, email: string) {
 }
 
 async function adminsList(admin: SupabaseClient, userId: string) {
-  const { data, error } = await admin
+  // can_approve (an approving admin, R1) arrives with sql/zella_admin_access_safety.sql; before it, the list reads without it
+  let { data, error } = await admin
     .from("platform_admins")
-    .select("user_id, role, is_active, created_by, created_at")
+    .select("user_id, role, is_active, can_approve, created_by, created_at")
     .order("created_at", { ascending: true });
+  if (error && /can_approve/.test(error.message ?? "")) {
+    const older = await admin.from("platform_admins").select("user_id, role, is_active, created_by, created_at").order("created_at", { ascending: true });
+    data = (older.data ?? []).map((r) => ({ ...r, can_approve: false }));
+    error = older.error;
+  }
   if (error) throw error;
 
   const rows = data ?? [];

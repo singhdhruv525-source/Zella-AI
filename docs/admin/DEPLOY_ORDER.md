@@ -35,6 +35,21 @@ from there would replace the seeded colors.
 
 Before steps 2, 3 and 5, the pages that need them say they need the latest Zella Voice update; nothing shows a false zero.
 
+## Admin safety (owner decisions C2, R1, R2, D2, E4; 2 Dec 2026)
+
+Each step needs its own approval. None of them turns a switch on or changes a setting's value.
+
+1. Apply `sql/zella_admin_access_safety.sql`. From then on the server can't grant the owner role, Super admin
+   without a reason, an approver, or a matrix change by writing the tables directly.
+2. Apply `sql/zella_live_switches.sql` (needs step 1). The spam automation page can no longer switch its alerts on
+   alone; that becomes a request on Live switches.
+3. Apply `sql/zella_ai_model_gate.sql`. The model settings can then only change through a request with a passing
+   evaluation; there is no evaluation runner yet, so none can apply.
+4. Deploy `owner-provision-business`. Adding or changing an admin goes through `zella_admin_access_set`, so it fails
+   closed ("needs a database update") if step 1 isn't applied; the Live switches and AI model panels say the same
+   before steps 2 and 3.
+5. Deploy the web app.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
