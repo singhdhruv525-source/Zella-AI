@@ -43,7 +43,8 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_location_lifecycle.sql and sql/zella_live_switches.sql first';
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
-    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
+       and not (f.sig = 'public.zella_location_go_live_steps(uuid)' and md5(pg_get_functiondef(f.sig::regprocedure)) = '64a80c1d2541c9f00f753188e52a05c0') then   -- sql/zella_location_numbers.sql's
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -87,8 +88,12 @@ alter table public.location_test_calls enable row level security;
 revoke all on table public.location_test_calls from public, anon, authenticated;
 
 -- the ten steps; server helper (callers authorize first)
+-- created here unless sql/zella_location_numbers.sql already changed it (running this file again keeps that version)
+do $outer$ begin
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_location_go_live_steps(uuid)'))) = '64a80c1d2541c9f00f753188e52a05c0' then return; end if;
+  execute $sql$
 create or replace function public.zella_location_go_live_steps(p_location uuid)
-returns jsonb language plpgsql stable security definer set search_path = public as $$
+returns jsonb language plpgsql stable security definer set search_path = public as $fn$
 declare l public.locations; v_text text; v_staff integer; v_tc text; v jsonb; s jsonb := '[]';
 begin
   select * into l from public.locations where id = p_location;
@@ -119,7 +124,9 @@ begin
   s := s || jsonb_build_object('step', 'owner_signoff', 'blocking', true, 'state',
           case when exists (select 1 from public.location_go_live_checks c where c.location_id = l.id and c.step = 'owner_signoff') then 'done' else 'to_do' end);
   return s;
-end $$;
+end $fn$;
+$sql$;
+end $outer$;
 revoke all on function public.zella_location_go_live_steps(uuid) from public, anon, authenticated;
 
 create or replace function public.zella_location_go_live_state(p_location uuid)

@@ -1,0 +1,185 @@
+-- Zella Voice: each location's number choice (COM-11, LO2, LO3, AA1, AP6, design "Add a location" step 3).
+-- A location gets its own number one of two ways, never Main's number:
+--   new:     a new Zella Voice number, ordered through the existing number orders (sql/zella_number_orders.sql): a
+--            platform admin with telephony.manage places the request for a chosen number (zella_location_number_order),
+--            and it is approved there by the Zella Voice owner (zella_number_order_decide). Nothing is bought here. When
+--            the ordered number is added to the business, it lands at this location (trigger zella_location_chosen_number).
+--   forward: the location's own existing number, forwarded; it is "not verified" until the location's setup test call
+--            passes (zella_location_test_call_result, AA6), and the go-live number step stays to do until then.
+-- Purpose:
+--   1. location_number_choices: one per location (composite keys, TEN-5), status waiting_for_order, ordered, assigned,
+--      forward_unverified, forward_verified. Audited.
+--   2. zella_location_number_choose(location, mode, forward_number, reason): the business's owner or admin, or a platform
+--      admin with businesses.manage and a reason; US numbers only for forwarding.
+--   3. zella_location_add_with_number(business, name, time_zone, address, copy_from, mode, forward_number, reason): adds
+--      the location (zella_location_add) and records the choice in one transaction; for a paid extra (a request) the
+--      number is chosen after approval and the result says so.
+--   4. zella_location_number_order(location, number, reason, key): the order request, linked to the choice.
+--   5. zella_location_go_live_steps (sql/zella_location_go_live.sql), by exact text replacement: the number step is done
+--      only when the location has an active number and no forwarding still waits for its test call.
+-- Version guard (DB-3): zella_location_go_live_steps must be sql/zella_location_go_live.sql's version or this file's
+-- (archived first); new functions absent or this file's. Safe to run twice. Verify: tests/location_numbers/run.sh.
+-- Rollback: sql/rollback/zella_location_numbers_rollback.sql. Needs the owner's approval before production (NN-4).
+begin;
+
+do $$
+declare f record; d text;
+  owned constant jsonb := '{
+    "public.zella_location_number_choose(uuid,text,text,text)": "90e4bc279a97d6118279488c18d4a635",
+    "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "6d7a0a3be00f6bd369fefe4440227e97",
+    "public.zella_location_chosen_number_trg()": "be23cadf5e9943a9f9d40d3b0bafaef9",
+    "public.zella_location_forward_verified_trg()": "6470f5c0c87bc45877eecb84b868588b"
+  }';
+begin
+  if to_regprocedure('public.zella_location_go_live_steps(uuid)') is null or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is null
+     or to_regclass('public.zella_function_archive') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_location_go_live.sql and sql/zella_number_orders.sql first';
+  end if;
+  d := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
+  if md5(d) not in ('34ff4fad6c3d316dbcdd27c50ea2b633', '64a80c1d2541c9f00f753188e52a05c0') then
+    raise exception 'VERSION_MISMATCH: zella_location_go_live_steps is not a version this file was written for';
+  end if;
+  if md5(d) = '34ff4fad6c3d316dbcdd27c50ea2b633' then
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_location_numbers', 'public.zella_location_go_live_steps(uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
+  end if;
+  for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
+      raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
+    end if;
+  end loop;
+end $$;
+
+create table if not exists public.location_number_choices (
+  business_id uuid not null,
+  location_id uuid not null,
+  mode text not null check (mode in ('new', 'forward')),
+  status text not null check (status in ('waiting_for_order', 'ordered', 'assigned', 'forward_unverified', 'forward_verified')),
+  e164 text check (e164 is null or e164 ~ '^\+1[2-9][0-9]{9}$'),
+  number_order_id uuid references public.number_orders (id),
+  chosen_by uuid not null,
+  reason text check (reason is null or length(reason) <= 300),
+  verified_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (location_id),
+  constraint location_number_choices_location_fkey foreign key (business_id, location_id) references public.locations (business_id, id),
+  constraint location_number_choices_shape check ((mode = 'new') = (status in ('waiting_for_order', 'ordered', 'assigned'))
+                                                 and (mode <> 'forward' or e164 is not null))
+);
+comment on table public.location_number_choices is 'Zella Voice how each location gets its own number: a new number order or its own number forwarded (sql/zella_location_numbers.sql)';
+create index if not exists location_number_choices_e164_idx on public.location_number_choices (e164) where e164 is not null;
+create index if not exists location_number_choices_business_idx on public.location_number_choices (business_id);
+alter table public.location_number_choices enable row level security;
+revoke all on table public.location_number_choices from public, anon, authenticated;
+
+create or replace function public.zella_location_number_choose(p_location uuid, p_mode text, p_forward_number text default null, p_reason text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare l public.locations; a jsonb; v_e164 text; v_old jsonb; v_status text;
+begin
+  select * into l from public.locations where id = p_location;
+  if l.id is null then raise exception 'NOT_ALLOWED'; end if;
+  a := public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
+  if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
+  if p_mode not in ('new', 'forward') then raise exception 'BAD_CHOICE'; end if;
+  if p_mode = 'forward' then
+    v_e164 := regexp_replace(coalesce(p_forward_number, ''), '[\s().-]', '', 'g');
+    if v_e164 ~ '^[2-9][0-9]{9}$' then v_e164 := '+1' || v_e164; end if;
+    if v_e164 !~ '^\+1[2-9][0-9]{9}$' then raise exception 'INVALID_NUMBER'; end if;
+    if exists (select 1 from public.business_phone_numbers n where n.e164 = v_e164 and n.business_id <> l.business_id) then raise exception 'NUMBER_IN_USE'; end if;
+    if exists (select 1 from public.location_number_choices c where c.e164 = v_e164 and c.location_id <> l.id) then raise exception 'NUMBER_IN_USE'; end if;
+  end if;
+  select to_jsonb(c) into v_old from public.location_number_choices c where c.location_id = l.id for update;
+  if v_old ->> 'status' in ('ordered', 'assigned') then raise exception 'NUMBER_ALREADY_ORDERED'; end if;
+  v_status := case when p_mode = 'new' then 'waiting_for_order' else 'forward_unverified' end;
+  insert into public.location_number_choices (business_id, location_id, mode, status, e164, chosen_by, reason)
+  values (l.business_id, l.id, p_mode, v_status, v_e164, auth.uid(), a ->> 'reason')
+  on conflict (location_id) do update set mode = excluded.mode, status = excluded.status, e164 = excluded.e164, number_order_id = null,
+    chosen_by = excluded.chosen_by, reason = excluded.reason, verified_at = null, updated_at = now();
+  perform public.zella_actor_audit(auth.uid(), 'location.number_chosen', 'location', l.id, l.business_id,
+    case when v_old is not null then jsonb_build_object('mode', v_old ->> 'mode', 'status', v_old ->> 'status') end,
+    jsonb_build_object('mode', p_mode, 'status', v_status, 'forwarded', v_e164 is not null, 'by', a ->> 'kind', 'reason', a ->> 'reason'));
+  return jsonb_build_object('location_id', l.id, 'mode', p_mode, 'status', v_status, 'e164', v_e164);
+end $$;
+revoke all on function public.zella_location_number_choose(uuid, text, text, text) from public, anon;
+grant execute on function public.zella_location_number_choose(uuid, text, text, text) to authenticated;
+
+create or replace function public.zella_location_add_with_number(p_business uuid, p_name text, p_time_zone text, p_address jsonb, p_copy_from uuid,
+                                                                 p_number_mode text, p_forward_number text, p_reason text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r jsonb;
+begin
+  if p_number_mode is null or p_number_mode not in ('new', 'forward') then raise exception 'BAD_CHOICE'; end if;
+  r := public.zella_location_add(p_business, p_name, p_time_zone, p_address, p_copy_from, p_reason);
+  if r ->> 'result' = 'added' then
+    return r || jsonb_build_object('number', public.zella_location_number_choose((r ->> 'location_id')::uuid, p_number_mode, p_forward_number, p_reason));
+  end if;
+  return r || jsonb_build_object('number', 'choose_after_approval');
+end $$;
+revoke all on function public.zella_location_add_with_number(uuid, text, text, jsonb, uuid, text, text, text) from public, anon;
+grant execute on function public.zella_location_add_with_number(uuid, text, text, jsonb, uuid, text, text, text) to authenticated;
+
+-- a platform admin with telephony.manage requests the number; the number order desk's approval rule decides (AA1)
+create or replace function public.zella_location_number_order(p_location uuid, p_number text, p_reason text, p_key uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare c public.location_number_choices; o jsonb;
+begin
+  if auth.uid() is null or not public.zella_admin_can('telephony.manage') or not public.zella_mfa_satisfied() then raise exception 'NOT_ALLOWED'; end if;
+  select * into c from public.location_number_choices where location_id = p_location for update;
+  if c.location_id is null or c.mode <> 'new' then raise exception 'NO_NEW_NUMBER_CHOSEN'; end if;
+  if c.status <> 'waiting_for_order' then raise exception 'NUMBER_ALREADY_ORDERED'; end if;
+  if regexp_replace(coalesce(p_number, ''), '[\s()-]', '', 'g') !~ '^\+1[2-9][0-9]{9}$' then raise exception 'INVALID_NUMBER'; end if;
+  o := public.zella_number_order_request(auth.uid(), 'purchase', p_number, c.business_id, null, p_reason, p_key);
+  update public.location_number_choices set status = 'ordered', number_order_id = (o ->> 'id')::uuid, e164 = o ->> 'e164', updated_at = now() where location_id = c.location_id;
+  perform public.zella_actor_audit(auth.uid(), 'location.number_ordered', 'location', c.location_id, c.business_id, null,
+    jsonb_build_object('number_order_id', o ->> 'id', 'location_id', c.location_id, 'reason', btrim(p_reason)));
+  return jsonb_build_object('location_id', c.location_id, 'status', 'ordered', 'number_order_id', o ->> 'id', 'order_status', o ->> 'status');
+end $$;
+revoke all on function public.zella_location_number_order(uuid, text, text, uuid) from public, anon;
+grant execute on function public.zella_location_number_order(uuid, text, text, uuid) to authenticated;
+
+-- the ordered number lands at its location (fires before zella_location_fill: chosen_number < fill)
+create or replace function public.zella_location_chosen_number_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare c public.location_number_choices;
+begin
+  if new.location_id is not null then return new; end if;
+  select * into c from public.location_number_choices where business_id = new.business_id and e164 = new.e164 and status = 'ordered' for update;
+  if c.location_id is null then return new; end if;
+  new.location_id := c.location_id;
+  update public.location_number_choices set status = 'assigned', updated_at = now() where location_id = c.location_id;
+  return new;
+end $$;
+revoke all on function public.zella_location_chosen_number_trg() from public, anon, authenticated;
+drop trigger if exists zella_location_chosen_number on public.business_phone_numbers;
+create trigger zella_location_chosen_number before insert on public.business_phone_numbers for each row execute function public.zella_location_chosen_number_trg();
+
+-- a passed setup test call verifies the location's forwarding
+create or replace function public.zella_location_forward_verified_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'passed' and old.status is distinct from 'passed' then
+    update public.location_number_choices set status = 'forward_verified', verified_at = now(), updated_at = now()
+     where location_id = new.location_id and status = 'forward_unverified';
+  end if;
+  return null;
+end $$;
+revoke all on function public.zella_location_forward_verified_trg() from public, anon, authenticated;
+drop trigger if exists zella_location_forward_verified on public.location_test_calls;
+create trigger zella_location_forward_verified after update of status on public.location_test_calls for each row execute function public.zella_location_forward_verified_trg();
+
+-- 5. the go-live number step waits for a forwarding's test call
+do $$
+declare d text := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
+  v_old constant text := 'where n.business_id = l.business_id and n.location_id = l.id and n.status = ''active'') then ''done'' else ''to_do'' end);';
+  v_new constant text := 'where n.business_id = l.business_id and n.location_id = l.id and n.status = ''active'')
+          and not exists (select 1 from public.location_number_choices c where c.location_id = l.id and c.status = ''forward_unverified'') then ''done'' else ''to_do'' end,
+          ''detail'', (select c.status from public.location_number_choices c where c.location_id = l.id));   /* zella_location_numbers */';
+begin
+  if position('/* zella_location_numbers */' in d) > 0 then return; end if;
+  if (length(d) - length(replace(d, v_old, ''))) / length(v_old) <> 1 then raise exception 'VERSION_MISMATCH: zella_location_go_live_steps block not found once'; end if;
+  execute replace(d, v_old, v_new);
+end $$;
+
+commit;

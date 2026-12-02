@@ -28,7 +28,8 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_location_pilot_problem(uuid,boolean)": "696487717d88c89664ed7ee7dc533911",
+    "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
+    "public.zella_location_pilot_problem(uuid,boolean)": "24a747d30b3d637d256a0b1e413f8ded",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
     "public.zella_location_pilot_set(uuid,text)": "9c6e3b6dca190cd8e1b2882de40b663c",
     "public.zella_location_pilot_state()": "94b31a1092f5e48a017f0f09bf4650bd"
@@ -50,6 +51,15 @@ insert into public.live_switch_catalog (key, sort) values ('locations_pilot_enab
 insert into public.platform_settings (key, value) values ('locations_pilot_enabled', 'false'::jsonb) on conflict (key) do nothing;
 insert into public.platform_settings (key, value) values ('locations_pilot_business', 'null'::jsonb) on conflict (key) do nothing;
 
+-- the BIZ-8 regulated list (I4) in one place: industries marked sensitive, plus insurance and childcare by name;
+-- a business with no industry counts as regulated (fails closed). Server helper.
+create or replace function public.zella_business_regulated(p_business uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select i.sensitive or i.slug in ('healthcare', 'dental', 'legal', 'financial-services', 'insurance', 'childcare')
+                     from public.businesses b join public.industries i on i.id = b.industry_id where b.id = p_business), true);
+$$;
+revoke all on function public.zella_business_regulated(uuid) from public, anon, authenticated;
+
 -- the first rule a business breaks, or null. p_naming: also the 14 days since the migration
 create or replace function public.zella_location_pilot_problem(p_business uuid, p_naming boolean)
 returns text language plpgsql stable security definer set search_path = public as $$
@@ -61,7 +71,7 @@ begin
   end if;
   select i.slug, i.sensitive into v_slug, v_sensitive from public.businesses b join public.industries i on i.id = b.industry_id where b.id = p_business;
   if v_slug is null then return 'PILOT_INDUSTRY_UNKNOWN'; end if;
-  if v_sensitive or v_slug in ('healthcare', 'dental', 'legal', 'financial-services', 'insurance', 'childcare') then return 'PILOT_REGULATED'; end if;
+  if public.zella_business_regulated(p_business) then return 'PILOT_REGULATED'; end if;
   v_tier := (public.zella_billing_plan_current(p_business)).tier;
   if v_tier is distinct from 'apex' then return 'PILOT_NOT_APEX'; end if;
   if p_naming then

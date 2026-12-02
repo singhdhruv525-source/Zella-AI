@@ -66,3 +66,18 @@ pilot_on() {
   local id; id=$(srv "select public.zella_live_switch_request_on('${U}07', 'locations_pilot_enabled', null, 'Start the Locations pilot')")
   srv "select public.zella_live_switch_decide('${U}10', '$id', true, 'ON', 'Partner agrees')" > /dev/null
 }
+# every locations file in order
+LOC_FILES=(zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway
+  zella_location_time_zone zella_location_screens zella_location_close_choices zella_location_numbers)
+apply_until() { local f; for f in "${LOC_FILES[@]}"; do [ "$f" = "$1" ] && return 0; apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done; }
+# the standard apply, again, rollback, again, apply checks for one file
+apply_cycle() {
+  local M=$1 BEFORE AFTER
+  BEFORE=$(snapshot)
+  apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
+  AFTER=$(snapshot)
+  apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
+  rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
+  rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
+  apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+}

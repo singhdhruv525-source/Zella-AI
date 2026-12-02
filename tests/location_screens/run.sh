@@ -1,0 +1,85 @@
+#!/bin/bash
+# The Locations screens' reads (sql/zella_location_screens.sql): open now on the location's clock (AA21), waiting by
+# location with unassigned rows counted for main and said so, staff per location with the staff link, calls today
+# against the same weekday last week, and the location's history; who may read what (TEN-7, TEN-15).
+set -u
+. "$(dirname "$0")/../locations/lib.sh"
+loc_build ${ZT_DB:-zloc_screens}
+M=zella_location_screens
+loc_people
+BA=$(mkbiz 'Test Acme Salons' 'America/New_York'); BB=$(mkbiz 'Test Other Salon')
+member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null; member "$BA" "${U}03" manager > /dev/null
+MSA=$(member "$BA" "${U}04" staff); member "$BA" "${U}05" viewer > /dev/null; member "$BB" "${U}06" owner > /dev/null
+apply_until $M
+apply_cycle $M
+LNY=$(q "select id from public.locations where business_id = '$BA'")
+LCH=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Chicago', 'active') returning id" | head -1)
+LB=$(q "select id from public.locations where business_id = '$BB'")
+q "insert into public.business_hours (business_id, weekday, opens, closes) select '$BA', d, '09:00', '17:00' from generate_series(1, 5) d" > /dev/null
+as "${U}01" "select public.zella_location_setting_set('$LCH', 'time_zone', '\"America/Chicago\"')" > /dev/null
+
+# ---- open now, on each location's clock (2027-01-04 is a Monday)
+oa() { q "select public.zella_location_open_at('$1', '$2'::timestamptz) ->> '$3'"; }
+[ "$(oa "$LNY" '2027-01-04 14:30Z' open)/$(oa "$LCH" '2027-01-04 14:30Z' open)" = "true/false" ] && ok "at 9:30 AM New York the main is open; Chicago (8:30 AM there) is closed" || bad "clock"
+[ "$(oa "$LCH" '2027-01-04 14:30Z' next_open)" = "2027-01-04T15:00:00+00:00" ] && ok "Chicago's next opening is 9:00 AM Chicago time (15:00 UTC)" || bad "next $(oa "$LCH" '2027-01-04 14:30Z' next_open)"
+[ "$(q "select public.zella_location_open_at('$LCH', '2027-01-04 16:00Z') -> 'today_hours' -> 0 ->> 'opens'")" = "09:00" ] && ok "today's hours are given in the location's own time" || bad "today hours"
+[ "$(oa "$LNY" '2027-01-09 15:00Z' open)/$(oa "$LNY" '2027-01-09 15:00Z' next_open)" = "false/2027-01-11T14:00:00+00:00" ] && ok "Saturday: closed, next open Monday 9:00 AM New York" || bad "weekend $(oa "$LNY" '2027-01-09 15:00Z' next_open)"
+as "${U}01" "select public.zella_location_setting_set('$LCH', 'closures', '[{\"starts_on\":\"2027-01-05\",\"ends_on\":\"2027-01-05\",\"label\":\"Inventory\"}]')" > /dev/null
+[ "$(oa "$LCH" '2027-01-05 18:00Z' reason)/$(oa "$LCH" '2027-01-05 18:00Z' label)/$(oa "$LNY" '2027-01-05 18:00Z' open)" = "closed_day/Inventory/true" ] \
+  && ok "the branch's own closed day closes only the branch" || bad "own closed day"
+q "insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('$BA', '2027-01-06', '2027-01-06', 'Short day', '09:00', '12:00')" > /dev/null
+[ "$(oa "$LCH" '2027-01-06 16:00Z' open)/$(oa "$LCH" '2027-01-06 19:00Z' open)" = "true/false" ] && ok "a business short day (9 to 12) applies at every location on its own clock" || bad "short day"
+q "update public.locations set status = 'paused', paused_at = now(), pause_reason = 'Repairs' where id = '$LCH'" > /dev/null
+[ "$(oa "$LCH" '2027-01-04 18:00Z' reason)" = paused ] && ok "a paused location is closed now" || bad "paused"
+q "update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LCH'" > /dev/null
+
+# ---- waiting by location; rows with no location count for main, and it says so
+q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LCH', now() - interval '5 minutes'), ('$BA', '$LCH', now() - interval '2 hours'),
+   ('$BA', '$LCH', now() + interval '1 day')" > /dev/null
+q "insert into public.calls (business_id, direction, from_number, needs_human, escalated_at, location_id) values ('$BA', 'inbound', '+15555550123', true, now() - interval '1 hour', '$LCH')" > /dev/null
+q "alter table public.callbacks disable trigger zella_location_fill; insert into public.callbacks (business_id, due_at) values ('$BA', now() - interval '1 minute'); alter table public.callbacks enable trigger zella_location_fill" > /dev/null
+w() { as "${U}01" "select public.zella_location_card('$1') -> 'waiting' ->> '$2'"; }
+[ "$(w "$LCH" callbacks_due)/$(w "$LCH" calls_need_person)/$(w "$LCH" overdue)" = "2/1/2" ] && ok "Chicago waiting: 2 callbacks due, 1 call needs a person, 2 overdue (the later callback isn't due)" || bad "waiting $(w "$LCH" callbacks_due)/$(w "$LCH" calls_need_person)/$(w "$LCH" overdue)"
+[ "$(w "$LNY" callbacks_due)/$(w "$LNY" unassigned_counted_as_main)/$(w "$LNY" backfill_pending)" = "1/1/true" ] && ok "a callback with no location counts for main, and the result says so until the batch fill" || bad "unassigned"
+[ "$(w "$LCH" unassigned_counted_as_main)" = 0 ] && ok "and never for another location" || bad "unassigned elsewhere"
+
+# ---- staff per location, with the new link
+S1=$(q "insert into public.staff_members (business_id, name, working_hours) values ('$BA', 'Sam', '{\"1\":[[\"09:00\",\"17:00\"]]}') returning id" | head -1)
+S2=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Alex') returning id" | head -1)
+SB=$(q "insert into public.staff_members (business_id, name) values ('$BB', 'Bo') returning id" | head -1)
+[ "$(as "${U}03" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])")" = NOT_ALLOWED ] && ok "a manager can't link staff to locations" || bad "manager link"
+[ "$(as "${U}06" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])")" = NOT_ALLOWED ] && ok "another business's owner can't" || bad "cross link"
+[ "$(as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LB']::uuid[])")" = LOCATION_NOT_IN_BUSINESS ] && ok "staff can't be linked to another business's location (TEN-5)" || bad "cross location"
+as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])" > /dev/null
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LCH']::uuid[])" > /dev/null
+st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"; }
+[ "$(st "$LCH" staff)/$(st "$LCH" bookable)/$(st "$LCH" staff_only_here)/$(st "$LCH" members_only_here)" = "2/1/1/1" ] \
+  && ok "Chicago: 2 staff (Sam, linked here, and Alex, everywhere), 1 bookable, 1 staff and 1 member work only here" || bad "staff ch $(st "$LCH" staff)/$(st "$LCH" bookable)/$(st "$LCH" staff_only_here)/$(st "$LCH" members_only_here)"
+[ "$(st "$LNY" staff)/$(st "$LNY" staff_only_here)" = "1/0" ] && ok "main: only Alex, who works everywhere" || bad "staff ny"
+[ "$(q "select count(*) from public.audit_logs where action = 'location.staff_links_changed'")" = 1 ] && ok "linking is audited" || bad "link audit"
+
+# ---- calls today vs the same weekday last week
+q "insert into public.calls (business_id, direction, location_id, created_at) values ('$BA', 'inbound', '$LCH', now() - interval '1 minute'),
+   ('$BA', 'inbound', '$LCH', now() - interval '7 days' - interval '1 minute'), ('$BA', 'inbound', '$LCH', now() - interval '7 days' - interval '2 minutes')" > /dev/null
+c() { as "${U}01" "select public.zella_location_card('$LCH') -> 'calls_today' ->> '$1'"; }
+[ "$(c today)/$(c same_day_last_week)/$(c time_zone)" = "2/2/America/Chicago" ] && ok "calls today in Chicago's day (2, with the escalated one) against 2 on the same weekday last week, up to the same time" || bad "calls $(c today)/$(c same_day_last_week)"
+
+# ---- who sees what (TEN-7)
+[ "$(as "${U}04" "select (public.zella_location_card('$LCH') ->> 'waiting') is null and (public.zella_location_card('$LCH') ->> 'open_now') is not null")" = t ] \
+  && ok "staff see open now only, no counts of work" || bad "staff card"
+[ "$(as "${U}04" "select public.zella_location_card('$LNY')")" = NOT_ALLOWED ] && ok "staff limited to Chicago can't read main's card" || bad "limited card"
+[ "$(as "${U}06" "select public.zella_location_card('$LCH')")" = NOT_ALLOWED ] && ok "another business can't read the card" || bad "cross card"
+[ "$(as "${U}06" "select public.zella_location_cards('$BA')")" = NOT_ALLOWED ] && ok "nor the list" || bad "cross cards"
+[ "$(as "${U}08" "select public.zella_location_cards('$BA') ->> 'total'" aal2)" = 2 ] && ok "a platform admin with businesses.view reads the list" || bad "platform cards"
+[ "$(as "${U}01" "select public.zella_location_cards('$BA', 0)")" = BAD_INPUT ] && ok "page size is bounded (SCL-1)" || bad "limit"
+
+# ---- history
+H=$(as "${U}01" "select public.zella_location_history('$LCH', 2)")
+echo "$H" | grep -q '"action": "location.setting_changed"' && ok "the history lists the location's changes (who, when, what)" || bad "history $H"
+NB=$(as "${U}01" "select public.zella_location_history('$LCH', 1) ->> 'next_before'")
+[ -n "$NB" ] && [ "$(as "${U}01" "select jsonb_array_length(public.zella_location_history('$LCH', 10, '$NB') -> 'items')")" -ge 1 ] && ok "and pages back in time" || bad "history paging"
+[ "$(as "${U}03" "select public.zella_location_history('$LCH')")" = NOT_ALLOWED ] && ok "a manager can't read the history (owners and admins)" || bad "manager history"
+[ "$(as "${U}06" "select public.zella_location_history('$LCH')")" = NOT_ALLOWED ] && ok "another business can't" || bad "cross history"
+[ "$(as "${U}08" "select jsonb_array_length(public.zella_location_history('$LCH') -> 'items') > 0" aal2)" = t ] && ok "a platform admin reads it with businesses.view" || bad "platform history"
+[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once staff are linked (DB-4)" || bad "rollback not blocked"
+loc_done

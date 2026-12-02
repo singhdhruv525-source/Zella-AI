@@ -2413,6 +2413,9 @@ AA11; the settings order platform → industry → business → location → rec
 | `sql/zella_location_lifecycle.sql` | allowance from the business's plan and the price list (LO1, LO2), add, paid extra requests approved by the owner or the partner (AA1, AA3), rename, pause, resume, main, close (owner, typed name), 30 day number hold (LO13), metered extra days (LO5), downgrade refusal (LO6) |
 | `sql/zella_location_go_live.sql` | the ten step go-live checklist per location (AA11), owner sign-off, setup test calls behind the `setup_test_calls_enabled` live switch (AA6) |
 | `sql/zella_location_book_anyway.sql` | AA17: "book anyway" off by default; only the business owner turns it on (`zella_book_anyway_set`, audited); while off an attempt is checked like any booking (SLOT_TAKEN); while on each use is recorded in `book_anyway_uses` (who, when, which booking) and only that booking's reservation may overlap |
+| `sql/zella_location_screens.sql` | `staff_locations` (a staff member linked to chosen locations; none = everywhere); reads for the screens: `zella_location_card` and `zella_location_cards` (open now on the location's clock with today's hours and next opening, AA21; waiting by location, with rows that have no location counted for main and said so; staff, bookable, who works only here; calls today against the same weekday last week) and `zella_location_history` (audit rows, paginated) |
+| `sql/zella_location_close_choices.sql` | the close flow's choices: `zella_location_close_preview` (which future bookings fit at another location and why the others clash) and `zella_location_close_move` (move what fits, cancel clashes only when chosen, move open callbacks; customers told through queued items, drafts in regulated industries, COM-5) |
+| `sql/zella_location_numbers.sql` | each location's number: a new number through the existing number orders, landing at its location, or its own number forwarded and verified by the setup test call; `zella_location_add_with_number`, `zella_location_number_choose`, `zella_location_number_order` |
 | `sql/zella_location_time_zone.sql` | REQ-LOC-07: `zella_appointment_time_zone(appointment)`, the location's time zone when set there, otherwise the business's; the one function reminder planning and contact hours call (not yet called: the business-level planner is PR #168) |
 
 Functions the screens call: `zella_locations_list`, `zella_location_settings`, `zella_location_setting_set`,
@@ -2422,13 +2425,16 @@ Functions the screens call: `zella_locations_list`, `zella_location_settings`, `
 `zella_location_close`, `zella_location_number_holds`, `zella_location_number_decide`, `zella_location_extra_days`,
 `zella_location_go_live_state`, `zella_location_signoff`, `zella_location_test_call_request`, `zella_location_go_live`,
 `zella_location_pilot_state`, `zella_location_pilot_set`, `zella_reservation_conflicts`, `zella_book_anyway_set`,
-`zella_book_anyway_uses`. Business owners and admins act
+`zella_book_anyway_uses`, `zella_location_card`, `zella_location_cards`, `zella_location_history`,
+`zella_staff_locations_set`, `zella_location_close_preview`, `zella_location_close_move`, `zella_location_add_with_number`,
+`zella_location_number_choose`, `zella_location_number_order`. Business owners and admins act
 by role; platform admins act with `businesses.manage` (reads `businesses.view`), a two step sign in and a reason;
 everything is audited.
 
 Not built yet (each needs the pilot and, for the voice path, the evaluation set, `AI-15`): the call path answering as
-the called number's location (hours, greeting, transfers, availability, LO3, LO4); staff linked to locations (the
-staff step counts the business's staff); location limits enforced on appointments, calls and callbacks for limited
+the called number's location (hours, greeting, transfers, availability, LO3, LO4); availability and the go-live staff
+step reading `staff_locations`; a reviewed "your booking moved to another location" template (the close flow uses the
+generic status line); location limits enforced on appointments, calls and callbacks for limited
 members (only the locations tables honour them today); calling `zella_appointment_time_zone` from the reminder
 planner and contact hours (PR #168, at merge); the worker that places a setup test call; the contract step making
 `location_id` required (DB-6). Restaurant tables keep their own guard (`zella_tables_free` under the per-business booking
