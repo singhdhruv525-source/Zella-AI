@@ -9,10 +9,11 @@ import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
 import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
-import { PLATFORM_PERMISSIONS, platformHandlers } from "./platform.ts";
+import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
+import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessChange, businessDetail, detailHandlers, lifecycleOf,
@@ -26,6 +27,7 @@ import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
+import { recordSavedStep } from "./saved_steps.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1250,7 +1252,7 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -3507,7 +3509,8 @@ Deno.serve(withCors(async (req: Request) => {
     // Every active admin may read their own role and permissions (me_admin): without it a restricted role that lacks
     // businesses.view couldn't learn what it is allowed to do. It returns nothing about other people or businesses.
     // ACC-30: an admin's own authenticator and password changes (access.ts SELF_ACTIONS) are allowed for every role too.
-    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
+    // R1: approvals reach the database for every active admin; it lets only an approver decide (platform.ts APPROVER_ACTIONS).
+    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || (APPROVER_ACTIONS as readonly string[]).includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
     if (!allowed && RESTRICTED_ROLES.includes(role)) {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
@@ -3675,21 +3678,23 @@ Deno.serve(withCors(async (req: Request) => {
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
       text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, mergeSetupData, InputError, EMAIL_RE, UUID_RE,
-    });
+    }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
     const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role, callerClient);
     const ops = opsHandlers(adminClient, fields);
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, role);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
       const result = await trackSetup(adminClient, action, fields, handler);   // SET-ONB-RETRY: setup steps are recorded
+      await recordSavedStep(adminClient, action, fields, result);   // which wizard step was saved (saved_steps.ts)
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from
       // their result only (passing the request there recorded empty before/after values).
@@ -3722,7 +3727,9 @@ Deno.serve(withCors(async (req: Request) => {
       if (error instanceof InputError) {
         // a database refusal's stable code (DB-12), when a module kept one, goes back with the words
         const code = (error as { code?: unknown }).code;
-        return respond(typeof code === "string" ? { error: error.message, code } : { error: error.message }, error.status);
+        // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
+        const addon = (error as { addon?: unknown }).addon;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);

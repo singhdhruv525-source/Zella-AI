@@ -60,7 +60,8 @@ Deno.test("only granting or changing admin access, switching on and model change
     assertEquals(freshCodeGate(action, fresh, NOW), { ok: true });
   }
   assertEquals(FRESH_CODE_ACTIONS, ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_remove", "me_password_change",
-    "admin_owner_request", "roles_request", "access_request_decide", "live_switch_decide", "ai_model_decide", "platform_partner_set"]);
+    "admin_owner_request", "roles_request", "access_request_decide", "live_switch_decide", "ai_model_decide", "platform_partner_set",
+    "number_move_decide", "number_move_complete", "ai_rollout_approve"]);
   // turning a switch off stays quick in an incident (INC-1)
   for (const action of ["admins_list", "dashboard_data", "me_admin", "roles_get", "me_mfa_added", "live_switch_off", "live_switch_ask_stop"]) assertEquals(freshCodeGate(action, stale, NOW), { ok: true });
 });

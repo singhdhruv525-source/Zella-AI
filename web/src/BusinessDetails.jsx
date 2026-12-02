@@ -1,7 +1,4 @@
-import { DialogFocus } from "./useDialogFocus";
-import { SheetGrip } from "./navigation/SheetGrip";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
@@ -30,6 +27,8 @@ import BillingTab from "./business/BillingTab";
 import SupportTab from "./business/SupportTab";
 import ManageMenu from "./business/ManageMenu";
 import "./business/businessDetail.css";
+import { Popup, Saving } from "./ui/Popup";
+import { BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
@@ -80,15 +79,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     load();
   }, [load]);
 
-  // Escape closes the confirm box unless it is busy saving.
-  useEffect(() => {
-    if (!pending || busy) return undefined;
-    const onKey = (event) => {
-      if (event.key === "Escape") { setPending(null); setReason(""); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pending, busy]);
 
   async function runAction(action, success) {
     setBusy(true);
@@ -145,6 +135,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     suspend: {
       title: "Suspend this business now?",
       body: "The workspace, AI receptionist and running automations stop immediately. Reactivating starts again what was running before.",
+      what: [["call", "The AI receptionist stops answering at once"], ["bolt", "Running automations stop"], ["desktop_access_disabled", "The workspace stops"], ["play_circle", "Reactivating starts again what was running before"]],
+      before: ["Business", "Live", "Suspended"],
       button: "Suspend now",
       danger: true,
       reason: true,
@@ -160,6 +152,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       title: "Cancel this business's membership?",
       body: "Nothing changes until the end of their current month. Zella Voice emails the owner a link to keep their plan, and this page shows whether the email was sent. If they don't, on that date the workspace is deactivated, the AI receptionist is turned off, automations stop and any subscription is canceled. You can undo this until then.",
       button: "Cancel at end of month",
+      what: [["event", "Nothing changes until the end of their current month"], ["mail", "Zella Voice emails the owner a link to keep their plan; this page shows whether the email was sent"],
+        ["power_settings_new", "If they don't, on that date the workspace, the AI receptionist, automations and any subscription stop"], ["undo", "You can undo this until then"]],
       danger: true,
       reason: true,
       run: () => runAction("business_cancel", (r) =>
@@ -392,35 +386,26 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         </div>
       )}
 
-      {action && createPortal(
-        <DialogFocus onClose={null} busy={busy}><div
-          className="owner-modal-overlay"
-          onMouseDown={(event) => event.target === event.currentTarget && !busy && (setPending(null), setReason(""))}
-        >
-          <div className={`bd-confirm owner-modal ${action.danger ? "danger" : ""}`} role="dialog" aria-modal="true" aria-label={action.title}>
-            <SheetGrip />
-            <div className="zs-dialog-head">
-              <span className="zs-dialog-icon"><Icon name={action.danger ? "warning" : "task_alt"} /></span>
-              <h3>{action.title}</h3>
-            </div>
-            <p>{action.body}</p>
-            {action.reason && (
-              <label className="owner-field">
-                <span>Reason (optional, kept in the audit log)</span>
-                <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
-              </label>
-            )}
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={() => { setPending(null); setReason(""); }} disabled={busy}>
-                Go back
-              </button>
-              <button type="button" className={action.danger ? "bd-danger-button" : "owner-primary-button"} onClick={action.run} disabled={busy}>
-                {busy ? "Working…" : action.button}
-              </button>
-            </div>
-          </div>
-        </div></DialogFocus>,
-        document.body
+      {/* a business action in a side panel (the pop-up system, owner decision MA3): what happens, an optional reason, then the
+          action. Escape, Close and the scrim go back unless it is saving. */}
+      {action && (
+        <Popup size="narrow" tint={action.danger ? "biz" : "calm"} icon={action.danger ? "pause_circle" : "task_alt"} title={action.title} busy={busy}
+          dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); }}
+          eyebrow={<span>{b.name}</span>}
+          sub={<Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
+          footer={<>
+            <button type="button" className="zp-btn ghost" data-safe onClick={() => { setPending(null); setReason(""); }} disabled={busy}>Go back</button>
+            <span className="zp-sp" />
+            <button type="button" className={action.danger ? "zp-btn danger" : "zp-btn"} onClick={action.run} disabled={busy}>{busy ? <Saving>Working</Saving> : action.button}</button>
+          </>}>
+          <What danger={action.danger} items={action.what ?? [[action.danger ? "warning" : "info", action.body]]} />
+          {action.before && <BeforeAfter label={action.before[0]} now={action.before[1]} after={action.before[2]} danger />}
+          {action.reason && (
+            <Field label="Reason (optional)" icon="chat" hint="Kept in the audit log.">
+              <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Who asked, and why" />
+            </Field>
+          )}
+        </Popup>
       )}
 
       {/* a panel for every tab (each tab's aria-controls has a target); only the open one is shown and mounted, so the

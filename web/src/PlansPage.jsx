@@ -8,20 +8,25 @@ import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import "./PlansPage.css";
 import { Icon } from "./BusinessUI";
+import { Popup } from "./ui/Popup";
+import { Alert, Box, Fill, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
+import { tagTone } from "./ui/popupLogic.js";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
 import { Facts, PAGE, can, friendlyError, rpc } from "./admin/adminOps";
 import BillingRecords from "./admin/BillingRecords";
+import PriceList from "./admin/PriceList";
+import PlansHome from "./admin/PlansHome";
+import PriceDraft from "./admin/PriceDraft";
+import { SECTION_KEYS } from "./admin/priceList.js";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
-import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
 import { NOT_BUILT, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
-const WIDE = "(min-width: 1100px)";
 const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 // One empty value, in the muted style every table and drawer uses: a few words, never a blank cell or "None".
@@ -29,8 +34,23 @@ function EmptyValue({ label = "Not set" }) {
   return <span className="empty-value">{label}</span>;
 }
 
+// The two views of the Plans area: each business's plan, and the owner's price list (read only)
+const VIEWS = [["home", "Overview"], ["businesses", "Businesses"], ["prices", "Price list"]];
+
 export default function PlansPage({ onOpenBusiness }) {
-  const wide = useMedia(WIDE);
+  // a link to a price list section (/plans#limits) opens the Price list tab there
+  const [view, setView] = useState(() => { try { return SECTION_KEYS.includes(window.location.hash.slice(1)) ? "prices" : "home"; } catch { return "home"; } });
+  const viewKeys = (e) => {
+    const to = chipMove(VIEWS.findIndex(([k]) => k === view), VIEWS.length, e.key);
+    if (to === null) return;
+    e.preventDefault();
+    setView(VIEWS[to][0]);
+    e.currentTarget.querySelectorAll('[role="tab"]')[to]?.focus();
+  };
+  const prices = view !== "businesses";   // the head's count, Refresh and payments line belong to the Businesses view
+  const [draftOf, setDraftOf] = useState(null);   // { catalog, counts } while the owner edits the price list (O5)
+  const [homeKey, setHomeKey] = useState(0);
+  const [homeSaid, setHomeSaid] = useState("");
   const [me, setMe] = useState(null);
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
@@ -180,9 +200,10 @@ export default function PlansPage({ onOpenBusiness }) {
       <div className="sp-bpage-head sp-vdesk-head">
         <div className="sp-vdesk-title">
           <h1 className="sp-bpage-title">Plans and offers</h1>
-          <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>
+          {/* the business count and the payments line belong to the Businesses view, not the price list */}
+          {!prices && <span className="op-muted" aria-live="polite">{answer ? `Plans: ${planCountText(answer)}` : "Plans"}</span>}
         </div>
-        <div className="pd-head-actions">
+        {!prices && <div className="pd-head-actions">
           {loadedAt && <span className="pp-updated">{state === "stale" ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
           <button type="button" className="owner-secondary-button" onClick={refresh} disabled={listLoading}>
             <Icon name="refresh" size="sm" />{listLoading ? "Loading…" : "Refresh"}
@@ -190,12 +211,27 @@ export default function PlansPage({ onOpenBusiness }) {
           {canEditCatalog && !editing && (
             <button type="button" className="owner-primary-button" onClick={() => startEdit({ ...EMPTY_PLAN })} disabled={busy}><Icon name="add" size="sm" />New shared plan</button>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* the one payments line; plans_page will say whether payments are on (today's list can't, and they are off) */}
-      <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>
+      {!prices && <p className={`pd-payments${answer?.payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(answer?.payments)}</p>}
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
+
+      <div className="op-tabs op-gap pd-tabs" role="tablist" aria-label="Plans area" onKeyDown={viewKeys}>
+        {VIEWS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`pd-view-${k}`} aria-controls="pd-view" aria-selected={view === k} tabIndex={view === k ? 0 : -1}
+            className={view === k ? "active" : ""} onClick={() => setView(k)}>{label}</button>
+        ))}
+      </div>
+
+      {view === "home" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-home">
+        {homeSaid && <div className="ic-notice op-gap" role="status">{homeSaid}</div>}
+        {draftOf && me?.role === "zella_owner"
+          ? <PriceDraft catalog={draftOf.catalog} counts={draftOf.counts} onClose={(said) => { setDraftOf(null); setHomeSaid(said); setHomeKey((k) => k + 1); }} />
+          : <PlansHome key={homeKey} me={me} isOwner={me?.role === "zella_owner"} onOpenBusiness={onOpenBusiness}
+            onEditPriceList={(catalog, counts) => { setHomeSaid(""); setDraftOf({ catalog, counts }); }} />}
+      </div> : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
 
       {editing && (
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">
@@ -246,8 +282,8 @@ export default function PlansPage({ onOpenBusiness }) {
         </div>
       )}
 
-      <div className="sp-desk pd-desk" data-wide={wide ? "true" : "false"}>
-        {(wide || !shown) && (
+      <div className="sp-desk pd-desk">
+        {(
           <section className="sp-desk-list" aria-label="Plans">
             <div className="sp-desk-tools">
               <form className="sp-desk-search" role="search" onSubmit={(e) => { e.preventDefault(); go(0); setQuery(search.trim()); }}>
@@ -295,11 +331,7 @@ export default function PlansPage({ onOpenBusiness }) {
             )}
           </section>
         )}
-        {shown ? (
-          <PlanPanel key={shown.id} row={shown} onBack={wide ? null : back} onOpenBusiness={onOpenBusiness} />
-        ) : wide && rows.length > 0 && (
-          <section className="sp-preview sp-preview-empty" aria-label="Plan"><p className="sp-preview-msg">Choose a plan to see its price, versions and this period's balances.</p></section>
-        )}
+        {shown && <PlanPanel key={shown.id} row={shown} onBack={back} onOpenBusiness={onOpenBusiness} />}
       </div>
 
       <section className="owner-panel op-gap pd-shared" aria-labelledby="pd-shared-title">
@@ -357,26 +389,26 @@ export default function PlansPage({ onOpenBusiness }) {
         )}
       </section>
 
+      </div>}
+
       {/* Payments (invoices, refunds, disputes) stays reachable here until Stripe is connected, folded away */}
-      <details className="owner-panel op-gap pd-payments-records">
+      {!prices && <details className="owner-panel op-gap pd-payments-records">
         <summary>Payment records from Stripe</summary>
         <BillingRecords onOpenBusiness={onOpenBusiness} me={me} />
-      </details>
+      </details>}
     </section>
   );
 }
 
 // CFG-14: the chosen plan, its saved versions and this period's balances (zella_admin_plan_get and
 // zella_billing_overview, both billing.view). Read only: plans are changed in the business's Plan and pricing step.
+// The chosen plan in a side panel (the pop-up system, owner decision MA3): its facts as icon rows, this period's usage
+// as fill bars and its saved versions as a timeline. Read only.
 function PlanPanel({ row, onBack, onOpenBusiness }) {
   const business = row.businessId;
   const listPlan = row.row?.plan ?? null;
   const [state, setState] = useState({ loading: Boolean(business) });
   const [attempt, setAttempt] = useState(0);
-  const titleRef = useRef(null);
-  // on a phone the list is gone once a plan opens: focus its title so the reader starts here
-  const phone = Boolean(onBack);   // once when it opens, not on every render (onBack is a new function each time)
-  useEffect(() => { if (phone) titleRef.current?.focus(); }, [phone]);
   useEffect(() => {
     if (!business) return undefined;
     let live = true;
@@ -400,64 +432,50 @@ function PlanPanel({ row, onBack, onOpenBusiness }) {
   const current = state.plan ? planFromGet(state.plan.plan, versions.length, listPlan) : listPlan;
   const currency = current?.currency || listPlan?.currency || "USD";
   return (
-    <section className="sp-preview sp-docpanel pd-panel" role="region" aria-labelledby="pd-plan-title">
-      <header className="sp-doc-head">
-        {onBack && <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Plans</button>}
-        <h2 id="pd-plan-title" tabIndex={-1} ref={titleRef}>{row.name}</h2>
-        <div className="pd-panel-status"><Pill tone={row.status.tone}>{row.status.word}</Pill>{row.state && <span className="op-muted">{row.state}</span>}</div>
-        {listPlan?.nextPeriod && <p className="op-muted">{row.version}.</p>}
-      </header>
+    <Popup size="narrow" tint="apex" icon="sell" title={row.name} onClose={onBack}
+      eyebrow={<span>Plans and offers</span>}
+      sub={<><Tag tone={tagTone(row.status.tone)}>{row.status.word}</Tag>{row.state && <span>{row.state}</span>}{listPlan?.nextPeriod && <span>{row.version}.</span>}</>}
+      footer={<>
+        <button type="button" className="zp-btn ghost" onClick={onBack}>Back to plans</button>
+        <span className="zp-sp" />
+        {business && <button type="button" className="zp-btn" onClick={() => onOpenBusiness(business)}>{listPlan ? "Open business" : "Set up a plan"}</button>}
+      </>}>
       <Facts rows={(current ? planFactRows(current) : planFactRows(null, { noPlan: true })).map(([k, v]) => [k, v === NOT_BUILT ? <EmptyValue key={k} label={NOT_BUILT} /> : v])} />
-      {business && (state.loading ? <p className="op-muted" role="status" aria-busy="true">Loading balances…</p>
-        : state.error ? <p className="owner-form-error" role="alert">{state.error} Nothing was changed. <button type="button" className="op-link" onClick={retry}>Try again</button></p>
+      {business && (state.loading ? <div className="zp-box" role="status" aria-busy="true"><Tag>Loading</Tag><span className="zp-muted">Loading balances…</span></div>
+        : state.error ? <Alert tone="d" title="Couldn't load">{state.error} Nothing was changed. <button type="button" className="zp-link" onClick={retry}>Try again</button></Alert>
         : (
           <>
-            <section className="drawer-section">
-              <h3>This period</h3>
-              {period ? <p className="op-muted">{formatDate(period.from)} to {formatDate(period.to)}{period.trial ? " (trial)" : ""}, {period.days_left} days left</p>
-                : <p className="op-muted">No billing period is open yet.</p>}
-              {balances.length ? <Facts rows={balances.map(balanceText)} /> : <p className="op-muted">No allowances recorded for this period yet.</p>}
-            </section>
+            <Box title="This period">
+              {period ? <p className="zp-muted">{formatDate(period.from)} to {formatDate(period.to)}{period.trial ? " (trial)" : ""}, {period.days_left} days left</p>
+                : <p className="zp-muted">No billing period is open yet.</p>}
+              {balances.length ? <Facts rows={balances.map(balanceText)} /> : <p className="zp-muted">No allowances recorded for this period yet.</p>}
+            </Box>
             {alerts.length > 0 && (
-              <section className="drawer-section">
-                <h3>Usage this period</h3>
-                <ul className="pd-usage">
-                  {alerts.map((a) => (
-                    <li key={a.resource}><span>{a.resource}</span><span className="op-muted">{a.used}{a.percent !== null ? `, ${a.percent}%` : ""}</span><Pill tone={a.tone}>{a.word}</Pill></li>
-                  ))}
-                </ul>
-                <p className="op-muted">The business's owner is told at 80% and 100%.</p>
-              </section>
+              <Box title="Usage this period">
+                {alerts.map((a) => (
+                  <div key={a.resource} className="zp-fg" style={{ gap: "var(--zella-space-1)" }}>
+                    <Fill label={a.resource} value={a.used} part={a.percent === null ? 0 : a.percent / 100} />
+                    <span><Tag tone={tagTone(a.tone)}>{a.word}</Tag></span>
+                  </div>
+                ))}
+                <p className="zp-muted">The business&apos;s owner is told at 80% and 100%.</p>
+              </Box>
             )}
-            <section className="drawer-section">
-              <h3>Saved versions</h3>
+            <Box title="Saved versions">
               {versions.length ? (
-                <div className="pp-versions-wrap" tabIndex={0} role="region" aria-label="Saved versions">
-                  <table className="owner-table pp-versions">
-                    <thead><tr><th>Version</th><th>Plan</th><th className="num">Price</th><th className="num">Setup fee</th><th>Saved</th></tr></thead>
-                    <tbody>
-                      {versions.map((v) => (
-                        <tr key={v.version}>
-                          <td className="pp-tabular">{v.version}</td>
-                          <td>{tierName(v.tier)}</td>
-                          <td className="num">{money(v.price_cents, currency)}{v.billing_interval === "yearly" ? " a year" : v.billing_interval === "monthly" ? " a month" : ""}</td>
-                          <td className="num">{money(v.setup_fee_cents, currency)}</td>
-                          <td className="pp-nowrap">{formatDate(v.saved_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : <p className="op-muted">No plan saved yet.</p>}
-            </section>
+                <Timeline label="Saved versions">
+                  {[...versions].reverse().map((v, i) => (
+                    <TimelineItem key={v.version} state={i === 0 ? "now" : "done"} icon="sell"
+                      title={`Version ${v.version}, ${tierName(v.tier)}`}
+                      note={`${money(v.price_cents, currency)}${v.billing_interval === "yearly" ? " a year" : v.billing_interval === "monthly" ? " a month" : ""}, setup fee ${money(v.setup_fee_cents, currency)}, saved ${formatDate(v.saved_at)}`}
+                      tag={i === 0 ? <Tag tone="c">Latest</Tag> : null} />
+                  ))}
+                </Timeline>
+              ) : <p className="zp-muted">No plan saved yet.</p>}
+            </Box>
           </>
         ))}
-      <p className="op-muted pd-panel-note">Change this plan in the business's setup, at the Plan and pricing step.</p>
-      {business && (
-        <div className="pd-panel-actions">
-          <button type="button" className="owner-secondary-button" onClick={() => onOpenBusiness(business)}>{listPlan ? "Open business" : "Set up a plan"}</button>
-        </div>
-      )}
-    </section>
+      <p className="zp-muted">Change this plan in the business&apos;s setup, at the Plan and pricing step.</p>
+    </Popup>
   );
 }

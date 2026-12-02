@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import ActionDialog from "./ActionDialog";
 import { resendAt } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
 export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
@@ -56,12 +56,12 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         </div>
       )}
       {d && (
-        <ActionDialog title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
+        <ActionConfirm title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
           onRun={d.run} onDone={d.onDone} onClose={() => { setDialog(null); setChecked(false); }}>
           {d.needsCheck && (
             <label className="bd-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> I checked who is asking, as the identity check says</label>
           )}
-        </ActionDialog>
+        </ActionConfirm>
       )}
       <Card title="Members" description="People with access to this business's workspace.">
         {data.members.length ? (

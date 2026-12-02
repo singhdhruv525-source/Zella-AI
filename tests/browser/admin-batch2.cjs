@@ -197,10 +197,13 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')");
     await p.waitForSelector("[data-dialog=verify]");
-    await p.keyboard.press("Shift+Tab");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Confirm: mark verified", "B2-06 Verify Shift+Tab wraps to Confirm");
+    // the pop-up system (MA3): Close, Cancel, Confirm; focus starts on Cancel and Tab wraps round inside
     await p.keyboard.press("Tab");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Cancel", "B2-06 Verify Tab wraps to Cancel");
+    check(await p.evaluate(() => document.activeElement?.textContent) === "Confirm: mark verified", "B2-06 Verify Tab reaches Confirm");
+    await p.keyboard.press("Tab");
+    check(await p.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Close", "B2-06 Verify Tab wraps to the first control");
+    await p.keyboard.press("Tab");
+    check(await p.evaluate(() => document.activeElement?.textContent) === "Cancel", "B2-06 Verify Tab comes back to Cancel");
     const d = await txt(p, "[data-dialog=verify]");
     check(/Alpha Plumbing/.test(d) && /Business registration/.test(d) && /registration\.pdf/.test(d) && /Mark as verified/.test(d), "B2-06 Verify opens a confirmation with business, document, file and action");
     check(await p.evaluate(() => document.activeElement?.innerText) === "Cancel", "B2-06 focus starts on Cancel");
@@ -232,17 +235,23 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   { const { ctx, p, log } = await open(b, { documents_queue: () => ({ json: { available: true, documents: log?.n?.document_review ? [] : [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ json: { ok: true } }) });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Reject')");
-    await p.fill(".owner-modal input", "Name doesn't match");
+    // the pop-up system (MA3): Close, the reason, Go back, Reject document; Tab wraps round inside
+    await p.fill(".zp-dialog input", "Name doesn't match");
+    await p.keyboard.press("Tab"); await p.keyboard.press("Tab");
+    check(await p.evaluate(() => document.activeElement?.textContent) === "Reject document", "B2-06 Reject Tab reaches submit");
+    await p.keyboard.press("Tab");
+    check(await p.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Close", "B2-06 Reject Tab wraps to the first control");
     await p.keyboard.press("Shift+Tab");
     check(await p.evaluate(() => document.activeElement?.textContent) === "Reject document", "B2-06 Reject Shift+Tab wraps to submit");
-    await p.keyboard.press("Tab");
-    check(await p.evaluate(() => document.activeElement?.tagName) === "INPUT", "B2-06 Reject Tab wraps to reason");
+    // a typed reason is unsaved input: Escape asks first, then leaving closes it and focus goes back
     await p.keyboard.press("Escape");
+    await p.waitForSelector('[role="alertdialog"]');
+    await p.click('[role="alertdialog"] button:has-text("Leave without saving")');
     await p.waitForFunction(() => document.activeElement?.textContent === "Reject");
     check(!log.n.document_review, "B2-06 Reject Escape restores focus without reviewing");
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Reject')");
-    await p.fill(".owner-modal input", "Name doesn't match"); await p.click(".owner-modal >> button:has-text('Reject document')");
-    await p.waitForSelector(".owner-modal", { state: "detached" });
+    await p.fill(".zp-dialog input", "Name doesn't match"); await p.click(".zp-dialog >> button:has-text('Reject document')");
+    await p.waitForSelector(".zp-dialog", { state: "detached" });
     check(log.n.document_review === 1, "B2-06 rejection with a reason still works");
     await p.waitForSelector("text=Nothing waiting for review.");
     await p.waitForFunction(() => document.activeElement?.tagName === "H1");

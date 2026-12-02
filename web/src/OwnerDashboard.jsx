@@ -13,14 +13,14 @@ import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navi
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustryConfiguration from "./IndustryConfiguration";
-import AIAgents from "./AIAgents";
 import UsersAccess from "./UsersAccess";
 import IntegrationsPage from "./IntegrationsPage";
 import SupportTickets from "./SupportTickets";
 import PlansPage from "./PlansPage";
 import PlatformOperations from "./PlatformOperations";
 import SettingsPage from "./SettingsPage";
-import VoiceNumbersPage from "./admin/VoiceNumbersPage";
+import AiPhonePage from "./admin/aiphone/AiPhonePage";
+import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
 import AutomationsPage from "./admin/AutomationsPage";
 import ModulesPage from "./ModulesPage";
@@ -43,6 +43,7 @@ import { BottomBar, LiveStrip, PanelAccount, PhoneBottom, PhoneTopBar, PullIndic
 import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
+import { AdminPopups } from "./ui/popupContext.js";
 
 loadBusinessFonts();
 
@@ -57,8 +58,9 @@ const NAVIGATION = [
   { label: "Modules & features", icon: "widgets", path: "/modules", group: "Configuration", perm: "businesses.view" },
   { label: "Plans & subscriptions", icon: "credit_card", path: "/plans", title: "Plans", group: "Configuration", perm: "billing.view" },
   { label: "Offers & promotions", icon: "sell", path: "/offers", title: "Offers", group: "Configuration", perm: "billing.view" },
-  { label: "AI receptionists", icon: "smart_toy", path: "/agents", group: "AI & communications", perm: "businesses.view" },
-  { label: "Voice & numbers", icon: "call", path: "/voice", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // AI and phone (owner decision AP1): one area for AI receptionists, Voice and numbers and the AI and switch panels.
+  // /ai-phone/<view>, and /ai-phone/numbers/<id> or /ai-phone/calls/<id> for one item; /agents and /voice/* redirect.
+  { label: "AI and phone", icon: "smart_toy", path: "/ai-phone", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
   { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
@@ -99,6 +101,9 @@ function readRoute(path) {
   } else if (item.label === "Settings" && second) {
     route.section = second;
     route.sub = third ?? null;
+  } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.tabs && second && !third) {
     route.sub = second;
   } else if (second) {
@@ -117,7 +122,9 @@ export default function OwnerDashboard({ onSignOut }) {
   const me = access.me;
   const authorized = access.state === ACCESS.AUTHORIZED;
   const notice = maintenanceText(usePlatformInfo());
-  const { activePage, wizard, detailId, detailTab, section, sub } = readRoute(path);
+  const { activePage, wizard, detailId, detailTab, section, sub, itemId } = readRoute(path);
+  // the old AI receptionists and Voice and numbers addresses open the AI and phone view that has them now (AP1)
+  useEffect(() => { const to = legacyTarget(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
@@ -244,8 +251,8 @@ export default function OwnerDashboard({ onSignOut }) {
   const overviewLinks = {
     businesses: overviewLink("Businesses", pathFor("Businesses"), () => openList(null)),
     drafts: overviewLink("Businesses", "/businesses?stage=draft", () => openList({ stage: "draft" })),
-    receptionists: overviewLink("AI receptionists"),
-    calls: overviewLink("Voice & numbers", "/voice/calls"),
+    receptionists: overviewLink("AI and phone", "/ai-phone/receptionists"),
+    calls: overviewLink("AI and phone", "/ai-phone/calls"),
     support: overviewLink("Support", pathFor("Support"), () => {
       setSupportReset((value) => value + 1);
       goTo("Support");
@@ -365,6 +372,7 @@ export default function OwnerDashboard({ onSignOut }) {
 
   return (
     <PhoneUi.Provider value={{ phone, toast: toaster.show, pending: pendingStore }}>
+    <AdminPopups.Provider value>
     <div className="owner-app" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
       {!phone && navOpen && <button type="button" className="zella-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpenAt(null)} />}
       {/* The column carries the sidebar's background and border down the whole page; only the nav inside is sticky. */}
@@ -571,11 +579,6 @@ export default function OwnerDashboard({ onSignOut }) {
             <AuditLogs onOpenBusiness={setDetailId} />
           ) : activePage === "Industry configuration" ? (
             <IndustryConfiguration />
-          ) : activePage === "AI receptionists" ? (
-            <AIAgents
-              onOpenBusiness={setDetailId}
-              onOpenSetup={(id) => setWizard({ businessId: id })}
-            />
           ) : activePage === "Modules & features" ? (
             <ModulesPage onNavigate={goTo} />
           ) : activePage === "Users & access" ? (
@@ -590,8 +593,8 @@ export default function OwnerDashboard({ onSignOut }) {
             <OffersPage onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
             <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
-          ) : activePage === "Voice & numbers" ? (
-            <VoiceNumbersPage me={me} sub={sub} onOpenBusiness={setDetailId} />
+          ) : activePage === "AI and phone" ? (
+            <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Automations" ? (
@@ -645,6 +648,7 @@ export default function OwnerDashboard({ onSignOut }) {
           onOpen={(id, tab) => navigate(tab ? `/businesses/${id}/${tab}` : `/businesses/${id}`)} onSetup={(id) => setWizard({ businessId: id })} />
       )}
     </div>
+    </AdminPopups.Provider>
     </PhoneUi.Provider>
   );
 }

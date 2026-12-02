@@ -226,7 +226,9 @@ test("M2 (SEC-18): a reversal is recorded in a dialog with a reason and a second
   assert.doesNotMatch(o, /window\.prompt/);
   assert.doesNotMatch(o, /Mark reversed/);
   assert.match(o, /Record a reversal from Stripe/);
-  assert.match(o, /This records a refund or dispute that already happened at Stripe\. It doesn't refund anyone\./);
+  // the pop-up system shows these as a what happens list, one line each
+  assert.match(o, /"This records a refund or dispute that already happened at Stripe"/);
+  assert.match(o, /"It doesn't refund anyone"/);
   assert.match(o, /Cancel this claim\?/);
 });
 
@@ -284,7 +286,7 @@ import { offerCountsFrom, planChipFilter, readOffersPage } from "../src/admin/pl
 
 const pageAnswer = {
   available: true, view: "business", page: 0, size: 25, total: 2,
-  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { base: 400, pro: 612 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
+  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { core: 400, nova: 500, apex: 100, custom: 12 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
   rows: [
     { business_id: "b1", business_name: "Alpha Plumbing", business_state: "active",
       plan: { id: "p", name: "Pro", tier: "pro", current_version: 3, versions: 3, in_force_version: 2, status: "next_period",
@@ -312,9 +314,11 @@ test("plans_page: unavailable means the older read; rows read like today's, with
 
 test("plans_page chips: counts from the server's totals; each chip asks the server for its filter", () => {
   const chips = planChips(readPlansPage(pageAnswer).totals);
-  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["base", "Base", 400], ["pro", "Pro", 612], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
+  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["core", "Core", 400], ["nova", "Nova", 500], ["apex", "Apex", 100], ["custom", "Custom", 12], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
   assert.deepEqual(planChipFilter("no_plan"), { plan: "none" });
-  assert.deepEqual(planChipFilter("pro"), { tier: "pro" });
+  assert.deepEqual(planChipFilter("apex"), { tier: "apex" });
+  // Base and Pro are gone (owner's price list, 2 Dec 2026): no chip asks for them
+  assert.deepEqual(planChipFilter("pro"), {});
   assert.deepEqual(planChipFilter("past_due"), { subscription: "past_due" });
   assert.deepEqual(planChipFilter("all"), {});
 });
@@ -344,10 +348,12 @@ test("owner only and one discount a year, in words", () => {
 });
 
 test("on a phone the detail takes focus once when it opens, not on every render", () => {
-  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) {
-    assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
-    assert.match(src(f), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/, f);
-  }
+  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
+  // the offer's own page keeps its title focus; the chosen plan opens in a side panel (the pop-up system), which moves
+  // focus in once when it opens (useDialogFocus runs its effect once, with no dependencies)
+  assert.match(src("OffersPage.jsx"), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/);
+  assert.match(src("PlansPage.jsx"), /<Popup size="narrow" tint="apex" icon="sell" title=\{row\.name\} onClose=\{onBack\}/);
+  assert.match(src("useDialogFocus.js"), /focus\?\.\(\);\n[\s\S]*?\n {2}\}, \[\]\);/);
 });
 
 test("the payments note says on or off only when the server said so; otherwise it says it isn't known here", () => {

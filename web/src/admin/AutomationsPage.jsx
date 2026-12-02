@@ -2,12 +2,14 @@ import { useCallback, useState } from "react";
 import { navigate } from "../router";
 import { N8nConfig, Webhooks } from "../settings/AdminPanels";
 import {
-  AlertList, DataTable, Drawer, ErrorNote, Facts, Filters, Metric, NotAvailable, PAGE, PageHeader, Pager, Panel, PERIODS, Pill,
-  ReasonDialog, Search, Select, Tabs, can, duration, num, pct, rpc, since, useLoad, useOptions, useToast, when, words, numText, whenText
+  AlertList, DataTable, ErrorNote, Facts, Filters, Metric, NotAvailable, PAGE, PageHeader, Pager, Panel, PERIODS, Pill,
+  Search, Select, Tabs, can, duration, num, pct, rpc, since, useLoad, useOptions, useToast, when, words, numText, whenText
 } from "./adminOps";
 import ScheduledJobs from "./ScheduledJobs";
 import "./AutomationsPage.css";
 import { answersByWorkflow, dispatchAnswer } from "./dispatchAnswer";
+import { ReasonConfirm } from "../ui/ConfirmPopup";
+import { Popup } from "../ui/Popup";
 
 // Admin page: every business's automations, what they ran, what failed and the scheduler that drives them. Data
 // comes from the zella_admin_* functions (sql/zella_admin_ops.sql). Pausing, resuming and retrying change the
@@ -123,16 +125,16 @@ function Directory({ me, options, say, onOpenBusiness }) {
       <Pager total={list.data?.total} offset={f.offset} onChange={(o) => setF((x) => ({ ...x, offset: o }))} />
       {open && <AutomationDrawer id={open} onClose={() => setOpen(null)} onOpenBusiness={onOpenBusiness} onChanged={(m) => { say(m); list.reload(); }} />}
       {pauseAll && (
-        <ReasonDialog title={`Pause every automation for ${businessName}?`} icon="pause_circle" danger confirmLabel="Pause all" onClose={() => setPauseAll(false)}
+        <ReasonConfirm title={`Pause every automation for ${businessName}?`} icon="pause_circle" danger confirmLabel="Pause all" onClose={() => setPauseAll(false)}
           onConfirm={async (reason) => { const r = await rpc("zella_admin_business_automations_pause", { p_business_id: f.business, p_reason: reason }); say(`${r.paused} automation${r.paused === 1 ? "" : "s"} paused.`); list.reload(); }}>
           <p>Every active automation for this business stops sending reminders and follow ups. Nothing for other businesses changes. Resume all brings back exactly these, or each one can be resumed separately.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
       {resumeAll && (
-        <ReasonDialog title={`Resume what Pause all paused for ${businessName}?`} icon="play_circle" confirmLabel="Resume all" onClose={() => setResumeAll(false)}
+        <ReasonConfirm title={`Resume what Pause all paused for ${businessName}?`} icon="play_circle" confirmLabel="Resume all" onClose={() => setResumeAll(false)}
           onConfirm={async (reason) => { const r = await rpc("zella_admin_business_automations_resume", { p_business_id: f.business, p_reason: reason }); say(r.resumed ? `${r.resumed} automation${r.resumed === 1 ? "" : "s"} resumed.` : "Nothing to resume: no automation is still paused by Pause all."); list.reload(); }}>
           <p>Only automations that Pause all paused, and that nobody has changed since, start again. Ones the business paused itself, ones paused before, and ones paused because the business is suspended stay paused.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
     </Panel>
   );
@@ -146,7 +148,7 @@ function AutomationDrawer({ id, onClose, onOpenBusiness, onChanged }) {
   const settings = a ? Object.entries(a.trigger_config ?? {}).filter(([, v]) => typeof v !== "object") : [];
   const VERB = { active: ["Resume", "Resumed"], paused: ["Pause", "Paused"], disabled: ["Archive", "Archived"] };
   return (
-    <Drawer title={a?.name ?? "Automation"} icon="bolt" onClose={onClose}>
+    <Popup tint="calm" title={a?.name ?? "Automation"} icon="bolt" onClose={onClose}>
       <ErrorNote error={d.error} onRetry={d.reload} />
       {!a ? <p className="op-muted">Loading…</p> : (
         <>
@@ -175,15 +177,15 @@ function AutomationDrawer({ id, onClose, onOpenBusiness, onChanged }) {
         </>
       )}
       {change && (
-        <ReasonDialog title={`${VERB[change][0]} ${a.name}?`} icon={change === "active" ? "play_circle" : "pause_circle"} danger={change === "disabled"} confirmLabel={VERB[change][0]}
+        <ReasonConfirm title={`${VERB[change][0]} ${a.name}?`} icon={change === "active" ? "play_circle" : "pause_circle"} danger={change === "disabled"} confirmLabel={VERB[change][0]}
           onClose={() => setChange(null)}
           onConfirm={async (reason) => { await rpc("zella_admin_automation_set_status", { p_id: a.id, p_status: change, p_reason: reason }); d.reload(); onChanged(`${VERB[change][1]}.`); }}>
           <p>{change === "active" ? `${a.business_name}'s customers start getting these messages again (when sending is live).`
             : change === "paused" ? "It stops until resumed. Work already in the queue isn't sent while it's paused."
             : "It's switched off and kept for the record. It can be resumed later."}</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
-    </Drawer>
+    </Popup>
   );
 }
 
@@ -222,7 +224,7 @@ function RunDrawer({ row, me, onClose, onOpenBusiness, onChanged }) {
   const r = d.data?.run;
   const manage = can(me, "integrations.manage");
   return (
-    <Drawer title={r?.name ?? "Run"} icon="account_tree" onClose={onClose}>
+    <Popup tint="calm" title={r?.name ?? "Run"} icon="account_tree" onClose={onClose}>
       <ErrorNote error={d.error} onRetry={d.reload} />
       {!r ? <p className="op-muted">Loading…</p> : (
         <>
@@ -255,18 +257,18 @@ function RunDrawer({ row, me, onClose, onOpenBusiness, onChanged }) {
         </>
       )}
       {action === "retry" && (
-        <ReasonDialog title="Retry this run?" icon="replay" confirmLabel="Retry" onClose={() => setAction(null)}
+        <ReasonConfirm title="Retry this run?" icon="replay" confirmLabel="Retry" onClose={() => setAction(null)}
           onConfirm={async (reason) => { await rpc("zella_admin_run_retry", { p_kind: row.kind, p_id: row.id, p_reason: reason }); d.reload(); onChanged("The event is back in the queue and runs once more on the next dispatch."); }}>
           <p>No step of this run succeeded and no provider was called, so replaying its event can't repeat a message. It runs on the next dispatch (if the scheduler is on).</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
       {action === "review" && (
-        <ReasonDialog title="Mark this failure as reviewed?" icon="task_alt" confirmLabel="Mark reviewed" onClose={() => setAction(null)}
+        <ReasonConfirm title="Mark this failure as reviewed?" icon="task_alt" confirmLabel="Mark reviewed" onClose={() => setAction(null)}
           onConfirm={async (note) => { await rpc("zella_admin_run_reviewed", { p_kind: row.kind, p_id: row.id, p_note: note }); d.reload(); onChanged("Marked as reviewed."); }}>
           <p>Its dead letter is closed and it no longer counts as needing a person. The run itself isn't changed or rerun.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
-    </Drawer>
+    </Popup>
   );
 }
 
@@ -289,12 +291,12 @@ function Templates() {
           ["Businesses using it", (t) => num(t.in_use)], ["Active", (t) => num(t.active)]]} />
       <Pager total={rows?.length} offset={offset} onChange={setOffset} />
       {open && (
-        <Drawer title={open.name} icon="library_books" onClose={() => setOpen(null)}>
+        <Popup tint="calm" title={open.name} icon="library_books" onClose={() => setOpen(null)}>
           <Facts rows={[["Industry", words(open.industry_key)], ["Trigger", words(open.trigger_type)], ["Description", open.description],
             ["Businesses using it", num(open.in_use)], ["Active copies", num(open.active)],
             ...Object.entries(open.settings ?? {}).filter(([, v]) => typeof v !== "object").map(([k, v]) => [words(k), String(v)])]} />
           <NotAvailable title="Templates are edited in the repository">They're seeded from each industry's automation presets in the industry configuration. Changing one here wouldn't reach businesses that already have their copy, so editing isn't offered.</NotAvailable>
-        </Drawer>
+        </Popup>
       )}
     </Panel>
   );

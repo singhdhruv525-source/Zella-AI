@@ -6,9 +6,11 @@ import { NewVersion, RetireVersion, canRetire } from "./TemplateVersions";
 import ContactLookup from "./ContactLookup";
 import { offSentence, switchHint, switchText } from "../copy/liveSwitches";
 import {
-  AlertList, DataTable, Drawer, ErrorNote, Facts, Filters, Metric, NotAvailable, PAGE, PageHeader, Pager, Panel, PERIODS, Pill,
-  ProviderHealth, ReasonDialog, Search, Select, Tabs, can, num, pct, rpc, since, useLoad, useOptions, useToast, when, words, numText
+  AlertList, DataTable, ErrorNote, Facts, Filters, Metric, NotAvailable, PAGE, PageHeader, Pager, Panel, PERIODS, Pill,
+  ProviderHealth, Search, Select, Tabs, can, num, pct, rpc, since, useLoad, useOptions, useToast, when, words, numText
 } from "./adminOps";
+import { ReasonConfirm } from "../ui/ConfirmPopup";
+import { Popup } from "../ui/Popup";
 
 // Admin page: every text and email Zella Voice recorded, the platform templates and the senders. Data comes from the
 // zella_admin_* functions (sql/zella_admin_ops.sql). Previewing a template fills in sample values in the browser;
@@ -160,7 +162,7 @@ function MessageDrawer({ channel, id, me, onClose, onOpenBusiness, onRetried }) 
   const m = d.data?.message;
   const manage = can(me, "comms.manage");
   return (
-    <Drawer title={channel === "email" ? "Email details" : "Text details"} icon={channel === "email" ? "mail" : "sms"} onClose={onClose}>
+    <Popup tint="nova" title={channel === "email" ? "Email details" : "Text details"} icon={channel === "email" ? "mail" : "sms"} onClose={onClose}>
       <ErrorNote error={d.error} onRetry={d.reload} />
       {!m ? <p className="op-muted">Loading…</p> : (
         <>
@@ -186,12 +188,12 @@ function MessageDrawer({ channel, id, me, onClose, onOpenBusiness, onRetried }) 
         </>
       )}
       {retry && (
-        <ReasonDialog title="Retry this message?" icon="replay" confirmLabel="Put back in the queue" onClose={() => setRetry(false)}
+        <ReasonConfirm title="Retry this message?" icon="replay" confirmLabel="Put back in the queue" onClose={() => setRetry(false)}
           onConfirm={async (reason) => { await rpc("zella_admin_message_retry", { p_channel: channel, p_id: id, p_reason: reason }); d.reload(); onRetried(); }}>
           <p>Its {d.data.retry.source === "reminder" ? "appointment reminder" : "follow up"} goes back in the queue (tried {d.data.retry.attempts ?? 0} times so far). The sender checks consent, opt outs and quiet hours again. The same message can't be sent twice.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
-    </Drawer>
+    </Popup>
   );
 }
 
@@ -245,7 +247,7 @@ function TemplateDrawer({ t, canEdit, options, onClose, onSaved }) {
     requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(at + v.length + 4, at + v.length + 4); } });
   };
   return (
-    <Drawer title={t.key} icon="description" onClose={onClose}>
+    <Popup tint="nova" title={t.key} icon="description" onClose={onClose}>
       <Facts rows={[["Channel", t.channel === "sms" ? "Text" : "Email"], ["Purpose", words(t.purpose)], ["Language", t.locale],
         ["For", t.scope === "business" ? t.business_name : t.scope === "industry" ? `${t.industry_name} businesses` : "All businesses"], ["Version", t.version],
         t.scope !== "business" ? ["Businesses with their own copy", `${t.business_copies} (not changed by saving here)`] : null]} />
@@ -279,12 +281,12 @@ function TemplateDrawer({ t, canEdit, options, onClose, onSaved }) {
       {editable ? null : (
         <p className="op-muted">{t.scope === "business" ? "This is the business's own copy; they change it in their app." : "Your admin role can see templates but not change them."}</p>)}
       {confirm && (
-        <ReasonDialog title={`Save ${t.key}?`} icon="save" confirmLabel="Save" onClose={() => setConfirm(false)}
+        <ReasonConfirm title={`Save ${t.key}?`} icon="save" confirmLabel="Save" onClose={() => setConfirm(false)}
           onConfirm={async (reason) => { await rpc("zella_admin_template_save", { p_id: t.id, p_subject: subject, p_body: body, p_reason: reason }); onSaved(); }}>
           <p>Version {t.version} is archived and version {t.version + 1} is used from now on{t.scope === "industry" ? ` for ${t.industry_name} businesses` : " for every business without its own copy"}.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
-    </Drawer>
+    </Popup>
   );
 }
 
