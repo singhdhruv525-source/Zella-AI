@@ -118,8 +118,9 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 ### Service, access and safety (the Must emails, owner decision MA4)
 
 Queued by the database in each event's own transaction (`sql/zella_email_must.sql`), one key per event, to this
-business's people only. "Waiting" in the name: the event's own function doesn't exist yet; the template and its call
-point (`zella_business_email`) are ready and nothing calls them. M7, M19, M20 and M26 of the email review are P16, E14,
+business's people only. "Waiting" in the name: the event's own function isn't on this branch; the template and its call
+point (`zella_business_email`) are ready. M1, M6, M8, M9, M22 and M23 now have triggers on their source branches'
+events (next section); M10 to M14 are stopped for the owner's answers. M7, M19, M20 and M26 of the email review are P16, E14,
 E15 and D5. M18 is queued by the purge itself, just before the delete, in its own small queue that keeps the address
 only until it is sent (`sql/zella_email_purge_notice.sql`, AA29). The footer's legal line is "Zella Voice LLC", with
 the postal address once it is set (AA30).
@@ -149,6 +150,64 @@ the postal address once it is set (AA30).
 | M24 | Your receptionist's settings changed | Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it | No, always sent |
 | M25 | Where calls go changed | the transfer or fallback number changes | No, always sent |
 | M27 | Invitation expired | an owner's invitation expires before it's accepted | No, always sent |
+
+### The waiting emails: triggers on other branches' events (built, not applied)
+
+Each event lives on another branch, so each email has its own migration whose header and md5 version guard require
+the source migration: applied before it, the file stops with VERSION_MISMATCH and changes nothing. Tests:
+`tests/waiting_emails/run.sh` builds the isolated database with the source files read by `git show` from the pinned
+commits below into a scratch folder (never into this branch). Nothing is sent while `email_live` is off.
+
+| Code | Event (source) | File | To | Key |
+|---|---|---|---|---|
+| M1 | the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
+| M6 | first alert for an emergency not acknowledged in 15 minutes (`zella_emergency_ack.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_emergency_ack.sql` | owners | `email:M6:<call>` |
+| M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business | `email:M8:<move>` |
+| M9 | texting registration approved (`zella_texting_registration.sql`, claude/fix-texting-sender `00521174`, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
+| M22 | industry update available; reminders at 30, 14 and 3 days; applied by itself after 90 days (`zella_admin_industries.sql`, claude/industries-backend `6a39a09d`) | `zella_email_industry_updates.sql` | owners (I1) | `email:M22:<update>:available`, `:d30`, `:d14`, `:d3`, `:applied` |
+| M23 | safety lines applied to every business of an industry (same source) | `zella_email_safety_lines.sql` | each business's owners | `email:M23:<application>:<business>` |
+
+Facts never made up (NN-11): M1 needs an unpaid invoice with a number on file, M8 is not emailed when the consent note
+names the receiving business (TEN-8), M9 is not emailed when the business has no number of its own; each raises the
+platform alert `business_email_held` for a person instead. M22 says what changes in words worked out from the two
+version documents, never an admin's note; M23 shows the new safety wording, never the owner's free text reason.
+**New wording for the owner's review (COM-9):** M22's "applied" stage ("An update to how your AI receptionist works was
+applied", with the time and "You can undo it until").
+
+**Apply order** (each step its own approval, NN-4; roll back in reverse, the email file before its source):
+
+1. This branch's email stack in its own order, ending with `zella_email_must.sql`.
+2. claude/aiphone-backend: `zella_platform_approvers.sql` (identical on this branch), `zella_emergency_ack.sql`, then
+   `zella_email_emergency_ack.sql`; `zella_number_moves.sql`, then `zella_email_number_moves.sql`.
+3. claude/fix-texting-sender: `zella_texting_registration.sql`, then `zella_email_texting_registration.sql`.
+4. claude/business-manage-backend: `zella_billing_read_only.sql`, then `zella_email_read_only.sql`.
+5. claude/industries-backend: `zella_industry_identity.sql`, `zella_industry_rule_list.sql`, `zella_admin_industries.sql`,
+   then `zella_email_industry_updates.sql` and `zella_email_safety_lines.sql`.
+
+**Known limits.** M6 goes to the owners: on call people are staff records with no account, so the queue can't address
+them (the source's own alert reaches them). An M6 is not withdrawn if the call is acknowledged between queueing and
+sending (the queue has no cancelled state). M1 covers Stripe subscriptions only (the decided 3 and 5 days are Stripe's).
+
+**Stopped: questions for the owner** (no product behavior was invented for these):
+
+- **M10, texting needs a change.** By when must a rejected registration be fixed? The approved wording shows a "Fix by"
+  date and the registration records none. Does the owner see the carrier's reason as the admin typed it?
+- **M11, texts paused.** No business level pause for carrier spam flags or complaints exists (D8's pause is per number
+  range, across businesses, and is S-24's email). What pauses a business's texts, at what complaint or opt-out rate,
+  who sets and lifts it, and do replies and reminders still go while it's paused?
+- **M12, ownership transfer (B5).** Must the new owner already be a member, or any email address, and must they accept
+  (by when)? What becomes of the old owner: admin, removed, or a second owner? Which second confirmation (SEC-18): a
+  fresh two step code, typing the business name, an emailed link? Who can cancel in the 48 hours: the current owner,
+  the new owner, Zella Voice? Does the 48 hour wait apply to the owner's own request or only to the "can't sign in"
+  path? On that path, who approves (the owner or the partner, AA1), what counts as "ID matching the verified ID", and
+  must the ticket be the business's own? Do the billing email and Stripe contact move to the new owner? Is the
+  transfer record PDF needed now?
+- **M13, support access (C5, C6).** How long does access last, who sets the end, and can it be extended? Which areas
+  (transcripts, recordings, contact details), one or several per grant? Which permission opens it, must the ticket be
+  that business's and open, and does the owner approve first or only get told (the wording tells)? Does closing the
+  ticket end it? Can the owner end it from the app?
+- **M14, impersonation (SUP-2, C5).** C5 says impersonation comes later, after ticket scoped read access. Build it now?
+  If so: the longest it may last, who starts it, view only or acting, how the owner switches it on, and the banner text.
 
 ### Service and privacy
 

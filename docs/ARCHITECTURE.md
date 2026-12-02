@@ -1377,8 +1377,19 @@ message only on and off (M2, M3), suspended by Zella Voice and lifted (M4, M5), 
 a whole business export starts (M16), a privacy request at 21 days, 28 days and overdue (M17, hourly sweep), texts or
 emails at 105% (M21), Zella Voice changes the receptionist's languages or greeting (M24), the fallback or transfer
 number changes (M25, last 4 digits only), an invitation expires (M27, to the invited address); and texts and emails at
-80% and 100% (U1 to U4). M7, M19, M20 and M26 are P16, E14, E15 and D5. Waiting for their event's own function:
-M1, M6, M8 to M14, M22 and M23 (template and call point ready). M24 also follows the voice: a business's own voice
+80% and 100% (U1 to U4). M7, M19, M20 and M26 are P16, E14, E15 and D5. **The waiting emails whose events exist on
+other branches** each have their own trigger file (built, not applied; each refuses with VERSION_MISMATCH until its
+source migration is applied, apply order in `docs/BUSINESS_EMAILS.md`): M6 on the first `emergency_ack_alerts` row
+(`sql/zella_email_emergency_ack.sql`, owners; no caller data), M8 when a number move is approved
+(`sql/zella_email_number_moves.sql`, the losing business's owners only, never the receiving business), M9 when a texting
+registration is approved (`sql/zella_email_texting_registration.sql`, owners and admins, only with an own active number,
+D1), M1 from the database sweep `zella_email_read_only_sweep` (every 15 minutes, Stripe only, once per unpaid spell,
+audited `billing.read_only_started`; `sql/zella_email_read_only.sql`) on the computed read only stage, M22 when an
+industry update becomes available, at its 30, 14 and 3 day reminders and when it applies by itself
+(`sql/zella_email_industry_updates.sql`, owners; what changes in words from the two version documents) and M23 when the
+owner applies safety lines to every business of an industry (`sql/zella_email_safety_lines.sql`, each business's
+owners). Stopped for the owner's answers: M10 and M11 (texting), M12 (ownership transfer), M13 (support access) and
+M14 (impersonation), questions in `docs/BUSINESS_EMAILS.md`. M24 also follows the voice: a business's own voice
 (`business_voice`, by anyone) or a new platform default voice it inherits (`voice_tts_voice_id`), named by display
 names from `voice_tts_choices`, never an id (AI-19). M18 (owner decision AA29, `sql/zella_email_purge_notice.sql`): the
 purge queues one notice per owner in its own transaction, before the business is deleted, into
@@ -2477,6 +2488,7 @@ AA11; the settings order platform → industry → business → location → rec
 | `sql/zella_location_emails.sql` | a confirmation email for every location and number change (P1 to P15, S7 reused): one intent per event in the same transaction (`location_email_intents`), written by platform-emails from the shared catalogue (strict) into the platform outbox, which holds everything while `email_live` is off; owners, the acting admin, or only the person affected; dates on the location's clock; wording awaits the owner (`docs/admin/EMAIL_DRAFTS_LOCATIONS.md`) |
 | `sql/zella_email_must.sql` | the Must emails (M1 to M27) and texts and emails at 80% and 100% (U1 to U4) through the one intent queue: triggers on `business_message_only`, `businesses` (suspension), `business_members` (owner or admin), `business_export_jobs`, `allowance_buckets` (reserve used), `business_languages`, `ai_agent_configs` (fallback and transfer number), `business_invitations` (expired), an hourly privacy request sweep; the call point `zella_business_email` for the events whose own function doesn't exist yet; `zella_location_when` in American order with the zone's own name |
 | `sql/zella_email_documents.sql` | our own documents behind signed links: `business_documents`, `business_document_links` (hash only, 7 days, one document of one business), `zella_document_create`, `zella_document_link_url`, `zella_document_link_new` (owners, admins, managers), `zella_document_open` (server only, for the `document-link` edge function); E11 and P7 link their confirmations |
+| `sql/zella_email_emergency_ack.sql`, `sql/zella_email_number_moves.sql`, `sql/zella_email_texting_registration.sql`, `sql/zella_email_read_only.sql`, `sql/zella_email_industry_updates.sql`, `sql/zella_email_safety_lines.sql` | the waiting Must emails on their source branches' events: triggers on `emergency_ack_alerts` (M6), `number_moves` (M8), `texting_registrations` (M9), `business_industry_updates` and `business_industry_update_reminders` (M22), `industry_safety_applications` (M23); the sweep `zella_email_read_only_sweep` and its 15 minute job (M1); each needs its source migration first (VERSION_MISMATCH otherwise) |
 | `sql/zella_email_purge_notice.sql` | the data deletion notice (M18, AA29): `business_purge_notices` (the address only until the notice is finished, no business key), a trigger on `retention_purge_runs` (running, just before the purge's delete), `zella_purge_notice_claim` (dry run and erased while `email_live` is off) and `zella_purge_notice_finish` (sent or given up erases the address), both server only |
 | `sql/zella_location_time_zone.sql` | REQ-LOC-07: `zella_appointment_time_zone(appointment)`, the location's time zone when set there, otherwise the business's; the one function reminder planning and contact hours call (not yet called: the business-level planner is PR #168) |
 
