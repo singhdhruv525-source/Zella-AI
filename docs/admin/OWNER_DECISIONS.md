@@ -177,3 +177,10 @@ The owner accepted every recommendation below and approved the Plans and offers 
 | # | Decision |
 |---|---|
 | RM1 | Locations is its own project, started after the current work (plans and offers build, the ten live risk fixes, add ons): each location with its own number, hours, time zone, staff, calendar and greeting, calls routed to the right location, staff limited to their locations (TEN-14), priced as the price list says (Apex 3 included, extra $39; Custom 5 included, up to 10, extra $20). Same team, a mock-up for the owner first. Until then a second branch is set up as a second business, and "Extra location" shows "Not offered yet" (E8). |
+
+## Launch and numbers (2 Dec 2026)
+
+| # | Decision |
+|---|---|
+| L7 | When the launch gate goes live, every industry is launched except the regulated ones: legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until HIPAA is solved. |
+| L8 | A phone number that isn't a valid US number is refused with a clear message, never converted (for example "+33 12345678" is not turned into a US number). |
