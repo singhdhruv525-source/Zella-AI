@@ -213,8 +213,12 @@ t "callback time changed by a person (zella_update_callback): moved into the win
 
 # ---- part 3: the final check at hand-over, with zones where it is day or night right now
 ZONES="array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']"
-NIGHT=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5) limit 1")
-DAY=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) between 10 and 16 limit 1")
+# a day zone and a night zone chosen together, as close as possible: the night customer's 07:00-21:00 then always meets
+# the business's 09:00-19:00 on some day, so they are moved, never left with no allowed time (AA26), at any hour
+PAIR=$(q "select d || ' ' || n from unnest($ZONES) d, unnest($ZONES) n
+           where extract(hour from now() at time zone d) between 10 and 16 and extract(hour from now() at time zone n) in (22, 23, 0, 1, 2, 3, 4, 5)
+           order by abs(extract(epoch from (now() at time zone n) - (now() at time zone d))), d, n limit 1")
+DAY=${PAIR% *}; NIGHT=${PAIR#* }
 q "update public.businesses set timezone = '$DAY' where id = '${B}6'; update public.businesses set timezone = '$NIGHT' where id = '${B}7';
    update public.customers set timezone = '$NIGHT' where id = '${K}62'; update public.customers set timezone = null where id in ('${K}61', '${K}71', '${K}72')" > /dev/null
 q "update public.followup_tasks set status = 'cancelled' where business_id in ('${B}6', '${B}7')" > /dev/null
