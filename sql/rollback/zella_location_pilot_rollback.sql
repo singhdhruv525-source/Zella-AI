@@ -7,7 +7,8 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_location_pilot_problem(uuid,boolean)": "696487717d88c89664ed7ee7dc533911",
+    "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
+    "public.zella_location_pilot_problem(uuid,boolean)": "24a747d30b3d637d256a0b1e413f8ded",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
     "public.zella_location_pilot_set(uuid,text)": "9c6e3b6dca190cd8e1b2882de40b663c",
     "public.zella_location_pilot_state()": "94b31a1092f5e48a017f0f09bf4650bd"
@@ -33,6 +34,7 @@ drop function if exists public.zella_location_pilot_state();
 drop function if exists public.zella_location_pilot_set(uuid, text);
 drop function if exists public.zella_location_pilot_on(uuid);
 drop function if exists public.zella_location_pilot_problem(uuid, boolean);
+drop function if exists public.zella_business_regulated(uuid);
 delete from public.platform_settings where key in ('locations_pilot_enabled', 'locations_pilot_business');
 delete from public.live_switch_catalog where key = 'locations_pilot_enabled';
 
