@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
-MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -222,8 +222,29 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select string_agg((d ->> 'day') || '=' || (d ->> 'given_before_levels'), ' ' order by d ->> 'day') from jsonb_array_elements(public.zella_order_lookup_report('${B}1', 366)) d" \
     "2027-03-14=1 2027-03-15=1"
 
+  # ---- F21, F22, F23: the small ones
+  q "insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+     ('da000000-0000-0000-0000-000000000003', '${B}3', '${K}31', 'Zone', timestamptz '2027-04-01 17:00+00', timestamptz '2027-04-01 17:30+00', 'scheduled'),
+     ('da000000-0000-0000-0000-000000000021', '${B}2', '${K}21', 'Future', now() + interval '30 days', now() + interval '30 days 30 minutes', 'scheduled'),
+     ('da000000-0000-0000-0000-000000000022', '${B}2', '${K}21', 'Past', now() - interval '30 days', now() - interval '30 days' + interval '30 minutes', 'completed')" > /dev/null
+  t "[$1] F21: a new appointment carries its business's zone (Los Angeles), not the column's New York default" \
+    "select timezone from public.appointments where id = 'da000000-0000-0000-0000-000000000003'" America/Los_Angeles
+  q "update public.businesses set timezone = 'America/Denver' where id = '${B}2'" > /dev/null
+  t "[$1] F21: when Chicago moves to Denver, its coming appointments follow; the past one keeps the zone it happened in" \
+    "select string_agg(title || '=' || timezone, ' ' order by title) from public.appointments where business_id = '${B}2' and title in ('Future', 'Past')" "Future=America/Denver Past=America/Chicago"
+  q "update public.businesses set timezone = 'America/Chicago' where id = '${B}2'" > /dev/null
+  t "[$1] F22: the double-booking note names the business's time, not UTC" \
+    "select count(*) from pg_proc where proname = 'zella_appointment_conflict_guard' and prosrc ~ 'zella_when_words\(now\(\), public.zella_subject_time_zone\(new.business_id, null\)\)' and prosrc !~ ' UTC'" 1
+  t "[$1] F22: the trial_ended alert key is the business's date" \
+    "select count(*) from pg_proc where proname = 'zella_check_trials' and prosrc ~ 'to_char\(public.zella_business_local_now\(s.business_id, s.trial_end_at\)'" 1
+  t "[$1] F23: a day limit of 2 in Los Angeles: 15:00 and 23:30 PST on the 11th count together (UTC's day turned at 16:00), the third is refused, 00:30 on the 12th starts again" \
+    "select '$(for x in '2027-01-11 23:00' '2027-01-12 07:30' '2027-01-12 07:40' '2027-01-12 08:30'; do q "set ztest.now = '$x+00'; select public.zella_rate_limit_day('dt-test', 2, '${B}3')"; done | paste -sd' ')'" \
+    "t t f t"
+  t "[$1] F23: inviting and re-sending count the 60 a day on the business's day" \
+    "select count(*) from pg_proc where proname in ('zella_invite_staff', 'zella_resend_invitation') and prosrc ~ 'zella_rate_limit_day' and prosrc !~ '86400'" 2
+
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
-    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent') and has_function_privilege(r, p.oid, 'execute')")
+    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent','zella_appointment_timezone_trg','zella_business_timezone_follow_trg','zella_rate_limit_day') and has_function_privilege(r, p.oid, 'execute')")
   [ "$PRIV" = 0 ] && ok "[$1] signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "[$1] execute grants: $PRIV"
 }
 
