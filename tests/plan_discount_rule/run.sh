@@ -35,8 +35,8 @@ AFTER=$(snap)
 # 6 support admin (no billing)
 U=c9100000-0000-0000-0000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@disc.test',now()), ('${U}3','billing@disc.test',now()),
-   ('${U}4','bizowner@disc.test',now()), ('${U}5','reader@disc.test',now()), ('${U}6','support@disc.test',now())" > /dev/null
-q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}3','billing_admin'), ('${U}5','read_only_admin'), ('${U}6','support_admin')" > /dev/null
+   ('${U}4','bizowner@disc.test',now()), ('${U}5','reader@disc.test',now()), ('${U}6','support@disc.test',now()), ('${U}7','approver@disc.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}3','billing_admin'), ('${U}5','read_only_admin'), ('${U}6','support_admin'), ('${U}7','billing_admin')" > /dev/null
 q "delete from public.platform_role_permissions where role in ('billing_admin','read_only_admin','support_admin');
    insert into public.platform_role_permissions (role, permission) values ('billing_admin','billing.view'), ('billing_admin','billing.manage'),
      ('read_only_admin','billing.view'), ('support_admin','businesses.view')" > /dev/null
@@ -67,7 +67,7 @@ appr() { q "select id from public.discount_approvals where business_id = '$1' an
   && ok "the request is audited" || bad "request audit"
 [ "$(q "select count(*) from public.platform_alerts where business_id = '$BB' and kind = 'discount_approval_needed'" 2>/dev/null || echo 1)" -ge 1 ] && ok "the owner is alerted" || bad "alert"
 AP=$(appr "$BB")
-[ "$(as 3 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = OWNER_ONLY ] && ok "wrong role: a billing admin can't approve (OWNER_ONLY)" || bad "billing admin approved"
+[ "$(as 3 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = APPROVER_ONLY ] && ok "a plain admin can't approve (APPROVER_ONLY)" || bad "billing admin approved"
 [ "$(as 4 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = NOT_ALLOWED ] && ok "a business owner can't approve" || bad "member approved"
 [ "$(AAL=aal1 as 1 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = MFA_REQUIRED ] && ok "the owner needs a two step sign in" || bad "no mfa"
 [ "$(as 1 "select public.zella_admin_discount_decide('$AP', 'maybe', null)")" = INVALID_INPUT ] && ok "an unknown decision is refused" || bad "bad decision"
@@ -80,9 +80,24 @@ AP=$(appr "$BB")
 # declined: the earlier discount stays in force
 [ "$(set_disc 3 "$BA" 2500 a2)" = saved ] && AP2=$(appr "$BA") && [ "$(as 1 "select public.zella_admin_discount_decide('$AP2', 'decline', null) ->> 'status'")" = declined ] \
   && [ "$(eff "$BA" amount_minor)" = 44910 ] && ok "declined: the business keeps its earlier 10%" || bad "decline: $(eff "$BA" amount_minor)"
-# the owner's own entry above 10% is approved at once
-[ "$(set_disc 1 "$BC" 2000 c1)" = saved ] && [ "$(eff "$BC" amount_minor)" = 39920 ] && [ "$(q "select status from public.discount_approvals where business_id = '$BC'")" = approved ] \
-  && ok "20% entered by a Zella Voice owner applies at once and is recorded as approved" || bad "owner entry: $(eff "$BC" amount_minor)"
+# R1: approvers the owner grants; nobody approves their own request, not even the owner
+[ "$(as 3 "select public.zella_admin_approver_grant('${U}7', true, null)")" = OWNER_ONLY ] && ok "R1: only the owner grants approvals.decide" || bad "billing grant"
+[ "$(as 1 "select public.zella_admin_approver_grant('${U}7', true, 'Fake: finance lead') ->> 'result'")" = saved ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_granted' and entity_id = '${U}7' and user_id = '${U}1' and old_data ->> 'approver' = 'false'")" = 1 ] \
+  && ok "R1: the owner grants an admin the right to approve, audited before and after" || bad "grant"
+[ "$(set_disc 1 "$BC" 2000 c1)" = saved ] && [ "$(eff "$BC" amount_minor)" = 49900 ] && ok "20% entered by the owner waits too: the owner doesn't approve their own request" || bad "owner entry: $(eff "$BC" amount_minor)"
+APC=$(appr "$BC")
+[ "$(as 1 "select public.zella_admin_discount_decide('$APC', 'approve', null)")" = SECOND_PERSON_REQUIRED ] && ok "R1: the owner can't approve the owner's own request (SECOND_PERSON_REQUIRED)" || bad "owner self approve"
+[ "$(as 7 "select public.zella_admin_discount_decide('$APC', 'approve', null) ->> 'status'")" = approved ] && [ "$(eff "$BC" amount_minor)" = 39920 ] \
+  && ok "R1: an approver approves someone else's request (the owner's), and it applies" || bad "approver approve: $(eff "$BC" amount_minor)"
+BAP=$(mk 'Test Disc Approver Own'); plan "$BAP"
+[ "$(set_disc 7 "$BAP" 1500 ap1)" = saved ] && [ "$(as 7 "select public.zella_admin_discount_decide('$(appr "$BAP")', 'approve', null)")" = SECOND_PERSON_REQUIRED ] \
+  && ok "R1: an approver can't approve their own request" || bad "approver self"
+[ "$(as 1 "select public.zella_admin_discount_decide('$(appr "$BAP")', 'approve', null) ->> 'status'")" = approved ] && ok "R1: the owner approves the approver's request" || bad "owner approves approver"
+as 1 "select public.zella_admin_approver_grant('${U}7', false, null)" > /dev/null
+BAR=$(mk 'Test Disc Revoked'); plan "$BAR"; set_disc 3 "$BAR" 1500 ar1 > /dev/null
+[ "$(as 7 "select public.zella_admin_discount_decide('$(appr "$BAR")', 'approve', null)")" = APPROVER_ONLY ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_revoked' and entity_id = '${U}7'")" = 1 ] && ok "R1: once revoked (audited), the admin can't approve" || bad "revoke"
 # a newer entry withdraws a waiting one
 set_disc 3 "$BE" 3000 e1 > /dev/null; set_disc 3 "$BE" 500 e2 > /dev/null
 [ "$(q "select string_agg(status, ',') from public.discount_approvals where business_id = '$BE'")" = withdrawn ] && [ "$(eff "$BE" amount_minor)" = 47405 ] \
@@ -193,7 +208,7 @@ BW=$(mk 'Test Disc Waiting'); plan "$BW"; set_disc 3 "$BW" 1500 w1 > /dev/null
   && ok "while anything waits, a daily reminder record is kept (an alert, no message)" || bad "reminder"
 [ "$(q "select (public.zella_discount_daily_digest() ->> 'setup_discounts')::int >= 1")" = t ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'discount_digest'")" = 1 ] \
   && ok "the owner's daily digest records every discount granted" || bad "digest"
-[ "$(q "select note from public.discount_approvals where business_id = '$BC'")" = "Entered by a Zella Voice owner (self-approved)" ] && ok "an owner's own discount is marked self-approved" || bad "self-approved"
+[ "$(q "select count(*) from public.discount_approvals where decided_by = requested_by")" = 0 ] && ok "R1: no request was ever decided by the person who asked" || bad "self decided"
 [ "$(as 1 "select public.zella_admin_discount_policy_save('{\"approval_expire_days\": 0}')")" = INVALID_INPUT ] && ok "settings are checked (expiry 1 to 90 days)" || bad "bad setting"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_policy_saved' and new_data ? 'yearly_offer_rule'")" -ge 1 ] && ok "every rule change is audited with all values" || bad "policy audit"
 

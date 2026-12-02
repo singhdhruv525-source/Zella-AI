@@ -17,6 +17,11 @@ export type PlatformKit = {
   InputError: new (message: string, status?: number) => Error;
 };
 
+// R1 (owner decision): admins the owner chose may approve, whatever their role's permissions, so these reach the
+// database for every active admin; the database refuses anyone but an approver (APPROVER_ONLY) and the person who asked
+// (SECOND_PERSON_REQUIRED).
+export const APPROVER_ACTIONS = ["discount_decide", "custom_plan_decide", "approvals_page"] as const;
+
 export const PLATFORM_PERMISSIONS: Record<string, string> = {
   industry_records_get: "businesses.view",
   industry_records_save: "platform.configure",
@@ -34,7 +39,10 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   effective_plan_price: "billing.view",     // one business's fee after its discount, with the breakdown (sql/zella_plan_discount_rule.sql)
   discount_policy: "billing.view",          // the owner's discount rules (O1, O2)
   discount_policy_save: "billing.view",     // the database lets only a Zella Voice owner change them (OWNER_ONLY)
-  discount_decide: "billing.view",          // the database lets only a Zella Voice owner approve or decline (OWNER_ONLY)
+  discount_decide: "billing.view",          // R1: any active admin reaches it (APPROVER_ACTIONS); the database lets only an approver decide
+  custom_plan_decide: "billing.view",       // R1: as above, for a Custom price
+  approvals_page: "billing.view",           // R1: the approvers' queue (billing.view or an approver, checked in the database)
+  approver_grant: "admins.manage",          // R1: the owner grants or revokes approvals.decide (owner only in the database too)
   discount_report: "billing.view",          // businesses with a discount and the value at list price (sql/zella_discount_controls.sql)
   offer_claims_page: "billing.view",        // who used an offer or its code, paginated
   offer_code_generate: "billing.manage",    // the database lets only a Zella Voice owner generate a code (OWNER_ONLY)
@@ -125,6 +133,8 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   CUSTOM_IS_QUOTED: ["Custom is priced per business. Save it from the plan step instead.", 400],
   DRAFT_EXISTS: ["A price list draft is already open. Finish or discard it first. Nothing was changed.", 409],
   CONFIRM_MISMATCH: ["Type the version exactly to confirm. Nothing was changed.", 400],
+  APPROVER_ONLY: ["Only the owner or an admin the owner chose can approve this. Nothing was changed.", 403],
+  SECOND_PERSON_REQUIRED: ["You asked for this, so someone else must approve it. Nothing was changed.", 403],
   DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
 };
 export const DISCOUNT_SHOW = ["all", "discounted", "pending_approval", "differs", "no_plan"] as const;
@@ -602,6 +612,29 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
   const pricingRestore = async () => await pricingWrite("zella_admin_pricing_restore", { p_version: versionOf(fields.version), p_confirm: typeof fields.confirm === "string" ? fields.confirm : null });
 
+  // R1: approvers
+  const customPlanDecide = async () => {
+    const id = requireId(fields.requestId, "request");
+    const decision = oneOf(fields.decision, DISCOUNT_DECISIONS, null, "decision");
+    if (!decision) throw new InputError("Choose approve or decline");
+    const note = typeof fields.note === "string" ? fields.note.trim() : "";
+    if (note.length > DISCOUNT_NOTE_MAX) throw new InputError(`Keep the note to ${DISCOUNT_NOTE_MAX} characters`);
+    return await pricingWrite("zella_admin_custom_plan_decide", { p_id: id, p_decision: decision, p_note: note || null });
+  };
+  const approvalsPage = async () => {
+    const page = Math.floor(Number(fields.page));
+    const size = Number(fields.size);
+    return await pricingCall("zella_admin_approvals_page", { p: { page: Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0,
+      size: (PLANS_PAGE_SIZES as readonly number[]).includes(size) ? size : 25 } });
+  };
+  const approverGrant = async () => {
+    const userId = requireId(fields.userId, "admin");
+    if (typeof fields.approver !== "boolean") throw new InputError("Say whether this admin may approve");
+    const note = typeof fields.note === "string" ? fields.note.trim() : "";
+    if (note.length > DISCOUNT_NOTE_MAX) throw new InputError(`Keep the note to ${DISCOUNT_NOTE_MAX} characters`);
+    return await pricingWrite("zella_admin_approver_grant", { p_user_id: userId, p_grant: fields.approver, p_note: note || null });
+  };
+
   const since = () => new Date(Date.now() - Math.min(365, Math.max(1, Number(fields.days) || 30)) * 864e5).toISOString();
   const spamMissing = (e: { code?: string; message?: string } | null) => missingTable(e);
 
@@ -820,6 +853,9 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     discount_policy: discountPolicy,
     discount_policy_save: discountPolicySave,   // zella_admin_discount_policy_save writes billing.discount_policy_saved itself
     discount_decide: discountDecide,            // zella_admin_discount_decide writes billing.discount_approval_decided itself
+    custom_plan_decide: customPlanDecide,       // zella_admin_custom_plan_decide writes billing.custom_plan_decided itself
+    approvals_page: approvalsPage,
+    approver_grant: approverGrant,              // zella_admin_approver_grant writes admins.approver_granted or _revoked itself
     discount_report: discountReport,
     offer_claims_page: offerClaimsPage,
     offer_code_generate: offerCodeGenerate,     // audited by the offer terms trigger (offer.terms_changed)

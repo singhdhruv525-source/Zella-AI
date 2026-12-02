@@ -69,13 +69,22 @@ row() { q "select tier || ':' || price_cents || ':' || setup_fee_cents || ':' ||
 
 # ---- O4: Custom, by the owner, never below its from prices
 cust() { save "$1" "$2" custom ", \"price_cents\": $3, \"setup_fee_cents\": $4, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5" "$5" '{"minutes_high": "Fake reason five"}'; }
-[ "$(cust 3 "$BC" 300000 199900 c2)" = OWNER_APPROVAL_REQUIRED ] && ok "a billing admin can't price Custom: it needs the owner (OWNER_APPROVAL_REQUIRED)" || bad "custom by billing"
+[ "$(cust 3 "$BC" 300000 199900 c2)" = pending_approval ] && [ "$(row "$BC" | cut -d: -f1)" = nova ] && ok "R1: a billing admin's Custom price is a request; the plan in force is unchanged" || bad "custom by billing"
 [ "$(cust 1 "$BC" 249899 199900 c3)" = BELOW_FROM_PRICE ] && ok "Custom below its from price is refused (BELOW_FROM_PRICE)" || bad "below from"
 [ "$(cust 1 "$BC" 249900 199899 c4)" = BELOW_FROM_PRICE ] && ok "and below its from setup fee" || bad "setup below from"
-WARN=$(as 1 "select public.zella_plan_evaluate('{\"tier\": \"custom\", $base, \"price_cents\": 249900, \"setup_fee_cents\": 199900, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5}') -> 'warnings'")
-ACKS=$(echo "$WARN" | python3 -c "import json,sys; print(json.dumps({w['code']: 'Fake reason five' for w in json.load(sys.stdin)}))")
-[ "$(as 1 "select public.zella_admin_plan_save('$BC', '{\"tier\": \"custom\", $base, \"price_cents\": 249900, \"setup_fee_cents\": 199900, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5}', '$ACKS', 'lock-key-c5') ->> 'result'")" = saved ] \
-  && [ "$(row "$BC" | cut -d: -f1,2)" = custom:249900 ] && ok "the owner saves Custom at its from price" || bad "custom by owner: $(row "$BC")"
+REQ=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'")
+[ "$(as 3 "select public.zella_admin_custom_plan_decide('$REQ', 'approve', null)")" = APPROVER_ONLY ] && ok "R1: a plain admin can't approve a Custom price" || bad "plain approve"
+[ "$(as 5 "select public.zella_admin_approvals_page('{}') #>> '{rows,0,kind}'")" = custom_plan ] && [ "$(as 5 "select public.zella_admin_approvals_page('{}') #>> '{rows,0,detail,estimate}'")" = "" ] \
+  && ok "the approvals queue lists it, with no cost for a non-owner" || bad "queue"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ', 'approve', 'Fake: agreed') ->> 'status'")" = approved ] && [ "$(row "$BC" | cut -d: -f1,2,11)" = custom:300000:v11 ] \
+  && [ "$(q "select created_by from public.business_plans where business_id = '$BC' order by version desc limit 1")" = "${U}3" ] \
+  && ok "R1: the owner approves the billing admin's Custom price; the plan is saved, made by the requester" || bad "custom approve: $(row "$BC")"
+[ "$(q "select count(*) from public.audit_logs where action = 'billing.custom_plan_decided' and entity_id = '$REQ' and user_id = '${U}1'")" = 1 ] \
+  && [ "$(q "select new_data ->> 'approved_by' from public.audit_logs where action = 'billing.plan_saved' and business_id = '$BC' order by created_at desc limit 1")" = "${U}1" ] \
+  && ok "the decision and the saved plan are audited with who asked and who approved" || bad "custom audit"
+[ "$(cust 1 "$BC" 260000 199900 c6)" = pending_approval ] && REQ2=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'") \
+  && [ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ2', 'approve', null)")" = SECOND_PERSON_REQUIRED ] && ok "R1: the owner can't approve the owner's own Custom price" || bad "owner self custom"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ', 'decline', null)")" = NOT_PENDING ] && ok "a decided request can't be decided again" || bad "re-decide"
 
 # ---- O3: costs and margins for the owner only, after the discount
 EV="{\"tier\": \"core\", $base}"

@@ -16,10 +16,10 @@ declare s text; d text; v_has boolean := false;
   }';
 begin
   if to_regclass('public.discount_approvals') is not null then
-    execute 'select exists (select 1 from public.discount_approvals)' into v_has;
+    execute 'select exists (select 1 from public.discount_approvals) or exists (select 1 from public.platform_admin_grants)' into v_has;
   end if;
   if v_has then
-    raise exception 'ROLLBACK_WOULD_LOSE_DATA: discount approval requests exist; they are records and are never deleted';
+    raise exception 'ROLLBACK_WOULD_LOSE_DATA: discount approval requests or approver grants exist; they are records and are never deleted';
   end if;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(s::regprocedure)) not in (known -> s ->> 0, known -> s ->> 1) then
@@ -55,6 +55,9 @@ drop function if exists public.zella_offer_terms_guard_trg();
 drop function if exists public.zella_discount_approvals_sweep();
 drop function if exists public.zella_discount_daily_digest();
 drop function if exists public.zella_discount_policy();
+drop function if exists public.zella_admin_approver_grant(uuid, boolean, text);
+drop function if exists public.zella_can_approve(uuid);
+drop table if exists public.platform_admin_grants;
 drop table if exists public.discount_approvals;
 drop table if exists public.billing_discount_policy;
 

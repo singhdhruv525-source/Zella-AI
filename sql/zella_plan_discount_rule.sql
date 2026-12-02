@@ -71,7 +71,8 @@ declare s text;
     'public.zella_offer_claim_needs_approval(public.offer_redemptions)', 'public.zella_plan_effective_price(uuid)',
     'public.zella_admin_effective_plan_price(uuid)', 'public.zella_admin_discount_decide(uuid,text,text)',
     'public.zella_admin_discount_policy()', 'public.zella_admin_discount_policy_save(jsonb)',
-    'public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)'];
+    'public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)', 'public.zella_can_approve(uuid)',
+    'public.zella_admin_approver_grant(uuid,boolean,text)'];
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.business_plan_discounts') is null
      or to_regprocedure('public.zella_plan_fee_after_discount(bigint,integer)') is null
@@ -140,8 +141,24 @@ create table if not exists public.discount_approvals (
 create index if not exists discount_approvals_status_idx on public.discount_approvals (status, requested_at);
 create index if not exists discount_approvals_business_idx on public.discount_approvals (business_id, requested_at desc);
 
+-- R1 (owner decision, Running the platform): the owner grants chosen admins the right to approve what the owner approves.
+-- A grant per admin, not per role (so super_admin doesn't inherit it); granted and revoked only by a Zella Voice owner.
+-- No existing permission covered approvals (role permissions are per role, and zella_admin_can lets super_admin hold every
+-- non-owner permission), hence this table.
+create table if not exists public.platform_admin_grants (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.platform_admins (user_id) on delete cascade,
+  grant_key text not null check (grant_key in ('approvals.decide')),
+  granted_by uuid not null,
+  granted_at timestamptz not null default now(),
+  revoked_by uuid,
+  revoked_at timestamptz,
+  note text check (note is null or length(note) <= 500)
+);
+create unique index if not exists platform_admin_grants_active_idx on public.platform_admin_grants (user_id, grant_key) where revoked_at is null;
+
 do $$ declare t text; begin
-  foreach t in array array['billing_discount_policy', 'discount_approvals'] loop
+  foreach t in array array['billing_discount_policy', 'discount_approvals', 'platform_admin_grants'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
     execute format('grant all on public.%I to service_role', t);
@@ -227,8 +244,9 @@ declare pol public.billing_discount_policy := public.zella_discount_policy(); b 
 begin
   if coalesce((r.terms ->> 'percent_off_bp')::int, 0) >= 10000 or r.terms ->> 'duration' = 'forever' then return true; end if;
   select * into o from public.offers where id = r.offer_id;
-  if pol.offer_approval_at_offer and exists (select 1 from public.platform_admins pa where pa.role = 'zella_owner' and pa.is_active
-       and pa.user_id in (o.approved_by, o.created_by)) then return false; end if;
+  -- R1: the offer's own approval counts only when it came from an approver other than the person claiming
+  if pol.offer_approval_at_offer and exists (select 1 from unnest(array[o.approved_by, o.created_by]) x(u)
+       where x.u is not null and x.u is distinct from r.claimed_by and public.zella_can_approve(x.u)) then return false; end if;
   if r.terms ->> 'discount_kind' = 'percent' then
     return coalesce((r.terms ->> 'percent_off_bp')::int, 0) > pol.approval_above_bp;
   end if;
@@ -237,26 +255,57 @@ begin
       or coalesce((r.terms ->> 'amount_off_cents')::bigint, 0) * 10000 > pol.approval_above_bp::bigint * b.price_cents;
 end $$;
 
--- O2: one approval request: approved at once when a Zella Voice owner entered it, else pending with the owner alerted;
--- its audit row in the same transaction
+-- R1: who may approve: a Zella Voice owner, or an active admin the owner granted approvals.decide
+create or replace function public.zella_can_approve(p_user uuid default auth.uid()) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_user is not null and exists (select 1 from public.platform_admins pa where pa.user_id = p_user and pa.is_active
+    and (pa.role = 'zella_owner' or exists (select 1 from public.platform_admin_grants g where g.user_id = p_user
+                                              and g.grant_key = 'approvals.decide' and g.revoked_at is null)));
+$$;
+
+-- R1: a Zella Voice owner grants or revokes approvals.decide for another admin (two step sign in, audited before and
+-- after). Codes: NOT_ALLOWED, OWNER_ONLY, MFA_REQUIRED, INVALID_INPUT, NOT_FOUND.
+create or replace function public.zella_admin_approver_grant(p_user_id uuid, p_grant boolean, p_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_had boolean;
+begin
+  if v_uid is null or public.zella_admin_role() is null then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_is_zella_owner() then raise exception 'OWNER_ONLY'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if p_user_id is null or p_grant is null or length(coalesce(p_note, '')) > 500 then raise exception 'INVALID_INPUT'; end if;
+  if not exists (select 1 from public.platform_admins where user_id = p_user_id and is_active and role <> 'zella_owner') then raise exception 'NOT_FOUND'; end if;
+  v_had := exists (select 1 from public.platform_admin_grants where user_id = p_user_id and grant_key = 'approvals.decide' and revoked_at is null);
+  if v_had = p_grant then return jsonb_build_object('result', 'unchanged', 'user_id', p_user_id, 'approver', p_grant); end if;
+  if p_grant then
+    insert into public.platform_admin_grants (user_id, grant_key, granted_by, note) values (p_user_id, 'approvals.decide', v_uid, nullif(btrim(p_note), ''));
+  else
+    update public.platform_admin_grants set revoked_by = v_uid, revoked_at = now()
+     where user_id = p_user_id and grant_key = 'approvals.decide' and revoked_at is null;
+  end if;
+  insert into public.audit_logs (user_id, action, entity_type, entity_id, old_data, new_data)
+  values (v_uid, case when p_grant then 'admins.approver_granted' else 'admins.approver_revoked' end, 'platform_admin', p_user_id,
+          jsonb_build_object('approver', v_had), jsonb_build_object('approver', p_grant, 'note', nullif(btrim(p_note), '')));
+  return jsonb_build_object('result', 'saved', 'user_id', p_user_id, 'approver', p_grant);
+end $$;
+
+-- O2 and R1: one approval request, always pending (nobody approves their own request, not even the owner), with the
+-- approvers alerted; its audit row in the same transaction
 create or replace function public.zella_discount_approval_request(p_business_id uuid, p_source text, p_plan_discount_id uuid,
   p_redemption_id uuid, p_percent_bp integer, p_amount_off_minor bigint, p_currency text, p_by uuid) returns public.discount_approvals
 language plpgsql security definer set search_path = public as $$
-declare v_owner boolean := public.zella_is_zella_owner(); a public.discount_approvals;
+declare a public.discount_approvals;
 begin
   insert into public.discount_approvals (business_id, source, plan_discount_id, redemption_id, percent_bp, amount_off_minor, currency, status,
-                                         requested_by, decided_by, decided_at, expires_at, note)
-  values (p_business_id, p_source, p_plan_discount_id, p_redemption_id, p_percent_bp, p_amount_off_minor, p_currency,
-          case when v_owner then 'approved' else 'pending' end, p_by, case when v_owner then p_by end, case when v_owner then now() end,
-          case when not v_owner then now() + make_interval(days => (public.zella_discount_policy()).approval_expire_days) end,
-          case when v_owner then 'Entered by a Zella Voice owner (self-approved)' end)
+                                         requested_by, expires_at)
+  values (p_business_id, p_source, p_plan_discount_id, p_redemption_id, p_percent_bp, p_amount_off_minor, p_currency, 'pending', p_by,
+          now() + make_interval(days => (public.zella_discount_policy()).approval_expire_days))
   returning * into a;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (p_business_id, p_by, 'billing.discount_approval_requested', 'discount_approval', a.id,
           jsonb_build_object('source', p_source, 'percent_bp', p_percent_bp, 'amount_off_minor', p_amount_off_minor, 'status', a.status));
   if a.status = 'pending' then
     perform public.zella_platform_alert('discount_approval_needed', 'A discount is waiting for your approval',
-      'A discount above the approval limit was entered. It applies only once a Zella Voice owner approves it.', 'info', p_business_id,
+      'A discount above the approval limit was entered. It applies only once an approver (the owner or an admin the owner chose) approves it.', 'info', p_business_id,
       'discount_approval:' || a.id, '{}'::jsonb);
   end if;
   return a;
@@ -330,16 +379,15 @@ begin
       'by_admin', coalesce((select jsonb_object_agg(coalesce(u.email, d.entered_by::text), d.n) from (
           select entered_by, count(*) as n from public.business_plan_discounts where percent_bp > 0 and entered_at > now() - interval '24 hours'
            group by entered_by) d left join auth.users u on u.id = d.entered_by), '{}'::jsonb),
-      'self_approved', (select count(*) from public.discount_approvals where status = 'approved' and decided_by = requested_by
-                         and decided_at > now() - interval '24 hours'),
+      'approved', (select count(*) from public.discount_approvals where status = 'approved' and decided_at > now() - interval '24 hours'),
       'offer_claims', (select count(*) from public.offer_redemptions where created_at > now() - interval '24 hours'),
       'waiting', (select count(*) from public.discount_approvals where status = 'pending'),
       'expired', (select count(*) from public.discount_approvals where status = 'expired' and requested_at > now() - interval '15 days'))
     into v;
   if (v ->> 'setup_discounts')::int + (v ->> 'offer_claims')::int > 0 then
     perform public.zella_platform_alert('discount_digest', 'Discounts granted in the last 24 hours',
-      format('%s setup discount(s), %s offer claim(s), %s self-approved, %s waiting.', v ->> 'setup_discounts', v ->> 'offer_claims',
-             v ->> 'self_approved', v ->> 'waiting'), 'info', null, 'discount_digest:' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD'), v);
+      format('%s setup discount(s), %s offer claim(s), %s approved, %s waiting.', v ->> 'setup_discounts', v ->> 'offer_claims',
+             v ->> 'approved', v ->> 'waiting'), 'info', null, 'discount_digest:' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD'), v);
   end if;
   return v;
 end $$;
@@ -518,15 +566,17 @@ begin
   return public.zella_plan_effective_price(p_business_id);
 end $$;
 
--- O2: a Zella Voice owner approves or declines a waiting discount. Two step sign in; the decision and its audit row
--- (before and after) are one transaction. A declined offer claim is cancelled (it no longer counts toward one a year).
--- Codes: NOT_ALLOWED, OWNER_ONLY, MFA_REQUIRED, INVALID_INPUT, NOT_FOUND, NOT_PENDING.
+-- O2 and R1: an approver (a Zella Voice owner or an admin granted approvals.decide) approves or declines a waiting
+-- discount, never their own request (SECOND_PERSON_REQUIRED). Two step sign in; the decision and its audit row (before
+-- and after) are one transaction. A declined offer claim is cancelled (it no longer counts toward one a year).
+-- Codes: NOT_ALLOWED, APPROVER_ONLY, MFA_REQUIRED, INVALID_INPUT, NOT_FOUND, NOT_PENDING, SECOND_PERSON_REQUIRED.
 create or replace function public.zella_admin_discount_decide(p_id uuid, p_decision text, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid; a public.discount_approvals; v_to text; r public.offer_redemptions;
 begin
-  v_uid := public.zella_admin_require('billing.view');
-  if not public.zella_is_zella_owner() then raise exception 'OWNER_ONLY'; end if;
+  v_uid := auth.uid();
+  if v_uid is null or public.zella_admin_role() is null then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_can_approve(v_uid) then raise exception 'APPROVER_ONLY'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   v_to := case p_decision when 'approve' then 'approved' when 'decline' then 'declined' end;
   if p_id is null or v_to is null or length(coalesce(p_note, '')) > 500 then raise exception 'INVALID_INPUT'; end if;
@@ -534,6 +584,10 @@ begin
   if not found then raise exception 'NOT_FOUND'; end if;
   perform pg_advisory_xact_lock(hashtextextended('zella_offer_business:' || a.business_id::text, 0));
   if a.status <> 'pending' then raise exception 'NOT_PENDING'; end if;
+  -- R1: approval always comes from a different person than the one who asked (or claimed, for an offer)
+  if a.requested_by = v_uid or (a.redemption_id is not null and (select claimed_by from public.offer_redemptions where id = a.redemption_id) = v_uid) then
+    raise exception 'SECOND_PERSON_REQUIRED';
+  end if;
   update public.discount_approvals set status = v_to, decided_by = v_uid, decided_at = now(), note = nullif(btrim(p_note), '')
    where id = a.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
@@ -543,7 +597,7 @@ begin
   if v_to = 'declined' and a.redemption_id is not null then
     select * into r from public.offer_redemptions where id = a.redemption_id for update;
     if r.status = 'pending' then
-      update public.offer_redemptions set status = 'cancelled', ended_at = now(), note = 'Declined by the owner', updated_at = now() where id = r.id;
+      update public.offer_redemptions set status = 'cancelled', ended_at = now(), note = 'Declined by an approver', updated_at = now() where id = r.id;
       perform public.zella_offer_log(r.offer_id, 'claim_cancelled', 'pending', 'cancelled', jsonb_build_object('redemption_id', r.id, 'why', 'declined'), r.business_id);
     end if;
   end if;
@@ -565,7 +619,7 @@ begin
     'approval_above_bp', pol.approval_above_bp, 'approval_expire_days', pol.approval_expire_days,
     'offer_approval_at_offer', pol.offer_approval_at_offer, 'yearly_offer_rule', pol.yearly_offer_rule,
     'forever_offers_allowed', pol.forever_offers_allowed, 'admin_daily_discount_limit', pol.admin_daily_discount_limit,
-    'can_change', public.zella_is_zella_owner(), 'updated_at', pol.updated_at,
+    'can_change', public.zella_is_zella_owner(), 'can_approve', public.zella_can_approve(), 'updated_at', pol.updated_at,
     'updated_by', case when pol.updated_by is null then null else jsonb_build_object('id', pol.updated_by,
                   'email', (select u.email from auth.users u where u.id = pol.updated_by)) end,
     'pending_approvals', (select count(*) from public.discount_approvals where status = 'pending'));
@@ -634,6 +688,9 @@ revoke all on function public.zella_plan_effective_price(uuid) from public, anon
 revoke all on function public.zella_discount_approval_request(uuid, text, uuid, uuid, integer, bigint, text, uuid) from public, anon, authenticated;
 revoke all on function public.zella_admin_effective_plan_price(uuid) from public, anon;
 revoke all on function public.zella_admin_discount_decide(uuid, text, text) from public, anon;
+revoke all on function public.zella_can_approve(uuid) from public, anon, authenticated;
+revoke all on function public.zella_admin_approver_grant(uuid, boolean, text) from public, anon;
+grant execute on function public.zella_admin_approver_grant(uuid, boolean, text) to authenticated, service_role;
 revoke all on function public.zella_admin_discount_policy() from public, anon;
 revoke all on function public.zella_admin_discount_policy_save(jsonb) from public, anon;
 grant execute on function public.zella_plan_effective_price(uuid) to service_role;

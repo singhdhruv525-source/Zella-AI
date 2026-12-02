@@ -155,3 +155,26 @@ Deno.test("price list versions: the owner's steps go to the database as the call
     assertEquals(d.calls, [], action);
   }
 });
+
+Deno.test("R1: approvals reach the database for any active admin; granting stays with the owner", async () => {
+  (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+  const { APPROVER_ACTIONS } = await import("./platform.ts");
+  assertEquals([...APPROVER_ACTIONS], ["discount_decide", "custom_plan_decide", "approvals_page"]);
+  assertEquals(PLATFORM_PERMISSIONS.approver_grant, "admins.manage");
+  const REQ = "3e000000-0000-0000-0000-00000000c001";
+  const ADMIN = "3e000000-0000-0000-0000-00000000d001";
+  let c = caller({ data: { status: "approved" } });
+  await run("custom_plan_decide", { requestId: REQ, decision: "approve" }, c.client);
+  assertEquals(c.calls, [["zella_admin_custom_plan_decide", { p_id: REQ, p_decision: "approve", p_note: null }]]);
+  c = caller({ data: { result: "saved" } });
+  await run("approver_grant", { userId: ADMIN, approver: true, note: "Finance lead" }, c.client);
+  assertEquals(c.calls, [["zella_admin_approver_grant", { p_user_id: ADMIN, p_grant: true, p_note: "Finance lead" }]]);
+  c = caller({ data: { rows: [] } });
+  await run("approvals_page", { page: 2, size: 50 }, c.client);
+  assertEquals(c.calls, [["zella_admin_approvals_page", { p: { page: 2, size: 50 } }]]);
+  for (const code of ["APPROVER_ONLY", "SECOND_PERSON_REQUIRED"]) {
+    const err = await assertRejects(() => run("custom_plan_decide", { requestId: REQ, decision: "approve" }, caller({ error: { message: code } }).client), InputError);
+    assertEquals((err as unknown as { code: string }).code, code);
+  }
+  await assertRejects(() => run("approver_grant", { userId: ADMIN }, caller({}).client), InputError);
+});
