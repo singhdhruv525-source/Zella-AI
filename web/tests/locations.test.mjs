@@ -342,16 +342,6 @@ test("a paused location's resume date is the location's own date, whatever the b
   } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
 });
 
-test("a save whose answer was lost: a form whose location now shows in the list is saved, never sent again", async () => {
-  const { savedByName } = await import("../src/business/locations.js");
-  const before = [{ id: "m", name: "Main" }];
-  const after = [{ id: "m", name: "Main" }, { id: "w", name: "Westside" }];
-  assert.equal(savedByName({ name: " westside " }, before, after), true, "the server compares names without case");
-  assert.equal(savedByName({ name: "Eastside" }, before, after), false);
-  assert.equal(savedByName({ name: "main" }, before, after), false, "a name that was already taken before the save is a real refusal");
-  assert.equal(savedByName({ name: "Westside" }, before, null), false, "no list read: not known to be saved");
-});
-
 test("after the move, the words are the server's counts, not the preview's", async () => {
   const { closeMoveWords } = await import("../src/business/locations.js");
   const terms = { appointments: "appointments", appointment: "appointment", customers: "clients" };
@@ -387,32 +377,6 @@ test("the wizard's Locations step: hidden only when a valid answer says it doesn
   assert.equal(locationsStepState(null, { all_locations: 2 }), "on", "two already: always shown");
 });
 
-test("adding locations: two forms with one name, the second is a real refusal, never counted as saved", async () => {
-  const { addLocations } = await import("../src/business/locations.js");
-  const forms = [{ name: "Westside" }, { name: "westside" }];
-  let n = 0;
-  const add = async () => { n += 1; if (n === 2) throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "added" }; };
-  const r = await addLocations(forms, { add, read: async () => ["Main", "Westside"], taken: ["Main"] });
-  assert.equal(r.done.length, 1);
-  assert.equal(r.failed, forms[1], "the second form stays, with its refusal");
-  assert.equal(r.error.code, "LOCATION_NAME_TAKEN");
-});
-
-test("adding locations: a paid request saved but its answer lost is found in the pending requests", async () => {
-  const { addLocations, pendingNames } = await import("../src/business/locations.js");
-  assert.deepEqual(pendingNames({ items: [{ name: "Eastside", status: "requested" }, { name: "Old", status: "rejected" }, { name: "Late", status: "expired" }] }), ["Eastside"]);
-  assert.deepEqual(pendingNames(null), []);
-  const forms = [{ name: "Eastside" }, { name: "Northside" }];
-  let n = 0;
-  const add = async () => { n += 1; if (n === 1) throw Object.assign(new Error("network"), { code: "network" }); return { result: "added" }; };
-  const r = await addLocations(forms, { add, read: async () => ["Main", ...pendingNames({ items: [{ name: "Eastside", status: "requested" }] })], taken: ["Main"] });
-  assert.equal(r.failed, null, "the lost answer was a saved request, so the save goes on");
-  assert.deepEqual(r.done.map((d) => [d.form.name, d.saved === true]), [["Eastside", true], ["Northside", false]]);
-  // nothing readable after the loss: not known to be saved, so it stays for a retry
-  const r2 = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error("network"), { code: "network" }); }, read: async () => null, taken: ["Main"] });
-  assert.equal(r2.failed.name, "Eastside");
-});
-
 test("the wizard's Locations step: an answer missing a field it relies on is unavailable, never off", async () => {
   const { locationsStepState } = await import("../src/business/locations.js");
   assert.equal(locationsStepState({ feature_on: true }, { all_locations: 1 }), "unavailable", "no most");
@@ -423,20 +387,6 @@ test("the wizard's Locations step: an answer missing a field it relies on is una
   assert.equal(locationsStepState({ feature_on: true, most: 1 }, { all_locations: 1 }), "off");
 });
 
-test("adding locations: with no complete list from before the save, a lost answer is never counted as saved", async () => {
-  const { addLocations } = await import("../src/business/locations.js");
-  // the requests read before the save failed (taken: null); a pending request already held the name, so the add was
-  // refused; the read after works and shows that old request: it is not this save, so the form stays for a retry
-  const refused = async () => { throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); };
-  const r = await addLocations([{ name: "Eastside" }], { add: refused, read: async () => ["Main", "Eastside"], taken: null });
-  assert.equal(r.failed?.name, "Eastside");
-  assert.equal(r.done.length, 0);
-  assert.equal(r.error.code, "LOCATION_NAME_TAKEN");
-  // the page passes null when either read before the save failed
-  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
-  assert.match(step, /const rq = await api\.requests\(businessId\)\.catch\(\(\) => null\); return l && rq \?/);
-});
-
 test("the wizard's Locations step: only real integers turn it on; a number sent as text is unavailable", async () => {
   const { locationsStepState } = await import("../src/business/locations.js");
   assert.equal(locationsStepState({ feature_on: false }, { all_locations: "2" }), "unavailable");
@@ -445,23 +395,43 @@ test("the wizard's Locations step: only real integers turn it on; a number sent 
   assert.equal(locationsStepState({ feature_on: true, most: 3 }, { all_locations: 1 }), "on");
 });
 
-test("adding locations: a server refusal is always a refusal; only a lost answer is checked again", async () => {
+// Replaces the earlier name-based reconciliation tests (a lost answer counted as saved by name): a lost answer is now
+// never counted as saved, by design; a retry of a save that went through gets the server's LOCATION_NAME_TAKEN.
+test("adding locations: a refusal keeps its form; two forms with one name, the second is the server's refusal", async () => {
   const { addLocations } = await import("../src/business/locations.js");
-  const refuse = (code) => async () => { throw Object.assign(new Error(code), { code }); };
-  // a stale baseline (Eastside was added after it was read) and the server says the name is taken: the form stays
-  const stale = await addLocations([{ name: "Eastside" }], { add: refuse("LOCATION_NAME_TAKEN"), read: async () => ["Main", "Eastside"], taken: ["Main"] });
-  assert.equal(stale.failed?.name, "Eastside");
-  assert.equal(stale.error.code, "LOCATION_NAME_TAKEN");
-  assert.equal(stale.done.length, 0);
-  // someone else created it at the same moment and the add was refused for any reason: the form stays
-  const race = await addLocations([{ name: "Eastside" }], { add: refuse("NOT_ALLOWED"), read: async () => ["Main", "Eastside"], taken: ["Main"] });
-  assert.equal(race.failed?.name, "Eastside");
-  assert.equal(race.done.length, 0);
-  // a lost answer (no server reply) with both reads complete: the name is new after the save, so it was saved
-  const lost = await addLocations([{ name: "Eastside" }], { add: refuse("network"), read: async () => ["Main", "Eastside"], taken: ["Main"] });
-  assert.equal(lost.failed, null);
-  assert.equal(lost.done[0].saved, true);
-  // the save reads a fresh baseline from the server first, never the list on screen
-  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
-  assert.match(step, /const taken = await names\(await load\(\)\);/);
+  const forms = [{ name: "Westside" }, { name: "westside" }];
+  let n = 0, reads = 0;
+  const add = async () => { n += 1; if (n === 2) throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "added" }; };
+  const r = await addLocations(forms, { add, read: async () => { reads += 1; } });
+  assert.equal(r.done.length, 1);
+  assert.equal(r.failed, forms[1]);
+  assert.equal(r.lost, false);
+  assert.equal(r.error.code, "LOCATION_NAME_TAKEN");
+  assert.equal(reads, 1, "the list is read again so the screen shows what is saved now");
+});
+
+test("adding locations: a concurrent creation followed by a network error keeps the form", async () => {
+  const { addLocations } = await import("../src/business/locations.js");
+  // someone else created Eastside meanwhile, and this add's answer was lost: the list now shows the name, the form stays
+  const lostAdd = async () => { throw Object.assign(new Error("network"), { code: "network" }); };
+  const r = await addLocations([{ name: "Eastside" }, { name: "Northside" }], { add: lostAdd, read: async () => ({ items: [{ name: "Main" }, { name: "Eastside" }] }) });
+  assert.equal(r.failed?.name, "Eastside");
+  assert.equal(r.done.length, 0, "never cleared on a name match");
+  assert.equal(r.lost, true);
+});
+
+test("adding locations: a lost answer always keeps the form and says it couldn't be confirmed", async () => {
+  const { addLocations, addFailureWords, LOST_SAVE } = await import("../src/business/locations.js");
+  assert.equal(LOST_SAVE, "We couldn't confirm whether this location was saved. Check the list above, then try again if it isn't there.");
+  for (const code of ["network", "timeout"]) {
+    let reads = 0;
+    const r = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error(code), { code }); }, read: async () => { reads += 1; } });
+    assert.equal(r.failed?.name, "Eastside", code);
+    assert.equal(r.lost, true, code);
+    assert.equal(reads, 1, "the list is reloaded so the admin can check it");
+    assert.equal(addFailureWords(r, () => "refused words"), `Eastside: ${LOST_SAVE}`);
+  }
+  const refused = await addLocations([{ name: "Westside" }, { name: "Eastside" }], {
+    add: async (f) => { if (f.name === "Eastside") throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "requested" }; }, read: async () => {} });
+  assert.equal(addFailureWords(refused, (c) => `words for ${c}`), "Westside sent for approval. Eastside: words for LOCATION_NAME_TAKEN");
 });

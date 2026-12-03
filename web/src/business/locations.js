@@ -479,47 +479,28 @@ export function closeTiles(preview, staff, numbers) {
     peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
 }
 
-// A save whose answer never came back (a lost response): the form's location is saved when its name, compared without
-// case as the server does, is held after the save (an open location or a pending paid request) and was not held before
-// it. A name already held before (by another location, a request, or an earlier form of this save) is a real refusal,
-// and no read after means not known to be saved. before and after: names, or rows with a name.
-const nameKey = (x) => String((x && typeof x === "object" ? x.name : x) ?? "").trim().toLowerCase();
-export function savedByName(form, before, after) {
-  if (!Array.isArray(after)) return false;
-  const n = nameKey(form?.name);
-  if (!n || (before ?? []).some((l) => nameKey(l) === n)) return false;
-  return after.some((l) => nameKey(l) === n);
-}
-
-// the names a paid extra location request holds while it waits for approval (zella_location_requests)
-export const pendingNames = (requests) => (Array.isArray(requests?.items) ? requests.items.filter((r) => r.status === "requested").map((r) => r.name) : []);
-
-// Adds each form in order (add), stopping at the first failure. A server refusal (any stable code, LOCATION_NAME_TAKEN
-// included) is always a refusal: the form stays. Only a lost answer (network or timeout, no server reply) is checked
-// against the names held after it
-// (read: open locations and pending requests, or null when they can't be read): a form whose name only it can have
-// added counts as saved. taken: the names held before the save; each form added joins them, so a second form with the
-// same name is the server's real refusal, never counted as saved. taken null: the names before the save aren't fully
-// known (a read failed), so no failure is ever counted as saved; the form stays for a retry.
-// Returns { done: [{ form, result, saved }], failed, error }.
-export async function addLocations(forms, { add, read, taken = [] }) {
-  const known = Array.isArray(taken);
-  const held = known ? [...taken] : [];
+// Adds each form in order (add) and stops at the first failure, reading the list again (read) so the screen shows
+// what is saved now. A form is never cleared on a name match: a server refusal (LOCATION_NAME_TAKEN included) keeps
+// its form with the server's words, and a lost answer (network or timeout, no server reply) keeps it too, saying the
+// save couldn't be confirmed; a retry of a save that did go through gets LOCATION_NAME_TAKEN, which is the truth.
+// Returns { done: [{ form, result }], failed, error, lost }.
+export const LOST_SAVE = "We couldn't confirm whether this location was saved. Check the list above, then try again if it isn't there.";
+export async function addLocations(forms, { add, read }) {
   const done = [];
   for (const form of forms) {
     try {
-      const result = await add(form);
-      done.push({ form, result });
-      held.push(form.name);
+      done.push({ form, result: await add(form) });
     } catch (error) {
-      const now = await read().catch(() => null);   // read again either way, so the screen shows what is saved now
-      const lost = error?.code === "network" || error?.code === "timeout";
-      const after = known && lost ? now : null;
-      if (savedByName(form, held, after)) { done.push({ form, saved: true }); held.push(form.name); continue; }
-      return { done, failed: form, error };
+      await read().catch(() => null);
+      return { done, failed: form, error, lost: error?.code === "network" || error?.code === "timeout" };
     }
   }
-  return { done, failed: null, error: null };
+  return { done, failed: null, error: null, lost: false };
+}
+// what a save that stopped says: the ones that went through, then the one that stopped and why
+export function addFailureWords(r, words) {
+  const said = r.done.map((d) => `${d.form.name.trim()} ${d.result?.result === "requested" ? "sent for approval" : "added"}`);
+  return `${said.length ? `${said.join(", ")}. ` : ""}${r.failed.name.trim()}: ${r.lost ? LOST_SAVE : words(r.error?.code)}`;
 }
 
 // the close flow's move, in words from what zella_location_close_move says it did (never the preview's counts, UX-2)

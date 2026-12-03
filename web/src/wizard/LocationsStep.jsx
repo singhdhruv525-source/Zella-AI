@@ -5,7 +5,7 @@
 // is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../business/locationsApi";
-import { addLocations, allowanceView, errorWords, pendingNames, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
+import { addFailureWords, addLocations, allowanceView, errorWords, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
 import { moneyText } from "../lib/money.js";
 import "../business/locations.css";
 
@@ -48,21 +48,15 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       const noFwd = forms.findIndex((f) => f.num === "forward" && !f.fwd.trim());
       if (noFwd >= 0) throw new Error(`Location ${noFwd + 2} forwards its own number: add that number. Nothing was changed for it.`);
       if (reason.trim().length < 3) throw new Error("Add what the business asked for. Nothing was changed.");
-      // the names held: open locations and pending paid requests, or null when either read failed. With no complete
-      // list from before the save, a failure is never counted as saved: the form stays for a retry
-      const names = async (l) => { const rq = await api.requests(businessId).catch(() => null); return l && rq ? [...(l.items ?? []).filter((x) => stateOf(x) !== "closed").map((x) => x.name), ...pendingNames(rq)] : null; };
-      const taken = await names(await load());   // a fresh baseline from the server, never the list on screen
       const r = await addLocations(forms, {
         add: (f) => api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
           f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim()),
-        // the answer may be lost after the server saved it: read again, and a form only it could have saved counts
-        read: async () => names(await load()),
-        taken,
+        read: load,
       });
-      const said = r.done.map((d) => `${d.form.name.trim()} ${d.saved ? "saved" : d.result?.result === "requested" ? "sent for approval" : "added"}`);
       if (r.failed) {
+        // the forms that went through go; the one that stopped and the rest stay, never cleared on a name match
         setForms((x) => x.slice(r.done.length));
-        throw new Error(`${said.length ? `${said.join(", ")}. ` : ""}${r.failed.name.trim()}: ${errorWords(r.error?.code)}`);
+        throw new Error(addFailureWords(r, errorWords));
       }
       setForms([]); setReason(""); load();
       return true;
