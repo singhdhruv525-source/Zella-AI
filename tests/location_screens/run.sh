@@ -67,10 +67,21 @@ st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"
 # kept inside Chicago's day whenever the suite runs (just after midnight there too); one call a minute before Chicago's
 # midnight belongs to yesterday and must not count (the day starts at local midnight, whatever the session's clock)
 CHI="(date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago')"
+# last week's calls are worked out on Chicago's clock first (a week back, a minute or two earlier, never before that
+# day's midnight), then turned into UTC: the same steps as the card's window, so they stay inside it across a clock change
+WK() { echo "(greatest(($1 at time zone 'America/Chicago') - interval '7 days' - interval '$2 minutes', (($1 at time zone 'America/Chicago')::date - 7)::timestamp) at time zone 'America/Chicago')"; }
 q "set timezone = 'UTC'; insert into public.calls (business_id, direction, location_id, created_at) values ('$BA', 'inbound', '$LCH', greatest(now() - interval '1 minute', $CHI)),
-   ('$BA', 'inbound', '$LCH', greatest(now() - interval '7 days' - interval '1 minute', $CHI - interval '7 days')),
-   ('$BA', 'inbound', '$LCH', greatest(now() - interval '7 days' - interval '2 minutes', $CHI - interval '7 days')),
+   ('$BA', 'inbound', '$LCH', $(WK 'now()' 1)),
+   ('$BA', 'inbound', '$LCH', $(WK 'now()' 2)),
    ('$BA', 'inbound', '$LCH', $CHI - interval '1 minute')" > /dev/null
+# the same steps at fixed moments: just after midnight, and the weeks of both 2027 clock changes (window as the card has it)
+[ "$(q "select count(*) from (values (timestamptz '2027-03-21 00:00:30-05'), (timestamptz '2027-03-14 03:00:30-05'), (timestamptz '2027-03-14 00:00:30-06'),
+       (timestamptz '2027-11-14 00:00:30-06'), (timestamptz '2027-11-07 01:30:00-06'), (timestamptz '2027-06-02 12:00:00-05')) t(at),
+       lateral (select $(WK 't.at' 1) f1, $(WK 't.at' 2) f2,
+                       ((t.at at time zone 'America/Chicago')::date - 7)::timestamp at time zone 'America/Chicago' w0,
+                       ((t.at at time zone 'America/Chicago') - interval '7 days') at time zone 'America/Chicago' w1) x
+     where x.f1 >= x.w0 and x.f1 < x.w1 and x.f2 >= x.w0 and x.f2 < x.w1")" = 6 ] \
+  && ok "last week's fixtures land inside the card's window just after midnight and across both clock changes (6 of 6)" || bad "fixture window"
 c() { as "${U}01" "select public.zella_location_card('$LCH') -> 'calls_today' ->> '$1'"; }
 [ "$(c today)/$(c same_day_last_week)/$(c time_zone)" = "2/2/America/Chicago" ] && ok "calls today in Chicago's day (2, with the escalated one) against 2 on the same weekday last week, up to the same time" || bad "calls $(c today)/$(c same_day_last_week)"
 

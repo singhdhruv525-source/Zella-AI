@@ -26,9 +26,9 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_location_fit(uuid,uuid)": "1282d1f5280c84bf9a5fb2e6a37ca812",
+    "public.zella_location_fit(uuid,uuid)": "a228b6fafa4f32b05d97e5e8194809e4",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "1b7c085ba354e385e5421974553adf9c"
+    "public.zella_location_close_move(uuid,uuid,boolean,text)": "a71abaa164555feb8f2f9352b0f406ea"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -68,18 +68,31 @@ revoke all on table public.location_close_moves from public, anon, authenticated
 -- null when the booking fits at the target, else the reason (server helper)
 create or replace function public.zella_location_fit(p_appointment uuid, p_target uuid)
 returns text language plpgsql stable security definer set search_path = public as $$
-declare a public.appointments; t public.locations; o1 jsonb; o2 jsonb;
+declare a public.appointments; t public.locations; o jsonb; v_at timestamptz; v_close timestamptz; v_tz text; i integer := 0;
 begin
   select * into a from public.appointments where id = p_appointment;
   select * into t from public.locations where id = p_target;
   if a.id is null or t.id is null or t.business_id <> a.business_id then return 'target_not_in_business'; end if;
   if t.status <> 'active' then return 'target_not_open'; end if;
-  o1 := public.zella_location_open_at(t.id, a.start_time);
-  o2 := public.zella_location_open_at(t.id, a.end_time - interval '1 minute');
-  if not coalesce((o1 ->> 'open')::boolean, false) or not coalesce((o2 ->> 'open')::boolean, false) or left(o1 ->> 'local_time', 10) <> left(o2 ->> 'local_time', 10)
-     or (o1 ->> 'closes_at')::timestamptz < a.end_time then   -- the opening that holds the start must last to the end (no gap at lunch)
-    return 'target_closed_then';
-  end if;
+  -- open from the start to the end with no gap: walk from each opening's close to the next, so back-to-back periods
+  -- (09:00 to 12:00, 12:00 to 17:00) join; a close time the fall-back hour makes ambiguous is the first one after now
+  v_at := a.start_time;
+  loop
+    o := public.zella_location_open_at(t.id, v_at);
+    if not coalesce((o ->> 'open')::boolean, false) then return 'target_closed_then'; end if;
+    exit when o ->> 'reason' = 'no_hours_set';   -- no hours set: open all day, as everywhere else
+    v_close := (o ->> 'closes_at')::timestamptz; v_tz := o ->> 'time_zone';
+    if v_close is null then return 'target_closed_then'; end if;
+    if v_close - interval '1 hour' > v_at and (v_close - interval '1 hour') at time zone v_tz = v_close at time zone v_tz then
+      v_close := v_close - interval '1 hour';   -- the same wall time an hour earlier: the first occurrence
+    elsif v_close <= v_at and (v_close + interval '1 hour') at time zone v_tz = v_close at time zone v_tz then
+      v_close := v_close + interval '1 hour';
+    end if;
+    if v_close <= v_at then return 'target_closed_then'; end if;
+    exit when v_close >= a.end_time;
+    v_at := v_close; i := i + 1;
+    if i > 48 then return 'target_closed_then'; end if;
+  end loop;
   if exists (select 1 from public.resources r where r.id = any (coalesce(a.resource_ids, '{}')) and r.location_id is not null and r.location_id <> t.id) then
     return 'resource_at_another_location';
   end if;
@@ -131,6 +144,7 @@ begin
   v_reason := public.zella_admin_reason(p_reason);
   if p_cancel_clashes is null then raise exception 'DECISION_REQUIRED'; end if;
   perform 1 from public.businesses where id = l.business_id for update;
+  select * into l from public.locations where id = l.id for update;   -- read again under the lock: a main change or close may have committed meanwhile
   perform public.zella_booking_lock(l.business_id);
   select * into t from public.locations where id = p_target and business_id = l.business_id;
   if t.id is null or t.id = l.id then raise exception 'LOCATION_NOT_IN_BUSINESS'; end if;

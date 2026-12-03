@@ -29,7 +29,9 @@ declare f record; d text;
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
     "public.zella_location_number_order(uuid,text,text,uuid)": "9d0bb69d1384bcdba0c49fd95d911a02",
     "public.zella_location_chosen_number_trg()": "be23cadf5e9943a9f9d40d3b0bafaef9",
-    "public.zella_location_forward_verified_trg()": "10dcf2d1e67aa5e5b42b60169eee4105"
+    "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
+    "public.zella_location_choice_revision_trg()": "02d923f5f015cb16cf3d6442bdb9c7ca",
+    "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
   }';
 begin
   if to_regprocedure('public.zella_location_go_live_steps(uuid)') is null or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is null
@@ -61,6 +63,7 @@ create table if not exists public.location_number_choices (
   chosen_by uuid not null,
   reason text check (reason is null or length(reason) <= 300),
   verified_at timestamptz,
+  revision integer not null default 1,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (location_id),
@@ -172,6 +175,28 @@ revoke all on function public.zella_location_chosen_number_trg() from public, an
 drop trigger if exists zella_location_chosen_number on public.business_phone_numbers;
 create trigger zella_location_chosen_number before insert on public.business_phone_numbers for each row execute function public.zella_location_chosen_number_trg();
 
+-- every change to a choice is a new revision; a test call request records the revision it was asked for, reading the
+-- choice row under a share lock (a change still in flight finishes first), so only that revision can be verified by it
+create or replace function public.zella_location_choice_revision_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.revision := old.revision + 1;
+  return new;
+end $$;
+revoke all on function public.zella_location_choice_revision_trg() from public, anon, authenticated;
+drop trigger if exists zella_location_choice_revision on public.location_number_choices;
+create trigger zella_location_choice_revision before update on public.location_number_choices for each row execute function public.zella_location_choice_revision_trg();
+alter table public.location_test_calls add column if not exists choice_revision integer;
+create or replace function public.zella_location_test_call_choice_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  select c.revision into new.choice_revision from public.location_number_choices c where c.location_id = new.location_id for share;
+  return new;
+end $$;
+revoke all on function public.zella_location_test_call_choice_trg() from public, anon, authenticated;
+drop trigger if exists zella_location_test_call_choice on public.location_test_calls;
+create trigger zella_location_test_call_choice before insert on public.location_test_calls for each row execute function public.zella_location_test_call_choice_trg();
+
 -- a passed setup test call verifies the location's forwarding
 create or replace function public.zella_location_forward_verified_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -179,7 +204,7 @@ begin
   if new.status = 'passed' and old.status is distinct from 'passed' then
     -- only the choice the test call was asked for: a forwarding changed after the request needs its own test call
     update public.location_number_choices set status = 'forward_verified', verified_at = now(), updated_at = now()
-     where location_id = new.location_id and status = 'forward_unverified' and updated_at <= new.created_at;
+     where location_id = new.location_id and status = 'forward_unverified' and revision = new.choice_revision;
   end if;
   return null;
 end $$;

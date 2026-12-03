@@ -62,9 +62,9 @@ IX=$(q "select count(*) from pg_indexes where indexname in ('appointments_locati
 [ "$IX" = 5 ] && ok "each new location_id has an index (DB-15)" || bad "indexes $IX"
 
 # ---- composite keys and the fill trigger
-R=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LA')" 2>&1)
-echo "$R" | grep -q 'violates foreign key constraint "appointments_location_fkey"' && ok "a row can't point at another business's location (TEN-5)" || bad "cross-business link: $R"
-R=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() - interval '9 days', now() - interval '9 days' + interval '1 hour', '$LB') returning location_id" 2>&1)
+R=$("${P[@]}" -v VERBOSITY=verbose -c "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LA')" 2>&1)
+echo "$R" | grep -qE 'ERROR: +23503: .*violates foreign key constraint "appointments_location_fkey"' && ok "a row can't point at another business's location (TEN-5)" || bad "cross-business link: $R"
+R=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LB') returning location_id" 2>&1)
 [ "$R" = "$LB" ] && ok "the same row at its own business's location is stored (control)" || bad "same-business link: $R"
 q "delete from public.appointments where business_id = '$BB' and title = 'x'" > /dev/null
 q "update public.business_phone_numbers set location_id = '$LA2' where e164 = '+15555550100'" > /dev/null

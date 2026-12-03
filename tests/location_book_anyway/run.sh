@@ -65,6 +65,11 @@ q "update public.appointments set conflict_note = repeat('n', 500) where id = '$
 R=$(as "${U}02" "update public.appointments set start_time = start_time + interval '15 minutes', end_time = end_time + interval '15 minutes', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV' returning id")
 [ "$R" = "$OV" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'")" = 2 ] \
   && ok "with the note at its 500 character cap, booking over again is still recorded as a new use" || bad "capped note: $R"
+q "update public.appointments set status = 'cancelled' where id = '$OV'; update public.appointments set conflict_note = repeat('n', 500) where id = '$OV'" > /dev/null
+SA2=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Second') returning id" | head -1)
+R=$(as "${U}02" "update public.appointments set staff_id = '$SA2', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV' returning id")
+[ "$R" = "$OV" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'")" = 2 ] \
+  && ok "a cancelled booking (capped note, flag set, staff changed) records no use: the guard accepted no override" || bad "cancelled use: $R, $(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'") uses"
 # ---- the other business is untouched
 book "${U}06" "$BB" First "$SB" 10 '{}' > /dev/null
 [ "$(book "${U}06" "$BB" Over "$SB" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "Acme turning it on changes nothing for another business: its attempt is refused" || bad "cross effect"
