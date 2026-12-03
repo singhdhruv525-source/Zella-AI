@@ -82,6 +82,19 @@ q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{g
   && ok "the rollback succeeds, leaves a greeting customized since and restores the language greeting" || bad "rollback with a customization: $(bg "$BA") / $(lg "$BA")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
+# a language row replaced after the migration (zella_config_migration_restore deletes the row and inserts a snapshot
+# copy): a row written since that holds the new text is not the migration's and stays; a restored copy of the very row
+# the migration wrote is still put back
+BR=$(mk 'Draft Replaced Language' ai_setup false "$OLD_DENTAL"); BS=$(mk 'Draft Restored Copy' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "insert into public.config_migration_snapshots (business_id, languages) select '$BS', to_jsonb(l) from public.business_languages l where l.business_id = '$BS'" > /dev/null
+q "insert into public.config_migration_snapshots (business_id, languages) values ('$BR', jsonb_build_object('business_id', '$BR', 'primary_language', 'en-US', 'extra_languages', '[]'::jsonb, 'greeting', $(lit "$NEW_DENTAL")::text, 'updated_at', now()))" > /dev/null
+q "select public.zella_config_migration_restore(id) from public.config_migration_snapshots where business_id in ('$BR', '$BS')" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(bg "$BR")|$(lg "$BR")" = "$OLD_DENTAL|$NEW_DENTAL" ] \
+  && ok "the rollback leaves a language row recreated since with the new text (not the migration's row)" || bad "replaced language row: $(bg "$BR") / $(lg "$BR")"
+[ "$(bg "$BS")|$(lg "$BS")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "the rollback still restores a restored copy of the row the migration wrote" || bad "restored copy: $(bg "$BS") / $(lg "$BS")"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
 # a draft going live while the migration runs: the migration waits for the activation and then leaves it (NN-3)
 BX=$(mk 'Draft Going Live' ai_setup false "$OLD_DENTAL")
 "${P[@]}" -c "begin; update public.businesses set onboarding_status = 'active', is_active = true where id = '$BX'; select pg_sleep(2); commit;" > /dev/null 2>&1 &
