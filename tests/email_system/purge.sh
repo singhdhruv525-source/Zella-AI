@@ -45,25 +45,48 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
 [ "$(srv "select count(*) from public.zella_purge_notice_claim(20)")/$(q "select status || ':' || coalesce(to_email, 'none') || ':' || data::text from public.business_purge_notices where run_id = '$R1'")" = "0/dry_run:none:{}" ] \
   && ok "M18: held while email_live is off: a dry run, and no address or fact is left" || bad "dry run $(q "select status, to_email from public.business_purge_notices")"
 [ "$(q "select count(*) from public.business_purge_notices where to_email is not null or data <> '{}'")" = 0 ] && ok "no address is kept after the purge's notice is finished" || bad "address left"
-# email_live on (set directly, as a test only): sent erases; five failures give up, erase and alert
+# sending on: the claim's email_live lookup is stubbed in this isolated copy (the flag itself is never switched on,
+# NN-3), then the exact function is put back. Sent erases; five failures give up, erase and alert
 R2=$(run "$C2"); exe "$R2" "Second Closed Salon" > /dev/null
-q "set session_replication_role = replica; insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = 'true'" > /dev/null
+CLAIM_DEF=$(q "select pg_get_functiondef('public.zella_purge_notice_claim(integer)'::regprocedure)")
+q "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_purge_notice_claim(integer)'::regprocedure),
+     \$\$coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'email_live'), false)\$\$, 'true'); end \$x\$" > /dev/null
+[ "$(q "select coalesce((select value::text from public.platform_settings where key = 'email_live'), 'unset')")" != true ] && ok "the test never switches email_live on (the lookup is stubbed)" || bad "email_live on"
 K=$(srv "select id || ' ' || claim_token from public.zella_purge_notice_claim(20)")
 [ "$(srv "select public.zella_purge_notice_finish('${K%% *}', '${K##* }', true, 're_1', null)")/$(q "select status || ':' || coalesce(to_email, 'none') from public.business_purge_notices where run_id = '$R2'")" = "sent/sent:none" ] \
   && ok "M18: sent, then its address is erased" || bad "sent"
 q "insert into public.business_purge_notices (run_id, to_email, data) values (gen_random_uuid(), 'retry@example.com', '{\"business\":\"x\"}')" > /dev/null
-for i in 1 2 3 4 5; do q "update public.business_purge_notices set next_attempt_at = now() where status = 'pending'" > /dev/null; K=$(srv "select id || ' ' || claim_token from public.zella_purge_notice_claim(20)"); L=$(srv "select public.zella_purge_notice_finish('${K%% *}', '${K##* }', false, null, 'HTTP 500')"); done
+for i in 1 2 3 4 5; do q "update public.business_purge_notices set next_attempt_at = now() where status = 'pending'" > /dev/null; K=$(srv "select id || ' ' || claim_token from public.zella_purge_notice_claim(20)"); L=$(srv "select public.zella_purge_notice_finish('${K%% *}', '${K##* }', false, null, 'Invalid to: retry@example.com')"); done
+[ "$(q "select string_agg(coalesce(last_error, '-'), ',') from public.business_purge_notices where attempts = 5")" = SEND_FAILED ] \
+  && ok "M18: the provider's text is never kept, only a fixed code (no address left in the row)" || bad "last_error $(q "select last_error from public.business_purge_notices where attempts = 5")"
 [ "$L/$(q "select status || ':' || coalesce(to_email, 'none') from public.business_purge_notices where data = '{}' and attempts = 5")/$(q "select count(*) from public.platform_alerts where kind = 'business_email_failed'")" = "failed/failed:none/1" ] \
   && ok "M18: after 5 failed tries it is given up, its address erased, and an alert raised" || bad "give up $L"
-q "set session_replication_role = replica; update public.platform_settings set value = 'false' where key = 'email_live'; delete from public.platform_settings where key = 'email_live'" > /dev/null
+# a worker that claims and never reports back: the expired lease counts as a try; at the fifth it is given up and erased
+q "delete from public.platform_alerts where kind = 'business_email_failed'" > /dev/null
+q "insert into public.business_purge_notices (run_id, to_email, data, attempts) values (gen_random_uuid(), 'lease@example.com', '{\"business\":\"x\"}', 3)" > /dev/null
+srv "select count(*) from public.zella_purge_notice_claim(20)" > /dev/null
+q "update public.business_purge_notices set claimed_at = now() - interval '11 minutes' where to_email = 'lease@example.com'" > /dev/null
+[ "$(srv "select count(*) from public.zella_purge_notice_claim(20)")/$(q "select attempts || ':' || last_error from public.business_purge_notices where to_email = 'lease@example.com'")" = "1/4:LEASE_EXPIRED" ] \
+  && ok "M18: an expired claim is claimed again as a counted try" || bad "lease retry $(q "select attempts, status from public.business_purge_notices where to_email = 'lease@example.com'")"
+q "update public.business_purge_notices set claimed_at = now() - interval '11 minutes' where to_email = 'lease@example.com'" > /dev/null
+[ "$(srv "select count(*) from public.zella_purge_notice_claim(20)")/$(q "select status || ':' || attempts || ':' || coalesce(to_email, 'none') from public.business_purge_notices where last_error = 'LEASE_EXPIRED'")/$(q "select count(*) from public.platform_alerts where kind = 'business_email_failed'")" = "0/failed:5:none/1" ] \
+  && ok "M18: at the fifth expired claim it is given up, its address erased, and an alert raised (never handed out without end)" || bad "lease give up"
+"${P[@]}" -c "$CLAIM_DEF" > /dev/null
 # can't be queued: the purge still runs on schedule, and the failure is alerted
 C3=$(mkbiz 'Third Closed Salon' 'America/Chicago'); member "$C3" "${U}11" owner > /dev/null
 q "update public.businesses set cancelled_at = now() - interval '120 days', is_active = false where id = '$C3'" > /dev/null
 R3=$(run "$C3"); q "alter table public.business_purge_notices rename to business_purge_notices_away" > /dev/null
-[ "$(exe "$R3" "Third Closed Salon")" = done ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_failed' and detail like 'M18%'")" = 1 ] \
+q "delete from public.platform_alerts where kind = 'business_email_failed'" > /dev/null   # only this run's alert is counted
+[ "$(exe "$R3" "Third Closed Salon")" = done ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_failed' and detail like 'M18: %'")" = 1 ] \
   && ok "M18: when the notice can't be queued, the purge still runs and the failure is alerted" || bad "queue failure"
 q "alter table public.business_purge_notices_away rename to business_purge_notices" > /dev/null
 [ -n "$(as "${U}06" "select * from public.zella_purge_notice_claim(1)" | grep -i 'permission denied')" ] && [ -n "$(as "${U}06" "select count(*) from public.business_purge_notices" | grep -i 'permission denied')" ] \
   && ok "signed in people can't claim notices or read the table" || bad "grants"
 q "drop trigger zz_note_delete on public.businesses; drop function public.zz_note_delete(); drop table public.zz_deleted" > /dev/null
+# a notice committed while the rollback runs: the rollback waits for it, then refuses (the notice is never dropped)
+"${P[@]}" -c "begin; insert into public.business_purge_notices (run_id, to_email, data) values (gen_random_uuid(), 'race@example.com', '{\"business\":\"x\"}'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
+sleep 0.7
+RB=$(rollback_err $M); wait
+[ "$RB" = ROLLBACK_BLOCKED ] && [ "$(q "select count(*) from public.business_purge_notices where to_email = 'race@example.com'")" = 1 ] \
+  && ok "the rollback locks out new notices before it checks: a notice written meanwhile blocks it, never lost" || bad "rollback race: $RB"
 loc_done

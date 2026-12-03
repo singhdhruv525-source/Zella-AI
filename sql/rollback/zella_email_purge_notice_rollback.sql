@@ -6,8 +6,8 @@ begin;
 do $$
 declare s text; d boolean;
   owned constant jsonb := '{
-    "public.zella_purge_notice_claim(integer)": "3ef3f3984b7620382efc6f5c5cf3d084",
-    "public.zella_purge_notice_finish(uuid,uuid,boolean,text,text)": "e4b6c610d7fb6d5839b06eb0b99a65b2",
+    "public.zella_purge_notice_claim(integer)": "d178b0831afcff38dd3419ff9a74ce99",
+    "public.zella_purge_notice_finish(uuid,uuid,boolean,text,text)": "1fb2b89571ace7ab8c5ea495102e4aa5",
     "public.zella_purge_notice_trg()": "15dd2703b553cc40189873fbad623af8"
   }';
   known constant jsonb := '{
@@ -15,6 +15,10 @@ declare s text; d boolean;
   }';
 begin
   if to_regclass('public.business_purge_notices') is not null then
+    -- writers first, held until commit: no purge can start (its trigger queues the notice) and no notice can be added
+    -- between this check and the drop
+    lock table public.retention_purge_runs in share row exclusive mode;
+    lock table public.business_purge_notices in access exclusive mode;
     execute 'select exists (select 1 from public.business_purge_notices where to_email is not null)' into d;
     if d then raise exception 'ROLLBACK_BLOCKED: a data deletion notice is still waiting to be sent'; end if;
   end if;

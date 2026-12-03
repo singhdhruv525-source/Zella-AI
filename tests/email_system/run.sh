@@ -61,6 +61,13 @@ must M5 "suspension lifted" "${U}01" time "$AMDATE"
 q "update public.businesses set suspended_at = now(), suspension_reason = 'Payment overdue' where id = '$BB'" > /dev/null
 [ "$(n M4 "$BB")" = 0 ] && ok "M4: a suspension for payment is D8's, never a second email" || bad "M4 payment"
 q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$BB'" > /dev/null
+# an email that can't be queued never stops its event, and a person sees an alert with the code and its SQLSTATE only
+q "alter table public.billing_email_intents rename to billing_email_intents_away" > /dev/null
+q "update public.businesses set suspended_at = now(), suspension_reason = 'A test decision' where id = '$BB'" > /dev/null
+q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$BB'" > /dev/null
+q "alter table public.billing_email_intents_away rename to billing_email_intents" > /dev/null
+[ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_failed' and business_id = '$BB' and detail ~ '^M[45]: error [0-9A-Z]{5}$'")" -ge 1 ] \
+  && ok "an email that can't be queued: the event still happens and an alert says which email failed (code and SQLSTATE)" || bad "failure alert $(q "select string_agg(detail, ',') from public.platform_alerts where kind = 'business_email_failed'")"
 
 # ---- M15: someone becomes an admin, to the owners and that person
 q "update public.business_members set role = 'admin' where id = '$MSA'" > /dev/null
@@ -88,6 +95,13 @@ q "update public.data_rights_requests set created_at = now() - interval '29 days
 q "update public.data_rights_requests set due_at = now() - interval '1 hour' where id = '$RQ'" > /dev/null; q "select public.zella_email_privacy_due_sweep()" > /dev/null
 [ "$(q "select string_agg(data ->> 'stage', ',' order by created_at) from public.billing_email_intents where code = 'M17'")" = "21,28,overdue" ] && ok "M17: one email at 21 days, 28 days and overdue" || bad "M17 stages"
 grep -q "A privacy request is overdue" <<< "$(render M17 "$BA")" && ok "M17: the overdue email says so" || bad "M17 overdue render"
+# 500 older requests already told about their stage never hold back a newer one (the batch counts only the untold)
+q "insert into public.data_rights_requests (business_id, kind, created_at, due_at) select '$BB', 'export', now() - interval '27 days', now() + interval '3 days' from generate_series(1, 500)" > /dev/null
+q "select public.zella_email_privacy_due_sweep()" > /dev/null
+NEWER=$(q "insert into public.data_rights_requests (business_id, kind, created_at, due_at) values ('$BB', 'export', now() - interval '22 days', now() + interval '8 days') returning id" | head -1)
+[ "$(q "select public.zella_email_privacy_due_sweep()")/$(q "select count(*) from public.billing_email_intents where dedupe_key = 'email:M17:$NEWER:21'")" = "1/1" ] \
+  && ok "M17: request 501 is told on the next run, not held back by the 500 already told" || bad "M17 batch"
+q "delete from public.billing_email_intents where code = 'M17' and business_id = '$BB'; delete from public.data_rights_requests where business_id = '$BB' and created_at <= now() - interval '21 days'" > /dev/null
 
 # ---- usage: U1 to U4 at 80% and 100% (texts and emails), M21 at 105%
 stripe_setup() { # business n
@@ -170,8 +184,8 @@ good=0
 for c in "${!WAIT[@]}"; do
   a=$(q "select public.zella_business_email('$BA', '$c', 'wait:1', \$j\$${WAIT[$c]}\$j\$::jsonb, public.zella_email_people('$BA', array['owner'])) is not null")
   b=$(q "select public.zella_business_email('$BA', '$c', 'wait:1', \$j\$${WAIT[$c]}\$j\$::jsonb, public.zella_email_people('$BA', array['owner'])) is not null")
-  t=$(render "$c" "$BA")
-  if [ "$a/$b" = "t/f" ] && ! grep -q '^ERROR' <<< "$t"; then good=$((good + 1)); else bad "$c waiting: $a/$b $(head -c 160 <<< "$t")"; fi
+  # the renderer must finish and print the email: an empty answer (node failed) is not a pass
+  if t=$(set -o pipefail; render "$c" "$BA") && [ -n "$t" ] && [ "$a/$b" = "t/f" ] && ! grep -q '^ERROR' <<< "$t"; then good=$((good + 1)); else bad "$c waiting: $a/$b $(head -c 160 <<< "$t")"; fi
 done
 [ "$good" = "${#WAIT[@]}" ] && ok "the ${#WAIT[@]} waiting Must emails: their call point queues once per event and each renders strictly" || bad "waiting $good"
 [ "$(q "select public.zella_business_email('$BA', 'A1', 'x', '{}', null)" 2>&1 | grep -c BAD_INPUT)" = 1 ] && ok "the call point takes Must and usage codes only" || bad "call point codes"
@@ -181,9 +195,14 @@ done
 # ---- never another business's people (TEN-7), the claim, and nothing leaves while email_live is off (NN-3)
 [ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.business_id = '$BA' and p ->> 'user_id' in ('${U}06', '${U}11')")" = 0 ] \
   && ok "no email about business A names a person of business B" || bad "cross people"
-C=$(srv "select string_agg(c.code || ':' || (r ->> 'email') || ':' || (r ->> 'role'), ',' order by c.code) from public.zella_billing_email_claim(100) c, jsonb_array_elements(c.recipients) r where c.code = 'M27'")
+# one claim, kept, so every check below looks at the batch that was really handed out
+q "create table public.zz_claimed as select * from public.zella_billing_email_claim(100)" > /dev/null
+[ "$(q "select count(*) from public.zz_claimed")" -gt 0 ] && ok "the claim hands out the queued intents" || bad "claim empty"
+C=$(q "select string_agg(c.code || ':' || (r ->> 'email') || ':' || (r ->> 'role'), ',' order by c.code) from public.zz_claimed c, jsonb_array_elements(c.recipients) r where c.code = 'M27'")
 [ "$C" = "M27:invitee@example.com:invited" ] && ok "the claim writes to the invited address of this business only, never another business's invitation" || bad "claim M27 $C"
-[ "$(srv "select count(*) from public.zella_billing_email_claim(100) c, jsonb_array_elements(c.recipients) r where c.business_id = '$BA' and r ->> 'email' like 'person6@%'")" = 0 ] && ok "the claim resolves people from each intent's own business" || bad "claim cross"
+[ "$(q "select count(*) from public.zz_claimed c, jsonb_array_elements(c.recipients) r where c.business_id = '$BA' and r ->> 'email' in ('person6@locations.test', 'person11@locations.test')")" = 0 ] \
+  && ok "the claim resolves people from each intent's own business" || bad "claim cross"
+q "drop table public.zz_claimed" > /dev/null
 [ "$(q "select count(*) from public.billing_email_intents where status = 'pending'")" = 0 ] && ok "every intent was handed to the worker" || bad "pending left"
 T=$(render M2 "$BA")
 srv "select public.zella_queue_platform_email('$BA', 'M2', 'email:M2:test:${U}01', 'person1@locations.test', 'Your AI receptionist is taking messages only', '<p>x</p>', \$t\$$T\$t\$, true, '${U}01', '{}')" > /dev/null
