@@ -2598,7 +2598,10 @@ so it is placed after them and never at a closed old main; location email keys f
 number from `location_email_event_seq` per transition (two in one transaction never collide); P15 reaches the person
 affected whatever their role; a passed test call that verifies the same forwarding keeps the choice's revision, so it
 still counts for go-live; and the next opening uses `zella_location_local_first` (the first moment after now that a wall
-time happens, from the real offsets, so a 30 minute fall back such as Lord Howe Island's is handled too).
+time happens, from the real offsets, so a 30 minute fall back such as Lord Howe Island's is handled too) and
+`zella_location_period_next` (also the moment the clock falls back into a period, for weekly hours and short days).
+Owner decision (3 Dec 2026): the main location can be renamed only while the business is the Locations pilot with the
+switch on (`MAIN_RENAME_NOT_ENABLED` otherwise), since a main renamed outside the pilot blocks the core rollback.
 
 ### 26.2 The Locations screens (2 Dec 2026; approved mock-up MA2, branch `claude/locations-ui`)
 

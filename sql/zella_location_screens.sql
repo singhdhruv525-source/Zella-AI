@@ -29,8 +29,9 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_staff_locations_set(uuid,uuid[],text)": "da32edbabf1dee781ce7ecd869a86a93",
+    "public.zella_location_period_next(date,time,time,text,timestamptz)": "122f85c7afda98439505cf34409aebde",
     "public.zella_location_local_first(timestamp,text,timestamptz)": "ed5f3760072469e123cca6afc600419d",
-    "public.zella_location_open_at(uuid,timestamptz)": "586ea86e5462eb03922514d4435880de",
+    "public.zella_location_open_at(uuid,timestamptz)": "7598555b503afae202badca64100b7d4",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
     "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",
@@ -111,11 +112,35 @@ begin
 end $$;
 revoke all on function public.zella_location_local_first(timestamp, text, timestamptz) from public, anon, authenticated;
 
+-- the first moment after p_after that a period of a local day (opens to closes) is open (server helper): its opening
+-- time's first moment (zella_location_local_first), or, on a fall-back night, the moment the clock falls back into
+-- the period (hours of 00:30 to 01:30: closed at 01:45 EDT, open again at 01:00 EST)
+create or replace function public.zella_location_period_next(p_day date, p_opens time, p_closes time, p_tz text, p_after timestamptz)
+returns timestamptz language plpgsql stable security definer set search_path = public as $$
+declare r timestamptz := public.zella_location_local_first(p_day + p_opens, p_tz, p_after); s timestamptz; e timestamptz;
+        lo bigint; hi bigint; mid bigint; v_off interval; v_fb timestamptz; v_t time;
+begin
+  s := p_day::timestamp at time zone p_tz; e := (p_day + 1)::timestamp at time zone p_tz;
+  v_off := (e at time zone p_tz) - (e at time zone 'UTC');
+  -- a fall back that day: the offset at the day's end is smaller than at its start; find its moment to the second
+  if ((s at time zone p_tz) - (s at time zone 'UTC')) > v_off then
+    lo := extract(epoch from s)::bigint; hi := extract(epoch from e)::bigint;
+    while hi - lo > 1 loop
+      mid := (lo + hi) / 2;
+      if ((to_timestamp(mid) at time zone p_tz) - (to_timestamp(mid) at time zone 'UTC')) = v_off then hi := mid; else lo := mid; end if;
+    end loop;
+    v_fb := to_timestamp(hi); v_t := (v_fb at time zone p_tz)::time;
+    if v_fb > p_after and v_t >= p_opens and v_t < p_closes and (r is null or v_fb < r) then r := v_fb; end if;
+  end if;
+  return r;
+end $$;
+revoke all on function public.zella_location_period_next(date, time, time, text, timestamptz) from public, anon, authenticated;
+
 -- open or closed at a moment, on the location's clock (server helper; callers authorize first)
 create or replace function public.zella_location_open_at(p_location uuid, p_at timestamptz default now())
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare l public.locations; v_tz text; v_local timestamp; v_day date; v_t time; v_hours jsonb; v_extra jsonb; v_lbl text; v_co time; v_cc time; v_closed_day boolean;
-        v_today jsonb; v_next timestamptz; d integer; v_first time; v_label text;
+        v_today jsonb; v_next timestamptz; d integer; v_label text;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then return null; end if;
@@ -147,7 +172,7 @@ begin
     end if;
     v_label := coalesce(v_lbl, 'Closed');
     v_today := case when v_co is not null then jsonb_build_array(jsonb_build_object('opens', to_char(v_co, 'HH24:MI'), 'closes', to_char(v_cc, 'HH24:MI'))) else '[]' end;
-    if v_co is not null then v_next := public.zella_location_local_first(v_day + v_co, v_tz, p_at); end if;
+    if v_co is not null then v_next := public.zella_location_period_next(v_day, v_co, v_cc, v_tz, p_at); end if;
   elsif jsonb_array_length(v_hours) = 0 then
     return jsonb_build_object('open', true, 'reason', 'no_hours_set', 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'), 'today_hours', '[]'::jsonb);
   elsif exists (select 1 from jsonb_array_elements(v_today) h where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time) then
@@ -156,25 +181,24 @@ begin
                      where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time limit 1));
   else
     -- every opening today, as its first moment after now (a repeated wall time can still be ahead, even past v_t)
-    select min(public.zella_location_local_first(v_day + (h ->> 'opens')::time, v_tz, p_at)) into v_next from jsonb_array_elements(v_today) h;
+    select min(public.zella_location_period_next(v_day, (h ->> 'opens')::time, (h ->> 'closes')::time, v_tz, p_at)) into v_next from jsonb_array_elements(v_today) h;
   end if;
   if v_next is null then
     for d in 1..60 loop
       continue when exists (select 1 from public.business_closures c where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is null)
                  or exists (select 1 from jsonb_array_elements(v_extra) e where (v_day + d) between (e ->> 'starts_on')::date and (e ->> 'ends_on')::date);
-      -- a business short day opens at its own time, not the usual hours
-      select c.opens into v_first from public.business_closures c
-       where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is not null order by c.opens limit 1;
-      if not found then
-        if jsonb_array_length(v_hours) = 0 then v_first := time '00:00';   -- no hours set: open all day, from local midnight
-        else
-          select min((h ->> 'opens')::time) into v_first from jsonb_array_elements(v_hours) h where (h ->> 'weekday')::int = extract(dow from (v_day + d))::int;
-        end if;
+      -- a business short day opens at its own time, not the usual hours; each period's first open moment (a repeated
+      -- time, or the clock falling back into it), zella_location_period_next
+      if exists (select 1 from public.business_closures c where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is not null) then
+        select min(public.zella_location_period_next(v_day + d, c.opens, c.closes, v_tz, p_at)) into v_next from public.business_closures c
+         where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is not null;
+      elsif jsonb_array_length(v_hours) = 0 then
+        v_next := public.zella_location_local_first((v_day + d) + time '00:00', v_tz, p_at);   -- no hours set: open all day, from local midnight
+      else
+        select min(public.zella_location_period_next(v_day + d, (h ->> 'opens')::time, (h ->> 'closes')::time, v_tz, p_at)) into v_next
+          from jsonb_array_elements(v_hours) h where (h ->> 'weekday')::int = extract(dow from (v_day + d))::int;
       end if;
-      if v_first is not null then
-        v_next := public.zella_location_local_first((v_day + d) + v_first, v_tz, p_at);   -- its first moment (a repeated time)
-        exit when v_next is not null;
-      end if;
+      exit when v_next is not null;
     end loop;
   end if;
   return jsonb_build_object('open', false, 'reason', case when v_label is not null then 'closed_day' else 'closed_hours' end, 'label', v_label,
