@@ -484,7 +484,7 @@ export function closeTiles(preview, staff, numbers) {
 // its form with the server's words, and a lost answer (network or timeout, no server reply) keeps it too, saying the
 // save couldn't be confirmed; a retry of a save that did go through gets LOCATION_NAME_TAKEN, which is the truth.
 // Returns { done: [{ form, result }], failed, error, lost }.
-export const LOST_SAVE = "We couldn't confirm whether this location was saved. Check the list above, then try again if it isn't there.";
+export const LOST_SAVE = "We couldn't confirm whether this location was saved. Check the saved locations and the requests waiting for approval on this step, then try again if it isn't there.";
 export async function addLocations(forms, { add, read }) {
   const done = [];
   for (const form of forms) {
@@ -503,6 +503,21 @@ export function pendingRequestsView(requests) {
   if (requests === undefined) return { state: "unread", items: [] };
   if (!Array.isArray(requests?.items)) return { state: "error", items: [] };
   return { state: "ready", items: requests.items.filter((r) => r.status === "requested").map((r) => ({ id: r.id, name: r.name })) };
+}
+
+// Reads in order: each read gets a number and only the newest may publish, so an older answer that arrives late never
+// replaces a newer one. publish gets { status: "loading" } when a read starts and { status: "done", value } when the
+// newest one ends (value null when it failed). stop() ends publishing, for a screen that is gone.
+export function latestReads(fetch, publish) {
+  let seq = 0, stopped = false;
+  const read = () => {
+    const mine = ++seq;
+    if (!stopped) publish({ status: "loading" });
+    const end = (value) => { if (!stopped && mine === seq) publish({ status: "done", value }); };
+    return Promise.resolve().then(fetch).then(end, () => end(null));
+  };
+  read.stop = () => { stopped = true; };
+  return read;
 }
 
 // what a save that stopped says: the ones that went through, then the one that stopped and why

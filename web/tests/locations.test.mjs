@@ -422,7 +422,7 @@ test("adding locations: a concurrent creation followed by a network error keeps 
 
 test("adding locations: a lost answer always keeps the form and says it couldn't be confirmed", async () => {
   const { addLocations, addFailureWords, LOST_SAVE } = await import("../src/business/locations.js");
-  assert.equal(LOST_SAVE, "We couldn't confirm whether this location was saved. Check the list above, then try again if it isn't there.");
+  assert.equal(LOST_SAVE, "We couldn't confirm whether this location was saved. Check the saved locations and the requests waiting for approval on this step, then try again if it isn't there.");
   for (const code of ["network", "timeout"]) {
     let reads = 0;
     const r = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error(code), { code }); }, read: async () => { reads += 1; } });
@@ -450,7 +450,44 @@ test("a lost paid request answer: the form stays and the requests waiting for ap
   assert.deepEqual(pendingRequestsView(null), { state: "error", items: [] });
   assert.deepEqual(pendingRequestsView(undefined), { state: "unread", items: [] });
   const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
-  assert.match(step, /if \(r\.lost\) api\.requests\(businessId\)\.then\(setRequests, \(\) => setRequests\(null\)\);/);
+  assert.match(step, /if \(r\.lost\) readRequests\(\);/);
+  assert.match(step, /latestReads\(\(\) => api\.requests\(businessId\), setRequests\)/);
   assert.match(step, /Waiting for approval/);
   assert.match(step, /The requests waiting for approval couldn't be loaded/);
+});
+
+test("the requests waiting for approval: a read in progress says so, and only the newest read is shown", async () => {
+  const { latestReads } = await import("../src/business/locations.js");
+  const shown = [];
+  const later = () => { let done; const p = new Promise((r) => { done = r; }); return { p, done }; };
+  // a delayed read: while it runs the old answer is not shown as current
+  const a = later();
+  const read = latestReads(() => a.p, (s) => shown.push(s));
+  const first = read();
+  assert.deepEqual(shown.at(-1), { status: "loading" });
+  a.done({ items: [] });
+  await first;
+  assert.deepEqual(shown.at(-1), { status: "done", value: { items: [] } });
+  // two reads that finish out of order: the older answer, arriving last, is ignored
+  const slow = later(), fast = later();
+  const calls = [slow, fast];
+  const shown2 = [];
+  const read2 = latestReads(() => calls.shift().p, (s) => shown2.push(s));
+  const r1 = read2(), r2 = read2();
+  fast.done({ items: [{ id: "n", name: "Northside", status: "requested" }] }); await r2;
+  slow.done({ items: [] }); await r1;
+  assert.deepEqual(shown2.at(-1), { status: "done", value: { items: [{ id: "n", name: "Northside", status: "requested" }] } });
+  assert.equal(shown2.filter((s) => s.status === "done").length, 1, "the older read never published");
+  // a failed newest read is shown as failed (value null), never as none waiting
+  const shown3 = [];
+  const read3 = latestReads(() => Promise.reject(new Error("x")), (s) => shown3.push(s));
+  await read3();
+  assert.deepEqual(shown3.at(-1), { status: "done", value: null });
+  // after the step is gone nothing is published
+  const gone = later(), shown4 = [];
+  const read4 = latestReads(() => gone.p, (s) => shown4.push(s));
+  const r4 = read4(); read4.stop(); gone.done({ items: [] }); await r4;
+  assert.deepEqual(shown4, [{ status: "loading" }]);
+  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /Checking requests waiting for approval…/);
 });

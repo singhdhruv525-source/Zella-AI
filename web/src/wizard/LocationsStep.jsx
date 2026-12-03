@@ -3,9 +3,9 @@
 // steps set up the main location; this step only adds others. Optional: a business can go live with its main location
 // and add the rest from its page. Save and continue adds each new one with zella_location_add, which decides whether it
 // is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../business/locationsApi";
-import { addFailureWords, addLocations, allowanceView, errorWords, pendingRequestsView, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
+import { addFailureWords, addLocations, allowanceView, errorWords, latestReads, pendingRequestsView, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
 import { moneyText } from "../lib/money.js";
 import "../business/locations.css";
 
@@ -20,8 +20,11 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
   const [err, setErr] = useState("");
   const [forms, setForms] = useState([]);
   const [reason, setReason] = useState("");
-  // the paid requests waiting for approval, read after a lost answer (undefined: not read; null: the read failed)
-  const [requests, setRequests] = useState(undefined);
+  // the paid requests waiting for approval, read after a lost answer: { status: "unread" | "loading" | "done", value }
+  // (value null: the read failed). Only the newest read is shown; while one runs the step says it is checking.
+  const [requests, setRequests] = useState({ status: "unread" });
+  const readRequests = useMemo(() => latestReads(() => api.requests(businessId), setRequests), [businessId]);
+  useEffect(() => () => readRequests.stop(), [readRequests]);
   // each read has a generation: only the newest may publish, so an older read that answers late never replaces a newer
   // list (and none publishes after the step is gone). Resolves with the list it read, or null.
   const gen = useRef(0);
@@ -59,14 +62,14 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
         // the forms that went through go; the one that stopped and the rest stay, never cleared on a name match
         setForms((x) => x.slice(r.done.length));
         // a paid request that went through shows only among the requests, so read them too and show them below the list
-        if (r.lost) api.requests(businessId).then(setRequests, () => setRequests(null));
+        if (r.lost) readRequests();
         throw new Error(addFailureWords(r, errorWords));
       }
-      setForms([]); setReason(""); setRequests(undefined); load();
+      setForms([]); setReason(""); setRequests({ status: "unread" }); load();
       return true;
     };
     return () => { saveRef.current = null; };
-  }, [saveRef, forms, reason, businessId, load]);
+  }, [saveRef, forms, reason, businessId, load, readRequests]);
 
   if (err && !al) return <div className="owner-form-error" role="alert">Locations didn't load. {err} <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>;
   if (!al || !list) return <p className="lc-muted" role="status">Loading locations…</p>;
@@ -93,14 +96,15 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
             {l.is_main && <div><button type="button" className="lc-link" onClick={() => onGoTo?.("business")}>Change on the Business step</button></div>}
           </div>
         ))}
-        {pendingRequestsView(requests).state !== "unread" && (
+        {requests.status !== "unread" && (
           <div className="lc-wform is-saved" aria-label="Waiting for approval">
             <div className="lc-wform-h"><b>Waiting for approval</b></div>
-            {pendingRequestsView(requests).state === "error"
-              ? <span className="lc-errline" role="status">The requests waiting for approval couldn't be loaded. <button type="button" className="lc-link" onClick={() => api.requests(businessId).then(setRequests, () => setRequests(null))}>Try again</button></span>
-              : pendingRequestsView(requests).items.length
-                ? pendingRequestsView(requests).items.map((q) => <span key={q.id} className="lc-muted">{q.name}, an extra location sent to the Zella Voice owner or partner for approval.</span>)
-                : <span className="lc-muted">No requests are waiting for approval.</span>}
+            {requests.status === "loading" ? <span className="lc-muted" role="status">Checking requests waiting for approval…</span>
+              : pendingRequestsView(requests.value).state === "error"
+                ? <span className="lc-errline" role="status">The requests waiting for approval couldn't be loaded. <button type="button" className="lc-link" onClick={() => readRequests()}>Try again</button></span>
+                : pendingRequestsView(requests.value).items.length
+                  ? pendingRequestsView(requests.value).items.map((q) => <span key={q.id} className="lc-muted">{q.name}, an extra location sent to the Zella Voice owner or partner for approval.</span>)
+                  : <span className="lc-muted">No requests are waiting for approval.</span>}
           </div>
         )}
         {forms.map((f, i) => (
