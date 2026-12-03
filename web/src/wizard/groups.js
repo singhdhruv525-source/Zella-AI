@@ -60,7 +60,9 @@ export function agreedRows(rows, progress) {
   return rows.map((row) => {
     const allOk = rows.filter((r) => r.key === row.key).every((r) => r.ok);
     const unsaved = Boolean(progress) && allOk && progress[row.key] !== "done";
-    const state = row.ok && !unsaved ? "done" : row.failed ? "failed" : row.required ? "notyet" : "optional";
+    // with progress, Optional only for a step the rail calls optional; a required step not saved yet is Not yet
+    const pending = progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : row.required ? "notyet" : "optional";
+    const state = row.ok && !unsaved ? "done" : row.failed ? "failed" : pending;
     return { ...row, state, word: ROW_WORD[state] };
   });
 }

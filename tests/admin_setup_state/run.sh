@@ -137,11 +137,18 @@ as 1 "select public.zella_admin_setup_state('$BA')" > /dev/null
 [ "$(q "select (select count(*) from public.audit_logs) || '/' || (select max(updated_at) from public.businesses)")" = "$BEFORE" ] && ok "reading writes nothing" || bad "a read wrote"
 
 # ---- speed among 1,000 businesses (SCL-1): one business's rows through business_id indexes
-q "insert into public.businesses (name, industry_id, onboarding_status) select 'Many ' || g, '$DEN', 'owner_setup' from generate_series(1, 1000) g" > /dev/null
-q "insert into public.staff_members (business_id, name) select b.id, 'Staff ' || g from public.businesses b, generate_series(1, 5) g where b.name like 'Many %'" > /dev/null
-q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes)
-   select b.id, 'business_registration', b.id || '/r.pdf', 'r.pdf', 'application/pdf', 10 from public.businesses b where b.name like 'Many %'" > /dev/null
-q "insert into public.business_hours (business_id, weekday, opens, closes) select b.id, g, '09:00', '17:00' from public.businesses b, generate_series(0, 6) g where b.name like 'Many %'" > /dev/null
+# the timing below means nothing on a smaller database: a fixture that fails to load stops the run
+scale() { q "$1" > /dev/null || { bad "scale fixture: $2"; echo "$fails failed"; exit 1; }; }
+scale "insert into public.businesses (name, industry_id, onboarding_status) select 'Many ' || g, '$DEN', 'owner_setup' from generate_series(1, 1000) g" businesses
+scale "insert into public.staff_members (business_id, name) select b.id, 'Staff ' || g from public.businesses b, generate_series(1, 5) g where b.name like 'Many %'" staff
+scale "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes)
+   select b.id, 'business_registration', b.id || '/r.pdf', 'r.pdf', 'application/pdf', 10 from public.businesses b where b.name like 'Many %'" documents
+scale "insert into public.business_hours (business_id, weekday, opens, closes) select b.id, g, '09:00', '17:00' from public.businesses b, generate_series(0, 6) g where b.name like 'Many %'" hours
+SCALE=$(q "select (select count(*) from public.businesses where name like 'Many %') || '/' || (select count(*) from public.staff_members s join public.businesses b on b.id = s.business_id where b.name like 'Many %')
+   || '/' || (select count(*) from public.business_verification_documents d join public.businesses b on b.id = d.business_id where b.name like 'Many %')
+   || '/' || (select count(*) from public.business_hours h join public.businesses b on b.id = h.business_id where b.name like 'Many %')")
+[ "$SCALE" = "1000/5000/1000/7000" ] && ok "the scale fixture holds 1,000 businesses, 5,000 staff, 1,000 documents, 7,000 hours rows" \
+  || { bad "scale fixture counts: $SCALE (expected 1000/5000/1000/7000)"; echo "$fails failed"; exit 1; }
 q "analyze" > /dev/null
 MS=$("${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated; do \$\$ declare t0 timestamptz; worst float := 0; i int; begin

@@ -164,9 +164,10 @@ export function DocumentsSection({ businessId, documents, available, onChange })
               )}
               {rejecting === doc?.id && (
                 <div className="wiz-doc-reject">
-                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? For example, the name doesn't match the business" aria-label="Reason for rejecting, 10 to 500 characters. The owner sees it." />
+                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? For example, the name doesn't match the business" aria-label="Reason for rejecting" aria-describedby={`reject-hint-${doc.id}`} />
                   <button type="button" className="owner-secondary-button" onClick={() => setRejecting(null)}>Cancel</button>
                   <button type="button" className="owner-secondary-button" disabled={!reasonReady(note) || Boolean(busy)} onClick={() => review(doc, "rejected")}>Reject</button>
+                  <p id={`reject-hint-${doc.id}`} className="wiz-hint wiz-doc-reject-hint">10 to 500 characters. The owner sees it.</p>
                 </div>
               )}
             </div>

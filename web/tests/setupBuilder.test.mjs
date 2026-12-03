@@ -98,6 +98,19 @@ test("Review rows agree with the rail: a step whose data is fine but not saved y
   assert.equal(agreedRows(rows, null)[1].state, "done", "before the rail exists the rows stand alone");
 });
 
+test("Review never calls a required step Optional: an unsaved required step is Not yet, as on the rail", () => {
+  // receptionist and automations are required steps whose rows carry no required flag (their data is always fine)
+  const rows = [{ key: "receptionist", ok: true }, { key: "automations", ok: true }, { key: "team", ok: true }, { key: "crm", ok: false }];
+  const progress = { receptionist: "todo", automations: "todo", team: "optional", crm: "optional" };
+  assert.deepEqual(agreedRows(rows, progress).map((r) => [r.key, r.state, r.word]), [
+    ["receptionist", "notyet", "Not yet"], ["automations", "notyet", "Not yet"], ["team", "optional", "Optional"], ["crm", "optional", "Optional"],
+  ]);
+  // a required row of an optional step still follows the rail's word for its step
+  assert.equal(agreedRows([{ key: "integrations", ok: false, required: true }], { integrations: "optional" })[0].state, "optional");
+  // without progress the row's own flag decides, as before
+  assert.deepEqual(agreedRows([{ key: "receptionist", ok: false }, { key: "plan", ok: false, required: true }], null).map((r) => r.state), ["optional", "notyet"]);
+});
+
 test("the go-live count reads the agreed rows", () => {
   const out = agreedRows([{ key: "integrations", ok: true }, { key: "business", ok: true }], { integrations: "optional", business: "done" });
   assert.equal(goLiveCount(out.map((r) => ({ ok: r.state === "done" })), true), "1 of 2 checks done");
@@ -262,6 +275,16 @@ test("on phones the footer clears the app's bottom bar and controls are 44 px", 
   const css = src("CreateBusinessWizard.css");
   assert.match(css, /html\.pn-phone \.wiz-footer \{[^}]*bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\)\)/);
   assert.match(css, /min-height: 44px/);
+});
+
+test("on phones a setup switch keeps a 44 px hit area, a 22 px track and a centered knob", () => {
+  const css = src("CreateBusinessWizard.css");
+  const phone = css.match(/@media \(max-width: 699px\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  const rule = (sel) => phone.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{[^}]*\\}`))?.[0] ?? "";
+  assert.match(rule(".wiz .wiz-toggle, .wiz .wiz-toggle.on"), /min-height: 44px;[^}]*height: 44px;[^}]*width: 44px;[^}]*background: transparent/, "the button is the hit area, not the track");
+  assert.match(rule(".wiz .wiz-toggle::before"), /height: 22px;[^}]*top: 50%;[^}]*translateY\(-50%\)[^}]*background: var\(--border-strong\)/, "the visible track stays 22 px, centered");
+  assert.match(rule(".wiz .wiz-toggle.on::before"), /background: var\(--color-primary\)/);
+  assert.match(rule(".wiz .wiz-toggle span"), /top: calc\(50% - 8px\)/, "the 16 px knob sits in the middle of the track");
 });
 
 test("selected states are a soft tint, never a midnight fill or ring", () => {
