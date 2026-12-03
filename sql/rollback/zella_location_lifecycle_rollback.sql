@@ -16,7 +16,7 @@ declare f record; v boolean;
     "public.zella_location_request_decide(uuid,boolean,text)": "f1992bdc0af16bbc696cdff71d4066e7",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
-    "public.zella_location_rename(uuid,text,text)": "0b30e9f5a47a0398e3f78f60d3bd0754",
+    "public.zella_location_rename(uuid,text,text)": "6f5ae4fe5b308f8ff469221603123807",
     "public.zella_location_pause(uuid,timestamptz,text)": "f51fc152171cfedca781f7260a715088",
     "public.zella_location_resume(uuid,text)": "7d0a0180ada1456794293dcee6cb0b2b",
     "public.zella_location_resume_due()": "d8d92524522b11637daf3d34f457f60a",
