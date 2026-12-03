@@ -4,6 +4,7 @@ import { friendly } from "../BusinessShared";
 import { Banner, Card, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
 import "../billing.css";
 import { autoReloadChoices } from "./autoReload";
+import { tierLabel } from "../lib/tiers.js";
 
 // Billing & Subscription for the business owner (REQ-BIL-05). Everything comes from zella_billing_overview, which the
 // database answers only for the owner (and billing admins): staff and other businesses are refused there, not here.
@@ -83,7 +84,7 @@ export function BillingPlanPanel({ w }) {
           <section className="zs-card"><div className="zs-card-body bp-pad">
             <div className="bp-hero">
               <div>
-                <div className="bp-hero-name"><h3>{p.tier === "pro" ? "Pro" : "Base"} plan</h3><Pill tone={status[0]}>{status[1]}</Pill></div>
+                <div className="bp-hero-name"><h3>{tierLabel(p.tier) || "Your"} plan</h3><Pill tone={status[0]}>{status[1]}</Pill></div>
                 <div className="bp-price" style={{ marginTop: 6 }}><strong>{money(p.price_cents)}</strong><span>{p.billing_interval === "yearly" ? "per year" : "per month"}, USD</span></div>
                 {p.setup_fee_cents > 0 && <p className="bp-sub">One time setup fee {money(p.setup_fee_cents)}</p>}
               </div>
