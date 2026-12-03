@@ -25,7 +25,7 @@ import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
-import { LadderReadError, ladderBefore, recordSavedStep } from "./saved_steps.ts";
+import { LadderReadError, STEP_NOT_RECORDED, StepNotRecordedError, ladderBefore, mergeSetupKey, recordSavedStep } from "./saved_steps.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -356,15 +356,7 @@ async function mergeSetupData(
   key: string,
   value: unknown,
 ) {
-  const business = await getBusiness(admin, businessId);
-  const setupData = { ...obj(business.setup_data), [key]: value };
-
-  const { error } = await admin
-    .from("businesses")
-    .update({ setup_data: setupData, updated_at: new Date().toISOString() })
-    .eq("id", businessId);
-
-  if (error) throw error;
+  await mergeSetupKey(admin, businessId, key, value);
 }
 
 // Every rule a business can have: made for its industry (on by default) plus a few general ones.
@@ -3671,7 +3663,9 @@ Deno.serve(withCors(async (req: Request) => {
     try {
       const before = await ladderBefore(adminClient, action, fields);   // the ladder before a draft's first marker
       const result = await trackSetup(adminClient, action, fields, handler);   // SET-ONB-RETRY: setup steps are recorded
-      await recordSavedStep(adminClient, action, fields, result, undefined, before);   // which wizard step was saved (saved_steps.ts)
+      // which wizard step was saved (saved_steps.ts); one that couldn't be marked is audited, then answered as a failure
+      let marked = true;
+      try { await recordSavedStep(adminClient, action, fields, result, undefined, before); } catch (e) { if (!(e instanceof StepNotRecordedError)) throw e; marked = false; }
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from
       // their result only (passing the request there recorded empty before/after values).
@@ -3699,6 +3693,7 @@ Deno.serve(withCors(async (req: Request) => {
         if (!recorded && result && typeof result === "object") (result as Json).auditWarning = AUDIT_WARNING;
       }
 
+      if (!marked) return respond({ error: STEP_NOT_RECORDED, code: "step_not_recorded" }, 503);
       return respond(result);
     } catch (error) {
       // the ladder before the save couldn't be read: nothing ran, and the answer says so

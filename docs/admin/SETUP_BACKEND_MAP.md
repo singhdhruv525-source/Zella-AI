@@ -50,7 +50,7 @@ database directly as the admin.
 | `setup_document_upload_url` (`OwnerStep.jsx:67`) | `onboarding.ts:227` | businesses.manage | A signed upload link (storage) | No: a new path each time; unconfirmed uploads are cleaned up | No | Edge: kinds, types, 10 MB |
 | `setup_document_confirm` (`OwnerStep.jsx:70`) | `onboarding.ts:241` | businesses.manage | New `business_verification_documents` row, older ones marked replaced | No key; a retry of the same path adds a second row and replaces the first | Edge (`onboarding.ts:405`) | Edge: path belongs to the business, metadata matches; DB: `FILE_REMOVED` trigger |
 | `document_view` (`OwnerStep.jsx:82`) | `onboarding.ts:282` | businesses.manage | Nothing (60 second signed link) | Yes | Edge (`onboarding.ts:407`) | n/a |
-| `document_review` (`OwnerStep.jsx:93`) | `onboarding.ts:302` | businesses.manage | Through `zella_admin_document_decide` (`sql/zella_admin_documents.sql:189`) as the admin; before that function is applied, a compare-and-set update | Yes: STALE / NO_CHANGE on a repeat | **Database** (same transaction); edge only before the function is applied (`onboarding.ts:409`) | **Yes, since I8** (section 6) |
+| `document_review` (`OwnerStep.jsx:93`) | `onboarding.ts:302` | businesses.manage | Through `zella_admin_document_decide` (`sql/zella_admin_documents.sql:189`) as the admin; before that function is applied, refused (NOT_INSTALLED, nothing written; PR #167) | Yes: STALE / NO_CHANGE on a repeat | **Database** (same transaction), never the edge | **Yes, since I8** (section 6) |
 | `setup_load` (`CreateBusinessWizard.jsx:116`) | `index.ts:442` | businesses.view | Nothing | Yes (read) | No | n/a: 15 queries over 10 round trips (F2) |
 | `setup_finish` (`CreateBusinessWizard.jsx:350`) | `index.ts:1157` → `owner_invite.ts:86` | businesses.manage | Invitation claim, the owner email, `business_members`, `businesses.is_active`, onboarding status | Yes: the invitation is claimed (open → sent) before the email | Edge (`index.ts:1479`) | **Edge**: every go-live check (`owner_invite.ts:47`, F4) |
 
@@ -140,7 +140,7 @@ the edge and the update only applies while the status is still the one seen.
 `CHECKS_INCOMPLETE` until the owner step sends `checks`. Reject now needs a reason of 10 or more characters. The older
 Verification page (`web/src/VerificationQueue.jsx:109`) also calls `document_review` without checks.
 
-Tests: `web/supabase/functions/owner-provision-business/document_review_test.ts` (9 tests).
+Tests: `web/supabase/functions/owner-provision-business/document_review_test.ts` (10 tests).
 
 ## 7. The setup-state read (built, not applied)
 
@@ -232,10 +232,11 @@ rules read it), so a status no longer says which steps were saved.
 
 - **Edge:** after every successful `setup_save_*` action, `recordSavedStep` (`saved_steps.ts`, called in `index.ts`
   right after `trackSetup`) merges `{ <stepKey>: <ISO time> }` into `businesses.setup_data.saved_steps`. Read and write
-  are one compare and set on `businesses.updated_at`: a write that landed in between is read again and kept (3 tries,
-  then logged; the save itself stands). Spam maps to `integrations`, modules and terminology to `crm`. Tests:
-  `saved_steps_test.ts`. A database function doing the merge in one statement would close the last race with writers
-  that don't move `updated_at`; not added here (no migration). Before a save of a draft with no marker yet,
+  are one compare and set on `businesses.updated_at`: a write that landed in between is read again and kept (3 tries).
+  If the marker still can't be written, the action stands and is audited, and the save is answered as a failure
+  (`step_not_recorded`, 503), so the wizard never shows the step as saved (PR #167). `mergeSetupData` writes its one
+  key with the same compare and set (`mergeSetupKey`), never the whole column from an earlier read. Spam maps to
+  `integrations`, modules and terminology to `crm`. Tests: `saved_steps_test.ts`. Before a save of a draft with no marker yet,
   `ladderBefore` reads its `onboarding_status`; the first marker then also keeps it as `setup_data.saved_steps_from`
   (once, never changed later). If that read fails, the save stops before it runs with a plain error (`setup_read_failed`, 503): a failed read is never taken for a new draft. A draft begun in the journey order gets none or `started`.
 - **App:** `setup_load` returns `setup_data`, so `fromServer` reads `savedSteps`. `stepProgress` counts a step saved

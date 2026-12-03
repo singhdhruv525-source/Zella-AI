@@ -136,32 +136,39 @@ Deno.test("document_review: an older web app's replaced copy is refused, never s
   assertEquals(c.calls, []);
 });
 
-// Before sql/zella_admin_documents.sql is applied (PGRST202): the same rules, a compare-and-set write, the edge's audit row.
-Deno.test("document_review without the database function: a verify with no checklist is still refused, nothing written", async () => {
+// Without zella_admin_documents.sql (PGRST202) nothing is decided: the edge never writes a decision itself, so the status,
+// reviewer, checklist and audit row are only ever written together, in the database function's one transaction (owner
+// decision on PR #167). A decision whose audit failed rolled back with it, so the same request is safe to send again.
+Deno.test("document_review without the database function: refused as not installed, nothing written", async () => {
   const c = caller({ error: { code: "PGRST202", message: "not found" } });
-  const s = serverKey();
-  const err = await assertRejects(() => review(s.client, { documentId: DOC, status: "verified", note: "" }, c.client).handlers.document_review(), InputError);
-  assertEquals((err as unknown as { code: string }).code, "CHECKS_INCOMPLETE");
-  assertEquals(s.writes, []);
-  const short = await assertRejects(() => review(s.client, { documentId: DOC, status: "rejected", note: "bad" }, c.client).handlers.document_review(), InputError);
-  assertEquals((short as unknown as { code: string }).code, "REASON_REQUIRED");
-  assertEquals(s.writes, []);
+  for (const fields of [
+    { documentId: DOC, status: "verified", expectedStatus: "pending_review", checks: ALL },
+    { documentId: DOC, status: "rejected", expectedStatus: "pending_review", note: "The name doesn't match the business" },
+    { documentId: DOC, status: "verified", note: "" },
+  ]) {
+    const s = serverKey(ROW, { ...ROW, status: fields.status });
+    const err = await assertRejects(() => review(s.client, fields, c.client).handlers.document_review(), InputError);
+    assertEquals((err as unknown as { code: string }).code, "NOT_INSTALLED");
+    assertEquals((err as unknown as { status: number }).status, 503);
+    assert(/Nothing was changed\./.test(err.message));
+    assertEquals(s.writes, [], "the edge never writes a decision");
+  }
 });
 
-Deno.test("document_review without the database function: writes only if the status is still the one seen", async () => {
-  const c = caller({ error: { code: "PGRST202", message: "not found" } });
-  const after = { ...ROW, status: "verified", reviewed_at: "2026-12-01T09:00:00Z" };
-  const s = serverKey(ROW, after);
-  const { handlers, audited } = review(s.client, { documentId: DOC, status: "verified", expectedStatus: "pending_review", checks: ALL }, c.client);
-  const result = await handlers.document_review() as Record<string, unknown>;
-  assertEquals((s.writes[0] as { filters: unknown }).filters, [["id", DOC], ["status", "pending_review"]]);
-  assertEquals((result.document as Record<string, unknown>).status, "verified");
-  assertEquals(result.before, "pending_review");
-  assert(!("file_path" in (result.document as Record<string, unknown>)));
-  // no database audit here, so the edge writes it as before
-  assertEquals(audited.document_review(result)?.action, "business.document_verified");
+Deno.test("document_review: the edge never writes its own audit row; the database wrote it with the decision", () => {
+  const { audited } = review(serverKey().client, {}, caller({}).client);
+  for (const r of [
+    { businessId: BIZ, before: "pending_review", guarded: true, document: { id: DOC, status: "verified", review_note: null } },
+    { businessId: BIZ, before: "pending_review", document: { id: DOC, status: "rejected", review_note: "The name doesn't match" } },
+  ]) assertEquals(audited.document_review(r), null);
+});
 
-  const raced = serverKey(ROW, null);   // someone else decided first: no row matched
-  const err = await assertRejects(() => review(raced.client, { documentId: DOC, status: "verified", expectedStatus: "pending_review", checks: ALL }, c.client).handlers.document_review(), InputError);
-  assertEquals((err as unknown as { code: string }).code, "STALE");
+Deno.test("document_review: retrying after a failure sends the same guarded request again", async () => {
+  const fields = { documentId: DOC, status: "rejected", expectedStatus: "pending_review", note: "The name doesn't match the business" };
+  const failed = caller({ error: { code: "XX000", message: "audit write failed" } });
+  await assertRejects(() => review(serverKey().client, fields, failed.client).handlers.document_review());
+  const ok = caller({ data: decided("rejected", "pending_review", fields.note, null) });
+  const result = await review(serverKey().client, fields, ok.client).handlers.document_review() as Record<string, unknown>;
+  assertEquals(failed.calls, ok.calls, "the retry asks the database exactly as the first try did");
+  assertEquals((result.document as Record<string, unknown>).status, "rejected");
 });

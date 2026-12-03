@@ -66,9 +66,35 @@ export async function ladderBefore(admin: SupabaseClient, action: string, fields
 
 const TRIES = 3;
 
+export const STEP_NOT_RECORDED = "This step's changes went through, but it couldn't be marked as saved. Save again to finish.";
+// A step whose marker couldn't be written. Its changes stand (and are audited); the save is answered as a failure, so
+// the wizard never shows the step as saved without the marker the next load reads (PR #167, owner decision). Saving
+// again repeats the step's writes (each save writes the same values) and records the marker.
+export class StepNotRecordedError extends Error {
+  constructor() { super(STEP_NOT_RECORDED); this.name = "StepNotRecordedError"; }
+}
+
+// Write one setup_data key from a fresh read, as a compare and set on updated_at: a write that landed in between (a
+// step marker, another key) is read again and kept, never replaced by an earlier copy of the column. Throws when the
+// row can't be read or kept changing.
+export async function mergeSetupKey(admin: SupabaseClient, businessId: string, key: string, value: unknown): Promise<void> {
+  for (let i = 0; i < TRIES; i++) {
+    const { data: row, error } = await admin.from("businesses").select("setup_data, updated_at").eq("id", businessId).maybeSingle();
+    if (error) throw error;
+    if (!row) throw new Error("business not found");
+    const { data: written, error: writeError } = await admin.from("businesses")
+      .update({ setup_data: { ...obj((row as Json).setup_data), [key]: value }, updated_at: new Date().toISOString() })
+      .eq("id", businessId).eq("updated_at", (row as Json).updated_at as string).select("id");
+    if (writeError) throw writeError;
+    if (Array.isArray(written) && written.length) return;
+  }
+  throw new Error(`setup_data.${key} could not be saved: the business kept changing`);
+}
+
 // After a save went through: record its step. The read and the write are one compare and set on updated_at, so a write
-// that landed in between is read again and kept, never overwritten. Returns whether a step was recorded. A failure is
-// logged and never undoes the save itself (the wizard still counts the step saved in this session).
+// that landed in between is read again and kept, never overwritten. Returns true once recorded, false for a save that
+// has no step; a step that couldn't be recorded throws StepNotRecordedError (logged), and the function answers the save
+// as a failure after auditing it.
 export async function recordSavedStep(admin: SupabaseClient, action: string, fields: Json, result: unknown, at = new Date().toISOString(), before: string | null = null): Promise<boolean> {
   const step = SAVED_STEP[action];
   if (!step) return false;
@@ -90,5 +116,5 @@ export async function recordSavedStep(admin: SupabaseClient, action: string, fie
   } catch (e) {
     console.error(`Saved step ${step} could not be recorded`, e);
   }
-  return false;
+  throw new StepNotRecordedError();
 }

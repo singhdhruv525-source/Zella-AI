@@ -1798,8 +1798,11 @@ failed identity check on the owner's onboarding step (`zella_onboarding_document
 step, `onboarding.ts`) keeps its request and answer but decides through `zella_admin_document_decide` too, as the
 admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
 read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
-(CHECKS_INCOMPLETE) and the database writes the audit row. Until the function is applied, the same rules are checked in
-the edge and the write only happens while the status is still the one seen (I8). "Ask for a new copy" is the existing
+(CHECKS_INCOMPLETE) and the database writes the audit row. The edge never writes a decision itself: until the function
+is applied, `document_review` is refused (NOT_INSTALLED, 503, nothing changed), so the status, reviewer, checklist and
+audit row are only ever written together in that one transaction, every decision replaces the checklist (a decision
+without one clears it), and a decision whose audit write failed rolled back with it and can simply be sent again (I8;
+owner decision on PR #167). "Ask for a new copy" is the existing
 `document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
@@ -1885,6 +1888,16 @@ stays for older web apps (DB-6). The go-live checks are still decided in the edg
 (`owner_invite.ts`); until `setup_finish` reads them from the database, both must change together (ARC-7). The map of
 every setup action, its permission, audit and where its rules live is `docs/admin/SETUP_BACKEND_MAP.md`. Built, not
 applied.
+
+**Saved means recorded (Setup builder, owner decision on PR #167):** after a setup save's action, `owner-provision-business`
+records the wizard step in `businesses.setup_data.saved_steps` (`saved_steps.ts`, a compare and set on `updated_at`, 3
+tries). If the marker can't be written, the action stands and is audited, and the save is answered as a failure
+(`step_not_recorded`, 503); the wizard says only part of the step was saved and never shows the step as saved. Saving
+again repeats the step's writes and records the marker. Every edge write of a `setup_data` key (`mergeSetupData`, now
+`mergeSetupKey`) is the same compare and set and changes only its own key, so it never replaces a marker or another key
+written meanwhile from an earlier read; the database functions that write `setup_data` already change one key with
+`jsonb_set` or `||`. The marker is not yet in the same transaction as each step's own writes: those run as separate
+PostgREST calls, and only a database function per save could join them.
 
 ---
 

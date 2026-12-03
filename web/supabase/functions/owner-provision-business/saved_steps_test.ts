@@ -3,7 +3,7 @@
 // Each setup save records its own step in businesses.setup_data.saved_steps, so the wizard can follow the journey order
 // while onboarding_status stays a one way ladder in the old order.
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
-import { LadderReadError, SAVED_STEP, ladderBefore, recordSavedStep, withSavedStep } from "./saved_steps.ts";
+import { LadderReadError, SAVED_STEP, StepNotRecordedError, ladderBefore, mergeSetupKey, recordSavedStep, withSavedStep } from "./saved_steps.ts";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const AT = "2026-12-01T12:00:00.000Z";
@@ -104,7 +104,7 @@ Deno.test("the function records the step after every successful action, before i
   const at = index.indexOf("const result = await trackSetup(adminClient, action, fields, handler);");
   const rec = index.indexOf("await recordSavedStep(adminClient, action, fields, result, undefined, before);");
   assertEquals(before > 0 && at > before && rec > at && rec - at < 300, true, "the ladder is read before the save, the step recorded after it");
-  assertEquals(/import \{ LadderReadError, ladderBefore, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
+  assertEquals(/import \{ LadderReadError, STEP_NOT_RECORDED, StepNotRecordedError, ladderBefore, mergeSetupKey, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
 });
 
 Deno.test("an older draft's first marker keeps the ladder it had before, once; later markers never change it", () => {
@@ -146,7 +146,7 @@ Deno.test("a failed ladder read is not a new draft: the save stops before it run
   // the function answers it as a refusal before the handler runs (no step recorded, nothing saved)
   const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
   assertEquals(/if \(error instanceof LadderReadError\) return respond\(\{ error: error\.message, code: "setup_read_failed" \}, 503\);/.test(index), true);
-  assertEquals(/import \{ LadderReadError, ladderBefore, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
+  assertEquals(/import \{ LadderReadError, STEP_NOT_RECORDED, StepNotRecordedError, ladderBefore, mergeSetupKey, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
 });
 
 Deno.test("recording the first marker of an older draft writes its baseline", async () => {
@@ -155,3 +155,51 @@ Deno.test("recording the first marker of an older draft writes its baseline", as
   assertEquals(await recordSavedStep(f.admin as any, "setup_save_owner", { businessId: A }, {}, AT, "automation_setup"), true);
   assertEquals(f.writes, [{ owner: { phone: "+15555550100" }, saved_steps_from: "automation_setup", saved_steps: { owner: AT } }]);
 });
+
+// PR #167 (owner decision): "Saved" is real. A step whose marker couldn't be written is not reported as saved, and no
+// setup_data writer replaces the whole column from an earlier read (which could erase a marker written meanwhile).
+function busyAdmin() {   // every guarded update misses: someone else keeps writing the row
+  const writes: unknown[] = [];
+  let n = 0;
+  const admin = {
+    from: (_t: string) => ({
+      select: (_c: string) => ({ eq: () => ({ maybeSingle: async () => ({ data: { setup_data: {}, updated_at: `t${n}` }, error: null }) }) }),
+      update: (patch: unknown) => ({ eq: () => ({ eq: () => ({ select: async () => { n++; writes.push(patch); return { data: [], error: null }; } }) }) }),
+    }),
+  };
+  return { admin, writes };
+}
+const downAdmin = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: new Error("down") }) }) }) }) };
+
+Deno.test("a step marker that can't be written fails the save, with a plain error", async () => {
+  // deno-lint-ignore no-explicit-any
+  const busy: Error = await assertRejects(() => recordSavedStep(busyAdmin().admin as any, "setup_save_owner", { businessId: A }, {}, AT), StepNotRecordedError);
+  assertEquals(busy.message, "This step's changes went through, but it couldn't be marked as saved. Save again to finish.");
+  // deno-lint-ignore no-explicit-any
+  await assertRejects(() => recordSavedStep(downAdmin as any, "setup_save_team", { businessId: A }, {}, AT), StepNotRecordedError);
+  // a save that has no step still records nothing and fails nothing
+  // deno-lint-ignore no-explicit-any
+  assertEquals(await recordSavedStep(downAdmin as any, "setup_finish", { businessId: A }, {}, AT), false);
+});
+
+Deno.test("a setup_data key is merged with a guarded update: a marker written in between is kept", async () => {
+  const f = fakeAdmin({ setup_data: { saved_steps: { business: AT } }, updated_at: "2026-12-01T11:00:00.000Z" }, { raceOnce: true });
+  // deno-lint-ignore no-explicit-any
+  await mergeSetupKey(f.admin as any, A, "integrations", { calendar: "google" });
+  assertEquals(f.row.setup_data, { saved_steps: { business: AT }, owner: { phone: "+15555550101" }, integrations: { calendar: "google" } });
+  // deno-lint-ignore no-explicit-any
+  await assertRejects(() => mergeSetupKey(busyAdmin().admin as any, A, "owner", { phone: "+15555550100" }));
+  // deno-lint-ignore no-explicit-any
+  await assertRejects(() => mergeSetupKey(downAdmin as any, A, "owner", { phone: "+15555550100" }));
+});
+
+Deno.test("the function merges setup_data only through the guarded merge, and a step not marked is answered as a failure after its audit", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(/update\(\{ setup_data: setupData/.test(index), false, "no whole-column setup_data write from an earlier read");
+  assertEquals(/async function mergeSetupData\([^)]*\) \{\n  await mergeSetupKey\(admin, businessId, key, value\);\n\}/.test(index), true);
+  const rec = index.indexOf("catch (e) { if (!(e instanceof StepNotRecordedError)) throw e; marked = false; }");
+  const audit = index.indexOf("const recorded = await writeAudit(adminClient, requestContext(req, user.id), entry);");
+  const answer = index.indexOf('if (!marked) return respond({ error: STEP_NOT_RECORDED, code: "step_not_recorded" }, 503);');
+  assertEquals(rec > 0 && audit > rec && answer > audit, true, "the step is marked, the action audited, then a missing marker answered as a failure");
+});
+

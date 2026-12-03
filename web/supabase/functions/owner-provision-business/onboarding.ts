@@ -7,7 +7,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 // Only used inside handlers, so the two modules importing each other is safe (platform.ts imports this one too).
-import { DOCUMENT_CHECKS, DOCUMENT_ERRORS, DOCUMENT_REASON_MAX } from "./platform.ts";
+import { DOCUMENT_CHECKS, DOCUMENT_ERRORS, DOCUMENT_NOT_INSTALLED, DOCUMENT_REASON_MAX } from "./platform.ts";
 
 type Json = Record<string, unknown>;
 
@@ -77,7 +77,6 @@ export function cleanHours(input: Json, kit: OnboardingKit) {
 const DOCUMENT_COLUMNS = "id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at";
 const shownDocument = (row: Json) => Object.fromEntries(DOCUMENT_COLUMNS.split(", ").map((k) => [k, row[k] ?? null]));
 const REVIEW_STATUSES = ["pending_review", "verified", "rejected"] as const;
-const REASON_MIN = 10;   // zella_admin_document_decide's REASON_REQUIRED: 10 to 500 characters
 
 // caller: the admin's own client (index.ts callerClient), for database functions that check the admin themselves.
 export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: OnboardingKit, caller?: SupabaseClient) {
@@ -336,22 +335,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
         document: { ...shown, status: d.status, review_note: d.review_note ?? null, review_checks: d.review_checks ?? null, reviewed_at: d.reviewed_at ?? null },
       };
     }
-    if (error.code !== "PGRST202") throw documentError(error);
-
-    // Before sql/zella_admin_documents.sql is applied: the same rules here, a write only while the status is still the
-    // one seen, and the edge's audit row as before. Removed once the database function is everywhere (DB-6 contract).
-    if (status === "verified" && !DOCUMENT_CHECKS.every((k) => checks[k] === true)) throw refusal("CHECKS_INCOMPLETE");
-    if (status === "rejected" && note.length < REASON_MIN) throw refusal("REASON_REQUIRED");
-    if (doc.status === "replaced") throw refusal("REPLACED");
-    if (doc.status !== seen) throw refusal("STALE");
-    if (seen === status) throw refusal("NO_CHANGE");
-    const now = new Date().toISOString();
-    const { data: after, error: writeError } = await admin.from("business_verification_documents")
-      .update({ status, review_note: status === "rejected" ? note : null, reviewed_by: userId, reviewed_at: now, updated_at: now })
-      .eq("id", doc.id as string).eq("status", seen).select(DOCUMENT_COLUMNS).maybeSingle();
-    if (writeError) throw writeError;
-    if (!after) throw refusal("STALE");
-    return { businessId, before: seen, document: shownDocument(after as unknown as Json) };
+    // Without sql/zella_admin_documents.sql nothing is decided: the edge never writes a decision itself, so the status,
+    // reviewer, checklist and audit row are written only together, in that function's one transaction. A decision whose
+    // audit failed rolled back with it, so sending the same request again is safe (owner decision on PR #167).
+    if (error.code === "PGRST202") throw Object.assign(new InputError(DOCUMENT_NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
+    throw documentError(error);
   };
 
   // Spam protection chosen during setup: one row per business in spam_settings (the same row the CRM's Spam
@@ -405,8 +393,8 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     setup_document_confirm: (r) => ({ action: "business.document_uploaded", business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, new_data: { kind: obj(r.document).kind, file_name: obj(r.document).file_name } }),
     setup_save_spam: (r) => (r.saved ? { action: "spam.settings_updated", business_id: r.businessId, entity_type: "business", entity_id: r.businessId, new_data: r.settings } : null) as Json,
     document_view: (r) => ({ action: "business.document_viewed", business_id: r.businessId, entity_type: "verification_document", entity_id: r.documentId, new_data: { kind: r.kind } }),
-    // decided by zella_admin_document_decide: the database wrote the audit row with the decision (no second row here)
-    document_review: (r) => (r.guarded ? null : { action: "business.document_" + obj(r.document).status, business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, old_data: { status: r.before }, new_data: { status: obj(r.document).status, note: obj(r.document).review_note } }) as Json,
+    // decided only by zella_admin_document_decide: the database wrote the audit row with the decision (never a second row here)
+    document_review: () => null as unknown as Json,
   };
 
   return { handlers, audited };

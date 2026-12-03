@@ -15,7 +15,7 @@
 --   Live businesses are not changed, even on the old default: changing a live assistant needs the owner's approval of
 --   that change (NN-3). Their number is printed as a notice so the owner can decide.
 -- Audit: one row per industry (industry.greeting_rebranded) and per draft business (receptionist.greeting_rebranded),
--- with the old and new text and exactly which rows changed (the receptionist config ids, whether the language row
+-- with the old and new text and exactly which rows changed (the receptionist config ids and the updated_at each was left with, whether the language row
 -- changed), so the rollback restores only those (DB-13, DB-4). Draft businesses are locked while they are changed, so
 -- an activation that commits meanwhile waits and a business that went live is not changed.
 -- Safe to run twice: a second run finds nothing still on the old text.
@@ -85,7 +85,7 @@ select null, null, 'industry.greeting_rebranded', 'industry', industry_id, jsonb
 
 -- 2. draft businesses still on their own industry's old default
 do $$
-declare r record; v_cfg uuid[]; v_lang int; v_live int;
+declare r record; v_cfg uuid[]; v_cfg_at jsonb; v_lang int; v_live int;
 begin
   for r in
     select b.id as business_id, m.old_text, m.new_text
@@ -107,8 +107,9 @@ begin
       update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(r.new_text)), updated_at = now()
         from public.ai_agents a
        where a.id = c.agent_id and a.business_id = r.business_id and c.voice_config ->> 'greeting' = r.old_text
-      returning c.id)
-    select coalesce(array_agg(id order by id), '{}') into v_cfg from changed;
+      returning c.id, c.updated_at)
+    select coalesce(array_agg(id order by id), '{}'), coalesce(jsonb_object_agg(id, updated_at), '{}')
+      into v_cfg, v_cfg_at from changed;
     update public.business_languages set greeting = r.new_text, updated_at = now()
      where business_id = r.business_id and greeting = r.old_text;
     get diagnostics v_lang = row_count;
@@ -116,6 +117,7 @@ begin
     values (r.business_id, null, 'receptionist.greeting_rebranded', 'business', r.business_id,
             jsonb_build_object('greeting', r.old_text),
             jsonb_build_object('greeting', r.new_text, 'receptionist', cardinality(v_cfg) > 0, 'config_ids', to_jsonb(v_cfg),
+                               'config_updated_at', v_cfg_at,
                                'language', v_lang > 0, 'source', 'sql/zella_greeting_brand.sql'));
   end loop;
 

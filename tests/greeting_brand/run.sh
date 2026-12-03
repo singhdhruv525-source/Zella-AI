@@ -119,6 +119,19 @@ RBOUT=$("${P[@]}" -f "$RB" 2>&1); RBRC=$?
   && ok "the rollback leaves a business that went live since, names it for the owner, and still restores the rest" || bad "live since: $(bg "$BL") / $(lg "$BL") rc=$RBRC"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
+# a draft saved its receptionist after the migration with the same new text (the setup save writes the greeting and
+# updated_at): that write is the draft's own, so the rollback leaves it and names it, and still restores the language row
+BW=$(mk 'Draft Saved Same Text' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+[ "$(q "select (new_data -> 'config_updated_at' ->> c.id::text)::timestamptz = c.updated_at from public.audit_logs a, public.ai_agent_configs c
+     where a.action = 'receptionist.greeting_rebranded' and a.business_id = '$BW' and c.business_id = '$BW'")" = t ] \
+  && ok "the audit row records each receptionist configuration's updated_at as the migration wrote it" || bad "config_updated_at not recorded"
+q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{greeting}', to_jsonb($(lit "$NEW_DENTAL")::text)), updated_at = now() where business_id = '$BW'" > /dev/null
+RBOUT=$("${P[@]}" -f "$RB" 2>&1); RBRC=$?
+[ $RBRC = 0 ] && [ "$(bg "$BW")|$(lg "$BW")" = "$NEW_DENTAL|$OLD_DENTAL" ] && grep -q "$BW" <<< "$RBOUT" \
+  && ok "the rollback leaves a receptionist greeting the draft saved since, even with the same text, names it, and restores the language row" || bad "saved same text: $(bg "$BW") / $(lg "$BW") rc=$RBRC"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
 # a draft going live while the migration runs: the migration waits for the activation and then leaves it (NN-3)
 BX=$(mk 'Draft Going Live' ai_setup false "$OLD_DENTAL")
 "${P[@]}" -c "begin; update public.businesses set onboarding_status = 'active', is_active = true where id = '$BX'; select pg_sleep(2); commit;" > /dev/null 2>&1 &

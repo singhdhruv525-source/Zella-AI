@@ -339,3 +339,9 @@ test("a loaded draft picks its step only after the saved-plan check answers, and
   assert.match(wiz, /async function reload\(id, jump, current = \(\) => true\) \{\n {4}const data = await callOwnerFunction\("setup_load", \{ businessId: id \}\);\n {4}if \(!current\(\)\) return null;/);
   assert.match(wiz, /reload\(initialBusinessId, true, \(\) => id === loadRequest\.current\)/);
 });
+
+test("a step the server couldn't mark as saved is a failed save that says part went through, never Saved", () => {
+  const wiz = src("CreateBusinessWizard.jsx");
+  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current \|\| err\?\.code === "step_not_recorded" \}\)\);/);
+  assert.equal(saveProblem("Save again to finish.", { partly: true }), "Only part of this step was saved. Your changes are still here. Save again to finish.");
+});
