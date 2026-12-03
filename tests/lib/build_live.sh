@@ -15,6 +15,10 @@ DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+# a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
+if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]]; then
+  echo "build_live: $DB is a template of other tests; choose another target database" >&2; exit 1
+fi
 
 mapfile -t FILES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
 if [ -n "$UNTIL" ]; then

@@ -10,6 +10,8 @@
 --   zella_business_moment(p_business, p_local, p_location): the business's wall clock, its today, and a local
 --     wall-clock time back to an instant. All three go through zella_subject_time_zone (sql/zella_contact_window.sql),
 --     the one time zone lookup.
+--   zella_performance_review_range(p_business, p_from, p_to, p_days): the performance review's numbers between two
+--     instants (p_to null: until now). Server only.
 --   zella_business_timezone_check (trigger, zella_business_timezone_trg): a business's time zone must be one Postgres
 --     knows (BAD_TIMEZONE, DB-12); blank is stored as null. Existing rows are not touched.
 -- Replaced (each must be exactly production's version of 2 Dec 2026, or sql/zella_usage_month.sql's where noted, or
@@ -28,12 +30,17 @@
 --     zella_check_setup_incomplete, zella_check_trials, zella_check_renewals, zella_notify_message_failures,
 --     zella_check_data_rights_due ("Due Mon DD" in the business's zone), zella_remind_reconnects (all 08:00 local),
 --     zella_remind_integrations and zella_send_gap_reports (Monday 08:00 local), zella_post_weekly_reviews (Monday
---     00:00 local, so it covers the business's own Monday-to-Sunday week); a business acts once a day (or week), as
---     before, only in a different hour; the integration reminder is sent once per the business's own week (not "none
---     in the last 7 days", which skipped a week when the clocks changed)
+--     00:00 local; it counts the completed Monday-to-Sunday week, local midnight to local midnight, whatever minute
+--     the job runs); a business acts once a day (or week), as before, only in a different hour; the integration
+--     reminder is sent once per the business's own week (not "none in the last 7 days", which skipped a week when
+--     the clocks changed), from Monday 08:00, and a missed or failed run is made up later that week, 08:00-20:59
+--     local; the failed messages notice counts from yesterday's 08:00 to today's, local, so no failure falls between
+--     two runs when the clocks change
 --   zella_store_lookup_begin         also returns the business's time zone, so the receptionist says the day an order
 --                                    was placed as the business counts it (voice-rules/orders.ts; audit row 46)
---   zella_performance_review         "the last N days" counts local calendar days (exact across daylight saving)
+--   zella_performance_review         "the last N days" counts local calendar days (exact across daylight saving);
+--                                    its numbers come from the new server only zella_performance_review_range(business,
+--                                    from, to, days), which the weekly review asks for its completed week
 --   zella_claim_notification_emails  a weekly review is emailed from 08:00 to 21:00 on the business's clock
 --   zella_run_schedule_group         the group lists above; zella_admin_scheduler_health describes them
 --   Brand (NN-12): "Zella Voice could not answer" (zella_performance_review), "Zella Voice works best"
@@ -118,11 +125,11 @@ declare s text;
     ],
     "public.zella_post_weekly_reviews()": [
         "e0e84d23fd401e969cc7120dc4a0e287",
-        "f4909d323cdbad49949434ebb1344937"
+        "b4e36939095e3d39039af7acb53aa0fb"
     ],
     "public.zella_performance_review(uuid,integer)": [
         "dea7d62b744b35509edd3552d7d8b017",
-        "5ddc10e308a72a396d2c5b7344e7bf42"
+        "09a2c690652f6b526fac4b5a43d882ae"
     ],
     "public.zella_claim_notification_emails(integer)": [
         "3c9d72b6d43cb3e4fb44cc90d6c7714f",
@@ -146,7 +153,7 @@ declare s text;
     ],
     "public.zella_notify_message_failures()": [
         "5d6981089392053bd6fa2b9edc94c150",
-        "428a1d5c71fb59eeabab800a0470cf62"
+        "64936b8335e9e3785fd7780468f28966"
     ],
     "public.zella_check_data_rights_due()": [
         "29b928a7d593f8a8314c998b0b41f533",
@@ -158,7 +165,7 @@ declare s text;
     ],
     "public.zella_remind_integrations()": [
         "f716717553685b88b465d62202662405",
-        "8a95c3d2575c89820b32915a5543b378"
+        "7004e9f2d8434665055d196aee2ef1ad"
     ],
     "public.zella_store_lookup_begin(text,uuid,text,text)": [
         "206660100666d54cd9e02ebd93c5fddf",
@@ -177,7 +184,8 @@ declare s text;
     "public.zella_business_local_now(uuid,timestamp with time zone,uuid)": "1e6cecc6b430d323249e13e6dc98c139",
     "public.zella_business_today(uuid,uuid)": "8f848b77ad1c5a10cd9e6a6d3e923e41",
     "public.zella_business_moment(uuid,timestamp without time zone,uuid)": "bdf25c37b4200e1dafffda687bd5c3cf",
-    "public.zella_business_timezone_trg()": "4e1a66fd9d9ccf8f10cfcaa536e21824"
+    "public.zella_business_timezone_trg()": "4e1a66fd9d9ccf8f10cfcaa536e21824",
+    "public.zella_performance_review_range(uuid,timestamp with time zone,timestamp with time zone,integer)": "d7dcf958eeb2b1535174efe29de80b6e"
 }';
 begin
   if to_regprocedure('public.zella_subject_time_zone(uuid,uuid)') is null then
@@ -835,7 +843,9 @@ begin
              and extract(isodow from public.zella_business_local_now(id)) = 1 and extract(hour from public.zella_business_local_now(id)) = 0 loop   /* zella_business_clock: Monday 00:00 local, the business's own week */
     continue when exists (select 1 from public.staff_notifications x where x.business_id = b.id and x.kind = 'weekly_review'
                             and x.created_at >= public.zella_business_moment(b.id, date_trunc('week', public.zella_business_local_now(b.id))));
-    v_rev := public.zella_performance_review(b.id, 7);
+    /* zella_business_clock: the completed local week, Monday 00:00 to this Monday 00:00, whatever minute the job runs */
+    v_rev := public.zella_performance_review_range(b.id, public.zella_business_moment(b.id, date_trunc('week', public.zella_business_local_now(b.id)) - interval '7 days'),
+                                                   public.zella_business_moment(b.id, date_trunc('week', public.zella_business_local_now(b.id))), 7);
     if (v_rev ->> 'calls')::int > 0 or jsonb_array_length(v_rev -> 'issues') > 0 then
       perform public.zella_notify_owners(b.id, 'weekly_review', 'Your week with Zella Voice',
         (v_rev ->> 'calls') || ' calls, ' || (v_rev ->> 'appointments_booked') || ' booked.' || case when jsonb_array_length(v_rev -> 'issues') > 0 then ' To look at: ' || (select string_agg(x, ' ') from jsonb_array_elements_text(v_rev -> 'issues') x) else ' Nothing needs attention.' end,
@@ -854,16 +864,25 @@ CREATE OR REPLACE FUNCTION public.zella_performance_review(p_business_id uuid, p
  SET search_path TO 'public'
 AS $function$
 declare v_since timestamptz := public.zella_business_moment(p_business_id, public.zella_business_local_now(p_business_id) - make_interval(days => greatest(1, least(coalesce(p_days, 7), 90))));   /* zella_business_clock */ 
-        v_calls integer; v_missed integer; v_ai integer; v_tf integer; v_fail integer; v_gaps integer; v_booked integer; v_cb_open integer; v_cb_review integer; v_noshow integer; v_issues jsonb := '[]'::jsonb;
 begin
   if auth.uid() is not null and not public.zella_is_member(p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  return public.zella_performance_review_range(p_business_id, v_since, null, p_days);
+end $function$;
+
+-- ---- added: public.zella_performance_review_range(uuid,timestamptz,timestamptz,integer): the review's numbers from
+-- p_from up to (not including) p_to; p_to null is "until now". Server only (SEC-7): zella_performance_review checks
+-- the caller first; zella_post_weekly_reviews asks for the completed local week.
+create or replace function public.zella_performance_review_range(p_business_id uuid, p_from timestamptz, p_to timestamptz, p_days integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $function$
+declare v_calls integer; v_missed integer; v_ai integer; v_tf integer; v_fail integer; v_gaps integer; v_booked integer; v_cb_open integer; v_cb_review integer; v_noshow integer; v_issues jsonb := '[]'::jsonb;
+begin
   select count(*), count(*) filter (where status = 'missed'), count(*) filter (where coalesce(ai_handled, false)),
          count(*) filter (where transfer_status in ('failed', 'no_one_available')), count(*) filter (where failure_reason is not null)
-    into v_calls, v_missed, v_ai, v_tf, v_fail from public.calls where business_id = p_business_id and created_at >= v_since;
+    into v_calls, v_missed, v_ai, v_tf, v_fail from public.calls where business_id = p_business_id and created_at >= p_from and (p_to is null or created_at < p_to);
   select count(*) into v_gaps from public.knowledge_gaps where business_id = p_business_id and status = 'open';
-  select count(*) into v_booked from public.appointments where business_id = p_business_id and created_at >= v_since and coalesce(booking_state, 'confirmed') = 'confirmed';
+  select count(*) into v_booked from public.appointments where business_id = p_business_id and created_at >= p_from and (p_to is null or created_at < p_to) and coalesce(booking_state, 'confirmed') = 'confirmed';
   select count(*) filter (where status not in ('completed', 'cancelled', 'needs_review')), count(*) filter (where status = 'needs_review') into v_cb_open, v_cb_review from public.callbacks where business_id = p_business_id;
-  select count(*) into v_noshow from public.appointments where business_id = p_business_id and status = 'no_show' and start_time >= v_since;
+  select count(*) into v_noshow from public.appointments where business_id = p_business_id and status = 'no_show' and start_time >= p_from and (p_to is null or start_time < p_to);
   if v_calls > 0 and v_missed::numeric / v_calls > 0.2 then v_issues := v_issues || to_jsonb(v_missed || ' of ' || v_calls || ' calls were missed.'); end if;
   if v_tf > 0 then v_issues := v_issues || to_jsonb(v_tf || ' transfer(s) to a person failed.'); end if;
   if v_fail > 0 then v_issues := v_issues || to_jsonb(v_fail || ' call(s) could not be completed.'); end if;
@@ -1021,11 +1040,17 @@ CREATE OR REPLACE FUNCTION public.zella_notify_message_failures()
 AS $function$
 declare r record; n integer := 0;
 begin
+  /* zella_business_clock: from yesterday's 08:00 to today's 08:00 on the business's clock, so consecutive runs meet
+     exactly (25 or 23 hours apart when the clocks change); the 27 hour bound only keeps the scan small */
   for r in
     select business_id, sum(k)::int as failed from (
-      select business_id, count(*) k from public.sms_messages where direction = 'outbound' and status = 'failed' and created_at > now() - interval '24 hours' group by business_id
+      select m.business_id, count(*) k from public.sms_messages m where m.direction = 'outbound' and m.status = 'failed' and m.created_at > now() - interval '27 hours'
+         and m.created_at >= public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) - interval '16 hours')
+         and m.created_at < public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) + interval '8 hours') group by m.business_id
       union all
-      select business_id, count(*) from public.email_messages where direction = 'outbound' and status = 'failed' and created_at > now() - interval '24 hours' group by business_id) x
+      select m.business_id, count(*) from public.email_messages m where m.direction = 'outbound' and m.status = 'failed' and m.created_at > now() - interval '27 hours'
+         and m.created_at >= public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) - interval '16 hours')
+         and m.created_at < public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) + interval '8 hours') group by m.business_id) x
     group by business_id
     having extract(hour from public.zella_business_local_now(business_id)) = 8 loop   /* zella_business_clock */ 
     continue when exists (select 1 from public.staff_notifications where business_id = r.business_id and kind = 'messages_failed' and created_at > now() - interval '20 hours');
@@ -1092,7 +1117,7 @@ AS $function$
 declare b record; v_missing text[]; n integer := 0;
 begin
   for b in select id from public.businesses where onboarding_status = 'active' and suspended_at is null and cancelled_at is null
-             and extract(isodow from public.zella_business_local_now(id)) = 1 and extract(hour from public.zella_business_local_now(id)) = 8 loop   /* zella_business_clock */ 
+             and extract(hour from public.zella_business_local_now(id)) between 8 and 20 loop   /* zella_business_clock: from Monday 08:00 local; a missed or failed run is made up later that week, 08:00-20:59 */
     v_missing := '{}';
     if not exists (select 1 from public.business_phone_numbers p where p.business_id = b.id and p.status = 'active') then v_missing := array_append(v_missing, 'a phone number for your assistant'::text); end if;
     if not exists (select 1 from public.calendar_connections c where c.business_id = b.id and c.status = 'active') then v_missing := array_append(v_missing, 'your calendar'::text); end if;
@@ -1254,7 +1279,7 @@ end $function$;
 do $$
 declare s text;
 begin
-  for s in select unnest(array['public.zella_business_local_now(uuid,timestamp with time zone,uuid)', 'public.zella_business_today(uuid,uuid)', 'public.zella_business_moment(uuid,timestamp without time zone,uuid)', 'public.zella_business_timezone_trg()']) loop
+  for s in select unnest(array['public.zella_business_local_now(uuid,timestamp with time zone,uuid)', 'public.zella_business_today(uuid,uuid)', 'public.zella_business_moment(uuid,timestamp without time zone,uuid)', 'public.zella_business_timezone_trg()', 'public.zella_performance_review_range(uuid,timestamp with time zone,timestamp with time zone,integer)']) loop
     execute format('revoke all on function %s from public, anon, authenticated', s::regprocedure);
   end loop;
 end $$;

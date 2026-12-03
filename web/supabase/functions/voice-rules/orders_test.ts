@@ -202,7 +202,10 @@ Deno.test("the day an order was placed is the business's own day, not UTC's (aud
   assertEquals(disclosure(late, "two_factor", "Pacific/Kiritimati")!.facts.placed, "December 2");
   assertEquals(disclosure(late, "two_factor", "Not/AZone")!.facts.placed, "December 1");   // an unknown zone: the platform default, New York
   assertEquals(disclosure(late, "two_factor")!.facts.placed, "December 1");                // none given: New York
-  const r = await lookupOrder(db({ ...ctx, timezone: "America/Chicago" }).rpc, "b1", "c", { order_number: "1001", email: "ana@example.test" }, found(late));
+  // 05:30Z: 23:30 on 1 December in Chicago, but already 2 December in the New York fallback, so a lookup that lost the
+  // business's zone would say the wrong day
+  const chicagoLate = { ...ORDER, createdAt: "2026-12-02T05:30:00Z" };
+  const r = await lookupOrder(db({ ...ctx, timezone: "America/Chicago" }).rpc, "b1", "c", { order_number: "1001", email: "ana@example.test" }, found(chicagoLate));
   assertEquals(r.level, "two_factor");
   assert(String(r.say).includes("placed on December 1"), String(r.say));
 });

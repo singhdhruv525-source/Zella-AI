@@ -14,8 +14,8 @@ declare s text;
     "public.zella_claim_callbacks(integer)": "d23cac717924a3aac309fb5ee95ab235",
     "public.zella_claim_followup_calls(integer,text[])": "817a7beb82f9d8146502e50c5963978e",
     "public.zella_claim_followup_tasks(integer,text[])": "aa59264a965848f97d0656ab5d5f89c0",
-    "public.zella_claim_followup_texts_base(integer,text[])": "dd9ae4beb6ba6ab53f41489195021418",
-    "public.zella_claim_followup_emails_base(integer,text[])": "c8a340c2383bb7407d26da0e8ded358e",
+    "public.zella_claim_followup_texts_base(integer,text[])": "041e2252479f3b2f179762f601d69934",
+    "public.zella_claim_followup_emails_base(integer,text[])": "88602d450b9a6bb47ab0b3ec012e8b3c",
     "public.zella_claim_reminders(integer,text)": "3ce0d4dfe138512909a25df98c192c0d",
     "public.zella_schedule_reminders(uuid,jsonb,text)": "373e5586e6e45137b6a05b153f64f0ad",
     "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": "d64861c5e50e9318f02336baebd4c7e8",
@@ -28,14 +28,14 @@ declare s text;
     "public.zella_queue_no_show_followup()": "723605c371da5f85c107008a2d70f86c",
     "public.zella_queue_quote_followups()": "16b2330b86057fca2ce6702ca76c63b9",
     "public.zella_queue_lead_reactivation(integer)": "055ed70e25443b1030e3546885cbbaef",
-    "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": "4915ee0e720e4a3dfd52606d29bd7333",
+    "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": "858f8c0e01b618accbac5a0d8e76ca20",
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "3faea500f407e153918dc1ddf7cb45b8",
     "public.zella_skip_followup_task(uuid,text)": "717a5446e33c1bc17e07aa975c5a1106"
 }';
   added constant jsonb := '{
     "public.zella_subject_time_zone(uuid,uuid)": "2807ee58552e0d33dd84c1eab7ed3663",
     "public.zella_contact_class(text,text)": "290ee35b01898286aa2339ff38ab1866",
-    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "eeabe45e6f6d822ab2e1a2f735b0c656",
+    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "3d1eb2be4d59bfd9ce3b3bd8ee013e1d",
     "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
     "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
