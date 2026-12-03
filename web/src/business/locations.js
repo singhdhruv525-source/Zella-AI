@@ -38,8 +38,12 @@ export function showLocations(allowance, list) {
 // "unavailable" when either read failed or answered without its facts (shown with Try again, never as "doesn't apply")
 export function locationsStepState(allowance, list) {
   if (showLocations(allowance, list)) return "on";
-  const validAllowance = allowance && typeof allowance === "object" && typeof allowance.feature_on === "boolean";
-  return validAllowance && list && typeof list === "object" ? "off" : "unavailable";
+  // "off" needs every fact it rests on: the switch, the plan's most when the switch is on (a number, or null for no
+  // limit) and how many locations the business has; anything missing or malformed is unavailable
+  const count = Number.isInteger(list?.all_locations) && list.all_locations >= 0;
+  const switchOk = typeof allowance?.feature_on === "boolean";
+  const mostOk = allowance?.feature_on !== true || allowance.most === null || Number.isInteger(allowance.most);
+  return count && switchOk && mostOk ? "off" : "unavailable";
 }
 
 // The rail's hint beside Locations: a warning when one is not live, a quiet "1 of 3" when the plan allows more, none

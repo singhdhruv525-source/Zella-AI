@@ -412,3 +412,13 @@ test("adding locations: a paid request saved but its answer lost is found in the
   const r2 = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error("network"), { code: "network" }); }, read: async () => null, taken: ["Main"] });
   assert.equal(r2.failed.name, "Eastside");
 });
+
+test("the wizard's Locations step: an answer missing a field it relies on is unavailable, never off", async () => {
+  const { locationsStepState } = await import("../src/business/locations.js");
+  assert.equal(locationsStepState({ feature_on: true }, { all_locations: 1 }), "unavailable", "no most");
+  assert.equal(locationsStepState({ feature_on: true, most: "many" }, { all_locations: 1 }), "unavailable", "most not a number");
+  assert.equal(locationsStepState({ feature_on: false }, {}), "unavailable", "no all_locations");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: "1" }), "unavailable", "all_locations not a number");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: 1 }), "off", "switch off, one location: a full answer");
+  assert.equal(locationsStepState({ feature_on: true, most: 1 }, { all_locations: 1 }), "off");
+});
