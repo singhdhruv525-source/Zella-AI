@@ -219,12 +219,17 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
-  **Deploy order:** apply the prerequisites named in the migration's header if any is missing (it refuses otherwise:
+- **Setup saves are server only (owner decision, 3 Dec 2026, after a security review of PR #167):** no service role
+  elevation inside a save. The saves are granted to the service role only; the edge checks the admin (session,
+  businesses.manage, two step sign in) and passes their id as `p_actor`, which each save re-checks. Inner audit rows
+  (privileged changes, report schedule, knowledge, language changes) name the admin through `zella.actor` (`sql/zella_setup_actor.sql`). Audit rows say what was saved; the IP and user
+  agent are marked as client reported. A used creation key of a business past the draft stage is refused.
+  **Deploy order:** `sql/zella_setup_actor.sql`, then the prerequisites named in the saves migration's header if any is missing (it refuses otherwise:
   `zella_admin_mfa.sql`, `zella_business_creation_key.sql`, `zella_replace_business_hours.sql`, `zella_setup_enforcement.sql`
   then `zella_admin_languages.sql`, `zella_cartesia_voices.sql`, `zella_report_schedules.sql`, `zella_usage_enforcement.sql`;
   whether each is in production was not checked here), then `sql/zella_setup_saves.sql`, then deploy
   `owner-provision-business`. Rollback: deploy the previous `owner-provision-business` first, then
-  `sql/rollback/zella_setup_saves_rollback.sql`. Each step needs the owner's approval (NN-4).
+  `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
