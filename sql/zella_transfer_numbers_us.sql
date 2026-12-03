@@ -21,10 +21,16 @@
 --   zella_admin_routing_save keeps a number that comes back exactly as saved and checks a new or changed one
 --     (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER), so the admin's Call routing, which resubmits the saved numbers
 --     with every edit, still saves hours, route and fallback changes next to a number saved before.
+--   zella_us_e164(p_number): a transfer or fallback number as a valid US number in E.164, or null (L8). The admin's
+--     Call routing, the setup migration (preview and apply) and zella_transfer_destination use it. A plus sign anywhere
+--     but first is refused before the formatting is removed, so "(+33) 12345678" is never read as +1 331 234 5678.
 --   Surrounding spaces, tabs and line breaks are removed before the country code is read.
+--   zella_normalize_e164 is not changed: inbound number matching (zella_business_for_number, and its check that a
+--     paused or stopped registered number never falls back to another business), registering a Zella Voice number and
+--     on call phones keep production's version. L8 covers outbound transfer and fallback destinations only.
 -- Existing rows are not rewritten (DB-5), but owner decision L8 decides what they do: at call time
--- zella_transfer_destination reads the saved number through zella_normalize_e164, which now accepts valid US numbers
--- only, so a saved non-US transfer or fallback number (another country, Canada, the Caribbean, Bermuda) stops working:
+-- zella_transfer_destination reads a saved transfer or fallback number through zella_us_e164, which accepts valid US
+-- numbers only, so a saved non-US transfer or fallback number (another country, Canada, the Caribbean, Bermuda) stops working:
 -- the receptionist says it can't connect the caller and takes a message (reason no_valid_number). A saved premium
 -- number (900, 976) is still a valid US number there and keeps working until a person replaces it. Other
 -- routing changes on that receptionist still save: the trigger and zella_admin_routing_save check a number only when it
@@ -35,7 +41,8 @@
 --     cross join lateral (values ('transfer_number', c.escalation_rules ->> 'transfer_number'),
 --       ('fallback_number', c.escalation_rules ->> 'fallback_number'), ('transfer_to.phone', c.escalation_rules #>> '{transfer_to,phone}')) k(key, val)
 --    where nullif(k.val, '') is not null and public.zella_us_destination_problem(k.val) is not null;
--- Not covered here: the on call phone (zella_on_call_now), a follow up for the owner to decide.
+-- Not covered here: the on call phone (zella_on_call_now, zella_on_call_save, and zella_transfer_destination when it
+-- hands a call to the on call person keep zella_normalize_e164), a follow up for the owner to decide.
 -- Who can do what after it: unchanged (telephony.manage for call routing); fewer numbers are accepted.
 -- Safe to run twice. Needs the owner's approval before it is applied to production (NN-4).
 -- Rollback: sql/rollback/zella_transfer_numbers_us_rollback.sql. Tests: tests/transfer_numbers_us/run.sh.
@@ -45,15 +52,17 @@ set local client_min_messages = notice;
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_nanp_area_not_us(text)": "a11498fa5b592b98367a0af2e94e324f",
-  "public.zella_nanp_digits(text)": "4a566a33c7232e7b3bbab72ab28f5659",
+  "public.zella_nanp_digits(text)": "fc429f6ee95e3dff88179da065d764ef",
+  "public.zella_us_e164(text)": "54d94af16fdcd82d659555029766e22c",
   "public.zella_us_destination_problem(text)": "fbb10fbf9e0660953403dfc643b93bcc",
   "public.zella_agent_routing_guard()": "fcfca0e93f867feb99a5dff4d5715d24"
 }';
   -- functions this file replaces: [production's md5, this file's md5]
   replaced constant jsonb := '{
-  "public.zella_normalize_e164(text)": ["2eeb6a25cf52c4e5472789792ced71e0", "508f907d45cebcd6032a0ea7de91273c"],
-  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"],
-  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "cd2bca3552dd212aac4c5084ed467b51"]
+  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "281d35c434635897b73a6f6bd91c39b0"],
+  "public.zella_config_migration_apply(uuid)": ["0e3657452f967fca3d57aae6a31043e5", "edd0318b1634a2ac89bfeb3214d6977a"],
+  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "73926182e0ff0a8c3432ca64a5aa511d"],
+  "public.zella_transfer_destination(text,text,text,text)": ["fdf4a4dabb2e55b1d82237c6be2deb9f", "9d3e7323b6afb696564d1fbad550ed9d"]
 }';
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ai_agent_configs' and column_name = 'escalation_rules') then
@@ -93,11 +102,13 @@ returns boolean language sql immutable set search_path = public as $$
 $$;
 
 -- the digits of a North American number, 1 and ten digits when it has that shape; null for any other country code
--- (a number typed with + and a code other than 1 is never read as a US number: +33 1234 5678 is not +1 331 234 5678)
+-- (a number typed with + and a code other than 1 is never read as a US number: +33 1234 5678 is not +1 331 234 5678),
+-- and null for a plus sign anywhere but first, before the formatting is removed ((+33) 12345678 is not +1 331 234 5678)
 create or replace function public.zella_nanp_digits(p_number text)
 returns text language sql immutable set search_path = public as $$
   select case
     when v = '' then null
+    when v ~ '.\+' then null
     when v ~ '^\+' and v !~ '^\+1' then null
     when v ~ '^\+1' then nullif(regexp_replace(v, '[^0-9]', '', 'g'), '')
     when length(regexp_replace(v, '[^0-9]', '', 'g')) = 10 then '1' || regexp_replace(v, '[^0-9]', '', 'g')
@@ -105,19 +116,19 @@ returns text language sql immutable set search_path = public as $$
   from (select regexp_replace(coalesce(p_number, ''), '^\s+|\s+$', '', 'g') v) x   -- spaces, tabs and line breaks around it
 $$;
 
--- L8 (owner, 2 Dec 2026): a valid US number in E.164, or null. Callers refuse null with their own code
--- (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER, INVALID_NUMBER, STAFF_NEEDS_PHONE). Premium numbers are valid US
--- numbers here; zella_us_destination_problem refuses them as transfer destinations.
-CREATE OR REPLACE FUNCTION public.zella_normalize_e164(p_number text)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE
- SET search_path TO 'public'
-AS $function$
+-- L8 (owner, 2 Dec 2026): a transfer or fallback number as a valid US number in E.164, or null. Callers refuse null
+-- with their own code (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER; at call time reason no_valid_number). Premium
+-- numbers are valid US numbers here; zella_us_destination_problem refuses them as transfer destinations.
+-- zella_normalize_e164 is not changed: inbound number matching (zella_business_for_number), registering a Zella Voice
+-- number and on call phones keep it, as L8 covered outbound transfer and fallback destinations only.
+create or replace function public.zella_us_e164(p_number text)
+returns text language sql immutable set search_path = public as $$
   select case when d ~ '^1[2-9][0-9]{2}[2-9][0-9]{6}$' and substr(d, 2, 3) !~ '^[2-9]11$'
                    and not public.zella_nanp_area_not_us(substr(d, 2, 3)) then '+' || d end
   from (select public.zella_nanp_digits(p_number) d) x;
-$function$;
+$$;
+revoke all on function public.zella_us_e164(text) from public, anon, authenticated;
+grant execute on function public.zella_us_e164(text) to service_role;
 
 create or replace function public.zella_us_destination_problem(p_number text)
 returns text language plpgsql immutable set search_path = public as $$
@@ -140,7 +151,36 @@ do $$
 declare d text := pg_get_functiondef('public.zella_config_migration_preview(uuid)'::regprocedure);
 begin
   if md5(d) = 'd26eb557c9c7eba9aad6b88051f0316b' then
+    if position('public.zella_normalize_e164(v_pick)' in d) = 0 then raise exception 'VERSION_MISMATCH: zella_config_migration_preview lacks the text this file changes'; end if;
     d := replace(d, 'The setup number is not a valid phone number with country code.', 'The setup number is not a valid US phone number. Transfers go to US numbers only.');
+    d := replace(d, 'public.zella_normalize_e164(v_pick)', 'public.zella_us_e164(v_pick)');
+    execute d;
+  end if;
+end $$;
+
+-- the setup migration's apply writes the setup transfer number through the same US check (the preview calls one that
+-- isn't a US number needs_fix)
+do $$
+declare d text := pg_get_functiondef('public.zella_config_migration_apply(uuid)'::regprocedure);
+begin
+  if md5(d) = '0e3657452f967fca3d57aae6a31043e5' then
+    if position('public.zella_normalize_e164(v_pick)' in d) = 0 then raise exception 'VERSION_MISMATCH: zella_config_migration_apply lacks the text this file changes'; end if;
+    d := replace(d, 'public.zella_normalize_e164(v_pick)', 'public.zella_us_e164(v_pick)');
+    execute d;
+  end if;
+end $$;
+
+-- at call time a saved transfer or fallback number must be a valid US number (L8: a saved non-US one is not dialed,
+-- reason no_valid_number); the on call phone keeps zella_normalize_e164 (on call policy is the owner's follow up)
+do $$
+declare d text := pg_get_functiondef('public.zella_transfer_destination(text,text,text,text)'::regprocedure);
+  o constant text := E'  v_e164 := public.zella_normalize_e164(v_number);\n';
+begin
+  if md5(d) = 'fdf4a4dabb2e55b1d82237c6be2deb9f' then
+    if position(o in d) = 0 then raise exception 'VERSION_MISMATCH: zella_transfer_destination lacks the text this file changes'; end if;
+    d := replace(d, o, E'  -- zella_transfer_numbers_us (L8): a transfer or fallback number must be a valid US number; the on call phone keeps\n'
+                    || E'  -- the earlier check\n'
+                    || E'  v_e164 := case when v_on_call then public.zella_normalize_e164(v_number) else public.zella_us_e164(v_number) end;\n');
     execute d;
   end if;
 end $$;
@@ -155,7 +195,7 @@ declare s constant text := 'public.zella_admin_routing_save(uuid,jsonb,text)'; d
   edits constant jsonb := jsonb_build_array(
     jsonb_build_array(
       E'  if v_num is not null and public.zella_normalize_e164(v_num) is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  if v_fb is not null and public.zella_normalize_e164(v_fb) is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n',
-      E'  -- zella_transfer_numbers_us: a number resubmitted exactly as saved is kept; a new or changed one must be a valid US\n  -- number (L8). The older transfer_to.phone, which zella_admin_routing_get shows when transfer_number is empty, stays\n  -- where it is when it comes back unchanged\n  if v_num is not null and nullif(v_old ->> \'transfer_number\', \'\') is null and v_num = btrim(v_old #>> \'{transfer_to,phone}\') then\n    v_num := null;\n  elsif v_num is not null and v_num is distinct from (v_old ->> \'transfer_number\') then\n    v_num := public.zella_normalize_e164(v_num);\n    if v_num is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  end if;\n  if v_fb is not null and v_fb is distinct from (v_old ->> \'fallback_number\') then\n    v_fb := public.zella_normalize_e164(v_fb);\n    if v_fb is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n  end if;\n'),
+      E'  -- zella_transfer_numbers_us: a number resubmitted exactly as saved is kept; a new or changed one must be a valid US\n  -- number (L8). The older transfer_to.phone, which zella_admin_routing_get shows when transfer_number is empty, stays\n  -- where it is when it comes back unchanged\n  if v_num is not null and nullif(v_old ->> \'transfer_number\', \'\') is null and v_num = btrim(v_old #>> \'{transfer_to,phone}\') then\n    v_num := null;\n  elsif v_num is not null and v_num is distinct from (v_old ->> \'transfer_number\') then\n    v_num := public.zella_us_e164(v_num);\n    if v_num is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  end if;\n  if v_fb is not null and v_fb is distinct from (v_old ->> \'fallback_number\') then\n    v_fb := public.zella_us_e164(v_fb);\n    if v_fb is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n  end if;\n'),
     jsonb_build_array(E'\'transfer_number\', coalesce(public.zella_normalize_e164(v_num), \'\'),', E'\'transfer_number\', coalesce(v_num, \'\'),'),
     jsonb_build_array(E'\'fallback_number\', coalesce(public.zella_normalize_e164(v_fb), \'\'),', E'\'fallback_number\', coalesce(v_fb, \'\'),'));
 begin
@@ -166,7 +206,7 @@ begin
     end loop;
     execute d;
   end if;
-  if md5(pg_get_functiondef(s::regprocedure)) <> 'cd2bca3552dd212aac4c5084ed467b51' then
+  if md5(pg_get_functiondef(s::regprocedure)) <> '73926182e0ff0a8c3432ca64a5aa511d' then
     raise exception 'VERSION_MISMATCH: % did not come out as expected', s;
   end if;
 end $$;

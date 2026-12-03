@@ -1817,8 +1817,10 @@ applied.
   refuses a new or changed number that isn't a US number (`zella_us_destination_problem`: international, Canada, the
   Caribbean, Bermuda, 456 and premium 900 or 976 are refused); numbers saved before are not rewritten (DB-5), and
   `zella_admin_routing_save` checks a number only when it is new or changed, so other routing edits still save.
-  `zella_normalize_e164` accepts valid US numbers only (L8): it never reads another country's number as a US one, so
-  at call time a saved non-US number stops working and the caller gets the message-taking fallback.
+  `zella_us_e164` accepts valid US numbers only (L8): it never reads another country's number as a US one (a plus
+  sign anywhere but first is refused), so at call time a saved non-US transfer or fallback number stops working and
+  the caller gets the message-taking fallback. `zella_normalize_e164` is unchanged: inbound number matching, number
+  registration and on call phones keep it (on call policy is a follow up for the owner).
 - *Closed days* (`sql/zella_closures_local_day.sql`, DB-10): the receptionist's closures come from
   `zella_brain_closures(business, at)`, in the business's own date.
 - *Honest numbers* (`sql/zella_honest_numbers.sql`, NN-11): no answer rate before a completed inbound call; Missing

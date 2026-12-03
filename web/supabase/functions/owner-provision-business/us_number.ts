@@ -4,10 +4,12 @@
 // same: tests/transfer_numbers_us/run.sh compares them on all 900 area codes.
 
 // The same digits as the database's zella_nanp_digits: 1 and ten digits for a North American number, null for a
-// number typed with + and any other country code (never read as a US number).
+// number typed with + and any other country code (never read as a US number), and null for a plus sign anywhere but
+// first, checked before the formatting is removed ("(+33) 12345678" is not +1 331 234 5678).
 function nanpDigits(v: string): string | null {
   const digits = v.replace(/[^0-9]/g, "");
   if (!v) return null;
+  if (v.indexOf("+", 1) !== -1) return null;
   if (v.startsWith("+") && !v.startsWith("+1")) return null;
   if (v.startsWith("+1")) return digits || null;
   if (digits.length === 10) return `1${digits}`;

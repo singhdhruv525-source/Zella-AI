@@ -73,6 +73,7 @@
     "business.deletion_confirmed": "Confirmed an account deletion",
     "business.deletion_requested": "Asked to delete the account",
     "business.document_first_approved": "First approval of a document (a second reviewer must verify it)",
+    "business.document_first_approval_cleared": "Cleared a document's first approval (a database rollback)",
     "business.document_rejected": "Rejected verification document",
     "business.document_uploaded": "Uploaded verification document",
     "business.document_verified": "Verified document",

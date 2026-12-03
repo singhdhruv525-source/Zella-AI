@@ -1,7 +1,7 @@
 -- Rollback of sql/zella_transfer_numbers_us.sql: removes the routing guard trigger and its function, puts
--- zella_normalize_e164, zella_config_migration_preview and zella_admin_routing_save back exactly as archived
--- (production's versions), then
--- removes zella_us_destination_problem, zella_nanp_digits and zella_nanp_area_not_us. Numbers saved while the rule was
+-- zella_config_migration_preview, zella_config_migration_apply, zella_admin_routing_save and zella_transfer_destination
+-- back exactly as archived (production's versions), then removes zella_us_destination_problem, zella_us_e164,
+-- zella_nanp_digits and zella_nanp_area_not_us. zella_normalize_e164 was never changed. Numbers saved while the rule was
 -- on are left as they are (they are US numbers). Refuses (ROLLBACK_DRIFT), changing nothing, if any function is not
 -- the version that file made or production's. Deletes no customer data. Safe to run twice.
 begin;
@@ -10,14 +10,16 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
   "public.zella_nanp_area_not_us(text)": "a11498fa5b592b98367a0af2e94e324f",
-  "public.zella_nanp_digits(text)": "4a566a33c7232e7b3bbab72ab28f5659",
+  "public.zella_nanp_digits(text)": "fc429f6ee95e3dff88179da065d764ef",
+  "public.zella_us_e164(text)": "54d94af16fdcd82d659555029766e22c",
   "public.zella_us_destination_problem(text)": "fbb10fbf9e0660953403dfc643b93bcc",
   "public.zella_agent_routing_guard()": "fcfca0e93f867feb99a5dff4d5715d24"
 }';
   replaced constant jsonb := '{
-  "public.zella_normalize_e164(text)": ["2eeb6a25cf52c4e5472789792ced71e0", "508f907d45cebcd6032a0ea7de91273c"],
-  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"],
-  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "cd2bca3552dd212aac4c5084ed467b51"]
+  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "281d35c434635897b73a6f6bd91c39b0"],
+  "public.zella_config_migration_apply(uuid)": ["0e3657452f967fca3d57aae6a31043e5", "edd0318b1634a2ac89bfeb3214d6977a"],
+  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "73926182e0ff0a8c3432ca64a5aa511d"],
+  "public.zella_transfer_destination(text,text,text,text)": ["fdf4a4dabb2e55b1d82237c6be2deb9f", "9d3e7323b6afb696564d1fbad550ed9d"]
 }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -41,6 +43,7 @@ begin
   end loop;
   delete from public.zella_function_archive where migration = 'zella_transfer_numbers_us';
   drop function if exists public.zella_us_destination_problem(text);
+  drop function if exists public.zella_us_e164(text);
   drop function if exists public.zella_nanp_digits(text);
   drop function if exists public.zella_nanp_area_not_us(text);
 end $$;
