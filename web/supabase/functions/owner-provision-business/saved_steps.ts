@@ -38,20 +38,30 @@ export function withSavedStep(setupData: unknown, step: string, at: string, befo
   return { ...data, ...(first ? { saved_steps_from: before } : {}), saved_steps: { ...steps, [step]: at } };
 }
 
+// A ladder read that failed. It is not a new draft: saving on would write the first marker without saved_steps_from,
+// and an older draft's saved steps would read as not done. The function stops the save before it runs (index.ts).
+export class LadderReadError extends Error {
+  constructor() { super("The setup couldn't be read, so nothing was saved. Try again."); this.name = "LadderReadError"; }
+}
+
 // The ladder before a save, read only while the draft has no saved-step marker yet (else null: it isn't needed).
-// A read failure gives null, as for a draft begun in the journey order; it never stops the save.
+// No such business gives null (the save itself refuses it); a failed read throws LadderReadError.
 export async function ladderBefore(admin: SupabaseClient, action: string, fields: Json): Promise<string | null> {
   if (!SAVED_STEP[action] || typeof fields.businessId !== "string" || !UUID.test(fields.businessId)) return null;
+  let row: unknown;
   try {
-    const { data: row, error } = await admin.from("businesses").select("onboarding_status, setup_data").eq("id", fields.businessId).maybeSingle();
-    if (error || !row) return null;
-    const data = obj((row as Json).setup_data);
-    if (Object.keys(obj(data.saved_steps)).length > 0 || typeof data.saved_steps_from === "string") return null;
-    const status = (row as Json).onboarding_status;
-    return typeof status === "string" ? status : null;
-  } catch {
-    return null;
+    const answer = await admin.from("businesses").select("onboarding_status, setup_data").eq("id", fields.businessId).maybeSingle();
+    if (answer.error) throw answer.error;
+    row = answer.data;
+  } catch (cause) {
+    console.error("Setup ladder read failed", cause);
+    throw new LadderReadError();
   }
+  if (!row) return null;
+  const data = obj((row as Json).setup_data);
+  if (Object.keys(obj(data.saved_steps)).length > 0 || typeof data.saved_steps_from === "string") return null;
+  const status = (row as Json).onboarding_status;
+  return typeof status === "string" ? status : null;
 }
 
 const TRIES = 3;
