@@ -7,12 +7,12 @@ begin;
 do $$
 declare f record; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_go_live_steps(uuid)": "34ff4fad6c3d316dbcdd27c50ea2b633",
+    "public.zella_location_go_live_steps(uuid)": "80cc9f710b98270a968134ce5b12832e",
     "public.zella_location_go_live_state(uuid)": "812dd61b882b27f6ef05b5dd1f8e40f7",
     "public.zella_location_signoff(uuid,text)": "fd3f09abf8bc323b4e5b2f0904233118",
-    "public.zella_location_test_call_request(uuid,text)": "15087390a8f12beac764956a7e23a7b5",
+    "public.zella_location_test_call_request(uuid,text)": "70b5e3e6952fde62959dfca60cda44c1",
     "public.zella_location_test_call_result(uuid,boolean,text)": "a9e151f7bf08117cbea9a2f08e3b2d75",
-    "public.zella_location_go_live(uuid,text)": "f0dc5f2967dbabcd0453b464af449a73"
+    "public.zella_location_go_live(uuid,text)": "bf9bf567525b02e683bbcf09c10c981c"
   }';
 begin
   if to_regclass('public.location_number_choices') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_numbers.sql first'; end if;

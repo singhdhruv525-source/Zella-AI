@@ -6,10 +6,10 @@ begin;
 do $$
 declare f record; d text; a text; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_number_choose(uuid,text,text,text)": "42c29de40619505ae8ef4e87d484174e",
+    "public.zella_location_number_choose(uuid,text,text,text)": "3a679f6036e39bfbaea348404ac9574e",
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
-    "public.zella_location_number_order(uuid,text,text,uuid)": "9d0bb69d1384bcdba0c49fd95d911a02",
-    "public.zella_location_chosen_number_trg()": "be23cadf5e9943a9f9d40d3b0bafaef9",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "09d612614c428a1fdd15d8d139fe3a66",
+    "public.zella_location_chosen_number_trg()": "aba5f9bcc88b784c2d7ff09d0ec5ad1a",
     "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
     "public.zella_location_choice_revision_trg()": "02d923f5f015cb16cf3d6442bdb9c7ca",
     "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
@@ -27,10 +27,10 @@ begin
   execute 'select exists (select 1 from public.location_number_choices)' into v;
   if v then raise exception 'ROLLBACK_BLOCKED: a location''s number choice is recorded'; end if;
   d := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
-  if md5(d) <> '34ff4fad6c3d316dbcdd27c50ea2b633' then
-    if md5(d) <> '64a80c1d2541c9f00f753188e52a05c0' then raise exception 'ROLLBACK_DRIFT: zella_location_go_live_steps is neither version'; end if;
+  if md5(d) <> '80cc9f710b98270a968134ce5b12832e' then
+    if md5(d) <> '7702c6c60b54c69645c7051cd2c548c6' then raise exception 'ROLLBACK_DRIFT: zella_location_go_live_steps is neither version'; end if;
     select definition into a from public.zella_function_archive where migration = 'zella_location_numbers' and signature = 'public.zella_location_go_live_steps(uuid)'
-       and definition_md5 = '34ff4fad6c3d316dbcdd27c50ea2b633';
+       and definition_md5 = '80cc9f710b98270a968134ce5b12832e';
     if a is null then raise exception 'ROLLBACK_DRIFT: the archived zella_location_go_live_steps is missing'; end if;
     execute a;
   end if;

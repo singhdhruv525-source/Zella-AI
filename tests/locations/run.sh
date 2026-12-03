@@ -58,8 +58,9 @@ SRV=$(q "select string_agg(proname, ',' order by proname) from pg_proc where pro
   && ok "signed out callers run nothing; helpers and the batch fill are server only (SEC-7)" || bad "execute: anon $ANON, signed in $SRV"
 FK=$(q "select string_agg(conrelid::regclass::text, ',' order by conrelid::regclass::text) from pg_constraint where conname like '%\_location\_fkey' and conkey::int[] @> array[(select attnum from pg_attribute where attrelid = conrelid and attname = 'business_id')::int]")
 [ "$FK" = "appointments,business_phone_numbers,callbacks,calls,location_settings,member_locations,resources" ] && ok "every link to a location is a composite foreign key with business_id (TEN-5)" || bad "fks: $FK"
-IX=$(q "select count(*) from pg_indexes where indexname in ('appointments_location_idx','calls_location_idx','callbacks_location_idx','resources_location_idx','business_phone_numbers_location_idx')")
-[ "$IX" = 5 ] && ok "each new location_id has an index (DB-15)" || bad "indexes $IX"
+IX=$(q "select count(*) from (values ('appointments'), ('calls'), ('callbacks'), ('resources'), ('business_phone_numbers')) t(t)
+          join pg_index i on i.indexrelid = to_regclass('public.' || t.t || '_location_idx') and i.indrelid = ('public.' || t.t)::regclass and i.indisvalid")
+[ "$IX" = 5 ] && ok "each new location_id has a valid index on its own table (DB-15)" || bad "indexes $IX"
 
 # ---- composite keys and the fill trigger
 R=$("${P[@]}" -v VERBOSITY=verbose -c "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LA')" 2>&1)
@@ -113,6 +114,7 @@ R=$(as "${U}01" "select public.zella_location_setting_set('$LA2', 'hours', '[{\"
 R=$(as "${U}01" "select public.zella_location_setting_set('$LA2', 'hours', '[{\"weekday\":1,\"opens\":\"09:00\",\"closes\":\"12:00\"},{\"weekday\":1,\"opens\":\"12:00\",\"closes\":\"17:00\"}]') -> 'settings' -> 2 ->> 'state'")
 [ "$R" = changed_here ] && ok "back to back opening hours are still allowed" || bad "adjacent hours: $R"
 as "${U}01" "select public.zella_location_setting_reset('$LA2', 'hours')" > /dev/null
+[ "$(q "select count(*) from public.audit_logs where action = 'location.setting_reset' and entity_id = '$LA2'")" = 1 ] && ok "the reset that removes the hours change is audited" || bad "first reset audit"
 q "insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('$BA', '2026-12-24', '2026-12-24', 'Short day', '09:00', '13:00')" > /dev/null
 [ "$(as "${U}01" "select s -> 'value' -> 0 ->> 'opens' || '-' || (s -> 'value' -> 0 ->> 'closes') from jsonb_array_elements(public.zella_location_settings('$LA2') -> 'settings') s where s ->> 'key' = 'closures'")" = "09:00-13:00" ] \
   && ok "a business short day keeps its hours in a location's settings" || bad "short day hours"
@@ -126,7 +128,7 @@ as "${U}01" "select public.zella_location_setting_set('$LA2', 'transfers', '{\"t
 [ "$(q "select count(*) from public.audit_logs where action = 'location.setting_changed' and new_data -> 'value' = '\"changed\"' and old_data -> 'value' = 'null' and new_data ->> 'key' = 'transfers'")" = 1 ] \
   && ok "transfer numbers are audited as 'changed' only (DB-13)" || bad "transfer audit"
 R=$(as "${U}01" "select public.zella_location_setting_reset('$LA2', 'hours') -> 'settings' -> 2 ->> 'state'")
-[ "$R" = same_as_business ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.setting_reset' and entity_id = '$LA2'")" = 1 ] && ok "'use the business's again' resets and is audited" || bad "reset: $R"
+[ "$R" = same_as_business ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.setting_reset' and entity_id = '$LA2'")" = 1 ] && ok "resetting again, with nothing changed, stays the business's and adds no audit record" || bad "reset: $R"
 
 # ---- who may do what (TEN-7, TEN-9, LO9)
 [ "$(as "${U}03" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"')")" = NOT_ALLOWED ] && ok "a manager can't change location settings" || bad "manager write"
@@ -190,5 +192,20 @@ q "delete from public.location_settings; update public.calls set location_id = n
 q "update public.locations set name = 'Main' where id = '$LA'" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses when a main location was renamed to 'Main' (the owner's name is kept)" || bad "renamed to Main"
 q "update public.locations set name = 'Test Acme Salons' where id = '$LA'" > /dev/null
-rollback $M && [ "$(q "select to_regclass('public.locations') is null")" = t ] && ok "rollback works once the extra data is gone" || bad "rollback after clean: $(rollback_err $M)"
+# a business created while the rollback runs: the rollback takes the businesses lock first, so the two never deadlock
+TMPD=$(mktemp -d)
+( PGAPPNAME=zbz1 "${P[@]}" -c "begin" -c "lock table public.businesses in row exclusive mode" -c "select pg_sleep(3)" \
+    -c "insert into public.businesses (name, onboarding_status, timezone) values ('Test Late Bakery', 'active', 'America/New_York')" -c "commit" > "$TMPD/b1" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zbz1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zrb1 "${P[@]}" -f "$REPO/sql/rollback/${M}_rollback.sql" > "$TMPD/r1" 2>&1 ) &
+wait
+[ "$UP" = yes ] && ! grep -q ERROR "$TMPD/b1" && ! grep -q ERROR "$TMPD/r1" && [ "$(q "select to_regclass('public.locations') is null")/$(q "select count(*) from public.businesses where name = 'Test Late Bakery'")" = t/1 ] \
+  && ok "rollback works once the extra data is gone, even with a business created at the same time (no deadlock)" || bad "rollback with a new business: $(grep -m1 ERROR "$TMPD/b1") $(grep -m1 ERROR "$TMPD/r1")"
+rm -rf "$TMPD"
+# a staged index left invalid by a failed concurrent build stops the apply (INDEX_INVALID); nothing is applied
+q "alter table public.calls add column location_id uuid; create index calls_location_idx on public.calls (business_id, location_id);
+   update pg_index set indisvalid = false where indexrelid = 'public.calls_location_idx'::regclass" > /dev/null
+! apply $M && grep -q INDEX_INVALID "$ZLOG/apply_$M" && [ "$(q "select to_regclass('public.locations') is null")" = t ] \
+  && ok "an invalid staged index stops the apply (INDEX_INVALID), with nothing applied" || bad "invalid index: $(apply_err $M)"
+q "drop index public.calls_location_idx; alter table public.calls drop column location_id" > /dev/null
 loc_done

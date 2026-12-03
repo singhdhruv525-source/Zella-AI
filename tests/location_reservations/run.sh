@@ -17,7 +17,8 @@ RA=$(q "insert into public.resources (business_id, name, kind, capacity) values 
 RS=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Studio', 'space', 12) returning id" | head -1)
 LA=$(q "select id from public.locations where business_id = '$BA'")
 LA2=$(q "insert into public.locations (business_id, name) values ('$BA', 'Uptown') returning id" | head -1)
-T0="date_trunc('hour', now()) + interval '3 days'"
+# one base moment for the whole run, read once (an expression would move on at the hour between statements)
+T0="timestamptz '$(q "select date_trunc('hour', now()) + interval '3 days'")'"
 book() { # business staff offset_hours [extra columns sql] -> id or error code
   q "insert into public.appointments (business_id, title, staff_id, start_time, end_time ${4:-}) values ('$1', 'Cut', $2, $T0 + interval '$3 hours', $T0 + interval '$3 hours' + interval '1 hour' ${5:-}) returning id" 2>&1 \
     | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | head -1

@@ -12,15 +12,15 @@ declare f record; v boolean;
     "public.zella_location_email(uuid,text,text,jsonb,jsonb)": "3f9527bf66e90683b6429e822d6a5cf7",
     "public.zella_location_email_people(uuid,uuid)": "091fbcb70f7ceaebd5cea4631e397bea",
     "public.zella_location_hours_text(uuid)": "8fc68d8793010d336ec46582c421efd3",
-    "public.zella_location_email_locations_trg()": "e10d5c3d33dc7f4d5c95706724ff28dc",
+    "public.zella_location_email_locations_trg()": "4352530b31acfef78cdc8f711b6dfc25",
     "public.zella_location_email_requests_trg()": "55afda6e59c05182b774bcc1531fe537",
     "public.zella_location_email_holds_trg()": "3378311ee0c815f446542a5860a154ba",
-    "public.zella_location_email_numbers_trg()": "edfdaf6facfdb30c4b7a5c3450445e2f",
-    "public.zella_location_email_phone_trg()": "68a0500e41a4238cbf6a75f24328d349",
+    "public.zella_location_email_numbers_trg()": "4ac2d78a670672a412a28a5913d8cc50",
+    "public.zella_location_email_phone_trg()": "25fd4d7a6e17c6bbb75eecea5ce9697d",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
     "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
-    "public.zella_location_email_claim(integer)": "9d895e789fbc309a55ece4a2557800f7",
+    "public.zella_location_email_claim(integer)": "8cef84d3747b0de41e058c0960c0fb01",
     "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
   }';
 begin
@@ -40,8 +40,10 @@ begin
   end if;
 end $$;
 do $$ begin
-  if to_regclass('cron.job') is not null and exists (select 1 from cron.job where jobname = 'zella_location_email_sweep') then
-    perform cron.unschedule('zella_location_email_sweep');
+  if to_regclass('cron.job') is not null then   -- nested: cron.job is read only where pg_cron is installed
+    if exists (select 1 from cron.job where jobname = 'zella_location_email_sweep') then
+      perform cron.unschedule('zella_location_email_sweep');
+    end if;
   end if;
 end $$;
 drop trigger if exists zella_location_email on public.locations;

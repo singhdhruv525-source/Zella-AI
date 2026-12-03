@@ -7,10 +7,11 @@
 --      and the end of the booking on its own clock (zella_location_open_at), the booking's rooms or chairs are not at
 --      another location, and its staff member works at the target (staff_locations). Each clash says why. Also the open
 --      callbacks to move. Read by the business's owner and admins, and platform admins with businesses.view.
---   2. zella_location_close_move(location, target, cancel_clashes, reason): the business's owner only, or a platform
---      admin with businesses.manage and a reason (LO9). Moves every booking that fits to the target; cancels the clashes
---      only when cancel_clashes is true (otherwise they stay and are listed, and the close stays refused); moves every
---      open callback. Customers hear through the existing path as queued work, never directly:
+--   2. zella_location_close_move(location, target, cancel_clashes, reason, clashes): the business's owner only, or a
+--      platform admin with businesses.manage and a reason (LO9). Moves every booking that fits to the target; cancels the
+--      clashes only when cancel_clashes is true and clashes lists exactly the bookings that clash now, under the locks
+--      (the ones the preview showed); any difference cancels nothing (CLASHES_CHANGED: preview again). Otherwise they
+--      stay and are listed, and the close stays refused. Moves every open callback. Customers hear through the existing path as queued work, never directly:
 --        moved: a queued record_status_update ("<business>: your appointment on <when> is now at <location>, <address>.")
 --        cancelled: the existing cancellation_confirmation the booking trigger queues.
 --      In a regulated industry (zella_business_regulated, COM-5) nothing is queued: each message becomes a draft in
@@ -26,9 +27,9 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_location_fit(uuid,uuid)": "a228b6fafa4f32b05d97e5e8194809e4",
+    "public.zella_location_fit(uuid,uuid)": "ea4f71644065f22fcafc30d1788e8578",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "a71abaa164555feb8f2f9352b0f406ea"
+    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "61c22576ba64711a0cb6f5c5b49ba6fb"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -80,10 +81,17 @@ begin
   loop
     o := public.zella_location_open_at(t.id, v_at);
     if not coalesce((o ->> 'open')::boolean, false) then return 'target_closed_then'; end if;
-    exit when o ->> 'reason' = 'no_hours_set';   -- no hours set: open all day, as everywhere else
-    v_close := (o ->> 'closes_at')::timestamptz; v_tz := o ->> 'time_zone';
+    v_tz := o ->> 'time_zone';
+    if o ->> 'reason' = 'no_hours_set' then
+      -- no hours set: open all day, until the next local midnight; a booking that runs past it is checked again there
+      -- (a closed day after it still refuses the move); one that ends at midnight fits
+      v_close := (date_trunc('day', v_at at time zone v_tz) + interval '1 day') at time zone v_tz;
+    else
+      v_close := (o ->> 'closes_at')::timestamptz;
+    end if;
     if v_close is null then return 'target_closed_then'; end if;
-    if v_close - interval '1 hour' > v_at and (v_close - interval '1 hour') at time zone v_tz = v_close at time zone v_tz then
+    if o ->> 'reason' = 'no_hours_set' then null;
+    elsif v_close - interval '1 hour' > v_at and (v_close - interval '1 hour') at time zone v_tz = v_close at time zone v_tz then
       v_close := v_close - interval '1 hour';   -- the same wall time an hour earlier: the first occurrence
     elsif v_close <= v_at and (v_close + interval '1 hour') at time zone v_tz = v_close at time zone v_tz then
       v_close := v_close + interval '1 hour';
@@ -132,11 +140,11 @@ end $$;
 revoke all on function public.zella_location_close_preview(uuid, uuid) from public, anon;
 grant execute on function public.zella_location_close_preview(uuid, uuid) to authenticated;
 
-create or replace function public.zella_location_close_move(p_location uuid, p_target uuid, p_cancel_clashes boolean, p_reason text)
+create or replace function public.zella_location_close_move(p_location uuid, p_target uuid, p_cancel_clashes boolean, p_reason text, p_clashes uuid[] default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l public.locations; t public.locations; a jsonb; r record; v_why text; v_reg boolean; v_biz text; v_when text; v_addr text;
         v_moved integer := 0; v_cancel integer := 0; v_left integer := 0; v_cb integer; v_q integer := 0; v_d integer := 0; v_reason text; v_id uuid;
-        v_only integer;
+        v_only integer; v_staff integer := 0; v_now uuid[];
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
@@ -154,6 +162,16 @@ begin
   if p_cancel_clashes and (select count(*) from public.appointments ap where ap.business_id = l.business_id and ap.location_id = l.id
                              and ap.end_time > clock_timestamp() and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at)) > 500 then
     raise exception 'TOO_MANY_TO_PREVIEW' using hint = 'Move the bookings that fit first, then preview again before cancelling.';
+  end if;
+  if p_cancel_clashes then   -- only the clashes the admin saw: the set now, under the locks, must be exactly the one sent
+    select coalesce(array_agg(x.id order by x.id), '{}') into v_now
+      from (select ap.id from public.appointments ap
+             where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > clock_timestamp()
+               and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at) for update) x
+     where public.zella_location_fit(x.id, t.id) is not null;
+    if p_clashes is null or v_now is distinct from (select coalesce(array_agg(distinct c order by c), '{}') from unnest(p_clashes) c where c is not null) then
+      raise exception 'CLASHES_CHANGED' using hint = 'The bookings that can''t move changed. Preview again; nothing was moved or cancelled.';
+    end if;
   end if;
   v_reg := public.zella_business_regulated(l.business_id);
   select b.name into v_biz from public.businesses b where b.id = l.business_id;
@@ -213,10 +231,15 @@ begin
   select count(distinct x.member_id) into v_only from public.member_locations x where x.location_id = l.id
      and not exists (select 1 from public.member_locations y join public.locations o on o.id = y.location_id
                       where y.member_id = x.member_id and y.location_id <> l.id and o.status <> 'closed');
+  -- staff linked only here block it too (zella_location_close, STAFF_ONLY_HERE)
+  select count(distinct x.staff_id) into v_staff from public.staff_locations x join public.staff_members s on s.id = x.staff_id and s.business_id = x.business_id
+   where x.business_id = l.business_id and x.location_id = l.id and s.is_active
+     and not exists (select 1 from public.staff_locations y join public.locations o on o.id = y.location_id
+                      where y.staff_id = x.staff_id and y.location_id <> l.id and o.status <> 'closed');
   return jsonb_build_object('moved', v_moved, 'cancelled', v_cancel, 'left', v_left, 'callbacks_moved', v_cb, 'messages_queued', v_q, 'drafts', v_d,
-                            'members_only_here', v_only, 'ready_to_close', v_left = 0 and v_only = 0);
+                            'members_only_here', v_only, 'staff_only_here', v_staff, 'ready_to_close', v_left = 0 and v_only = 0 and v_staff = 0);
 end $$;
-revoke all on function public.zella_location_close_move(uuid, uuid, boolean, text) from public, anon;
-grant execute on function public.zella_location_close_move(uuid, uuid, boolean, text) to authenticated;
+revoke all on function public.zella_location_close_move(uuid, uuid, boolean, text, uuid[]) from public, anon;
+grant execute on function public.zella_location_close_move(uuid, uuid, boolean, text, uuid[]) to authenticated;
 
 commit;
