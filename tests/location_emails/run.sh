@@ -105,6 +105,9 @@ q "select public.zella_location_email('$BA', 'P1', 'demote-test', '{}', jsonb_bu
 q "update public.business_members set role = 'staff' where business_id = '$BA' and user_id = '${U}02'" > /dev/null
 R=$(srv "select string_agg(r ->> 'user_id', ',') from public.zella_billing_email_claim(100) c, jsonb_array_elements(c.recipients) r where c.dedupe_key = 'email:P1:demote-test'")
 q "update public.business_members set role = 'admin' where business_id = '$BA' and user_id = '${U}02'" > /dev/null
+# the role change emails the two role changes above queued (sql/zella_email_must.sql, M codes) are not part of this check;
+# they would block that file's rollback below, so they are removed (isolated database only)
+q "delete from public.billing_email_intents where business_id = '$BA' and code ~ '^M'" > /dev/null
 [ "$R" = "${U}01" ] && ok "an admin demoted to staff before the claim no longer receives the email; the owner still does" || bad "demoted recipient: $R"
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null

@@ -7,7 +7,7 @@ begin;
 do $$
 declare s text;
   mine constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": "258d9683aca3e7fcbc93b390997ab65b",
+    "public.zella_billing_email_claim(integer)": "843f307543842fb193508bb0021be59e",
     "public.zella_location_email(uuid,text,text,jsonb,jsonb)": "2f762f4fbd32d782fb34bd9ab2c394ea"
   }';
 begin

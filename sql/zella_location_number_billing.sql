@@ -62,7 +62,7 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_location_request_decide(uuid,boolean,text)": ["0ea8dc6dc92c25fe69a033aa8e37eedd", "849731aee701294b6059c45bff90e19f"],
+    "public.zella_location_request_decide(uuid,boolean,text)": ["f1992bdc0af16bbc696cdff71d4066e7", "ef378ee213f5250473b017f55a938c4c"],
     "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "aae29e690f5469f1118b9f83cbe47495"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["c9b70ddd6dfdf324e93d3f2aa79d7ab4", "2fb9b5068310359f6e63b2188a26b961"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["cd6b54170113960f975f2a5a9b9a1006", "fb36544d84d2ebdba043712a3d506212"],
@@ -437,8 +437,11 @@ begin
   if auth.uid() is null or not public.zella_platform_is_approver(auth.uid()) or not public.zella_mfa_satisfied() then raise exception 'APPROVER_REQUIRED'; end if;
   if p_approve is null then raise exception 'DECISION_REQUIRED'; end if;
   v_reason := public.zella_admin_reason(p_reason);
-  select * into r from public.location_requests where id = p_request for update;
+  -- the lock order an add uses (business, then its requests), so an add retiring this request never deadlocks with it
+  select * into r from public.location_requests where id = p_request;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
+  perform 1 from public.businesses where id = r.business_id for update;
+  select * into r from public.location_requests where id = p_request for update;   -- read again under both locks
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   if r.requested_by = auth.uid() then raise exception 'OWN_REQUEST'; end if;
   if r.expires_at < now() then
@@ -446,7 +449,6 @@ begin
     raise exception 'REQUEST_EXPIRED';
   end if;
   if p_approve then
-    perform 1 from public.businesses where id = r.business_id for update;
     if not public.zella_location_pilot_on(r.business_id) then raise exception 'LOCATIONS_NOT_ENABLED'; end if;
     al := public.zella_location_limits(r.business_id, (public.zella_billing_plan_current(r.business_id)).tier, (public.zella_billing_plan_current(r.business_id)).locations);
     -- locations not closed plus paid locations still waiting for payment (never more approved than the plan allows)
