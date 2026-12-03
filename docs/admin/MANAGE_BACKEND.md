@@ -140,7 +140,8 @@ Answer:
     (Settings > Phone number management, Voice & numbers > Numbers; `web/src/admin/numberTransfer.js`). They show the
     Transfer reason field when a reassign picks another business, when the number is listed under another business,
     or after the server answers `TRANSFER_REASON_REQUIRED`.
-  - The answer has `transferred: true`. Both businesses get a `telephony.number_transferred` audit row.
+  - The answer has `transferred: true`. Each business gets its own `telephony.number_transferred` row with only its own
+    side (no other business's id, no reason); the full record is a platform-only row (`NN-1`, `TEN-8`).
 
 Refusals:
 
@@ -435,7 +436,7 @@ day you already have."
 | Action | When | Data |
 |---|---|---|
 | `telephony.number_assigned` | add or edit | `old_data`: the number before, or null. `new_data`: after, plus `reason`. |
-| `telephony.number_transferred` | move between businesses (one row per business) | `old_data` before. `new_data` after, plus `reason` and `transfer_reason`. |
+| `telephony.number_transferred` | move between businesses (three rows) | The business it left: `old_data` its number before, `new_data` `{ e164, moved: "out" }`. The business it joined: `new_data` the number after, plus `moved: "in"`. Neither holds the other business's id or any reason, because members read their business's rows. A platform-only row (`business_id` null) holds the full record: `old_data` before, `new_data` after plus `reason` and `transfer_reason`. |
 | `member.role_changed` | role change | `old_data` `{ role }`. `new_data` `{ role, member, reason, by }`. |
 | `staff_invited` | invitation written | `{ email, role, reason, by: "platform_admin" }` |
 | `staff_invitation.sent` | email sent | `{ email, role, existing_account, by }` |
@@ -454,21 +455,35 @@ day you already have."
    `zella_admin_closures.sql`. They don't depend on each other.
    `zella_billing_read_only.sql` goes before `zella_admin_billing_state.sql` (it needs it; roll back in reverse).
    Then `zella_number_order_requests_off.sql` (roll it back before `zella_number_orders_rollback.sql`).
-   Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
-   before the guard).
+   Then `zella_stripe_plan_guard.sql`, **required**: the new web app reads `stripe_managed` from it, and without it
+   Plan and pricing is read only and a new business can't save a plan (`docs/SCHEMA_STATUS.md`). Then
+   `zella_admin_plan_version_ids.sql`, after the guard. Roll back in reverse: `zella_admin_plan_version_ids` first,
+   then the guard.
    Then `zella_admin_staff_invite_manage.sql`, `zella_number_order_cancel_approved.sql` and
    `zella_number_release_expiry.sql` (owner decisions of 3 Dec 2026). They don't depend on each other. The expiry job
    is created switched off.
-2. **One approved step** (owner decision of 3 Dec 2026): apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate`
-   and the `auth_invite_emails_live` setting, added as off), then at once deploy `owner-provision-business` and
-   `staff-invite` together. They share `staff-invite/deps.ts`. Done as one step, there is no window in which the
-   previous `staff-invite`, which never asked the switch, sends after the migration, and no window in which the new
-   senders run without the gate (they would answer `NOT_INSTALLED` and send nothing). With the switch off, both save
-   the invitation and send no email. Leave `auth_invite_emails_live` off.
-3. Deploy the web app with the new screens.
-4. Separate owner decisions, each its own approval, not part of this deploy: switch `auth_invite_emails_live` on
+2. Deploy `owner-provision-business` and `staff-invite` together, **before** `zella_invite_emails_switch.sql` is
+   applied. They share `staff-invite/deps.ts`. Until the migration lands, both new senders find no
+   `zella_invite_email_gate` and fail closed: the invitation is saved, the answer is `NOT_INSTALLED`, and no email is
+   sent (`staff-invite/deps_test.ts` and `logic_test.ts` test this for both modes). This is the control for the
+   cutover: from the moment the new versions serve, no sender can email without asking the gate. Until then the
+   previous `staff-invite` is still serving and sends invitation emails exactly as production does today; that is
+   the window, and it ends when the deploy finishes, not when the migration is applied. Wait until the deploy has
+   finished and requests already in flight on the previous version have had time to end (a minute is plenty for a
+   function that times out at the platform limit), then go on.
+   While this step's functions run without the migration, team invitations are saved without an email, in the
+   business app too. Keep the gap short.
+3. Apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
+   as off). From then on the senders record a dry run instead of `NOT_INSTALLED`, and still send nothing. Leave
+   `auth_invite_emails_live` off.
+4. Deploy the web app with the new screens (after the plan guard in step 1).
+5. Separate owner decisions, each its own approval, not part of this deploy: switch `auth_invite_emails_live` on
    (Settings, Email, Invitation emails, owner only, audited as `platform.setting_updated`), and switch the
    `zella_number_release_expiry` job on (`cron.alter_job(job_id, active := true)`).
+
+Rolling back the senders: deploying the previous `staff-invite` again gives back a sender that never asks the switch,
+so it sends whatever `auth_invite_emails_live` says. Roll the senders back only together with
+`zella_invite_emails_switch_rollback.sql`, and say so when the rollback is approved (owner note).
 
 Rollbacks: `sql/rollback/zella_admin_*_rollback.sql`. Roll the edge function back with the numbers rollback:
 without the function, `number_assign` answers `NOT_INSTALLED`.

@@ -29,3 +29,9 @@ export function offSentence(keys) {
   const list = `${things.slice(0, -1).join(", ")} and ${things.at(-1).toLowerCase()}`;
   return `${list} are in test mode.`;
 }
+
+// A switch's stored value as on (true) or off (false); anything else (missing, text, a number) is null: not known,
+// never read as off (UX-1).
+export function switchValue(row) {
+  return typeof row?.value === "boolean" ? row.value : null;
+}

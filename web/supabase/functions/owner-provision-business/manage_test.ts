@@ -282,3 +282,29 @@ Deno.test("auth_invite_emails_live is an owner setting that takes true or false 
   assertEquals(AUDITED.platform_setting_save({}, { key: "auth_invite_emails_live", value: true, previous: false }),
     { action: "platform.setting_updated", entity_type: "platform_setting", old_data: { key: "auth_invite_emails_live", value: false }, new_data: { key: "auth_invite_emails_live", value: true } });
 });
+
+// PR #169 review of 3 Dec 2026 (second full review)
+Deno.test("number_assign passes the reason and the transfer reason whole: the database refuses one over 300, nothing is cut", async () => {
+  const long = "Both owners asked for this line to move by email and phone. ".repeat(6).trim();   // over 300
+  const c = caller({ data: {} });
+  await run("number_assign", { businessId: BIZ, e164: "+15550100001", reason: ` ${long} `, transferReason: ` ${long} ` }, c.client);
+  const args = c.calls[0][1] as Record<string, unknown>;
+  assertEquals([args.p_reason, args.p_transfer_reason], [long, long]);
+  const e = caller({ data: {} });
+  await run("number_assign", { businessId: BIZ, e164: "+15550100001", reason: "  ", transferReason: "" }, e.client);
+  assertEquals([(e.calls[0][1] as Record<string, unknown>).p_reason, (e.calls[0][1] as Record<string, unknown>).p_transfer_reason], [null, null]);
+  await refused("number_assign", { businessId: BIZ, e164: "+15550100001", reason: 7 });
+});
+
+Deno.test("an invitation saved before the sender throws is reported saved, email not sent (EMAIL_SEND_FAILED), never as a failure", async () => {
+  const inv = { id: INV, business_id: BIZ, email: "new@example.test", role: "staff", status: "pending", expires_at: "2026-12-17T00:00:00Z" };
+  const boom = async (): Promise<Sent> => { throw new Error("connection reset while reading the invitation (secret detail)"); };
+  for (const [action, fields] of [
+    ["member_invite", { businessId: BIZ, email: "new@example.test", role: "staff", reason: "Owner asked" }],
+    ["member_invite_resend", { businessId: BIZ, invitationId: INV, reason: "Owner asked" }],
+  ] as [string, Record<string, unknown>][]) {
+    const r = await run(action, fields, caller({ data: inv }).client, boom) as Record<string, unknown>;
+    assertEquals(r.invitation, inv, action);
+    assertEquals(r.email, { sent: false, status: 502, error: "The invitation is saved, but its email couldn't be sent. Use Send again to try again.", code: "EMAIL_SEND_FAILED" }, action);
+  }
+});

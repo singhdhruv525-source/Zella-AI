@@ -20,16 +20,16 @@ U=c8000000-0000-0000-0000-00000000000
 state() { echo "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_admin_business_limits','zella_admin_number_assign','zella_number_move_guard','zella_number_capacity_lock')")/$(q "select count(*) from pg_trigger where tgname in ('zella_number_move_guard','zella_number_capacity_lock')")"; }
 
 # people: 1 a Zella Voice owner, 2 support with businesses.view only, 3 business A's owner (a member, not an admin),
-# 4 operations with telephony.manage and businesses.view
+# 4 operations with telephony.manage and businesses.view, 5 business B's owner (a member)
 q "insert into auth.users (id, email, invited_at) select id::uuid, email, now() from (values ('${U}1','owner@numbers.test'), ('${U}2','support@numbers.test'),
-   ('${U}3','member@numbers.test'), ('${U}4','ops@numbers.test')) v(id, email)" > /dev/null
+   ('${U}3','member@numbers.test'), ('${U}4','ops@numbers.test'), ('${U}5','b-member@numbers.test')) v(id, email)" > /dev/null
 q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin'), ('${U}4','platform_operations')" > /dev/null
 q "delete from public.platform_role_permissions where role in ('support_admin','platform_operations');
    insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.view'), ('platform_operations','businesses.view'), ('platform_operations','telephony.manage')" > /dev/null
 BA=$(q "insert into public.businesses (name) values ('Alpha Numbers') returning id" | head -1)
 BB=$(q "insert into public.businesses (name) values ('Beta Numbers') returning id" | head -1)
 BN=$(q "insert into public.businesses (name) values ('No Plan Numbers') returning id" | head -1)
-q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}3','owner','active')" > /dev/null
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}3','owner','active'), ('$BB','${U}5','owner','active')" > /dev/null
 # plans: A allows 2 numbers and 3 seats, B allows 1 number; both with an active subscription. The third business has neither.
 plan() { q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash)
             values ('$1', 1, 'base', 'monthly', 9900, 100, 100, 100, $2, $3, 1, array['en'], 'k-$1', 'h-$1')" > /dev/null
@@ -90,11 +90,22 @@ NA2=$(echo "$R" | jq -r .id)
 q "update public.business_phone_numbers set status = 'paused' where id = '$NA2'" > /dev/null   # room on A's plan
 T=$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed')
 [ "$(echo "$T" | jq -r .transferred)" = true ] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NB'")" = "$BA" ] && ok "with a transfer reason, a Zella Voice owner moves it" || bad "transfer: $T"
-[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_transferred' and entity_id = '$NB' and user_id = '${U}1'
-       and old_data ->> 'business_id' = '$BB' and new_data ->> 'business_id' = '$BA' and new_data ->> 'transfer_reason' = 'B sold this line to A, both owners agreed'")" = 2 ] \
-  && ok "the transfer is audited (one row for each business) with both businesses and the reason" || bad "transfer audit"
-[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_transferred' and business_id = '$BB' and entity_id = '$NB'")" = 1 ] \
-  && ok "the business it left gets an audit row too" || bad "losing business audit"
+# PR #169 review (NN-1, TEN-8): the full record (both businesses and the reasons) is one platform-only row; each
+# business's own row holds only its own side, with no other business's id and no reason
+[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_transferred' and entity_id = '$NB' and user_id = '${U}1' and business_id is null
+       and old_data ->> 'business_id' = '$BB' and new_data ->> 'business_id' = '$BA' and new_data ->> 'transfer_reason' = 'B sold this line to A, both owners agreed'
+       and new_data ->> 'reason' = 'Set up for the owner'")" = 1 ] \
+  && ok "the full transfer (both businesses and the reasons) is one platform-only audit row" || bad "platform transfer audit"
+[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_transferred' and entity_id = '$NB' and business_id = '$BA' and new_data ->> 'moved' = 'in'")" = 1 ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_transferred' and entity_id = '$NB' and business_id = '$BB' and new_data ->> 'moved' = 'out'")" = 1 ] \
+  && ok "each business gets its own row: the number moved in, or moved out" || bad "tenant transfer rows"
+leak() { q "select count(*) from public.audit_logs where action = 'telephony.number_transferred' and entity_id = '$NB' and business_id = '$1'
+             and (coalesce(old_data::text, '') || new_data::text) ~ '($2|sold this line|Set up for the owner|reason)'"; }
+[ "$(leak "$BA" "$BB")$(leak "$BB" "$BA")" = 00 ] && ok "no business's row holds the other business's id or any reason" || bad "tenant rows leak"
+# cross-tenant (TEN-7): what each business's members can read through row security
+seen() { as "$1" "select count(*) || '|' || count(*) filter (where (coalesce(old_data::text, '') || new_data::text) ~ '($2|sold this line|Set up for the owner)') from public.audit_logs where action = 'telephony.number_transferred'"; }
+[ "$(seen 3 "$BB")" = "1|0" ] && ok "A's member sees one transfer row, without B's id or the reasons" || bad "A member sees: $(seen 3 "$BB")"
+[ "$(seen 5 "$BA")" = "1|0" ] && ok "B's member sees one transfer row, without A's id or the reasons" || bad "B member sees: $(seen 5 "$BA")"
 
 # the trigger: nothing else moves a number
 [[ "$(q "update public.business_phone_numbers set business_id = '$BB' where id = '$NB'" 2>&1)" == *TRANSFER_REASON_REQUIRED* ]] && ok "a plain update by the server can't move a number any more" || bad "plain move"

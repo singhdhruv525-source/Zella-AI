@@ -45,7 +45,7 @@ test("an approved order that wasn't claimed is offered Cancel to any Zella Voice
   assert.equal(cancelReasonProblem("  Ordering was switched off  "), "");
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /canCancelApproved\(r, \{ owner \}\)/);
-  assert.match(page, /callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\)/);
+  assert.match(page, /callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\)/);   // checked below
   assert.match(page, /cancelReasonProblem\(reason\)/);
 });
 
@@ -57,4 +57,14 @@ test("a release request that expired says so, with no person as decider", async 
   assert.equal(decidedBy({ status: "approved", decided_by_email: null, decision_reason: "x" }), "Unknown");
   const sql = readFileSync(new URL("../../sql/zella_number_release_expiry.sql", import.meta.url), "utf8");
   assert.ok(sql.includes(`'${EXPIRED_REASON}'`), "the page and the database use the same words");
+});
+
+test("a cancel of an approved order is reported only from an answer that names this order as cancelled", async () => {
+  const { cancelledOrder } = await import("../src/admin/numberOrders.js");
+  assert.deepEqual(cancelledOrder({ order: { id: "o1", status: "cancelled" } }, "o1"), { id: "o1", status: "cancelled" });
+  for (const bad of [{}, null, { order: {} }, { order: { id: "o2", status: "cancelled" } }, { order: { id: "o1", status: "approved" } }]) {
+    assert.throws(() => cancelledOrder(bad, "o1"), /isn't known whether the order was canceled/, JSON.stringify(bad));
+  }
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /cancelledOrder\(await callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\), dialog\.cancelApproved\.id\)/);
 });

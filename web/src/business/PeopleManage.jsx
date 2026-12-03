@@ -7,7 +7,7 @@ import { Pill } from "../OwnerOverview";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { INVITE_ROLES, ROLE_HELP, changeWords, inviteOutcome, lastActiveOwner, limitLine, roleAnswer, roleChoices, roleWord } from "./manage";
+import { INVITE_ROLES, ROLE_HELP, changeWords, inviteAnswer, inviteOutcome, lastActiveOwner, limitLine, roleAnswer, roleChoices, roleWord } from "./manage";
 import { Card } from "./shared";
 
 const emailOk = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
@@ -49,7 +49,7 @@ function InviteDialog({ businessId, onClose, onDone }) {
     <ActionDialog title="Invite a staff member" button="Send invitation"
       body="They get an email with a link that works only for this address and expires in 14 days. Owners are invited with the owner invitation instead."
       reason={{ min: 5, max: 300, label: "The business's request" }} ready={emailOk(f.email)} sayError={changeWords}
-      onRun={(reason) => callOwnerFunction("member_invite", { businessId, email: f.email.trim(), name: f.name.trim() || undefined, role: f.role, reason })}
+      onRun={async (reason) => inviteAnswer(await callOwnerFunction("member_invite", { businessId, email: f.email.trim(), name: f.name.trim() || undefined, role: f.role, reason }))}
       onDone={(r) => onDone(inviteOutcome(r))} onClose={onClose}>
       <div className="bd-form">
         <label className="owner-field"><span>Email</span>

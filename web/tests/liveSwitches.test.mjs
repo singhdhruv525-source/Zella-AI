@@ -46,3 +46,14 @@ test("Settings, Email: the invitation email switch is shown, owner only, and tur
   assert.match(panels, /disabled=\{!owner\}/);
   assert.match(panels, /<InviteEmailsSwitch me=\{me\} \/>/);
 });
+
+test("the invitation email switch is only shown on or off from a real true or false; anything else is not available", async () => {
+  const { switchValue } = await import("../src/copy/liveSwitches.js");
+  assert.equal(switchValue({ value: true }), true);
+  assert.equal(switchValue({ value: false }), false);
+  for (const bad of [undefined, null, {}, { value: "true" }, { value: 1 }, { value: null }]) assert.equal(switchValue(bad), null, JSON.stringify(bad));
+  const panels = readFileSync(new URL("../src/settings/AdminPanels.jsx", import.meta.url), "utf8");
+  assert.match(panels, /const on = switchValue\(row\);/);
+  assert.match(panels, /on === null \? <NotAvailable|on === null &&/);
+  assert.match(panels, /disabled=\{!owner \|\| on === null\}/);
+});

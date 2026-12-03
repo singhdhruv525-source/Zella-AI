@@ -67,8 +67,10 @@ M1=$(q "select md5(pg_get_functiondef('public.$FN'::regprocedure))")
   && ok "it is audited once, with the approval it undid and the reason" || bad "audit"
 [ "$(srv "select public.zella_number_order_claim('$OWN', '$A')")" = NOT_APPROVED ] && ok "the approver's claim afterwards is refused: nothing reaches a provider" || bad "claim after cancel"
 [ "$(cancel "$OWN2" "$A")" = NOT_APPROVED ] && ok "canceling again is refused" || bad "twice"
-[ -n "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15550108001', '$BA', null, 'Asked again', 'cb000000-0000-0000-0000-000000000099') ->> 'id'" | grep -v ORDER_OPEN)" ] \
-  && ok "the number is free for a new request" || bad "still open"
+NEWID=$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15550108001', '$BA', null, 'Asked again', 'cb000000-0000-0000-0000-000000000099') ->> 'id'")
+[[ "$NEWID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] && [ "$(st "$NEWID")" = requested ] \
+  && [ "$(q "select count(*) from public.number_orders where e164 = '+15550108001' and status in ('requested', 'approved', 'placing', 'needs_check')")" = 1 ] \
+  && ok "the number is free for a new request (a new requested order, the only open one)" || bad "still open: $NEWID"
 
 # claimed or sent: refused
 B=$(approved +15550108002); srv "select public.zella_number_order_claim('$OWN', '$B')" > /dev/null

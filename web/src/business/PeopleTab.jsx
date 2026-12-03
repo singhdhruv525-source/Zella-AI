@@ -12,6 +12,8 @@ import { Card, Empty } from "./shared";
 
 // A STALE refusal closes the role dialog: the member's role changed, so the next try starts again from the new one.
 const ROLE_STALE = "Someone changed this member's role while it was open. Nothing was changed. The list now shows the latest role; check it before trying again.";
+const ROLE_STALE_LOADING = "Someone changed this member's role while it was open. Nothing was changed. Reloading the list…";
+const ROLE_STALE_UNCONFIRMED = "Someone changed this member's role while it was open. Nothing was changed. The list couldn't be reloaded, so the role shown may be out of date. Refresh the page before trying again.";
 
 export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, platformRole }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
@@ -68,7 +70,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
       <SeatsCard businessId={businessId} canManage={manage} onChanged={load} />
       {roleFor && (
         <RoleDialog member={roleFor} members={data.members} businessId={businessId} platformRole={platformRole}
-          onClose={() => setRoleFor(null)} onStale={async () => { setRoleFor(null); setNotice(ROLE_STALE); await load(); }}
+          onClose={() => setRoleFor(null)} onStale={async () => { setRoleFor(null); setNotice(ROLE_STALE_LOADING); setNotice((await load()) === true ? ROLE_STALE : ROLE_STALE_UNCONFIRMED); }}
           onDone={async (o) => { setRoleFor(null); setNotice(o.text); await load(); }} />
       )}
       {inviteFor?.kind === "resend" && (

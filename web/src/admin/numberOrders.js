@@ -44,3 +44,11 @@ export function decidedBy(row) {
   if (row?.decided_by_email) return row.decided_by_email;
   return row?.status === "cancelled" && row.decision_reason === EXPIRED_REASON ? "Expired after 7 days" : "Unknown";
 }
+
+// number_order_cancel_approved's answer for this order: cancelled. Anything else isn't known to have changed.
+export function cancelledOrder(r, id) {
+  if (!r?.order || typeof r.order !== "object" || r.order.id !== id || r.order.status !== "cancelled") {
+    throw new Error("The answer couldn't be read, so it isn't known whether the order was canceled. Reload the page to check before trying again.");
+  }
+  return r.order;
+}

@@ -9,7 +9,7 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_admin_business_limits(uuid)": "8b574d059b9d843e65e05bb8626b6462",
-    "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text)": "b69a7fccabf696873b04f53cdac26dee",
+    "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text)": "62d92925ed498edb11223e859ebe1eb2",
     "public.zella_number_move_guard()": "c146de8f5f67a4d964aa0ccb9ce50be1",
     "public.zella_number_capacity_lock()": "1cb14ea15770e76aad34c7865774ae49"
   }';

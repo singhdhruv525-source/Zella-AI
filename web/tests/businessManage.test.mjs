@@ -403,10 +403,17 @@ test("a role change is reported only from a complete answer for this member and 
   assert.doesNotMatch(people, /r\?\.before \?\? member\.role|r\?\.role \?\? role/);
 });
 
-test("a STALE role change closes the dialog and reloads, so the next try starts from the member's new role", () => {
+test("a STALE role change closes the dialog and reloads; 'the list now shows the latest role' only after the reload is confirmed", () => {
   const tab = src("business/PeopleTab.jsx");
-  assert.match(tab, /onStale=\{async \(\) => \{ setRoleFor\(null\); setNotice\(ROLE_STALE\); await load\(\); \}\}/);
+  // PR #169 review (second full review): the notice says the list is being reloaded, then what the reload did
+  assert.match(tab, /onStale=\{async \(\) => \{ setRoleFor\(null\); setNotice\(ROLE_STALE_LOADING\); setNotice\(\(await load\(\)\) === true \? ROLE_STALE : ROLE_STALE_UNCONFIRMED\); \}\}/);
   assert.match(tab, /const ROLE_STALE = "Someone changed this member's role while it was open\. Nothing was changed\. The list now shows the latest role; check it before trying again\."/);
+  assert.match(tab, /const ROLE_STALE_LOADING = "Someone changed this member's role while it was open\. Nothing was changed\. Reloading the list…"/);
+  assert.match(tab, /const ROLE_STALE_UNCONFIRMED = "Someone changed this member's role while it was open\. Nothing was changed\. The list couldn't be reloaded, so the role shown may be out of date\. Refresh the page before trying again\."/);
+  // the page's load says whether it worked
+  const page = src("BusinessDetails.jsx");
+  assert.match(page, /setData\(await callOwnerFunction\("business_detail", \{ businessId \}\)\);\s*return true;/);
+  assert.match(page, /setError\(friendlyError\(err\)\);\s*return false;/);
 });
 
 test("read only for nonpayment never promises that calls are answered", () => {
@@ -451,4 +458,17 @@ test("People: the invitation buttons call the admin actions with the invitation'
   assert.match(tab, /staffInviteActions\(i, \{ canManage, isCancelled \}\)/);
   assert.match(tab, /resendOutcome\(await callOwnerFunction\("member_invite_resend", \{ businessId, invitationId: inviteFor\.row\.id, reason \}\), inviteFor\.row\.id\)/);
   assert.match(tab, /cancelAnswer\(await callOwnerFunction\("member_invite_cancel", \{ businessId, invitationId: inviteFor\.row\.id, reason \}\), inviteFor\.row\.id\)/);
+});
+
+// PR #169 review (second full review)
+test("member_invite's answer must name the saved invitation and say what happened to the email; anything else is unconfirmed", async () => {
+  const { inviteAnswer } = await import("../src/business/manage.js");
+  const ok = { invitation: { id: "i1", status: "pending", email: "person@example.com" }, email: { sent: false, reason: "switch_off" } };
+  assert.equal(inviteAnswer(ok), ok);
+  for (const bad of [{}, null, { invitation: {} }, { invitation: { id: "i1", status: "pending" } }, { invitation: { id: "i1", status: "pending" }, email: {} },
+    { invitation: { id: 1, status: "pending" }, email: { sent: true } }, { email: { sent: true } }]) {
+    assert.throws(() => inviteAnswer(bad), (e) => e.code === "UNREADABLE" && /isn't known whether the invitation was saved/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  const people = src("business/PeopleManage.jsx");
+  assert.match(people, /onRun=\{async \(reason\) => inviteAnswer\(await callOwnerFunction\("member_invite"/);
 });

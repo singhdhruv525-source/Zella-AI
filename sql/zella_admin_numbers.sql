@@ -15,7 +15,10 @@
 --     limit trigger and the release-order guard apply). Same business: an edit (e164, provider id, label). A number of
 --     another business (found by id or by e164): TRANSFER_REASON_REQUIRED unless a transfer reason of 10 to 300
 --     characters is given; then it moves, still within the receiving plan's limit (PHONE_NUMBER_LIMIT_REACHED), and
---     telephony.number_transferred is written for both businesses. Codes: NOT_ALLOWED, MFA_REQUIRED, INVALID_NUMBER,
+--     telephony.number_transferred is written three times: each business gets its own side only (the number as it left,
+--     moved out; or as it arrived, moved in), never the other business's id or the reasons, which its members can read;
+--     the full record (both businesses, the reason and the transfer reason) is one platform-only row (business_id null;
+--     NN-1, TEN-8; PR #169 review). Codes: NOT_ALLOWED, MFA_REQUIRED, INVALID_NUMBER,
 --     NOT_FOUND, BUSINESS_CLOSED, ALREADY_ASSIGNED, TRANSFER_REASON_REQUIRED, PHONE_NUMBER_LIMIT_REACHED,
 --     NUMBER_RELEASE_OPEN, NUMBER_IN_USE, REASON_TOO_LONG. Answer { id, business_id, e164, status, before, after,
 --     transferred }.
@@ -39,7 +42,7 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_admin_business_limits(uuid)": "8b574d059b9d843e65e05bb8626b6462",
-    "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text)": "b69a7fccabf696873b04f53cdac26dee",
+    "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text)": "62d92925ed498edb11223e859ebe1eb2",
     "public.zella_number_move_guard()": "c146de8f5f67a4d964aa0ccb9ce50be1",
     "public.zella_number_capacity_lock()": "1cb14ea15770e76aad34c7865774ae49"
   }';
@@ -166,11 +169,17 @@ begin
   v_after := jsonb_build_object('business_id', a.business_id, 'e164', a.e164, 'vapi_phone_number_id', a.vapi_phone_number_id,
                'label', a.label, 'status', a.status);
   if n.id is not null and n.business_id <> p_business_id then
-    -- one row for each business, so each one's activity shows it
+    -- each business's activity shows its own side only: never the other business's id or the reasons, which its members
+    -- could read (NN-1, TEN-8; PR #169 review). The full record is one platform-only row (business_id null: no member
+    -- policy reads it).
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
-    select x, v_actor, 'telephony.number_transferred', 'phone_number', a.id, v_before,
-           v_after || jsonb_build_object('reason', v_reason, 'transfer_reason', v_tr)
-      from unnest(array[n.business_id, p_business_id]) x;
+    values (n.business_id, v_actor, 'telephony.number_transferred', 'phone_number', a.id,
+            jsonb_build_object('e164', n.e164, 'vapi_phone_number_id', n.vapi_phone_number_id, 'label', n.label, 'status', n.status),
+            jsonb_build_object('e164', n.e164, 'moved', 'out')),
+           (p_business_id, v_actor, 'telephony.number_transferred', 'phone_number', a.id, null,
+            jsonb_build_object('e164', a.e164, 'vapi_phone_number_id', a.vapi_phone_number_id, 'label', a.label, 'status', a.status, 'moved', 'in')),
+           (null, v_actor, 'telephony.number_transferred', 'phone_number', a.id, v_before,
+            v_after || jsonb_build_object('reason', v_reason, 'transfer_reason', v_tr));
   else
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
     values (p_business_id, v_actor, 'telephony.number_assigned', 'phone_number', a.id, v_before, v_after || jsonb_build_object('reason', v_reason));

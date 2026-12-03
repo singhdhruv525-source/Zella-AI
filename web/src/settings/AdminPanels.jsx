@@ -3,7 +3,7 @@ import { supabase } from "../supabase";
 import { navigate } from "../router";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { TimeZoneSelect } from "../formFields";
-import { switchHint, switchText } from "../copy/liveSwitches";
+import { switchHint, switchText, switchValue } from "../copy/liveSwitches";
 import { uploadImage } from "./PersonalPanels";
 import OauthAppsPanel from "./panels/OauthApps";
 import N8nStatus from "./panels/N8nStatus";
@@ -866,12 +866,13 @@ function InviteEmailsSwitch({ me }) {
   return (
     <LoadState state={state}>{(s) => {
       const row = s.settings.find((x) => x.key === "auth_invite_emails_live");
-      const on = row?.value === true;
+      const on = switchValue(row);   // null: missing or not true or false; never shown as off
       return (
         <Card title="Invitation emails" sub="The email a new team member gets with their link. While this is off, invitations are saved and no email is sent.">
-          <SettingRow label={switchText("auth_invite_emails_live", on)} help={owner ? "Only a Zella Voice owner can change this. Each change is kept in the audit log." : "Only a Zella Voice owner can change this."}
+          {on === null && <Banner tone="warning">The invitation email switch couldn't be read on this server, so whether invitation emails go out isn't known here. Check that the latest Zella Voice update is applied.</Banner>}
+          <SettingRow label={on === null ? "Invitation emails: not known" : switchText("auth_invite_emails_live", on)} unavailable={on === null} help={owner ? "Only a Zella Voice owner can change this. Each change is kept in the audit log." : "Only a Zella Voice owner can change this."}
             technical={<>Setting key <code>auth_invite_emails_live</code>{row?.updated_at ? <>, changed {when(row.updated_at)}</> : null}</>}>
-            <Toggle on={on} label="Invitation emails" disabled={!owner} onChange={(v) => setNext(v)} />
+            <Toggle on={on === true} label="Invitation emails" disabled={!owner || on === null} onChange={(v) => setNext(v)} />
           </SettingRow>
           {next !== null && (
             <Confirm title={next ? "Switch invitation emails on?" : "Switch invitation emails off?"} confirmLabel={next ? "Switch on" : "Switch off"} danger={next}

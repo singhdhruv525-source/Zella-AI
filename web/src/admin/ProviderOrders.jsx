@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, canCancelApproved, cancelReasonProblem, decidedBy, orderActions, ordersBlocked } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, canCancelApproved, cancelReasonProblem, cancelledOrder, decidedBy, orderActions, ordersBlocked } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, ReasonDialog, can, useLoad, useOptions, when } from "./adminOps";
 
 // Voice & numbers > Providers: buying and releasing numbers through Telnyx and Vapi, one approved order at a time, and
@@ -69,7 +69,7 @@ export default function ProviderOrders({ me, say = () => {} }) {
         <ReasonDialog title={`Cancel the approved order for ${dialog.cancelApproved.e164}?`} icon="block" danger confirmLabel="Cancel the order" onClose={() => setDialog(null)}
           onConfirm={async (reason) => {
             if (cancelReasonProblem(reason)) throw new Error(cancelReasonProblem(reason));
-            await callOwnerFunction("number_order_cancel_approved", { id: dialog.cancelApproved.id, reason });
+            cancelledOrder(await callOwnerFunction("number_order_cancel_approved", { id: dialog.cancelApproved.id, reason }), dialog.cancelApproved.id);
             done("Approved order canceled. Nothing was sent to a provider.");
           }}>
           <p>{KIND[dialog.cancelApproved.kind]} approved by {dialog.cancelApproved.decided_by_email ?? "a Zella Voice owner"}, not yet placed. Canceling it means it is never sent to Telnyx or Vapi; the number can be asked for again later.</p>

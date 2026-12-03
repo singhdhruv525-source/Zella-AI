@@ -70,8 +70,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     setError("");
     try {
       setData(await callOwnerFunction("business_detail", { businessId }));
+      return true;   // callers (a STALE refusal) say "now shows the latest" only after this
     } catch (err) {
       setError(friendlyError(err));
+      return false;
     } finally {
       setLoading(false);
     }

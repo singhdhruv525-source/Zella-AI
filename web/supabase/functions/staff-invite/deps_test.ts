@@ -31,3 +31,25 @@ Deno.test("both modes ask the database's two step rule as the caller", async () 
     assertEquals(log, ["zella_mfa_satisfied"]);
   }
 });
+
+// The cutover (docs/admin/MANAGE_BACKEND.md, deploy order step 2, PR #169 review): the new senders are deployed before
+// sql/zella_invite_emails_switch.sql is applied. Until it lands, the gate is missing and the sender must fail closed
+// (NOT_INSTALLED: nothing sent, logic_test.ts "a switch that can't be read sends nothing"), in both modes.
+Deno.test("before the switch migration is applied, the gate reads as NOT_INSTALLED, so nothing is sent; other errors stay errors", async () => {
+  for (const mode of ["member", "platform_admin"] as const) {
+    for (const error of [{ code: "PGRST202", message: "Could not find the function public.zella_invite_email_gate" }, { code: "42883", message: "could not find the function in the schema cache" }]) {
+      const admin = { rpc: async () => ({ data: null, error }) } as unknown as SupabaseClient;
+      const d = invitationDeps({ admin, caller: admin, publicClient: admin, appUrl: "https://app.example.test", mode });
+      let code: unknown = null;
+      try { await d.emailGate("i1", "u1"); } catch (e) { code = (e as { code?: string }).code; }
+      assertEquals(code, "NOT_INSTALLED", `${mode} ${error.code}`);
+    }
+    const down = { rpc: async () => ({ data: null, error: { code: "08006", message: "connection failure" } }) } as unknown as SupabaseClient;
+    let code: unknown = "none";
+    try { await invitationDeps({ admin: down, caller: down, publicClient: down, appUrl: "https://app.example.test", mode }).emailGate("i1", "u1"); }
+    catch (e) { code = (e as { code?: string }).code; }
+    assertEquals(code, undefined, mode);   // logic.ts answers EMAIL_SWITCH_UNAVAILABLE and sends nothing
+    const off = { rpc: async () => ({ data: { live: false }, error: null }) } as unknown as SupabaseClient;
+    assertEquals(await invitationDeps({ admin: off, caller: off, publicClient: off, appUrl: "https://app.example.test", mode }).emailGate("i1", "u1"), { live: false });
+  }
+});

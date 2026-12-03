@@ -104,12 +104,28 @@ M1=$(mem $BA "$TA" "$TA"); [[ "$M1" =~ ^[0-9a-f-]{36}$ ]] && ok "the business ap
 [ "$(mem $BB "$(d $TA 30)" "$(d $TA 30)")" = NOT_ALLOWED ] && ok "A's manager can't add to B" || bad "member cross add"
 [ "$(q "select count(*) from public.audit_logs where action = 'business.closure_added' and entity_id = '$M1' and user_id = '${U}3'")" = 1 ] && ok "the business app's add still audits" || bad "member audit"
 
-# concurrency: two overlapping adds at once, exactly one wins
+# concurrency: two overlapping adds at once, exactly one wins. The first adds its day and keeps its transaction open;
+# the second starts while it is open, so it can't see the first's row: only the per-business lock in
+# zella_closure_check makes it wait and then refuse (PR #169 review: the race must need the lock to pass).
+TMPD=$(mktemp -d)
+race() { # day -> how many closures that day, and the second add's answer in $TMPD/two
+  ( as 1 "select public.zella_admin_closure_add('$BA', '$1', '$1', 'One', null, null, 'Owner asked by phone') ->> 'id'; select pg_sleep(1.5)" > /dev/null ) &
+  ( as 5 "select pg_sleep(0.5), public.zella_admin_closure_add('$BA', '$1', '$1', 'Two', null, null, 'Owner asked by phone') ->> 'id'" > "$TMPD/two" ) &
+  wait
+  q "select count(*) from public.business_closures where business_id = '$BA' and starts_on = '$1'"; }
 X=$(d $TA 40)
-( as 1 "select pg_sleep(0.3), public.zella_admin_closure_add('$BA', '$X', '$X', 'One', null, null, 'Owner asked by phone') ->> 'id'" > /dev/null ) &
-( as 5 "select public.zella_admin_closure_add('$BA', '$X', '$X', 'Two', null, null, 'Owner asked by phone') ->> 'id'" > /dev/null ) &
-wait
-[ "$(q "select count(*) from public.business_closures where business_id = '$BA' and starts_on = '$X'")" = 1 ] && ok "two overlapping adds at once: one closure" || bad "concurrent overlap"
+[ "$(race "$X")" = 1 ] && [ "$(cat "$TMPD/two")" = OVERLAPS ] && ok "two overlapping adds at once: the second waits for the first, then is refused (one closure)" || bad "concurrent overlap: $(cat "$TMPD/two")"
+# the control: the same race without the lock lets both in, so the check above depends on the lock
+CHK=$(q "select pg_get_functiondef('public.zella_closure_check(uuid,date,date,time,time)'::regprocedure)")
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_closure_check(uuid,date,date,time,time)'::regprocedure),
+     'perform pg_advisory_xact_lock(hashtextextended(''zella_closures:'' || p_business_id::text, 0));', ''); end \$\$" > /dev/null
+Y=$(d $TA 50)
+[ "$(race "$Y")" = 2 ] && ok "control: without the lock the same race adds two closures" || bad "control: the race didn't need the lock"
+q "delete from public.business_closures where business_id = '$BA' and starts_on = '$Y'" > /dev/null
+q "delete from public.audit_logs where action = 'business.closure_added' and new_data ->> 'starts_on' = '$Y'" > /dev/null
+"${P[@]}" -c "$CHK" > /dev/null && [ "$(q "select pg_get_functiondef('public.zella_closure_check(uuid,date,date,time,time)'::regprocedure)")" = "$CHK" ] \
+  && ok "the lock is put back exactly" || bad "restore the check"
+rm -rf "$TMPD"
 
 # rollback
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(addmd5)" = $OLD_ADD ] && ok "rollback restores the business app's add exactly and drops the rest" || bad "rollback: $(fns) $(addmd5) $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"

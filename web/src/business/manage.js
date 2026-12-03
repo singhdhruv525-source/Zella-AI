@@ -328,3 +328,11 @@ export function cancelAnswer(r, id) {
   if (!isObject(r) || r.id !== id || r.status !== "revoked") throw unreadable("the invitation was canceled");
   return r;
 }
+
+// member_invite's answer: the saved invitation (its id and status) and what the email service was told. Anything else
+// isn't known to be saved, and the dialog stays open with words that say so (UX-1, NN-11).
+export function inviteAnswer(r) {
+  if (!isObject(r?.invitation) || typeof r.invitation.id !== "string" || typeof r.invitation.status !== "string"
+    || !isObject(r.email) || typeof r.email.sent !== "boolean") throw unreadable("the invitation was saved");
+  return r;
+}

@@ -686,7 +686,7 @@ most often needed:
      (People tab, Send again and Cancel), audited; a resend uses the invitation email switch and never sends while it
      is off (`sql/zella_admin_staff_invite_manage.sql`).
   4. `auth_invite_emails_live` joins the owner's platform settings (Settings, Email, Invitation emails; owner only,
-     audited), off by default; `zella_invite_emails_switch.sql` and both invitation senders deploy as one approved step.
+     audited), off by default; Both invitation senders are deployed before `zella_invite_emails_switch.sql` and fail closed until it lands (second review of 3 Dec 2026: the two can't be one atomic step, and the previous sender keeps sending until its replacement is deployed).
      Nothing was switched on.
 
 Waiting on the owner:

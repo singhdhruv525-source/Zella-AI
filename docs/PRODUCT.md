@@ -549,6 +549,25 @@ move too. What each section shows and what an admin can do there:
   two step (with the identity check box), Pause and Resume an automation (`integrations.manage`; Resume only for a
   live business), Set up for an automation not set up yet, and Grant a pack (`billing.manage`, Overview). Most need
   the owner's approval before their server half is deployed.
+- **Closed days (Receptionist tab, beside the hours):** the business's closed days and special hours, 50 a page. An
+  admin with `businesses.manage` adds one (a first day, an optional last day up to a year later, closed all day or
+  special opening and closing times, and the business's request as the reason, 5 to 300 characters) or removes one
+  with a reason. Days are calendar days in the business's own time zone: shown as written, never shifted by the
+  viewer's time zone, and "today" and "in the past" are the business's today (`IN_THE_PAST`). Days that overlap a
+  closed day already there are refused (`OVERLAPS`), also in the business app. Each add and removal is in the
+  business's activity (built, not applied: `sql/zella_admin_closures.sql`).
+- **Staff invitations (People, Invitations):** an open staff invitation (pending, sent, failed or expired) has
+  **Send again** and **Cancel** for an admin with `businesses.manage` and a two step sign in, each with the business's
+  request as the reason. Send again reopens it for 14 days and hands the email to the email service; it waits 10
+  minutes after an email went out and shares the business's invitation limits. While invitation emails are switched
+  off it is reopened and the page says "No email was sent because invitation emails are switched off". Cancel stops
+  its link at once. Both are in the business's activity. Owner invitations keep their own Resend and Cancel above the
+  table (owner decision of 3 Dec 2026; built, not applied: `sql/zella_admin_staff_invite_manage.sql`).
+- **Invitation emails switch (Settings, Email, Invitation emails):** team invitation emails are off by default
+  (`auth_invite_emails_live`): while off, every invitation is saved and no email is sent, and each skipped email is in
+  the business's activity. Only a Zella Voice owner switches it, turning it on is confirmed by typing ON, and each
+  change is in the platform audit log. A value that can't be read shows "not known", never off (owner decision of 3
+  Dec 2026; built, not applied: `sql/zella_invite_emails_switch.sql`).
 - **Contact details:** caller numbers on Calls, people's emails, and the account email and error text of Live
   connections are masked the way the Voice page masks them (`…0123`, `a…@example.com`; `mask.ts`, the
   `zella_admin_mask` rule). A member's own phone number is not read. Showing them needs a reason (10 to 300

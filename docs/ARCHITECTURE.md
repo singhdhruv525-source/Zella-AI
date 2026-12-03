@@ -1810,7 +1810,7 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   flow (`number_order_request`, typed REQUEST, recorded even while ordering is off; a second Zella Voice owner decides,
   and the database refuses to place an order while `number_orders_enabled` is off; owner decisions A1 and A4). The manual `number_assign` is now
   `zella_admin_number_assign`: a number of another business moves only with a transfer reason of 10 to 300 characters,
-  within the receiving plan's limit, audited `telephony.number_transferred` for both businesses. The trigger
+  within the receiving plan's limit, audited `telephony.number_transferred`: each business's row holds only its own side (no other business's id, no reason; NN-1, TEN-8), and the full record is one platform-only row. The trigger
   `zella_number_move_guard` refuses any other write that changes a number's business (audit risk #1); `zella_number_capacity_lock` queues adds, switch-ons and transfers into one business so two at once can't pass its plan limit.
   Owner decisions of 3 Dec 2026: a release request still waiting 7 days after it was made, while ordering is off, is
   closed by the database job `zella_number_release_expiry` (`zella_number_release_expire_due`, hourly, 100 at a time,
@@ -1838,7 +1838,7 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   invitation emails are switched off."). A gate that can't be read sends nothing (NOT_INSTALLED or
   EMAIL_SWITCH_UNAVAILABLE). The go live checklist lists the switch. The Zella Voice owner switches it in Settings,
   Email (`platform_setting_save`, its one live switch, owner only, audited `platform.setting_updated`; owner decision
-  of 3 Dec 2026). The migration and both senders deploy as one approved step. Built, not applied.
+  of 3 Dec 2026). Cutover: both new senders are deployed first and fail closed (NOT_INSTALLED, nothing sent) until the migration is applied; the previous `staff-invite` sends as production does today until that deploy finishes (`docs/admin/MANAGE_BACKEND.md`, deploy order). Built, not applied.
 - **Plan and billing state (`sql/zella_admin_billing_state.sql`, BIL-6, ARC-8, NN-9):** `billing_state`
   (`zella_admin_billing_state`) reads the plan in effect, the subscription's status, period, renewal, grace end and
   the next steps the database's own rules will take (§17.8), with no card data or Stripe ids.

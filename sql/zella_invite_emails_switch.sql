@@ -16,8 +16,8 @@
 -- added only if missing; a value the owner set is never changed. Safe to run twice.
 -- Verify: tests/invite_emails_switch/run.sh. Rollback: sql/rollback/zella_invite_emails_switch_rollback.sql (drops the
 -- function; keeps the setting row and every audit row).
--- Deploy order: apply this, then the staff-invite and owner-provision-business functions (they answer NOT_INSTALLED
--- and send nothing until it is applied). Needs the owner's approval before it is applied to production.
+-- Deploy order: deploy the staff-invite and owner-provision-business functions first (they answer NOT_INSTALLED and send
+-- nothing until this is applied), then apply this (docs/admin/MANAGE_BACKEND.md, deploy order). Needs the owner's approval before it is applied to production.
 begin;
 
 do $$

@@ -129,6 +129,22 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
   };
   // the reason whole, trimmed: the database checks its length (5 to 300, or 500 for a plan change) and refuses one that
   // is too long, so it is never silently cut here (PR #169 review)
+  // optional text kept whole: trimmed, null when empty; the database checks its length (REASON_TOO_LONG), so it is
+  // never cut here (PR #169 review)
+  const whole = (v: unknown, label: string): string | null => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "string") throw new InputError(`The ${label} must be text`);
+    return v.trim() || null;
+  };
+  // the email for an invitation already saved: a sender that throws (for example, the invitation couldn't be read) is
+  // said as saved, email not sent, never as a failed invitation, so a retry uses Send again (no details are passed on)
+  const send = async (id: string) => {
+    try {
+      return emailOutcome(await opts.sendInvitation(id));
+    } catch {
+      return { sent: false, status: 502, error: "The invitation is saved, but its email couldn't be sent. Use Send again to try again.", code: "EMAIL_SEND_FAILED" };
+    }
+  };
   const reason = (v: unknown) => {
     if (v === undefined || v === null) return "";
     if (typeof v !== "string") throw new InputError("The reason must be text");
@@ -158,8 +174,8 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
       const id = fields.id === undefined || fields.id === null || fields.id === "" ? null : requireId(fields.id, "number");
       return change("zella_admin_number_assign", {
         p_business_id: businessId, p_e164: e164, p_vapi_id: optional(fields.vapiPhoneNumberId, "provider number id", 100),
-        p_label: optional(fields.label, "label", 60), p_number_id: id, p_reason: optional(fields.reason, "reason"),
-        p_transfer_reason: optional(fields.transferReason, "transfer reason"),
+        p_label: optional(fields.label, "label", 60), p_number_id: id, p_reason: whole(fields.reason, "reason"),
+        p_transfer_reason: whole(fields.transferReason, "transfer reason"),
       });
     },
 
@@ -182,7 +198,7 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
         p_business_id: businessId, p_email: email, p_name: optional(fields.name, "name", 100), p_role: role, p_reason: reason(fields.reason),
       }) as Json;
       // The invitation exists from here. The email goes through the one staff-invite path; its outcome is said as it is.
-      return { invitation, email: emailOutcome(await opts.sendInvitation(String(invitation.id))) };
+      return { invitation, email: await send(String(invitation.id)) };
     },
 
     // Reopen a staff invitation, then send it the same way (the email switch decides; off sends nothing, NN-3).
@@ -190,7 +206,7 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
       const businessId = requireId(fields.businessId), invitationId = requireId(fields.invitationId, "invitation");
       if (!opts.appUrlReady) throw Object.assign(new InputError(APP_URL_MISSING, 503), { code: "APP_URL_MISSING" });
       const invitation = await change("zella_admin_staff_invite_resend", { p_business_id: businessId, p_invitation_id: invitationId, p_reason: reason(fields.reason) }) as Json;
-      return { invitation, email: emailOutcome(await opts.sendInvitation(String(invitation.id))) };
+      return { invitation, email: await send(String(invitation.id)) };
     },
 
     // Revoke a staff invitation: its link stops working. Nothing is emailed.
