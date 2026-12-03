@@ -213,6 +213,16 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Industry versions (owner, 1 Dec 2026; `sql/zella_admin_industries.sql`, built, not applied):** an industry change
+  reaches businesses only as a reviewed, published version each business accepts (E3), with its own changes kept on
+  top and undo within 30 days (I1); only a Zella Voice owner edits safety lines (E5) and may apply them to every
+  business at once (I2); an update not accepted in 90 days applies on its own, after reminder records at 30, 14 and 3
+  days (I3, job created switched off); `regulated` is set for the six BIZ-8 industries by stable key (I4). Known gaps:
+  publishing needs a recorded evaluation pass, but `zella_industry_draft_eval_record` is not connected to a real
+  evaluation run yet, so nothing can be published until it is; CRM record type presets still follow the industry
+  name, not the stable key (open decision); a draft save or publish names the draft only by its revision, which a
+  later draft can reuse (CodeRabbit on PR #170, open for the owner).
+
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the

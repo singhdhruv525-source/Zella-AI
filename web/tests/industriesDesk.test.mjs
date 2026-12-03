@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SECTIONS, PAGE_SIZE, safetyError, safetyView, chipOptions, diffLines, industryError, launchChips, pageRequest, publishedWords, statusCheck, versionsWords, readiness, offeredWords, saveWords, deskState, draftSections, headCount, launchState, listRows, readIndustryPage, rowOf, chipKeyTarget,
+  SECTIONS, PAGE_SIZE, safetyError, safetyView, chipOptions, diffLines, industryError, launchChips, pageRequest, publishedWords, statusCheck, versionsWords, readiness, offeredWords, saveWords, deskState, pageDeskState, draftSections, headCount, launchState, listRows, readIndustryPage, rowOf, chipKeyTarget,
 } from "../src/admin/industries.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -126,6 +126,18 @@ test("desk states: loading, error, stale, empty and ready are different", () => 
   assert.equal(deskState({ loading: false, loadFailed: false, loaded: true, count: 3 }), "ready");
   // a refresh keeps the list it has on screen
   assert.equal(deskState({ loading: true, loadFailed: false, loaded: true, count: 3 }), "ready");
+});
+
+test("industry_page desk state: a failed first read is an error with Try again, never loading for ever", () => {
+  const key = "k";
+  assert.equal(pageDeskState({ mode: null, answer: null, error: "", key: "" }, key), "loading");
+  assert.equal(pageDeskState({ mode: true, answer: null, error: "Not allowed", key }, key), "error");
+  const answer = { rows: [{ id: "s" }], total: 1, totals: { all: 1 } };
+  assert.equal(pageDeskState({ mode: true, answer, error: "", key }, key), "ready");
+  assert.equal(pageDeskState({ mode: true, answer: { ...answer, totals: { all: 0 }, total: 0 }, error: "", key }, key), "empty");
+  assert.equal(pageDeskState({ mode: true, answer, error: "Network", key }, key), "stale");
+  // a new filter keeps the last list on screen while it loads
+  assert.equal(pageDeskState({ mode: true, answer, error: "", key: "old" }, key), "ready");
 });
 
 test("industry_page answers: rows, total and totals, available false, or null (never an empty list)", () => {
@@ -363,4 +375,18 @@ test("the safety lines tab reads industry_safety_lines, saves the version it loa
   assert.match(v, /isUnknownAction\(/);
   assert.match(v, /What the AI receptionist reads today/);
   assert.doesNotMatch(v, /what you save replaces them in the draft/);
+});
+
+test("review: late answers and phone layout", () => {
+  const page = src("IndustryConfiguration.jsx");
+  const records = src("IndustryRecords.jsx");
+  // record type counts are tagged with the industry that loaded them, and an editor that closed reports nothing
+  assert.match(records, /onState\?\.\(\{ id: industryId, types:/);
+  assert.match(records, /onState\?\.\(\{ id: industryId, failed: true \}\)/);
+  assert.match(records, /if \(!mounted\.current\) return;/);
+  assert.doesNotMatch(page, /setRecordsInfo\(\{ \.\.\.info, id: selectedRef\.current \}\)/);
+  // a chosen industry whose settings didn't load is shown alone on a phone, with Back
+  assert.match(page, /const isOpen = creating \|\| Boolean\(selectedId\);/);
+  // an industry opened before the list arrived gets its settings when the list comes
+  assert.match(page, /setDraftState\(\(d\) => d \?\? toDraft\(current\)\)/);
 });

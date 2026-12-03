@@ -153,6 +153,14 @@ export function deskState({ loading, loadFailed, loaded, count }) {
   return count ? "ready" : "empty";
 }
 
+// The desk state from industry_page's read (IndustryConfiguration): loading only while the read for these filters is
+// in flight. A failed read stores its key too, so a first read that failed is "error" with Try again, never loading.
+export function pageDeskState(read, key) {
+  const answer = read?.answer ?? null;
+  return deskState({ loading: read?.key !== key, loadFailed: Boolean(read?.error), loaded: Boolean(answer),
+    count: answer?.totals?.all ?? answer?.total ?? 0 });
+}
+
 // industry_page's answer, checked: { available: true, rows, total, totals, page, size }, { available: false } for a
 // database without it, or null. A row without an id or name makes the answer unreadable, never a shorter list.
 export function readIndustryPage(answer) {

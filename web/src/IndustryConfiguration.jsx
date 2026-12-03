@@ -19,7 +19,7 @@ import { isUnknownAction } from "./businessList.js";
 import { IndustryStatus, SafetyLines, VersionsPanel } from "./admin/IndustryVersions.jsx";
 import { useDraftDiff } from "./admin/useDraftDiff.js";
 import {
-  BOOKING_LABELS, SECTIONS, chipKeyTarget, chipOptions, deskState, draftSections, headCount, launchChips, launchState, listRows, offeredWords, pageRequest,
+  BOOKING_LABELS, SECTIONS, chipKeyTarget, chipOptions, deskState, draftSections, pageDeskState, headCount, launchChips, launchState, listRows, offeredWords, pageRequest,
   readIndustryPage, readiness, saveWords,
 } from "./admin/industries.js";
 
@@ -209,7 +209,12 @@ export default function IndustryConfiguration() {
       setLoadFailed(false);
       setLoaded(true);
       // Changed while this was loading: keep the open industry and its draft as they are, if it is still in the list.
-      if (changesRef.current !== changesAtStart && data.industries.some((i) => i.id === selectedRef.current)) return;
+      const current = data.industries.find((i) => i.id === selectedRef.current);
+      if (changesRef.current !== changesAtStart && current) {
+        // opened before the list arrived: its settings are here now (an existing draft is kept)
+        setDraftState((d) => d ?? toDraft(current));
+        return;
+      }
       // nothing is chosen until the admin chooses: only the industry already open (or just created) stays open
       const next = data.industries.find((i) => i.id === keepId) || null;
       setSelectedId(next?.id ?? null);
@@ -250,7 +255,8 @@ export default function IndustryConfiguration() {
   const unsavedRef = useRef(false);
   useEffect(() => { unsavedRef.current = unsaved; }, [unsaved]);
   useEffect(() => addLeaveGuard(() => unsavedRef.current), []);
-  const recordsLoaded = useCallback((info) => setRecordsInfo({ ...info, id: selectedRef.current }), []);
+  // tagged with the industry the record types card loaded, never the one chosen when the answer arrived
+  const recordsLoaded = useCallback((info) => setRecordsInfo({ ...info }), []);
   const records = recordsInfo.id === selectedId ? recordsInfo : null;
 
   // focus after the screen changes: to the title when a phone opens an industry, back to the row on Back
@@ -432,7 +438,7 @@ export default function IndustryConfiguration() {
   const setChipNow = (key) => { if (paged) { setLaunchChip(key); setPageNo(0); } else setChip(key); };
   const rows = paged ? pageAnswer?.rows ?? [] : listRows(industries, { chip: chipNow, q: filter });
   const state = paged
-    ? deskState({ loading: !pageAnswer || pageRead.key !== pageKey, loadFailed: Boolean(pageRead.error), loaded: Boolean(pageAnswer), count: pageAnswer?.totals?.all ?? pageAnswer?.total ?? 0 })
+    ? pageDeskState(pageRead, pageKey)
     : pageRead.mode === null ? "loading" : deskState({ loading, loadFailed, loaded, count: industries.length });
   const pageRow = paged ? pageAnswer?.rows.find((r) => r.id === selectedId) : null;
   const businessesFact = pageRow?.businesses != null ? pageRow.using
@@ -442,7 +448,8 @@ export default function IndustryConfiguration() {
   const terms = draft?.terminology || {};
   const voice = terms.voice || {};
   const activeModules = draft?.modules.filter((m) => m.isActive).length ?? 0;
-  const isOpen = creating || Boolean(selected && draft);
+  // a chosen industry whose settings didn't load is open too, so a phone shows it alone with Back
+  const isOpen = creating || Boolean(selectedId);
   const unsavedTabs = selected && draft ? draftSections(toDraft(selected), draft, identityDirty, recordsDirty, safetyDirty) : [];
   // the list is one tab stop (roving): the open row, else the first
   const rovingId = rows.some((r) => r.id === selectedId) ? selectedId : rows[0]?.id;

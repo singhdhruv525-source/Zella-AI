@@ -46,6 +46,15 @@ NEWK=$(grep -o "'dd3926fa5541a9023ba24f9faf58f262', '[0-9a-f]*'" "$F" | cut -d"'
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && [ "$(q "select count(*) from cron.job where jobname = 'zella_industry_updates_due'")" = 0 ] && ok "rollback removes all of it (the job too) and restores production's zella_industry_key_for exactly" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = "0/0/0/$PROD" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] && ok "applies again after the rollback" || bad "re-apply"
+# a launch state or regulated flag set after apply, its audit row gone (retention): the rollback keeps the columns
+for change in "launch_state = 'pilot'" "regulated = not regulated"; do
+  q "update public.industries set $change where slug = 'fitness'" > /dev/null
+  "${P[@]}" -f "$RB" > /dev/null 2>&1
+  [ "$(state | cut -d/ -f3)" = 3 ] && [ "$(q "select launch_state || '/' || regulated from public.industries where slug = 'fitness'")" != "not_launched/false" ] \
+    && ok "rollback keeps launch_state and regulated when a stored value differs from the backfill, with no audit row ($change)" || bad "rollback status kept ($change): $(state)"
+  q "update public.industries set launch_state = 'not_launched', regulated = false where slug = 'fitness'" > /dev/null
+  "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = "26/5/3/$NEWK" ] || bad "re-apply after status rollback"
+done
 q "create or replace function public.zella_admin_industry_publish(p_industry_id uuid, p_expected_revision integer, p_note text) returns jsonb language sql as 'select null::jsonb'" > /dev/null
 [ -n "$("${P[@]}" -f "$F" 2>&1 | grep VERSION_MISMATCH)" ] && ok "a different function of the same name stops the file (VERSION_MISMATCH)" || bad "version guard"
 [ -n "$("${P[@]}" -f "$RB" 2>&1 | grep ROLLBACK_DRIFT)" ] && [ "$(state | cut -d/ -f1)" = 26 ] && ok "the rollback refuses on drift and changes nothing" || bad "rollback drift"
@@ -126,8 +135,11 @@ PRIV=$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ',' o
 [ "$(page '{"launchState":"live"}')" = INVALID_INPUT ] && [ "$(page "{\"search\":\"$(printf 'x%.0s' $(seq 1 81))\"}")" = INVALID_INPUT ] && ok "an unknown launch state or an 81 character search is refused" || bad "page input"
 
 # ---- drafts (E3): saved in the database, never in the live tables
-LIVE() { q "select md5(c.terminology::text || coalesce(c.safety_rules,'') || (select string_agg(slug || is_active::text, ',' order by slug) from public.industry_modules where industry_id = '$DEN') || coalesce(i.booking_model,'')) from public.industry_configurations c join public.industries i on i.id = c.industry_id where c.industry_id = '$DEN'"; }
+LIVE() { q "select md5(c.terminology::text || coalesce(c.safety_rules,'') || coalesce(c.automation_defaults::text,'')
+  || coalesce((select string_agg(slug || '|' || name || '|' || coalesce(description,'') || '|' || is_active::text, ',' order by slug) from public.industry_modules where industry_id = '$DEN'),'')
+  || coalesce(i.booking_model,'') || '|' || coalesce(i.description,'') || '|' || i.name) from public.industry_configurations c join public.industries i on i.id = c.industry_id where c.industry_id = '$DEN'"; }
 L0=$(LIVE)
+[ -n "$L0" ] && ok "the live industry configuration reads (description, words, automations, modules, safety lines)" || bad "live read"
 [ "$(save 5 "$DEN" '{"terminology":{"customer":"Patient"}}' 1)" = STALE ] && ok "no draft yet but the person saw revision 1: STALE" || bad "stale start"
 [ "$(save 5 "$DEN" '{"safety_rules":"x"}' 0)" = INVALID_INPUT ] && ok "safety lines can't be saved through the draft save" || bad "safety via save"
 [ "$(save 5 "$DEN" '{"terminology":{"customer":5}}' 0)" = INVALID_INPUT ] && [ "$(save 5 "$DEN" '{"details":{"booking_model":"rocket"}}' 0)" = INVALID_INPUT ] \
@@ -153,7 +165,8 @@ q "insert into public.business_modules (business_id, module_id) select '$BA', id
 # concurrent saves against the same revision: the second waits and is STALE
 "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}5','role','authenticated','aal','aal2')::text, true); set local role authenticated;
   select public.zella_admin_industry_draft_save('$DEN', '{\"details\":{\"booking_model\":\"general\"}}'::jsonb, 2); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-sleep 0.5; RACE=$(save 1 "$DEN" '{"details":{"booking_model":"consultation"}}' 2); wait
+for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = '$DB' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.1; done
+RACE=$(save 1 "$DEN" '{"details":{"booking_model":"consultation"}}' 2); wait
 [ "$RACE" = STALE ] && [ "$(q "select config->'details'->>'booking_model' || revision from public.industry_versions where industry_id = '$DEN' and status = 'draft'")" = general3 ] && ok "two saves at once: the first wins, the second is STALE" || bad "race: $RACE"
 
 # ---- reading the safety lines before editing them
@@ -225,6 +238,10 @@ PA=$(q "select (old_data->>'version') || '|' || (new_data->>'version') || '|' ||
 # ---- a second version supersedes the first's waiting records, one waiting per business
 [ "$(save 5 "$DEN" '{"details":{"description":"Dental care"}}' 0 | jq -r .base_version)" = 2 ] && ok "the next draft starts from version 2" || bad "next draft"
 D2=$(q "select id from public.industry_versions where industry_id = '$DEN' and status = 'draft'"); evalrec "$D2" 1 true > /dev/null
+# a failure recorded after the pass by a transaction that started earlier (so its recorded_at is earlier) is the latest
+q "insert into public.industry_version_evals (version_id, revision, passed, recorded_at) values ('$D2', 1, false, now() - interval '1 minute')" > /dev/null
+[ "$(diffj "$DEN" can_publish)" = false ] && [ "$(publish 5 "$DEN" 1 null)" = EVAL_FAILED ] && ok "the last recorded evaluation decides, whatever its recorded_at (EVAL_FAILED)" || bad "eval order: $(diffj "$DEN" eval)"
+evalrec "$D2" 1 true > /dev/null
 [ "$(publish 5 "$DEN" 1 null | jq -r .updates_superseded)" = 2 ] && ok "a draft without safety changes is published by platform.configure; the earlier waiting records are superseded" || bad "second publish"
 [ "$(q "select string_agg(to_version || ':' || status, ',' order by to_version) from public.business_industry_updates where business_id = '$BA'")" = "2:superseded,3:available" ] && ok "one waiting update per business" || bad "supersede"
 
@@ -319,6 +336,25 @@ q "insert into public.business_industry_updates (business_id, industry_id, versi
 PRIV2=$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon','authenticated']) r,
   unnest(array['public.zella_industry_updates_due_batch(integer)','public.zella_industry_update_apply(uuid,integer,uuid,text,text)','public.zella_industry_effective_config(uuid)']) f")
 [ "$PRIV2" = "false,false,false,false,false,false" ] && ok "the job and the internal steps are server only (SEC-7)" || bad "job privileges: $PRIV2"
+
+# ---- a status change waiting on the industry: the safety save sees regulated after it commits
+FIT=$(q "select id from public.industries where slug = 'fitness'")
+"${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
+  select public.zella_admin_industry_status_set('$FIT', 'not_launched', true, 'not_launched', false, 'Counsel says regulated'); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = '$DB' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.1; done
+RACE2=$(safety 1 "$FIT" "'Never give training advice.'" 0 1 "'Fitness safety wording'" false); wait
+[ "$RACE2" = LEGAL_REVIEW_REQUIRED ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$FIT' and status = 'draft'")" = 0 ] \
+  && ok "a safety save waits for a status change and is refused once the industry is regulated (LEGAL_REVIEW_REQUIRED)" || bad "regulated race: $RACE2"
+
+# ---- a business that moved industry while an update waited: publishing its new industry supersedes the old one
+BM=$(mk 'Moved Dental' "$DEN" active)
+q "insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version) values ('$BM','$DEN','$V3',1,3)" > /dev/null
+q "update public.businesses set industry_id = '$FIT' where id = '$BM'" > /dev/null
+save 5 "$FIT" '{"details":{"description":"Gyms and trainers"}}' 0 > /dev/null
+evalrec "$(q "select id from public.industry_versions where industry_id = '$FIT' and status = 'draft'")" 1 true > /dev/null
+MOVED=$(publish 5 "$FIT" 1 null)
+[ "$(echo "$MOVED" | jq -r .version 2>/dev/null)" = 2 ] && [ "$(q "select string_agg(i.slug || ':' || u.to_version || ':' || u.status, ',' order by i.slug) from public.business_industry_updates u join public.industries i on i.id = u.industry_id where u.business_id = '$BM'")" = "dental:3:superseded,fitness:2:available" ] \
+  && ok "publishing supersedes a moved business's waiting update from its old industry (one waiting per business)" || bad "moved business publish: $MOVED"
 
 # ---- the rollback keeps owner data
 "${P[@]}" -f "$RB" > /dev/null 2>&1

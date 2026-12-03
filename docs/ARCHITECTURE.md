@@ -2095,8 +2095,11 @@ never messages; I3). Only safety lines reach every business at once: the owner's
 (`zella_admin_industry_safety_apply_all`, typed APPLY TO ALL, audited; I2) writes them into the live lines. The
 receptionist and the app still read the live tables; moving them to the effective configuration (REQ-IND-05) is the
 next task. Each function is one transaction with its audit row (DB-13). `industries.key` is the industry's stable key
-(set once), read first by `zella_industry_key_for` so a copied or renamed industry keeps its presets, message policy
-and safety lines; `industries.launch_state` (`not_launched`, `pilot`, `launched`) and `industries.regulated` (separate
+(set once), read first by `zella_industry_key_for` so a copied or renamed industry keeps its automation presets,
+message policy and usage counting rules (the readers of `zella_industry_key_for`); a copy keeps its safety lines because
+the copy step carries them over and the receptionist reads them by industry. CRM record type presets
+(`zella_apply_crm_preset`) still follow the industry name, so a copy under a name no preset matches gets the `other`
+set; whether they should follow the stable key is an open decision; `industries.launch_state` (`not_launched`, `pilot`, `launched`) and `industries.regulated` (separate
 from `sensitive`) are changed only by a Zella Voice owner (`zella_admin_industry_status_set`); nothing is gated on them
 yet. `zella_admin_industries_page` lists industries with exact counts. Contract: docs/admin/INDUSTRIES_BACKEND.md.
 

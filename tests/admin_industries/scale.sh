@@ -11,34 +11,40 @@ DB=${ZDB:-zella_indbe_scale}
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+fx() { q "$1" > /dev/null || { echo "FAIL fixture: $2"; exit 1; }; }   # a fixture step that fails stops the run
 q "truncate public.industries cascade" > /dev/null 2>&1
 "$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || exit 1
 for f in zella_industry_identity zella_admin_industries; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
 O=d6000000-0000-0000-0000-000000000001
-q "insert into auth.users (id, email, invited_at) values ('$O','o@scale.test',now())" > /dev/null
-q "insert into public.platform_admins (user_id, role) values ('$O','zella_owner')" > /dev/null
-q "alter table public.businesses disable trigger user" > /dev/null
+fx "insert into auth.users (id, email, invited_at) values ('$O','o@scale.test',now())" "owner user"
+fx "insert into public.platform_admins (user_id, role) values ('$O','zella_owner')" "owner admin"
+fx "alter table public.businesses disable trigger user" "business triggers off"
 q "insert into public.businesses (name, industry_id, onboarding_status, created_at, cancelled_at)
    select 'Scale ' || g, (select id from public.industries order by slug offset (g % 28) limit 1),
           (array['active','active','owner_setup','testing'])[1 + g % 4], now() - (g || ' hours')::interval,
           case when g % 50 = 0 then now() end
-     from generate_series(1, 1000) g" > /dev/null
+     from generate_series(1, 1000) g" "1,000 businesses"
 # version 2 on every industry, with an update record for each business, half accepted; then a draft on each
 q "insert into public.industry_versions (industry_id, status, version_no, base_version, config, published_at)
-   select industry_id, 'published', 2, 1, jsonb_set(config, '{details,description}', '\"Version two\"'), now() from public.industry_versions where version_no = 1" > /dev/null
+   select industry_id, 'published', 2, 1, jsonb_set(config, '{details,description}', '\"Version two\"'), now() from public.industry_versions where version_no = 1" "version 2"
 q "insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version, status)
    select b.id, b.industry_id, v.id, 1, 2, case when row_number() over (order by b.id) % 2 = 0 then 'accepted' else 'available' end
-     from public.businesses b join public.industry_versions v on v.industry_id = b.industry_id and v.version_no = 2 where b.cancelled_at is null" > /dev/null
+     from public.businesses b join public.industry_versions v on v.industry_id = b.industry_id and v.version_no = 2 where b.cancelled_at is null" "update records"
 q "insert into public.industry_versions (industry_id, status, base_version, revision, config)
-   select industry_id, 'draft', 2, 3, jsonb_set(config, '{safety_rules}', '\"Scale safety lines\"') from public.industry_versions where version_no = 2" > /dev/null
+   select industry_id, 'draft', 2, 3, jsonb_set(config, '{safety_rules}', '\"Scale safety lines\"') from public.industry_versions where version_no = 2" "drafts"
 q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, created_at)
    select null, '$O', 'industry.draft_saved', 'industry', (select id from public.industries order by slug offset (g % 28) limit 1), now() - (g || ' minutes')::interval
-     from generate_series(1, 2000) g" > /dev/null
+     from generate_series(1, 2000) g" "industry audit rows"
 q "insert into public.audit_logs (business_id, action, entity_type, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), 'business.updated', 'business', now() - (g || ' minutes')::interval
-     from generate_series(1, 18000) g" > /dev/null
-q "analyze" > /dev/null
-[ "$(q "select count(*) from public.businesses")" = 1000 ] || { echo "FAIL loading 1,000 businesses"; exit 1; }
+     from generate_series(1, 18000) g" "business audit rows"
+fx "analyze" "analyze"
+# the whole fixture, or nothing is timed (a read of an empty draft or update path proves nothing)
+FIX=$(q "select (select count(*) from public.businesses) || '/' || (select count(*) from public.industries) || '/'
+  || (select count(*) from public.industry_versions where version_no = 2) || '/' || (select count(*) from public.industry_versions where status = 'draft') || '/'
+  || (select count(*) from public.business_industry_updates) || '=' || (select count(*) from public.businesses where cancelled_at is null) || '/'
+  || (select count(*) from public.audit_logs where entity_type = 'industry') || '/' || (select count(*) from public.audit_logs where entity_type = 'business')")
+[ "$FIX" = "1000/28/28/28/980=980/2000/18000" ] || { echo "FAIL fixture counts (businesses/industries/version 2/drafts/updates=open businesses/industry audit/business audit): $FIX"; exit 1; }
 time_ms() { # sql expression -> best of 5 in ms, run as the owner
   "${P[@]}" -c "do \$\$ declare t timestamptz; best numeric := 1e9; i int; begin
     perform set_config('request.jwt.claims', json_build_object('sub','$O','role','authenticated','aal','aal2')::text, true);

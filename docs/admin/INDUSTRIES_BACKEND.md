@@ -121,7 +121,7 @@ draft.base_version` from `industry_safety_lines` when a draft exists, otherwise 
 
 Request: `{ industryId, expectedRevision: n (≥ 1), note?: string (≤ 500) }`.
 Answer: `{ industry_id, version, version_id, changed: [sections], businesses_notified, live_businesses, updates_superseded }`.
-Earlier "update available" records still waiting are marked `superseded`; each business has at most one waiting.
+Earlier "update available" records still waiting are marked `superseded`, including one a business still waits on from an industry it moved away from; each business has at most one waiting.
 
 ## `industry_status_set` (zella_owner only)
 
@@ -184,7 +184,7 @@ owner approval: `cron.alter_job(job_id, active := true)`.
 | `OWNER_ONLY` | 403 | safety lines, launch state, regulated, or publishing a safety change, by someone who isn't a Zella Voice owner |
 | `INVALID_INPUT` | 400 | a value fails the allow-list |
 | `NOT_FOUND` | 404 | unknown industry |
-| `STALE` | 409 | `expectedRevision`, `expectedVersion` or the expected launch state isn't the current one; an update no longer waiting (or not accepted, for undo); apply to all for a version that isn't the current one |
+| `STALE` | 409 | `expectedRevision`, `expectedVersion` or the expected launch state or regulated value (`expectedLaunchState`, `expectedRegulated`; reload both) isn't the current one; an update no longer waiting (or not accepted, for undo); apply to all for a version that isn't the current one |
 | `NO_CHANGE` | 409 | the save changes nothing |
 | `NO_DRAFT` | 409 | publish with no draft |
 | `MODULE_REMOVED` | 400 | a published module left out of `modules` |

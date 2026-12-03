@@ -4,10 +4,11 @@
 -- the audit row after the change; ARC-2, NN-6, DB-13), every change reached every business at once, safety lines
 -- were edited only by SQL, and an industry's key came from its name.
 -- Now:
---   industries.key            a stable key (presets, message policy, safety lines). Backfilled once from today's
+--   industries.key            a stable key (automation presets, message policy). Backfilled once from today's
 --                             mapping (the name match zella_industry_key_for uses); set once, never changed
 --                             (KEY_LOCKED). zella_industry_key_for reads it first and keeps the name match as the
---                             fallback (DB-6), so a copied or renamed industry keeps its rules.
+--                             fallback (DB-6), so a copied or renamed industry keeps those rules. CRM record
+--                             type presets (zella_apply_crm_preset) still match the industry name (open decision).
 --   industries.launch_state   not_launched (default) | pilot | launched, and industries.regulated (BIZ-8: healthcare,
 --                             dental, legal, financial services, insurance, childcare are backfilled true), separate
 --                             from "sensitive". Changed only by a Zella Voice owner with a reason, audited
@@ -80,11 +81,11 @@ declare s text; d text; known constant jsonb := '{
   "public.zella_industry_draft_open(uuid,integer)": "3a307670b1e8e4965b8d17ad84394d45",
   "public.zella_industry_key_lock()": "2aba15487dc0cebdeecf4e2137792a67",
   "public.zella_admin_industries_page(jsonb)": "8353f56a6427d1f871c21af4ecf065e0",
-  "public.zella_admin_industry_draft_diff(uuid)": "b0ed6d5be3fe4990a7623f7f20504971",
+  "public.zella_admin_industry_draft_diff(uuid)": "ab7c2393d747808ac98dffe97f7c3498",
   "public.zella_admin_industry_draft_save(uuid,jsonb,integer)": "7b4be2dc46ad9a791454cd76f8130dfa",
-  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)": "561ef2d2dfb71acd042d4e2f26775b12",
+  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)": "432df617618960f30feccbab9a86f786",
   "public.zella_admin_industry_safety_lines(uuid)": "fc75025e43ea62c195e5c388be35e2b7",
-  "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
+  "public.zella_admin_industry_publish(uuid,integer,text)": "0fa170bfab8e0d7adeb6cb255e032f0c",
   "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
   "public.zella_business_industry_version(uuid)": "6b69090316ae721482981fb010637ecc",
   "public.zella_industry_effective_config(uuid)": "91dbe96a9cc5a5c169ea0fb901e87529",
@@ -207,9 +208,13 @@ create table if not exists public.industry_version_evals (
   revision integer not null check (revision > 0),
   passed boolean not null,
   summary jsonb not null default '{}'::jsonb check (jsonb_typeof(summary) = 'object'),
-  recorded_at timestamptz not null default now()
+  recorded_at timestamptz not null default now(),
+  -- the order results were recorded in: taken after the draft lock, so it follows commit order for each draft
+  -- (recorded_at is the start of the recording transaction, which can be earlier than a result committed before it)
+  seq bigint generated always as identity
 );
-create index if not exists industry_version_evals_version_idx on public.industry_version_evals (version_id, revision, recorded_at desc);
+alter table public.industry_version_evals add column if not exists seq bigint generated always as identity;
+create index if not exists industry_version_evals_version_seq_idx on public.industry_version_evals (version_id, revision, seq desc);
 alter table public.industry_version_evals enable row level security;
 revoke all on public.industry_version_evals from anon, authenticated;
 comment on table public.industry_version_evals is 'Evaluation results recorded for an industry draft revision (zella_industry_draft_eval_record). Server only.';
@@ -559,7 +564,7 @@ begin
     v_sections := public.zella_industry_config_diff(pub.config, d.config);
     v_safety := exists (select 1 from jsonb_array_elements(v_sections) x where x ->> 'section' = 'safety_rules' and (x ->> 'changed')::boolean);
     v_changed := exists (select 1 from jsonb_array_elements(v_sections) x where (x ->> 'changed')::boolean);
-    select * into ev from public.industry_version_evals where version_id = d.id and revision = d.revision order by recorded_at desc, id limit 1;
+    select * into ev from public.industry_version_evals where version_id = d.id and revision = d.revision order by seq desc limit 1;
     -- businesses using each module the draft switches off (what they would lose on accepting it)
     select coalesce(jsonb_agg(jsonb_build_object('slug', s.slug, 'businesses',
              (select count(distinct bm.business_id) from public.business_modules bm
@@ -696,7 +701,8 @@ begin
     raise exception 'INVALID_INPUT';
   end if;
   if v_reason is null or length(v_reason) not between 10 and 500 then raise exception 'REASON_REQUIRED'; end if;
-  select regulated into v_regulated from public.industries where id = p_industry_id;
+  -- locked here (zella_industry_draft_open keeps the lock), so a status change can't make it regulated after the check
+  select regulated into v_regulated from public.industries where id = p_industry_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   if v_regulated and p_legal_review_confirmed is not true then raise exception 'LEGAL_REVIEW_REQUIRED'; end if;
 
@@ -807,7 +813,7 @@ begin
   select coalesce(jsonb_agg(x ->> 'section'), '[]'::jsonb) into v_changed from jsonb_array_elements(v_sections) x where (x ->> 'changed')::boolean;
   if v_changed = '[]'::jsonb then raise exception 'NO_CHANGE'; end if;
   if v_changed ? 'safety_rules' and public.zella_admin_role() is distinct from 'zella_owner' then raise exception 'OWNER_ONLY'; end if;
-  select * into ev from public.industry_version_evals where version_id = d.id and revision = d.revision order by recorded_at desc, id limit 1;
+  select * into ev from public.industry_version_evals where version_id = d.id and revision = d.revision order by seq desc limit 1;
   if ev.id is null then raise exception 'EVAL_REQUIRED'; end if;
   if not ev.passed then raise exception 'EVAL_FAILED'; end if;
 
@@ -816,8 +822,12 @@ begin
      set status = 'published', version_no = v_no, note = v_note, published_by = v_actor, published_at = now(), updated_at = now()
    where id = d.id;
 
+  -- every waiting update of this industry, and of any business now in it that still waits on its old industry's
+  -- version (it moved): one waiting update per business (business_industry_updates_one_available)
   update public.business_industry_updates set status = 'superseded', decided_at = now()
-   where industry_id = p_industry_id and status = 'available';
+   where status = 'available'
+     and (industry_id = p_industry_id
+          or business_id in (select b.id from public.businesses b where b.industry_id = p_industry_id and b.cancelled_at is null));
   get diagnostics v_superseded = row_count;
   insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version)
   select b.id, p_industry_id, d.id,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
@@ -46,19 +46,28 @@ export default function IndustryRecords({ industryId, industryName, onDirtyChang
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // an answer that arrives after this editor closed (another industry chosen) is never reported for the new one
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       const d = await callOwnerFunction("industry_records_get", { industryId });
+      if (!mounted.current) return;
       setData(d);
       setTypes(withEditState(d.types));
-      onState?.({ types: d.types.length, usesGeneral: Boolean(d.usesGeneral) });
+      onState?.({ id: industryId, types: d.types.length, usesGeneral: Boolean(d.usesGeneral) });
     } catch (err) {
+      if (!mounted.current) return;
       setError(friendlyError(err));
-      onState?.({ failed: true });
+      onState?.({ id: industryId, failed: true });
     } finally {
-      setLoading(false);
+      if (mounted.current) setLoading(false);
     }
   }, [industryId, onState]);
 

@@ -5,7 +5,8 @@
 --     but the version 1 baselines this file made; once a draft, a published version, an evaluation result or an
 --     "update available" record exists, all three are kept, with their rows, and a notice says so.
 --   - industries.key, launch_state and regulated are dropped only while they hold the values this file backfilled
---     (no owner status change in the audit log, every key equal to today's name mapping); otherwise they are kept.
+--     (no owner status change in the audit log, every launch state not_launched, every regulated flag as backfilled
+--     from the key, every key equal to today's name mapping); otherwise they are kept.
 -- Audit rows are never touched. Safe to run twice. Industry saves then go only through the edge action industry_save.
 begin;
 set local client_min_messages = warning;
@@ -19,11 +20,11 @@ declare s text; known constant jsonb := '{
   "public.zella_industry_draft_open(uuid,integer)": "3a307670b1e8e4965b8d17ad84394d45",
   "public.zella_industry_key_lock()": "2aba15487dc0cebdeecf4e2137792a67",
   "public.zella_admin_industries_page(jsonb)": "8353f56a6427d1f871c21af4ecf065e0",
-  "public.zella_admin_industry_draft_diff(uuid)": "b0ed6d5be3fe4990a7623f7f20504971",
+  "public.zella_admin_industry_draft_diff(uuid)": "ab7c2393d747808ac98dffe97f7c3498",
   "public.zella_admin_industry_draft_save(uuid,jsonb,integer)": "7b4be2dc46ad9a791454cd76f8130dfa",
   "public.zella_admin_industry_safety_lines(uuid)": "fc75025e43ea62c195e5c388be35e2b7",
-  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)": "561ef2d2dfb71acd042d4e2f26775b12",
-  "public.zella_admin_industry_publish(uuid,integer,text)": "cf5acba48cdf0b6ddf53300403362f28",
+  "public.zella_admin_industry_safety_lines_save(uuid,text,integer,integer,text,boolean)": "432df617618960f30feccbab9a86f786",
+  "public.zella_admin_industry_publish(uuid,integer,text)": "0fa170bfab8e0d7adeb6cb255e032f0c",
   "public.zella_admin_industry_status_set(uuid,text,boolean,text,boolean,text)": "37eb07ec12c1be127cf6c1318fb8d9c0",
   "public.zella_industry_draft_eval_record(uuid,integer,boolean,jsonb)": "0a5d03501204630d351d167d4b44c767",
   "public.zella_business_industry_version(uuid)": "6b69090316ae721482981fb010637ecc",
@@ -111,7 +112,12 @@ begin
     end if;
   end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'key') then
+    -- the stored values themselves, not only the audit log (an audit row can be gone by retention): kept unless every
+    -- launch state is the default and every regulated flag is the one this file backfilled from the key
     if exists (select 1 from public.audit_logs where action = 'industry.status_changed')
+       or exists (select 1 from public.industries i
+                   where i.launch_state is distinct from 'not_launched'
+                      or i.regulated is distinct from coalesce(i.key in ('healthcare','dental','legal','financial_services','insurance','childcare'), false))
        or exists (select 1 from public.industries i
                    where i.key is distinct from (select k.key from public.industry_crm_presets k
                                                   where regexp_replace(lower(coalesce(i.name, '')), '[^a-z]', '', 'g') = any (k.match) order by k.key limit 1)) then

@@ -11,3 +11,7 @@ test("initials skip words that start with no letter or digit", () => {
   assert.equal(initialsOf("  "), "?");
   assert.equal(initialsOf(null), "?");
 });
+
+test("initials keep a whole character outside the basic plane", () => {
+  assert.equal(initialsOf("Beauty & \u{20BB7}\u91CE"), "B\u{20BB7}");
+});

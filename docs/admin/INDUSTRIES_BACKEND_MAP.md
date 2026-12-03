@@ -8,7 +8,7 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 
 | Table | Defined | Holds | Rule lives |
 |---|---|---|---|
-| `industries` | `sql/baseline/01_tables.sql:831` | name, slug, description, `is_active`; later `sensitive`, `booking_model` (`sql/zella_industry_data.sql`), `identity` (`sql/zella_industry_identity.sql`), **new** `key`, `launch_state`, `regulated` (`sql/zella_admin_industries.sql:96-117`) | DB: constraints; `key` set once (`industries_key_set_once`, line 127) |
+| `industries` | `sql/baseline/01_tables.sql:831` | name, slug, description, `is_active`; later `sensitive`, `booking_model` (`sql/zella_industry_data.sql`), `identity` (`sql/zella_industry_identity.sql`), **new** `key`, `launch_state`, `regulated` (`sql/zella_admin_industries.sql`) | DB: constraints; `key` set once (trigger `industries_key_set_once`) |
 | `industry_configurations` | `sql/baseline/01_tables.sql:860` | terminology (with `voice`), statuses, features, `automation_defaults`, `safety_rules` | Edge writes it (`industry_save`), not DB |
 | `industry_modules` | `sql/baseline/01_tables.sql:875` | modules offered per industry, `is_active` | Edge writes it; `zella_module_on` (`sql/zella_navigation.sql:33`) reads `is_active` live |
 | `industry_automation_defaults` | `sql/baseline/01_tables.sql:839` | old per-trigger defaults | seed only |
@@ -17,8 +17,8 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | `industry_crm_presets` | `sql/zella_industry_crm.sql:8` | record types, `match` (names) | Edge writes it (`industry_records_save`, `OPB/platform.ts:182`) |
 | `industry_message_policy` | `sql/zella_message_courtesy.sql:29` | message policy by `industry_key` | seed only, service role |
 | `message_templates` (industry scope) | `sql/baseline/01_tables.sql` | versioned templates | DB (`sql/zella_admin_templates_manage.sql`) |
-| **`industry_versions`** (new) | `sql/zella_admin_industries.sql:145` | drafts and published versions (config document) | DB |
-| **`industry_version_evals`** (new) | `sql/zella_admin_industries.sql:169` | evaluation results per draft revision | DB, server only |
+| **`industry_versions`** (new) | `sql/zella_admin_industries.sql` | drafts and published versions (config document) | DB |
+| **`industry_version_evals`** (new) | `sql/zella_admin_industries.sql` | evaluation results per draft revision | DB, server only |
 | **`business_industry_updates`** (new) | `sql/zella_admin_industries.sql` | "update available" per business: due date, who accepted, undo window | DB; members read their own |
 | **`business_industry_update_reminders`** (new) | `sql/zella_admin_industries.sql` | reminder records at 30, 14, 3 days left | DB; members read their own |
 | **`industry_safety_applications`** (new) | `sql/zella_admin_industries.sql` | safety lines applied to all, before and after | DB, server only |
@@ -27,7 +27,7 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 
 | Function | File:line | Who | Rule lives |
 |---|---|---|---|
-| `zella_industry_key_for(business)` | `sql/zella_industry_rule_list.sql:10`, replaced in `sql/zella_admin_industries.sql:131` | service role | DB: now `industries.key` first, name match as fallback |
+| `zella_industry_key_for(business)` | `sql/zella_industry_rule_list.sql:10`, replaced in `sql/zella_admin_industries.sql` | service role | DB: now `industries.key` first, name match as fallback |
 | `zella_industry_rule_list`, `zella_set_industry_rules` | `sql/zella_industry_rule_list.sql:22`, `:45` | admins, business owners | DB |
 | `zella_message_policy_for(business)` | `sql/zella_message_courtesy.sql:75` | service role | DB (reads the key) |
 | `zella_sensitive_industry(business)` | `sql/zella_call_content_privacy.sql:17`, `sql/zella_industry_data.sql` | members, server | DB |
@@ -37,21 +37,21 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | `zella_module_on(business, slug)` | `sql/zella_navigation.sql:33` | members | DB |
 | `zella_admin_industry_identity_save` | `sql/zella_industry_identity.sql:115` | platform.configure | DB, audited |
 | `zella_admin_industry_summary`, `zella_admin_happening_now` | `sql/zella_admin_industry_reads.sql:88`, `:144` | businesses.view | DB |
-| **`zella_admin_industries_page(p)`** | `sql/zella_admin_industries.sql:388` | businesses.view + MFA | DB |
-| **`zella_admin_industry_draft_diff(industry)`** | `:464` | businesses.view + MFA | DB |
-| **`zella_admin_industry_draft_save(industry, changes, expected)`** | `:522` | platform.configure + MFA | DB, audited in the same transaction |
+| **`zella_admin_industries_page(p)`** | `sql/zella_admin_industries.sql` | businesses.view + MFA | DB |
+| **`zella_admin_industry_draft_diff(industry)`** | `sql/zella_admin_industries.sql` | businesses.view + MFA | DB |
+| **`zella_admin_industry_draft_save(industry, changes, expected)`** | `sql/zella_admin_industries.sql` | platform.configure + MFA | DB, audited in the same transaction |
 | **`zella_admin_industry_safety_lines(industry)`** | `sql/zella_admin_industries.sql` (after the safety save) | businesses.view + MFA | DB |
-| **`zella_admin_industry_safety_lines_save(...)`** | `:602` | zella_owner + MFA | DB, audited |
-| **`zella_industry_draft_eval_record(draft, revision, passed, summary)`** | `:654` | service role only | DB, audited; not wired to a real run |
-| **`zella_admin_industry_publish(industry, expected, note)`** | `:676` | platform.configure + MFA; owner when safety lines change | DB, audited |
-| **`zella_admin_industry_status_set(...)`** | `:741` | zella_owner + MFA | DB, audited |
+| **`zella_admin_industry_safety_lines_save(...)`** | `sql/zella_admin_industries.sql` | zella_owner + MFA | DB, audited |
+| **`zella_industry_draft_eval_record(draft, revision, passed, summary)`** | `sql/zella_admin_industries.sql` | service role only | DB, audited; not wired to a real run |
+| **`zella_admin_industry_publish(industry, expected, note)`** | `sql/zella_admin_industries.sql` | platform.configure + MFA; owner when safety lines change | DB, audited |
+| **`zella_admin_industry_status_set(...)`** | `sql/zella_admin_industries.sql` | zella_owner + MFA | DB, audited |
 | **`zella_business_industry_update_accept` / `_undo`** | `sql/zella_admin_industries.sql` | the business's owner | DB, audited |
 | **`zella_admin_industry_update_accept` / `_undo`** | same | businesses.manage + MFA + reason | DB, audited |
 | **`zella_business_industry(business)`** | same | members, or businesses.view + MFA | DB |
 | **`zella_admin_industry_safety_apply_all`** | same | zella_owner + MFA, typed confirmation | DB, audited |
 | **`zella_industry_updates_due_batch(limit)`** + job `zella_industry_updates_due` (off) | same | service role | DB |
 | helpers `zella_business_industry_version`, `zella_industry_effective_config`, `zella_industry_update_apply`, `zella_industry_update_undo_apply` | same | nobody signed in | DB |
-| helpers `zella_industry_live_config`, `_version_baseline`, `_section_valid`, `_config_diff`, `_business_versions`, `_draft_open`, `_key_lock` | `:219-386`, `:119` | nobody signed in | DB |
+| helpers `zella_industry_live_config`, `_version_baseline`, `_section_valid`, `_config_diff`, `_business_versions`, `_draft_open`, `_key_lock` | `sql/zella_admin_industries.sql` | nobody signed in | DB |
 
 ## Edge actions (`owner-provision-business`)
 
@@ -64,16 +64,16 @@ edge function decides, which ARC-2 calls a defect. `OPB` = `web/supabase/functio
 | `industry_module_usage`, `industry_automation_defaults` | `OPB/config.ts:230`, `:354` | businesses.view | Edge reads |
 | `industry_records_get`, `industry_records_save` | `OPB/platform.ts:170`, `:182` | businesses.view, platform.configure | **Edge** writes `industry_crm_presets` |
 | `setup_save_terminology`, `setup_save_modules` | `OPB/index.ts:692`, `:714` | setup | Edge (per business) |
-| **`industry_page`** | `OPB/industries.ts:95` | businesses.view | DB (caller's client) |
-| **`industry_draft_diff`** | `OPB/industries.ts:115` | businesses.view | DB |
-| **`industry_draft_save`** | `OPB/industries.ts:119` | platform.configure | DB |
+| **`industry_page`** | `OPB/industries.ts` | businesses.view | DB (caller's client) |
+| **`industry_draft_diff`** | `OPB/industries.ts` | businesses.view | DB |
+| **`industry_draft_save`** | `OPB/industries.ts` | platform.configure | DB |
 | **`industry_safety_lines`** | `OPB/industries.ts` | businesses.view | DB |
-| **`industry_safety_lines_save`** | `OPB/industries.ts:146` | platform.configure (DB: owner) | DB |
-| **`industry_publish`** | `OPB/industries.ts:158` | platform.configure (DB: owner for safety) | DB |
+| **`industry_safety_lines_save`** | `OPB/industries.ts` | platform.configure (DB: owner) | DB |
+| **`industry_publish`** | `OPB/industries.ts` | platform.configure (DB: owner for safety) | DB |
 | **`business_industry`** | `OPB/industries.ts` | businesses.view | DB |
 | **`industry_update_accept`**, **`industry_update_undo`** | `OPB/industries.ts` | businesses.manage | DB |
 | **`industry_safety_apply_all`** | `OPB/industries.ts` | platform.configure (DB: owner) | DB |
-| **`industry_status_set`** | `OPB/industries.ts:167` | platform.configure (DB: owner) | DB |
+| **`industry_status_set`** | `OPB/industries.ts` | platform.configure (DB: owner) | DB |
 
 ## Still edge or seed only (next tasks)
 
