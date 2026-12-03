@@ -1,8 +1,8 @@
 -- Undoes sql/zella_business_clock.sql: puts back the 31 functions it replaced exactly as they were (production's of
 -- 2 Dec 2026), and drops the trigger zella_business_timezone_check and the functions zella_business_local_now,
--- zella_business_today, zella_business_moment and zella_business_timezone_trg. Only if every function is that file's
--- version or already back (otherwise ROLLBACK_DRIFT and nothing changes). No row is changed or deleted (DB-4): notices
--- already posted stay posted. Roll this back before sql/zella_contact_window.sql. Safe to run twice.
+-- zella_business_today, zella_business_moment, zella_business_timezone_trg and zella_performance_review_range. Only
+-- if every function is that file's version or already back (otherwise ROLLBACK_DRIFT and nothing changes). No row is
+-- changed or deleted (DB-4): notices already posted stay posted. Roll this back before sql/zella_contact_window.sql. Safe to run twice.
 begin;
 
 do $$
@@ -25,17 +25,17 @@ declare s text;
     "public.zella_spam_claim_work(integer)": "8cc8ff5ef8df890d3baecb70d39c8d63",
     "public.zella_spam_save_report(uuid,date,text,text)": "e581e6b54078e941600dd84384d052c2",
     "public.zella_check_kpis()": "e200a6de93df1d1eed532d63a10c49f8",
-    "public.zella_post_weekly_reviews()": "f4909d323cdbad49949434ebb1344937",
-    "public.zella_performance_review(uuid,integer)": "5ddc10e308a72a396d2c5b7344e7bf42",
+    "public.zella_post_weekly_reviews()": "b4e36939095e3d39039af7acb53aa0fb",
+    "public.zella_performance_review(uuid,integer)": "09a2c690652f6b526fac4b5a43d882ae",
     "public.zella_claim_notification_emails(integer)": "6be0e9f364b62a9f1057c588d0cdd566",
     "public.zella_send_gap_reports()": "0ebc658a7027d532a51b2f7d569d4008",
     "public.zella_check_setup_incomplete()": "f679c2985ee999a863efc82767a94d98",
     "public.zella_check_trials()": "1efa5063ca7fb33990eaab928f4ffad3",
     "public.zella_check_renewals()": "358640b779e2694e3c4fbe5921dab85c",
-    "public.zella_notify_message_failures()": "428a1d5c71fb59eeabab800a0470cf62",
+    "public.zella_notify_message_failures()": "64936b8335e9e3785fd7780468f28966",
     "public.zella_check_data_rights_due()": "7421b41314fd239d276c8241f0e721aa",
     "public.zella_remind_reconnects()": "b4310534375956e47079032b8d5374cc",
-    "public.zella_remind_integrations()": "8a95c3d2575c89820b32915a5543b378",
+    "public.zella_remind_integrations()": "7004e9f2d8434665055d196aee2ef1ad",
     "public.zella_store_lookup_begin(text,uuid,text,text)": "5356bf13c9212e29711f566c9bc6f530",
     "public.zella_run_schedule_group(text)": "d8d204d694f2626f2ad393affcff3ac7",
     "public.zella_admin_scheduler_health()": "d48abcf888e7fcc35e387969d1891c11"
@@ -44,7 +44,8 @@ declare s text;
     "public.zella_business_local_now(uuid,timestamp with time zone,uuid)": "1e6cecc6b430d323249e13e6dc98c139",
     "public.zella_business_today(uuid,uuid)": "8f848b77ad1c5a10cd9e6a6d3e923e41",
     "public.zella_business_moment(uuid,timestamp without time zone,uuid)": "bdf25c37b4200e1dafffda687bd5c3cf",
-    "public.zella_business_timezone_trg()": "4e1a66fd9d9ccf8f10cfcaa536e21824"
+    "public.zella_business_timezone_trg()": "4e1a66fd9d9ccf8f10cfcaa536e21824",
+    "public.zella_performance_review_range(uuid,timestamp with time zone,timestamp with time zone,integer)": "d7dcf958eeb2b1535174efe29de80b6e"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop
@@ -1059,6 +1060,7 @@ begin
 end $function$;
 
 drop trigger if exists zella_business_timezone_check on public.businesses;
+drop function if exists public.zella_performance_review_range(uuid, timestamptz, timestamptz, integer);
 drop function if exists public.zella_business_timezone_trg();
 drop function if exists public.zella_business_moment(uuid, timestamp, uuid);
 drop function if exists public.zella_business_today(uuid, uuid);

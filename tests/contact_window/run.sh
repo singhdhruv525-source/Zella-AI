@@ -58,7 +58,9 @@ if [ "${BEFORE:-}" != 1 ]; then
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
   t "migration: zella_contact_window_rollback refuses while a later change sits on top (ROLLBACK_DRIFT)" \
     "begin; create or replace function public.zella_contact_class(p_channel text, p_kind text) returns text language sql immutable as 'select ''service''::text'; commit; select 1" 1
-  ! run "$MRB" && ok "migration: ... and changes nothing" || bad "rollback drift not refused"
+  drifted=$(q "$FP"); err=$("${P[@]}" -f "$MRB" 2>&1); rc=$?
+  [ $rc -ne 0 ] && echo "$err" | grep -q 'ROLLBACK_DRIFT: public.zella_contact_class(text,text) has changed' && [ "$(q "$FP")" = "$drifted" ] \
+    && ok "migration: ... and changes nothing (every definition, owner and grant as before the refused rollback)" || bad "rollback drift not refused or changed something: $(echo "$err" | grep -m1 ERROR)"
   "$REPO/tests/lib/build_live.sh" $DB || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month; do run "$REPO/sql/$f.sql"; done
   run "$M" || { bad "final apply"; exit 1; }
@@ -403,10 +405,64 @@ t "closed for 4 months (full-day closures): zella_contact_next finds no time for
 # ---- review of PR #190: overlapping skips make one staff task
 m=$(task 61 welcome_new_customer sms); q "update public.followup_tasks set status = 'in_progress', attempts = 1 where id = '$m'" > /dev/null
 "${P[@]}" -c "begin; select public.zella_skip_followup_task('$m', 'no_allowed_time'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
-sleep 0.5
-q "select public.zella_skip_followup_task('$m', 'no_allowed_time')" > /dev/null; wait
+bg=$!; sleep 0.5
+"${P[@]}" -c "select public.zella_skip_followup_task('$m', 'no_allowed_time')" > /dev/null 2>&1; fg_rc=$?
+wait $bg; bg_rc=$?
+[ $fg_rc -eq 0 ] && [ $bg_rc -eq 0 ] && ok "two overlapping 'no_allowed_time' reports: both calls succeed" || bad "overlapping skips: exit codes foreground $fg_rc, background $bg_rc"
 t "two overlapping 'no_allowed_time' reports for one follow-up: one staff task, one skip" \
   "select (select count(*) from public.crm_tasks where entity_id = '$m' and kind = 'no_allowed_time') || '/' || status || '/' || outcome from public.followup_tasks where id = '$m'" "1/skipped/no_allowed_time"
+
+# ---- second review of PR #190: a business open 24/7 still closes on its closure days (COM-3 calls in opening hours)
+q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}4', '2027-01-20', '2027-01-20', 'Closed')" > /dev/null
+for c in call call_followup; do
+  t "$c: business open 24/7 with a full-day closure: due at noon that day waits for 08:00 the next morning" \
+    "select to_char(public.zella_contact_next('$c', '${B}4', '${K}41', timestamptz '2027-01-20 17:00+00') at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI')" "2027-01-21 08:00"
+done
+t "call: business open 24/7, the day before its closure: at once (08:00-21:00 still applies)" \
+  "select public.zella_contact_next('call', '${B}4', '${K}41', timestamptz '2027-01-19 17:00+00') = timestamptz '2027-01-19 17:00+00'" t
+t "call: business open 24/7, 21:30 the evening before its closure: the morning after the closure, never on the closed day" \
+  "select to_char(public.zella_contact_next('call', '${B}4', '${K}41', timestamptz '2027-01-20 02:30+00') at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI')" "2027-01-21 08:00"
+
+# ---- second review of PR #190: an automation's window only narrows 09:00-19:00 for service and marketing messages
+for c in service marketing; do
+  t "$c: an automation window of 06:00-20:00 is narrowed: 06:30 waits for 09:00" \
+    "select to_char(public.zella_contact_window('$c', '${B}1', '${K}11', timestamptz '2027-01-12 11:30+00', null, time '06:00', time '20:00') at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI')" "2027-01-12 09:00"
+  t "$c: ... and 19:30 waits for 09:00 the next morning" \
+    "select to_char(public.zella_contact_window('$c', '${B}1', '${K}11', timestamptz '2027-01-13 00:30+00', null, time '06:00', time '20:00') at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI')" "2027-01-13 09:00"
+done
+t "service: a window entirely before 09:00 (06:00-08:00) falls back to 09:00-19:00, never 06:00" \
+  "select to_char(public.zella_contact_window('service', '${B}1', '${K}11', timestamptz '2027-01-12 11:30+00', null, time '06:00', time '08:00') at time zone 'America/New_York', 'HH24:MI')" "09:00"
+
+# ---- second review of PR #190: the no-show follow-up text and email keep the automation's own window at claim
+q "update public.automations set trigger_config = jsonb_build_object('channel', 'sms', 'minutes_after', 15, 'window_start', '$WS', 'window_end', '$WE') where business_id = '${B}6' and trigger_type = 'no_show_follow_up'" > /dev/null
+for ch in sms email; do
+  q "update public.followup_tasks set status = 'cancelled' where business_id = '${B}6' and kind = 'no_show_follow_up' and status = 'pending'" > /dev/null
+  n=$(task 61 no_show_follow_up $ch); R=$(q "select public.zella_claim_followup_$([ $ch = sms ] && echo texts || echo emails)_base(50, array['no_show_follow_up'])")
+  t "no-show follow-up by $ch at claim: due now, outside the $WS-$WE window: not sent, moved to $WS" \
+    "select status || '/' || to_char(due_at at time zone '$DAY', 'HH24:MI') || '/' || (select count(*) from jsonb_array_elements('$R'::jsonb) x where x->>'task_id' = '$n') from public.followup_tasks where id = '$n'" "pending/$WS/0"
+done
+
+# ---- second review of PR #190: an entry offered again never keeps its old offer's text waiting
+q "update public.waitlist_entries set status = 'removed' where business_id = '${B}6' and status in ('waiting', 'offered');
+   update public.followup_tasks set status = 'cancelled' where business_id = '${B}6' and kind = 'waitlist_offer' and status in ('pending', 'in_progress')" > /dev/null
+e=$(q "insert into public.waitlist_entries (business_id, customer_id, title, duration_minutes, status) values ('${B}6', '${K}61', 'Re-offer', 30, 'waiting') returning id")
+q "select public.zella_offer_slot('${B}6', now() + interval '3 days', now() + interval '3 days 1 hour', null)" > /dev/null
+old=$(q "select id from public.followup_tasks where entity_ref = '$e' and kind = 'waitlist_offer' and status = 'pending'")
+q "update public.waitlist_entries set offer_expires_at = now() - interval '1 minute' where id = '$e'; select public.zella_expire_waitlist_offers()" > /dev/null
+q "select public.zella_offer_slot('${B}6', now() + interval '4 days', now() + interval '4 days 1 hour', null)" > /dev/null
+t "waitlist: an entry offered again: its expired offer's text is cancelled ('offer_replaced'), one text waits for the new offer" \
+  "select (select status || ':' || coalesce(outcome, '-') from public.followup_tasks where id = '$old') || '/' || (select count(*) from public.followup_tasks where entity_ref = '$e' and kind = 'waitlist_offer' and status = 'pending')
+     || '/' || (select status from public.waitlist_entries where id = '$e')" "cancelled:offer_replaced/1/offered"
+
+# ---- second review of PR #190: an offer whose slot starts while the claim waits for its lock is never handed over
+q "update public.waitlist_entries set status = 'removed' where business_id = '${B}6' and status in ('waiting', 'offered');
+   update public.followup_tasks set status = 'cancelled' where business_id = '${B}6' and kind = 'waitlist_offer' and status in ('pending', 'in_progress')" > /dev/null
+e=$(wle 6 61 'Starts soon' '2 seconds' '1 minute'); w=$(wlt 6 61 "$e")
+"${P[@]}" -c "begin; select 1 from public.waitlist_entries where id = '$e' for update; select pg_sleep(4); commit;" > /dev/null 2>&1 &
+bg=$!; sleep 0.5
+R=$(q "select public.zella_claim_followup_texts_base(50, array['waitlist_offer'])"); wait $bg
+t "waitlist offer whose slot starts while the claim waits for the offer's lock: skipped 'offer_no_longer_open', never sent" \
+  "select status || '/' || coalesce(outcome, '-') || '/' || (select count(*) from jsonb_array_elements('$R'::jsonb) x where x->>'task_id' = '$w') from public.followup_tasks where id = '$w'" "skipped/offer_no_longer_open/0"
 
 PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
   and p.proname in ('zella_subject_time_zone','zella_contact_class','zella_contact_next','zella_contact_window','zella_contact_no_time','zella_reminder_plan') and has_function_privilege(r, p.oid, 'execute')")

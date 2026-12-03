@@ -26,10 +26,10 @@ base
 M="$REPO/sql/zella_business_clock.sql"; MRB="$REPO/sql/rollback/zella_business_clock_rollback.sql"
 FP="select md5(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text))
       from pg_proc p where p.pronamespace = 'public'::regnamespace"
-NEW="select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_business_local_now', 'zella_business_today', 'zella_business_moment', 'zella_business_timezone_trg')"
+NEW="select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_business_local_now', 'zella_business_today', 'zella_business_moment', 'zella_business_timezone_trg', 'zella_performance_review_range')"
 if [ "${BEFORE:-}" != 1 ]; then
   before=$(q "$FP")
-  run "$M" && [ "$(q "$NEW")" = 4 ] && ok "migration: applies (4 functions and a trigger added, 31 replaced)" || { bad "apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
+  run "$M" && [ "$(q "$NEW")" = 5 ] && ok "migration: applies (5 functions and a trigger added, 31 replaced)" || { bad "apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
   after=$(q "$FP")
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: a second run changes nothing (DB-2)" || bad "second apply"
   err=$("${P[@]}" -f "$REPO/sql/rollback/zella_contact_window_rollback.sql" 2>&1); rc=$?
@@ -38,7 +38,9 @@ if [ "${BEFORE:-}" != 1 ]; then
     && ok "migration: the rollback puts back every function exactly (md5 of every public function) and drops the trigger (DB-4)" || bad "rollback: $("${P[@]}" -f "$MRB" 2>&1 | grep -m1 ERROR)"
   run "$MRB" && [ "$(q "$FP")" = "$before" ] && ok "migration: the rollback runs twice" || bad "second rollback"
   "${P[@]}" -c "create or replace function public.zella_send_gap_reports() returns integer language sql as 'select 0'" > /dev/null
-  ! run "$M" && [ "$(q "$NEW")" = 0 ] && ok "migration: a drifted zella_send_gap_reports stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused"
+  drifted=$(q "$FP"); err=$("${P[@]}" -f "$M" 2>&1); rc=$?
+  [ $rc -ne 0 ] && echo "$err" | grep -q 'VERSION_MISMATCH: public.zella_send_gap_reports() is not the version' && [ "$(q "$FP")" = "$drifted" ] && [ "$(q "$NEW")" = 0 ] \
+    && ok "migration: a drifted zella_send_gap_reports stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused or something changed: $(echo "$err" | grep -m1 ERROR)"
   "$REPO/tests/lib/build_live.sh" $DB || exit 1; base
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
 fi
@@ -61,9 +63,11 @@ q "create or replace function public.zella_business_local_now(p_business uuid, p
    language sql stable security definer set search_path = public as \$\$
      select (case when p_at = now() then coalesce(nullif(current_setting('ztest.now', true), '')::timestamptz, now()) else p_at end)
             at time zone public.zella_subject_time_zone(p_business, p_location) \$\$" > /dev/null
-# the notices a job posted in this run are stamped with the test's instant (created_at is the real clock's)
-STAMP="update public.staff_notifications set created_at = current_setting('ztest.now')::timestamptz where created_at between now() - interval '10 minutes' and now() + interval '1 minute'"
-run_at() { echo "set ztest.now = '$1+00'; select public.$2(); $STAMP;"; }
+# the notices a job posted in this run are stamped with the test's instant (created_at is the real clock's): SEEN keeps
+# the notices that existed before the run, so only the new ones are stamped, whatever the real date is
+SEEN="drop table if exists zseen; create temp table zseen as select id from public.staff_notifications;"
+STAMP="update public.staff_notifications set created_at = current_setting('ztest.now')::timestamptz where id not in (select id from zseen)"
+run_at() { echo "$SEEN set ztest.now = '$1+00'; select public.$2(); $STAMP;"; }
 # as <owner n> <instant> <sql>: a signed-in owner of business n, at that instant
 as() { "${P[@]}" -c "begin; set local ztest.now = '$2+00'; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated; $3; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | tail -1; }
@@ -135,6 +139,12 @@ q "delete from public.staff_notifications where kind = 'weekly_review'; delete f
    ('${B}1', 'inbound', 'completed', timestamptz '2027-11-01 04:30+00'), ('${B}1', 'inbound', 'completed', timestamptz '2027-11-01 03:30+00')" > /dev/null
 t "weekly review, fall-back week: Monday 8 Nov 00:00 EST (05:00Z) covers from Monday 1 Nov 00:00 EDT (04:00Z): 169 hours" \
   "set ztest.now = '2027-11-08 05:00+00'; select public.zella_post_weekly_reviews(); select split_part(body, ' ', 1) from public.staff_notifications where business_id = '${B}1' and kind = 'weekly_review'" 1
+q "delete from public.staff_notifications where kind = 'weekly_review'; delete from public.calls where business_id = '${B}1' and status = 'completed';
+   insert into public.calls (business_id, direction, status, created_at) values
+   ('${B}1', 'inbound', 'completed', timestamptz '2027-01-18 05:15+00'), ('${B}1', 'inbound', 'completed', timestamptz '2027-01-18 05:20+00'),
+   ('${B}1', 'inbound', 'completed', timestamptz '2027-01-25 05:15+00')" > /dev/null
+t "weekly review run at 00:30 on Monday 25 Jan: the completed week, Monday 18 Jan 00:00 to 25 Jan 00:00 local: both calls at 00:15 and 00:20 on the 18th, not 00:15 on the 25th" \
+  "set ztest.now = '2027-01-25 05:30+00'; select public.zella_post_weekly_reviews(); select split_part(body, ' ', 1) from public.staff_notifications where business_id = '${B}1' and kind = 'weekly_review'" 2
 # knowledge gap report: Monday 08:00 local
 q "insert into public.knowledge_gaps (business_id, question, question_key) select ('${B}' || n)::uuid, 'Do you park?', 'park' from generate_series(1, 3) n" > /dev/null
 t "knowledge gap report (zella_send_gap_reports) at Monday 13:00Z: New York's 08:00 only" "set ztest.now = '2027-01-18 13:00+00'; select public.zella_send_gap_reports(); $NOTE 'knowledge_report'" 1
@@ -142,24 +152,38 @@ t "knowledge gap report: not on a Tuesday 08:00" "set ztest.now = '2027-01-19 14
 t "knowledge gap report at Monday 14:00Z and 16:00Z: Chicago, then Los Angeles" \
   "set ztest.now = '2027-01-18 14:00+00'; select public.zella_send_gap_reports(); set ztest.now = '2027-01-18 16:00+00'; select public.zella_send_gap_reports(); $NOTE 'knowledge_report'" 123
 # owner notices: 08:00 local
-q "insert into public.sms_messages (business_id, direction, status) select ('${B}' || n)::uuid, 'outbound', 'failed' from generate_series(1, 3) n" > /dev/null
+q "insert into public.sms_messages (business_id, direction, status, created_at) select ('${B}' || n)::uuid, 'outbound', 'failed', timestamp '2027-01-11 12:00' at time zone (array['America/New_York','America/Chicago','America/Los_Angeles'])[n] from generate_series(1, 3) n" > /dev/null
 t "failed messages notice (zella_notify_message_failures) at 13:00Z: New York's 08:00 only (was 23:00 EST)" "set ztest.now = '2027-01-12 13:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 1
 t "failed messages notice at 03:00Z (the old daily 04:00 UTC run would be 23:00 EST): nobody" "set ztest.now = '2027-01-13 04:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 1
 t "failed messages notice at 14:00Z and 16:00Z: Chicago, then Los Angeles" \
   "set ztest.now = '2027-01-12 14:00+00'; select public.zella_notify_message_failures(); set ztest.now = '2027-01-12 16:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 123
+# fall back: the 08:00 runs on 6 and 7 Nov 2027 are 25 hours apart; a failure at 08:30 EDT on the 6th is in the 7th's notice
+q "delete from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed';
+   insert into public.sms_messages (business_id, direction, status, created_at) values
+     ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 11:30+00')" > /dev/null
+t "failed messages notice, fall-back week: 08:00 EST on 7 Nov counts from 08:00 EDT on the 6th (25 hours): the 08:30 EDT failure is in, the 07:30 EDT one was the 6th's" \
+  "set ztest.now = '2027-11-07 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
 q "update public.businesses set onboarding_status = 'business_info', created_at = now() - interval '10 days' where id in ('${B}1','${B}2','${B}3')" > /dev/null
 t "setup incomplete notice (zella_check_setup_incomplete) at 14:00Z: Chicago's 08:00 only" "set ztest.now = '2027-01-12 14:00+00'; select public.zella_check_setup_incomplete(); $NOTE 'setup_incomplete'" 2
 q "update public.businesses set onboarding_status = 'active' where id in ('${B}1','${B}2','${B}3')" > /dev/null
-t "integration reminder (zella_remind_integrations) at Monday 16:00Z: Los Angeles's 08:00 only; brand in full (NN-12)" \
-  "set ztest.now = '2027-01-18 16:00+00'; select public.zella_remind_integrations(); select string_agg(right(business_id::text, 1) || ':' || (body like 'Zella Voice works best%')::text, '') from public.staff_notifications where business_id in ('${B}1','${B}2','${B}3') and kind = 'integration_reminder'" "3:true"
+IRN="select coalesce(string_agg(right(business_id::text, 1) || ':' || (body like 'Zella Voice works best%')::text, '' order by business_id), '-') from public.staff_notifications where business_id in ('${B}1','${B}2','${B}3') and kind = 'integration_reminder'"
+t "integration reminder (zella_remind_integrations) at Monday 12:00Z: nobody yet (New York is at 07:00)" "$(run_at '2027-01-18 12:00' zella_remind_integrations) $IRN" "-"
+t "integration reminder at Monday 13:00Z: New York's 08:00 only; brand in full (NN-12)" "$(run_at '2027-01-18 13:00' zella_remind_integrations) $IRN" "1:true"
+t "integration reminder at Monday 16:00Z: Chicago (10:00) and Los Angeles (08:00) too; New York not again" "$(run_at '2027-01-18 16:00' zella_remind_integrations) $IRN" "1:true2:true3:true"
 # once per the business's own week: Los Angeles on Monday 8 Mar 2027 (08:00 PST, 16:00Z) and Monday 15 Mar (08:00 PDT,
 # 15:00Z, 167 hours later, after the clocks change): both weeks get their reminder; a second run in a week doesn't
 IRSTAMP="update public.staff_notifications set created_at = current_setting('ztest.now')::timestamptz
-          where business_id = '${B}3' and kind = 'integration_reminder' and created_at between now() - interval '10 minutes' and now() + interval '1 minute'"
+          where kind = 'integration_reminder' and id not in (select id from zseen)"
 q "update public.staff_notifications set created_at = timestamptz '2027-01-18 16:00+00' where business_id = '${B}3' and kind = 'integration_reminder'" > /dev/null   # the one above, at its instant
-t "integration reminder: Monday 8 Mar, 08:00 PST in Los Angeles: sent" "set ztest.now = '2027-03-08 16:00+00'; select public.zella_remind_integrations(); $IRSTAMP; select count(*) from public.staff_notifications where business_id = '${B}3' and kind = 'integration_reminder' and created_at = timestamptz '2027-03-08 16:00+00'" 1
-t "integration reminder: the next Monday, 08:00 PDT (167 hours later): sent again, its own week" "set ztest.now = '2027-03-15 15:00+00'; select public.zella_remind_integrations(); $IRSTAMP; select count(*) from public.staff_notifications where business_id = '${B}3' and kind = 'integration_reminder' and created_at = timestamptz '2027-03-15 15:00+00'" 1
+t "integration reminder: Monday 8 Mar, 08:00 PST in Los Angeles: sent" "$SEEN set ztest.now = '2027-03-08 16:00+00'; select public.zella_remind_integrations(); $IRSTAMP; select count(*) from public.staff_notifications where business_id = '${B}3' and kind = 'integration_reminder' and created_at = timestamptz '2027-03-08 16:00+00'" 1
+t "integration reminder: the next Monday, 08:00 PDT (167 hours later): sent again, its own week" "$SEEN set ztest.now = '2027-03-15 15:00+00'; select public.zella_remind_integrations(); $IRSTAMP; select count(*) from public.staff_notifications where business_id = '${B}3' and kind = 'integration_reminder' and created_at = timestamptz '2027-03-15 15:00+00'" 1
 t "integration reminder: a second run in the same local week sends nothing" "set ztest.now = '2027-03-15 15:30+00'; select public.zella_remind_integrations()" 0
+# a failed or missed Monday 08:00 run is made up later in the same local week, in the business's daytime (08:00-20:59)
+IR3="select count(*) from public.staff_notifications where business_id = '${B}3' and kind = 'integration_reminder' and created_at = current_setting('ztest.now')::timestamptz"
+t "integration reminder: Monday 22 Mar at 07:00 PDT in Los Angeles: not yet" "$SEEN set ztest.now = '2027-03-22 14:00+00'; select public.zella_remind_integrations(); $IRSTAMP; $IR3" 0
+t "integration reminder: the 08:00 run failed; at 09:00 PDT the week's reminder is still sent" "$SEEN set ztest.now = '2027-03-22 16:00+00'; select public.zella_remind_integrations(); $IRSTAMP; $IR3" 1
+t "integration reminder: a week whose Monday was missed: Tuesday 03:00 PDT, the business's night: not sent" "$SEEN set ztest.now = '2027-03-30 10:00+00'; select public.zella_remind_integrations(); $IRSTAMP; $IR3" 0
+t "integration reminder: ... Tuesday 09:00 PDT: sent, once that week" "$SEEN set ztest.now = '2027-03-30 16:00+00'; select public.zella_remind_integrations(); $IRSTAMP; $IR3" 1
 for f in zella_check_trials zella_check_renewals zella_check_data_rights_due zella_remind_reconnects; do
   t "$f: acts only in the business's own 08:00 (its loop reads zella_business_local_now)" \
     "select count(*) from pg_proc where proname = '$f' and prosrc ~ 'extract\(hour from public.zella_business_local_now\([a-z_.]+\)\) = 8'" 1
@@ -193,11 +217,17 @@ t "scheduler: the business-hour jobs run hourly and no longer in the daily or we
     where position('''' || j || '''' in split_part(split_part(d, 'when ''hourly''', 2), 'when ''daily''', 1)) > 0
       and position('''' || j || '''' in split_part(split_part(d, 'when ''daily''', 2), 'when ''weekly''', 1)) = 0
       and position('''' || j || '''' in split_part(split_part(d, 'when ''weekly''', 2), 'else', 1)) = 0" 10
-t "scheduler: every hourly job runs without failing" "select count(*) from jsonb_each_text(public.zella_run_schedule_group('hourly')) where value <> 'ok'" 0
-t "scheduler: the daily and weekly groups still run" "select count(*) from jsonb_each_text(public.zella_run_schedule_group('daily') || public.zella_run_schedule_group('weekly')) where value <> 'ok'" 0
+# each group's result names every job of its list (read from zella_run_schedule_group itself), each with 'ok'
+GJ() { echo "select (select count(*) from jsonb_each_text(public.zella_run_schedule_group('$1')) where value = 'ok') || '/' || (select count(*) from jsonb_each_text(public.zella_run_schedule_group('$1')))
+  || '/' || (select count(distinct m[1]) from ($G) g(d), regexp_matches(split_part(split_part(d, 'when ''$1''', 2), 'when ''', 1), '''(zella_[a-z_]+)''', 'g') m)"; }
+t "scheduler: every hourly job runs without failing (all 28 named, each 'ok')" "$(GJ hourly)" "28/28/28"
+t "scheduler: the ten business-hour jobs are among the hourly results, each 'ok'" \
+  "select count(*) from jsonb_each_text(public.zella_run_schedule_group('hourly')) where value = 'ok' and key in ('zella_check_kpis','zella_check_setup_incomplete','zella_check_trials','zella_check_renewals','zella_notify_message_failures','zella_check_data_rights_due','zella_remind_reconnects','zella_post_weekly_reviews','zella_remind_integrations','zella_send_gap_reports')" 10
+t "scheduler: the daily group still runs (all 14 named, each 'ok')" "$(GJ daily)" "14/14/14"
+t "scheduler: the weekly group still runs (its one job, 'ok')" "$(GJ weekly)" "1/1/1"
 
 PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
-  and p.proname in ('zella_business_local_now','zella_business_today','zella_business_moment','zella_business_timezone_trg') and has_function_privilege(r, p.oid, 'execute')")
+  and p.proname in ('zella_business_local_now','zella_business_today','zella_business_moment','zella_business_timezone_trg','zella_performance_review_range') and has_function_privilege(r, p.oid, 'execute')")
 [ "$PRIV" = 0 ] && ok "signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "execute grants: $PRIV"
 echo "$passes passed, $fails failed"
 [ $fails -eq 0 ]
