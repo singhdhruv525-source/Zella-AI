@@ -13,7 +13,8 @@
 --   zella_billing_read_only(business) -> boolean (internal): that moment has come.
 --   zella_read_only_guard (trigger, before insert, update or delete) on the main CRM tables: customers, appointments,
 --     crm_records, crm_tasks, callbacks, quotes, blocked_times, knowledge_items. A signed in person who isn't an active
---     Zella Voice admin, writing to a read only business, is refused with READ_ONLY_NONPAYMENT. Not refused:
+--     Zella Voice admin, writing to a read only business, is refused with READ_ONLY_NONPAYMENT. An update that moves a
+--     row to another business is refused when either the old or the new business is read only. Not refused:
 --       - reads and exports (no write);
 --       - writes with no signed in person: the AI receptionist, provider webhooks, workers, customer links (REL-3,
 --         BIL-5: calls keep being answered and booked);
@@ -24,8 +25,15 @@
 --     templates, staff, resources, records' child tables, conversations and settings.
 -- Codes: READ_ONLY_NONPAYMENT. Version guard (DB-3): each function absent or this file's version, otherwise
 -- VERSION_MISMATCH. Nothing existing is replaced. Safe to run twice.
--- Before applying, count the businesses it reaches at once:
---   select count(*) from businesses b where public.zella_billing_read_only(b.id);
+-- Before applying, count the businesses it reaches at once (this query needs only what exists before the file; it
+-- gives the same count as select count(*) from businesses b where public.zella_billing_read_only(b.id) after it):
+--   select count(*) from (select distinct on (business_id) business_id, status, provider, past_due_since
+--       from public.subscriptions order by business_id, created_at desc, id desc) s
+--    where s.status in ('past_due', 'grace_period', 'paused_nonpayment') and s.past_due_since is not null
+--      and s.past_due_since + make_interval(days => case when s.provider = 'stripe'
+--            then least(greatest(coalesce((public.zella_setting('billing_rules', '{}'::jsonb) ->> 'read_only_after_days')::int, 3), 0),
+--                       coalesce((public.zella_setting('billing_rules', '{}'::jsonb) ->> 'pause_after_days')::int, 5))
+--            else (public.zella_setting('payment_grace_days', '7'))::text::integer end) <= now();
 -- Verify: tests/billing_read_only/run.sh. Rollback: sql/rollback/zella_billing_read_only_rollback.sql (drops the
 -- triggers and functions; no data is touched). Needs the owner's approval before it is applied to production.
 begin;
@@ -35,7 +43,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_billing_read_only_at(uuid)": "b4fbf0ac5f88e89113a1d31f005c2e65",
     "public.zella_billing_read_only(uuid)": "bbc760b4b1f2b69463e48b625b5546a5",
-    "public.zella_read_only_guard()": "68e5557c67f680d29569b224e922afbf"
+    "public.zella_read_only_guard()": "7095db7d0be07632ec9105f48723375c"
   }';
 begin
   if to_regprocedure('public.zella_setting(text,jsonb)') is null or to_regclass('public.subscriptions') is null
@@ -77,7 +85,11 @@ begin
   -- no signed in person: the AI receptionist, webhooks, workers and customer links keep working (REL-3, BIL-5)
   if auth.uid() is null then return case when tg_op = 'DELETE' then old else new end; end if;
   if tg_op = 'DELETE' then v_biz := old.business_id; else v_biz := new.business_id; end if;
-  if not public.zella_billing_read_only(v_biz) then return case when tg_op = 'DELETE' then old else new end; end if;
+  -- an update that moves a row to another business changes the old business's data too: both are checked
+  if not public.zella_billing_read_only(v_biz)
+     and not (tg_op = 'UPDATE' and old.business_id is distinct from new.business_id and public.zella_billing_read_only(old.business_id)) then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
   if exists (select 1 from public.platform_admins pa where pa.user_id = auth.uid() and pa.is_active) then
     return case when tg_op = 'DELETE' then old else new end;
   end if;

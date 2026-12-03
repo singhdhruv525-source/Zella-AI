@@ -22,12 +22,15 @@
 --   zella_number_move_guard (trigger, before update of business_id on business_phone_numbers): a number changes business
 --     only inside zella_admin_number_assign (a transaction-local marker naming that number), and only within the
 --     receiving plan's limit. So the server key, a future edge action or a hand-written update can't move it silently.
+--   zella_number_capacity_lock (trigger, before insert or update of status or business_id): an active number added,
+--     switched on or moved in waits for a per-business lock first, so two changes at once can't both pass the
+--     receiving plan's limit (zella_number_move_guard and the existing zella_phone_capacity_trg run after it).
 -- Who: signed in platform admins with the permission and a two step sign in (zella_admin_require, zella_mfa_satisfied);
 -- business members never pass; not callable signed out (SEC-5, SEC-6, SEC-9).
 -- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Safe to run twice.
--- Verify: tests/admin_numbers/run.sh. Rollback: sql/rollback/zella_admin_numbers_rollback.sql (drops the trigger and the
--- three functions; keeps every number and audit row). Deploy order: apply this, then owner-provision-business (its
+-- Verify: tests/admin_numbers/run.sh. Rollback: sql/rollback/zella_admin_numbers_rollback.sql (drops the two triggers and
+-- the four functions; keeps every number and audit row). Deploy order: apply this, then owner-provision-business (its
 -- number_assign answers NOT_INSTALLED until this is applied, and never falls back to the old direct write).
 -- Needs the owner's approval before it is applied to production.
 begin;
@@ -37,7 +40,8 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_admin_business_limits(uuid)": "8b574d059b9d843e65e05bb8626b6462",
     "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text)": "b69a7fccabf696873b04f53cdac26dee",
-    "public.zella_number_move_guard()": "c146de8f5f67a4d964aa0ccb9ce50be1"
+    "public.zella_number_move_guard()": "c146de8f5f67a4d964aa0ccb9ce50be1",
+    "public.zella_number_capacity_lock()": "1cb14ea15770e76aad34c7865774ae49"
   }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
@@ -83,6 +87,21 @@ begin
        'status', case when v_seat_limit is null then 'no_limit' when (v_used ->> 'team_members')::numeric < v_seat_limit then 'within'
                       when (v_used ->> 'team_members')::numeric = v_seat_limit then 'at_limit' else 'over_limit' end));
 end $$;
+
+-- Capacity changes queue per receiving business: an active number added, switched on or moved in takes a lock on that
+-- business until commit, before the limit checks run (this trigger's name sorts first, so it fires before
+-- zella_number_move_guard and zella_phone_capacity_trg). Two changes at once can't both pass the plan limit.
+create or replace function public.zella_number_capacity_lock()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'active' then
+    perform pg_advisory_xact_lock(hashtextextended('zella_phone_capacity:' || new.business_id::text, 0));
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_number_capacity_lock on public.business_phone_numbers;
+create trigger zella_number_capacity_lock before insert or update of status, business_id on public.business_phone_numbers
+  for each row execute function public.zella_number_capacity_lock();
 
 -- A number changes business only through zella_admin_number_assign, and only within the receiving plan's limit.
 create or replace function public.zella_number_move_guard()
@@ -160,7 +179,7 @@ begin
                             'before', v_before, 'after', v_after, 'transferred', n.id is not null and n.business_id <> p_business_id);
 end $$;
 
-revoke all on function public.zella_number_move_guard() from public, anon, authenticated;
+revoke all on function public.zella_number_move_guard(), public.zella_number_capacity_lock() from public, anon, authenticated;
 revoke all on function public.zella_admin_business_limits(uuid), public.zella_admin_number_assign(uuid, text, text, text, uuid, text, text) from public, anon;
 grant execute on function public.zella_admin_business_limits(uuid), public.zella_admin_number_assign(uuid, text, text, text, uuid, text, text)
   to authenticated, service_role;

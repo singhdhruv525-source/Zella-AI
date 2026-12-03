@@ -71,7 +71,13 @@ M=$(st $BM)
 q "update public.subscriptions set past_due_since = now() - interval '4 days' where business_id = '$BD'" > /dev/null
 D=$(st $BD)
 [ "$(echo "$D" | jq -r '.read_only.active')" = true ] && [ "$(echo "$D" | jq -r '[.next[].step] | join(",")')" = "paused_nonpayment,person_decides" ] && ok "D at 4 days: read only now, said as current, not as next" || bad "D active: $D"
-q "update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BD'" > /dev/null
+# a grace end recorded on the subscription never moves grace_ends_at away from the read only date in the same answer
+q "update public.subscriptions set grace_period_end_at = now() + interval '20 days' where business_id = '$BD'" > /dev/null
+D=$(st $BD)
+[ "$(echo "$D" | jq -r '.grace_ends_at')" = "$(echo "$D" | jq -r '.read_only.since')" ] && [ "$(echo "$D" | jq -r '.grace_end_source')" = computed ] \
+  && [ "$(q "select '$(echo "$D" | jq -r .subscription.grace_period_end_at)'::timestamptz > now() + interval '19 days'")" = t ] \
+  && ok "D with a recorded grace end: grace_ends_at is still the read only date; the recorded one stays on the subscription" || bad "D recorded grace: $(echo "$D" | jq -c '{grace_ends_at, grace_end_source, read_only}')"
+q "update public.subscriptions set past_due_since = now() - interval '2 days', grace_period_end_at = null where business_id = '$BD'" > /dev/null
 N=$(st $BN)
 [ "$(echo "$N" | jq -r .subscription)" = null ] && [ "$(echo "$N" | jq -r .plan)" = null ] && [ "$(echo "$N" | jq -r '.next | length')" = 0 ] && ok "N: no plan and no subscription, said as nothing" || bad "N: $N"
 [ "$(st $BS 4)" = NOT_ALLOWED ] && ok "businesses.view without billing.view can't read billing" || bad "support read"

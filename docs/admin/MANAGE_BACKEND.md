@@ -255,8 +255,9 @@ Answer:
 
 Show `false` as "Won't happen automatically while payments are off".
 
-`grace_ends_at` is when the business becomes read only. `grace_end_source` is `recorded` (stored on the subscription)
-or `computed` (from the rule).
+`grace_ends_at` is when the business becomes read only, always the same moment as `read_only.since`. `grace_end_source`
+is `computed` (from the rule) or null when the business isn't past due. A grace end the provider recorded on the
+subscription stays in `subscription.grace_period_end_at` and never replaces it.
 
 **What read only means (A3, `sql/zella_billing_read_only.sql`):** the business's people can sign in, read and export.
 Their writes to customers, appointments, records, tasks, callbacks, quotes, blocked times and knowledge are refused

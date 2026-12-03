@@ -8,7 +8,7 @@ declare s text; t text;
   owned constant jsonb := '{
     "public.zella_billing_read_only_at(uuid)": "b4fbf0ac5f88e89113a1d31f005c2e65",
     "public.zella_billing_read_only(uuid)": "bbc760b4b1f2b69463e48b625b5546a5",
-    "public.zella_read_only_guard()": "68e5557c67f680d29569b224e922afbf"
+    "public.zella_read_only_guard()": "7095db7d0be07632ec9105f48723375c"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop

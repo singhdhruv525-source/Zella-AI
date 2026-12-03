@@ -4,6 +4,7 @@
 #   zella_admin_number_assign     the manual assign, in the database: a number of another business moves only with a
 #                                 transfer reason, under the plan limit, audited in the same transaction (telephony.manage)
 #   zella_number_move_guard       a trigger: no write moves a number to another business without that function
+#   zella_number_capacity_lock    a trigger: capacity changes queue per receiving business, so two at once can't pass the limit
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). No provider is called. Fake data only (SEC-4).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,7 +17,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 F="$REPO/sql/zella_admin_numbers.sql"; RB="$REPO/sql/rollback/zella_admin_numbers_rollback.sql"
 U=c8000000-0000-0000-0000-00000000000
 . "$REPO/tests/lib/admin_as.sh"
-state() { echo "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_admin_business_limits','zella_admin_number_assign','zella_number_move_guard')")/$(q "select count(*) from pg_trigger where tgname = 'zella_number_move_guard'")"; }
+state() { echo "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_admin_business_limits','zella_admin_number_assign','zella_number_move_guard','zella_number_capacity_lock')")/$(q "select count(*) from pg_trigger where tgname in ('zella_number_move_guard','zella_number_capacity_lock')")"; }
 
 # people: 1 a Zella Voice owner, 2 support with businesses.view only, 3 business A's owner (a member, not an admin),
 # 4 operations with telephony.manage and businesses.view
@@ -42,8 +43,8 @@ NB=$(q "select id from public.business_phone_numbers where e164 = '+15550102001'
 # the gap itself: the server key can move B's number to A with a plain update, nothing stops or records it
 q "begin; update public.business_phone_numbers set business_id = '$BA' where id = '$NB'; rollback" > /dev/null 2>&1 && ok "before: a plain update moves a live number to another business" || bad "before: the move was already refused"
 
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 3/1 ] && ok "applies (three functions, one trigger)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 3/1 ] && ok "applies again (idempotent)" || bad "second apply"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 4/2 ] && ok "applies (four functions, two triggers)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 4/2 ] && ok "applies again (idempotent)" || bad "second apply"
 
 # ---- limits
 lim() { as "${2:-1}" "select public.zella_admin_business_limits('$1') #>> '{$3}'" "${4:-aal2}"; }
@@ -108,13 +109,32 @@ E=$(as 1 "select public.zella_admin_number_assign('$BA', '+15550102001', 'vapi-t
 q "insert into public.number_orders (kind, e164, idempotency_key, requested_by, request_reason) values ('release', '+15550104444', gen_random_uuid(), '${U}1', 'Not needed')" > /dev/null
 [ "$(assign 1 $BB +15550104444 null null)" = NUMBER_RELEASE_OPEN ] && ok "a number with an open release order is refused" || bad "release open"
 
+# two changes at once can't take a business past its plan: capacity changes queue per receiving business
+BC=$(q "insert into public.businesses (name) values ('Gamma One Line') returning id" | head -1); plan $BC 3 1
+BE=$(q "insert into public.businesses (name) values ('Echo Seller') returning id" | head -1)
+BF=$(q "insert into public.businesses (name) values ('Foxtrot Seller') returning id" | head -1)
+q "insert into public.business_phone_numbers (business_id, e164) values ('$BE', '+15550105001'), ('$BF', '+15550106001')" > /dev/null
+NE=$(q "select id from public.business_phone_numbers where e164 = '+15550105001'"); NF=$(q "select id from public.business_phone_numbers where e164 = '+15550106001'")
+q "begin; insert into public.business_phone_numbers (business_id, e164) values ('$BC', '+15550103001'); select pg_sleep(2); commit" > /dev/null 2>&1 &
+sleep 0.7
+R2=$(q "insert into public.business_phone_numbers (business_id, e164) values ('$BC', '+15550103002')" 2>&1); wait
+[[ "$R2" == *PHONE_NUMBER_LIMIT_REACHED* ]] && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
+  && ok "two numbers added to a one-number plan at once: the second waits and is refused" || bad "concurrent adds: $R2, $(q "select count(*) from public.business_phone_numbers where business_id = '$BC'") numbers"
+q "delete from public.business_phone_numbers where business_id = '$BC'" > /dev/null
+as 1 "select public.zella_admin_number_assign('$BC', '+15550105001', null, null, '$NE', null, 'Echo sold this line to Gamma, both agreed'); select pg_sleep(2)" > /dev/null &
+sleep 0.7
+R2=$(as 1 "select public.zella_admin_number_assign('$BC', '+15550106001', null, null, '$NF', null, 'Foxtrot sold this line to Gamma, both agreed')"); wait
+[ "$R2" = PHONE_NUMBER_LIMIT_REACHED ] && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
+  && [ "$(q "select business_id from public.business_phone_numbers where id = '$NF'")" = "$BF" ] \
+  && ok "two transfers into a one-number plan at once: the second waits and is refused; Foxtrot keeps its number" || bad "concurrent transfers: $R2, $(q "select count(*) from public.business_phone_numbers where business_id = '$BC'") numbers"
+
 # rollback
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = 0/0 ] && ok "rollback drops the functions and the trigger" || bad "rollback: $(state) $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
-[ "$(q "select count(*) from public.business_phone_numbers")" = 3 ] && [ "$(q "select count(*) from public.audit_logs where action like 'telephony.number_%'")" -ge 3 ] && ok "rollback keeps every number and audit row" || bad "rollback lost rows"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = 0/0 ] && ok "rollback drops the functions and the triggers" || bad "rollback: $(state) $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+[ "$(q "select count(*) from public.business_phone_numbers")" = 5 ] && [ "$(q "select count(*) from public.audit_logs where action like 'telephony.number_%'")" -ge 3 ] && ok "rollback keeps every number and audit row" || bad "rollback lost rows"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = 0/0 ] && ok "rollback runs twice" || bad "second rollback"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 3/1 ] && ok "applies again after the rollback" || bad "re-apply"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 4/2 ] && ok "applies again after the rollback" || bad "re-apply"
 q "create or replace function public.zella_admin_business_limits(p_business_id uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = 3/1 ] && ok "a changed function stops the rollback, nothing dropped" || bad "rollback drift"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = 4/2 ] && ok "a changed function stops the rollback, nothing dropped" || bad "rollback drift"
 
 echo "$fails failed"; [ "$fails" = 0 ]

@@ -86,6 +86,13 @@ done
 [ "$(ins 5 $BD)" = inserted ] && ok "D (1 day past due: warnings only) keeps writing" || bad "D write"
 [ "$(ins 6 $BM)" = inserted ] && ok "M (manual, 3 days) keeps writing" || bad "M write"
 [ "$(ins 4 $BA)" != inserted ] && ok "B's owner can't write into A" || bad "B into A"
+# a member of both A (unpaid) and B (paid) can't move A's customer out to B, nor B's into A (the old business is checked too)
+q "insert into auth.users (id, email, invited_at) values ('${U}7', 'ab-owner@ro.test', now())" > /dev/null
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}7','owner','active'), ('$BB','${U}7','owner','active')" > /dev/null
+CM=$(q "insert into public.customers (business_id, first_name) values ('$BA', 'Mover') returning id" | head -1)
+[ "$(as 7 "update public.customers set business_id = '$BB' where id = '$CM' returning 'moved'")" = READ_ONLY_NONPAYMENT ] && ok "moving A's customer to B is refused (A is read only)" || bad "move out of A: $(as 7 "update public.customers set business_id = '$BB' where id = '$CM' returning 'moved'")"
+[ "$(as 7 "update public.customers set business_id = '$BA' where id = '$CB' returning 'moved'")" != moved ] && ok "moving B's customer into A is refused" || bad "move into A"
+[ "$(q "select business_id from public.customers where id = '$CM'")" = "$BA" ] && ok "A's customer stays in A" || bad "customer moved"
 # timing from the setting, capped at the pause
 q "insert into public.platform_settings (key, value) values ('billing_rules', '{\"read_only_after_days\": 1}') on conflict (key) do update set value = excluded.value" > /dev/null
 [ "$(ro $BD)" = t ] && [ "$(ins 5 $BD)" = READ_ONLY_NONPAYMENT ] && ok "billing_rules.read_only_after_days = 1 makes D read only" || bad "setting"

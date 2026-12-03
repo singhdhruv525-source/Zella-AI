@@ -10,7 +10,8 @@
 --     subscription: null | { id, status, provider, billing_interval, current_period_start, current_period_end,
 --       cancel_at_period_end, trial_end_at, past_due_since, grace_period_end_at, cancelled_at, expired_at } (the current
 --       one, else the latest),
---     grace_ends_at, grace_end_source (recorded | computed | null): when the business becomes read only,
+--     grace_ends_at, grace_end_source (computed | null): when the business becomes read only, always equal to
+--       read_only.since (a grace end the provider recorded is subscription.grace_period_end_at),
 --     next: [{ step, at, by: system | person, automatic }] in order, from the rules the database runs. Nonpayment is
 --     warnings (past due), then read_only (sql/zella_billing_read_only.sql: worked out from billing data, so automatic
 --     is true; listed while still ahead), then suspension:
@@ -45,7 +46,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_state(uuid)": "b88ab66e62bf805e6c30109f66136917",
+    "public.zella_admin_billing_state(uuid)": "6437fb45f1cfa9f800d854bbee81833c",
     "public.zella_admin_plan_change_request(uuid,uuid,text,uuid)": "a34fdc43f60a7e901a816578cf44e354"
   }';
 begin
@@ -118,8 +119,8 @@ begin
           then jsonb_build_object('step', 'suspended', 'at', s.past_due_since + make_interval(days => v_susp), 'by', 'system', 'automatic', null)
           else jsonb_build_object('step', 'person_decides', 'at', s.past_due_since + make_interval(days => v_susp), 'by', 'person', 'automatic', false) end;
       end if;
+      -- always the read only date, so the answer gives one date for it; a recorded grace end stays in subscription.grace_period_end_at
       v_grace_src := 'computed';
-      if s.grace_period_end_at is not null then v_grace_end := s.grace_period_end_at; v_grace_src := 'recorded'; end if;
     elsif s.status = 'trial' then
       v_next := v_next || jsonb_build_object('step', 'trial_ends', 'at', s.trial_end_at, 'by', 'system', 'automatic', case when v_stripe then v_live end);
     elsif s.status in ('active', 'renewal_due') then

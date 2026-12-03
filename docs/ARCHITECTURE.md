@@ -1811,7 +1811,7 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   and the database refuses to place an order while `number_orders_enabled` is off; owner decisions A1 and A4). The manual `number_assign` is now
   `zella_admin_number_assign`: a number of another business moves only with a transfer reason of 10 to 300 characters,
   within the receiving plan's limit, audited `telephony.number_transferred` for both businesses. The trigger
-  `zella_number_move_guard` refuses any other write that changes a number's business (audit risk #1).
+  `zella_number_move_guard` refuses any other write that changes a number's business (audit risk #1); `zella_number_capacity_lock` queues adds, switch-ons and transfers into one business so two at once can't pass its plan limit.
 - **Users (`sql/zella_admin_members.sql`, TEN-9, SEC-18, SEC-19):** `member_role_set` (`zella_admin_member_set_role`)
   changes a role from the one the page showed (STALE); only a Zella Voice owner makes or removes an owner, never the
   last active one. `member_invite` (`zella_admin_staff_invite`, then the staff-invite email in its `platform_admin`
