@@ -95,6 +95,10 @@ E[service,office]="2027-01-13 14:00"; E[call,office]="2027-01-13 15:00"; E[remin
 E[call,fri]="2027-01-15 22:30"; E[call,friclosed]="2027-01-18 15:00"
 #            moves, never dropped: New York, 20:00 EST (01:00Z) -> the next allowed time
 E[service,late]="2027-01-12 14:00"; E[call,late]="2027-01-12 01:00"; E[reminder,late]="2027-01-12 01:00"; E[prompt,late]="2027-01-12 01:00"
+#            waitlist offers for a slot within 24 hours (owner decision 3 Dec 2026): at once, but 07:00-21:00 in the
+#            customer's zone, or the business's when the customer's is unknown
+E[offer,ny]="2027-01-12 13:00"; E[offer,chi]="2027-01-12 13:00"; E[offer,la]="2027-01-12 15:00"; E[offer,night]="2027-01-12 15:00"; E[offer,eve]="2027-01-13 12:00"
+E[offer,spring]="2027-03-14 11:00"; E[offer,springla]="2027-03-14 14:00"; E[offer,fall]="2027-11-07 12:00"; E[offer,247]="2027-01-13 12:00"; E[offer,office]="2027-01-13 12:00"; E[offer,late]="2027-01-12 01:00"
 ex() { local c=$1 s=$2; [ "$c" = marketing ] && c=service
   if [ "$c" = call_followup ] && [ -z "${E[$c,$s]:-}" ]; then c=call; fi
   echo "${E[$c,$s]}"; }
@@ -107,7 +111,7 @@ AUTOS=(
   "waitlist offer, slot more than 24 h away|service" "quote follow-up|service" "service due|service" "welcome new customer|service"
   "record status update|service" "failed text re-sent by email|service" "reschedule offer when staff are away|service"
   "lead reactivation (marketing)|marketing" "cross-sell (marketing)|marketing"
-  "waitlist offer, slot within 24 h|prompt" "cancellation or reschedule confirmation|prompt"
+  "waitlist offer, slot within 24 h|offer" "cancellation or reschedule confirmation|prompt"
   "appointment reminder (final check)|reminder")
 for a in "${AUTOS[@]}"; do n=${a%%|*}; c=${a##*|}
   got="$(w $c 1 11 '2027-01-12 13:00')/$(w $c 2 21 '2027-01-12 13:00')/$(w $c 3 31 '2027-01-12 13:00')"
@@ -124,6 +128,8 @@ done
 [ "$(w call 5 51 '2027-01-15 22:30')/$(w call 5 51 '2027-01-15 23:30')" = "${E[call,fri]}/${E[call,friclosed]}" ] && ok "calls: open Friday 17:30 goes now; closed Friday 18:30 waits for Monday 10:00 (opening hours, COM-3)" || bad "calls friday: $(w call 5 51 '2027-01-15 22:30')/$(w call 5 51 '2027-01-15 23:30')"
 q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}5', '2027-01-18', '2027-01-18', 'Holiday')" > /dev/null
 [ "$(w call 5 51 '2027-01-15 23:30')" = "2027-01-19 15:00" ] && ok "calls: a closure day is skipped: Tuesday 10:00" || bad "closure: $(w call 5 51 '2027-01-15 23:30')"
+t "waitlist offer (owner decision 3 Dec 2026): 22:00 business time, customer's zone unknown: goes at 07:00 business time" \
+  "select to_char(public.zella_contact_window('offer', '${B}1', '${K}11', timestamptz '2027-01-13 03:00+00') at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI')" "2027-01-13 07:00"
 t "replies: at once, at any hour (COM-3)" "select public.zella_contact_window('immediate', '${B}1', '${K}12', timestamptz '2027-01-12 08:00+00') = timestamptz '2027-01-12 08:00+00'" t
 t "an automation's own narrower window (no-show 10:00-12:00) is kept on the business's clock" \
   "select to_char(public.zella_contact_window('service', '${B}2', '${K}21', timestamptz '2027-01-12 13:00+00', null, time '10:00', time '12:00') at time zone 'America/Chicago', 'HH24:MI')" "10:00"
@@ -196,7 +202,7 @@ same "post-visit follow-up (A12)" "update public.appointments set status = 'comp
     from public.followup_tasks f where f.kind = 'post_appointment_follow_up' and f.business_id in ('${B}1','${B}2','${B}3')" 3
 q "insert into public.waitlist_entries (business_id, customer_id, duration_minutes) select ('${B}' || n)::uuid, ('${K}' || n || '2')::uuid, 30 from generate_series(1, 3) n" > /dev/null
 same "waitlist offer, slot within 24 h (A14)" "select sum(public.zella_offer_slot(('${B}' || n)::uuid, now() + interval '20 hours', now() + interval '21 hours', null)) from generate_series(1, 3) n;
-  select count(*) filter (where f.due_at = public.zella_contact_window('prompt', f.business_id, f.customer_id, now()) and e.offer_expires_at = f.due_at + interval '30 minutes')
+  select count(*) filter (where f.due_at = public.zella_contact_window('offer', f.business_id, f.customer_id, now()) and e.offer_expires_at = f.due_at + interval '30 minutes')
     from public.followup_tasks f join public.waitlist_entries e on e.id = f.entity_ref where f.kind = 'waitlist_offer' and f.business_id in ('${B}1','${B}2','${B}3')" 3
 q "update public.waitlist_entries set status = 'waiting', offered_start = null, offered_end = null, offer_expires_at = null where business_id in ('${B}1','${B}2','${B}3');
    update public.followup_tasks set status = 'cancelled' where kind = 'waitlist_offer'" > /dev/null
@@ -265,8 +271,8 @@ q "insert into public.waitlist_entries (id, business_id, customer_id, duration_m
    ('e6000000-0000-0000-0000-000000000062', '${B}6', '${K}62', 30, 'offered', now() + interval '20 hours', now() + interval '21 hours', now() + interval '29 minutes')" > /dev/null
 wl() { q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, max_attempts, entity_ref) values ('${B}${1:0:1}', '${K}$1', 'waitlist_offer', 'sms', now() - interval '1 minute', 1, 'e6000000-0000-0000-0000-0000000000$1') returning id"; }
 n=$(wl 71); c=$(wl 62); q "select public.zella_claim_followup_texts_base(50, array['waitlist_offer'])" > /dev/null
-t "waitlist offer, slot within 24 h, at night on the business's clock: sent at once (COM-3), its 30 minutes to answer start now" \
-  "select f.status || '/' || (e.offer_expires_at between now() + interval '29 minutes' and now() + interval '31 minutes') from public.followup_tasks f join public.waitlist_entries e on e.id = f.entity_ref where f.id = '$n'" "in_progress/true"
+t "waitlist offer, slot within 24 h, at night on the business's clock, customer's zone unknown: waits for 07:00 business time, not sent; its time to answer moves with it" \
+  "select f.status || '/' || to_char(f.due_at at time zone '$NIGHT', 'HH24:MI') || '/' || (e.offer_expires_at > f.due_at) from public.followup_tasks f join public.waitlist_entries e on e.id = f.entity_ref where f.id = '$n'" "pending/07:00/true"
 t "waitlist offer, the customer's night: moved, and its time to answer moves with it (it never expires unsent)" \
   "select f.status || '/' || (f.due_at > now()) || '/' || (e.offer_expires_at > f.due_at) from public.followup_tasks f join public.waitlist_entries e on e.id = f.entity_ref where f.id = '$c'" "pending/true/true"
 t "waitlist offer: the expiry job leaves the moved offer alone" "select public.zella_expire_waitlist_offers(); select status from public.waitlist_entries where id = 'e6000000-0000-0000-0000-000000000062'" offered
@@ -463,6 +469,29 @@ bg=$!; sleep 0.5
 R=$(q "select public.zella_claim_followup_texts_base(50, array['waitlist_offer'])"); wait $bg
 t "waitlist offer whose slot starts while the claim waits for the offer's lock: skipped 'offer_no_longer_open', never sent" \
   "select status || '/' || coalesce(outcome, '-') || '/' || (select count(*) from jsonb_array_elements('$R'::jsonb) x where x->>'task_id' = '$w') from public.followup_tasks where id = '$w'" "skipped/offer_no_longer_open/0"
+
+# ---- second review of PR #190: after waiting for the offer's lock, the window is checked at the moment the claim got
+# the lock, not when its transaction began (a wait across 21:00 in the customer's time would otherwise send at night).
+# The database clock can't be moved to 21:00 on demand, so zella_contact_next is wrapped for this one check: the
+# wrapper records the instant it was asked about and the claim transaction's start, then calls the real function.
+NEXTSIG="public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)"
+NEXTMD5=$(q "select md5(pg_get_functiondef('$NEXTSIG'::regprocedure))")
+q "do \$\$ begin execute replace(pg_get_functiondef('$NEXTSIG'::regprocedure), 'FUNCTION public.zella_contact_next(', 'FUNCTION public.ztest_contact_next_orig('); end \$\$;
+   create table if not exists public.ztest_next_at (asked timestamptz, tx timestamptz);
+   create or replace function public.zella_contact_next(p_class text, p_business uuid, p_customer uuid, p_at timestamptz, p_location uuid default null, p_start time default null, p_end time default null)
+   returns timestamptz language plpgsql volatile security definer set search_path = public as \$f\$
+   begin insert into public.ztest_next_at values (p_at, now()); return public.ztest_contact_next_orig(p_class, p_business, p_customer, p_at, p_location, p_start, p_end); end \$f\$; select 1" > /dev/null
+q "update public.waitlist_entries set status = 'removed' where business_id = '${B}6' and status in ('waiting', 'offered');
+   update public.followup_tasks set status = 'cancelled' where business_id = '${B}6' and kind = 'waitlist_offer' and status in ('pending', 'in_progress')" > /dev/null
+e=$(wle 6 61 'Lock wait' '3 hours' '1 hour'); w=$(wlt 6 61 "$e")
+"${P[@]}" -c "begin; select 1 from public.waitlist_entries where id = '$e' for update; select pg_sleep(3); commit;" > /dev/null 2>&1 &
+bg=$!; sleep 0.5
+q "select public.zella_claim_followup_texts_base(50, array['waitlist_offer'])" > /dev/null; wait $bg
+t "waitlist offer claimed after a 3 second lock wait: its window is checked at the moment after the lock, not the transaction's start" \
+  "select count(*) from public.ztest_next_at where asked >= tx + interval '2 seconds'" 1
+q "do \$\$ begin execute replace(pg_get_functiondef('public.ztest_contact_next_orig(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)'::regprocedure), 'FUNCTION public.ztest_contact_next_orig(', 'FUNCTION public.zella_contact_next('); end \$\$;
+   drop function public.ztest_contact_next_orig(text, uuid, uuid, timestamptz, uuid, time, time); drop table public.ztest_next_at; select 1" > /dev/null
+t "zella_contact_next is put back exactly after that check" "select md5(pg_get_functiondef('$NEXTSIG'::regprocedure))" "$NEXTMD5"
 
 PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
   and p.proname in ('zella_subject_time_zone','zella_contact_class','zella_contact_next','zella_contact_window','zella_contact_no_time','zella_reminder_plan') and has_function_privilege(r, p.oid, 'execute')")

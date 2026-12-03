@@ -163,6 +163,13 @@ q "delete from public.staff_notifications where business_id = '${B}1' and kind =
      ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 11:30+00')" > /dev/null
 t "failed messages notice, fall-back week: 08:00 EST on 7 Nov counts from 08:00 EDT on the 6th (25 hours): the 08:30 EDT failure is in, the 07:30 EDT one was the 6th's" \
   "set ztest.now = '2027-11-07 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
+# the same in a fall-back week already past on the real clock (1 Nov 2026): every bound of the scan follows the
+# business's clock, so the check holds whatever the real date is
+q "delete from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed';
+   insert into public.sms_messages (business_id, direction, status, created_at) values
+     ('${B}1', 'outbound', 'failed', timestamptz '2026-10-31 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2026-10-31 11:30+00')" > /dev/null
+t "failed messages notice, fall-back week of 2026 (before the real date): 08:00 EST on 1 Nov counts the 08:30 EDT failure of 31 Oct" \
+  "set ztest.now = '2026-11-01 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
 q "update public.businesses set onboarding_status = 'business_info', created_at = now() - interval '10 days' where id in ('${B}1','${B}2','${B}3')" > /dev/null
 t "setup incomplete notice (zella_check_setup_incomplete) at 14:00Z: Chicago's 08:00 only" "set ztest.now = '2027-01-12 14:00+00'; select public.zella_check_setup_incomplete(); $NOTE 'setup_incomplete'" 2
 q "update public.businesses set onboarding_status = 'active' where id in ('${B}1','${B}2','${B}3')" > /dev/null

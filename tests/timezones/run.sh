@@ -228,7 +228,7 @@ t "claim: a late reminder for a customer at night waits for the first moment all
   "select status || '/' || (due_at = ($FIRST)) || '/' || (due_at < (select start_time from public.appointments where id = '${A}71'))
      from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'" "pending/true/true"
 t "claim: a late reminder at night for a visit before 07:00 is skipped with a reason, never sent at night" \
-  "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}72' and reason = 'late'" "skipped/outside_contact_hours"
+  "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}72' and reason = 'late'" "skipped/no_time_before_visit"
 case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'"),"*) bad "the night reminder was handed to the sender";; *) ok "the sender was never given the night reminders";; esac
 
 # ---- reminders already waiting when the migration is applied are recalculated (owner decision T4), once
