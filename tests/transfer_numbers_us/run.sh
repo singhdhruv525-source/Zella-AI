@@ -24,11 +24,15 @@ C1=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values 
 B2=$(q "insert into public.businesses (name, onboarding_status) values ('Old Route Co', 'active') returning id")
 A2=$(q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$B2', 'AI Receptionist', 'receptionist', 'disabled', '{}', true) returning id")
 C2=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A2', '{\"transfer_number\":\"+18765550123\",\"fallback_number\":\"+19005550123\"}'::jsonb) returning id")
+# and one that holds its transfer number in the older transfer_to.phone key (a Jamaica number)
+B3=$(q "insert into public.businesses (name, onboarding_status) values ('Legacy Route Co', 'active') returning id")
+A3=$(q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$B3', 'AI Receptionist', 'receptionist', 'disabled', '{}', true) returning id")
+C3=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A3', '{\"transfer_to\":{\"phone\":\"+18765550177\"}}'::jsonb) returning id")
 
 if [ -z "${BEFORE:-}" ]; then
   [ "$(state)" = 0/0/t ] || bad "a clean database to start with: $(state)"
   OUT=$("${P[@]}" -f "$F" 2>&1) && [ "$(state)" = 2/1/f ] && ok "applies (check function, guard, trigger)" || { bad "apply: $(echo "$OUT" | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-  echo "$OUT" | grep -q "receptionists whose saved transfer or fallback number this rule would refuse: 1" && ok "applying reports how many saved numbers the rule would refuse (1), without the numbers" || bad "notice: $OUT"
+  echo "$OUT" | grep -q "receptionists whose saved transfer or fallback number this rule would refuse: 2" && ok "applying reports how many saved numbers the rule would refuse (2: Old Route Co and Legacy Route Co), without the numbers" || bad "notice: $OUT"
   "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 2/1/f ] && ok "applies twice" || bad "second apply"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t ] && ok "rollback removes all of it" || bad "rollback: $(state)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t ] && ok "rollback runs twice" || bad "second rollback"
@@ -76,6 +80,13 @@ dw() { q "update public.ai_agent_configs set escalation_rules = escalation_rules
   && ok "routing save: an unrelated edit saves while an unchanged saved Caribbean number is resubmitted (kept as it is)" || bad "routing unchanged: $(save "$B2" '{"transfer_number":"+18765550123","fallback_number":"+19005550123"}')"
 [ "$(save "$B2" '{"transfer_number":"+18095550123","fallback_number":"+19005550123"}')" = INVALID_TRANSFER_NUMBER ] && [ "$(rules "$C2" transfer_number)" = "+18765550123" ] \
   && ok "routing save: a changed number is still checked (another Caribbean number refused, nothing saved)" || bad "routing changed caribbean"
+# the older transfer_to.phone: zella_admin_routing_get shows it as the transfer number, and the form sends it back
+[ "$(as "select public.zella_admin_routing_get('$B3') ->> 'transfer_number'")" = "+18765550177" ] || bad "fixture: routing_get shows the legacy phone"
+[ "$(save "$B3" '{"transfer_number":"+18765550177","transfer_open_hours_only":false}')" = "$B3" ] \
+  && [ "$(q "select coalesce(nullif(escalation_rules ->> 'transfer_number', ''), 'none') || '/' || (escalation_rules #>> '{transfer_to,phone}') || '/' || (escalation_rules ->> 'transfer_open_hours_only') from public.ai_agent_configs where id = '$C3'")" = "none/+18765550177/false" ] \
+  && ok "routing save: an unchanged legacy transfer_to.phone saves other edits and stays where it is (not copied into transfer_number)" \
+  || bad "routing legacy unchanged: $(save "$B3" '{"transfer_number":"+18765550177"}') $(q "select escalation_rules from public.ai_agent_configs where id = '$C3'")"
+[ "$(save "$B3" '{"transfer_number":"+18765550199"}')" = INVALID_TRANSFER_NUMBER ] && ok "routing save: a changed number next to a legacy phone is still checked" || bad "routing legacy changed"
 [ "$(save "$B2" '{"transfer_number":"+18765550123","fallback_number":"+447911123456"}')" = INVALID_FALLBACK_NUMBER ] && ok "routing save: a changed fallback next to an unchanged transfer number is checked" || bad "routing changed fallback"
 [ "$(dw "$C2" '{"transfer_number":"+12125550111"}')" = "$C2" ] && [ "$(dw "$C2" '{"transfer_number":"+18765550123"}')" = TRANSFER_NUMBER_NOT_ALLOWED ] \
   && ok "once changed to a US number, the old one can't be put back" || bad "existing replaced"

@@ -36,3 +36,13 @@ export function alertTotal(result, shown, listFull) {
   if (!result?.error && typeof result?.count === "number") return { value: result.count, atLeast: false };
   return { value: shown, atLeast: Boolean(listFull) };
 }
+
+// The bell's badge and the tab's label from alertTotal: "3", "9+", "3+" for a lower bound, "?" when the lower bound is 0
+// (a full list with no loud alerts: older ones may exist), "" when there is exactly nothing.
+export function countBadge(total) {
+  const value = Number(total?.value) || 0;
+  if (total?.atLeast && value === 0) return "?";
+  if (value === 0) return "";
+  if (value > 9) return "9+";
+  return total?.atLeast ? `${value}+` : String(value);
+}

@@ -9,7 +9,7 @@
 --     a decision (status becoming verified or rejected) needs a recorded reviewer (REVIEWER_REQUIRED) who isn't the
 --     uploader (SECOND_PERSON_REQUIRED); a first approval can't be the uploader's either; verifying a document of a
 --     business whose industry is regulated needs a first approval by someone else (SECOND_REVIEWER_REQUIRED); a
---     rejection on any path clears a first approval.
+--     rejection on any path clears a first approval, rejected to rejected included (never in the update that records it).
 --   business_verification_documents.first_verified_by, first_verified_at: the first approval of a regulated
 --     document (null otherwise). A rejection clears it, so verifying again starts over with two people.
 --   zella_admin_document_decide: refuses the uploader (SECOND_PERSON_REQUIRED, after the STALE and REPLACED checks,
@@ -68,14 +68,18 @@ begin
   if new.status in ('verified', 'rejected') and new.status is distinct from old.status then
     if new.reviewed_by is null then raise exception 'REVIEWER_REQUIRED'; end if;
     if new.reviewed_by = old.uploaded_by then raise exception 'SECOND_PERSON_REQUIRED'; end if;
-    -- a rejection by any writer (the desk or the old edge action) clears a first approval: verifying again needs two
-    -- new approvals (B3)
-    if new.status = 'rejected' then new.first_verified_by := null; new.first_verified_at := null; end if;
     if new.status = 'verified'
        and exists (select 1 from public.businesses b join public.industries i on i.id = b.industry_id where b.id = new.business_id and i.regulated)
        and (new.first_verified_by is null or new.first_verified_by = new.reviewed_by) then
       raise exception 'SECOND_REVIEWER_REQUIRED';
     end if;
+  end if;
+  -- a rejection by any writer (the desk or the old edge action), rejected to rejected included, clears a first
+  -- approval: verifying again needs two new approvals (B3). Not the update that records the approval itself (a first
+  -- approval on a rejected document keeps its status).
+  if new.status = 'rejected'
+     and not (new.first_verified_by is not null and new.first_verified_by is distinct from old.first_verified_by) then
+    new.first_verified_by := null; new.first_verified_at := null;
   end if;
   return new;
 end $$;

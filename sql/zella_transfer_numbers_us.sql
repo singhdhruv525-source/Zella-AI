@@ -53,7 +53,7 @@ declare s text; known constant jsonb := '{
   replaced constant jsonb := '{
   "public.zella_normalize_e164(text)": ["2eeb6a25cf52c4e5472789792ced71e0", "508f907d45cebcd6032a0ea7de91273c"],
   "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"],
-  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "04db30d234ba18d2d14801de431a53c1"]
+  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "cd2bca3552dd212aac4c5084ed467b51"]
 }';
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ai_agent_configs' and column_name = 'escalation_rules') then
@@ -146,7 +146,8 @@ begin
 end $$;
 
 -- the admin's Call routing resubmits the saved numbers with every edit: a number that comes back exactly as saved is
--- kept as it is, so hours, route or fallback edits still save next to a number saved before L8; a new or changed number
+-- kept as it is (the older transfer_to.phone too, left in its key), so hours, route or fallback edits still save next
+-- to a number saved before L8; a new or changed number
 -- must be a valid US number (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER), as the trigger below checks for every writer
 do $$
 declare s constant text := 'public.zella_admin_routing_save(uuid,jsonb,text)'; d text := pg_get_functiondef(s::regprocedure);
@@ -154,7 +155,7 @@ declare s constant text := 'public.zella_admin_routing_save(uuid,jsonb,text)'; d
   edits constant jsonb := jsonb_build_array(
     jsonb_build_array(
       E'  if v_num is not null and public.zella_normalize_e164(v_num) is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  if v_fb is not null and public.zella_normalize_e164(v_fb) is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n',
-      E'  -- zella_transfer_numbers_us: a number resubmitted exactly as saved is kept; a new or changed one must be a valid US\n  -- number (L8)\n  if v_num is not null and v_num is distinct from (v_old ->> \'transfer_number\') then\n    v_num := public.zella_normalize_e164(v_num);\n    if v_num is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  end if;\n  if v_fb is not null and v_fb is distinct from (v_old ->> \'fallback_number\') then\n    v_fb := public.zella_normalize_e164(v_fb);\n    if v_fb is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n  end if;\n'),
+      E'  -- zella_transfer_numbers_us: a number resubmitted exactly as saved is kept; a new or changed one must be a valid US\n  -- number (L8). The older transfer_to.phone, which zella_admin_routing_get shows when transfer_number is empty, stays\n  -- where it is when it comes back unchanged\n  if v_num is not null and nullif(v_old ->> \'transfer_number\', \'\') is null and v_num = btrim(v_old #>> \'{transfer_to,phone}\') then\n    v_num := null;\n  elsif v_num is not null and v_num is distinct from (v_old ->> \'transfer_number\') then\n    v_num := public.zella_normalize_e164(v_num);\n    if v_num is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  end if;\n  if v_fb is not null and v_fb is distinct from (v_old ->> \'fallback_number\') then\n    v_fb := public.zella_normalize_e164(v_fb);\n    if v_fb is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n  end if;\n'),
     jsonb_build_array(E'\'transfer_number\', coalesce(public.zella_normalize_e164(v_num), \'\'),', E'\'transfer_number\', coalesce(v_num, \'\'),'),
     jsonb_build_array(E'\'fallback_number\', coalesce(public.zella_normalize_e164(v_fb), \'\'),', E'\'fallback_number\', coalesce(v_fb, \'\'),'));
 begin
@@ -165,7 +166,7 @@ begin
     end loop;
     execute d;
   end if;
-  if md5(pg_get_functiondef(s::regprocedure)) <> '04db30d234ba18d2d14801de431a53c1' then
+  if md5(pg_get_functiondef(s::regprocedure)) <> 'cd2bca3552dd212aac4c5084ed467b51' then
     raise exception 'VERSION_MISMATCH: % did not come out as expected', s;
   end if;
 end $$;

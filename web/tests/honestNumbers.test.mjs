@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { alertTotal, answerRateNote, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+import { alertTotal, answerRateNote, countBadge, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -56,4 +56,29 @@ test("the bell when the exact count fails: a lower bound or the full list's own 
   const bell = src("AdminAlertsBell.jsx");
   assert.match(bell, /exact count unavailable/);
   assert.match(bell, /alertTotal\(/);
+});
+
+test("the bell's badge and the tab keep a lower bound: never an exact looking number, never silence for an unknown count", () => {
+  assert.equal(countBadge({ value: 3, atLeast: false }), "3");
+  assert.equal(countBadge({ value: 12, atLeast: false }), "9+");
+  assert.equal(countBadge({ value: 0, atLeast: false }), "");
+  assert.equal(countBadge({ value: 3, atLeast: true }), "3+");
+  assert.equal(countBadge({ value: 12, atLeast: true }), "9+");
+  assert.equal(countBadge({ value: 0, atLeast: true }), "?");   // a full list with no loud alerts: older ones may exist
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /tabCount\(countBadge\(/);
+  assert.match(bell, /\{badge\}/);
+  assert.match(bell, /count unavailable/);
+});
+
+test("the tab title shows the label it is given, a lower bound or an unknown count included", async () => {
+  globalThis.document = { title: "Zella Voice" };
+  const { tabCount } = await import("../src/liveAlerts.js");
+  tabCount("3+"); assert.equal(document.title, "(3+) Zella Voice");
+  tabCount("?"); assert.equal(document.title, "(?) Zella Voice");
+  tabCount(4); assert.equal(document.title, "(4) Zella Voice");
+  tabCount(12); assert.equal(document.title, "(9+) Zella Voice");
+  tabCount(""); assert.equal(document.title, "Zella Voice");
+  tabCount(0); assert.equal(document.title, "Zella Voice");
+  delete globalThis.document;
 });

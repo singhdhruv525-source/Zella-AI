@@ -17,7 +17,7 @@ declare s text; d text;
   replaced constant jsonb := '{
   "public.zella_normalize_e164(text)": ["2eeb6a25cf52c4e5472789792ced71e0", "508f907d45cebcd6032a0ea7de91273c"],
   "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"],
-  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "04db30d234ba18d2d14801de431a53c1"]
+  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "cd2bca3552dd212aac4c5084ed467b51"]
 }';
 begin
   for s in select jsonb_object_keys(known) loop

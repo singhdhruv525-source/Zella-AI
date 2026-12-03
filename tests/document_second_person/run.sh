@@ -108,6 +108,14 @@ D5=$(doc "$BD" owner_identity d5.pdf null)
   && ok "regulated: rejecting a rejected document clears its first approval" || bad "reject clears on rejected: $(q "select first_verified_by from public.business_verification_documents where id = '$D5'")"
 [ "$(decide 6 "$D5" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D5'")" = "${U}6" ] \
   && ok "regulated: the next verify is a new first approval, not a final one" || bad "after reject of rejected: $(status "$D5")"
+# the old edge action rejecting a document that is already rejected but holds a new first approval clears it too
+D6=$(doc "$BD" owner_identity d6.pdf null)
+[ "$(decide 6 "$D6" reject pending_review)" = rejected ] && [ "$(decide 5 "$D6" verify rejected)" = rejected ] \
+  && [ "$(upd "$D6" rejected 2)" = rejected ] \
+  && [ "$(q "select coalesce(first_verified_by::text, 'none') || '/' || coalesce(first_verified_at::text, 'none') from public.business_verification_documents where id = '$D6'")" = none/none ] \
+  && ok "regulated, old path: rejecting a rejected document again clears its first approval" || bad "old path re-reject: $(q "select first_verified_by from public.business_verification_documents where id = '$D6'")"
+[ "$(decide 6 "$D6" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D6'")" = "${U}6" ] \
+  && ok "regulated, old path: after that, the next verify is a new first approval, not a final one" || bad "old path re-reject then verify: $(status "$D6")"
 # the rejection trigger and every existing refusal still work
 [ "$(decide 6 "$D1" verify pending_review)" = STALE ] && ok "the existing STALE check still runs first" || bad "stale"
 

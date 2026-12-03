@@ -3,7 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
-import { alertTotal, bellCount } from "./admin/honestNumbers.js";
+import { alertTotal, bellCount, countBadge } from "./admin/honestNumbers.js";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -61,7 +61,7 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   }, []);
   useEffect(() => {
     const r = rows ?? [];
-    tabCount(alertTotal(counts?.loud, r.filter((a) => a.severity !== "info").length, r.length >= LIST_LIMIT).value);
+    tabCount(countBadge(alertTotal(counts?.loud, r.filter((a) => a.severity !== "info").length, r.length >= LIST_LIMIT)));
   }, [rows, counts]);
   useEffect(() => {
     if (!open) return undefined;
@@ -89,14 +89,14 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const urgent = bellCount(counts?.urgent, list.filter((a) => a.severity === "urgent").length) > 0;   // any urgent one, exact or seen
   const total = alertTotal(counts?.all, list.length, full);
   const openTotal = total.value;
-  const badge = loud > 9 ? "9+" : loudTotal.atLeast ? `${loud}+` : String(loud);
+  const badge = countBadge(loudTotal);   // "?" when a full list shows no loud alerts and the count failed
   const head = total.atLeast ? `At least ${openTotal} open, exact count unavailable`
     : openTotal ? `${openTotal} open${openTotal > list.length ? `, newest ${list.length} shown` : ""}` : "";
   return (
     <div className="owner-bell" ref={box}>
-      <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : loud ? `${loudTotal.atLeast ? "At least " : ""}${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
+      <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : badge === "?" ? "Platform alerts (count unavailable)" : loud ? `${loudTotal.atLeast ? "At least " : ""}${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
         <Icon name="notifications" />
-        {loud > 0 && <span className={`owner-bell-count ${urgent ? "urgent" : ""}`}>{badge}</span>}
+        {badge && <span className={`owner-bell-count ${urgent ? "urgent" : ""}`}>{badge}</span>}
       </button>
       {open && (
         <div ref={dialog} tabIndex={-1} className="owner-bell-panel" role="dialog" aria-label="Platform alerts">
