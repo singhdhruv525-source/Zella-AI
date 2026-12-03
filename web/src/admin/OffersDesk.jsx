@@ -12,7 +12,7 @@ import { isUnknownAction } from "../businessList.js";
 import { addLeaveGuard } from "../router";
 import { saveRefusal } from "./plans.js";
 import {
-  PAYMENTS_OFF_OFFERS, PAYMENTS_ON_OFFERS, WHO, ZONES, blankNewOffer, claimsBar, codeCheck, codeSwitchBody, generateCode, newOfferErrors,
+  WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, codeCheck, codeSwitchBody, generateCode, newOfferErrors,
   newOfferPayload, offerGroups, offerValue, stateAction, stateWord, usedRows, whenText,
 } from "./offersDesk.js";
 
@@ -27,9 +27,9 @@ export function StateMark({ status }) {
   return <span className={`po-tag${["paused", "pending_approval"].includes(status) ? " is-warn" : ""}`}>{stateWord(status)}</span>;
 }
 
-const paymentsLine = (on) => (on ? PAYMENTS_ON_OFFERS : PAYMENTS_OFF_OFFERS);
-export function PaymentsNote({ on }) {
-  const [b, ...rest] = paymentsLine(on).split(". ");
+// `state` is "on", "off" or "unknown" (admin/plans.js paymentsState)
+export function PaymentsNote({ state }) {
+  const [b, ...rest] = paymentsOffersLine(state).split(". ");
   return <p className="po-note" role="note"><b>{b}.</b> {rest.join(". ")}</p>;
 }
 
@@ -92,7 +92,7 @@ export function OfferCards({ offers, onOpen }) {
 }
 
 // the top of one offer's page: its value, its one action, its numbers, what it does and doesn't, its code and who used it
-export function OfferTop({ row, me, isOwner, canManage, paymentsOn, onChanged, onCopy }) {
+export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", onChanged, onCopy }) {
   const v = offerValue(row);
   const [audience, setAudience] = useState(null);
   const [ownSubmission, setOwnSubmission] = useState(false);
@@ -153,7 +153,7 @@ export function OfferTop({ row, me, isOwner, canManage, paymentsOn, onChanged, o
       <div className="po-nums">
         <div className="po-num"><span>Claimed</span><b>{Number(row.claims || 0).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
         <div className="po-num"><span>Can claim today</span><b>{audience ? Number(audience.eligible).toLocaleString("en-US") : "Not shown"}</b><small>{who}</small></div>
-        <div className="po-num"><span>Taken off charges</span><b>None</b><small>{paymentsOn ? "Offers don't reach charges yet" : "Payments are off"}</small></div>
+        <div className="po-num"><span>Taken off charges</span><b>None</b><small>{chargesNote(payments)}</small></div>
         <div className="po-num"><span>Per business</span><b>{row.max_per_business ?? "Not shown"}</b><small>{Number(row.max_per_business) === 1 ? "Use" : "Uses"} each</small></div>
       </div>
       <div className="po-two">
