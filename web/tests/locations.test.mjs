@@ -717,3 +717,7 @@ test("close screen: actions follow canManage, callbacks alone still choose a des
   assert.equal(closedAfterUnknown(false, { status: "closed" }), false);
   assert.match(s, /closedAfterUnknown\(closeTried, l\)/);
 });
+
+test("renaming the main location outside the pilot has its own words (owner decision, 3 Dec 2026)", () => {
+  assert.equal(errorWords("MAIN_RENAME_NOT_ENABLED"), "The main location keeps its name until Locations is switched on for this business. Nothing was changed.");
+});

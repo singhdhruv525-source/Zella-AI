@@ -246,6 +246,7 @@ const ERR = {
   CONFIRM_NAME_MISMATCH: "The name you typed doesn't match.",
   MAIN_LOCATION: "This is the main location. Make another location main first.",
   OPEN_CALLBACKS: "It still has open callbacks. Move or close them first.",
+  MAIN_RENAME_NOT_ENABLED: "The main location keeps its name until Locations is switched on for this business.",
   STAFF_ONLY_HERE: "Some staff work only here. Give them another location on its page first.",
   CLASHES_CHANGED: "The bookings that can't move changed since the preview. Check them again before canceling.",
   NUMBER_NOT_IN_BUSINESS: "This number no longer belongs to this business.",
