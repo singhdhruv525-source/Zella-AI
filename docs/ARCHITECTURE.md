@@ -1999,7 +1999,10 @@ setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGrou
 no read, write or server call moved. One read was added on the business page: the Billing tab's badge reads
 `zella_admin_business_billing` (the Billing tab's own read, `billing.view` only) and shows its standing word only for
 Payment failed, Read only, Paused or Suspended (`billingHint` in `business/sections.js`; UX-1), replacing the old "No
-plan" guess from `business_detail`.
+plan" guess from `business_detail`. A refresh keeps the last answer behind the badge while it loads; a read that
+fails shows "Not available", never no badge. The platform Overview's Refresh also reloads the Locations pilot's card
+(`usePilotLocations`), and a pilot list that can't be read shows as not available with Try again, on the Overview and
+on the Businesses desk.
 
 ### 18.5a Guarded admin changes (owner decisions C2, D2, E4, AA1, AA2, AA12 to AA14, 2 Dec 2026)
 

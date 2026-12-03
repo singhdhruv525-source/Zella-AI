@@ -65,6 +65,11 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // the Billing tab's badge reads what the Billing tab reads (zella_admin_business_billing), only for billing.view
   const canBilling = can("billing.view");
   const billRead = useLoad(() => (canBilling ? rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }) : Promise.resolve(null)), [businessId, canBilling]);
+  // the last answer stays behind the badge while a refresh loads (useLoad clears it), so a warning doesn't blink away
+  // kept with the business it was read for: another business's answer is never shown here
+  const [lastRead, setLastRead] = useState({ id: null, data: null });
+  if (billRead.data && (billRead.data !== lastRead.data || lastRead.id !== businessId)) setLastRead({ id: businessId, data: billRead.data });
+  const lastBill = lastRead.id === businessId ? lastRead.data : null;
   const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
   const locId = onLocation ? locationId : ownLocation.id;
   const locAction = onLocation ? locationAction : ownLocation.action;
@@ -211,7 +216,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
   if (locHint) hints.locations = locHint.text;
-  const billHint = billingHint(billRead.data);
+  const billHint = billingHint(billRead.data ?? (billRead.loading ? lastBill : null), billRead);
   if (billHint) hints.billing = billHint.text;
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
@@ -302,7 +307,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           label: "Business sections", idPrefix: "bd", current: shown, onSelect: (slug) => setTab(slug), controls: (slug) => `bd-panel-${slug}`,
           groups: groupedTabs(tabs).map((g) => ({
             key: g.key, label: g.label,
-            tabs: g.tabs.map((t) => ({ key: t.slug, label: t.label, hint: hints[t.slug], quiet: t.slug === "locations" && locHint?.tone === "quiet",
+            tabs: g.tabs.map((t) => ({ key: t.slug, label: t.label, hint: hints[t.slug], quiet: (t.slug === "locations" && locHint?.tone === "quiet") || (t.slug === "billing" && billHint?.tone === "quiet"),
               tone: t.slug === "billing" ? billHint?.tone : undefined })),
           })),
         }}

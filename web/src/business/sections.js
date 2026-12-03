@@ -36,9 +36,11 @@ export function sectionHints(data) {
 
 // The Billing tab's badge (UX-1): the standing word the Billing tab itself shows, from the same read
 // (zella_admin_business_billing), only when something is wrong. Paid up and every other word: no badge. A read that is
-// loading, failed or not on this server: no badge, never a guess from another read.
+// loading or not on this server: no badge, never a guess from another read. read: the read's state ({ error }); a read
+// that failed shows "Not available", so a warning that was there never just disappears.
 const BILLING_BADGE = new Set(["payment_failed", "read_only", "paused", "suspended"]);
-export function billingHint(bill) {
+export function billingHint(bill, read = {}) {
+  if (read?.error) return { text: "Not available", tone: "quiet" };
   if (!BILLING_BADGE.has(bill?.standing?.word)) return null;
   const { word, tone } = standingView(bill, null);
   return { text: word, tone };

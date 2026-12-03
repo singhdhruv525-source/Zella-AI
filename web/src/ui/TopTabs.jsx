@@ -8,7 +8,7 @@
 // 8 px. Compact or on a phone, the actions marked fold move into Manage. Keyboard (WAI-ARIA tabs): one tab stop; Left,
 // Right, Home and End move and open (automatic activation), wrapping across the groups; Up and Down stay with the page;
 // Escape closes Manage only. Reduce motion turns the transitions off.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./topTabs.css";
 import { Icon } from "../BusinessUI";
 import ManageMenu from "../business/ManageMenu";
@@ -83,10 +83,23 @@ function useHeaderHeight(ref) {
 }
 
 // A sideways row (tabs or steps): the fade on the edge that has more, and the current item scrolled into the row only
-// (never the page). selector: the current item; key: what changes it.
+// (never the page). selector: the current item; key: what changes it. The current item is brought back into the row
+// when it changes and when the row's width changes (a resize, a phone turned); scrolling the row by hand never moves it.
 function useRow(selector, key) {
   const row = useRef(null);
   const [fade, setFade] = useState({ start: false, end: false });
+  const want = useRef(selector);
+  useEffect(() => { want.current = selector; }, [selector]);
+  const reveal = useCallback(() => {
+    const el = row.current;
+    const cur = el?.querySelector(want.current);
+    if (!el || !cur) return;
+    const a = el.getBoundingClientRect(), b = cur.getBoundingClientRect();
+    const to = rowScrollTarget({ left: b.left - a.left + el.scrollLeft, width: b.width }, el);
+    if (to === null) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (typeof el.scrollTo === "function") el.scrollTo({ left: to, behavior: still ? "auto" : "smooth" }); else el.scrollLeft = to;
+  }, []);
   useEffect(() => {
     const el = row.current;
     if (!el) return undefined;
@@ -94,22 +107,15 @@ function useRow(selector, key) {
       const n = fadeEdges(el.scrollLeft, el.clientWidth, el.scrollWidth);
       return n.start === f.start && n.end === f.end ? f : n;
     });
+    let width = el.clientWidth;
+    const resized = () => { upd(); if (el.clientWidth !== width) { width = el.clientWidth; reveal(); } };
     el.addEventListener("scroll", upd, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(upd);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
     ro?.observe(el);
     upd();
     return () => { el.removeEventListener("scroll", upd); ro?.disconnect(); };
-  }, []);
-  useEffect(() => {
-    const el = row.current;
-    const cur = el?.querySelector(selector);
-    if (!el || !cur) return;
-    const a = el.getBoundingClientRect(), b = cur.getBoundingClientRect();
-    const to = rowScrollTarget({ left: b.left - a.left + el.scrollLeft, width: b.width }, el);
-    if (to === null) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (typeof el.scrollTo === "function") el.scrollTo({ left: to, behavior: still ? "auto" : "smooth" }); else el.scrollLeft = to;
-  }, [selector, key]);
+  }, [reveal]);
+  useEffect(() => { reveal(); }, [selector, key, reveal]);
   return [row, fade];
 }
 

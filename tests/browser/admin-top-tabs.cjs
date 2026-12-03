@@ -60,9 +60,10 @@ async function keyboard(p, list, name) {
 
 // Waits for the real state, never a fixed time: the scroll position the check asked for (or the page's end) and the
 // header's class settled for 600 ms. Returns how many times the class changed in the second after the scroll (a header
-// that loops between full and compact changes it dozens of times).
+// that loops between full and compact changes it dozens of times). A header that never settles within 8 s rejects, so a
+// loop fails the run instead of hanging it.
 async function scrollSettled(p, y) {
-  return p.evaluate((v) => new Promise((res) => {
+  return p.evaluate((v) => new Promise((res, rej) => {
     const zt = document.querySelector(".zt"); let flips = 0, last = performance.now();
     const mo = new MutationObserver(() => { flips++; last = performance.now(); });
     mo.observe(zt, { attributes: true, attributeFilter: ["class"] });
@@ -70,7 +71,9 @@ async function scrollSettled(p, y) {
     const start = performance.now();
     const tick = () => {
       const now = performance.now();
-      if (now - start >= 1000 && now - last >= 600) { mo.disconnect(); res(flips); } else requestAnimationFrame(tick);
+      if (now - start >= 1000 && now - last >= 600) { mo.disconnect(); res(flips); }
+      else if (now - start >= 8000) { mo.disconnect(); rej(new Error(`header did not settle within 8 s (${flips} class changes)`)); }
+      else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }), y);
@@ -340,6 +343,8 @@ const views = [];   // [file, path-or-fn] for screenshots
   }
 
   console.log(out.join("\n"));
-  console.log(`${out.filter((l) => l.startsWith("PASS")).length} passed, ${out.filter((l) => l.startsWith("FAIL")).length} failed`);
+  const failed = out.filter((l) => l.startsWith("FAIL")).length;
+  console.log(`${out.filter((l) => l.startsWith("PASS")).length} passed, ${failed} failed`);
   await b.close();
+  if (failed > 0) process.exitCode = 1;
 })();

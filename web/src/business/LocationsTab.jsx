@@ -3,7 +3,7 @@
 // the small dialogs from Manage. Every number and state comes from the database functions in locationsApi.js; the
 // screens never decide (NN-6, ARC-2). What the server doesn't send yet shows as "Not available yet", never 0 (UX-1).
 // Words: locations.js (pure, tested in web/tests/locations.test.mjs).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { callOwnerFunction } from "../wizard/api";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
@@ -191,7 +191,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
             const hs = (locs.holds?.items ?? []).filter((h) => h.location_id === c.id);
             return (
               <div key={c.id} className="lc-li">
-                <div><b>{c.name}</b>
+                <div><button type="button" className="lc-link" onClick={() => onOpen(c.id)}><b>{c.name}</b></button>
                   <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}.{" "}
                     {hs.length ? hs.map(holdLine).join(" ") : locs.holds ? "No number held." : "Number holds couldn't load."}</small></div>
               </div>
@@ -418,7 +418,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
           {waitV.total === 0 && st === "setup" && <p className="lc-muted">Callbacks and calls that need a person show here once {l.name} is live.</p>}
         </> : <p className="lc-muted">{cardBad ? "Couldn't load what's waiting. Nothing has changed." : "Loading"}</p>}
         <div><button type="button" className="lc-link" onClick={() => onTab("calls")}>See them in Calls</button></div></section>
-      <History l={l} abbr={abbr} />
+      <History l={l} abbr={abbr} gen={`${locs.at}:${tick}`} />
 
       {dialog?.kind === "pause" && <PausePopup l={l} b={b} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "rename" && <RenameDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
@@ -440,16 +440,26 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   );
 }
 
-// A location's history of changes (zella_location_history): folded, 10 at a time, newest first
-function History({ l, abbr }) {
-  const [state, setState] = useState({ items: [], next: null, status: "idle", error: "" });
+// A location's history of changes (zella_location_history): folded, 10 at a time, newest first. gen changes with every
+// refresh of the location (a saved change, Refresh): what was read before is dropped, and read again from the first page
+// when the fold is open, or when it next opens.
+function History({ l, abbr, gen }) {
+  const [state, setState] = useState({ items: [], next: null, status: "idle", error: "", gen });
+  const fold = useRef(null);
+  const asked = useRef(0);
   const load = (before) => {
+    const mine = ++asked.current;
     setState((x) => ({ ...x, status: "loading" }));
-    api.history(l.id, before).then((r) => setState((x) => ({ items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: r?.next_before ?? null, status: "ready", error: "" })),
-      (e) => setState((x) => ({ ...x, status: "error", error: errorWords(e.code) })));
+    api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => ({ ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: r?.next_before ?? null, status: "ready", error: "" })); },
+      (e) => { if (mine === asked.current) setState((x) => ({ ...x, status: "error", error: errorWords(e.code) })); });
   };
+  if (state.gen !== gen) setState({ items: [], next: null, status: "idle", error: "", gen });
+  useEffect(() => {
+    if (state.status === "idle" && fold.current?.open) load(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.status, gen]);
   return (
-    <details className="lc-fold" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
+    <details ref={fold} className="lc-fold" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
       <summary>History of changes</summary>
       <div className="lc-list">
         {state.status === "loading" && !state.items.length && <p className="lc-muted" role="status">Loading the history</p>}
@@ -470,13 +480,27 @@ function StaffDialog({ l, businessId, terms, onClose, onDone }) {
   const [err, setErr] = useState("");
   const [pick, setPick] = useState({});
   useEffect(() => {
-    callOwnerFunction("setup_load", { businessId }).then((r) => setStaff(r?.team ?? r?.setup?.team ?? []), (e) => setErr(errorWords(e?.message)));
+    // a missing team list is unavailable, never "no staff" (UX-1)
+    callOwnerFunction("setup_load", { businessId }).then((r) => {
+      const team = Array.isArray(r?.team) ? r.team : Array.isArray(r?.setup?.team) ? r.setup.team : null;
+      if (team) setStaff(team); else setErr("The team list wasn't in the answer. Nothing was changed. Close this and try again.");
+    }, (e) => setErr(errorWords(e?.message)));
   }, [businessId]);
   const changed = Object.entries(pick).filter(([, v]) => v !== "keep");
   return (
     <LocConfirm title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} ready={changed.length > 0}
-      onRun={async (r) => { for (const [id, v] of changed) await api.staffSet(id, v === "here" ? [l.id] : [], r); return changed.length; }}
-      onDone={(n) => onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`)}>
+      onRun={async (r) => {
+        // one save per person: if one fails, the ones before it are saved, so say so and refresh (never "nothing changed")
+        let saved = 0;
+        try { for (const [id, v] of changed) { await api.staffSet(id, v === "here" ? [l.id] : [], r); saved++; } }
+        catch (e) {
+          if (!saved) throw e;
+          onDone(`Saved where ${saved} of ${changed.length} people work, then this stopped: ${errorWords(e.code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved. Open Change who works here again for them.`);
+          return null;
+        }
+        return changed.length;
+      }}
+      onDone={(n) => { if (n !== null) onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`); }}>
       <p className="zp-muted">Someone who works at every location can be booked at any of them, never at two at once.</p>
       {err && <Alert tone="d" title="The team couldn't load">{err}</Alert>}
       {!staff && !err && <p className="lc-muted" role="status">Loading the team</p>}

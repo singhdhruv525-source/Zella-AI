@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   STATE_WORD, stateOf, sortForAction, showLocations, railHint, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr,
   zoneDiffers, settingChip, goLiveView, nextStepView, textingWord, timeText, hoursText, weekRows, todayHours,
-  errorWords, notLiveTooLong, termsOf, deskLocations, overviewCard, pauseLines, closeBilling, holdLine, cardRows,
+  errorWords, zoneMidnight, notLiveTooLong, termsOf, deskLocations, overviewCard, pauseLines, closeBilling, holdLine, cardRows,
 } from "../src/business/locations.js";
 
 const loc = (o) => ({ id: o.id ?? o.name, name: o.name, is_main: false, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [], ...o });
@@ -173,6 +173,22 @@ test("refusals in plain words, always saying nothing changed (UX-10, DB-12)", ()
   assert.match(errorWords("network"), /Couldn't reach the server/);
 });
 
+test("a lost answer is never described as nothing changed (UX-2, NN-11)", () => {
+  // the change may have been saved before the answer was lost: say it can't be confirmed and to refresh first
+  assert.doesNotMatch(errorWords("network"), /Nothing was changed/);
+  assert.match(errorWords("network"), /can't confirm/);
+  assert.match(errorWords("network"), /Refresh/);
+  assert.doesNotMatch(errorWords("Failed to fetch"), /Nothing was changed/);
+});
+
+test("Central Indiana zones read as Central time, the rest of Indiana as Eastern", () => {
+  assert.equal(zoneWord("America/Indiana/Knox"), "Central time");
+  assert.equal(zoneWord("America/Indiana/Tell_City"), "Central time");
+  assert.equal(zoneWord("America/Indiana/Indianapolis"), "Eastern time");
+  assert.equal(zoneDiffers("America/Indiana/Knox", "America/New_York"), true);
+  assert.equal(zoneDiffers("America/Indiana/Indianapolis", "America/New_York"), false);
+});
+
 test("not live too long means 7 days (D3)", () => {
   const now = Date.UTC(2026, 11, 2, 15, 0);
   const day = 86400000;
@@ -194,6 +210,11 @@ test("desk row and preview words only for a business with 2 or more", () => {
   assert.deepEqual(deskLocations(list), { count: 3, notLive: 1, countText: "3 locations", statusText: "Live, 1 location not live" });
   assert.equal(deskLocations({ all_locations: 1, items: [loc({ name: "Main", is_main: true })] }), null);
   assert.equal(deskLocations(null), null);
+});
+
+test("a paused location counts as not live on the desk, and still counts as a location", () => {
+  const list = { all_locations: 2, items: [loc({ name: "Main", is_main: true }), loc({ name: "Old", status: "paused" })] };
+  assert.deepEqual(deskLocations(list), { count: 2, notLive: 1, countText: "2 locations", statusText: "Live, 1 location not live" });
 });
 
 test("platform Overview card from the pilot business's list", () => {
@@ -300,4 +321,13 @@ test("why a booking can't move, and the close flow's tiles", () => {
   const t = closeTiles({ bookings: [{ fits: true }, { fits: false }], open_callbacks: 3 }, { staff_only_here: 2, members_only_here: 1 }, 1);
   assert.deepEqual(t, { future: 2, fits: 1, clashes: 1, callbacks: 3, peopleOnly: 3, numbers: 1 });
   assert.deepEqual(closeTiles(null, null, 1), { future: null, fits: null, clashes: null, callbacks: null, peopleOnly: null, numbers: 1 });
+});
+
+test("a pause date resumes at midnight in the location's own time zone, whatever the browser's zone", () => {
+  assert.equal(zoneMidnight("2026-12-20", "America/Chicago"), "2026-12-20T06:00:00.000Z");
+  assert.equal(zoneMidnight("2026-07-04", "America/New_York"), "2026-07-04T04:00:00.000Z", "daylight saving time");
+  assert.equal(zoneMidnight("2026-12-20", "Pacific/Honolulu"), "2026-12-20T10:00:00.000Z");
+  assert.equal(zoneMidnight("2026-03-08", "America/New_York"), "2026-03-08T05:00:00.000Z", "the day clocks change, before 2 AM");
+  assert.equal(zoneMidnight("", "America/Chicago"), null);
+  assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
 });

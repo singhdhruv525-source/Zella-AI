@@ -89,7 +89,7 @@ export function addMode(al, canManage) {
 
 // Time zones: a word for the screens, a short form beside a time, and whether a location's zone differs from Main's
 const ZONES = [
-  [/^America\/(New_York|Detroit|Toronto|Indiana\/|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
+  [/^America\/(New_York|Detroit|Toronto|Indiana\/(?!Knox$|Tell_City$)|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
   [/^America\/(Chicago|Winnipeg|Menominee|North_Dakota\/|Indiana\/(Knox|Tell_City))|^US\/Central/, "Central time", "CT"],
   [/^America\/(Denver|Boise|Phoenix|Edmonton)|^US\/(Mountain|Arizona)/, "Mountain time", "MT"],
   [/^America\/(Los_Angeles|Vancouver)|^US\/Pacific/, "Pacific time", "PT"],
@@ -191,6 +191,24 @@ const WEEK = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "S
 export function weekRows(hours, abbr = "") {
   return WEEK.map(([d, day]) => { const t = hoursText(hours, d); return { weekday: d, day, text: t !== "Closed" && abbr ? `${t} ${abbr}` : t }; });
 }
+// the start (00:00) of a calendar date in a time zone, as a UTC instant (DB-10): what a "resume on" date means for a
+// location, whatever zone the browser or the database session is in. "YYYY-MM-DD" in, an ISO string out, else null.
+export function zoneMidnight(date, tz) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ""));
+  if (!m) return null;
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const offset = (at) => {   // the zone's offset from UTC at an instant, in ms
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz || "America/New_York", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
+  };
+  try {
+    let t = wall - offset(wall);
+    t = wall - offset(t);   // a second pass settles a daylight saving change between the two guesses
+    return new Date(t).toISOString();
+  } catch { return null; }
+}
 // the weekday now in a time zone (0 Sunday)
 export function weekdayIn(tz, now = Date.now()) {
   try {
@@ -247,7 +265,8 @@ const ERR = {
 export function errorWords(code, terms = {}) {
   const c = String(code ?? "").trim();
   if (!c) return "That didn't work. Nothing was changed.";
-  if (/failed to fetch|network|timed out/i.test(c)) return "Couldn't reach the server. Nothing was changed. Check your connection and try again.";
+  // the answer was lost, not refused: a change may have been saved before it, so never say nothing changed (UX-2)
+  if (/failed to fetch|network|timed out/i.test(c)) return "Couldn't reach the server, so we can't confirm what happened. Refresh to check before trying again.";
   if (c === "FUTURE_BOOKINGS") return `It still has future ${terms.appointments ?? "appointments"}. Move or cancel them first. Nothing was changed.`;
   if (/could not find the function|PGRST202/i.test(c)) return "This needs the latest Zella Voice update. Nothing was changed.";
   if (ERR[c]) return `${ERR[c]} Nothing was changed.`;
@@ -272,7 +291,8 @@ export function termsOf(term) {
 export function deskLocations(list) {
   const items = open(list?.items);
   if (!list || items.length < 2) return null;
-  const notLive = items.filter((l) => stateOf(l) === "setup").length;
+  // setting up and paused locations aren't answering as live; both still count as locations
+  const notLive = items.filter((l) => ["setup", "paused"].includes(stateOf(l))).length;
   return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
 }
 

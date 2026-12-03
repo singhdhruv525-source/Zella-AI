@@ -49,7 +49,8 @@ export function NextStep({ step, onDo, canManage, noOpen = false }) {
 
 // businessId: the chosen business; name: its name from the list, for the loading words
 // locations: the business's locations list when it has 2 or more (zella_locations_list), else null: nothing new shows
-export default function BusinessPreview({ businessId, name, onOpen, onSetup, canManage, locations = null, onOpenLocations }) {
+// locationsError: when the pilot business's locations list couldn't be read, a function that reads it again (UX-1)
+export default function BusinessPreview({ businessId, name, onOpen, onSetup, canManage, locations = null, locationsError = null, onOpenLocations }) {
   // forId: the business the answer (or failure) belongs to; until it is the chosen one, the preview is loading
   const [state, setState] = useState({ data: null, error: "", forId: null });
   const request = useRef(0);
@@ -112,6 +113,9 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
             <div key={t.label}><dt>{t.label}</dt><dd>{t.value}</dd>{t.note && <small>{t.note}</small>}</div>
           ))}
         </dl>
+        {!locations && locationsError && (
+          <p className="lc-errline" role="status">This business's locations couldn't be loaded. <button type="button" className="lc-link" onClick={() => locationsError()}>Try again</button></p>
+        )}
         {locations && (
           <div className="lc-desk-locs" aria-label="Locations">
             {sortForAction(locations.items).map((l) => (

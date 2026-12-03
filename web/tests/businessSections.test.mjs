@@ -142,10 +142,13 @@ test("the Billing badge is the Billing tab's own standing, only when something i
   assert.equal(billingHint(null), null);
   assert.equal(billingHint(undefined), null);
   assert.equal(billingHint({}), null);
+  // a read that failed says so on the tab, never the quiet of "nothing wrong" (UX-1)
+  assert.deepEqual(billingHint(null, { error: "Couldn't reach the server." }), { text: "Not available", tone: "quiet" });
+  assert.deepEqual(billingHint(at("payment_failed"), { error: "" }), { text: "Payment failed", tone: "danger" });
   // the old separate guess is gone from business_detail's hints
   assert.equal(sectionHints({ plan: { available: true, plan: null } }).billing, undefined);
   const d = src("BusinessDetails.jsx");
   assert.match(d, /rpc\("zella_admin_business_billing", \{ p_business_id: businessId, p_limit: 20, p_offset: 0 \}\)/);
-  assert.match(d, /billingHint\(billRead\.data\)/);
+  assert.match(d, /billingHint\(billRead\.data \?\? \(billRead\.loading \? lastBill : null\), billRead\)/);
   assert.match(src("business/sections.js"), /import \{ standingView \} from "\.\/billingTab\.js";/);
 });

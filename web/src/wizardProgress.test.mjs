@@ -60,7 +60,7 @@ test("voices load again each time the Receptionist or Review step is entered (th
 
 // ---- Journey order (owner decision, 1 Dec 2026): the server records which step was saved (setup_data.saved_steps),
 // because onboarding_status stays a ladder in the old order.
-import { RESUME_AT, WIZARD_STEPS, resumeKey, visibleSteps } from "./wizardProgress.js";
+import { RESUME_AT, WIZARD_STEPS, resumeKey, sameStep, visibleSteps } from "./wizardProgress.js";
 
 test("the wizard's steps follow the journey order", () => {
   assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
@@ -71,6 +71,21 @@ test("Locations is a step only when the server says the business can have more t
   assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["plan", "addons", "review"]);
   assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: false }).some((s) => s.key === "locations"), false);
   assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["plan", "addons", "locations", "review"]);
+});
+
+test("when Locations comes or goes, the step on screen stays the same step, and never points past the end", () => {
+  const without = visibleSteps(WIZARD_STEPS, { locations: false }), withIt = visibleSteps(WIZARD_STEPS, { locations: true });
+  const at = (list, key) => list.findIndex((s) => s.key === key);
+  // on Review when Locations is removed: still Review (the old index is past the end of the new list)
+  assert.equal(sameStep(withIt, at(withIt, "review"), without), at(without, "review"));
+  // on Review when Locations appears: still Review
+  assert.equal(sameStep(without, at(without, "review"), withIt), at(withIt, "review"));
+  // on Locations when it is removed: the step before it, never Review without a confirmation
+  assert.equal(sameStep(withIt, at(withIt, "locations"), without), at(without, "addons"));
+  // the same list, or an index the old list doesn't have: a valid index
+  assert.equal(sameStep(without, 3, without), 3);
+  assert.equal(sameStep(without, 99, without), without.length - 1);
+  assert.equal(sameStep(without, 0, []), 0);
 });
 
 test("with saved_steps, a step is saved only when it was saved itself, never because the ladder moved past it", () => {

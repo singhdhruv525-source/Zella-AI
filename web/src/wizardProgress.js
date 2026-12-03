@@ -26,6 +26,18 @@ export const WIZARD_STEPS = [
 // allowance says more than one location, business/locations.js showLocations). Every other step always shows.
 export const visibleSteps = (steps, flags = {}) => steps.filter((s) => !s.onlyWhen || flags[s.onlyWhen] === true);
 
+// The index in the steps now shown (to) of the step that was at index in the steps shown before (from), so a step
+// appearing or going (Locations) never moves the admin to another step or past the end. A step that went: the nearest
+// step before it that is still shown.
+export function sameStep(from, index, to) {
+  if (!to.length) return 0;
+  for (let k = Math.min(index, from.length - 1); k >= 0; k--) {
+    const i = to.findIndex((s) => s.key === from[k]?.key);
+    if (i >= 0) return i;
+  }
+  return Math.max(0, Math.min(index, to.length - 1));
+}
+
 // The next step from onboarding_status alone: the stage labels on the Businesses list name it (ownerFormat.js). The
 // wizard itself reopens at resumeKey, from what was saved. onboarding_status is a one way ladder in the older step order
 // (business, owner, hours, team, receptionist, phone, automations), so a status names the journey order's next step
