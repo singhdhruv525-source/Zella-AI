@@ -33,9 +33,9 @@ declare f record;
     "public.zella_location_go_live_steps(uuid)": "34ff4fad6c3d316dbcdd27c50ea2b633",
     "public.zella_location_go_live_state(uuid)": "812dd61b882b27f6ef05b5dd1f8e40f7",
     "public.zella_location_signoff(uuid,text)": "fd3f09abf8bc323b4e5b2f0904233118",
-    "public.zella_location_test_call_request(uuid,text)": "7d2b37420f0365671b636f579de27a2a",
+    "public.zella_location_test_call_request(uuid,text)": "15087390a8f12beac764956a7e23a7b5",
     "public.zella_location_test_call_result(uuid,boolean,text)": "a9e151f7bf08117cbea9a2f08e3b2d75",
-    "public.zella_location_go_live(uuid,text)": "30e79c161f66df9f8f1363d2a171da8c"
+    "public.zella_location_go_live(uuid,text)": "f0dc5f2967dbabcd0453b464af449a73"
   }';
 begin
   if to_regprocedure('public.zella_location_extra_open(uuid)') is null or to_regprocedure('public.zella_location_pilot_on(uuid)') is null
@@ -180,6 +180,7 @@ begin
   if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_enabled'), false) then
     raise exception 'SETUP_TEST_CALLS_OFF';
   end if;
+  select * into l from public.locations where id = p_location for update;   -- a go-live in flight finishes first; then it is no longer in setup
   if l.status <> 'setting_up' then raise exception 'NOT_IN_SETUP'; end if;
   select n.id into v_number from public.business_phone_numbers n where n.business_id = l.business_id and n.location_id = l.id and n.status = 'active'
    order by n.created_at limit 1;
@@ -217,6 +218,8 @@ begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
+  -- a platform admin also needs businesses.view: going live reads the checklist (zella_location_go_live_state)
+  if a ->> 'kind' = 'platform' and not public.zella_admin_can('businesses.view') then raise exception 'NOT_ALLOWED'; end if;
   select * into l from public.locations where id = p_location for update;
   if l.status <> 'setting_up' or l.is_main then raise exception 'NOT_IN_SETUP'; end if;
   if not public.zella_location_pilot_on(l.business_id) then raise exception 'LOCATIONS_NOT_ENABLED'; end if;

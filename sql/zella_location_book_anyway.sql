@@ -26,9 +26,9 @@ do $$
 declare f record; d text;
   owned constant jsonb := '{
     "public.zella_book_anyway_trg()": "57a1d185c3c932cda90930a24a1de920",
-    "public.zella_book_anyway_record()": "e373c61c815defd85c7f20621f626716",
+    "public.zella_book_anyway_record()": "2be2e88d2b9a536432bdb50c8642a9e9",
     "public.zella_book_anyway_set(uuid,boolean,text)": "d0b5a22608d0ed175b114aee75ab81fb",
-    "public.zella_book_anyway_uses(uuid,integer)": "938065573da58fe7efc6bd5f7a9bd918"
+    "public.zella_book_anyway_uses(uuid,integer)": "6e50b73c275df862c6882ab7c8903949"
   }';
 begin
   if to_regclass('public.resource_reservations') is null or to_regclass('public.zella_function_archive') is null
@@ -101,7 +101,13 @@ returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if position(new.id::text || ',' in coalesce(current_setting('zella.book_anyway_ids', true), '')) = 0 then return null; end if;
   perform set_config('zella.book_anyway_ids', replace(current_setting('zella.book_anyway_ids', true), new.id::text || ',', ''), true);
-  if auth.uid() is null or new.conflict_note is null or (tg_op = 'UPDATE' and new.conflict_note is not distinct from old.conflict_note) then return null; end if;
+  -- the guard appends a note on each override; once the note is at its 500 character cap the text stays the same, so a
+  -- moved booking with a full note is still a new use
+  if auth.uid() is null or new.conflict_note is null
+     or (tg_op = 'UPDATE' and new.conflict_note is not distinct from old.conflict_note
+         and not (length(new.conflict_note) >= 500 and (new.start_time, new.end_time, new.staff_id) is distinct from (old.start_time, old.end_time, old.staff_id))) then
+    return null;
+  end if;
   insert into public.book_anyway_uses (business_id, appointment_id, staff_id, start_time, end_time, used_by)
   values (new.business_id, new.id, new.staff_id, new.start_time, new.end_time, auth.uid());
   perform public.zella_actor_audit(auth.uid(), 'booking.book_anyway_used', 'appointment', new.id, new.business_id, null,
@@ -159,7 +165,7 @@ grant execute on function public.zella_book_anyway_set(uuid, boolean, text) to a
 create or replace function public.zella_book_anyway_uses(p_business uuid, p_limit integer default 50)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
-  perform public.zella_location_actor(p_business, array['owner', 'admin'], 'businesses.view', null);
+  perform public.zella_location_actor(p_business, array['owner', 'admin'], null, null);   -- the business's owners and admins only
   if p_limit is null or p_limit < 1 or p_limit > 200 then raise exception 'BAD_INPUT'; end if;
   return jsonb_build_object('business_id', p_business,
     'book_anyway', exists (select 1 from public.business_book_anyway where business_id = p_business),

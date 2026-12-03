@@ -8,7 +8,7 @@ set -u
 . "$(dirname "$0")/../locations/lib.sh"
 loc_build ${ZT_DB:-zloc_owner}
 loc_people
-for f in zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway zella_location_time_zone; do
+for f in "${LOC_FILES[@]}"; do   # every locations file, in order (tests/locations/lib.sh)
   apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }
 done
 BA=$(mkbiz 'Test Acme Salons' 'America/New_York'); BB=$(mkbiz 'Test Sunset Salon' 'America/Los_Angeles'); BR=$(mkbiz 'Test Bistro' 'America/New_York')
@@ -32,9 +32,24 @@ appt() { # business, extra columns, extra values, start, as person (optional)
   if [ -n "${5:-}" ]; then as "$5" "$sql"; else q "$sql" 2>&1 | code; fi
 }
 isid() { echo "$1" | grep -qE '^[0-9a-f-]{36}$'; }
-race() { # two sessions write at the same moment; the first holds its transaction open 2 seconds
-  ( "${P[@]}" -c "begin; $1; select pg_sleep(2); commit;" > "$TMPD/r1" 2>&1 ) & sleep 0.5
-  ( "${P[@]}" -c "begin; $2; commit;" > "$TMPD/r2" 2>&1 ) & wait
+race() { # a b wait|nowait: two sessions write; the first holds its transaction open until the second is seen at the database
+  # wait: the second must be seen waiting on a lock while the first is still open (the two transactions overlap)
+  # nowait: the second must finish while the first is still open (nothing made it wait)
+  local a=$1 b=$2 want=${3:-wait} i p2
+  RACE_OVERLAP=no
+  ( PGAPPNAME=zrace1 "${P[@]}" -c "begin" -c "$a" -c "select pg_sleep(8)" -c "commit" > "$TMPD/r1" 2>&1 ) &
+  for i in $(seq 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && break; sleep 0.1; done
+  ( PGAPPNAME=zrace2 "${P[@]}" -c "begin" -c "$b" -c "commit" > "$TMPD/r2" 2>&1 ) & p2=$!
+  for i in $(seq 70); do
+    if [ "$want" = wait ]; then
+      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace2' and wait_event_type = 'Lock'")" = 1 ] && { RACE_OVERLAP=yes; break; }
+    elif ! kill -0 "$p2" 2> /dev/null; then
+      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && RACE_OVERLAP=yes; break
+    fi
+    sleep 0.1
+  done
+  RACE_SEEN=$(q "select coalesce(string_agg(application_name || ':' || coalesce(wait_event_type, '-') || ':' || left(query, 40), '; '), 'none') from pg_stat_activity where datname = current_database() and application_name like 'zrace%'")
+  wait
 }
 TMPD=$(mktemp -d)
 
@@ -50,7 +65,7 @@ appt "$BA" ", resource_ids" ", array['$ROOM']::uuid[]" "$TEN" > /dev/null
 [ "$(appt "$BA" ", resource_ids" ", array['$ROOM']::uuid[]" "$TEN")" = SLOT_TAKEN ] && ok "note 1: the color room at 10:00 twice -> REFUSED (SLOT_TAKEN)" || bad "note 1 room"
 race "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Race 1', '$ALEX', $TEN + interval '5 hours', $TEN + interval '6 hours')" \
      "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Race 2', '$ALEX', $TEN + interval '5 hours', $TEN + interval '6 hours')"
-[ "$(q "select count(*) from public.appointments where title like 'Race %'")" = 1 ] && grep -q SLOT_TAKEN "$TMPD/r2" \
+[ "$RACE_OVERLAP" = yes ] && [ "$(q "select count(*) from public.appointments where title like 'Race %'")" = 1 ] && grep -q SLOT_TAKEN "$TMPD/r2" \
   && ok "note 1: two bookings of Alex at 3:00 PM sent at the same moment -> EXACTLY ONE BOOKED, the other SLOT_TAKEN" || bad "note 1 race staff: $(cat "$TMPD/r2")"
 [ "$(appt "$BA" ", staff_id, metadata" ", '$SAM', '{\"allow_overlap\":true}'" "$TEN" "${U}01")" = SLOT_TAKEN ] \
   && ok "note 1: the owner tries \"book anyway\" for Sam at 10:00 while it is off -> REFUSED (SLOT_TAKEN, AA17)" || bad "note 1 book anyway off"
@@ -63,26 +78,29 @@ isid "$R1" && isid "$R2" && ok "note 1: Table 1 and Table 2 both at 7:00 PM in t
   && ok "note 1: Tables 2 and 3 joined for 6 people at 7:30 PM, while Table 2 is booked -> REFUSED (SLOT_TAKEN)" || bad "note 1 combination"
 race "insert into public.appointments (business_id, title, party_size, table_ids, start_time, end_time) values ('$BR', 'Table race 1', 2, array['$T3']::uuid[], $SEVEN + interval '2 hours', $SEVEN + interval '3 hours')" \
      "insert into public.appointments (business_id, title, party_size, table_ids, start_time, end_time) values ('$BR', 'Table race 2', 2, array['$T3']::uuid[], $SEVEN + interval '2 hours', $SEVEN + interval '3 hours')"
-[ "$(q "select count(*) from public.appointments where title like 'Table race %'")" = 1 ] && grep -q SLOT_TAKEN "$TMPD/r2" \
+[ "$RACE_OVERLAP" = yes ] && [ "$(q "select count(*) from public.appointments where title like 'Table race %'")" = 1 ] && grep -q SLOT_TAKEN "$TMPD/r2" \
   && ok "note 1: two bookings of Table 3 at 9:00 PM sent at the same moment -> EXACTLY ONE BOOKED, the other SLOT_TAKEN" || bad "note 1 table race: $(q "select count(*) from public.appointments where title like 'Table race %'") booked; $(cat "$TMPD/r2")"
 
 # ---------------------------------------------------------------- note 2
 race "insert into public.appointments (business_id, customer_id, title, staff_id, start_time, end_time) values ('$BA', '$CA', 'Same moment A', '$SAM', $TEN + interval '24 hours', $TEN + interval '25 hours')" \
-     "insert into public.appointments (business_id, customer_id, title, staff_id, start_time, end_time) values ('$BB', '$CB', 'Same moment B', '$BSAM', $TEN + interval '24 hours', $TEN + interval '25 hours')"
+     "insert into public.appointments (business_id, customer_id, title, staff_id, start_time, end_time) values ('$BB', '$CB', 'Same moment B', '$BSAM', $TEN + interval '24 hours', $TEN + interval '25 hours')" nowait
 XA=$(q "select id from public.appointments where title = 'Same moment A'"); XB=$(q "select id from public.appointments where title = 'Same moment B'")
-isid "$XA" && isid "$XB" && ok "note 2: Acme and Sunset book 10:00 at the same moment -> BOTH BOOKED (different businesses never conflict)" || bad "note 2 both: $(cat "$TMPD/r2")"
+[ "$RACE_OVERLAP" = yes ] && isid "$XA" && isid "$XB" && ok "note 2: Acme and Sunset book 10:00 at the same moment -> BOTH BOOKED (different businesses never conflict)" || bad "note 2 both: overlap $RACE_OVERLAP ($RACE_SEEN); $(cat "$TMPD/r2")"
 # every row any table holds that names one of the two bookings or customers belongs to that booking's business
 WORK=$(q "select string_agg(table_name, ' ') from (select c.table_name from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
           where c.table_schema = 'public' and c.column_name = 'business_id' and t.table_type = 'BASE TABLE' and c.table_name not in ('appointments','customers','audit_logs')) x")
-own=0; crossed=0; tabs=""
+own=0; crossed=0; tabs=""; unread=""
 for t in $WORK; do
   r=$(q "select count(*) filter (where (business_id = '$BA' and (to_jsonb(x)::text like '%$XA%' or to_jsonb(x)::text like '%$CA%')) or (business_id = '$BB' and (to_jsonb(x)::text like '%$XB%' or to_jsonb(x)::text like '%$CB%'))),
                 count(*) filter (where (business_id <> '$BA' and (to_jsonb(x)::text like '%$XA%' or to_jsonb(x)::text like '%$CA%')) or (business_id <> '$BB' and (to_jsonb(x)::text like '%$XB%' or to_jsonb(x)::text like '%$CB%')))
-           from public.$t x" 2>/dev/null) || continue
+           from public.$t x" 2>&1) || { unread="$unread $t: $(echo "$r" | grep -m1 ERROR)"; continue; }
   o=${r%%|*}; c=${r#*|}; own=$((own + o)); crossed=$((crossed + c)); [ "$o" != 0 ] && tabs="$tabs $t"
 done
-[ "$own" -gt 0 ] && [ "$crossed" = 0 ] && ok "note 2: the $own queued and linked rows the two bookings created ($(echo $tabs | tr ' ' ',')) each belong to their own business; 0 crossed or shared" \
-  || bad "note 2 work: $own own, $crossed crossed ($tabs)"
+[ -z "$unread" ] && [ "$own" -gt 0 ] && [ "$crossed" = 0 ] && ok "note 2: the $own queued and linked rows the two bookings created ($(echo $tabs | tr ' ' ',')) each belong to their own business; 0 crossed or shared" \
+  || bad "note 2 work: $own own, $crossed crossed ($tabs); tables not checked:${unread:- none}"
+[ "$(q "select count(*) from public.followup_tasks where appointment_id = '$XA' and business_id = '$BA'")" -gt 0 ] && [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$XB' and business_id = '$BB'")" -gt 0 ] \
+  && [ "$(q "select count(*) from public.followup_tasks where appointment_id in ('$XA','$XB') and business_id <> case when appointment_id = '$XA' then '$BA'::uuid else '$BB'::uuid end")" = 0 ] \
+  && ok "note 2: each booking queued its own work (followup_tasks) under its own business, and none under the other" || bad "note 2 queued work"
 [ "$(q "select count(*) from public.resource_reservations where appointment_id in ('$XA','$XB') and business_id = case when appointment_id = '$XA' then '$BA'::uuid else '$BB'::uuid end")" = 2 ] \
   && ok "note 2: each booking holds only its own business's staff member" || bad "note 2 reservations"
 

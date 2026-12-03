@@ -12,7 +12,7 @@ declare f record; v boolean;
     "public.zella_location_limits(uuid,text,integer)": "918ee0fafde7d593714eae3518d19efe",
     "public.zella_location_allowance(uuid)": "16309d15281aaa6f7fa88c9c0ff5696e",
     "public.zella_location_create(uuid,text,text,jsonb,uuid,uuid,boolean)": "419bdefc1972aa2ab48a037dc3cf8bc7",
-    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "e84677002ef27d0c0914214b536c714a",
+    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "bd5e49d8fb81610ace4423f729ac95a9",
     "public.zella_location_request_decide(uuid,boolean,text)": "0ea8dc6dc92c25fe69a033aa8e37eedd",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
@@ -21,12 +21,12 @@ declare f record; v boolean;
     "public.zella_location_resume(uuid,text)": "7d0a0180ada1456794293dcee6cb0b2b",
     "public.zella_location_resume_due()": "d8d92524522b11637daf3d34f457f60a",
     "public.zella_location_make_main(uuid,text)": "9cd5655a927b142eabc4b5ba5f8cb431",
-    "public.zella_location_close(uuid,text,text)": "e27b952b644b036fa6eee2097c11280a",
-    "public.zella_location_number_holds(uuid)": "2a6149be2097077d1429800a79980402",
-    "public.zella_location_number_decide(uuid,text,uuid,text)": "5d6152c4722fe24c6eee6b3a5ad06e51",
+    "public.zella_location_close(uuid,text,text)": "a21a9920e23787cd8fbfecdee333ae7a",
+    "public.zella_location_number_holds(uuid)": "fd42325d2b1e8591e442639cf0d426a5",
+    "public.zella_location_number_decide(uuid,text,uuid,text)": "e8e3b2a4ef538c0230e56fcab579e000",
     "public.zella_location_extra_open(uuid)": "f0df85e8b789e8050340ed016ee25a97",
     "public.zella_location_extra_days(uuid,date,date)": "5113c729c1ef1283d92b6a849b3e46f5",
-    "public.zella_location_plan_guard_trg()": "aba9fc471dc84135a7171df8d17fade8"
+    "public.zella_location_plan_guard_trg()": "ae3fa3f915ce978fa0b2204f6bce0331"
   }';
 begin
   if to_regclass('public.location_go_live_checks') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_go_live.sql first'; end if;
@@ -36,6 +36,9 @@ begin
     end if;
   end loop;
   if to_regclass('public.location_requests') is null then return; end if;
+  -- held to commit: no request, hold, extra period, extra or live location, or plan change is written between the check and the drops
+  lock table public.business_plans, public.locations, public.location_requests, public.location_number_holds, public.location_extra_periods
+    in access exclusive mode;
   execute 'select exists (select 1 from public.location_requests) or exists (select 1 from public.location_number_holds)
              or exists (select 1 from public.location_extra_periods) or exists (select 1 from public.locations where is_extra or went_live_at is not null)' into v;
   if v then raise exception 'ROLLBACK_BLOCKED: paid location requests, number holds, extra periods or live locations exist'; end if;

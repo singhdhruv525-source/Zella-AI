@@ -15,10 +15,16 @@ loc_build() { # db
   done
 }
 q() { "${P[@]}" -c "$1"; }
-apply() { "${P[@]}" -f "$REPO/sql/$1.sql" > /dev/null 2>&1; }
-apply_err() { "${P[@]}" -f "$REPO/sql/$1.sql" 2>&1 | grep -m1 ERROR; }
-rollback() { "${P[@]}" -f "$REPO/sql/rollback/$1_rollback.sql" > /dev/null 2>&1; }
-rollback_err() { local o; o=$("${P[@]}" -f "$REPO/sql/rollback/$1_rollback.sql" 2>&1); echo "$o" | grep -m1 -oE 'ROLLBACK_[A-Z_]+' || echo "$o" | grep -m1 ERROR; }
+# apply and rollback keep their own output, so a failure is reported from the run that failed, never by running the file again
+ZLOG=$(mktemp -d); trap 'rm -rf "$ZLOG"' EXIT
+apply() { "${P[@]}" -f "$REPO/sql/$1.sql" > "$ZLOG/apply_$1" 2>&1; }
+apply_err() { grep -m1 ERROR "$ZLOG/apply_$1" 2> /dev/null || echo "no error from the last apply of $1 (the state after it differed)"; }
+rollback() { "${P[@]}" -f "$REPO/sql/rollback/$1_rollback.sql" > "$ZLOG/rollback_$1" 2>&1; }
+rollback_err() { # the code or first error of the last rollback of $1, without running it again
+  grep -m1 -oE 'ROLLBACK_[A-Z_]+' "$ZLOG/rollback_$1" 2> /dev/null || grep -m1 ERROR "$ZLOG/rollback_$1" 2> /dev/null \
+    || echo "no error from the last rollback of $1 (the state after it differed)"
+}
+rollback_try() { rollback "$1"; rollback_err "$1"; } # a rollback a test expects to be refused: runs it once, prints its code
 # as <user uuid> <sql> [aal]: runs the statement as that signed in person; prints the result or the error code only
 as() {
   local aal=${3:-aal1}
@@ -27,15 +33,17 @@ as() {
 }
 # one structure fingerprint plus grants, constraints and comments, so a rollback can be compared with the state before
 snapshot() {
-  local FP; FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
-  q "select md5(string_agg(x, '|' order by x)) from (
+  local FP h; FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
+  h=$(q "select md5(string_agg(x, '|' order by x)) from (
     select grp || hash || items as x from ($FP) f
     union all select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'
     union all select conrelid::regclass::text || conname || pg_get_constraintdef(oid) from pg_constraint where connamespace = 'public'::regnamespace
     union all select p.oid::regprocedure::text || coalesce(array_to_string(p.proacl, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select relname || coalesce(array_to_string(relacl, ','), '') || relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
     union all select key || value::text from public.platform_settings
-    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2>&1 | tail -1
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2> "$ZLOG/snapshot_err") || h=
+  # a failed snapshot never matches anything, so a broken fingerprint query can't pass as an exact restore
+  [[ "$h" =~ ^[0-9a-f]{32}$ ]] && echo "$h" || { echo "SNAPSHOT_FAILED $(date +%s%N) $RANDOM: $(grep -m1 ERROR "$ZLOG/snapshot_err")"; return 1; }
 }
 U=d1000000-0000-0000-0000-0000000000
 # people: 01 owner A, 02 admin A, 03 manager A, 04 staff A, 05 viewer A, 06 owner B, 07 platform owner, 08 support admin

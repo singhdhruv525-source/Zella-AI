@@ -77,6 +77,8 @@ begin
   foreach t in array array['appointments', 'staff_members', 'resources'] loop
     if not exists (select 1 from pg_constraint where conname = t || '_business_id_id_key' and conrelid = ('public.' || t)::regclass) then
       execute format('alter table public.%I add constraint %I unique (business_id, id)', t, t || '_business_id_id_key');
+      -- marked, so the rollback removes only the keys this file added (a key that was there before stays, DB-4)
+      execute format('comment on constraint %I on public.%I is %L', t || '_business_id_id_key', t, 'Zella Voice: added by sql/zella_location_reservations.sql');
     end if;
   end loop;
 end $$;
@@ -111,7 +113,8 @@ do $$ begin
       || coalesce(nullif(current_setting('zella.loc_made_gist', true), ''), 'no'));
   end if;
 end $$;
-create index if not exists resource_reservations_appointment_idx on public.resource_reservations (business_id, appointment_id);
+-- appointment first: the sync trigger replaces a booking's rows by appointment_id alone
+create index if not exists resource_reservations_appointment_idx on public.resource_reservations (appointment_id, business_id);
 create index if not exists resource_reservations_staff_idx on public.resource_reservations (business_id, staff_id) where staff_id is not null;
 create index if not exists resource_reservations_resource_idx on public.resource_reservations (business_id, resource_id) where resource_id is not null;
 create index if not exists resource_reservations_location_idx on public.resource_reservations (business_id, location_id);

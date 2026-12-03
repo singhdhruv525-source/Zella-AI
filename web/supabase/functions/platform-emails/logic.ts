@@ -42,7 +42,9 @@ export function notificationEmail(n: Json, appUrl: string | null, supportEmail: 
 
 // one location or number email for one person: the intent's facts, the person's role, strict (a missing fact throws)
 export function locationEmail(it: Json, person: Json, appUrl: string | null, supportEmail: string | null) {
-  const data: Json = { ...(it.data && typeof it.data === "object" ? it.data as Json : {}), role: str(person.role) };
+  // a fact stored as null is a missing fact (strict holds the email), never the word "null" in the text
+  const facts = Object.entries(it.data && typeof it.data === "object" ? it.data as Json : {}).filter(([, v]) => v !== null && v !== undefined);
+  const data: Json = { ...Object.fromEntries(facts), role: str(person.role) };
   if (appUrl) data.appUrl = appUrl;
   if (supportEmail) data.supportEmail = supportEmail;
   return renderEmail(str(it.code), data as never, { strict: true });

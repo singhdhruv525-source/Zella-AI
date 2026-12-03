@@ -29,10 +29,10 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
-    "public.zella_location_pilot_problem(uuid,boolean)": "24a747d30b3d637d256a0b1e413f8ded",
+    "public.zella_location_pilot_problem(uuid,boolean)": "1d164adc7b5d7654d8b3eabd11c76a67",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
     "public.zella_location_pilot_set(uuid,text)": "9c6e3b6dca190cd8e1b2882de40b663c",
-    "public.zella_location_pilot_state()": "94b31a1092f5e48a017f0f09bf4650bd"
+    "public.zella_location_pilot_state()": "561a20c9dc7967c0ecc1d20ce5099d3e"
   }';
 begin
   if to_regclass('public.locations') is null or to_regclass('public.live_switch_catalog') is null
@@ -75,7 +75,7 @@ begin
   v_tier := (public.zella_billing_plan_current(p_business)).tier;
   if v_tier is distinct from 'apex' then return 'PILOT_NOT_APEX'; end if;
   if p_naming then
-    select min(l.created_at) into v_since from public.locations l where l.is_main;
+    select min(l.created_at) into v_since from public.locations l;   -- the migration's rows are the oldest; a later main doesn't move it
     if v_since is null or v_since > now() - interval '14 days' then return 'PILOT_TOO_EARLY'; end if;
   end if;
   return null;
@@ -126,7 +126,7 @@ begin
     'business_name', (select b.name from public.businesses b where b.id = v_biz),
     'problem', case when v_biz is not null then public.zella_location_pilot_problem(v_biz, false) end,
     'active', v_biz is not null and public.zella_location_pilot_on(v_biz),
-    'silent_since', (select min(l.created_at) from public.locations l where l.is_main));
+    'silent_since', (select min(l.created_at) from public.locations l));
 end $$;
 revoke all on function public.zella_location_pilot_state() from public, anon;
 grant execute on function public.zella_location_pilot_state() to authenticated;

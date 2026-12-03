@@ -131,6 +131,14 @@ Deno.test("a missing fact holds the location email: no copy is queued for anyone
   assertMatch(String(done.args.p_error), /MISSING_FIELD:P4:phone/);
 });
 
+Deno.test("a fact stored as null holds the location email, never 'null' in the text", async () => {
+  const w = locWorld([intent({ code: "P4", data: { business: "Test Acme Salons", location: "Uptown", phone: null, hours: "Mon 9:00 AM to 5:00 PM", firstCall: "Now" } })]);
+  const st = await runOnce(w.deps);
+  assertEquals([st.locationQueued, st.locationHeld], [0, 1]);
+  assertEquals(w.calls.filter((c) => c.fn === "zella_queue_platform_email").length, 0);
+  assertMatch(String(w.calls.find((c) => c.fn === "zella_location_email_done")!.args.p_error), /MISSING_FIELD:P4:phone/);
+});
+
 Deno.test("every location email in the catalogue renders strictly from its own facts", () => {
   const facts: Record<string, Json> = {
     P1: { location: "Uptown", locationAddress: "5 Oak Ave", nextStep: "connect its number" }, P2: { location: "Uptown", price: "$39.00 a month" },

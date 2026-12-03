@@ -46,7 +46,7 @@ declare f record;
     "public.zella_location_limits(uuid,text,integer)": "918ee0fafde7d593714eae3518d19efe",
     "public.zella_location_allowance(uuid)": "16309d15281aaa6f7fa88c9c0ff5696e",
     "public.zella_location_create(uuid,text,text,jsonb,uuid,uuid,boolean)": "419bdefc1972aa2ab48a037dc3cf8bc7",
-    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "e84677002ef27d0c0914214b536c714a",
+    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "bd5e49d8fb81610ace4423f729ac95a9",
     "public.zella_location_request_decide(uuid,boolean,text)": "0ea8dc6dc92c25fe69a033aa8e37eedd",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
@@ -55,12 +55,12 @@ declare f record;
     "public.zella_location_resume(uuid,text)": "7d0a0180ada1456794293dcee6cb0b2b",
     "public.zella_location_resume_due()": "d8d92524522b11637daf3d34f457f60a",
     "public.zella_location_make_main(uuid,text)": "9cd5655a927b142eabc4b5ba5f8cb431",
-    "public.zella_location_close(uuid,text,text)": "e27b952b644b036fa6eee2097c11280a",
-    "public.zella_location_number_holds(uuid)": "2a6149be2097077d1429800a79980402",
-    "public.zella_location_number_decide(uuid,text,uuid,text)": "5d6152c4722fe24c6eee6b3a5ad06e51",
+    "public.zella_location_close(uuid,text,text)": "a21a9920e23787cd8fbfecdee333ae7a",
+    "public.zella_location_number_holds(uuid)": "fd42325d2b1e8591e442639cf0d426a5",
+    "public.zella_location_number_decide(uuid,text,uuid,text)": "e8e3b2a4ef538c0230e56fcab579e000",
     "public.zella_location_extra_open(uuid)": "f0df85e8b789e8050340ed016ee25a97",
     "public.zella_location_extra_days(uuid,date,date)": "5113c729c1ef1283d92b6a849b3e46f5",
-    "public.zella_location_plan_guard_trg()": "aba9fc471dc84135a7171df8d17fade8"
+    "public.zella_location_plan_guard_trg()": "ae3fa3f915ce978fa0b2204f6bce0331"
   }';
 begin
   if to_regprocedure('public.zella_location_pilot_on(uuid)') is null or to_regprocedure('public.zella_location_actor(uuid,text[],text,text)') is null
@@ -220,7 +220,11 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare a jsonb; al jsonb; v_id uuid; v_req uuid; v_name text := btrim(coalesce(p_name, ''));
 begin
   a := public.zella_location_actor(p_business, array['owner', 'admin'], 'businesses.manage', p_reason);
+  -- a platform admin also needs businesses.view: adding reads the allowance (zella_location_allowance)
+  if a ->> 'kind' = 'platform' and not public.zella_admin_can('businesses.view') then raise exception 'NOT_ALLOWED'; end if;
   perform 1 from public.businesses where id = p_business for update;   -- one add at a time per business
+  -- requests past their expiry are retired here, so their names are free again (the allowance already stopped counting them)
+  update public.location_requests set status = 'expired' where business_id = p_business and status = 'requested' and expires_at <= now();
   if not public.zella_location_pilot_on(p_business) then raise exception 'LOCATIONS_NOT_ENABLED'; end if;
   al := public.zella_location_allowance(p_business);
   if al ->> 'next' = 'included' then
@@ -448,6 +452,9 @@ begin
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
   if p_confirm_name is null or btrim(p_confirm_name) <> l.name then raise exception 'CONFIRM_NAME_MISMATCH'; end if;
   if l.is_main then raise exception 'MAIN_LOCATION' using hint = 'Choose another main location first.'; end if;
+  if l.status = 'active' and not exists (select 1 from public.locations where business_id = l.business_id and id <> l.id and status = 'active') then
+    raise exception 'ONLY_ACTIVE_LOCATION' using hint = 'A business always has one location answering. Resume another location first.';
+  end if;
   select count(*) into v_n from public.appointments ap where ap.business_id = l.business_id and ap.location_id = l.id
      and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at) and ap.end_time > now();
   if v_n > 0 then raise exception 'FUTURE_BOOKINGS' using detail = v_n || ' future bookings: move or cancel them first'; end if;
@@ -488,7 +495,8 @@ begin
     select jsonb_agg(jsonb_build_object('id', h.id, 'location_id', h.location_id, 'location_name', l.name, 'number_id', h.number_id, 'e164', n.e164,
              'held_until', h.held_until, 'status', case when h.status = 'held' and h.held_until <= now() then 'decision_due' else h.status end,
              'target_location_id', h.target_location_id, 'decided_at', h.decided_at) order by h.held_until)
-      from public.location_number_holds h join public.locations l on l.id = h.location_id join public.business_phone_numbers n on n.id = h.number_id
+      from public.location_number_holds h join public.locations l on l.id = h.location_id and l.business_id = h.business_id
+      join public.business_phone_numbers n on n.id = h.number_id and n.business_id = h.business_id
      where h.business_id = p_business), '[]'));
 end $$;
 revoke all on function public.zella_location_number_holds(uuid) from public, anon;
@@ -498,9 +506,12 @@ create or replace function public.zella_location_number_decide(p_hold uuid, p_ch
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare h public.location_number_holds; a jsonb; v_to uuid;
 begin
-  select * into h from public.location_number_holds where id = p_hold for update;
+  select * into h from public.location_number_holds where id = p_hold;
   if h.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(h.business_id, array['owner'], 'businesses.manage', p_reason);   -- LO13: the business owner chooses
+  if p_choice is null or p_choice not in ('keep', 'move', 'release') then raise exception 'BAD_CHOICE'; end if;
+  perform 1 from public.businesses where id = h.business_id for update;   -- the lock a close takes: the target can't close meanwhile
+  select * into h from public.location_number_holds where id = p_hold for update;
   if h.status <> 'held' then raise exception 'ALREADY_DECIDED'; end if;
   if h.held_until > now() then raise exception 'HOLD_NOT_OVER'; end if;
   if p_choice = 'keep' then v_to := public.zella_location_main(h.business_id);
@@ -563,6 +574,7 @@ create or replace function public.zella_location_plan_guard_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare l jsonb; v_used integer;
 begin
+  perform 1 from public.businesses where id = new.business_id for update;   -- the lock an add takes: no add slips past a downgrade
   select count(*) into v_used from public.locations where business_id = new.business_id and status <> 'closed';
   if v_used <= 1 then return new; end if;
   l := public.zella_location_limits(new.business_id, new.tier, new.locations);

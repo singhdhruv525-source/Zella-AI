@@ -17,6 +17,9 @@ begin
      or to_regclass('public.book_anyway_uses') is not null then
     raise exception 'ROLLBACK_ORDER: roll back the later locations files first';
   end if;
+  if to_regclass('public.staff_locations') is not null then   -- it uses the staff_members (business_id, id) key
+    raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_screens.sql first';
+  end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_location_reservations.sql', f.sig;
@@ -25,15 +28,18 @@ begin
 end $$;
 
 do $$
-declare v_drop_gist boolean := coalesce(obj_description(to_regclass('public.resource_reservations'), 'pg_class'), '') like '%btree_gist added here: yes';
+declare t text; v_drop_gist boolean := coalesce(obj_description(to_regclass('public.resource_reservations'), 'pg_class'), '') like '%btree_gist added here: yes';
 begin
   drop trigger if exists zella_reservation_sync on public.appointments;
   drop function if exists public.zella_reservation_sync();
   drop function if exists public.zella_reservation_conflicts(uuid);
   drop table if exists public.resource_reservations;
-  alter table public.appointments drop constraint if exists appointments_business_id_id_key;
-  alter table public.staff_members drop constraint if exists staff_members_business_id_id_key;
-  alter table public.resources drop constraint if exists resources_business_id_id_key;
+  foreach t in array array['appointments', 'staff_members', 'resources'] loop   -- only the keys that file added
+    if exists (select 1 from pg_constraint where conname = t || '_business_id_id_key' and conrelid = ('public.' || t)::regclass
+                and obj_description(oid, 'pg_constraint') = 'Zella Voice: added by sql/zella_location_reservations.sql') then
+      execute format('alter table public.%I drop constraint %I', t, t || '_business_id_id_key');
+    end if;
+  end loop;
   if v_drop_gist then drop extension if exists btree_gist; end if;
 end $$;
 
