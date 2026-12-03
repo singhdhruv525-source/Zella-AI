@@ -38,7 +38,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_reservation_sync()": "0de38221fd3304e48e7980bf42bfd184",
-    "public.zella_reservation_conflicts(uuid)": "8e9ee3853e3eeb926be6a9cb2fb7900f"
+    "public.zella_reservation_conflicts(uuid)": "6abef45cc528b4eab3f7bf37abfa650b"
   }';
 begin
   if to_regclass('public.locations') is null or to_regprocedure('public.zella_location_main(uuid)') is null
@@ -208,7 +208,8 @@ begin
   end if;
   return jsonb_build_object('business_id', p_business,
     'overlaps_kept', (select count(distinct r.appointment_id) from public.resource_reservations r
-                       where r.business_id = p_business and r.active and r.overlap_allowed and upper(r.period) > now()));
+                       where r.business_id = p_business and r.active and r.overlap_allowed and upper(r.period) > now()
+                         and (r.hold_expires_at is null or r.hold_expires_at >= now())));   -- an expired hold holds no time
 end $$;
 revoke all on function public.zella_reservation_conflicts(uuid) from public, anon;
 grant execute on function public.zella_reservation_conflicts(uuid) to authenticated;

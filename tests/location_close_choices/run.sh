@@ -43,8 +43,13 @@ echo "$R" | grep -q '"moved": 1' && echo "$R" | grep -q '"left": 1' && echo "$R"
 [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$A1' and kind = 'record_status_update' and status = 'pending' and vars ->> 'status_line' like 'Test Acme Salons: your appointment on % is now at Test Acme Salons.'")" = 1 ] \
   && ok "the customer's move notice is a queued item in the existing message path, naming the business (COM-7), not sent directly" || bad "queued move $(q "select vars from public.followup_tasks where appointment_id = '$A1'")"
 [ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended')")" = FUTURE_BOOKINGS ] && ok "the close is still refused while a clash is left" || bad "close refused"
+MM=$(q "select id from public.business_members where business_id = '$BA' and user_id = '${U}03'")
+q "insert into public.member_locations (business_id, member_id, location_id) values ('$BA', '$MM', '$LK')" > /dev/null   # the manager works only at Lakeside
 R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")
 echo "$R" | grep -q '"cancelled": 1' && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
+echo "$R" | grep -q '"ready_to_close": false' && echo "$R" | grep -q '"members_only_here": 1' \
+  && ok "not ready to close while someone works only there (the same blocker the close checks, MEMBERS_ONLY_HERE)" || bad "ready with member: $R"
+q "delete from public.member_locations where member_id = '$MM'" > /dev/null
 [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$A2' and kind = 'cancellation_confirmation' and status = 'pending'")" = 1 ] && ok "its cancellation notice is queued by the existing booking path" || bad "cancel queued"
 [ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended') ->> 'result'")" = closed ] && ok "now the owner can close the location" || bad "close"
 [ "$(q "select count(*) from public.location_close_moves where location_id = '$LK'")/$(q "select count(*) from public.audit_logs where action = 'location.close_prepared'")" = "2/2" ] && ok "each step is recorded and audited" || bad "records"

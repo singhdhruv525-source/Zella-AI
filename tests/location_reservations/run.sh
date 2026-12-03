@@ -41,6 +41,10 @@ apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback
 [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")/$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O1'")" = "t/f" ] \
   && ok "an overlap that already existed is kept and marked on the later booking, never cancelled" || bad "existing overlap"
 [ "$(as "${U}01" "select public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'")" = 1 ] && ok "the owner can see 1 overlap was kept" || bad "conflicts read"
+[ "$(q "begin; update public.resource_reservations set hold_expires_at = now() - interval '1 minute' where appointment_id = '$O2';
+        select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true) is null; set local role authenticated;
+        select (public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'); rollback;" 2>&1 | grep -v '^$' | tail -1)" = 0 ] \
+  && ok "a kept overlap whose tentative hold has expired is no longer counted" || bad "expired hold counted"
 R=$(q "update public.appointments set location_id = location_id where id = '$O2'" 2>&1)
 [ -z "$R" ] && [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")" = t ] \
   && ok "a location-only change to the kept overlap still saves, and the overlap stays marked (same time and staff)" || bad "kept overlap location change: $R"

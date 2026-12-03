@@ -25,7 +25,7 @@ begin;
 do $$
 declare f record; d text;
   owned constant jsonb := '{
-    "public.zella_book_anyway_trg()": "57a1d185c3c932cda90930a24a1de920",
+    "public.zella_book_anyway_trg()": "989fddc335723ec900422140d2f2f226",
     "public.zella_book_anyway_record()": "2be2e88d2b9a536432bdb50c8642a9e9",
     "public.zella_book_anyway_set(uuid,boolean,text)": "d0b5a22608d0ed175b114aee75ab81fb",
     "public.zella_book_anyway_uses(uuid,integer)": "6e50b73c275df862c6882ab7c8903949"
@@ -83,9 +83,11 @@ revoke all on table public.book_anyway_uses from public, anon, authenticated;
 create or replace function public.zella_book_anyway_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if not coalesce((new.metadata ->> 'allow_overlap') = 'true', false) then return new; end if;
-  if not exists (select 1 from public.business_book_anyway where business_id = new.business_id) then
-    new.metadata := new.metadata - 'allow_overlap';   -- off: checked like any other booking
+  if not coalesce(new.metadata ? 'allow_overlap', false) then return new; end if;
+  -- off, or any spelling but true (the guard would read TRUE, t, yes, on or 1 as true too): checked like any other booking
+  if not exists (select 1 from public.business_book_anyway where business_id = new.business_id)
+     or (new.metadata ->> 'allow_overlap') is distinct from 'true' then
+    new.metadata := new.metadata - 'allow_overlap';
     return new;
   end if;
   perform set_config('zella.book_anyway_ids', coalesce(nullif(current_setting('zella.book_anyway_ids', true), ''), '') || new.id::text || ',', true);
