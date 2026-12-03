@@ -337,7 +337,7 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
 });
 
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
-import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView, readChecked, addGate, addGuardText, locConfirmError, locConfirmTitle, requestsNotice } from "../src/business/locations.js";
+import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView, readChecked, addGate, addGuardText, locConfirmError, locConfirmTitle, requestsNotice, pilotAfterAnswer, afterTeamSave, itemsOrNull } from "../src/business/locations.js";
 
 test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
   for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
@@ -589,4 +589,82 @@ test("Add location's gate lives with the page, not the panel, and a failed reque
   assert.match(apiSrc, /addCheck, setAddCheck/);
   assert.match(requestsNotice(null), /couldn't load/);
   assert.equal(requestsNotice({ items: [] }), "");
+});
+
+test("a list total that is a boolean or a blank string is a failed read; a numeric string still works", async () => {
+  for (const total of [false, true, " ", "\t", "  \n"]) {
+    await assert.rejects(collectPages(async () => ({ total, items: [{ id: "a" }] })), { code: "LIST_INCOMPLETE" }, JSON.stringify(total));
+  }
+  assert.equal((await collectPages(async () => ({ total: " 1 ", items: [{ id: "a" }] }))).items.length, 1);
+  assert.equal((await collectPages(async () => ({ total: 0, items: [] }))).items.length, 0);
+});
+
+test("with is_extra from zella_locations_list, the slot bar and the pause and close lines say included or paid", () => {
+  const t = { appointments: "appointments" }, al = { tier: "apex", included: 2 };
+  const list = [loc({ name: "Main", is_main: true, is_extra: false }), loc({ name: "Bayview", is_extra: false }), loc({ name: "Westside", is_extra: true })];
+  assert.deepEqual(list.map((l) => slotNote(l, "$30")), ["Included", "Included", "Paid, $30 a month"]);
+  assert.equal(pauseLines("Westside", t, al, list[2].is_extra).counts, "Westside still counts as a paid extra location while it's paused.");
+  assert.equal(pauseLines("Bayview", t, al, list[1].is_extra).counts, "Bayview still counts as one of the 2 locations Apex includes.");
+  assert.equal(closeBilling(list[2], "Westside", al), "The extra location charge stops at the end of this billing period.");
+  assert.equal(closeBilling(list[1], "Bayview", al), "Bayview is one of the 2 locations Apex includes. The bill doesn't change.");
+});
+
+test("Overview pilot read: loading while the first read is in flight, and a null or malformed answer is never 'no pilot'", () => {
+  // (a) the first read in flight
+  assert.equal(overviewView({ loading: true }).kind, "loading");
+  // (b) the SQL function's "no pilot" is an object with a null business_id: hidden
+  assert.equal(pilotAfterAnswer(null, { switch_on: false, business_id: null }).kind, "none");
+  // a null or malformed answer with no earlier good read: an error with Try again, not "no pilot"
+  for (const bad of [null, undefined, "x", 3, {}, { switch_on: true }]) {
+    const r = pilotAfterAnswer({ loading: true }, bad);
+    assert.equal(r.kind, "state", JSON.stringify(bad));
+    assert.equal(overviewView(r.state).kind, "pilot_error", JSON.stringify(bad));
+  }
+  // the same after a good read: the last list stays, marked out of date
+  const good = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true }), loc({ name: "B" })] }, at: Date.now(), error: "" };
+  const stale = pilotAfterAnswer(good, null);
+  assert.equal(overviewView(stale.state).kind, "card");
+  assert.equal(overviewView(stale.state).stale, true);
+  // a real pilot: go on to read its list
+  assert.deepEqual(pilotAfterAnswer(null, { business_id: "b1", business_name: "Harbor" }), { kind: "pilot", pilot: { business_id: "b1", business_name: "Harbor" } });
+});
+
+test("after any team save that reached the server, Save waits for a fresh team read and the saves are recorded", () => {
+  // a full save: confirmed, and the team is read again (a new tick Save waits for)
+  assert.deepEqual(afterTeamSave({ saved: 2, total: 2 }), { savedSome: true, unknown: false, reread: true });
+  // part way then refused; part way then lost; lost on the first; refused on the first (nothing saved: no read needed)
+  assert.deepEqual(afterTeamSave({ saved: 1, total: 2, code: "NOT_ALLOWED" }), { savedSome: true, unknown: false, reread: true });
+  assert.deepEqual(afterTeamSave({ saved: 1, total: 2, code: "network" }), { savedSome: true, unknown: true, reread: true });
+  assert.deepEqual(afterTeamSave({ saved: 0, total: 2, code: "network" }), { savedSome: false, unknown: true, reread: true });
+  assert.deepEqual(afterTeamSave({ saved: 0, total: 2, code: "NOT_ALLOWED" }), { savedSome: false, unknown: false, reread: false });
+  // after a full save: delayed read keeps Save off; a failed read says some changes were saved, never "Nothing has changed"
+  const full = afterTeamSave({ saved: 2, total: 2 });
+  assert.equal(teamGate({ tick: 1, readTick: 0, failed: false, savedSome: full.savedSome, unknown: full.unknown }).canSave, false);
+  const failed = teamGate({ tick: 1, readTick: 1, failed: true, savedSome: full.savedSome, unknown: full.unknown });
+  assert.equal(failed.canSave, false);
+  assert.doesNotMatch(failed.note, /Nothing has changed/);
+  assert.match(failed.note, /Some changes were saved\.$/);
+});
+
+test("is_extra from the list response reaches the pause lines, included and paid", async () => {
+  // the shape zella_locations_list returns with is_extra (locations-backend cd1a8026)
+  const page = async () => ({ business_id: "b", total: 2, all_locations: 2, limit: 100, offset: 0, items: [
+    { id: "L1", name: "Main", is_main: true, is_extra: false, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [] },
+    { id: "L4", name: "Harbor", is_main: false, is_extra: true, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [] }] });
+  const list = await collectPages(page);
+  const t = { appointments: "appointments" }, al = { tier: "apex", included: 1 };
+  const [main, harbor] = list.items;
+  // PausePopup passes the list item's is_extra (pauseLines(l.name, terms, al, l.is_extra))
+  assert.equal(pauseLines(main.name, t, al, main.is_extra).counts, "Main still counts as one of the 1 locations Apex includes.");
+  assert.equal(pauseLines(harbor.name, t, al, harbor.is_extra).counts, "Harbor still counts as a paid extra location while it's paused.");
+});
+
+test("a requests answer without an items list is unread: Add stays off and the list says so", () => {
+  assert.equal(readChecked({ list: { items: [] }, requests: {} }), false);
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: "x" } }), false);
+  assert.equal(readChecked({ list: {}, requests: { items: [] } }), false);
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: [] } }), true);
+  assert.equal(itemsOrNull({}), null);
+  assert.deepEqual(itemsOrNull({ items: [] }), { items: [] });
+  assert.match(requestsNotice({}), /couldn't load/);
 });

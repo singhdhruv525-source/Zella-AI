@@ -13,6 +13,14 @@ export default function LocationsOverview({ s, onOpenBusiness }) {
   const v = overviewView(s, mountedAt);
   const c = v.card;
   const retry = <button type="button" className="lc-link" onClick={() => s.reload()}>Try again</button>;
+  if (v.kind === "loading") {
+    return (
+      <section className="lc-scard" aria-labelledby="lc-ov-title" aria-busy="true">
+        <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2></div>
+        <p className="lc-muted" role="status">Checking the Locations pilot</p>
+      </section>
+    );
+  }
   if (v.kind === "unavailable") {
     return (
       <section className="lc-scard" aria-labelledby="lc-ov-title">

@@ -5,7 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
-import { collectPages, historyArgs, pilotAfterPilotFail, readChecked } from "./locations.js";
+import { collectPages, historyArgs, itemsOrNull, pilotAfterAnswer, pilotAfterPilotFail, readChecked } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -72,7 +72,8 @@ export function useLocations(businessId) {
       // a missing allowance is a failed read, never "ready" with nothing in it (UX-1)
       if (!allowance || typeof allowance !== "object") throw Object.assign(new Error("BAD_RESPONSE"), { code: "BAD_RESPONSE" });
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
-      const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
+      // an answer without an items list counts as unread too (itemsOrNull)
+      const [holds, requests] = (await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)])).map(itemsOrNull);
       if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
       return readChecked({ list, requests });   // false when the requests read failed: a paid add can't be checked
     } catch (e) {
@@ -115,7 +116,7 @@ export function useLocationReads(ids, tick = 0) {
 // not available, never as no locations) or keeps the last good list on a failed refresh (shown as possibly out of
 // date). reload reads both again and settles when done.
 export function usePilotLocations() {
-  const [s, setS] = useState(null);
+  const [s, setS] = useState({ loading: true });   // loading until the first read settles (overviewView shows it)
   const gen = useRef(0);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -123,10 +124,12 @@ export function usePilotLocations() {
     const mine = ++gen.current;
     const current = () => live.current && mine === gen.current;
     let p;
-    // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
-    // a refusal meaning "no pilot here" hides it; any other failure is shown (pilotFailed, or the last list marked stale)
+    // a refusal is shown as unavailable; any other failure as an error, or the last list marked out of date
     try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => pilotAfterPilotFail(x, e?.code)); return; }
-    if (!p?.business_id) { if (current()) setS(null); return; }
+    // only the function's own "no pilot" (business_id null) hides it; a null or malformed answer is a failed read
+    const a = pilotAfterAnswer(null, p);
+    if (a.kind === "none") { if (current()) setS(null); return; }
+    if (a.kind === "state") { if (current()) setS((x) => pilotAfterAnswer(x, p).state); return; }
     try {
       const list = await api.list(p.business_id);
       if (current()) setS({ pilot: p, list, at: Date.now(), error: "" });   // at: this snapshot's time (overviewView)
@@ -135,5 +138,5 @@ export function usePilotLocations() {
     }
   }, []);
   useEffect(() => { const t = setTimeout(reload, 0); return () => clearTimeout(t); }, [reload]);
-  return { pilot: s?.pilot ?? null, list: s?.list ?? null, at: s?.at ?? null, error: s?.error ?? "", pilotFailed: s?.pilotFailed === true, unavailable: s?.unavailable ?? "", reload };
+  return { pilot: s?.pilot ?? null, list: s?.list ?? null, at: s?.at ?? null, error: s?.error ?? "", pilotFailed: s?.pilotFailed === true, unavailable: s?.unavailable ?? "", loading: s?.loading === true, reload };
 }

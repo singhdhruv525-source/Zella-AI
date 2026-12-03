@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
-import { clashWord, closeBilling, closeTiles, errorWords, moveResultWords, outcomeUnknown, partialStopWords, previewKey, stateOf, teamGate, termsOf } from "./locations.js";
+import { afterTeamSave, clashWord, closeBilling, closeTiles, errorWords, moveResultWords, outcomeUnknown, partialStopWords, previewKey, stateOf, teamGate, termsOf } from "./locations.js";
 import "./locations.css";
 
 // the reason the server requires and audits, in the pop-up system's field
@@ -116,15 +116,15 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     let saved = 0;
     try {
       for (const m of onlyHere) { const dest = moveTo[m.member_id] ?? others[0]?.id; await api.memberSet(m.member_id, dest === "all" ? [] : [dest], reason.trim()); saved++; }
-      setSaid("Their locations are changed."); await locs.reload();
+      // Save waits for a fresh team read for this save, and the saves are recorded (afterTeamSave, teamGate)
+      setSaid("Their locations are changed."); setSavedSome(true); setMemTick((t) => t + 1); await locs.reload();
     } catch (e) {
       setErr(saved ? `${partialStopWords(saved, onlyHere.length, e.code, terms, "team members", "work")} Save stays off until the team is read again.` : errorWords(e.code, terms));
       // some saved, or a lost reply: read the team again; Save waits for that read (teamGate)
-      if (saved || outcomeUnknown(e.code)) {
-        if (saved) setSavedSome(true);
-        if (outcomeUnknown(e.code)) setUnknownSome(true);
-        setMemTick((t) => t + 1); locs.reload();
-      }
+      const next = afterTeamSave({ saved, code: e.code });
+      if (next.savedSome) setSavedSome(true);
+      if (next.unknown) setUnknownSome(true);
+      if (next.reread) { setMemTick((t) => t + 1); locs.reload(); }
     } finally { setBusy(false); }
   }
   const told = regulated ? `Each message to the ${terms.customers} is a draft a person approves before anything is sent.`

@@ -518,7 +518,8 @@ export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
     first ??= r;
     items.push(...r.items);
     // a missing, null or non-numeric total can't say the list is complete: a failed read, never a short success
-    const total = r.total === null || r.total === undefined || r.total === "" ? NaN : Number(r.total);
+    // only a number, or a string holding one (booleans and blank strings would read as 0)
+    const total = typeof r.total === "number" ? r.total : typeof r.total === "string" && r.total.trim() !== "" ? Number(r.total) : NaN;
     if (!Number.isFinite(total) || total < 0) throw fail("LIST_INCOMPLETE");
     if (items.length >= total) break;
     if (!r.items.length) throw fail("LIST_INCOMPLETE");
@@ -583,12 +584,23 @@ const NO_PILOT = new Set(["NOT_ALLOWED", "PGRST202"]);
 export function pilotAfterPilotFail(prev, code) {
   // a refusal, or a server without the function: shown as unavailable, with no data (access stays fail closed)
   if (NO_PILOT.has(code)) return { pilot: null, list: null, at: null, error: "", unavailable: code };
-  return prev && !prev.unavailable ? { ...prev, error: code || "error" } : { pilot: null, list: null, at: null, error: code || "error", pilotFailed: true };
+  return prev?.pilot && prev?.list ? { ...prev, error: code || "error" } : { pilot: null, list: null, at: null, error: code || "error", pilotFailed: true };
+}
+// The pilot read's answer (zella_location_pilot_state). "No pilot" is only the function's own answer: an object whose
+// business_id is null (kind none, hidden). A null or malformed answer is a failed read: shown with Try again, or the
+// last good list marked out of date (kind state). A pilot: read its list next (kind pilot).
+export function pilotAfterAnswer(prev, p) {
+  if (p && typeof p === "object" && "business_id" in p) {
+    if (p.business_id === null) return { kind: "none" };
+    if (typeof p.business_id === "string" && p.business_id) return { kind: "pilot", pilot: p };
+  }
+  return { kind: "state", state: pilotAfterPilotFail(prev, "BAD_RESPONSE") };
 }
 // The Overview card from that read. now: the time of the last good snapshot (moves on with every Refresh or Try again),
 // so a location that passes 7 days not live shows as overdue after a refresh; mountedAt only before the first one.
 export function overviewView(s, mountedAt = Date.now()) {
   if (!s) return { kind: "hidden" };
+  if (s.loading && !s.pilot && !s.pilotFailed && !s.unavailable) return { kind: "loading" };
   if (s.unavailable) return { kind: "unavailable", text: s.unavailable === "NOT_ALLOWED" ? "Your admin role can't see the Locations pilot." : "The Locations pilot needs the latest Zella Voice update." };
   if (s.pilotFailed && !s.pilot) return { kind: "pilot_error" };
   if (s.pilot && s.error && !s.list) return { kind: "list_error" };
@@ -601,7 +613,9 @@ export function overviewView(s, mountedAt = Date.now()) {
 
 // useLocations().reload(): checked only when the list and the paid location requests were both read, so a paid add
 // whose answer was lost can be seen (a refusal or failure of the requests read leaves it unchecked)
-export const readChecked = ({ list, requests }) => Boolean(list) && requests !== null && requests !== undefined;
+export const readChecked = ({ list, requests }) => Array.isArray(list?.items) && Array.isArray(requests?.items);
+// a requests or holds answer without an items list is unread (null), never "none waiting"
+export const itemsOrNull = (r) => (Array.isArray(r?.items) ? r : null);
 
 // Add location after an unknown outcome: Add stays unavailable until the list has been read again and checked; a failed
 // read offers Try again for the read, never Add (check: null nothing unknown, "checking", "failed" or "ok")
@@ -626,5 +640,12 @@ export const locConfirmTitle = (e) => (e?.unknown ? "Not confirmed" : "Not done"
 
 // The paid location requests read (zella_location_requests): null when it failed or was refused, so the list says
 // requests waiting for approval can't be shown, never nothing (UX-1)
-export const requestsNotice = (requests) => (requests === null || requests === undefined
+export const requestsNotice = (requests) => (!Array.isArray(requests?.items)
   ? "Paid location requests couldn't load, so any waiting for approval aren't shown here." : "");
+
+// The close flow's team save, after it stops or finishes: whether anything was confirmed saved, whether a reply was
+// lost, and whether the team must be read again before Save is offered (any save that reached the server)
+export function afterTeamSave({ saved, code = "" }) {
+  const unknown = Boolean(code) && outcomeUnknown(code);
+  return { savedSome: saved > 0, unknown, reread: saved > 0 || unknown };
+}
