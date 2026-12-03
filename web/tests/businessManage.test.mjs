@@ -222,8 +222,9 @@ test("each read's answer is checked for its fields; a real empty list stays a re
   for (const bad of [{}, [], { subscription: null }, { next: [] }, { subscription: null, plan: null, next: [] }]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
   assert.equal(readManage({ subscription: null, plan: null, latest_saved_version: null, next: [], payments_live: false, grace_ends_at: null,
     grace_end_source: null, read_only: { active: false, since: null }, plan_change: null }, "billing_state").kind, "ready");
-  for (const bad of [{}, [], { numbers: {} }, { numbers: null, seats: {} }]) assert.equal(readManage(bad, "business_limits").kind, "error", JSON.stringify(bad));
-  assert.equal(readManage({ numbers: { used: 0 }, seats: { used: 1 } }, "business_limits").kind, "ready");
+  for (const bad of [{}, [], { numbers: {} }, { numbers: null, seats: {} }, { numbers: { used: 0 }, seats: { used: 1 } }]) assert.equal(readManage(bad, "business_limits").kind, "error", JSON.stringify(bad));
+  assert.equal(readManage({ subscription: false, numbers: { used: 0, limit: null, enforced: false, status: "no_limit", requested: 0 },
+    seats: { used: 1, limit: null, enforced: false, status: "no_limit", pending_invitations: 0 } }, "business_limits").kind, "ready");
   assert.equal(readManage({ available: false }, "billing_state").kind, "update");
   assert.equal(readManage([]).kind, "error");
 });
@@ -288,9 +289,15 @@ test("billing_state with a field of the wrong type or missing is an error, never
   const good = { subscription: null, plan: null, latest_saved_version: null, next: [], payments_live: false,
     grace_ends_at: null, grace_end_source: null, read_only: { active: false, since: null }, plan_change: null };
   assert.equal(readManage(good, "billing_state").kind, "ready");
-  assert.equal(readManage({ ...good, subscription: { id: "s", status: "active" }, plan: { version: 1 }, latest_saved_version: 2,
-    next: [{ step: "renews", at: "2027-01-01T00:00:00Z" }], payments_live: true, grace_ends_at: "2027-01-01T00:00:00Z", grace_end_source: "computed",
-    read_only: { active: true, since: "2026-12-01T00:00:00Z" }, plan_change: { id: "c" } }, "billing_state").kind, "ready");
+  assert.equal(readManage({ ...good, subscription: { id: "s", status: "active", current_period_start: "2026-12-01T00:00:00Z", current_period_end: "2027-01-01T00:00:00Z", cancel_at_period_end: false },
+    plan: { version: 1, tier: "base", billing_interval: "monthly", price_cents: 29900, currency: "USD" }, latest_saved_version: 2,
+    next: [{ step: "renews", at: "2027-01-01T00:00:00Z", by: "system", automatic: true }], payments_live: true, grace_ends_at: "2027-01-01T00:00:00Z", grace_end_source: "computed",
+    read_only: { active: true, since: "2026-12-01T00:00:00Z" }, plan_change: { id: "c", status: "preparing", from_version: 1, to_version: 2, created_at: "2026-12-03T00:00:00Z" } }, "billing_state").kind, "ready");
+  // the minimal nested shapes are errors now (follow-up review)
+  assert.equal(readManage({ ...good, subscription: { id: "s", status: "active" } }, "billing_state").kind, "error");
+  assert.equal(readManage({ ...good, plan: { version: 1 } }, "billing_state").kind, "error");
+  assert.equal(readManage({ ...good, plan_change: { id: "c" } }, "billing_state").kind, "error");
+  assert.equal(readManage({ ...good, next: [{ step: "renews", at: "2027-01-01T00:00:00Z" }] }, "billing_state").kind, "error");
   const without = (k) => { const o = { ...good }; delete o[k]; return o; };
   for (const bad of [
     { ...good, subscription: false }, { ...good, subscription: [] }, { ...good, subscription: "x" },
@@ -300,5 +307,48 @@ test("billing_state with a field of the wrong type or missing is an error, never
     { ...good, grace_ends_at: 5 }, { ...good, grace_end_source: false },
     without("read_only"), { ...good, read_only: { active: "yes" } }, { ...good, read_only: null },
     without("plan_change"), { ...good, plan_change: [] },
+  ]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
+});
+
+// follow-up review (PR #169): the nested fields each card reads are checked too, with the nulls the database returns
+test("business_limits: numbers and seats need every field the cards read; a null limit is real", () => {
+  const numbers = { used: 1, limit: 2, enforced: true, status: "within", requested: 0 };
+  const seats = { used: 2, limit: null, enforced: false, status: "no_limit", pending_invitations: 1 };
+  const good = { business_id: "b", subscription: true, numbers, seats };
+  assert.equal(readManage(good, "business_limits").kind, "ready");
+  assert.equal(readManage({ ...good, subscription: false, numbers: { ...numbers, limit: null, enforced: false, status: "no_limit" } }, "business_limits").kind, "ready");
+  const drop = (o, k) => { const c = { ...o }; delete c[k]; return c; };
+  for (const bad of [
+    { ...good, numbers: { used: 1 }, seats: { used: 1 } },
+    ...["used", "limit", "enforced", "status", "requested"].map((k) => ({ ...good, numbers: drop(numbers, k) })),
+    ...["used", "limit", "enforced", "status", "pending_invitations"].map((k) => ({ ...good, seats: drop(seats, k) })),
+    { ...good, numbers: { ...numbers, used: "1" } }, { ...good, numbers: { ...numbers, limit: "2" } },
+    { ...good, numbers: { ...numbers, status: "fine" } }, { ...good, seats: { ...seats, enforced: null } },
+    { ...good, seats: { ...seats, pending_invitations: null } }, drop(good, "subscription"),
+  ]) assert.equal(readManage(bad, "business_limits").kind, "error", JSON.stringify(bad));
+});
+
+test("billing_state: subscription, plan, plan_change and next steps need the fields the card reads; real nulls pass", () => {
+  const sub = { id: "s", status: "active", provider: "stripe", billing_interval: "monthly", current_period_start: "2026-11-23T00:00:00Z",
+    current_period_end: "2026-12-23T00:00:00Z", cancel_at_period_end: false, trial_end_at: null, past_due_since: null,
+    grace_period_end_at: null, cancelled_at: null, expired_at: null };
+  const plan = { id: "p", version: 1, tier: "base", billing_interval: "monthly", price_cents: 29900, currency: "USD", effective_from: "2026-10-24T00:00:00Z" };
+  const change = { id: "c", direction: "up", status: "preparing", from_version: null, to_version: 2, created_at: "2026-12-03T00:00:00Z", preview_expires_at: null, reason: "More minutes" };
+  const good = { subscription: sub, plan, latest_saved_version: 2, payments_live: false, grace_ends_at: null, grace_end_source: null,
+    read_only: { active: false, since: null }, plan_change: change,
+    next: [{ step: "renews", at: "2026-12-23T00:00:00Z", by: "system", automatic: null }, { step: "first_payment", at: null, by: "person", automatic: false }] };
+  assert.equal(readManage(good, "billing_state").kind, "ready");
+  assert.equal(readManage({ ...good, subscription: { ...sub, current_period_start: null, current_period_end: null } }, "billing_state").kind, "ready");
+  const drop = (o, k) => { const c = { ...o }; delete c[k]; return c; };
+  for (const bad of [
+    { ...good, subscription: { status: "active" } },
+    ...["status", "current_period_start", "current_period_end", "cancel_at_period_end"].map((k) => ({ ...good, subscription: drop(sub, k) })),
+    { ...good, subscription: { ...sub, cancel_at_period_end: null } }, { ...good, subscription: { ...sub, current_period_end: 5 } },
+    ...["version", "tier", "billing_interval", "price_cents", "currency"].map((k) => ({ ...good, plan: drop(plan, k) })),
+    { ...good, plan: { ...plan, price_cents: "29900" } },
+    ...["status", "to_version", "created_at", "from_version"].map((k) => ({ ...good, plan_change: drop(change, k) })),
+    { ...good, next: [{ at: null, by: "system", automatic: true }] }, { ...good, next: [{ step: "renews", by: "system", automatic: true }] },
+    { ...good, next: [{ step: "renews", at: null, by: "system", automatic: "yes" }] }, { ...good, next: [{ step: "renews", at: null, automatic: true }] },
+    { ...good, read_only: { active: true } }, { ...good, read_only: { active: true, since: 5 } },
   ]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
 });

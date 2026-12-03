@@ -14,16 +14,32 @@ export const NEEDS_UPDATE = "This needs the latest Zella Voice update.";
 const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const objectOrNull = (v) => v === null || isObject(v);
 const typeOrNull = (v, t) => v === null || typeof v === t;
-// every field BillingStateCard shows, with its type: a missing or wrong one is an error, never "No subscription yet"
-// or "Off. Nothing is charged"
-const billingOk = (a) => objectOrNull(a.subscription) && objectOrNull(a.plan) && objectOrNull(a.plan_change)
-  && Array.isArray(a.next) && a.next.every(isObject) && typeof a.payments_live === "boolean"
-  && typeOrNull(a.latest_saved_version, "number") && typeOrNull(a.grace_ends_at, "string") && typeOrNull(a.grace_end_source, "string")
-  && isObject(a.read_only) && typeof a.read_only.active === "boolean";
+const has = (o, k) => isObject(o) && Object.prototype.hasOwnProperty.call(o, k);
+const textOrNull = (o, k) => has(o, k) && typeOrNull(o[k], "string");
+const numberOrNull = (o, k) => has(o, k) && typeOrNull(o[k], "number");
+// business_limits: each part with what limitLine reads (zella_admin_business_limits: limit is null when the plan sets
+// none; used, enforced, status and the extra count are always there)
+const LIMIT_STATUS = ["no_limit", "within", "at_limit", "over_limit"];
+const limitOk = (p, extra) => isObject(p) && typeof p.used === "number" && numberOrNull(p, "limit") && typeof p.enforced === "boolean"
+  && LIMIT_STATUS.includes(p.status) && typeof p[extra] === "number";
+// billing_state: every field BillingStateCard shows, with the nulls zella_admin_billing_state returns; a missing or wrong
+// one is an error, never "No subscription yet", "No current period" or "Off. Nothing is charged"
+const subscriptionOk = (s) => s === null || (isObject(s) && typeof s.status === "string" && textOrNull(s, "current_period_start")
+  && textOrNull(s, "current_period_end") && typeof s.cancel_at_period_end === "boolean");
+const planOk = (p) => p === null || (isObject(p) && typeof p.version === "number" && typeof p.tier === "string"
+  && typeof p.billing_interval === "string" && typeof p.price_cents === "number" && typeof p.currency === "string");
+const changeOk = (c) => c === null || (isObject(c) && typeof c.status === "string" && numberOrNull(c, "from_version")
+  && numberOrNull(c, "to_version") && typeof c.created_at === "string");
+const stepOk = (st) => isObject(st) && typeof st.step === "string" && textOrNull(st, "at") && typeof st.by === "string"
+  && has(st, "automatic") && (st.automatic === null || typeof st.automatic === "boolean");
+const billingOk = (a) => subscriptionOk(a.subscription) && planOk(a.plan) && changeOk(a.plan_change)
+  && Array.isArray(a.next) && a.next.every(stepOk) && typeof a.payments_live === "boolean"
+  && numberOrNull(a, "latest_saved_version") && textOrNull(a, "grace_ends_at") && textOrNull(a, "grace_end_source")
+  && isObject(a.read_only) && typeof a.read_only.active === "boolean" && textOrNull(a.read_only, "since");
 const SHAPES = {
   closures_list: (a) => Array.isArray(a.rows) && typeof a.total === "number",
   billing_state: billingOk,
-  business_limits: (a) => isObject(a.numbers) && isObject(a.seats),
+  business_limits: (a) => typeof a.subscription === "boolean" && limitOk(a.numbers, "requested") && limitOk(a.seats, "pending_invitations"),
 };
 
 // A read's answer: { available: false } until the database update is applied; anything unreadable is an error, never
