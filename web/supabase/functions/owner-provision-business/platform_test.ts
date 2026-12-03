@@ -25,12 +25,26 @@ Deno.test("live switches: off works with boolean values; on is never one person'
           assertEquals((err as InputError).status, typeof value !== "boolean" ? 400 : 409);
           assertEquals(writes, []);
         } else {
-          assertEquals(await run(), { before: wasOn ? { [key]: true } : {}, after: { [key]: value }, reason: String(reason).trim() || null });
-          assertEquals(writes.length, 1);
+          // a switch already in the state asked for is not written (the database guard refuses any write of true)
+          const same = value === true && wasOn;
+          assertEquals(await run(), { before: wasOn ? { [key]: true } : {}, after: same ? {} : { [key]: value }, reason: String(reason).trim() || null });
+          assertEquals(writes.length, same ? 0 : 1);
         }
       }
     }
   }
+});
+Deno.test("switching one spam switch off while the other stays on writes only the one that changes", async () => {
+  const writes: unknown[] = [];
+  const admin = { from: () => ({
+    select: () => ({ in: async () => ({ data: [{ key: "spam_workflow_live", value: true }, { key: "spam_ai_live", value: true }], error: null }) }),
+    upsert: async (rows: unknown) => { writes.push(rows); return { error: null }; },
+  }) } as unknown as SupabaseClient;
+  const run = platformHandlers(admin, { automation: { live: true, ai_live: false }, reason: "AI off" }, kit, "user", "admin").handlers.spam_admin_automation_save;
+  const r = await run() as { after: Record<string, unknown> };
+  assertEquals(r.after, { spam_ai_live: false });
+  assertEquals(writes.length, 1);
+  assertEquals((writes[0] as { key: string }[]).map((w) => w.key), ["spam_ai_live"]);
 });
 Deno.test("applying a CRM preset requires an inserted count and preserves RPC errors", async () => {
   for (const count of [0, 2, -1]) {
