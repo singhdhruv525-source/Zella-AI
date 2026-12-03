@@ -17,7 +17,9 @@
 --      the business's owner (AA3) or a platform admin (AA11) can ask; it becomes a location_requests row for the owner
 --      or the partner to approve (zella_location_request_decide; zella_platform_is_approver, never the asker). Past the
 --      plan's most: LOCATION_LIMIT_REACHED.
---   3. zella_location_rename, zella_location_pause (until a date or until resumed; never the last active location),
+--   3. zella_location_rename (the main location only while the business is the pilot with the switch on:
+--      MAIN_RENAME_NOT_ENABLED, owner decision 3 Dec 2026), zella_location_pause (until a date or until resumed; never the
+--      last active location),
 --      zella_location_resume, zella_location_make_main: owner or admin, or a platform admin with a reason.
 --      zella_location_resume_due() resumes paused locations whose date has passed (database scheduled job, ARC-5).
 --   4. zella_location_close(location, typed name, reason): the business's owner only, or a platform admin with a reason
@@ -53,7 +55,7 @@ declare f record;
     "public.zella_location_request_decide(uuid,boolean,text)": "f1992bdc0af16bbc696cdff71d4066e7",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
-    "public.zella_location_rename(uuid,text,text)": "0b30e9f5a47a0398e3f78f60d3bd0754",
+    "public.zella_location_rename(uuid,text,text)": "6f5ae4fe5b308f8ff469221603123807",
     "public.zella_location_pause(uuid,timestamptz,text)": "f51fc152171cfedca781f7260a715088",
     "public.zella_location_resume(uuid,text)": "7d0a0180ada1456794293dcee6cb0b2b",
     "public.zella_location_resume_due()": "d8d92524522b11637daf3d34f457f60a",
@@ -359,6 +361,9 @@ begin
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
   if length(v_name) not between 1 and 80 then raise exception 'NAME_REQUIRED'; end if;
   if v_name = l.name then return jsonb_build_object('result', 'unchanged', 'location_id', l.id); end if;
+  -- owner decision (3 Dec 2026): the main location keeps its name unless this business is the Locations pilot with the
+  -- switch on (a main renamed outside the pilot would block the shared core rollback, sql/rollback/zella_locations_rollback.sql)
+  if l.is_main and not public.zella_location_pilot_on(l.business_id) then raise exception 'MAIN_RENAME_NOT_ENABLED'; end if;
   if exists (select 1 from public.locations where business_id = l.business_id and id <> l.id and status <> 'closed' and lower(name) = lower(v_name))
      -- a name a paid request still waiting for approval holds (an expired one frees it)
      or exists (select 1 from public.location_requests where business_id = l.business_id and status = 'requested' and expires_at > now() and lower(name) = lower(v_name)) then

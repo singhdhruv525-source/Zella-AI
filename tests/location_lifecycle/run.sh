@@ -35,7 +35,14 @@ lim() { q "select concat_ws('|', l ->> 'included', l ->> 'extras_allowed', coale
 al() { as "$1" "select public.zella_location_allowance('$2') ->> '$3'" "${4:-aal1}"; }
 [ "$(al "${U}01" "$BA" next)" = not_enabled ] && ok "before the pilot, the allowance says Locations is not enabled" || bad "allowance off"
 [ "$(as "${U}01" "select public.zella_location_add('$BA', 'Uptown')")" = LOCATIONS_NOT_ENABLED ] && ok "no business adds a location before the pilot (E8, LO14)" || bad "add before pilot"
+# owner decision (3 Dec 2026): the main location keeps its name unless the business is the Locations pilot with the switch
+# on (a renamed main blocks the shared core rollback)
+LM0=$(q "select id from public.locations where business_id = '$BA' and is_main")
+[ "$(as "${U}01" "select public.zella_location_rename('$LM0', 'Acme Downtown')")/$(q "select name from public.locations where id = '$LM0'")" = "MAIN_RENAME_NOT_ENABLED/Test Acme Salons" ] \
+  && ok "before the pilot, the owner can't rename the main location (MAIN_RENAME_NOT_ENABLED); its name is unchanged" || bad "main rename before pilot"
 pilot_on "$BA"
+[ "$(as "${U}01" "select public.zella_location_rename('$LM0', 'Acme Downtown') ->> 'result'")" = renamed ] && ok "with the pilot on, the owner renames the main location" || bad "main rename with pilot"
+as "${U}01" "select public.zella_location_rename('$LM0', 'Test Acme Salons')" > /dev/null
 [ "$(q "select public.zella_location_pilot_on('$BA')")" = t ] || bad "pilot did not switch on"
 [ "$(al "${U}01" "$BA" next)/$(al "${U}01" "$BA" used)/$(al "${U}01" "$BA" included)" = "included/1/3" ] && ok "the pilot: 1 of 3 used, the next is included" || bad "allowance on"
 [ "$(as "${U}06" "select public.zella_location_add('$BB', 'Elsewhere')")" = LOCATIONS_NOT_ENABLED ] && ok "another business still can't add (only the pilot)" || bad "other business add"

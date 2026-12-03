@@ -47,6 +47,15 @@ q "insert into public.location_settings (business_id, location_id, setting_key, 
 q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:30\",\"closes\":\"01:40\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
 [ "$(oa "$LFB" '2027-11-07 05:45Z' open)/$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:30Z' open)" = "false/2027-11-07T06:30:00+00:00/true" ] \
   && ok "at 01:45 EDT, closed, and the next opening is the second 01:30 that same night (EST)" || bad "second occurrence today: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+# hours of 00:30 to 01:30: closed at 01:45 EDT (05:45 UTC); at 06:00 UTC the clock falls back to 01:00 EST, inside the
+# hours again, so that moment is the next opening (not next Sunday); the same for a business short day of those hours
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"00:30\",\"closes\":\"01:30\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:45Z' open)/$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:00Z' open)" = "false/2027-11-07T06:00:00+00:00/true" ] \
+  && ok "hours the fall back returns into: the next opening is the fall-back moment itself" || bad "fall back into hours: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+q "insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('$BA', '2027-11-07', '2027-11-07', 'Short night', '00:30', '01:30')" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:00Z' open)" = "2027-11-07T06:00:00+00:00/true" ] \
+  && ok "and the same for a short day of those hours" || bad "fall back into a short day: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+q "delete from public.business_closures where business_id = '$BA' and label = 'Short night'" > /dev/null
 # Lord Howe Island falls back 30 minutes (4 Apr 2027, 02:00 to 01:30): 01:40 happens at 14:40 and 15:10 UTC
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'time_zone', '\"Australia/Lord_Howe\"')
    on conflict (location_id, setting_key) do update set value = excluded.value;
