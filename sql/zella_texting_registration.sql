@@ -11,7 +11,8 @@
 --     may text its customers (and why not: no_own_number, texting_registration_not_approved).
 --   - zella_admin_set_texting_registration(p_business, p_status, p_reason, p_provider_reference, p_rejection_reason):
 --     admins with comms.manage record a step, with a reason (and a rejection reason for rejected); audited
---     (comms.texting_registration) with the values before and after.
+--     (comms.texting_registration) with the values before and after. A submission date is recorded only when a
+--     submission is: an approval or rejection recorded without one leaves it empty.
 -- Who can do what after it: members read their own business's row; platform admins read and record as above; the
 -- server (service_role) reads it for the send path (sql/zella_texting_sender.sql).
 -- Nothing existing is replaced. Each function must be absent or exactly this file's version, otherwise
@@ -30,7 +31,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_admin_texting_registrations(text,uuid,integer,integer)', '85d6da93f03560fb24b89218bbf35ea4'),
-      ('public.zella_admin_set_texting_registration(uuid,text,text,text,text)', 'b82b84cf59ce7ed4452505ab06bbdd7a')) v(sig, want) loop
+      ('public.zella_admin_set_texting_registration(uuid,text,text,text,text)', 'cced591ac6007dddb26ec1ca02f9e0b2')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', f.sig;
     end if;
@@ -109,7 +110,7 @@ begin
   update texting_registrations set
       status = p_status,
       provider_reference = case when p_status = 'not_started' then null else coalesce(v_ref, o.provider_reference) end,
-      submitted_at = case when p_status = 'not_started' then null when p_status = 'submitted' then now() else coalesce(o.submitted_at, now()) end,
+      submitted_at = case when p_status = 'not_started' then null when p_status = 'submitted' then now() else o.submitted_at end,
       approved_at = case when p_status = 'approved' then coalesce(case when o.status = 'approved' then o.approved_at end, now()) end,
       rejected_at = case when p_status = 'rejected' then now() end,
       rejection_reason = case when p_status = 'rejected' then v_rej end,

@@ -9,7 +9,7 @@ declare f record; p regprocedure;
 begin
   for f in select * from (values
       ('public.zella_admin_texting_registrations(text,uuid,integer,integer)', '85d6da93f03560fb24b89218bbf35ea4'),
-      ('public.zella_admin_set_texting_registration(uuid,text,text,text,text)', 'b82b84cf59ce7ed4452505ab06bbdd7a')) v(sig, mine) loop
+      ('public.zella_admin_set_texting_registration(uuid,text,text,text,text)', 'cced591ac6007dddb26ec1ca02f9e0b2')) v(sig, mine) loop
     p := to_regprocedure(f.sig);
     if p is not null and md5(pg_get_functiondef(p)) <> f.mine then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', f.sig;
@@ -20,8 +20,12 @@ begin
   end if;
   drop function if exists public.zella_admin_set_texting_registration(uuid, text, text, text, text);
   drop function if exists public.zella_admin_texting_registrations(text, uuid, integer, integer);
-  if to_regclass('public.texting_registrations') is not null and not exists (select 1 from public.texting_registrations) then
-    drop table public.texting_registrations;
+  -- locked first, so no row committed meanwhile is lost; checked in its own step, so a repeat after the drop runs
+  if to_regclass('public.texting_registrations') is not null then
+    lock table public.texting_registrations in access exclusive mode;
+    if not exists (select 1 from public.texting_registrations) then
+      drop table public.texting_registrations;
+    end if;
   end if;
 end $$;
 commit;

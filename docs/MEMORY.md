@@ -118,6 +118,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
+  migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
+  `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
+  (`docs/admin/DEPLOY_ORDER.md`). From the sender file on, a business's customer texts are skipped until it has an own
+  active number and an approved registration. Open for the owner: `zella_record_consent` ties an opt-out to a customer
+  by the last 10 digits of the number (`docs/admin/TEXTING_SENDER.md`, section 3).
 - **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
   Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
   Privacy Policy, Data Processing Addendum, Messaging Terms, Order Form, Trust and Security Overview, team and partner

@@ -635,6 +635,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | Two-way AI replies by text and email with staff takeover | Planned (§14.3 of the architecture) |
 | Facebook, Instagram and WhatsApp (Meta) | Workers built; launch scope not decided (D-39) |
 | Staff alerts by text for staff who don't sign in | Built, off |
+| Customer texts go only from the business's own Zella Voice number, once its texting registration (10DLC) is approved; otherwise they are skipped with the reason. A STOP to the old shared number opts the person out of every business that texted that number in the last 90 days. A burst of texts to one number range pauses that range until an admin lifts it (owner decisions D1 and D8, `docs/admin/TEXTING_SENDER.md`) | Built, not applied (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`) |
 
 ---
 

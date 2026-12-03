@@ -107,7 +107,7 @@ flowchart TD
 | Sent to | Body | What happens |
 |---|---|---|
 | a business's own number (`business_phone_numbers`, active or paused) | anything | that business's existing handling (`zella_handle_inbound_sms_keyword`): a STOP opts out of **that business only** (`NN-8`, REQ-COM-ISO-03) |
-| the shared number (`sms_from_number`) | a STOP word | opted out of texts (service and marketing) from **every business that sent that person a text in the last 90 days**; an alert `inbound_stop_shared_number` (warning; urgent when no business matched) |
+| the shared number (`sms_from_number`) | a STOP word | opted out of texts (service and marketing) from **every business that sent that person a text in the last 90 days**, matched on the whole number in +E.164 (never only its last 10 digits, so a number in another country with the same last 10 digits matches nothing); an alert `inbound_stop_shared_number` (warning; urgent when no business matched) |
 | the shared number | anything else, START included | given to no business, nobody opted in; alert `inbound_text_shared_number` |
 | a number nobody owns | anything | quarantined, alert `inbound_text_unmapped` (`TEN-12`) |
 
@@ -120,6 +120,8 @@ Why this rule for the shared number, and why it is the conservative one:
   and not a team alert) in the last **90 days**. A business that never contacted them is untouched.
 - It never goes the other way: START, or anything else, to the shared number opts nobody in and reaches no business.
 - Every case raises an alert so a person can check; alerts show the number as its last 4 digits only (`PRV-7`).
+- Still open for the owner: once a business is chosen, `zella_record_consent` (production's, not changed here) ties
+  the opt-out to that business's customer by the last 10 digits of the number, as every opt-out does today.
 
 **Not wired yet.** No provider webhook calls this function. Wiring it needs a Telnyx inbound webhook adapter (an edge
 function that checks Telnyx's signature over the raw bytes with a timestamp window, `SEC-11`) that passes `to`, `from`,
@@ -134,15 +136,21 @@ the numbers' messaging profile at it, are separate approvals (`NN-3`, `NN-4`).
   `zella_log_outbound_sms` for every live text, after the sender check, with a per-range lock. Dry runs are never
   counted. Rows older than a day are removed as new ones come in.
 - **Trip:** when a text would be the 21st (`sms_range_burst_limit`, default 20) within 10 minutes
-  (`sms_range_burst_minutes`, default 10, counted per minute), the range gets a hold (`sms_range_holds`, one open hold
+  (`sms_range_burst_minutes`, default 10, counted per minute, the oldest minute in full), the range gets a hold (`sms_range_holds`, one open hold
   per range) and an **urgent** platform alert `sms_range_paused`.
 - **Held, not dropped:** while the range is held, a live text to it is not logged or sent; its reminder or task goes
   back to pending in 15 minutes with the reason `held: texting_range_paused` and its attempt given back. It is tried
   again every 15 minutes, and goes once the hold is lifted. A reminder still never goes after its appointment (the
   claim skips it as before).
 - **Lift:** only a person. `zella_admin_lift_sms_range_hold(hold, reason)` needs comms.manage and a reason, is audited
-  (`comms.sms_range_lifted`) and resolves the alert. Only texts after the lift count towards the next burst.
+  (`comms.sms_range_lifted`), resolves the alert and clears the range's counts under the range lock, so only texts
+  after the lift count towards the next burst, those in the lift's own minute included.
   `zella_admin_sms_range_holds` (businesses.view) lists holds with how many texts wait on each.
+- **Counted once:** calls with one dedupe key run one at a time (a second waits and is answered as a duplicate), so a
+  text that was not new is never counted. A failed text sent again is requeued only after the same sender and range
+  checks, with the sender it now goes from.
+- **Rollback:** resolves open `sms_range_paused` alerts with a note that the guard was removed (the holds are kept as
+  they are; no lift is recorded), and refuses, changing nothing, if the archived logger is missing.
 - **Not counted:** team alerts from `zella_claim_staff_sms` (members' own phones, already capped at 5 an hour per
   business).
 

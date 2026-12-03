@@ -16,8 +16,9 @@
 --     ('queued') is refused unless "from" is still the business's own sender and its registration still approved;
 --     the claimed reminder or task named in p_meta is finished as skipped with the reason, and the answer is
 --     {duplicate: true, status: 'blocked'} so that every version of the n8n worker stops without sending. An earlier
---     row with the same dedupe key is still answered as before (never a second send). Dry runs and blocked rows are
---     logged as before.
+--     row with the same dedupe key is still answered as before (never a second send); calls with one key run one at
+--     a time and the row is locked while it is checked, so a failed text is requeued only after the same checks, and
+--     with the sender it now goes from. Dry runs and blocked rows are logged as before.
 --   - zella_text_item_finish(p_business_id, p_meta, p_hold, p_reason): server only. Finishes the claimed reminder
 --     (p_meta.reminder_id) or follow-up task (p_meta.task_id) of that business: skipped with the reason, or held
 --     (back to pending in 15 minutes, the claim's attempt given back, the reason kept) for
@@ -44,7 +45,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '8d7704f5f3400e7242fe00caede48b90', 'e1ea44e8e141a5bddc23075d4de67b3d'),
-      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', 'cd8574c3645cfd3137b0641806a3ae2c', 'a82822b2f8a9c2e76391c59a84e95a3f')) v(sig, prod, mine) loop
+      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', 'cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f')) v(sig, prod, mine) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(to_regprocedure(f.sig));
     if md5(d) = f.prod then
@@ -198,9 +199,12 @@ begin
   if p_customer_id is not null and not exists (select 1 from public.customers where id = p_customer_id and business_id = p_business_id) then
     raise exception 'TENANT_MISMATCH';
   end if;
+  /* one call per text at a time: a second call with the same key waits for the first and is answered as its duplicate */
+  perform pg_advisory_xact_lock(hashtextextended('zella_sms_dedupe:' || p_business_id::text || ':' || p_dedupe_key, 0));
   /* zella_texting_sender: the dispatch boundary. A live text goes only from the business's own, registered number. */
   if p_status = 'queued' then
-    select * into r from public.sms_messages where business_id = p_business_id and metadata ->> 'dedupe_key' = p_dedupe_key;
+    /* locked: a failure recorded meanwhile can't requeue it past the checks below */
+    select * into r from public.sms_messages where business_id = p_business_id and metadata ->> 'dedupe_key' = p_dedupe_key for update;
     if r.id is null or r.status = 'failed' then
       v_sender := public.zella_text_sender(p_business_id);
       v_why := coalesce(v_sender ->> 'reason', case when p_from is distinct from v_sender ->> 'from' then 'sender_not_business_number' end);
@@ -220,7 +224,7 @@ begin
 
   select * into r from public.sms_messages where business_id = p_business_id and metadata ->> 'dedupe_key' = p_dedupe_key;
   if r.status = 'failed' and p_status = 'queued' then
-    update public.sms_messages set status = 'queued', updated_at = now() where id = r.id;
+    update public.sms_messages set status = 'queued', from_number = nullif(p_from, ''), updated_at = now() where id = r.id;
     return jsonb_build_object('id', r.id, 'duplicate', false, 'status', 'queued');
   end if;
   return jsonb_build_object('id', r.id, 'duplicate', true, 'status', r.status);

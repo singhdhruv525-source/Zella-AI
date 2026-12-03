@@ -96,6 +96,9 @@ as $OWN "select public.zella_admin_set_texting_registration('$B', 'rejected', 'C
 [ "$(q "select status || ',' || provider_reference || ',' || (submitted_at is not null) || ',' || (approved_at is not null) from public.texting_registrations where business_id = '$A'")" = "approved,BRAND-TEST-1,true,true" ] \
   && [ "$(q "select status || ',' || rejection_reason || ',' || (rejected_at is not null) || ',' || (approved_at is null) from public.texting_registrations where business_id = '$B'")" = "rejected,Brand name mismatch,true,true" ] \
   && ok "steps are recorded with their dates, the reference and the rejection reason" || bad "rows: $(q "select * from public.texting_registrations")"
+[ "$(q "select (submitted_at is null) || ',' || (approved_at is not null) from public.texting_registrations where business_id = '$D'")" = "true,true" ] \
+  && [ "$(q "select (submitted_at is null) from public.texting_registrations where business_id = '$B'")" = t ] \
+  && ok "an approval or rejection recorded without a submission records no submission date" || bad "submitted_at: $(q "select business_id, submitted_at from public.texting_registrations")"
 [ "$(q "select count(*) from public.audit_logs where action = 'comms.texting_registration' and user_id = '$OWN' and new_data ->> 'reason' is not null")" = 4 ] \
   && [ "$(q "select old_data ->> 'status' || '>' || (new_data ->> 'status') from public.audit_logs where action = 'comms.texting_registration' and business_id = '$A' order by created_at desc limit 1")" = "submitted>approved" ] \
   && ok "every step is audited with before, after and the reason" || bad "audit"
@@ -128,6 +131,18 @@ TB2=$(task "$B" "$CB"); r=$(logq "$C" '+15555550112' '+15555550101' "task:x-$TB2
 [ "$(j "->> 'reason'")" = no_own_number ] && [ "$(q "select status from public.followup_tasks where id = '$TB2'")" = in_progress ] && ok "cross-business: a refusal for one business never finishes another business's task named in its meta" || bad "cross: $r"
 q "update public.followup_tasks set status = 'done' where id = '$TB2'" > /dev/null
 r=$(logq "$C" '+15555550112' '' "dry:test-c-1" dry_run '{}'); [ "$(j "->> 'status'")" = dry_run ] && ok "dry runs are logged as before" || bad "dry: $r"
+q "insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata) values ('$A', 'outbound', 'failed', '+15555550103', '+15555550110', 'Hi', '{\"dedupe_key\": \"requeue:test-1\"}')" > /dev/null
+r=$(logq "$A" '+15555550110' '+15555550101' "requeue:test-1" queued '{}')
+[ "$(j "->> 'status'")" = queued ] && [ "$(j "->> 'duplicate'")" = false ] && [ "$(q "select status || ',' || from_number from public.sms_messages where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'")" = "queued,+15555550101" ] \
+  && ok "a failed text sent again is requeued with the sender it now goes from" || bad "requeue: $r $(q "select status, from_number from public.sms_messages where metadata ->> 'dedupe_key' = 'requeue:test-1'")"
+# a failure and a withdrawn registration commit while a retry of the same text is on its way: the retry checks the sender again
+q "update public.sms_messages set status = 'queued' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'" > /dev/null
+"${P[@]}" -c "begin; update public.sms_messages set status = 'failed' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1';
+  update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'test' where business_id = '$A'; select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', null, '+15555550110', '+15555550101', 'Hi', 'requeue:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
+[ "$(j "->> 'status'")" = blocked ] && [ "$(j "->> 'reason'")" = texting_registration_not_approved ] && [ "$(q "select status from public.sms_messages where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'")" = failed ] \
+  && ok "a retry that meets a failure committed meanwhile checks the sender again before requeueing" || bad "retry race: $r"
+q "update public.texting_registrations set status = 'approved', approved_at = now(), rejected_at = null, rejection_reason = null where business_id = '$A'" > /dev/null
 [ "$(staffmd5)" = "$staff_before" ] && [ "$(q "select pg_get_functiondef('public.zella_claim_staff_sms(integer)'::regprocedure) like '%sms_from_number%'")" = t ] && ok "texts to a business's own team (staff alerts) still use the platform number; per-business STOP handling unchanged" || bad "staff"
 
 # ---- range guard ----
@@ -155,6 +170,17 @@ out=$(as $OWN "select public.zella_admin_lift_sms_range_hold('$HID', 'again')");
 q "update public.followup_tasks set status = 'in_progress', due_at = now() where id = '$TR'" > /dev/null
 r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}"); [ "$(j "->> 'status'")" = queued ] && ok "after the lift the held text goes (only texts after the lift count)" || bad "after lift: $r"
 out=$(as $OWN "select public.zella_sms_range_check('+15557770001')"); [[ "$out" == *"permission denied"* ]] && ok "the range check is server only" || bad "check grant: $out"
+for i in $(seq -w 2 20); do r=$(logq "$A" "+155577701$i" '+15555550101' "postlift:test-$i" queued '{}'); [ "$(j "->> 'status'")" = queued ] || bad "post-lift text $i: $r"; done
+r=$(logq "$A" '+15557770150' '+15555550101' "postlift:test-21" queued '{}')
+[ "$(j "->> 'status'")" = held ] && [ "$(q "select count(*) from public.sms_range_holds where range_prefix = '+1555777' and status = 'held'")" = 1 ] \
+  && ok "texts in the same minute as the lift count: the 21st after the lift is held again" || bad "post-lift burst: $r"
+q "insert into public.sms_range_counters (range_prefix, bucket, texts) values ('+1555444', date_trunc('minute', now() - interval '10 minutes'), 20)" > /dev/null
+r=$(logq "$A" '+15554440001' '+15555550101' "window:test-1" queued '{}'); [ "$(j "->> 'status'")" = held ] && ok "the oldest minute of the window counts in full" || bad "window floor: $r"
+# the same new text from two workers at once is counted once, never a hold for a text that was not new
+"${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', null, '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', null, '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
+[ "$(j "->> 'duplicate'")" = true ] && [ "$(q "select coalesce(sum(texts), 0) from public.sms_range_counters where range_prefix = '+1555333'")" = 1 ] \
+  && ok "two workers with the same new text: the second waits, is a duplicate and is not counted" || bad "dedupe race: $r $(q "select sum(texts) from public.sms_range_counters where range_prefix = '+1555333'")"
 
 # ---- inbound ----
 inb() { q "select public.zella_receive_inbound_sms('$1', '$2', '$3', 'test-msg')"; }
@@ -170,30 +196,49 @@ r=$(inb "$SHARED" "$PH" 'Stop'); [ "$(j "->> 'businesses'")" = 2 ] \
   && [ "$(q "select string_agg(distinct business_id::text, ',' order by business_id::text) || ':' || count(*) from public.contact_consents where phone_digits = '5556660123' and status = 'opted_out'")" = "$A,$B:4" ] \
   && ok "a STOP to the shared number opts out of the 2 businesses that really texted that person in 90 days (not a dry run, an older text or a team alert)" || bad "shared stop: $r $(q "select business_id, purpose from public.contact_consents where phone_digits = '5556660123'")"
 al=$(q "select severity || '|' || detail || '|' || meta::text from public.platform_alerts where kind = 'inbound_stop_shared_number' order by first_seen_at desc limit 1")
-[[ "$al" == warning* && "$al" == *"…0123"* && "$al" != *5556660123* && "$al" != *"$A"*"$B"*"$C"* ]] && ok "with an alert naming the businesses and only the last 4 digits" || bad "alert: $al"
-r=$(inb "$SHARED" '+15556660999' 'STOP'); [ "$(j "->> 'businesses'")" = 0 ] && [ "$(q "select severity from public.platform_alerts where kind = 'inbound_stop_shared_number' and dedupe_key = 'stop:' || md5('5556660999')")" = urgent ] && ok "a STOP no business can be tied to raises an urgent alert" || bad "unmatched: $r"
+ids=$(q "select string_agg(x, ',' order by x) from platform_alerts a, jsonb_array_elements_text(a.meta -> 'business_ids') x where a.kind = 'inbound_stop_shared_number' and a.dedupe_key = 'stop:' || md5('$PH')")
+[[ "$al" == warning* && "$al" == *"…0123"* && "$al" != *5556660123* ]] && [ "$ids" = "$(printf '%s\n' "$A" "$B" | sort | paste -sd,)" ] && ok "with an alert naming exactly the 2 businesses and only the last 4 digits" || bad "alert: $al ids=$ids"
+r=$(inb "$SHARED" '+15556660999' 'STOP'); [ "$(j "->> 'businesses'")" = 0 ] && [ "$(q "select severity from public.platform_alerts where kind = 'inbound_stop_shared_number' and dedupe_key = 'stop:' || md5('+15556660999')")" = urgent ] && ok "a STOP no business can be tied to raises an urgent alert" || bad "unmatched: $r"
+r=$(inb "$SHARED" '+445556660123' 'STOP'); [ "$(j "->> 'businesses'")" = 0 ] && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5556660123'")" = 4 ] \
+  && [ "$(q "select severity from public.platform_alerts where kind = 'inbound_stop_shared_number' and dedupe_key = 'stop:' || md5('+445556660123')")" = urgent ] \
+  && ok "a STOP from another country's number with the same last 10 digits opts nobody out (only the full number matches)" || bad "other country: $r $(q "select business_id, purpose from public.contact_consents where phone_digits = '5556660123'")"
+q "insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, created_at) values ('$B', 'outbound', 'sent', '$SHARED', '(555) 666-0124', 'x', now() - interval '5 days')" > /dev/null
+r=$(inb "$SHARED" '+15556660124' 'STOP'); [ "$(j "->> 'businesses'")" = 1 ] && [ "$(q "select string_agg(distinct business_id::text, ',') from public.contact_consents where phone_digits = '5556660124' and status = 'opted_out'")" = "$B" ] \
+  && ok "a text logged to the same number in another format still matches its STOP" || bad "format: $r"
 r=$(inb "$SHARED" "$PH" 'START'); [ "$(j "->> 'action'")" = quarantined ] && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5556660123' and status = 'opted_in'")" = 0 ] && ok "START to the shared number opts nobody back in; quarantined with an alert" || bad "start: $r"
 r=$(inb '+15559990000' '+15555550110' 'STOP'); [ "$(j "->> 'reason'")" = unknown_number ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'inbound_text_unmapped'")" = 1 ] && ok "a text to a number nobody owns is quarantined with an alert" || bad "unmapped: $r"
 out=$("${P[@]}" -c "select public.zella_receive_inbound_sms('abc', '+15555550110', 'STOP')" 2>&1); o2=$("${P[@]}" -c "select public.zella_receive_inbound_sms('+15555550101', '+15555550110', ' ')" 2>&1)
 [[ "$out" == *INVALID_INPUT* && "$o2" == *INVALID_INPUT* ]] && ok "bad input is refused" || bad "invalid: $out $o2"
 
 # ---- grants and row security ----
-srv=$(q "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
+pq=0; srv=$(q "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
           and p.proname in ('zella_text_sender', 'zella_text_item_finish', 'zella_prepare_sms', 'zella_log_outbound_sms', 'zella_sms_range', 'zella_sms_range_check', 'zella_receive_inbound_sms')
-          and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('service_role', p.oid, 'execute'))")
+          and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('service_role', p.oid, 'execute'))") || pq=1
 adm=$(q "select string_agg(p.proname, ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_admin_texting_registrations', 'zella_admin_set_texting_registration', 'zella_admin_sms_range_holds', 'zella_admin_lift_sms_range_hold')
-          and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'))")
+          and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'))") || pq=1
 rls=$(q "select string_agg(relname || ':' || relrowsecurity, ',' order by relname) from pg_class where oid in ('public.texting_registrations'::regclass, 'public.sms_range_counters'::regclass, 'public.sms_range_holds'::regclass)")
-tg=$(q "select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sms_range_counters', 'sms_range_holds') and grantee in ('anon', 'authenticated')")
-[ -z "$srv" ] && [ -z "$adm" ] && [ "$rls" = "sms_range_counters:true,sms_range_holds:true,texting_registrations:true" ] && [ "$tg" = 0 ] && ok "server functions server only, admin functions for signed-in admins, row security on all three tables" || bad "grants: srv=$srv adm=$adm rls=$rls tg=$tg"
+tg=$(q "select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sms_range_counters', 'sms_range_holds') and grantee in ('anon', 'authenticated')") || pq=1
+[ "$pq" = 0 ] && [ -z "$srv" ] && [ -z "$adm" ] && [ "$rls" = "sms_range_counters:true,sms_range_holds:true,texting_registrations:true" ] && [ "$tg" = 0 ] && ok "server functions server only, admin functions for signed-in admins, row security on all three tables" || bad "grants: query failed=$pq srv=$srv adm=$adm rls=$rls tg=$tg"
 
 # ---- rollbacks ----
 out=$(rb "$R2"); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$applied" ] && ok "the sender rollback refuses while the range guard is applied (order)" || bad "order: $out"
 out=$(rb "$R1"); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "the registration rollback refuses while the sender is applied" || bad "order 1: $out"
-for f in "$R4" "$R3" "$R2" "$R1"; do out=$(rb "$f") || bad "rollback $(basename "$f"): $out"; done
+q "update public.zella_function_archive set migration = 'test_hidden' where migration = 'zella_texting_range_guard'" > /dev/null
+out=$(rb "$R4"); out=$(rb "$R3"); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -n "$(q "select to_regprocedure('public.zella_sms_range_check(text)')")" ] \
+  && ok "the range guard rollback refuses when its archived logger is missing, nothing dropped" || bad "range archive missing: $out"
+q "update public.zella_function_archive set migration = 'zella_texting_range_guard' where migration = 'test_hidden'" > /dev/null
+out=$(rb "$R3") || bad "rollback range guard: $out"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'sms_range_paused' and status <> 'resolved'")" = 0 ] \
+  && [ "$(q "select count(*) from public.platform_alerts where kind = 'sms_range_paused' and resolution_note like 'Rolled back%'")" = 2 ] \
+  && [ "$(q "select count(*) from public.sms_range_holds where status = 'held'")" = 2 ] && ok "the range rollback resolves the open pause alerts and records no lift" || bad "rollback alerts: $(q "select dedupe_key, status, resolution_note from public.platform_alerts where kind = 'sms_range_paused'")"
+q "update public.zella_function_archive set migration = 'test_hidden' where migration = 'zella_texting_sender' and signature like '%zella_prepare_sms%'" > /dev/null
+out=$(rb "$R2"); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -n "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] \
+  && ok "the sender rollback refuses when an archived original is missing, nothing dropped" || bad "sender archive missing: $out"
+q "update public.zella_function_archive set migration = 'zella_texting_sender' where migration = 'test_hidden'" > /dev/null
+for f in "$R2" "$R1"; do out=$(rb "$f") || bad "rollback $(basename "$f"): $out"; done
 for f in "$R4" "$R3" "$R2" "$R1"; do out=$(rb "$f") || bad "second rollback $(basename "$f"): $out"; done
 [ "$(fp)" = "$before" ] && [ "$(newfns)" = 0 ] && [ -z "$(q "select to_regclass('public.sms_range_counters')")" ] && ok "rollbacks (twice, newest first) restore production's functions exactly and remove the new ones" || bad "rollback state: $(newfns)"
-[ -n "$(q "select to_regclass('public.texting_registrations')")" ] && [ "$(q "select count(*) from public.texting_registrations")" = 3 ] && [ "$(q "select count(*) from public.sms_range_holds")" = 1 ] \
+[ -n "$(q "select to_regclass('public.texting_registrations')")" ] && [ "$(q "select count(*) from public.texting_registrations")" = 3 ] && [ "$(q "select count(*) from public.sms_range_holds")" = 3 ] \
   && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5556660123' and status = 'opted_out'")" = 4 ] && ok "recorded rows are kept: registrations, the hold history and every opt-out" || bad "kept rows"
 [ "$(prep "$C" "$CC" from)" = "$SHARED" ] && ok "after the rollback the previous behavior is back (shared sender)" || bad "old behavior"
 for f in "$F1" "$F2" "$F3" "$F4"; do out=$("${P[@]}" -f "$f" 2>&1) || bad "re-apply $(basename "$f"): $(echo "$out" | grep -m1 ERROR)"; done
@@ -201,7 +246,8 @@ CA2=$(cust "$A" '+15555550113')
 [ "$(fp)" = "$applied" ] && [ "$(newfns)" = 9 ] && [ "$(prep "$A" "$CA2" from)" = "+15555550101" ] && ok "everything applies again after the rollbacks, the kept rows in use" || bad "re-apply: $(newfns) $(prep "$A" "$CA2" reason)"
 q "delete from public.texting_registrations; delete from public.sms_range_holds" > /dev/null
 for f in "$R4" "$R3" "$R2" "$R1"; do out=$(rb "$f") || bad "empty rollback $(basename "$f"): $out"; done
-[ -z "$(q "select to_regclass('public.texting_registrations')")" ] && [ -z "$(q "select to_regclass('public.sms_range_holds')")" ] && [ "$(fp)" = "$before" ] && ok "with no recorded rows the rollbacks remove the tables too" || bad "empty rollback"
+for f in "$R4" "$R3" "$R2" "$R1"; do out=$(rb "$f") || bad "second empty rollback $(basename "$f"): $out"; done
+[ -z "$(q "select to_regclass('public.texting_registrations')")" ] && [ -z "$(q "select to_regclass('public.sms_range_holds')")" ] && [ "$(fp)" = "$before" ] && ok "with no recorded rows the rollbacks remove the tables too, and run again after" || bad "empty rollback"
 for f in "$F1" "$F2" "$F3" "$F4"; do "${P[@]}" -f "$f" > /dev/null 2>&1 || bad "apply after empty rollback $(basename "$f")"; done
 
 # ---- drift ----
@@ -214,8 +260,8 @@ q "create or replace function public.zella_admin_texting_registrations(p_status 
 out=$("${P[@]}" -f "$F1" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed registration read stops the file" || bad "drift 1: $out"
 # production's prepare changed by someone else: the sender file refuses on a fresh copy
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-"${P[@]}" -f "$F1" > /dev/null 2>&1
-q "create or replace function public.zella_prepare_sms(p_business_id uuid, p_customer_id uuid, p_template_key text, p_vars jsonb default '{}'::jsonb, p_purpose text default 'transactional') returns jsonb language sql stable as \$x\$ select '{}'::jsonb \$x\$" > /dev/null
-out=$("${P[@]}" -f "$F2" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] && ok "a changed production prepare stops the sender file, nothing changed" || bad "drift prepare: $out"
+out=$("${P[@]}" -f "$F1" 2>&1) || bad "prepare drift setup: $(echo "$out" | grep -m1 ERROR)"
+q "create or replace function public.zella_prepare_sms(p_business_id uuid, p_customer_id uuid, p_template_key text, p_vars jsonb default '{}'::jsonb, p_purpose text default 'transactional') returns jsonb language sql stable as \$x\$ select '{}'::jsonb \$x\$" > /dev/null || bad "prepare drift setup: the changed prepare is not in place"
+out=$("${P[@]}" -f "$F2" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_prepare_sms* ]] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] && ok "a changed production prepare stops the sender file, nothing changed" || bad "drift prepare: $out"
 
 echo "$fails failed"; [ $fails -eq 0 ]
