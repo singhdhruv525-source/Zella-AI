@@ -25,9 +25,31 @@ export const SAVED_STEP: Record<string, string> = {
 };
 
 // setup_data with the step's time merged into saved_steps; every other key and step is kept. Pure.
-export function withSavedStep(setupData: unknown, step: string, at: string): Json {
+// before: the ladder (onboarding_status) before this save. When this is the first marker of a draft that was set up in
+// the older order, it is kept as saved_steps_from, so what the ladder said was saved then stays saved
+// (web/src/wizardProgress.js stepProgress); a draft begun in the journey order gets its first marker at "started" or
+// none, so an early Phone save completes nothing else.
+export function withSavedStep(setupData: unknown, step: string, at: string, before: string | null = null): Json {
   const data = obj(setupData);
-  return { ...data, saved_steps: { ...obj(data.saved_steps), [step]: at } };
+  const steps = obj(data.saved_steps);
+  const first = Object.keys(steps).length === 0 && typeof before === "string" && typeof data.saved_steps_from !== "string";
+  return { ...data, ...(first ? { saved_steps_from: before } : {}), saved_steps: { ...steps, [step]: at } };
+}
+
+// The ladder before a save, read only while the draft has no saved-step marker yet (else null: it isn't needed).
+// A read failure gives null, as for a draft begun in the journey order; it never stops the save.
+export async function ladderBefore(admin: SupabaseClient, action: string, fields: Json): Promise<string | null> {
+  if (!SAVED_STEP[action] || typeof fields.businessId !== "string" || !UUID.test(fields.businessId)) return null;
+  try {
+    const { data: row, error } = await admin.from("businesses").select("onboarding_status, setup_data").eq("id", fields.businessId).maybeSingle();
+    if (error || !row) return null;
+    const data = obj((row as Json).setup_data);
+    if (Object.keys(obj(data.saved_steps)).length > 0 || typeof data.saved_steps_from === "string") return null;
+    const status = (row as Json).onboarding_status;
+    return typeof status === "string" ? status : null;
+  } catch {
+    return null;
+  }
 }
 
 const TRIES = 3;
@@ -35,7 +57,7 @@ const TRIES = 3;
 // After a save went through: record its step. The read and the write are one compare and set on updated_at, so a write
 // that landed in between is read again and kept, never overwritten. Returns whether a step was recorded. A failure is
 // logged and never undoes the save itself (the wizard still counts the step saved in this session).
-export async function recordSavedStep(admin: SupabaseClient, action: string, fields: Json, result: unknown, at = new Date().toISOString()): Promise<boolean> {
+export async function recordSavedStep(admin: SupabaseClient, action: string, fields: Json, result: unknown, at = new Date().toISOString(), before: string | null = null): Promise<boolean> {
   const step = SAVED_STEP[action];
   if (!step) return false;
   if (action === "setup_save_spam" && obj(result).saved === false) return false;   // not stored: spam isn't set up yet
@@ -47,7 +69,7 @@ export async function recordSavedStep(admin: SupabaseClient, action: string, fie
       if (error || !row) throw error ?? new Error("business not found");
       const seen = (row as Json).updated_at as string;
       const { data: written, error: writeError } = await admin.from("businesses")
-        .update({ setup_data: withSavedStep((row as Json).setup_data, step, at), updated_at: new Date().toISOString() })
+        .update({ setup_data: withSavedStep((row as Json).setup_data, step, at, before), updated_at: new Date().toISOString() })
         .eq("id", given).eq("updated_at", seen).select("id");
       if (writeError) throw writeError;
       if (Array.isArray(written) && written.length) return true;

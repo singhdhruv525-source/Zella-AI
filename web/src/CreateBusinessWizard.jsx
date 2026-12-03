@@ -203,7 +203,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // Each step's state from saved data (wizardProgress.js stepProgress): the rail, Review and where a draft reopens.
   function progressOf(s) {
     const cfg = onboardingFor(industries.find((i) => i.id === s.business.industryId)?.slug);
-    return stepProgress(STEPS, reviewRows({ ...s, planStatus }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps);
+    return stepProgress(STEPS, reviewRows({ ...s, planStatus }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps, s.savedStepsFrom);
   }
 
   function validate() {
@@ -525,7 +525,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const persisted = { ...(saved ?? setup), planStatus };
   const persistedConfig = onboardingFor(industries.find((i) => i.id === persisted.business.industryId)?.slug);
   const progress = businessId
-    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps)
+    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom)
     : {};
   // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
   const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];

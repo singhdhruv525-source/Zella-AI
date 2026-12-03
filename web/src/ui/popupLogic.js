@@ -62,6 +62,10 @@ export function createLayers() {
 }
 
 // Unsaved input: any value that differs from where it started (only spaces counts as nothing typed).
+// A drag on a phone sheet belongs to the pop-up whose box holds the pointer. A nested pop-up (a confirm over a side
+// panel) is rendered in a portal, so its pointer events also bubble to the outer pop-up: only the nearest box acts.
+export const dragBelongs = (target, box) => Boolean(target?.closest && box && target.closest(".zp") === box);
+
 export function isDirty(start, now) {
   const norm = (v) => (typeof v === "string" ? v.trim() : v ?? "");
   const keys = new Set([...Object.keys(start ?? {}), ...Object.keys(now ?? {})]);
