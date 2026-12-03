@@ -86,7 +86,7 @@ q "drop trigger zz_note_delete on public.businesses; drop function public.zz_not
 # a notice committed while the rollback runs: the rollback waits for it, then refuses (the notice is never dropped)
 "${P[@]}" -c "begin; insert into public.business_purge_notices (run_id, to_email, data) values (gen_random_uuid(), 'race@example.com', '{\"business\":\"x\"}'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
 sleep 0.7
-RB=$(rollback_err $M); wait
+RB=$(rollback_try $M); wait
 [ "$RB" = ROLLBACK_BLOCKED ] && [ "$(q "select count(*) from public.business_purge_notices where to_email = 'race@example.com'")" = 1 ] \
   && ok "the rollback locks out new notices before it checks: a notice written meanwhile blocks it, never lost" || bad "rollback race: $RB"
 loc_done

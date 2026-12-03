@@ -19,7 +19,7 @@ apply_cycle $M
 # a document committed while the rollback runs: the rollback waits for it, then refuses (the document is never dropped)
 "${P[@]}" -c "begin; select public.zella_document_create('$BB', 'receipt', 'race:1', '{\"item\":\"Minutes pack\"}'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
 sleep 0.7
-RB=$(rollback_err $M); wait
+RB=$(rollback_try $M); wait
 [ "$RB" = ROLLBACK_BLOCKED ] && [ "$(q "select count(*) from public.business_documents where source = 'race:1'")" = 1 ] \
   && ok "the rollback locks out document writers before it checks: a document written meanwhile blocks it, never lost" || bad "rollback race: $RB"
 q "insert into public.platform_settings (key, value) values ('app_base_url', '\"https://app.example.com\"') on conflict (key) do update set value = excluded.value" > /dev/null
