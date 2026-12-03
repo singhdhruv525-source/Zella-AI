@@ -43,6 +43,16 @@ LFB=$(q "insert into public.locations (business_id, name, status) values ('$BA',
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'hours', '[{\"weekday\":0,\"opens\":\"01:30\",\"closes\":\"03:00\"}]')" > /dev/null
 [ "$(oa "$LFB" '2027-11-07 04:45Z' next_open)/$(oa "$LFB" '2027-11-07 03:00Z' next_open)/$(oa "$LFB" '2027-11-07 05:30Z' open)" = "2027-11-07T05:30:00+00:00/2027-11-07T05:30:00+00:00/true" ] \
   && ok "on the fall-back night the next opening is the first 01:30 (EDT), today and from the evening before" || bad "repeated hour: $(oa "$LFB" '2027-11-07 04:45Z' next_open)/$(oa "$LFB" '2027-11-07 03:00Z' next_open)"
+# hours of 01:30 to 01:40 and the clock at 01:45 EDT: the same day's second 01:30 (EST, 06:30 UTC) is the next opening
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:30\",\"closes\":\"01:40\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:45Z' open)/$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:30Z' open)" = "false/2027-11-07T06:30:00+00:00/true" ] \
+  && ok "at 01:45 EDT, closed, and the next opening is the second 01:30 that same night (EST)" || bad "second occurrence today: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+# Lord Howe Island falls back 30 minutes (4 Apr 2027, 02:00 to 01:30): 01:40 happens at 14:40 and 15:10 UTC
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'time_zone', '\"Australia/Lord_Howe\"')
+   on conflict (location_id, setting_key) do update set value = excluded.value;
+   update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:40\",\"closes\":\"02:00\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-04-03 14:00Z' next_open)/$(oa "$LFB" '2027-04-03 15:05Z' next_open)" = "2027-04-03T14:40:00+00:00/2027-04-03T15:10:00+00:00" ] \
+  && ok "a 30 minute fall back (Lord Howe): the first 01:40 is the next opening, and after it the second one" || bad "lord howe: $(oa "$LFB" '2027-04-03 14:00Z' next_open)/$(oa "$LFB" '2027-04-03 15:05Z' next_open)"
 q "delete from public.location_settings where location_id = '$LFB'; delete from public.locations where id = '$LFB'" > /dev/null
 # no weekly hours set and closed today only: the next opening is local midnight tomorrow (open all day then)
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BB', '$LB', 'closures', '[{\"starts_on\":\"2027-02-01\",\"ends_on\":\"2027-02-01\",\"label\":\"Moving day\"}]')" > /dev/null

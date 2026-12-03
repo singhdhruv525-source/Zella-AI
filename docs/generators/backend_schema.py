@@ -211,7 +211,7 @@ GROUPS = [
         "location_go_live_checks": "Go-live steps a person confirms for a location (the owner's sign-off).",
         "location_test_calls": "Setup test calls asked for a location's own number, in request order, with the number choice they tested.",
         "location_number_choices": "How each location gets its own number: a new number order or its own number forwarded, with its revision.",
-        "location_close_moves": "What a closing location's bookings and callbacks became: moved, cancelled, left, callbacks moved, messages or drafts.",
+        "location_close_moves": "What a closing location's bookings and callbacks became: moved, canceled, left, callbacks moved, messages or drafts.",
         "location_email_intents": "Location and number confirmation emails waiting to be written into the platform outbox, one per event.",
     }),
     ("Offers, reviews and growth", {

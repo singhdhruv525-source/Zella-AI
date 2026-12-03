@@ -1356,7 +1356,8 @@ until Stripe is live (billing step 4) and `email_live` is on, each switched on w
 **One intent queue (`sql/zella_email_intents_one_queue.sql`, built, not applied; ARC-7).** Billing emails (A to I) and
 location and number emails (P, S7) are decided by the database into one queue, `billing_email_intents` (one key per
 notice, `email:<code>:<business object>[:<occurrence>]`; `people` names who it is for, or null for the business's
-owners), claimed by one function (`zella_billing_email_claim`) and written by one worker
+owners), claimed by one function (`zella_billing_email_claim`; a named person moved to a lower role since the intent was
+written no longer gets it, except P15, which is about that person and reaches them whatever their role) and written by one worker
 (`_shared/billingEmails.ts`, run by the billing worker and by `platform-emails`) with the catalogue's strict rendering
 into the platform outbox. While `email_live` is off, a due outbox row is marked `dry_run` (test mode) and nothing is
 sent; that is final, so turning `email_live` on later sends only emails queued after it, never the earlier dry runs.
@@ -2534,6 +2535,12 @@ current number choice counts, a `new` choice keeps the number step to do until i
 reads the number choice under a share lock; an ordered number that arrives after its location closed goes to the main
 location; the staged location indexes must be valid (`INDEX_INVALID`); and the locations rollback takes the businesses
 lock and the five tables before the location tables, so it never deadlocks with a new business or a new row.
+Follow-ups the same day: a new callback takes the business row in share mode (the row a close and a main change hold),
+so it is placed after them and never at a closed old main; location email keys for P5, P6, P10, P12 and P13 take a
+number from `location_email_event_seq` per transition (two in one transaction never collide); P15 reaches the person
+affected whatever their role; a passed test call that verifies the same forwarding keeps the choice's revision, so it
+still counts for go-live; and the next opening uses `zella_location_local_first` (the first moment after now that a wall
+time happens, from the real offsets, so a 30 minute fall back such as Lord Howe Island's is handled too).
 
 ## 27. Role and permission matrix (business roles)
 

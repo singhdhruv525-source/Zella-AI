@@ -18,6 +18,11 @@ apply_cycle $M
 # one email intent queue for billing and location emails (sql/zella_email_intents_one_queue.sql, ARC-7): every check
 # below reads that one queue and its one claim
 apply zella_email_intents_one_queue && ok "the one intent queue applies over the location emails" || { bad "one queue: $(apply_err zella_email_intents_one_queue)"; loc_done; exit 1; }
+# the one queue's own claim already lets P15 reach the person affected whatever their role (written as a manager, now staff)
+q "select public.zella_location_email('$BA', 'P15', 'member:one-queue-claim', '{}', jsonb_build_array(jsonb_build_object('user_id', '${U}04', 'role', 'manager')))" > /dev/null
+R=$(srv "select string_agg(r ->> 'user_id', ',') from public.zella_billing_email_claim(100) c, jsonb_array_elements(c.recipients) r where c.dedupe_key = 'email:P15:member:one-queue-claim'")
+[ "$R" = "${U}04" ] && ok "the one queue's claim: P15 reaches the person affected though they now have a lower role" || bad "one queue P15 claim: $R"
+q "delete from public.billing_email_intents where dedupe_key = 'email:P15:member:one-queue-claim'" > /dev/null   # kept out of the P15 counts below
 # the email system on top (sql/zella_email_must.sql): American dates, AA27; zella_location_when names the zone's own city
 for f in zella_location_number_billing zella_billing_email_fixes zella_email_must; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 pilot_on "$BA"
@@ -52,6 +57,14 @@ for ms in 100 200; do
   q "update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LUP'" > /dev/null
 done
 [ "$(n P5)/$(n P6)" = "3/3" ] && ok "two pauses and resumes in the same second each queue their own P5 and P6" || bad "same second pauses: $(n P5)/$(n P6)"
+# and two cycles inside one transaction (one now() for both): each transition is still its own event
+q "begin;
+   update public.locations set status = 'paused', paused_at = now(), pause_reason = 'Quick check' where id = '$LUP';
+   update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LUP';
+   update public.locations set status = 'paused', paused_at = now(), pause_reason = 'Quick check' where id = '$LUP';
+   update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LUP';
+   commit;" > /dev/null
+[ "$(n P5)/$(n P6)" = "5/5" ] && ok "two pause and resume cycles in one transaction queue two P5 and two P6" || bad "one transaction pauses: $(n P5)/$(n P6)"
 as "${U}01" "select public.zella_location_make_main('$LUP')" > /dev/null
 [ "$(n P10)/$(fact P10 newMain)/$(fact P10 oldMain)" = "1/Uptown/Test Acme Salons" ] && ok "P10: the main location change names the new and the old main" || bad "P10 $(fact P10 newMain)/$(fact P10 oldMain)"
 as "${U}01" "select public.zella_location_make_main('$LUP')" > /dev/null
@@ -83,6 +96,12 @@ q "update public.business_phone_numbers set business_id = '$BB' where e164 = '+1
 [ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code = 'P13' and i.business_id = '$BB' and p ->> 'user_id' <> '${U}06'")" = 0 ] \
   && q "select data ->> 'time' from public.billing_email_intents where code = 'P13' and business_id = '$BB'" | grep -q 'Denver time' \
   && ok "the receiving business's email goes to its own owner only, in Denver time" || bad "P13 people"
+# moving it back and forth inside one transaction: each move is its own event for each side
+q "begin; update public.business_phone_numbers set business_id = '$BA' where e164 = '+15555550142';
+   update public.business_phone_numbers set business_id = '$BB' where e164 = '+15555550142';
+   update public.business_phone_numbers set business_id = '$BA' where e164 = '+15555550142'; commit;" > /dev/null
+[ "$(q "select count(*) filter (where data ->> 'direction' = 'in') || '/' || count(*) filter (where data ->> 'direction' = 'out') from public.billing_email_intents where code = 'P13' and business_id = '$BA'")" = "2/2" ] \
+  && ok "three moves in one transaction: Acme hears both moves in and both moves out (no key collides)" || bad "P13 one transaction: $(q "select count(*) from public.billing_email_intents where code = 'P13' and business_id = '$BA'")"
 OID=$(q "insert into public.number_orders (kind, e164, business_id, idempotency_key, requested_by, request_reason) values ('release', '+15555550155', '$BA', gen_random_uuid(), '${U}09', 'Release it') returning id" | head -1)
 q "update public.number_orders set status = 'completed' where id = '$OID'" > /dev/null
 [ "$(n P14)" = 1 ] && ok "P14: a completed release queues one email" || bad "P14"
@@ -109,6 +128,11 @@ q "update public.business_members set role = 'admin' where business_id = '$BA' a
 # they would block that file's rollback below, so they are removed (isolated database only)
 q "delete from public.billing_email_intents where business_id = '$BA' and code ~ '^M'" > /dev/null
 [ "$R" = "${U}01" ] && ok "an admin demoted to staff before the claim no longer receives the email; the owner still does" || bad "demoted recipient: $R"
+# P15 is about the person themself: it reaches the affected active member whatever their role, even one moved to a
+# lower role since the intent was written (the one shared claim, as sql/zella_email_must.sql makes it)
+q "select public.zella_location_email('$BA', 'P15', 'member:claim-test', '{}', jsonb_build_array(jsonb_build_object('user_id', '${U}04', 'role', 'manager')))" > /dev/null
+R=$(srv "select string_agg(r ->> 'user_id', ',') from public.zella_billing_email_claim(100) c, jsonb_array_elements(c.recipients) r where c.dedupe_key = 'email:P15:member:claim-test'")
+[ "$R" = "${U}04" ] && ok "P15 reaches the staff member whose locations changed, though written when they were a manager (no role rule for the person affected)" || bad "P15 claim: $R"
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 [ "$(q "select count(*) from public.platform_emails where dedupe_key = 'email:P5:test:${U}01'")" = 1 ] && ok "the outbox keeps one copy per event and person" || bad "outbox once"

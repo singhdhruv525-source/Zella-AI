@@ -30,7 +30,7 @@ declare f record; d text;
     "public.zella_location_number_order(uuid,text,text,uuid)": "09d612614c428a1fdd15d8d139fe3a66",
     "public.zella_location_chosen_number_trg()": "aba5f9bcc88b784c2d7ff09d0ec5ad1a",
     "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
-    "public.zella_location_choice_revision_trg()": "02d923f5f015cb16cf3d6442bdb9c7ca",
+    "public.zella_location_choice_revision_trg()": "a267bf265f9357537459d806875b72af",
     "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
   }';
 begin
@@ -192,6 +192,11 @@ create trigger zella_location_chosen_number before insert on public.business_pho
 create or replace function public.zella_location_choice_revision_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- the passed test call verifying this same forwarding is not a change of choice: it keeps its revision, so that test
+  -- still counts for the go-live test call step (only a test of the current revision does)
+  if old.status = 'forward_unverified' and new.status = 'forward_verified' and new.mode = old.mode and new.e164 is not distinct from old.e164 then
+    return new;
+  end if;
   new.revision := old.revision + 1;
   return new;
 end $$;

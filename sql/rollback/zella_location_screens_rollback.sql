@@ -6,7 +6,8 @@ do $$
 declare f record; v boolean;
   owned constant jsonb := '{
     "public.zella_staff_locations_set(uuid,uuid[],text)": "da32edbabf1dee781ce7ecd869a86a93",
-    "public.zella_location_open_at(uuid,timestamptz)": "700aef2c9b7630f031644431d47dd392",
+    "public.zella_location_local_first(timestamp,text,timestamptz)": "ed5f3760072469e123cca6afc600419d",
+    "public.zella_location_open_at(uuid,timestamptz)": "586ea86e5462eb03922514d4435880de",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
     "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",
@@ -37,6 +38,7 @@ drop function if exists public.zella_location_calls_today(uuid);
 drop function if exists public.zella_location_staff(uuid);
 drop function if exists public.zella_location_waiting(uuid);
 drop function if exists public.zella_location_open_at(uuid, timestamptz);
+drop function if exists public.zella_location_local_first(timestamp, text, timestamptz);
 drop function if exists public.zella_staff_locations_set(uuid, uuid[], text);
 drop table if exists public.staff_locations;
 commit;

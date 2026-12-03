@@ -12,15 +12,15 @@ declare f record; v boolean;
     "public.zella_location_email(uuid,text,text,jsonb,jsonb)": "3f9527bf66e90683b6429e822d6a5cf7",
     "public.zella_location_email_people(uuid,uuid)": "091fbcb70f7ceaebd5cea4631e397bea",
     "public.zella_location_hours_text(uuid)": "8fc68d8793010d336ec46582c421efd3",
-    "public.zella_location_email_locations_trg()": "4352530b31acfef78cdc8f711b6dfc25",
+    "public.zella_location_email_locations_trg()": "7b3b5b3129aac89d68d52dbad811955b",
     "public.zella_location_email_requests_trg()": "55afda6e59c05182b774bcc1531fe537",
     "public.zella_location_email_holds_trg()": "3378311ee0c815f446542a5860a154ba",
-    "public.zella_location_email_numbers_trg()": "4ac2d78a670672a412a28a5913d8cc50",
-    "public.zella_location_email_phone_trg()": "25fd4d7a6e17c6bbb75eecea5ce9697d",
+    "public.zella_location_email_numbers_trg()": "8bba7c1038a1051ac82d618d263ebef8",
+    "public.zella_location_email_phone_trg()": "4876cfe0aa0eb3f29b55509078a0db00",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
     "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
-    "public.zella_location_email_claim(integer)": "8cef84d3747b0de41e058c0960c0fb01",
+    "public.zella_location_email_claim(integer)": "a3d1d13075f4a6c310db3db58a5d5435",
     "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
   }';
 begin
@@ -71,5 +71,6 @@ drop function if exists public.zella_location_email(uuid, text, text, jsonb, jso
 drop function if exists public.zella_location_email_people(uuid, uuid);
 drop function if exists public.zella_location_when(timestamptz, text);
 drop function if exists public.zella_location_phone_text(text);
+drop sequence if exists public.location_email_event_seq;
 drop table if exists public.location_email_intents;
 commit;

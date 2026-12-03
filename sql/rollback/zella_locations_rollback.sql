@@ -16,7 +16,7 @@ declare f record; t text; v boolean;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
     "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
-    "public.zella_location_fill_trg()": "f8718a4ef37b94dc3e51971fba892d67",
+    "public.zella_location_fill_trg()": "6d4ed52443d1e0f790c13430aa96107d",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
     "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",

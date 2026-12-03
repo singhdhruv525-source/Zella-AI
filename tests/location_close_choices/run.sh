@@ -65,7 +65,7 @@ MM=$(q "select id from public.business_members where business_id = '$BA' and use
 q "insert into public.member_locations (business_id, member_id, location_id) values ('$BA', '$MM', '$LK')" > /dev/null   # the manager works only at Lakeside
 # cancelling is bound to the clashes the preview showed: a different or missing list cancels nothing (CLASHES_CHANGED)
 [ "$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', '{}'::uuid[])")/$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")/$(q "select status from public.appointments where id = '$A2'")" = "CLASHES_CHANGED/CLASHES_CHANGED/scheduled" ] \
-  && ok "cancelling with a clash list that isn't the current one, or none, is refused (CLASHES_CHANGED); nothing is cancelled" || bad "clash binding"
+  && ok "canceling with a clash list that isn't the current one, or none, is refused (CLASHES_CHANGED); nothing is canceled" || bad "clash binding"
 R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', array['$A2']::uuid[])")
 echo "$R" | grep -q '"cancelled": 1' && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
 echo "$R" | grep -q '"ready_to_close": false' && echo "$R" | grep -q '"members_only_here": 1' \
@@ -83,6 +83,18 @@ as "${U}01" "select public.zella_staff_locations_set('$SK', array['$LK','$LA']::
 CL=$(q "insert into public.calls (business_id, direction, location_id) values ('$BA', 'inbound', '$LK') returning id" | head -1)
 [ "$(q "insert into public.callbacks (business_id, call_id, due_at) values ('$BA', '$CL', now()) returning location_id" | head -1)/$(q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LK', now()) returning location_id" | head -1)" = "$LA/$LA" ] \
   && ok "a new callback for a call at the closed location, or named there, is stored at the main location" || bad "callback at closed location"
+# a main change and a close of the old main in one transaction, while a callback with no location is being added: the
+# callback waits for them (the business row), then goes to the new main, never the closed old one
+BF=$(mkbiz 'Test Swap Salon'); FM=$(q "select id from public.locations where business_id = '$BF'")
+FX=$(q "insert into public.locations (business_id, name, status) values ('$BF', 'Harborside', 'active') returning id" | head -1)
+TMPD=$(mktemp -d)
+( PGAPPNAME=zsw1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BF' for update" \
+    -c "update public.locations set is_main = false where id = '$FM'" -c "update public.locations set is_main = true where id = '$FX'" \
+    -c "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$FM'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+CBX=$(q "insert into public.callbacks (business_id, due_at) values ('$BF', now()) returning location_id" | head -1)
+wait; rm -rf "$TMPD"
+[ "$UP" = yes ] && [ "$CBX" = "$FX" ] && ok "a callback added while the main changes and the old main closes waits, then is stored at the new main" || bad "callback during main change and close: $UP/$CBX (old main $FM, new $FX)"
 [ "$(q "select count(*) from public.location_close_moves where location_id = '$LK'")/$(q "select count(*) from public.audit_logs where action = 'location.close_prepared'")" = "2/2" ] && ok "each step is recorded and audited" || bad "records"
 
 # ---- a regulated business: drafts only (COM-5)

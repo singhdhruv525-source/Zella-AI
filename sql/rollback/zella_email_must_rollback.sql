@@ -29,7 +29,7 @@ declare s text; d text;
     "public.zella_email_voice_trg()": "fa29fa89bb7bd4b9c1691087907916ce"
   }';
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["843f307543842fb193508bb0021be59e", "8ffe429549b8ce0a586d381cbe426c3e"],
+    "public.zella_billing_email_claim(integer)": ["35e78a1eb480b1b820a4a96a829fdbb8", "70baac4dfaf5934d691db079e82bcb08"],
     "public.zella_billing_usage_email_trg()": ["e7b79085e5a2c83f7079b4b31757cc0e", "db3070b256f56b76628f714a52f79b95"],
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
