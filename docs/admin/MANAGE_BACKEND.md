@@ -193,6 +193,10 @@ Answer:
 If the email didn't go out, the invitation still exists (status `failed` or `pending`), and the answer says so:
 `"email": { "sent": false, "status": 502, "error": "<words>", "code": null }`. Show "Invitation saved, email not
 sent". Never show "Invited" alone (`BIZ-5`).
+While invitation emails are switched off (`auth_invite_emails_live`, off by default; `sql/zella_invite_emails_switch.sql`),
+nothing is sent and the invitation stays as it was: `"email": { "sent": false, "reason": "switch_off" }`. Show
+"Invitation saved. No email was sent because invitation emails are switched off." The dry run is in the activity as
+`invitation.email_dry_run`.
 If the email went out but the invitation couldn't be updated afterwards, the email stays sent and the update is said
 apart: `"email": { "sent": true, "existingAccount": false, "finalized": false, "status": 500, "error": "<words>",
 "code": null }`. Show that the email was handed to the email service and that the invitation couldn't be updated.

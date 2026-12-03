@@ -45,7 +45,7 @@ export const serverConfiguration = (has: (name: string) => boolean) =>
 
 // Platform settings on the checklist. Addresses report only whether they are set; switches report true or false.
 export const CHECKLIST_ADDRESSES = ["app_base_url", "n8n_base_url", "platform_emails_url", "email_from_address", "sms_from_number"] as const;
-export const CHECKLIST_SWITCHES = ["n8n_dispatch_enabled", "email_live", "sms_live", "calls_live", "provider_checks_live", "calendar_sync_live", "spam_workflow_live"] as const;
+export const CHECKLIST_SWITCHES = ["n8n_dispatch_enabled", "email_live", "sms_live", "calls_live", "provider_checks_live", "calendar_sync_live", "spam_workflow_live", "auth_invite_emails_live"] as const;
 
 const isSet = (v: unknown) => typeof v === "string" ? v.trim() !== "" : v !== null && v !== undefined && v !== false;
 

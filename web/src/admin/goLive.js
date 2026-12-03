@@ -23,6 +23,7 @@ const SWITCHES = {
   provider_checks_live: ["Provider checks", "Checks that Telnyx, Vapi and Resend answer"],
   calendar_sync_live: ["Calendar sync", "Bookings sync with Google and Microsoft calendars"],
   spam_workflow_live: ["Spam protection workflow", "Spam checks on calls and messages"],
+  auth_invite_emails_live: ["Invitation emails live", "Off means team invitations are saved but no email is sent"],
 };
 const GROUP_TITLES = { core: "Server", providers: "Providers", email: "Email", calendar: "Calendar apps", automations: "Automations" };
 

@@ -18,6 +18,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     finalize: async (_i, actor, user, existing) => { calls.push(`finalize:${actor}:${user}:${existing}`); return "sent"; },
     fail: async (_i, e) => { calls.push(`fail:${e}`); return "failed"; },
     rateLimit: async () => true,
+    emailGate: async () => ({ live: true }),   // the invitation email switch on: the tests below that send
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
   };
@@ -192,4 +193,49 @@ Deno.test("member mode is unchanged: a platform admin who isn't a member is refu
   const r = await sendInvitation(deps, "u-platform", "i1");
   assertEquals(r.status, 403);
   assertEquals(calls, []);
+});
+
+// The invitation email live switch (sql/zella_invite_emails_switch.sql; NN-3, ARC-8): the database is asked before Auth.
+Deno.test("switch off: no Auth call, no rate limit used, the invitation untouched, answered sent false switch_off", async () => {
+  for (const mode of ["member", "platform_admin"] as const) {
+    for (const existing of [false, true]) {
+      let limits = 0;
+      const asked: string[] = [];
+      const { deps, calls } = fake({
+        emailGate: async (id, actor) => { asked.push(`${id}:${actor}`); return { live: false }; },
+        rateLimit: async () => { limits++; return true; },
+        ...(existing ? { findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "x", last_sign_in_at: "x" }) } : {}),
+      });
+      const caller = mode === "member" ? OWNER : "u-platform";
+      const r = await sendInvitation(deps, caller, "i1", mode);
+      assertEquals(r, { status: 200, body: { sent: false, reason: "switch_off" } }, `${mode} ${existing}`);
+      assertEquals([calls, limits, asked], [[], 0, [`i1:${caller}`]], `${mode} ${existing}`);
+    }
+  }
+});
+
+Deno.test("switch on: the database is asked, then the email goes through Auth as before", async () => {
+  const asked: string[] = [];
+  const { deps, calls } = fake({ emailGate: async (id, actor) => { asked.push(`${id}:${actor}`); return { live: true }; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
+  assertEquals([asked, calls], [["i1:u-owner"], ["invite:person@example.com", "finalize:u-owner:u-new:false"]]);
+});
+
+Deno.test("a switch that can't be read sends nothing (fails closed)", async () => {
+  const missing = fake({ emailGate: async () => { throw Object.assign(new Error("not installed"), { code: "NOT_INSTALLED" }); } });
+  const m = await sendInvitation(missing.deps, OWNER, "i1");
+  assertEquals([m.status, m.body.code, missing.calls], [503, "NOT_INSTALLED", []]);
+  const down = fake({ emailGate: async () => { throw new Error("db down"); } });
+  const d = await sendInvitation(down.deps, OWNER, "i1");
+  assertEquals([d.status, d.body.code, down.calls], [503, "EMAIL_SWITCH_UNAVAILABLE", []]);
+});
+
+Deno.test("the switch is asked only for a request that passed every check (no dry run for a refused one)", async () => {
+  for (const [over, inv] of [[{ mfaSatisfied: async () => false }, {}], [{}, { status: "accepted" }], [{ businessOpen: async () => false }, {}]] as [Partial<Deps>, Partial<Invitation>][]) {
+    let asked = 0;
+    const { deps } = fake({ ...over, emailGate: async () => { asked++; return { live: false }; } }, inv);
+    const r = await sendInvitation(deps, OWNER, "i1");
+    assertEquals([r.status >= 400, asked], [true, 0], JSON.stringify(inv));
+  }
 });

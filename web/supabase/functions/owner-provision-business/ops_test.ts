@@ -73,3 +73,7 @@ Deno.test("every ops action needs a named permission, and none clashes with anot
   const { handlers } = opsHandlers({} as SupabaseClient, {}, env([]));
   assertEquals(Object.keys(handlers).sort(), Object.keys(OPS_PERMISSIONS).sort());
 });
+
+Deno.test("the go live checklist reads the invitation email switch", () => {
+  assertEquals((CHECKLIST_SWITCHES as readonly string[]).includes("auth_invite_emails_live"), true);
+});

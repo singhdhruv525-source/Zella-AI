@@ -38,7 +38,10 @@ async function sendInvitationEmail(invitationId) {
   }
   return data ?? {};
 }
-const sentMessage = (email, result) => result.existingAccount
+// Invitation emails switched off (auth_invite_emails_live, NN-3): the invitation is saved and nothing was sent.
+const sentMessage = (email, result) => result.sent === false && result.reason === "switch_off"
+  ? "Invitation saved. No email was sent because invitation emails are switched off."
+  : result.existingAccount
   ? `${email} already has a Zella Voice account. They'll see this workspace the next time they sign in.`
   : `Invitation emailed to ${email}. The link works once and the invitation is valid for 14 days.`;
 

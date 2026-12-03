@@ -1817,6 +1817,15 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   last active one. `member_invite` (`zella_admin_staff_invite`, then the staff-invite email in its `platform_admin`
   mode and `zella_admin_staff_invite_finalize`) invites admin, manager, staff or viewer with the business app's rules:
   bound to the email, 14 days, shared rate limits, the plan's seats.
+- **Invitation email switch (`sql/zella_invite_emails_switch.sql`, NN-3, ARC-8, PRN-6):** the platform setting
+  `auth_invite_emails_live` (off by default; only the platform writes `platform_settings`, the Zella Voice owner switches
+  it on) gates every team invitation email, the Supabase Auth invitation and the sign in link alike. Both senders, the
+  business app's `staff-invite` and the admin page's `member_invite`, share `staff-invite/logic.ts` `sendInvitation`,
+  which asks `zella_invite_email_gate` (server only) once every other check passed and before any Auth call. Off: the
+  invitation is saved and left as it was, the gate records `invitation.email_dry_run` on the invitation's own business
+  (no email address) and the answer is `sent: false, reason: switch_off` ("Invitation saved. No email was sent because
+  invitation emails are switched off."). A gate that can't be read sends nothing (NOT_INSTALLED or
+  EMAIL_SWITCH_UNAVAILABLE). The go live checklist lists the switch. Built, not applied.
 - **Plan and billing state (`sql/zella_admin_billing_state.sql`, BIL-6, ARC-8, NN-9):** `billing_state`
   (`zella_admin_billing_state`) reads the plan in effect, the subscription's status, period, renewal, grace end and
   the next steps the database's own rules will take (§17.8), with no card data or Stripe ids.

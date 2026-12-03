@@ -66,6 +66,15 @@ export function invitationDeps(o: { admin: SupabaseClient; caller: SupabaseClien
       : rpcText(admin, "zella_staff_invite_finalize", { p_invitation_id: invitationId, p_actor: actorId, p_auth_user_id: userId, p_existing_account: existing }),
     fail: (invitationId, error) => rpcText(admin, "zella_staff_invite_fail", { p_invitation_id: invitationId, p_error: error.slice(0, 300) }),
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
+    async emailGate(invitationId, actorId) {
+      const { data, error } = await admin.rpc("zella_invite_email_gate", { p_invitation_id: invitationId, p_actor: actorId });
+      if (error) {
+        // the migration isn't applied yet: fail closed, never send around the switch
+        if (error.code === "PGRST202" || /could not find the function/i.test(error.message ?? "")) throw Object.assign(new Error("zella_invite_email_gate is not installed"), { code: "NOT_INSTALLED" });
+        throw new Error(`zella_invite_email_gate: ${error.message}`);
+      }
+      return { live: (data as { live?: unknown } | null)?.live === true };
+    },
     now: () => new Date(),
   };
 }

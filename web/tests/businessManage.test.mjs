@@ -352,3 +352,12 @@ test("billing_state: subscription, plan, plan_change and next steps need the fie
     { ...good, read_only: { active: true } }, { ...good, read_only: { active: true, since: 5 } },
   ]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
 });
+
+// the invitation email live switch (NN-3, ARC-8): off saves the invitation and sends nothing, and says so plainly
+test("invitation emails switched off: 'Invitation saved. No email was sent because invitation emails are switched off.'", () => {
+  const o = inviteOutcome({ invitation: { email: "person@example.com", status: "pending" }, email: { sent: false, reason: "switch_off" } });
+  assert.deepEqual(o, { tone: "warning", text: "Invitation saved. No email was sent because invitation emails are switched off." });
+  const access = src("BusinessAccess.jsx");
+  assert.match(access, /reason === "switch_off"/);
+  assert.match(access, /Invitation saved\. No email was sent because invitation emails are switched off\./);
+});

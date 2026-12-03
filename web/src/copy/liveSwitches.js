@@ -1,12 +1,13 @@
-// The live switches (platform_settings: sms_live, email_live, calls_live, provider_checks_live) in the words admins
-// read. The key is code: pages show these phrases, and put the key only in a tooltip (switchHint) for whoever needs
-// to find the setting (UI-21). Nothing here changes a switch; they are set on the server at go live.
+// The live switches (platform_settings: sms_live, email_live, calls_live, provider_checks_live, auth_invite_emails_live)
+// in the words admins read. The key is code: pages show these phrases, and put the key only in a tooltip (switchHint)
+// for whoever needs to find the setting (UI-21). Nothing here changes a switch; they are set on the server at go live.
 
 export const LIVE_SWITCHES = {
   sms_live: { thing: "Texts", on: "Texts are live", off: "Texts are in test mode" },
   email_live: { thing: "Emails", on: "Emails are live", off: "Emails are in test mode" },
   calls_live: { thing: "Outbound AI calls", on: "Outbound AI calls are on", off: "Outbound AI calls are off" },
   provider_checks_live: { thing: "Provider checks", on: "Provider checks are on", off: "Provider checks are off" },
+  auth_invite_emails_live: { thing: "Invitation emails", on: "Invitation emails are live", off: "Invitation emails are in test mode" },
 };
 
 // "Texts are in test mode", "Outbound AI calls are on"; an unknown key still reads as words.

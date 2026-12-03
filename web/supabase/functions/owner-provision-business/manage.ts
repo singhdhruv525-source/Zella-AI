@@ -163,7 +163,9 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
       // Delivery and finalization are told apart: an email that went out stays sent even when the invitation couldn't
       // be updated afterwards (finalized: false, with the reason).
       const failure = { status: sent.status, error: String(sent.body.error ?? "The invitation email could not be sent."), code: typeof sent.body.code === "string" ? sent.body.code : null };
-      const email_ = sent.status === 200
+      const email_ = sent.status === 200 && sent.body.sent === false && sent.body.reason === "switch_off"
+        ? { sent: false, reason: "switch_off" }   // invitation emails are switched off: saved, nothing sent (NN-3)
+        : sent.status === 200 && sent.body.sent === true
         ? { sent: true, existingAccount: Boolean(sent.body.existingAccount) }
         : sent.body.emailSent === true
           ? { sent: true, existingAccount: Boolean(sent.body.existingAccount), finalized: false, ...failure }

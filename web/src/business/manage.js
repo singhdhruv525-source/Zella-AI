@@ -145,6 +145,10 @@ export function lastActiveOwner(members, member) {
 // member_invite's answer. The email is only ever handed to the email service; nothing here knows it arrived (BIZ-5).
 export function inviteOutcome(answer) {
   const email = answer?.invitation?.email ?? "this address";
+  // invitation emails switched off (auth_invite_emails_live, NN-3): saved, nothing sent
+  if (answer?.email?.sent === false && answer.email.reason === "switch_off") {
+    return { tone: "warning", text: "Invitation saved. No email was sent because invitation emails are switched off." };
+  }
   if (answer?.email?.sent && answer.email.finalized === false) {
     return { tone: "warning", text: `The email to ${email} was handed to the email service, but the invitation couldn't be updated. Reload the page and check its status below before sending it again.` };
   }

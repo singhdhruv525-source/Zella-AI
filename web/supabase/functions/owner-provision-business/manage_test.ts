@@ -176,6 +176,13 @@ Deno.test("member_invite: an email that went out stays sent when the invitation 
   assertEquals(ok.email, { sent: true, existingAccount: false });
 });
 
+Deno.test("member_invite: with invitation emails switched off, the invitation is saved and said as not sent (switch_off)", async () => {
+  const c = caller({ data: { id: INV, email: "new@example.test", role: "staff", status: "pending" } });
+  const r = await run("member_invite", { businessId: BIZ, email: "new@example.test", role: "staff", reason: "Owner asked" }, c.client,
+    async () => ({ status: 200, body: { sent: false, reason: "switch_off" } })) as Record<string, unknown>;
+  assertEquals(r, { invitation: { id: INV, email: "new@example.test", role: "staff", status: "pending" }, email: { sent: false, reason: "switch_off" } });
+});
+
 Deno.test("member_invite: without the app address nothing is written or sent", async () => {
   const c = caller({ data: { id: INV } });
   let sent = 0;

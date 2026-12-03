@@ -29,3 +29,8 @@ test("switches that are off, as one sentence", () => {
 test("the tooltip names the setting", () => {
   assert.equal(switchHint("sms_live"), "Setting sms_live");
 });
+
+test("the invitation email switch reads as words", () => {
+  assert.equal(switchText("auth_invite_emails_live", false), "Invitation emails are in test mode");
+  assert.equal(switchText("auth_invite_emails_live", true), "Invitation emails are live");
+});

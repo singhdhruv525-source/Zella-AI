@@ -58,3 +58,13 @@ test("counts: ready, total and steps waiting for the owner", () => {
   assert.equal(l.ready, all.filter((r) => r.state === "ready").length);
   assert.equal(l.approvals, all.filter((r) => r.approval && r.state !== "ready").length);
 });
+
+test("the invitation email switch is on the checklist, off until the owner switches it on", () => {
+  const off = rows(goLiveChecklist({ server: { ...server, switches: [...server.switches, { key: "auth_invite_emails_live", on: false }] }, health, triggers: {} }));
+  assert.ok(off.auth_invite_emails_live, "auth_invite_emails_live missing");
+  assert.equal(off.auth_invite_emails_live.state, "not_ready");
+  assert.equal(off.auth_invite_emails_live.approval, true, "the owner switches it on");
+  assert.equal(off.auth_invite_emails_live.label, "Invitation emails live");
+  const on = rows(goLiveChecklist({ server: { ...server, switches: [...server.switches, { key: "auth_invite_emails_live", on: true }] }, health, triggers: {} }));
+  assert.equal(on.auth_invite_emails_live.state, "ready");
+});

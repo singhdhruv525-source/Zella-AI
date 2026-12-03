@@ -1,6 +1,7 @@
 // The decisions of staff-invite, separated from Supabase so they can be tested with fakes (logic_test.ts).
 //
-// Order: check the caller and the invitation, send the email, then finish through the database
+// Order: check the caller and the invitation, ask the invitation email live switch (zella_invite_email_gate; off sends
+// nothing and records a dry run), send the email, then finish through the database
 // (zella_staff_invite_finalize), which locks the invitation and changes it only if it is still open and the caller
 // may still invite. A failure is recorded with zella_staff_invite_fail, which never reopens a closed invitation.
 //
@@ -23,6 +24,9 @@ export interface Deps {
   finalize(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
   fail(invitationId: string, error: string): Promise<string>;
   rateLimit(key: string, max: number, windowSeconds: number): Promise<boolean>;  // the shared database counter (zella_rate_limit)
+  // the invitation email live switch (zella_invite_email_gate): off records the dry run in the database and answers
+  // live false; a missing function throws with code NOT_INSTALLED
+  emailGate(invitationId: string, actorId: string): Promise<{ live: boolean }>;
   now(): Date;
 }
 
@@ -71,6 +75,18 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   if (!["pending", "sent", "failed"].includes(invitation.status)) return err(409, "This invitation is already closed.");
   if (invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
   if (!(await deps.businessOpen(invitation.business_id))) return err(409, "This workspace is closed.");
+
+  // The invitation email live switch (NN-3, ARC-8), asked only once every check above passed. Off: nothing is sent,
+  // the invitation is left as it was and the database records the dry run. A switch that can't be read sends nothing.
+  let gate: { live: boolean };
+  try {
+    gate = await deps.emailGate(invitation.id, callerId);
+  } catch (e) {
+    return (e as { code?: string })?.code === "NOT_INSTALLED"
+      ? err(503, "This needs the latest Zella Voice update. The invitation is saved and no email was sent.", "NOT_INSTALLED")
+      : err(503, "Invitation emails couldn't be checked, so no email was sent. The invitation is saved. Try again later.", "EMAIL_SWITCH_UNAVAILABLE");
+  }
+  if (gate?.live !== true) return { status: 200, body: { sent: false, reason: "switch_off" } };
   for (const [scope, max, seconds] of SEND_LIMITS) {
     const key = `invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`;
     let allowed = false;
