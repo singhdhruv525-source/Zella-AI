@@ -49,7 +49,8 @@ const numberWords = (num, goLive) => {
 
 function LocationCard({ l, read, mainTz, several, onOpen }) {
   const st = stateOf(l);
-  const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), card: read?.card, cardError: Boolean(read?.cardError), mainTz });
+  // a card read that came back empty is a failed read too: its rows say "Couldn't load", never left out (UX-1)
+  const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), card: read?.card, cardError: Boolean(read && (read.cardError || !read.card)), mainTz });
   const num = l.numbers?.[0];
   const mode = numberWords(num, read?.goLive);
   return (
@@ -295,7 +296,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const waitV = waitingView(card?.waiting);
   const staffV = staffView(card?.staff);
   const callsV = callsView(card?.calls_today, now);
-  const cardBad = Boolean(read?.cardError);
+  const cardBad = Boolean(read && (read.cardError || !read.card));
   const canEdit = canManage && read?.settings?.can_edit === true && st !== "closed";
   const refresh = () => { setTick((x) => x + 1); locs.reload(); };
   const done = (text) => { setDialog(null); setNotice(text); refresh(); };

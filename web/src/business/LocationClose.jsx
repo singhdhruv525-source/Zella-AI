@@ -225,7 +225,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
           <h3>What happens</h3>
           <What items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
             preview && bookings.length > 0 && ["swap_horiz", `${tiles.fits} ${terms.appointments} move to ${toName}${clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}`],
-            preview && tiles.callbacks > 0 && ["phone_callback", `${tiles.callbacks} callbacks move`],
+            preview && tiles.callbacks > 0 && ["phone_callback", `${tiles.callbacks} callback${tiles.callbacks === 1 ? "" : "s"} move${tiles.callbacks === 1 ? "s" : ""}`],
             ["call", "Number held 30 days"], ["receipt_long", billing]]} />
           <p className="lc-muted">{terms.customers[0].toUpperCase() + terms.customers.slice(1)} and their consent stay with the business.</p>
         </aside>
