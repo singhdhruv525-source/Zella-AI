@@ -137,6 +137,16 @@ R=$(as "${U}01" "select public.zella_location_setting_reset('$LA2', 'hours') -> 
 [ "$(as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"', 'Owner asked by phone')" aal1)" = NOT_ALLOWED ] && ok "a platform admin without a two step sign in is refused" || bad "no mfa"
 [ "$(as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"')" aal2)" = REASON_REQUIRED ] && ok "a platform admin must give a reason (LO9)" || bad "no reason"
 [ "$(as "${U}08" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"', 'Asked')" aal2)" = NOT_ALLOWED ] && ok "businesses.view alone can't change settings" || bad "view write"
+# businesses.manage without businesses.view: refused, nothing saved and nothing audited (the role gets view back after)
+SET_BEFORE=$(q "select coalesce(md5(string_agg(setting_key || ':' || value::text, ',' order by setting_key)), 'none') from public.location_settings where location_id = '$LA2'")
+AUD_BEFORE=$(q "select count(*) from public.audit_logs where entity_id = '$LA2'")
+q "delete from public.platform_role_permissions where role = 'platform_operations' and permission = 'businesses.view'" > /dev/null
+R=$(as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Hi\"', 'Owner asked by phone')" aal2)
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations','businesses.view')" > /dev/null
+[ "$R" = NOT_ALLOWED ] \
+  && [ "$(q "select coalesce(md5(string_agg(setting_key || ':' || value::text, ',' order by setting_key)), 'none') from public.location_settings where location_id = '$LA2'")" = "$SET_BEFORE" ] \
+  && [ "$(q "select count(*) from public.audit_logs where entity_id = '$LA2'")" = "$AUD_BEFORE" ] \
+  && ok "businesses.manage without businesses.view can't change settings: nothing saved, nothing audited" || bad "manage without view: $R"
 as "${U}09" "select public.zella_location_setting_set('$LA2', 'greeting', '\"Thank you for calling Acme Salons, Uptown.\"', 'Owner asked by phone')" aal2 > /dev/null
 [ "$(q "select new_data ->> 'by' || '|' || (new_data ->> 'reason') from public.audit_logs where action = 'location.setting_changed' and new_data ->> 'key' = 'greeting'")" = "platform|Owner asked by phone" ] \
   && ok "a platform admin with businesses.manage changes it with a reason, audited (TEN-6)" || bad "platform write"
