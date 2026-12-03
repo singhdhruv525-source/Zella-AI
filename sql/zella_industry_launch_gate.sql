@@ -15,7 +15,9 @@
 --                            zella_admin_industry_status_set in that file.
 --   businesses.industry_pilot  false by default; true marks a business chosen for an industry's pilot. Set at creation
 --                            (zella_create_business_draft fields industry_pilot and industry_pilot_reason, 10 to 500
---                            characters, PILOT_REASON_REQUIRED otherwise) or later by zella_admin_business_pilot_set.
+--                            characters, PILOT_REASON_REQUIRED otherwise; only for a signed in Zella Voice admin with
+--                            platform.configure and two step sign in, NOT_ALLOWED or MFA_REQUIRED otherwise, so the
+--                            service role alone can't set it) or later by zella_admin_business_pilot_set.
 --                            Either way it is audited (business.industry_pilot_set, with the reason). Members of the
 --                            business can read it (the table's select grant) and can't write it (no update grant).
 --   trigger zella_business_industry_gate_trg (before insert, and before update of industry_id when it changes) refuses
@@ -29,7 +31,7 @@
 -- Merge order: either order with claude/admin-industries-page. Applying it launches every industry except the six
 -- regulated ones (L7), so creating businesses keeps working for them. Once this file joins sql/MANIFEST, test fixtures that create businesses need launched industries.
 -- One function changed by exact text replacement of production's version (md5 checked first, archived for the
--- rollback). Safe to run twice. Needs the owner's approval before it is applied to production (NN-4).
+-- rollback). Safe to run twice: a rerun launches nothing (L7 launches on the first application only). Needs the owner's approval before it is applied to production (NN-4).
 -- Verify: select slug, launch_state, regulated from public.industries order by slug; creating a business in a not
 -- launched industry answers INDUSTRY_NOT_LAUNCHED.
 -- Rollback: sql/rollback/zella_industry_launch_gate_rollback.sql. Tests: tests/industry_launch_gate/run.sh.
@@ -70,7 +72,13 @@ begin
      where slug in ('healthcare','dental','legal','financial-services','insurance','childcare');   -- owner decision I4 (BIZ-8)
   end if;
 end $$;
-alter table public.businesses add column if not exists industry_pilot boolean not null default false;
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'businesses' and column_name = 'industry_pilot') then
+    alter table public.businesses add column industry_pilot boolean not null default false;
+    comment on column public.businesses.industry_pilot is 'zella_industry_launch_gate';   -- the rollback's mark, as above
+  end if;
+end $$;
 
 -- ---- owner decision L7 (2 Dec 2026): launch every industry except the regulated ones, once, by stable key
 -- (industries.key when claude/admin-industries-page set it, else the slug in the same form). Healthcare and dental stay
@@ -78,9 +86,15 @@ alter table public.businesses add column if not exists industry_pilot boolean no
 -- state someone already chose is never overwritten: only industries still not_launched with no
 -- industry.status_changed audit row of a person's are launched. Each launch is audited with the migration's name, so
 -- the rollback undoes exactly these and nothing else.
+-- Reruns: the launch happens on the first application only (the gate trigger isn't installed yet). A rerun launches
+-- nothing, so an industry added after the first run is never launched implicitly; it waits for a person's decision in
+-- zella_admin_industry_status_set. After the rollback (which undoes these launches) a fresh application is a first run again.
 do $$
 declare r record; v_regulated constant text[] := array['healthcare','dental','legal','financial_services','insurance','childcare'];
 begin
+  if exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass) then
+    return;   -- already applied: the reviewed set was launched on the first run
+  end if;
   for r in select i.id from public.industries i
             where i.launch_state = 'not_launched' and not i.regulated
               and coalesce(nullif(to_jsonb(i) ->> 'key', ''), replace(i.slug, '-', '_')) <> all (v_regulated)
@@ -136,9 +150,9 @@ grant execute on function public.zella_admin_business_pilot_set(uuid, boolean, t
 do $$
 declare s text; d text; r jsonb;
   known constant jsonb := '{
-    "public.zella_create_business_draft(jsonb)": ["83a944fdfe10d614387fafbaaaf395cb", "2cfb4fc3c14c138946e0b9be015e9df3",
+    "public.zella_create_business_draft(jsonb)": ["83a944fdfe10d614387fafbaaaf395cb", "4b9c955a0ff429bd6eeb9faf11dfcd07",
       ["    raise exception ''INDUSTRY_NOT_FOUND'';\n  end if;\n",
-       "    raise exception ''INDUSTRY_NOT_FOUND'';\n  end if;\n  -- zella_industry_launch_gate: a pilot business is marked on purpose, with a reason (BIZ-8); the gate itself is\n  -- the trigger zella_business_industry_gate_trg on businesses\n  if coalesce((p_fields->>''industry_pilot'')::boolean, false)\n     and length(btrim(coalesce(p_fields->>''industry_pilot_reason'', ''''))) not between 10 and 500 then\n    raise exception ''PILOT_REASON_REQUIRED'';\n  end if;\n"],
+       "    raise exception ''INDUSTRY_NOT_FOUND'';\n  end if;\n  -- zella_industry_launch_gate: a pilot business is marked on purpose, with a reason (BIZ-8); the gate itself is\n  -- the trigger zella_business_industry_gate_trg on businesses. Only a Zella Voice admin with platform.configure and\n  -- two step sign in may set it, as in zella_admin_business_pilot_set\n  if coalesce((p_fields->>''industry_pilot'')::boolean, false) then\n    perform public.zella_admin_require(''platform.configure'');\n    if not public.zella_mfa_satisfied() then raise exception ''MFA_REQUIRED''; end if;\n    if length(btrim(coalesce(p_fields->>''industry_pilot_reason'', ''''))) not between 10 and 500 then\n      raise exception ''PILOT_REASON_REQUIRED'';\n    end if;\n  end if;\n"],
       ["    timezone, onboarding_status, is_active\n  )",
        "    timezone, onboarding_status, is_active, industry_pilot\n  )"],
       ["    false            -- workspace stays inactive until setup is finished\n  )",

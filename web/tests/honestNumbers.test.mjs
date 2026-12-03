@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { answerRateNote, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+import { alertTotal, answerRateNote, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -41,4 +41,19 @@ test("the bell's count: the server's count of open alerts, not the length of a 4
   const bell = src("AdminAlertsBell.jsx");
   assert.match(bell, /count: "exact", head: true/);
   assert.match(bell, /bellCount\(/);
+});
+
+test("the bell when the exact count fails: a lower bound or the full list's own count, never a full list's length as exact", () => {
+  // counted: exact, whatever the list shows
+  assert.deepEqual(alertTotal({ count: 57 }, 40, true), { value: 57, atLeast: false });
+  assert.deepEqual(alertTotal({ count: 0 }, 0, false), { value: 0, atLeast: false });
+  // not counted, the list came back full (40 of possibly more): only a lower bound
+  assert.deepEqual(alertTotal({ error: { message: "x" } }, 40, true), { value: 40, atLeast: true });
+  assert.deepEqual(alertTotal({ count: null }, 12, true), { value: 12, atLeast: true });
+  assert.deepEqual(alertTotal(undefined, 3, true), { value: 3, atLeast: true });
+  // not counted, the list wasn't full: the list is every open alert, so its length is exact
+  assert.deepEqual(alertTotal({ error: { message: "x" } }, 12, false), { value: 12, atLeast: false });
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /exact count unavailable/);
+  assert.match(bell, /alertTotal\(/);
 });

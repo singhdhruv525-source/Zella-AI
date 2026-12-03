@@ -41,8 +41,12 @@ else
     && [ "$(q "select count(*) from public.industries where launch_state = 'launched'")" = 22 ] && ok "L7: 22 industries launched; healthcare, dental, legal, financial services, insurance and childcare stay not launched" \
     || bad "L7 states: $(q "select string_agg(slug || '=' || launch_state, ',' order by slug) from public.industries")"
   [ "$(q "select count(*) from public.audit_logs where action = 'industry.status_changed' and new_data ->> 'migration' = 'zella_industry_launch_gate'")" = 22 ] && ok "L7: each launch is audited" || bad "L7 audit"
+  # an industry added after the first run is not part of the reviewed set: a rerun never launches it
+  q "insert into public.industries (name, slug) values ('New Trade', 'new-trade')" > /dev/null
   "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 1/1/2/1 ] && [ "$(fn)" = "$AFTER" ] \
     && [ "$(q "select count(*) from public.audit_logs where action = 'industry.status_changed'")" = 22 ] && ok "applies twice, same result (no second launch or audit row)" || bad "second apply"
+  [ "$(q "select launch_state from public.industries where slug = 'new-trade'")" = not_launched ] && ok "L7: a rerun launches nothing beyond the first run's set (an industry added since stays not launched)" || bad "rerun launched new-trade"
+  q "delete from public.industries where slug = 'new-trade'" > /dev/null
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/0/0 ] && [ "$(fn)" = "$LIVE" ] && ok "rollback restores zella_create_business_draft and the launch states exactly and removes what this file added" || bad "rollback: $(state) $(fn)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/0/0 ] && ok "rollback runs twice" || bad "second rollback"
   # wt-ind first, then this file: its columns are reused, nothing else changes; rollback keeps wt-ind's columns
@@ -64,6 +68,17 @@ else
   "${P[@]}" -f "$F" > /dev/null && q "$WTIND" > /dev/null && [ "$(state)" = 1/1/2/1 ] \
     && [ "$(q "select count(*) from pg_constraint where conname = 'industries_launch_state_check'")" = 1 ] && ok "then wt-ind's expand block runs cleanly on top (same names and types)" || bad "wt-ind after: $(state)"
   "${P[@]}" -c "alter table public.industries drop column key" > /dev/null
+  # a businesses.industry_pilot column that existed before this file is not this file's to remove
+  "${P[@]}" -f "$RB" > /dev/null
+  q "alter table public.businesses add column industry_pilot boolean not null default false" > /dev/null
+  "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/1/0/0 ] && ok "rollback keeps an industry_pilot column that was there before" || bad "pre-existing industry_pilot: $(state)"
+  "${P[@]}" -c "alter table public.businesses drop column industry_pilot" > /dev/null
+  # regulated stays while sql/zella_document_second_person.sql's guard reads it
+  "${P[@]}" -f "$F" > /dev/null
+  q "create function public.zella_document_review_guard() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
+  "${P[@]}" -f "$RB" > /dev/null && [ "$(q "select count(*) from information_schema.columns where table_name = 'industries' and column_name = 'regulated'")" = 1 ] \
+    && ok "rollback keeps industries.regulated while the document review guard needs it" || bad "regulated with guard: $(state)"
+  "${P[@]}" -c "drop function public.zella_document_review_guard(); alter table public.industries drop column regulated" > /dev/null
   # a different zella_create_business_draft is refused
   "${P[@]}" -f "$RB" > /dev/null
   q "create or replace function public.zella_create_business_draft(p_fields jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
@@ -78,16 +93,30 @@ SAL=$(ind beauty-salon); PLU=$(ind plumbing); HVA=$(ind hvac); DEN=$(ind dental)
 q "update public.industries set launch_state = 'pilot' where slug = 'hvac'" > /dev/null   # an owner's later choice
 draft() { q "select public.zella_create_business_draft('$1'::jsonb) ->> 'business_id'"; }
 uuid_ok() { [[ "$1" =~ ^[0-9a-f-]{36}$ ]]; }
+# people: 1 a Zella Voice owner (platform.configure), 2 an admin with businesses.manage only, 3 a business's owner
+U=c6000000-0000-0000-0000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@gate.test',now()), ('${U}2','support@gate.test',now()), ('${U}3','member@gate.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin')" > /dev/null
+q "delete from public.platform_role_permissions where role = 'support_admin'; insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.manage')" > /dev/null
+# pdraft <user> <aal> <fields>: the draft with a signed in person's session (who may set the pilot flag at creation)
+pdraft() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', '$2')::text, true);
+  select public.zella_create_business_draft('$3'::jsonb) ->> 'business_id'; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
 
 # ---- creating a business (service role path the edge uses, and the keyed path)
 R=$(draft "{\"name\":\"Closed Industry Co\",\"industry_id\":\"$(ind legal)\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: legal is refused (not launched until legal review, L7)" || bad "create legal: $R"
 R=$(draft "{\"name\":\"Smile Co\",\"industry_id\":\"$DEN\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: dental stays closed (L6)" || bad "dental: $R"
-R=$(draft "{\"name\":\"Clinic Co\",\"industry_id\":\"$HEA\",\"industry_pilot\":true,\"industry_pilot_reason\":\"Pilot clinic chosen by the owner\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: healthcare stays closed, even with a pilot flag (L6)" || bad "healthcare: $R"
+R=$(pdraft 1 aal2 "{\"name\":\"Clinic Co\",\"industry_id\":\"$HEA\",\"industry_pilot\":true,\"industry_pilot_reason\":\"Pilot clinic chosen by the owner\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: healthcare stays closed, even with a pilot flag (L6)" || bad "healthcare: $R"
 R=$(draft "{\"name\":\"Glow Salon\",\"industry_id\":\"$SAL\"}"); uuid_ok "$R" && SALB=$R && ok "create: a launched industry is allowed" || bad "launched: $R"
 R=$(draft "{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\"}"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create: a pilot industry without the pilot flag is refused" || bad "pilot no flag: $R"
-R=$(draft "{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\",\"industry_pilot\":true}"); [ "$R" = PILOT_REASON_REQUIRED ] && ok "create: the pilot flag needs a reason" || bad "pilot no reason: $R"
-R=$(draft "{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\",\"industry_pilot\":true,\"industry_pilot_reason\":\"First HVAC pilot, owner approved\"}"); uuid_ok "$R" && PIL=$R && ok "create: a pilot industry with the pilot flag and a reason is allowed" || bad "pilot flagged: $R"
-[ "$(q "select new_data ->> 'reason' from public.audit_logs where business_id = '$PIL' and action = 'business.industry_pilot_set'")" = "First HVAC pilot, owner approved" ] \
+PJ="{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\",\"industry_pilot\":true,\"industry_pilot_reason\":\"First HVAC pilot, owner approved\"}"
+[ "$(draft "$PJ")" = NOT_ALLOWED ] && ok "create: the pilot flag is refused with no signed in Zella Voice owner (the service role alone)" || bad "pilot no session: $(draft "$PJ")"
+[ "$(pdraft 2 aal2 "$PJ")" = NOT_ALLOWED ] && ok "create: the pilot flag is refused for an admin without platform.configure" || bad "pilot support: $(pdraft 2 aal2 "$PJ")"
+[ "$(pdraft 3 aal2 "$PJ")" = NOT_ALLOWED ] && ok "create: the pilot flag is refused for a signed in non admin" || bad "pilot member: $(pdraft 3 aal2 "$PJ")"
+[ "$(pdraft 1 aal1 "$PJ")" = MFA_REQUIRED ] && ok "create: the pilot flag needs two step sign in" || bad "pilot aal1: $(pdraft 1 aal1 "$PJ")"
+[ "$(q "select count(*) from public.businesses where name = 'Cool Air'")" = 0 ] && ok "create: a refused pilot flag saves nothing" || bad "refused pilot saved a business"
+R=$(pdraft 1 aal2 "{\"name\":\"Cool Air\",\"industry_id\":\"$HVA\",\"industry_pilot\":true}"); [ "$R" = PILOT_REASON_REQUIRED ] && ok "create: the pilot flag needs a reason" || bad "pilot no reason: $R"
+R=$(pdraft 1 aal2 "$PJ"); uuid_ok "$R" && PIL=$R && ok "create: a pilot industry with the pilot flag and a reason is allowed" || bad "pilot flagged: $R"
+[ "$(q "select (new_data ->> 'reason') || '/' || user_id from public.audit_logs where business_id = '$PIL' and action = 'business.industry_pilot_set'")" = "First HVAC pilot, owner approved/${U}1" ] \
   && ok "create: the pilot flag is audited with its reason, in the same transaction" || bad "pilot audit"
 R=$(q "select public.zella_create_business_draft('{\"name\":\"Keyed Co\",\"industry_id\":\"$(ind legal)\"}'::jsonb, gen_random_uuid()) ->> 'business_id'"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "create (with a creation key): refused too" || bad "keyed: $R"
 R=$(q "insert into public.businesses (name, industry_id) values ('Direct Insert', '$(ind legal)') returning id"); [ "$R" = INDUSTRY_NOT_LAUNCHED ] && ok "a direct insert (any path, service role included) is refused" || bad "direct insert: $R"
@@ -105,10 +134,6 @@ OLD=$(q "select id from public.businesses where name = 'Old Dental'")
 [ "$(q "update public.businesses set city = 'Springfield', industry_id = industry_id where id = '$OLD' returning city")" = Springfield ] && ok "an existing business in a not launched industry can still be saved (same industry)" || bad "existing business update"
 
 # ---- the pilot flag on an existing business: platform.configure, two step sign in, a reason, audited
-U=c6000000-0000-0000-0000-00000000000
-q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@gate.test',now()), ('${U}2','support@gate.test',now()), ('${U}3','member@gate.test',now())" > /dev/null
-q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin')" > /dev/null
-q "delete from public.platform_role_permissions where role = 'support_admin'; insert into public.platform_role_permissions (role, permission) values ('support_admin','businesses.manage')" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) values ('$SALB','${U}3','owner','active')" > /dev/null
 as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', '${3:-aal2}')::text, true);
   set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }

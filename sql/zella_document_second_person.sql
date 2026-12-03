@@ -8,14 +8,16 @@
 --     business_verification_documents) is the rule for every path, the old edge action included:
 --     a decision (status becoming verified or rejected) needs a recorded reviewer (REVIEWER_REQUIRED) who isn't the
 --     uploader (SECOND_PERSON_REQUIRED); a first approval can't be the uploader's either; verifying a document of a
---     business whose industry is regulated needs a first approval by someone else (SECOND_REVIEWER_REQUIRED).
+--     business whose industry is regulated needs a first approval by someone else (SECOND_REVIEWER_REQUIRED); a
+--     rejection on any path clears a first approval.
 --   business_verification_documents.first_verified_by, first_verified_at: the first approval of a regulated
 --     document (null otherwise). A rejection clears it, so verifying again starts over with two people.
 --   zella_admin_document_decide: refuses the uploader (SECOND_PERSON_REQUIRED, after the STALE and REPLACED checks,
 --     under the row lock). For a regulated industry, the first "verify" records the first approval (status unchanged,
 --     audited business.document_first_approved, answer awaiting_second_review: true); the same person again is
 --     SECOND_REVIEWER_REQUIRED; a different person verifies it (business.document_verified names both). A rejection
---     needs one person (it is the safe direction) and clears a first approval. Unregulated industries: one reviewer
+--     needs one person (it is the safe direction) and clears a first approval, also on a rejected document that holds
+--     one (NO_CHANGE only when there is nothing to clear). Unregulated industries: one reviewer
 --     who isn't the uploader, as before otherwise.
 -- "Regulated" is industries.regulated (sql/zella_industry_launch_gate.sql or claude/admin-industries-page's
 -- sql/zella_admin_industries.sql adds it; either must be applied first). Not built here: the 1 business day target
@@ -41,7 +43,7 @@ begin
   end if;
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   d := md5(pg_get_functiondef('public.zella_admin_document_decide(uuid,text,text,jsonb,text)'::regprocedure));
-  if d not in ('996f7dd1e4adf81b19446003d5b67a3a', 'c39ef70b4fc229468d2c6fc5eb0b4726') then
+  if d not in ('996f7dd1e4adf81b19446003d5b67a3a', 'a91572606518f0365ddf377b2c4fd9e8') then
     raise exception 'VERSION_MISMATCH: zella_admin_document_decide is not sql/zella_admin_documents.sql''s version (996f7dd1...) nor this file''s';
   end if;
   if d = '996f7dd1e4adf81b19446003d5b67a3a' then
@@ -66,6 +68,9 @@ begin
   if new.status in ('verified', 'rejected') and new.status is distinct from old.status then
     if new.reviewed_by is null then raise exception 'REVIEWER_REQUIRED'; end if;
     if new.reviewed_by = old.uploaded_by then raise exception 'SECOND_PERSON_REQUIRED'; end if;
+    -- a rejection by any writer (the desk or the old edge action) clears a first approval: verifying again needs two
+    -- new approvals (B3)
+    if new.status = 'rejected' then new.first_verified_by := null; new.first_verified_at := null; end if;
     if new.status = 'verified'
        and exists (select 1 from public.businesses b join public.industries i on i.id = b.industry_id where b.id = new.business_id and i.regulated)
        and (new.first_verified_by is null or new.first_verified_by = new.reviewed_by) then
@@ -118,7 +123,8 @@ begin
   if d.id is null then raise exception 'NOT_FOUND'; end if;
   if d.status = 'replaced' then raise exception 'REPLACED'; end if;
   if d.status <> p_expected_status then raise exception 'STALE'; end if;
-  if d.status = v_new then raise exception 'NO_CHANGE'; end if;
+  -- a rejection of a rejected document still runs when it holds a first approval, so the approval is cleared
+  if d.status = v_new and not (v_new = 'rejected' and d.first_verified_by is not null) then raise exception 'NO_CHANGE'; end if;
   -- zella_document_second_person: never the person who uploaded it (SEC-18)
   if d.uploaded_by = v_actor then raise exception 'SECOND_PERSON_REQUIRED'; end if;
 

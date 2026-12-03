@@ -12,7 +12,7 @@ begin
   if to_regprocedure(s) is not null then
     d := pg_get_functiondef(s::regprocedure);
     if md5(d) <> '996f7dd1e4adf81b19446003d5b67a3a' then
-      if md5(d) <> 'c39ef70b4fc229468d2c6fc5eb0b4726' then
+      if md5(d) <> 'a91572606518f0365ddf377b2c4fd9e8' then
         raise exception 'ROLLBACK_DRIFT: % is not the version zella_document_second_person.sql made', s;
       end if;
       select definition into d from public.zella_function_archive

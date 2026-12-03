@@ -15,7 +15,7 @@ q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v 
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_transfer_numbers_us.sql"; RB="$REPO/sql/rollback/zella_transfer_numbers_us_rollback.sql"
 TS="$REPO/web/supabase/functions/owner-provision-business/us_number.ts"
-state() { echo "$(q "select count(*) from pg_proc where proname in ('zella_us_destination_problem','zella_agent_routing_guard')")/$(q "select count(*) from pg_trigger where tgname = 'zella_agent_routing_guard_trg'")/$(q "select md5(pg_get_functiondef('public.zella_normalize_e164(text)'::regprocedure)) = '2eeb6a25cf52c4e5472789792ced71e0' and md5(pg_get_functiondef('public.zella_config_migration_preview(uuid)'::regprocedure)) = 'd26eb557c9c7eba9aad6b88051f0316b'")"; }
+state() { echo "$(q "select count(*) from pg_proc where proname in ('zella_us_destination_problem','zella_agent_routing_guard')")/$(q "select count(*) from pg_trigger where tgname = 'zella_agent_routing_guard_trg'")/$(q "select md5(pg_get_functiondef('public.zella_normalize_e164(text)'::regprocedure)) = '2eeb6a25cf52c4e5472789792ced71e0' and md5(pg_get_functiondef('public.zella_config_migration_preview(uuid)'::regprocedure)) = 'd26eb557c9c7eba9aad6b88051f0316b' and md5(pg_get_functiondef('public.zella_admin_routing_save(uuid,jsonb,text)'::regprocedure)) = '481212ddb7e82c833347b276ae5110cd'")"; }
 
 # a business with a receptionist, and one whose saved numbers predate the rule (a Jamaica number, a premium number)
 B1=$(q "insert into public.businesses (name, onboarding_status) values ('Route Co', 'active') returning id")
@@ -70,6 +70,13 @@ dw() { q "update public.ai_agent_configs set escalation_rules = escalation_rules
 # ---- existing rows are untouched (DB-5) and keep working until a person changes them
 [ "$(rules "$C2" transfer_number)/$(rules "$C2" fallback_number)" = "+18765550123/+19005550123" ] && ok "saved numbers that predate the rule are not changed" || bad "existing changed"
 [ "$(dw "$C2" '{"transfer_open_hours_only":false}')" = "$C2" ] && ok "other routing changes on that receptionist still save (its numbers unchanged)" || bad "existing other edit"
+# the admin's Call routing resubmits the saved numbers with every edit: unchanged ones still save, changed ones are checked
+[ "$(save "$B2" '{"transfer_number":"+18765550123","fallback_number":"+19005550123","transfer_open_hours_only":true}')" = "$B2" ] \
+  && [ "$(rules "$C2" transfer_number)/$(rules "$C2" fallback_number)/$(rules "$C2" transfer_open_hours_only)" = "+18765550123/+19005550123/true" ] \
+  && ok "routing save: an unrelated edit saves while an unchanged saved Caribbean number is resubmitted (kept as it is)" || bad "routing unchanged: $(save "$B2" '{"transfer_number":"+18765550123","fallback_number":"+19005550123"}')"
+[ "$(save "$B2" '{"transfer_number":"+18095550123","fallback_number":"+19005550123"}')" = INVALID_TRANSFER_NUMBER ] && [ "$(rules "$C2" transfer_number)" = "+18765550123" ] \
+  && ok "routing save: a changed number is still checked (another Caribbean number refused, nothing saved)" || bad "routing changed caribbean"
+[ "$(save "$B2" '{"transfer_number":"+18765550123","fallback_number":"+447911123456"}')" = INVALID_FALLBACK_NUMBER ] && ok "routing save: a changed fallback next to an unchanged transfer number is checked" || bad "routing changed fallback"
 [ "$(dw "$C2" '{"transfer_number":"+12125550111"}')" = "$C2" ] && [ "$(dw "$C2" '{"transfer_number":"+18765550123"}')" = TRANSFER_NUMBER_NOT_ALLOWED ] \
   && ok "once changed to a US number, the old one can't be put back" || bad "existing replaced"
 [ "$(q "select prosecdef::text || array_to_string(proconfig, ',') from pg_proc where proname = 'zella_agent_routing_guard'")" = "truesearch_path=public" ] && ok "the guard pins its search path" || bad "guard definition"
@@ -80,6 +87,11 @@ for n in "+33 12345678:refused" "+3312345678:refused" "+447911123456:refused" "+
          "+1 (212) 555-0123:+12125550123" "(212) 555-0123:+12125550123" "12125550123:+12125550123" "+18005550123:+18005550123" "+19005550123:+19005550123"; do
   [ "$(norm "${n%%:*}")" = "${n#*:}" ] && ok "normalize: ${n%%:*} -> ${n#*:}" || bad "normalize ${n%%:*}: $(norm "${n%%:*}"), wanted ${n#*:}"
 done
+# surrounding whitespace (a pasted tab or newline) never hides a country code
+[ "$(q "select coalesce(public.zella_us_destination_problem(E'\\t+33 12345678'), 'ok')")" = INTERNATIONAL ] && [ "$(q "select coalesce(public.zella_normalize_e164(E'\\t+33 12345678'), 'refused')")" = refused ] \
+  && [ "$(q "select coalesce(public.zella_normalize_e164(E'\\n +33 12345678\\t'), 'refused')")" = refused ] && ok "a leading tab or newline before +33 is still refused (not read as +1 331 234 5678)" || bad "tab +33: $(q "select public.zella_normalize_e164(E'\\t+33 12345678')")"
+[ "$(q "select public.zella_normalize_e164(E'\\t(212) 555-0123\\n')")" = "+12125550123" ] && [ "$(q "select coalesce(public.zella_us_destination_problem(E'\\t(212) 555-0123'), 'ok')")" = ok ] \
+  && ok "a US number with surrounding whitespace is still valid" || bad "tab US"
 [ "$(save "$B1" '{"transfer_number":"+33 12345678"}')" = INVALID_TRANSFER_NUMBER ] && [ "$(rules "$C1" transfer_number)" = "+12125550188" ] \
   && ok "routing save: +33 12345678 is refused with a code (it used to be saved as +1 331 234 5678)" || bad "routing +33: $(save "$B1" '{"transfer_number":"+33 12345678"}') $(rules "$C1" transfer_number)"
 [ "$(save "$B1" '{"fallback_number":"+3312345678","transfer_number":"+12125550188"}')" = INVALID_FALLBACK_NUMBER ] && ok "routing save: the fallback too" || bad "routing fallback +33"

@@ -28,3 +28,11 @@ export function routingEmptyWords(data) {
 export function bellCount(result, fallback) {
   return !result?.error && typeof result?.count === "number" ? result.count : fallback;
 }
+
+// The bell when the exact count may be missing: the server's count when it gave one; otherwise what the list shows,
+// which is every open alert only when the list wasn't full. A full list without a count is a lower bound ("40+"),
+// never shown as the exact total.
+export function alertTotal(result, shown, listFull) {
+  if (!result?.error && typeof result?.count === "number") return { value: result.count, atLeast: false };
+  return { value: shown, atLeast: Boolean(listFull) };
+}

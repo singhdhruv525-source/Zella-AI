@@ -93,6 +93,21 @@ upd() { q "update public.business_verification_documents set status = '$2', revi
 [ "$(decide 6 "$D2" reject pending_review)" = rejected ] && [ "$(q "select coalesce(first_verified_by::text, 'none') from public.business_verification_documents where id = '$D2'")" = none ] \
   && ok "regulated: one admin may reject, which clears the first approval" || bad "reject clears"
 [ "$(decide 5 "$D2" verify rejected)" = rejected ] && [ "$(decide 6 "$D2" verify rejected)" = verified ] && ok "regulated: after a rejection, verifying needs two reviewers again" || bad "re-verify after reject"
+# every rejection path clears a first approval: the old edge action writes the row directly
+D4=$(doc "$BD" owner_identity d4.pdf null)
+[ "$(decide 5 "$D4" verify pending_review)" = pending_review ] && [ "$(upd "$D4" rejected 6)" = rejected ] \
+  && [ "$(q "select coalesce(first_verified_by::text, 'none') || '/' || coalesce(first_verified_at::text, 'none') from public.business_verification_documents where id = '$D4'")" = none/none ] \
+  && ok "regulated, old path: a rejection clears the first approval too" || bad "old path reject clears: $(q "select first_verified_by from public.business_verification_documents where id = '$D4'")"
+[ "$(decide 2 "$D4" verify rejected)" = rejected ] && [ "$(decide 2 "$D4" verify rejected)" = SECOND_REVIEWER_REQUIRED ] && [ "$(decide 1 "$D4" verify rejected)" = verified ] \
+  && ok "regulated, old path: after that rejection, verifying needs two new reviewers" || bad "old path re-verify: $(status "$D4")"
+# a rejection of a rejected document that holds a first approval clears it; without one it is NO_CHANGE
+D5=$(doc "$BD" owner_identity d5.pdf null)
+[ "$(decide 6 "$D5" reject pending_review)" = rejected ] && [ "$(decide 6 "$D5" reject rejected)" = NO_CHANGE ] && ok "rejecting a rejected document with no first approval is NO_CHANGE" || bad "duplicate reject"
+[ "$(decide 5 "$D5" verify rejected)" = rejected ] && [ "$(decide 6 "$D5" reject rejected)" = rejected ] \
+  && [ "$(q "select coalesce(first_verified_by::text, 'none') from public.business_verification_documents where id = '$D5'")" = none ] \
+  && ok "regulated: rejecting a rejected document clears its first approval" || bad "reject clears on rejected: $(q "select first_verified_by from public.business_verification_documents where id = '$D5'")"
+[ "$(decide 6 "$D5" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D5'")" = "${U}6" ] \
+  && ok "regulated: the next verify is a new first approval, not a final one" || bad "after reject of rejected: $(status "$D5")"
 # the rejection trigger and every existing refusal still work
 [ "$(decide 6 "$D1" verify pending_review)" = STALE ] && ok "the existing STALE check still runs first" || bad "stale"
 

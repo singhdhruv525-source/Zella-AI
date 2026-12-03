@@ -18,16 +18,24 @@
 --     number with FALLBACK_NUMBER_NOT_ALLOWED, whenever the number is new or changed. Every writer is covered:
 --     zella_admin_routing_save (the database function the admin's Call routing saves through), the setup wizard's
 --     sync and any other service role write.
--- Existing rows are untouched (DB-5): a number saved before this file keeps working until a person changes it (other
--- routing changes on that receptionist still save). Applying it reports how many receptionists hold such a number
--- (a count only, never the numbers); the owner reviews them with this read only query:
+--   zella_admin_routing_save keeps a number that comes back exactly as saved and checks a new or changed one
+--     (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER), so the admin's Call routing, which resubmits the saved numbers
+--     with every edit, still saves hours, route and fallback changes next to a number saved before.
+--   Surrounding spaces, tabs and line breaks are removed before the country code is read.
+-- Existing rows are not rewritten (DB-5), but owner decision L8 decides what they do: at call time
+-- zella_transfer_destination reads the saved number through zella_normalize_e164, which now accepts valid US numbers
+-- only, so a saved non-US transfer or fallback number (another country, Canada, the Caribbean, Bermuda) stops working:
+-- the receptionist says it can't connect the caller and takes a message (reason no_valid_number). A saved premium
+-- number (900, 976) is still a valid US number there and keeps working until a person replaces it. Other
+-- routing changes on that receptionist still save: the trigger and zella_admin_routing_save check a number only when it
+-- is new or changed. Applying it reports how many receptionists hold such a number (a count only, never the numbers);
+-- the owner reviews them, and replaces each one, with this read only query:
 --   select ag.business_id, k.key, public.zella_us_destination_problem(k.val)
 --     from public.ai_agent_configs c join public.ai_agents ag on ag.id = c.agent_id
 --     cross join lateral (values ('transfer_number', c.escalation_rules ->> 'transfer_number'),
 --       ('fallback_number', c.escalation_rules ->> 'fallback_number'), ('transfer_to.phone', c.escalation_rules #>> '{transfer_to,phone}')) k(key, val)
 --    where nullif(k.val, '') is not null and public.zella_us_destination_problem(k.val) is not null;
--- Not covered here: the on call phone (zella_on_call_now) and zella_transfer_destination at call time (it still
--- transfers to a saved number that predates this file); both are follow ups for the owner to decide.
+-- Not covered here: the on call phone (zella_on_call_now), a follow up for the owner to decide.
 -- Who can do what after it: unchanged (telephony.manage for call routing); fewer numbers are accepted.
 -- Safe to run twice. Needs the owner's approval before it is applied to production (NN-4).
 -- Rollback: sql/rollback/zella_transfer_numbers_us_rollback.sql. Tests: tests/transfer_numbers_us/run.sh.
@@ -37,14 +45,15 @@ set local client_min_messages = notice;
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_nanp_area_not_us(text)": "a11498fa5b592b98367a0af2e94e324f",
-  "public.zella_nanp_digits(text)": "b811fc658d42ef82fce50e39538387ab",
-  "public.zella_us_destination_problem(text)": "4031d094060fd5f063105a67ee8bdad1",
+  "public.zella_nanp_digits(text)": "4a566a33c7232e7b3bbab72ab28f5659",
+  "public.zella_us_destination_problem(text)": "fbb10fbf9e0660953403dfc643b93bcc",
   "public.zella_agent_routing_guard()": "fcfca0e93f867feb99a5dff4d5715d24"
 }';
   -- functions this file replaces: [production's md5, this file's md5]
   replaced constant jsonb := '{
   "public.zella_normalize_e164(text)": ["2eeb6a25cf52c4e5472789792ced71e0", "508f907d45cebcd6032a0ea7de91273c"],
-  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"]
+  "public.zella_config_migration_preview(uuid)": ["d26eb557c9c7eba9aad6b88051f0316b", "de057fbf144fc975defdff3bd36931eb"],
+  "public.zella_admin_routing_save(uuid,jsonb,text)": ["481212ddb7e82c833347b276ae5110cd", "04db30d234ba18d2d14801de431a53c1"]
 }';
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ai_agent_configs' and column_name = 'escalation_rules') then
@@ -93,7 +102,7 @@ returns text language sql immutable set search_path = public as $$
     when v ~ '^\+1' then nullif(regexp_replace(v, '[^0-9]', '', 'g'), '')
     when length(regexp_replace(v, '[^0-9]', '', 'g')) = 10 then '1' || regexp_replace(v, '[^0-9]', '', 'g')
     else nullif(regexp_replace(v, '[^0-9]', '', 'g'), '') end
-  from (select btrim(coalesce(p_number, '')) v) x
+  from (select regexp_replace(coalesce(p_number, ''), '^\s+|\s+$', '', 'g') v) x   -- spaces, tabs and line breaks around it
 $$;
 
 -- L8 (owner, 2 Dec 2026): a valid US number in E.164, or null. Callers refuse null with their own code
@@ -112,7 +121,7 @@ $function$;
 
 create or replace function public.zella_us_destination_problem(p_number text)
 returns text language plpgsql immutable set search_path = public as $$
-declare v text := btrim(coalesce(p_number, '')); d text; v_npa text; v_nxx text;
+declare v text := regexp_replace(coalesce(p_number, ''), '^\s+|\s+$', '', 'g'); d text; v_npa text; v_nxx text;
 begin
   if v ~ '^\+' and v !~ '^\+1' then return 'INTERNATIONAL'; end if;
   d := public.zella_nanp_digits(v);
@@ -133,6 +142,31 @@ begin
   if md5(d) = 'd26eb557c9c7eba9aad6b88051f0316b' then
     d := replace(d, 'The setup number is not a valid phone number with country code.', 'The setup number is not a valid US phone number. Transfers go to US numbers only.');
     execute d;
+  end if;
+end $$;
+
+-- the admin's Call routing resubmits the saved numbers with every edit: a number that comes back exactly as saved is
+-- kept as it is, so hours, route or fallback edits still save next to a number saved before L8; a new or changed number
+-- must be a valid US number (INVALID_TRANSFER_NUMBER, INVALID_FALLBACK_NUMBER), as the trigger below checks for every writer
+do $$
+declare s constant text := 'public.zella_admin_routing_save(uuid,jsonb,text)'; d text := pg_get_functiondef(s::regprocedure);
+  r jsonb;
+  edits constant jsonb := jsonb_build_array(
+    jsonb_build_array(
+      E'  if v_num is not null and public.zella_normalize_e164(v_num) is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  if v_fb is not null and public.zella_normalize_e164(v_fb) is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n',
+      E'  -- zella_transfer_numbers_us: a number resubmitted exactly as saved is kept; a new or changed one must be a valid US\n  -- number (L8)\n  if v_num is not null and v_num is distinct from (v_old ->> \'transfer_number\') then\n    v_num := public.zella_normalize_e164(v_num);\n    if v_num is null then raise exception \'INVALID_TRANSFER_NUMBER\'; end if;\n  end if;\n  if v_fb is not null and v_fb is distinct from (v_old ->> \'fallback_number\') then\n    v_fb := public.zella_normalize_e164(v_fb);\n    if v_fb is null then raise exception \'INVALID_FALLBACK_NUMBER\'; end if;\n  end if;\n'),
+    jsonb_build_array(E'\'transfer_number\', coalesce(public.zella_normalize_e164(v_num), \'\'),', E'\'transfer_number\', coalesce(v_num, \'\'),'),
+    jsonb_build_array(E'\'fallback_number\', coalesce(public.zella_normalize_e164(v_fb), \'\'),', E'\'fallback_number\', coalesce(v_fb, \'\'),'));
+begin
+  if md5(d) = '481212ddb7e82c833347b276ae5110cd' then
+    for r in select value from jsonb_array_elements(edits) loop
+      if position(r ->> 0 in d) = 0 then raise exception 'VERSION_MISMATCH: % lacks the text this file changes', s; end if;
+      d := replace(d, r ->> 0, r ->> 1);
+    end loop;
+    execute d;
+  end if;
+  if md5(pg_get_functiondef(s::regprocedure)) <> '04db30d234ba18d2d14801de431a53c1' then
+    raise exception 'VERSION_MISMATCH: % did not come out as expected', s;
   end if;
 end $$;
 

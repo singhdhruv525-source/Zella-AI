@@ -1,11 +1,14 @@
 -- Rollback of sql/zella_industry_launch_gate.sql: removes the gate trigger and zella_admin_business_pilot_set, puts
 -- zella_create_business_draft back exactly as archived (production's version), and removes the columns this file
 -- added, only while they hold nothing a person chose:
---   businesses.industry_pilot          removed when no business is marked as a pilot, kept otherwise (NOTICE);
+--   businesses.industry_pilot          removed only when this file added it (column comment) and no business is
+--                                      marked as a pilot, kept otherwise (NOTICE);
 --   industries.launch_state, regulated removed only when this file added them (column comment), and launch_state is
 --                                      still not_launched everywhere and regulated is still exactly the BIZ-8 slugs;
 --                                      kept otherwise, and always kept when claude/admin-industries-page's
---                                      zella_admin_industry_status_set exists (that file owns them then).
+--                                      zella_admin_industry_status_set exists (that file owns them then); regulated is
+--                                      also kept while sql/zella_document_second_person.sql's zella_document_review_guard
+--                                      exists (it reads the column; roll that file back first to remove it).
 -- The industries this file launched (owner decision L7) go back to not_launched first, audited.
 -- Refuses (ROLLBACK_DRIFT) if zella_create_business_draft is neither this file's version nor production's. Deletes no
 -- customer data; audit rows stay. Safe to run twice.
@@ -15,7 +18,7 @@ set local client_min_messages = warning;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_create_business_draft(jsonb)": ["83a944fdfe10d614387fafbaaaf395cb", "2cfb4fc3c14c138946e0b9be015e9df3"]
+    "public.zella_create_business_draft(jsonb)": ["83a944fdfe10d614387fafbaaaf395cb", "4b9c955a0ff429bd6eeb9faf11dfcd07"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -61,7 +64,10 @@ declare v_owned boolean := to_regprocedure('public.zella_admin_industry_status_s
 begin
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'businesses' and column_name = 'industry_pilot') then
     execute 'select exists (select 1 from public.businesses where industry_pilot)' into v_used;
-    if v_used then
+    if col_description('public.businesses'::regclass, (select a.attnum from pg_attribute a where a.attrelid = 'public.businesses'::regclass
+                         and a.attname = 'industry_pilot' and not a.attisdropped)) is distinct from 'zella_industry_launch_gate' then
+      null;   -- the column was there before this file: not this file's to remove
+    elsif v_used then
       raise notice 'businesses.industry_pilot kept: businesses are marked as pilots';
     else
       alter table public.businesses drop column industry_pilot;
@@ -73,6 +79,10 @@ begin
     if not v_used then alter table public.industries drop column launch_state; end if;   -- its check constraint goes with it
   end if;
   execute marked into v_used using 'regulated';
+  if v_owned and v_used and to_regprocedure('public.zella_document_review_guard()') is not null then
+    raise notice 'industries.regulated kept: zella_document_review_guard reads it';
+    v_used := false;
+  end if;
   if v_owned and v_used then
     execute 'select exists (select 1 from public.industries where regulated <> (slug in (''healthcare'',''dental'',''legal'',''financial-services'',''insurance'',''childcare'')))' into v_used;
     if not v_used then alter table public.industries drop column regulated; end if;
