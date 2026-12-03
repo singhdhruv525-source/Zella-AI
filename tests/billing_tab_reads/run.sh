@@ -177,5 +177,5 @@ if git -C "$REPO" show origin/claude/business-manage-backend:sql/zella_billing_r
     && ok "4 days unpaid: Read only, with the date it began" || bad "ro day 4 $(rd "${U}12" "$BA" "-> 'standing'")"
   q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
 else bad "could not read sql/zella_billing_read_only.sql from origin/claude/business-manage-backend"; fi
-[ "$(rollback_err $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
 loc_done

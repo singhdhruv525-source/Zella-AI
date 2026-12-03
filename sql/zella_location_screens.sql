@@ -29,13 +29,13 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_staff_locations_set(uuid,uuid[],text)": "5302ab7fcef107218155208499c54647",
-    "public.zella_location_open_at(uuid,timestamptz)": "ee601330a848e20adb8cc587206daa77",
+    "public.zella_location_open_at(uuid,timestamptz)": "0f53d06c408278871e714255a6bb5d8b",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
-    "public.zella_location_calls_today(uuid)": "d9428cdb2375a2b92fbe72fb2064efe7",
+    "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",
     "public.zella_location_card(uuid)": "87339657e594c9a330c1f10b7cf182c0",
     "public.zella_location_cards(uuid,integer,integer)": "5c75d3e845d585c6063fba3551db1afb",
-    "public.zella_location_history(uuid,integer,timestamptz)": "263faf27cdfc1b9c581784e464522585"
+    "public.zella_location_history(uuid,integer,timestamptz,uuid)": "f96704ac8a0364218001aad49b5ef736"
   }';
 begin
   if to_regprocedure('public.zella_location_effective(uuid,text)') is null or to_regprocedure('public.zella_location_allowance(uuid)') is null then
@@ -108,12 +108,13 @@ begin
     return jsonb_build_object('open', false, 'reason', l.status, 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'), 'today_hours', v_today,
                               'paused_until', l.paused_until, 'next_open', case when l.status = 'paused' then l.paused_until end);
   end if;
-  -- a closed day: the business's (all locations, may be partial) or this location's own (whole day)
-  select c.label, c.opens, c.closes into v_lbl, v_co, v_cc from public.business_closures c
-   where c.business_id = l.business_id and v_day between c.starts_on and c.ends_on order by (c.opens is null) desc limit 1;
+  -- a closed day: this location's own (whole day, so it wins over a business short day) or the business's (all
+  -- locations, may be partial)
+  select e ->> 'label' into v_lbl from jsonb_array_elements(v_extra) e where v_day between (e ->> 'starts_on')::date and (e ->> 'ends_on')::date limit 1;
   v_closed_day := found;
   if not v_closed_day then
-    select e ->> 'label' into v_lbl from jsonb_array_elements(v_extra) e where v_day between (e ->> 'starts_on')::date and (e ->> 'ends_on')::date limit 1;
+    select c.label, c.opens, c.closes into v_lbl, v_co, v_cc from public.business_closures c
+     where c.business_id = l.business_id and v_day between c.starts_on and c.ends_on order by (c.opens is null) desc limit 1;
     v_closed_day := found;
   end if;
   if v_closed_day then
@@ -139,7 +140,12 @@ begin
     for d in 1..60 loop
       continue when exists (select 1 from public.business_closures c where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is null)
                  or exists (select 1 from jsonb_array_elements(v_extra) e where (v_day + d) between (e ->> 'starts_on')::date and (e ->> 'ends_on')::date);
-      select min((h ->> 'opens')::time) into v_first from jsonb_array_elements(v_hours) h where (h ->> 'weekday')::int = extract(dow from (v_day + d))::int;
+      -- a business short day opens at its own time, not the usual hours
+      select c.opens into v_first from public.business_closures c
+       where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is not null order by c.opens limit 1;
+      if not found then
+        select min((h ->> 'opens')::time) into v_first from jsonb_array_elements(v_hours) h where (h ->> 'weekday')::int = extract(dow from (v_day + d))::int;
+      end if;
       if v_first is not null then v_next := ((v_day + d) + v_first) at time zone v_tz; exit; end if;
     end loop;
   end if;
@@ -193,19 +199,22 @@ revoke all on function public.zella_location_staff(uuid) from public, anon, auth
 
 create or replace function public.zella_location_calls_today(p_location uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare l public.locations; v_tz text; v_local timestamp; v_start timestamptz; v_now integer; v_then integer;
+declare l public.locations; v_tz text; v_local timestamp; v_start timestamptz; v_week timestamptz; v_week_now timestamptz; v_now integer; v_then integer;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then return null; end if;
   v_tz := coalesce(public.zella_location_effective(l.id, 'time_zone') #>> '{}', 'America/New_York');
   v_local := now() at time zone v_tz;
-  v_start := v_local::date at time zone v_tz;
+  -- local midnights as timestamp (date AT TIME ZONE would read the date on the session's clock)
+  v_start := v_local::date::timestamp at time zone v_tz;
+  v_week := (v_local::date - 7)::timestamp at time zone v_tz;
+  v_week_now := (v_local - interval '7 days') at time zone v_tz;
   select count(*) filter (where c.created_at >= v_start),
-         count(*) filter (where c.created_at >= (v_local::date - 7) at time zone v_tz and c.created_at < (v_local - interval '7 days') at time zone v_tz)
+         count(*) filter (where c.created_at >= v_week and c.created_at < v_week_now)
     into v_now, v_then
     from public.calls c
    where c.business_id = l.business_id and (c.location_id = l.id or (l.is_main and c.location_id is null))
-     and c.created_at >= (v_local::date - 7) at time zone v_tz;
+     and c.created_at >= v_week;
   return jsonb_build_object('today', v_now, 'same_day_last_week', v_then, 'time_zone', v_tz, 'compared_until', to_char(v_local, 'HH24:MI'));
 end $$;
 revoke all on function public.zella_location_calls_today(uuid) from public, anon, authenticated;
@@ -244,9 +253,11 @@ end $$;
 revoke all on function public.zella_location_cards(uuid, integer, integer) from public, anon;
 grant execute on function public.zella_location_cards(uuid, integer, integer) to authenticated;
 
-create or replace function public.zella_location_history(p_location uuid, p_limit integer default 25, p_before timestamptz default null)
+-- pages back with the cursor (next_before, next_before_id): rows at the same moment are never skipped
+create or replace function public.zella_location_history(p_location uuid, p_limit integer default 25, p_before timestamptz default null,
+                                                         p_before_id uuid default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare l public.locations; v_items jsonb;
+declare l public.locations; v_items jsonb; v_last_at timestamptz; v_last_id uuid;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
@@ -255,17 +266,18 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('at', x.created_at, 'action', x.action, 'by_user', x.user_id,
            'by_name', nullif(btrim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), ''),
            'by', coalesce(x.new_data ->> 'by', case when x.user_id is null then 'system' end), 'reason', x.new_data ->> 'reason',
-           'before', x.old_data, 'after', x.new_data - 'reason' - 'by') order by x.created_at desc, x.id), '[]')
-    into v_items
+           'before', x.old_data, 'after', x.new_data - 'reason' - 'by') order by x.created_at desc, x.id), '[]'),
+         (array_agg(x.created_at order by x.created_at desc, x.id))[p_limit], (array_agg(x.id order by x.created_at desc, x.id))[p_limit]
+    into v_items, v_last_at, v_last_id
     from (select * from public.audit_logs g
-           where g.business_id = l.business_id and (p_before is null or g.created_at < p_before)
+           where g.business_id = l.business_id
+             and (p_before is null or g.created_at < p_before or (p_before_id is not null and g.created_at = p_before and g.id > p_before_id))
              and (g.entity_id = l.id or g.new_data ->> 'location_id' = l.id::text)
            order by g.created_at desc, g.id limit p_limit) x
     left join public.profiles p on p.id = x.user_id;
-  return jsonb_build_object('location_id', l.id, 'items', v_items,
-    'next_before', case when jsonb_array_length(v_items) = p_limit then (v_items -> (p_limit - 1) ->> 'at') end);
+  return jsonb_build_object('location_id', l.id, 'items', v_items, 'next_before', v_last_at, 'next_before_id', v_last_id);
 end $$;
-revoke all on function public.zella_location_history(uuid, integer, timestamptz) from public, anon;
-grant execute on function public.zella_location_history(uuid, integer, timestamptz) to authenticated;
+revoke all on function public.zella_location_history(uuid, integer, timestamptz, uuid) from public, anon;
+grant execute on function public.zella_location_history(uuid, integer, timestamptz, uuid) to authenticated;
 
 commit;

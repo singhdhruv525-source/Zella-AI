@@ -240,5 +240,5 @@ L3=$(as "${U}07" "select public.zella_location_request_decide('$R3', true, 'Cust
 [ -n "$(as "${U}01" "select public.zella_extra_line_begin('$L3')" | grep -i 'permission denied')" ] && ok "signed in users can't run the server steps" || bad "grants"
 [ "$(q "select count(*) from pg_class where relname = 'billing_extra_lines' and relrowsecurity")" = 1 ] && [ -n "$(as "${U}01" "select count(*) from public.billing_extra_lines" | grep -i 'permission denied')" ] \
   && ok "row security on, no client can read the table" || bad "rls"
-[ "$(rollback_err $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines exist (DB-4)" || bad "rollback data: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines exist (DB-4)" || bad "rollback data: $(rollback_err $M)"
 loc_done

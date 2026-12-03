@@ -74,5 +74,5 @@ NEW=$(as "${U}01" "select public.zella_document_link_new('$D1')")
 [ "$(as "${U}01" "select count(*) from public.business_documents")/$(as "${U}04" "select count(*) from public.business_documents")/$(as "${U}06" "select count(*) from public.business_documents where business_id = '$BA'")" = "2/0/0" ] \
   && ok "row security: owners read their own business's documents; staff and other businesses read none" || bad "rls"
 [ -n "$(as "${U}01" "select count(*) from public.business_document_links" | grep -i 'permission denied')" ] && ok "nobody signed in reads the links table" || bad "links grant"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once documents exist (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once documents exist (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
 loc_done

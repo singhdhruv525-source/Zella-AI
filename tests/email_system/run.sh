@@ -205,5 +205,5 @@ srv "select public.zella_queue_platform_email('$BA', 'M24', 'email:M24:voice:tes
 [ -z "$(q "select public.zella_location_when(now(), 'Nowhere/Unknown')")" ] && ok "an unknown zone gives no date (the email is held), never New York time" || bad "unknown zone"
 
 # ---- rollback is refused once Must emails are queued; it works on a clean copy (apply_cycle above)
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once Must or usage emails are in the queue (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once Must or usage emails are in the queue (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
 loc_done

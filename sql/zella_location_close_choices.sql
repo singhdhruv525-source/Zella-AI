@@ -26,9 +26,9 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_location_fit(uuid,uuid)": "4aa4402e4106f8dbdb96186ab214a76e",
-    "public.zella_location_close_preview(uuid,uuid)": "7de8a3f9b3c2eb421a70b9a1cff1de7a",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "172d1c4c39d0091e4a175eca72a3d21e"
+    "public.zella_location_fit(uuid,uuid)": "1282d1f5280c84bf9a5fb2e6a37ca812",
+    "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
+    "public.zella_location_close_move(uuid,uuid,boolean,text)": "1b7c085ba354e385e5421974553adf9c"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -76,14 +76,17 @@ begin
   if t.status <> 'active' then return 'target_not_open'; end if;
   o1 := public.zella_location_open_at(t.id, a.start_time);
   o2 := public.zella_location_open_at(t.id, a.end_time - interval '1 minute');
-  if not coalesce((o1 ->> 'open')::boolean, false) or not coalesce((o2 ->> 'open')::boolean, false) or left(o1 ->> 'local_time', 10) <> left(o2 ->> 'local_time', 10) then
+  if not coalesce((o1 ->> 'open')::boolean, false) or not coalesce((o2 ->> 'open')::boolean, false) or left(o1 ->> 'local_time', 10) <> left(o2 ->> 'local_time', 10)
+     or (o1 ->> 'closes_at')::timestamptz < a.end_time then   -- the opening that holds the start must last to the end (no gap at lunch)
     return 'target_closed_then';
   end if;
   if exists (select 1 from public.resources r where r.id = any (coalesce(a.resource_ids, '{}')) and r.location_id is not null and r.location_id <> t.id) then
     return 'resource_at_another_location';
   end if;
-  if a.staff_id is not null and exists (select 1 from public.staff_locations x where x.staff_id = a.staff_id)
-     and not exists (select 1 from public.staff_locations x where x.staff_id = a.staff_id and x.location_id = t.id) then
+  -- the lead and every crew member: someone linked to chosen locations must be linked to the target
+  if exists (select 1 from (select a.staff_id as s union select unnest(coalesce(a.crew_staff_ids, '{}'))) p
+              where p.s is not null and exists (select 1 from public.staff_locations x where x.staff_id = p.s)
+                and not exists (select 1 from public.staff_locations x where x.staff_id = p.s and x.location_id = t.id)) then
     return 'staff_not_at_target';
   end if;
   return null;
@@ -99,7 +102,12 @@ begin
   perform public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.view', null);
   select * into t from public.locations where id = p_target and business_id = l.business_id;
   if t.id is null or t.id = l.id then raise exception 'LOCATION_NOT_IN_BUSINESS'; end if;
+  -- complete: false when more than 500 bookings wait; the move then refuses to cancel any (it can't have been shown)
   return jsonb_build_object('location_id', l.id, 'target_location_id', t.id, 'regulated', public.zella_business_regulated(l.business_id),
+    'total_bookings', (select count(*) from public.appointments a where a.business_id = l.business_id and a.location_id = l.id and a.end_time > now()
+                         and public.zella_appointment_holds_time(a.status, a.booking_state, a.hold_expires_at)),
+    'complete', (select count(*) from public.appointments a where a.business_id = l.business_id and a.location_id = l.id and a.end_time > now()
+                   and public.zella_appointment_holds_time(a.status, a.booking_state, a.hold_expires_at)) <= 500,
     'open_callbacks', (select count(*) from public.callbacks c where c.business_id = l.business_id and c.location_id = l.id and c.status not in ('completed', 'cancelled')),
     'bookings', coalesce((select jsonb_agg(jsonb_build_object('appointment_id', x.id, 'start_time', x.start_time, 'end_time', x.end_time,
                             'fits', x.why is null, 'clash', x.why) order by x.start_time)
@@ -115,6 +123,7 @@ create or replace function public.zella_location_close_move(p_location uuid, p_t
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l public.locations; t public.locations; a jsonb; r record; v_why text; v_reg boolean; v_biz text; v_when text; v_addr text;
         v_moved integer := 0; v_cancel integer := 0; v_left integer := 0; v_cb integer; v_q integer := 0; v_d integer := 0; v_reason text; v_id uuid;
+        v_only integer;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
@@ -126,11 +135,17 @@ begin
   select * into t from public.locations where id = p_target and business_id = l.business_id;
   if t.id is null or t.id = l.id then raise exception 'LOCATION_NOT_IN_BUSINESS'; end if;
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
+  if l.is_main then raise exception 'MAIN_LOCATION' using hint = 'Choose another main location first.'; end if;   -- nothing moves away from main
+  if t.status <> 'active' then raise exception 'TARGET_NOT_OPEN'; end if;   -- before any booking or callback moves
+  if p_cancel_clashes and (select count(*) from public.appointments ap where ap.business_id = l.business_id and ap.location_id = l.id
+                             and ap.end_time > clock_timestamp() and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at)) > 500 then
+    raise exception 'TOO_MANY_TO_PREVIEW' using hint = 'Move the bookings that fit first, then preview again before cancelling.';
+  end if;
   v_reg := public.zella_business_regulated(l.business_id);
   select b.name into v_biz from public.businesses b where b.id = l.business_id;
   v_addr := nullif(public.zella_location_effective(t.id, 'address') ->> 'line1', '');
   for r in select ap.* from public.appointments ap
-            where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > now()
+            where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > clock_timestamp()   -- after the locks, not the call's start
               and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at)
             order by ap.start_time for update loop
     v_why := public.zella_location_fit(r.id, t.id);
@@ -180,8 +195,12 @@ begin
   perform public.zella_actor_audit(auth.uid(), 'location.close_prepared', 'location', l.id, l.business_id, null,
     jsonb_build_object('location_id', l.id, 'target', t.id, 'moved', v_moved, 'cancelled', v_cancel, 'left', v_left, 'callbacks_moved', v_cb,
                        'messages_queued', v_q, 'drafts', v_d, 'by', a ->> 'kind', 'reason', v_reason));
+  -- people who work only here block the close too (the same check as zella_location_close, MEMBERS_ONLY_HERE)
+  select count(distinct x.member_id) into v_only from public.member_locations x where x.location_id = l.id
+     and not exists (select 1 from public.member_locations y join public.locations o on o.id = y.location_id
+                      where y.member_id = x.member_id and y.location_id <> l.id and o.status <> 'closed');
   return jsonb_build_object('moved', v_moved, 'cancelled', v_cancel, 'left', v_left, 'callbacks_moved', v_cb, 'messages_queued', v_q, 'drafts', v_d,
-                            'ready_to_close', v_left = 0);
+                            'members_only_here', v_only, 'ready_to_close', v_left = 0 and v_only = 0);
 end $$;
 revoke all on function public.zella_location_close_move(uuid, uuid, boolean, text) from public, anon;
 grant execute on function public.zella_location_close_move(uuid, uuid, boolean, text) to authenticated;
