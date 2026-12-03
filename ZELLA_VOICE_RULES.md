@@ -507,8 +507,8 @@ flowchart TD
   cap -- no --> sk
   cap -- yes --> qh{Inside its contact-hours<br/>window COM-3, or a reply or<br/>customer-caused message?}
   qh -- no --> rm{Appointment reminder?}
-  rm -- yes --> early{An allowed time earlier than<br/>its due time, after now and<br/>before the visit?}
-  early -- yes --> earlier[Move to that earlier time,<br/>never later]
+  rm -- yes --> early{Next allowed time<br/>still before the visit?}
+  early -- yes --> wait[Wait for the next<br/>allowed time]
   early -- no --> skr[Skip with reason<br/>no_time_before_visit AA22]
   rm -- no --> any{Any allowed time<br/>at all?}
   any -- yes --> later[Move to next window]
@@ -524,7 +524,7 @@ flowchart TD
   live -- yes --> send([Send · record result])
 ```
 
-Appointment reminders get their contact hours when they are planned (when the booking is made or moved), and are checked again when prepared (above):
+Appointment reminders get their contact hours when they are planned (when the booking is made or moved); a reminder prepared late is checked again (above):
 
 ```mermaid
 flowchart TD
@@ -537,12 +537,12 @@ flowchart TD
 
 - `COM-1` **Consent first.** Every message is checked at send time against consent, opt-out, do-not-contact, channel validity and the business's status.
 - `COM-2` **Service vs marketing:** service messages (confirmations, reminders, replies, status updates) need a relationship; marketing (win-back, cross-sell, promotions) needs explicit opt-in and an unsubscribe in every message.
-- `COM-3` **Contact hours**, on the business's own clock (the location's when it has one), owner, 2 Dec 2026 (decisions AA20 and AA21). On top, when the recipient's time zone is known, nothing reaches them before 07:00 or after 21:00 in their zone (the night check); it moves to the next allowed time. Two exceptions: replies and messages caused by the customer's own action skip the night check, and appointment reminders never move later (both below):
+- `COM-3` **Contact hours**, on the business's own clock (the location's when it has one), owner, 2 Dec 2026 (decisions AA20 and AA21). On top, when the recipient's time zone is known, nothing reaches them before 07:00 or after 21:00 in their zone (the night check); it moves to the next allowed time. Two exceptions: replies and messages caused by the customer's own action skip the night check, and appointment reminder times are moved earlier when they are planned (both below):
   - **Calls** (callbacks, lead calls): only in the business's opening hours. Businesses open 24/7 use 08:00–21:00 unless they set a narrower window.
   - **Replies and messages caused by the customer's own action** (answers to their texts, missed-call text, booking confirmations): immediately, at any hour; the night check does not apply to them (decision AA25, 2 Dec 2026). A customer who texts at 22:00 in their own time zone gets the reply at once.
   - **Follow-up messages after a call attempt:** in the same window as calls.
-  - **Appointment reminders:** 07:00–21:00, applied when the reminder is planned and checked again when it is prepared. A reminder time outside the window moves only to an allowed time **earlier** than the original, still after now and before the visit, never later and never past the appointment. When no such time remains, the reminder ends as skipped with the reason `no_time_before_visit` (decision AA22, 2 Dec 2026; `AUT-4`); the booking confirmation stands.
-  - **Other service messages:** 09:00–19:00. Waitlist offers go immediately when the freed slot is within 24 h.
+  - **Appointment reminders:** 07:00–21:00. When a reminder is planned, a time outside the window moves only **earlier**, to an allowed time after now and before the visit. A reminder prepared late (the worker ran after its due time) and outside the window waits for the next allowed time, as long as that time is still before the visit (owner, 3 Dec 2026). When no such time remains, the reminder ends as skipped with the reason `no_time_before_visit` (decision AA22, 2 Dec 2026; `AUT-4`); the booking confirmation stands.
+  - **Other service messages:** 09:00–19:00. Waitlist offers for a slot within 24 h go immediately when it is between 07:00 and 21:00 in the customer's time zone (the business's when the customer's isn't known), otherwise at 07:00 there; the night rule wins (owner, 3 Dec 2026).
   - **Marketing:** 09:00–19:00.
   - Other messages and calls outside their window move to the next allowed time; they are never dropped. When no allowed time exists (the business's hours never meet the recipient's 07:00 to 21:00), the item ends as skipped with the reason `no_allowed_time` and one staff task to contact the customer by hand (decision AA26, 2 Dec 2026; `AUT-4`). Calling hours must also satisfy US calling-time rules for the called person's local time (counsel confirms scope).
 - `COM-4` **Frequency limits: two layers.**
@@ -560,7 +560,7 @@ flowchart TD
 - `COM-12` **Two-way AI messaging (§14.3).** The AI may reply to customer texts and emails where consent and the business's rules allow. STOP and opt-out wording are handled before any AI processing. Exactly one reply per inbound message; reply loops are capped. Complex, sensitive or uncertain conversations, and all in regulated industries, go to staff. When staff take over, the AI stays silent until a person hands control back. A booking change is described as done only after the booking backend confirms it.
 - `COM-13` **Missed calls (§12).** Classify every inbound call exactly once. For a genuine missed call: one immediate missed-call text (consent permitting); verify before calling back (voicemail resolved it? staff already called? spam?); callback attempts within the plan's limit; stop on reply, booking, opt-out or staff closing. Withheld numbers get no automated callback: staff are notified. Medium-risk spam goes to a review queue; spam never starts outbound contact.
 - `COM-14` **Lead calls (§13).** Every lead passes consent, eligibility, duplicate and opt-out checks before any call; the source alone never authorises a call. The AI calls about 1 minute after an eligible lead arrives (or at the next opening), with attempts per the plan, a contextual message after each unsuccessful attempt, a short non-sensitive voicemail where permitted, then **Unreachable** plus a staff task. A lead is never deleted for being unreachable. "Answered" never means "contacted".
-- `COM-15` **Reminders (§14).** Reminder times follow the notice period (more than 48 h: 24 h and 2 h before; 1–48 h: one reminder; same day: 1 h before; under 1 h: none), inside 07:00–21:00 when they are planned and when they are prepared, moved only to an allowed time earlier than the original, never later; one with no such time before the visit is skipped with the reason `no_time_before_visit` (`COM-3`, decision AA22). Rescheduling recalculates; cancelling cancels; never a duplicate.
+- `COM-15` **Reminders (§14).** Reminder times follow the notice period (more than 48 h: 24 h and 2 h before; 1–48 h: one reminder; same day: 1 h before; under 1 h: none), inside 07:00–21:00: planned times move only earlier; a reminder prepared late waits for the next allowed time before the visit (owner, 3 Dec 2026); one with no such time before the visit is skipped with the reason `no_time_before_visit` (`COM-3`, decision AA22). Rescheduling recalculates; cancelling cancels; never a duplicate.
 
 ---
 

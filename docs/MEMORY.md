@@ -225,10 +225,16 @@ most often needed:
   the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there. Replies and messages caused by
   the customer's own action go at once, at any hour (AA25). Work with no allowed time is skipped as `no_allowed_time`
   with one staff task (AA26). `COM-3`, `DB-10`, Architecture D-03 and §23.1e.
-- **Late bookings (owner, 2 Dec 2026, decision AA22):** the window is applied when a reminder is planned and again
-  when it is prepared; it moves only to an allowed time earlier than the original, never later; one with no such
-  time before the visit is skipped with the reason `no_time_before_visit` and the confirmation stands (`COM-3`,
-  `COM-15`, Architecture §23.1e).
+- **Late bookings (owner, 2 Dec 2026, decision AA22):** a planned reminder time moves only earlier into 07:00 to
+  21:00; one with no allowed time before the visit is skipped with the reason `no_time_before_visit` and the
+  confirmation stands (`COM-3`, `COM-15`, Architecture §23.1e).
+- **Late reminders (owner, 3 Dec 2026):** a reminder prepared late (the worker ran after its due time) and outside
+  07:00 to 21:00 waits for the next allowed time, as long as that time is still before the visit; otherwise it is
+  skipped with `no_time_before_visit` (AA22). Planned times still move only earlier (`COM-3`, `COM-15`, Architecture
+  §9.3).
+- **Waitlist offers at night (owner, 3 Dec 2026):** the night rule wins. An offer for a slot within 24 h goes at once
+  only between 07:00 and 21:00 in the customer's time zone (the business's when the customer's isn't known);
+  otherwise it goes at 07:00 there (`COM-3`, Architecture §9.3).
 
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
