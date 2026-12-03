@@ -31,6 +31,24 @@ q "update public.live_switch_requests set expires_at = now() + interval '1 day' 
 q "update public.live_switch_requests set expires_at = now() - interval '3 days' where id = '$OLD'" > /dev/null
 rollback $M && apply $M && ok "an expired request (still stored as requested) doesn't block the rollback" || bad "expired request: $(rollback_err $M)"
 q "delete from public.live_switch_requests where id = '$OLD'" > /dev/null
+# a request to turn test calls on that arrives while the rollback runs can't be stored after the switch is gone:
+# session 0 holds the requests table so the rollback queues first; the request then arrives and must wait for the rollback
+TMPD=$(mktemp -d)
+seen() { q "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$1' and ${2:-wait_event_type = 'Lock'}"; }
+( PGAPPNAME=zhold "${P[@]}" -c "begin" -c "lock table public.live_switch_requests in share mode" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(seen zhold "query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+[ "$UP" = yes ] && ( PGAPPNAME=zrb "${P[@]}" -f "$REPO/sql/rollback/${M}_rollback.sql" > "$TMPD/rb" 2>&1 ) &
+RB=no; for i in $(seq 50); do [ "$(seen zrb)" = 1 ] && { RB=yes; break; }; sleep 0.1; done
+[ "$RB" = yes ] && ( PGAPPNAME=zreq "${P[@]}" -c "set role service_role" \
+    -c "select public.zella_live_switch_request_on('${U}07', 'setup_test_calls_enabled', null, 'Turn on test calls')" > "$TMPD/req" 2>&1 ) &
+RQ=no; for i in $(seq 50); do [ "$(seen zreq)" = 1 ] && { RQ=yes; break; }; sleep 0.1; done
+wait
+[ "$RB/$RQ" = yes/yes ] && ! grep -q ERROR "$TMPD/rb" && grep -q UNKNOWN_SWITCH "$TMPD/req" \
+  && [ "$(q "select count(*) from public.live_switch_requests where switch_key = 'setup_test_calls_enabled' and status = 'requested'")" = 0 ] \
+  && ok "a request that arrives during the rollback waits, then finds the switch gone (UNKNOWN_SWITCH): no request is left to turn it back on" \
+  || bad "request during rollback: rollback waited $RB, request waited $RQ; $(grep -m1 ERROR "$TMPD/rb"); $(grep -m1 -E 'ERROR|^[0-9a-f-]{36}$' "$TMPD/req")"
+q "delete from public.live_switch_requests where switch_key = 'setup_test_calls_enabled'" > /dev/null; rm -rf "$TMPD"
+apply $M || bad "re-apply after the request race: $(apply_err $M)"
 [ "$(q "select value from public.platform_settings where key = 'setup_test_calls_enabled'")/$(q "select count(*) from public.live_switch_catalog where key = 'setup_test_calls_enabled'")" = "false/1" ] \
   && ok "the Setup test calls switch exists in the live switch catalog and starts off (AA6, ARC-8)" || bad "switch"
 

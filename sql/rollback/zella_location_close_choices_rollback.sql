@@ -6,7 +6,7 @@ begin;
 do $$
 declare f record; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_fit(uuid,uuid)": "1282d1f5280c84bf9a5fb2e6a37ca812",
+    "public.zella_location_fit(uuid,uuid)": "a228b6fafa4f32b05d97e5e8194809e4",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
     "public.zella_location_close_move(uuid,uuid,boolean,text)": "a71abaa164555feb8f2f9352b0f406ea"
   }';

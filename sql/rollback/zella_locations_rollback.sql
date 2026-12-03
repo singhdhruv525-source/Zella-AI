@@ -22,7 +22,7 @@ declare f record; t text; v boolean;
     "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",
     "public.zella_location_setting_check(uuid,text,jsonb)": "83a5e15143945dc2f5fdd52339fdaa11",
     "public.zella_location_effective(uuid,text)": "1fa3015027810ad70db62460d8f8d7aa",
-    "public.zella_locations_list(uuid,integer,integer)": "4613074682639ef96fce97f05a57d73e",
+    "public.zella_locations_list(uuid,integer,integer)": "33503bd26ad8f8d43712c34a6212ebf3",
     "public.zella_location_settings(uuid)": "30551b2bbee28ac17c766bb53cdee524",
     "public.zella_location_setting_set(uuid,text,jsonb,text)": "920af8176004bfca7b0f169a3a25d1b6",
     "public.zella_location_setting_reset(uuid,text,text)": "b58261b47ea1b383aa1cd7569fa9ddee",

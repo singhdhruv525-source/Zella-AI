@@ -72,5 +72,20 @@ srv "select public.zella_location_test_call_result('$TC3', true)" > /dev/null
 TC4=$(q "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) select '$BA', '$LUP', id, 'Setup check', '${U}09' from public.business_phone_numbers where e164 = '+15555550190' returning id" | head -1)
 srv "select public.zella_location_test_call_result('$TC4', true)" > /dev/null
 [ "$(q "select status from public.location_number_choices where location_id = '$LUP'")" = forward_verified ] && ok "a test call of the forwarding as it is verifies it" || bad "fresh test"
+# a forwarding change still in flight when the test call is asked for: the request waits for it, then records that revision
+TMPD=$(mktemp -d)
+( PGAPPNAME=zch1 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true)" \
+    -c "set local role authenticated" -c "select public.zella_location_number_choose('$LUP', 'forward', '+15555550145')" -c "reset role" -c "select pg_sleep(4)" -c "commit" > "$TMPD/c1" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zch1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+[ "$UP" = yes ] && ( PGAPPNAME=zch2 "${P[@]}" -c "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) select '$BA', '$LUP', id, 'Setup check', '${U}09' from public.business_phone_numbers where e164 = '+15555550190' returning id" > "$TMPD/c2" 2>&1 ) &
+WAITED=no; for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zch2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done
+wait
+TC5=$(grep -m1 -oE '^[0-9a-f-]{36}$' "$TMPD/c2")
+[ "$WAITED" = yes ] && [ -n "$TC5" ] && [ "$(q "select t.choice_revision = c.revision from public.location_test_calls t join public.location_number_choices c on c.location_id = t.location_id where t.id = '$TC5'")" = t ] \
+  && ok "a test call asked while the forwarding is being changed waits for the change and records its revision" || bad "revision order: waited $WAITED; $(head -2 "$TMPD/c2"); $(grep -m1 ERROR "$TMPD/c1")"
+srv "select public.zella_location_test_call_result('$TC5', true)" > /dev/null
+[ "$(q "select status || '/' || e164 from public.location_number_choices where location_id = '$LUP'")" = "forward_verified/+15555550145" ] \
+  && ok "its passing result verifies exactly that forwarding" || bad "revision verify: $(q "select status || '/' || e164 from public.location_number_choices where location_id = '$LUP'")"
+rm -rf "$TMPD"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a choice is recorded (DB-4)" || bad "rollback not blocked"
 loc_done

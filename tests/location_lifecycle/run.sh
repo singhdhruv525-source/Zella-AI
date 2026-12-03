@@ -18,8 +18,10 @@ cron() { q "select count(*) from cron.job where jobname = 'zella_location_resume
 BEFORE=$(snapshot)
 apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
-apply $M && [ "$(snapshot)" = "$AFTER" ] && [ "$(cron)" = 1 ] && ok "applies again with no change; one scheduled resume job (ARC-5)" || bad "second apply: $(apply_err $M)"
-rollback $M && [ "$(snapshot)" = "$BEFORE" ] && [ "$(cron)" = 0 ] && ok "rollback restores everything exactly and removes the job" || bad "rollback: $(rollback_err $M)"
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change" || bad "second apply: $(apply_err $M)"
+[ "$(cron)" = 1 ] && ok "one scheduled resume job (ARC-5)" || bad "resume jobs after the second apply: $(cron), not 1"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
+[ "$(cron)" = 0 ] && ok "the rollback removes the scheduled job" || bad "resume jobs after the rollback: $(cron), not 0"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 
@@ -75,6 +77,9 @@ RID2=$(as "${U}09" "select public.zella_location_add('$BA', 'Airport', null, nul
 [ "$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Approved')" aal1)" = APPROVER_REQUIRED ] && ok "the partner needs a two step sign in" || bad "partner mfa"
 [ "$(as "${U}01" "select public.zella_location_request_decide('$RID', true, 'ok')" aal2)" = APPROVER_REQUIRED ] && ok "the business owner can't approve their own paid extra" || bad "business owner approves"
 LHB=$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Approved for March') ->> 'location_id'" aal2)
+[ "$(as "${U}01" "select string_agg((i ->> 'is_extra'), ',' order by i ->> 'is_extra') from jsonb_array_elements(public.zella_locations_list('$BA') -> 'items') i where i ->> 'id' in ('$LHB', '$LMAIN')")" = "false,true" ] \
+  && ok "the locations list says which location is a paid extra (is_extra), with the same reads as before" || bad "list is_extra"
+[ "$(as "${U}06" "select public.zella_locations_list('$BA')")" = NOT_ALLOWED ] && ok "(another business still can't read the list)" || bad "list cross"
 [ "$(q "select status || '|' || is_extra from public.locations where id = '$LHB'")" = "setting_up|true" ] && ok "the partner approves: Harbor exists, marked extra, still setting up" || bad "approve $LHB"
 [ "$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'again')" aal2)" = NOT_REQUESTED ] && ok "a request is decided once" || bad "twice"
 [ "$(as "${U}07" "select public.zella_location_request_decide('$RID2', false, 'Not this one') ->> 'result'" aal2)" = rejected ] && [ "$(q "select count(*) from public.locations where name = 'Airport'")" = 0 ] \

@@ -63,7 +63,7 @@ declare f record;
     "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",
     "public.zella_location_setting_check(uuid,text,jsonb)": "83a5e15143945dc2f5fdd52339fdaa11",
     "public.zella_location_effective(uuid,text)": "1fa3015027810ad70db62460d8f8d7aa",
-    "public.zella_locations_list(uuid,integer,integer)": "4613074682639ef96fce97f05a57d73e",
+    "public.zella_locations_list(uuid,integer,integer)": "33503bd26ad8f8d43712c34a6212ebf3",
     "public.zella_location_settings(uuid)": "30551b2bbee28ac17c766bb53cdee524",
     "public.zella_location_setting_set(uuid,text,jsonb,text)": "920af8176004bfca7b0f169a3a25d1b6",
     "public.zella_location_setting_reset(uuid,text,text)": "b58261b47ea1b383aa1cd7569fa9ddee",
@@ -452,6 +452,8 @@ begin
          coalesce((select jsonb_agg(x.j order by x.closed, x.main desc, x.name, x.id) from (
            select v.status = 'closed' as closed, v.is_main as main, lower(v.name) as name, v.id,
                   jsonb_build_object('id', v.id, 'name', v.name, 'is_main', v.is_main, 'status', v.status,
+                    -- a paid extra (sql/zella_location_lifecycle.sql adds the column; false before it is applied)
+                    'is_extra', coalesce((to_jsonb(v) ->> 'is_extra')::boolean, false),
                     'time_zone', public.zella_location_effective(v.id, 'time_zone') #>> '{}',
                     'paused_until', v.paused_until, 'closed_at', v.closed_at, 'created_at', v.created_at,
                     'changed_settings', (select coalesce(jsonb_agg(s.setting_key order by s.setting_key), '[]') from public.location_settings s where s.location_id = v.id),

@@ -45,9 +45,14 @@ apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback
         select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true) is null; set local role authenticated;
         select (public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'); rollback;" 2>&1 | grep -v '^$' | tail -1)" = 0 ] \
   && ok "a kept overlap whose tentative hold has expired is no longer counted" || bad "expired hold counted"
-R=$(q "update public.appointments set location_id = location_id where id = '$O2'" 2>&1)
-[ -z "$R" ] && [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")" = t ] \
-  && ok "a location-only change to the kept overlap still saves, and the overlap stays marked (same time and staff)" || bad "kept overlap location change: $R"
+# mixed flags: the kept overlap's staff member is allowed; a room added to it later (same time) is not
+q "update public.appointments set resource_ids = array['$RA']::uuid[] where id = '$O2'" > /dev/null
+LA2=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Second', 'active') returning id" | head -1)
+flags() { q "select string_agg(case when staff_id is not null then 'staff' else 'room' end || '=' || overlap_allowed, ',' order by staff_id is null) from public.resource_reservations where appointment_id = '$O2'"; }
+F0=$(flags)
+R=$(q "update public.appointments set location_id = '$LA2' where id = '$O2'" 2>&1)
+[ -z "$R" ] && [ "$F0" = "staff=true,room=false" ] && [ "$(flags)" = "staff=true,room=false" ] && [ "$(q "select count(*) from public.resource_reservations where appointment_id = '$O2' and location_id = '$LA2'")" = 2 ] \
+  && ok "moving the kept overlap to another location saves; each holder keeps its own mark (staff kept, the room still exclusive)" || bad "kept overlap move: $R; before $F0, after $(flags)"
 [ "$(as "${U}06" "select public.zella_reservation_conflicts('$BA')")" = NOT_ALLOWED ] && ok "another business can't read that count" || bad "cross conflicts"
 q "update public.appointments set status = 'cancelled' where id in ('$O1', '$O2')" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where appointment_id in ('$O1', '$O2')")" = 0 ] && ok "cancelling a booking releases its reservations" || bad "cancel release"

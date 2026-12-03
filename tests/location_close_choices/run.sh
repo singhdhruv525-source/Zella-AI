@@ -88,6 +88,20 @@ G1=$(q "insert into public.appointments (business_id, title, start_time, end_tim
 G2=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'To noon', $D3 + interval '1 day', $D3 + interval '1 day 2 hours', '$CK') returning id" | head -1)
 [ "$(q "select public.zella_location_fit('$G1', '$CM')")/$(q "select coalesce(public.zella_location_fit('$G2', '$CM'), 'fits')")" = "target_closed_then/fits" ] \
   && ok "11:30 to 13:30 doesn't fit a target closed for lunch; 10:00 to 12:00 (ends at closing) fits" || bad "lunch gap"
+# back-to-back periods join: 09:00 to 12:00 and 12:00 to 17:00 hold 11:30 to 12:30
+HB='[{"weekday":0,"opens":"09:00","closes":"12:00"},{"weekday":0,"opens":"12:00","closes":"17:00"},{"weekday":1,"opens":"09:00","closes":"12:00"},{"weekday":1,"opens":"12:00","closes":"17:00"},{"weekday":2,"opens":"09:00","closes":"12:00"},{"weekday":2,"opens":"12:00","closes":"17:00"},{"weekday":3,"opens":"09:00","closes":"12:00"},{"weekday":3,"opens":"12:00","closes":"17:00"},{"weekday":4,"opens":"09:00","closes":"12:00"},{"weekday":4,"opens":"12:00","closes":"17:00"},{"weekday":5,"opens":"09:00","closes":"12:00"},{"weekday":5,"opens":"12:00","closes":"17:00"},{"weekday":6,"opens":"09:00","closes":"12:00"},{"weekday":6,"opens":"12:00","closes":"17:00"}]'
+q "update public.location_settings set value = '$HB' where location_id = '$CM' and setting_key = 'hours'" > /dev/null
+G3=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Across noon', $D3 + interval '2 days 1 hour 30 minutes', $D3 + interval '2 days 2 hours 30 minutes', '$CK') returning id" | head -1)
+[ "$(q "select coalesce(public.zella_location_fit('$G3', '$CM'), 'fits')")" = fits ] && ok "11:30 to 12:30 fits hours of 09:00 to 12:00 and 12:00 to 17:00 (back-to-back periods)" || bad "back to back: G3 $G3: $(q "select public.zella_location_fit('$G3', '$CM')" 2>&1)"
+# the fall-back hour (New York, 7 Nov 2027): 01:00 to 01:30 happens twice; 01:10 EDT to 01:20 EST runs past the first 01:30
+HN='[{"weekday":0,"opens":"01:00","closes":"01:30"},{"weekday":1,"opens":"01:00","closes":"01:30"},{"weekday":2,"opens":"01:00","closes":"01:30"},{"weekday":3,"opens":"01:00","closes":"01:30"},{"weekday":4,"opens":"01:00","closes":"01:30"},{"weekday":5,"opens":"01:00","closes":"01:30"},{"weekday":6,"opens":"01:00","closes":"01:30"}]'
+q "update public.location_settings set value = '$HN' where location_id = '$CM' and setting_key = 'hours'" > /dev/null
+G4=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Fall back', timestamptz '2027-11-07 01:10-04', timestamptz '2027-11-07 01:20-05', '$CK') returning id" | head -1)
+F4=$(q "select public.zella_location_fit('$G4', '$CM')"); q "delete from public.appointments where id = '$G4'" > /dev/null   # (a business with no staff: one booking at a time)
+G5=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Fall back short', timestamptz '2027-11-07 01:10-04', timestamptz '2027-11-07 01:25-04', '$CK') returning id" | head -1)
+[ "$F4/$(q "select coalesce(public.zella_location_fit('$G5', '$CM'), 'fits')")" = "target_closed_then/fits" ] \
+  && ok "on the fall-back night, 01:10 EDT to 01:20 EST runs past the first 01:30 and doesn't fit; 01:10 to 01:25 EDT fits" || bad "fall back: $F4/$(q "select public.zella_location_fit('$G5', '$CM')")"
+q "delete from public.appointments where id in ('$G3', '$G4', '$G5')" > /dev/null
 q "delete from public.location_settings where location_id = '$CM'" > /dev/null
 S1=$(q "insert into public.staff_members (business_id, name) values ('$BC', 'Lead') returning id" | head -1); S2=$(q "insert into public.staff_members (business_id, name) values ('$BC', 'Crew') returning id" | head -1)
 q "insert into public.staff_locations (business_id, staff_id, location_id) values ('$BC', '$S1', '$CK'), ('$BC', '$S1', '$CM'), ('$BC', '$S2', '$CK')" > /dev/null

@@ -37,7 +37,7 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_reservation_sync()": "0de38221fd3304e48e7980bf42bfd184",
+    "public.zella_reservation_sync()": "9492cb62782b0f2dc0cfb4b142d5ecc2",
     "public.zella_reservation_conflicts(uuid)": "6abef45cc528b4eab3f7bf37abfa650b"
   }';
 begin
@@ -52,7 +52,7 @@ begin
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
-       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = '3e396025ac85f812ac1e17879f09d2cf') then   -- AA17's version
+       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = 'b1b4c59382c31ecd1908e0d22c3f9653') then   -- AA17's version
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -129,17 +129,18 @@ create policy resource_reservations_member_read on public.resource_reservations 
 -- created here unless sql/zella_location_book_anyway.sql already replaced it (running this file again keeps that version)
 do $outer$ begin
   if to_regprocedure('public.zella_reservation_sync()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = '3e396025ac85f812ac1e17879f09d2cf' then return; end if;
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = 'b1b4c59382c31ecd1908e0d22c3f9653' then return; end if;
   execute $sql$
 create or replace function public.zella_reservation_sync()
 returns trigger language plpgsql security definer set search_path = public as $fn$
-declare v_period tstzrange; v_overlap boolean; v_kept boolean := false;
+declare v_period tstzrange; v_overlap boolean; v_kept_staff uuid[] := '{}'; v_kept_res uuid[] := '{}';
 begin
-  -- an overlap already kept stays kept while the booked time, people and resources are unchanged (a location-only edit)
-  if tg_op = 'UPDATE' and new.business_id = old.business_id and new.start_time = old.start_time and new.end_time = old.end_time
-     and new.staff_id is not distinct from old.staff_id and new.crew_staff_ids is not distinct from old.crew_staff_ids
-     and new.resource_ids is not distinct from old.resource_ids then
-    v_kept := exists (select 1 from public.resource_reservations r where r.appointment_id = new.id and r.overlap_allowed);
+  -- an overlap already kept stays kept, per staff member and per resource, while the booked time is unchanged (a
+  -- location-only edit); a holder that wasn't allowed before isn't allowed now
+  if tg_op = 'UPDATE' and new.business_id = old.business_id and new.start_time = old.start_time and new.end_time = old.end_time then
+    select coalesce(array_agg(r.staff_id) filter (where r.staff_id is not null), '{}'), coalesce(array_agg(r.resource_id) filter (where r.resource_id is not null), '{}')
+      into v_kept_staff, v_kept_res
+      from public.resource_reservations r where r.appointment_id = new.id and r.overlap_allowed;
   end if;
   delete from public.resource_reservations r where r.appointment_id = new.id;
   if not public.zella_appointment_holds_time(new.status, new.booking_state, new.hold_expires_at) or new.end_time <= now() or new.end_time <= new.start_time then
@@ -150,14 +151,13 @@ begin
    where r.business_id = new.business_id and r.active and r.hold_expires_at is not null and r.hold_expires_at < now();
   v_period := tstzrange(new.start_time, new.end_time, '[)');
   v_overlap := new.conflict_note is not null;
-  v_overlap := v_overlap or v_kept;
   begin
     insert into public.resource_reservations (business_id, appointment_id, location_id, staff_id, period, exclusive, overlap_allowed, hold_expires_at)
-    select new.business_id, new.id, new.location_id, s, v_period, true, v_overlap,
+    select new.business_id, new.id, new.location_id, s, v_period, true, v_overlap or s = any (v_kept_staff),
            case when coalesce(new.booking_state, '') = 'tentative' then new.hold_expires_at end
       from (select new.staff_id as s union select unnest(coalesce(new.crew_staff_ids, '{}'))) x where s is not null;
     insert into public.resource_reservations (business_id, appointment_id, location_id, resource_id, period, exclusive, overlap_allowed, hold_expires_at)
-    select new.business_id, new.id, new.location_id, r.id, v_period, r.capacity <= 1, v_overlap,
+    select new.business_id, new.id, new.location_id, r.id, v_period, r.capacity <= 1, v_overlap or r.id = any (v_kept_res),
            case when coalesce(new.booking_state, '') = 'tentative' then new.hold_expires_at end
       from public.resources r where r.business_id = new.business_id and r.id = any (coalesce(new.resource_ids, '{}'));
   exception when exclusion_violation then

@@ -17,6 +17,9 @@ loc_build() { # db
 q() { "${P[@]}" -c "$1"; }
 # apply and rollback keep their own output, so a failure is reported from the run that failed, never by running the file again
 ZLOG=$(mktemp -d); trap 'rm -rf "$ZLOG"' EXIT
+# a failed fingerprint stops the test at once (snapshot runs in a subshell, so it signals this shell); never compared
+ZMAIN=$$
+trap 'echo "FAIL a fingerprint snapshot failed, the test stops: $(grep -m1 ERROR "$ZLOG/snapshot_err" 2> /dev/null)"; fails=$((fails + 1)); loc_done; exit 1' USR1
 apply() { "${P[@]}" -f "$REPO/sql/$1.sql" > "$ZLOG/apply_$1" 2>&1; }
 apply_err() { grep -m1 ERROR "$ZLOG/apply_$1" 2> /dev/null || echo "no error from the last apply of $1 (the state after it differed)"; }
 rollback() { "${P[@]}" -f "$REPO/sql/rollback/$1_rollback.sql" > "$ZLOG/rollback_$1" 2>&1; }
@@ -43,7 +46,7 @@ snapshot() {
     union all select key || value::text from public.platform_settings
     union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2> "$ZLOG/snapshot_err") || h=
   # a failed snapshot never matches anything, so a broken fingerprint query can't pass as an exact restore
-  [[ "$h" =~ ^[0-9a-f]{32}$ ]] && echo "$h" || { echo "SNAPSHOT_FAILED $(date +%s%N) $RANDOM: $(grep -m1 ERROR "$ZLOG/snapshot_err")"; return 1; }
+  [[ "$h" =~ ^[0-9a-f]{32}$ ]] && echo "$h" || { echo "SNAPSHOT_FAILED $(date +%s%N) $RANDOM"; kill -USR1 "$ZMAIN"; return 1; }
 }
 U=d1000000-0000-0000-0000-0000000000
 # people: 01 owner A, 02 admin A, 03 manager A, 04 staff A, 05 viewer A, 06 owner B, 07 platform owner, 08 support admin
