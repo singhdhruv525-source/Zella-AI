@@ -37,6 +37,8 @@ def md5(db, sig):
 
 
 def recreate(src, dst):
+    if src == dst:
+        raise SystemExit(f'{src} is both the base and the scratch copy; pick another base database')
     psql('postgres', f"select pg_terminate_backend(pid) from pg_stat_activity where datname in ('{src}', '{dst}') and pid <> pg_backend_pid()")
     psql('postgres', f'drop database if exists "{dst}"')
     psql('postgres', f'create database "{dst}" template "{src}"')
@@ -153,6 +155,8 @@ if __name__ == '__main__':
     base = sys.argv[1]
     if not re.match(r'^z[a-z0-9_]{1,40}$', base) or base.startswith('zella_ui'):
         raise SystemExit('a test database name (z..., lower case) only')
+    if base == 'zdt_gen_tmp':
+        raise SystemExit('zdt_gen_tmp is the scratch copy; pick another base database')
     here = os.path.dirname(os.path.abspath(__file__))
     only = sys.argv[2:]
     for f in sorted(os.listdir(here)):

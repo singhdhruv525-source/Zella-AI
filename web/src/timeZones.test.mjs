@@ -26,7 +26,7 @@ test("F6: 01:30 on 7 Nov 2027 happens twice in New York: the second one, EST (th
   assert.equal(iso(zonedDateTime("2027-11-07", "02:30", "America/New_York")), "2027-11-07T07:30Z");
 });
 
-import { addDays, dayRangeOf, daysBackStart, formatCalendarDate, formatInstant, setViewerZone, yourTime, zoneAbbr, zoneDay, zoneMidnight } from "./lib/time.js";
+import { addDays, dayRangeOf, daysBackStart, formatCalendarDate, formatInstant, setScreenZone, setViewerZone, subscribeZones, yourTime, zoneVersion, zoneAbbr, zoneDay, zoneMidnight } from "./lib/time.js";
 import { exportCsv } from "./csvExport.js";
 
 test("F11: a date-only value (an invoice due day, a custom Date field) is never shown a day early", () => {
@@ -58,6 +58,30 @@ test("AA23: 'your time' beside a business time only when the viewer's clock read
   setViewerZone(null);
 });
 
+test("AA23: the viewer's own day is named when it isn't the business's", () => {
+  setViewerZone("America/New_York");
+  assert.equal(yourTime("2027-03-15T02:00:00Z", "UTC"), "10:00 PM on Mar 14 your time");   // Mar 15 in UTC
+  assert.equal(yourTime("2027-03-15T13:00:00Z", "UTC"), "9:00 AM your time");             // the same day: no date
+  setViewerZone(null);
+});
+
+test("AA23: screens hear when the viewer's or the screen zone changes, and only then", () => {
+  let heard = 0;
+  const stop = subscribeZones(() => { heard++; });
+  const v = zoneVersion();
+  setViewerZone("America/Chicago"); setViewerZone("America/Chicago"); setScreenZone("America/Denver"); setScreenZone(null); setViewerZone(null);
+  stop();
+  setViewerZone("America/Chicago"); setViewerZone(null);
+  assert.equal(heard, 4);
+  assert.equal(zoneVersion(), v + 6);
+});
+
+test("a midnight the clocks skip: the day starts at its first instant, never in the day before", () => {
+  assert.equal(zoneMidnight("2025-09-07", "America/Santiago").toISOString(), "2025-09-07T04:00:00.000Z");
+  assert.equal(zoneMidnight("2025-09-06", "America/Santiago").toISOString(), "2025-09-06T04:00:00.000Z");
+  assert.equal(zoneMidnight("2027-11-07", "America/New_York").toISOString(), "2027-11-07T04:00:00.000Z");
+});
+
 test("F18 and F9: a business's days are 23 and 25 hours long across daylight saving", () => {
   const len = (day, zone) => (zoneMidnight(addDays(day, 1), zone) - zoneMidnight(day, zone)) / 3600000;
   assert.deepEqual(["2027-03-14", "2027-03-15", "2027-11-07"].map((d) => len(d, "America/New_York")), [23, 24, 25]);
@@ -82,6 +106,8 @@ test("F12: the CSV keeps each UTC time and adds the business's local time, the z
   const csv = exportCsv([{ id: "a1", title: "Cleaning", start_time: "2027-03-15T13:00:00+00:00", created_at: "2027-03-10T02:00:00+00:00" }], ["id", "title", "start_time", "created_at"], "America/New_York");
   assert.equal(csv.split("\n")[0], "id,title,start_time (UTC),start_time (Eastern Time New York),created_at (UTC),created_at (Eastern Time New York)");
   assert.equal(csv.split("\n")[1], "a1,Cleaning,2027-03-15T13:00:00+00:00,2027-03-15 09:00,2027-03-10T02:00:00+00:00,2027-03-09 21:00");
+  // a bare carriage return stays inside its quoted cell, so no reader starts a row (and a formula) after it
+  assert.equal(exportCsv([{ title: "Cleaning\r=1+1" }], ["title"], "America/New_York").split("\n")[1], '"Cleaning\r=1+1"');
 });
 
 test("F11: the CRM's formatDay reads a date-only value as that calendar day in every business zone", async () => {
@@ -112,4 +138,9 @@ test("F14: the lint guard refuses a date shown without a zone, and the device's 
   assert.equal(check("const d = new Date(); d.setHours(0, 0, 0, 0);").length, 1);
   assert.equal(check("const today = new Date().toISOString().slice(0, 10);").length, 1);
   assert.equal(check("const day = d.getDate(); // device zone, labelled").length, 0);
+  // a space before the parenthesis is the same call
+  assert.equal(check('const a = new Date(v).toLocaleDateString ("en-US");').length, 1);
+  assert.equal(check("const d = new Date(); d.setHours (0);").length, 1);
+  assert.equal(check("const t = new Intl.DateTimeFormat (\"en-US\", { hour: \"numeric\" });").length, 1);
+  assert.equal(check('const a = new Date(v).toLocaleDateString ("en-US", { month: "short", timeZone: tz });').length, 0);
 });

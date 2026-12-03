@@ -41,7 +41,7 @@ can turn it off in Settings › Billing › Emails).
 |---|---|---|---|---|
 | A1 | Welcome — payment received | first invoice paid | plan, amount, period, invoice PDF, what happens next | M |
 | A2 | Trial started | card saved, trial begins | trial end date, amount and date of the first charge, how to cancel | M |
-| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "we will charge card ending 4242 $X on <date>"; **payment needed**: no working card → "add a card" link | M |
+| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "your trial ends on <date and time>. After that we charge card ending 4242 $X" (the trial end is exact; Stripe charges after it, so no charge time is promised); **payment needed**: no working card → "add a card" link | M |
 | A4 | Trial converted — paid | first charge after the trial succeeds | same as the Paid email (C3) | M |
 | A5 | Trial ended without payment | trial end with no working card | service paused, "add a card to continue" | M |
 | A6 | Setup fee charged | the setup fee is paid (with the first invoice or later for a trial business) | amount, what it covers, receipt | M |

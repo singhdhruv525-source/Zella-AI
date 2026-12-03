@@ -29,7 +29,7 @@ fresh() {
 }
 FP="select md5(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text))
       from pg_proc p where p.pronamespace = 'public'::regnamespace"
-SCHEMA="select md5(string_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by 1))
+SCHEMA="select md5(string_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by c.relname, a.attname))
           from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and a.attnum > 0 and not a.attisdropped"
 CONS="select md5(string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname)) from pg_constraint where connamespace = 'public'::regnamespace"
 TRG="select md5(string_agg(tgname, ',' order by tgname)) from pg_trigger where not tgisinternal"
@@ -89,6 +89,18 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "$(q "set timezone = '$1'; select string_agg(x, ' | ' order by o) from unnest(array['refused', (timestamptz '2027-03-15 17:00Z')::text, (timestamptz '2027-03-15 17:00-07')::text, (timestamptz '2027-03-15 17:00Z')::text, 'refused', 'refused', (timestamptz '2027-03-15 17:00+05:30')::text, 'refused']) with ordinality u(x, o)")"
   t "[$1] F5: a start with its offset goes on to the booking checks (not need_info)" \
     "select public.zella_ai_booking('', '${B}3', 'book', '{\"start\": \"2027-03-15T17:00:00-07:00\", \"confirmed\": true, \"first_name\": \"Ana\", \"phone\": \"+15555550231\"}') ->> 'say' not like 'The time was not clear%'" t
+  # a party too large for the AI: no slots to copy, so the asked day's offset (test doubles: tables on, the AI seats up to 8)
+  LARGE="create or replace function public.zella_table_mode(p_business_id uuid) returns boolean language sql stable as 'select true';
+         create or replace function public.zella_max_party_ai(p_business_id uuid) returns integer language sql stable as 'select 8';"
+  t "[$1] F5: a party of 10 is told the asked day's offset to put on start (New York, 20 Mar 2027: -04:00), not to copy an empty list" \
+    "begin; $LARGE select public.zella_ai_booking('', '${B}1', 'availability', '{\"date\": \"2027-03-20\", \"party_size\": 10}') ->> 'say'; rollback" \
+    "Parties of more than 8 are arranged by the team. Ask for the preferred time on Mar 20, 2027 (for another day, call check_availability with that date), the name and a phone number, then call book_appointment with start as that date and time followed by -04:00, for example 2027-03-20T19:00:00-04:00: it is passed to the team to confirm. If the caller can't give one clear time, take a message instead. Do not say it is booked."
+  t "[$1] F5: on the day the clock changes (14 Mar 2027) a party of 10 is a message for the team, not a guessed offset" \
+    "begin; $LARGE select public.zella_ai_booking('', '${B}1', 'availability', '{\"date\": \"2027-03-14\", \"party_size\": 10}') ->> 'say' like '%The clock changes on Mar 14, 2027, so take a message%'; rollback" t
+  t "[$1] F5: the party of 10 with that start reaches the team as a request at 19:00 New York time" \
+    "begin; $LARGE create temp table lp on commit drop as select public.zella_ai_booking('', '${B}1', 'book', '{\"start\": \"2027-03-20T19:00:00-04:00\", \"party_size\": 10, \"confirmed\": true, \"first_name\": \"Ana\", \"phone\": \"+15555550211\"}') r;
+       select (r ->> 'status') || ' ' || to_char(a.start_time at time zone 'America/New_York', 'MM-DD HH24:MI') from lp join public.appointments a on a.id = (r ->> 'appointment_id')::uuid; rollback" \
+    "requested 03-20 19:00"
   t "[$1] F5: the words helper (AA27): 'Feb 1, 2027 at 9:00 AM, Chicago time'; a date alone 'Feb 1, 2027'" \
     "select public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago') || ' / ' || public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago', false)" \
     "Feb 1, 2027 at 9:00 AM, Chicago time / Feb 1, 2027"
@@ -140,6 +152,28 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F6: a picked 02:30 on 14 Mar (doesn't exist) is 03:30 EDT, never 01:30 EST; the repeated 01:30 on 7 Nov is the second one, EST (the stated choice, the same in the browser)" \
     "select to_char(public.zella_business_moment('${B}1', timestamp '2027-03-14 02:30') at time zone 'UTC', 'HH24:MI') || ' ' || to_char(public.zella_business_moment('${B}1', timestamp '2027-11-07 01:30') at time zone 'UTC', 'HH24:MI')" \
     "07:30 06:30"
+  NYSLOTS="select string_agg(to_char(slot_start at time zone 'UTC', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}1', timestamptz '2027-11-07 04:00+00', timestamptz '2027-11-07 09:00+00'"
+  t "[$1] F6: fall back, New York open 00:00 to 03:00 on Sunday 7 Nov: four hours of 30-minute slots, both 01:00s (the slot from the first 01:30 to the second 01:00 stopped the search)" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 0, '00:00', '03:00'); $NYSLOTS, 30, null, 30, 20); rollback" \
+    "04:00 04:30 05:00 05:30 06:00 06:30 07:00 07:30"
+  t "[$1] F6: fall back, New York open from 09:00: the hour from the first 01:00 to the second 01:00 is not offered (it was, as an empty wall-clock range)" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 0, '09:00', '17:00'); select count(*) from public.zella_available_slots('${B}1', timestamptz '2027-11-07 05:00+00', timestamptz '2027-11-07 05:00+00', 60, null, 30, 20); rollback" 0
+  t "[$1] F6: fall back, New York Saturday 22:00 to 01:15: closed at the first 01:45, open again at the second 01:00 (06:00Z), not next Saturday" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 6, '22:00', '01:15');
+     select (public.zella_business_open('${B}1', timestamptz '2027-11-07 05:45+00') ->> 'open') || ' ' || to_char((public.zella_business_open('${B}1', timestamptz '2027-11-07 05:45+00') ->> 'next_open')::timestamptz at time zone 'UTC', 'MM-DD HH24:MI')
+            || ' ' || (public.zella_business_open('${B}1', timestamptz '2027-11-07 06:10+00') ->> 'open'); rollback" \
+    "false 11-07 06:00 true"
+  t "[$1] F6: a slot search past 400 days still finds the first opening (every day in the window is read)" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 1, '09:00', '10:00');
+     insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}1', date '2027-01-01', date '2028-03-01', 'Long closure');
+     select to_char(min(slot_start) at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI') from public.zella_available_slots('${B}1', timestamptz '2027-01-01 05:00+00', timestamptz '2028-03-31 05:00+00', 60, null, 60, 1); rollback" \
+    "2028-03-06 09:00"
+  [ "$(as 7 "select public.zella_save_business_hours('${B}7', '[{\"weekday\": 6, \"opens\": \"24:00\", \"closes\": \"23:59\"}]')")" = CLOSES_BEFORE_OPENS ] \
+    && ok "[$1] F6: opening at 24:00 leaves no time and is refused" || bad "[$1] F6 opens 24:00: $(as 7 "select public.zella_save_business_hours('${B}7', '[{\"weekday\": 6, \"opens\": \"24:00\", \"closes\": \"23:59\"}]')")"
+  t "[$1] F6: the table refuses an opening at 24:00 too; 00:00 to 23:59 still stores" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 2, '00:00', '23:59'); do \$\$ begin insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 3, '24:00', '23:59'); raise exception 'STORED';
+     exception when check_violation then raise exception 'REFUSED'; end \$\$; rollback" \
+    REFUSED
 
   # ---- F3, F7, F8, F10: money and account dates on the business's clock
   LA="'America/Los_Angeles'"; WORDS="'Mon FMDD, YYYY \"at\" FMHH12:MI AM'"
@@ -156,6 +190,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select (data ->> 'renewDate') = to_char(s.current_period_end at time zone 'Pacific/Honolulu', $WORDS) || ', Honolulu time'
               and to_char(s.current_period_end at time zone 'Pacific/Honolulu', 'DD') <> to_char(s.current_period_end at time zone 'UTC', 'DD')
        from public.billing_email_intents i join public.subscriptions s on s.business_id = i.business_id where i.business_id = '${B}5' and i.code = 'B1'" t
+  t "[$1] F3: the trial notice gives the trial's end exactly and promises no charge time: the card is charged after that" \
+    "select count(*) from pg_proc where proname = 'zella_stripe_on_customer_subscription_trial_will_end' and prosrc like '%Your saved card is charged after that, unless you cancel before.%' and prosrc not like '%charged then%'" 1
   for f in zella_billing_email_invoice_trg zella_billing_email_pack_trg zella_stripe_on_customer_subscription_trial_will_end zella_stripe_on_payment_intent_succeeded; do
     t "[$1] F3: $f writes its dates on the business's clock, American style (no UTC date left)" \
       "select count(*) from pg_proc where proname = '$f' and prosrc ~ 'zella_when_words' and prosrc !~ 'at time zone ''UTC''' and prosrc !~ 'FMDD Mon'" 1
@@ -232,6 +268,9 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   q "update public.businesses set timezone = 'America/Denver' where id = '${B}2'" > /dev/null
   t "[$1] F21: when Chicago moves to Denver, its coming appointments follow; the past one keeps the zone it happened in" \
     "select string_agg(title || '=' || timezone, ' ' order by title) from public.appointments where business_id = '${B}2' and title in ('Future', 'Past')" "Future=America/Denver Past=America/Chicago"
+  t "[$1] F21: a past appointment moved to the future while the business is in Denver takes Denver (the moved notice reads it)" \
+    "update public.appointments set start_time = now() + interval '40 days', end_time = now() + interval '40 days 30 minutes', status = 'scheduled' where id = 'da000000-0000-0000-0000-000000000022';
+     select timezone from public.appointments where id = 'da000000-0000-0000-0000-000000000022'" America/Denver
   q "update public.businesses set timezone = 'America/Chicago' where id = '${B}2'" > /dev/null
   t "[$1] F22: the double-booking note names the business's time, not UTC" \
     "select count(*) from pg_proc where proname = 'zella_appointment_conflict_guard' and prosrc ~ 'zella_when_words\(now\(\), public.zella_subject_time_zone\(new.business_id, null\)\)' and prosrc !~ ' UTC'" 1
@@ -240,6 +279,9 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F23: a day limit of 2 in Los Angeles: 15:00 and 23:30 PST on the 11th count together (UTC's day turned at 16:00), the third is refused, 00:30 on the 12th starts again" \
     "select '$(for x in '2027-01-11 23:00' '2027-01-12 07:30' '2027-01-12 07:40' '2027-01-12 08:30'; do q "set ztest.now = '$x+00'; select public.zella_rate_limit_day('dt-test', 2, '${B}3')"; done | paste -sd' ')'" \
     "t t f t"
+  t "[$1] F23: a zone change during the business's day keeps the day's count (Los Angeles to Denver, still 11 Jan in both)" \
+    "select '$( (q "set ztest.now = '2027-01-11 23:00+00'; select public.zella_rate_limit_day('dt-zone', 1, '${B}3')"; q "update public.businesses set timezone = 'America/Denver' where id = '${B}3'"; q "set ztest.now = '2027-01-11 23:10+00'; select public.zella_rate_limit_day('dt-zone', 1, '${B}3')"; q "update public.businesses set timezone = 'America/Los_Angeles' where id = '${B}3'") | grep . | paste -sd' ')'" \
+    "t f"
   t "[$1] F23: inviting and re-sending count the 60 a day on the business's day" \
     "select count(*) from pg_proc where proname in ('zella_invite_staff', 'zella_resend_invitation') and prosrc ~ 'zella_rate_limit_day' and prosrc !~ '86400'" 2
 
@@ -267,8 +309,12 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select count(*) from pg_proc where proname = 'zella_check_business_moments' and prosrc ~ 'zella_local_words\(v_since::timestamp, b.tz, false\)'" 1
 
   PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
-    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_auto_reload_spent','zella_appointment_timezone_trg','zella_business_timezone_follow_trg','zella_rate_limit_day','zella_profile_timezone_trg') and has_function_privilege(r, p.oid, 'execute')")
+    and p.proname in ('zella_zone_place','zella_local_words','zella_when_words','zella_offset_instant','zella_open_ranges','zella_wall_instants','zella_auto_reload_spent','zella_appointment_timezone_trg','zella_business_timezone_follow_trg','zella_rate_limit_day','zella_profile_timezone_trg') and has_function_privilege(r, p.oid, 'execute')")
   [ "$PRIV" = 0 ] && ok "[$1] signed-in and signed-out callers can run none of the new functions (SEC-7)" || bad "[$1] execute grants: $PRIV"
+  t "[$1] F4: zella_replace_calendar_busy checks no membership, so only service_role may run it (the trust boundary in its header; TEN-3, SEC-7)" \
+    "select string_agg(r || '=' || has_function_privilege(r, 'public.zella_replace_calendar_busy(uuid,jsonb)', 'execute'), ' ' order by r)
+       from unnest(array['anon', 'authenticated', 'public', 'service_role']) r" \
+    "anon=false authenticated=false public=false service_role=true"
 }
 
 behavior UTC

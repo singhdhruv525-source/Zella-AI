@@ -31,12 +31,18 @@ export function deviceZone() {
 
 let viewer = null;
 let screen = null;
+// Screens that already show times render again when either zone changes (lib/useZones.js subscribes).
+let version = 0;
+const listeners = new Set();
+const changed = () => { version++; for (const fn of [...listeners]) fn(); };
+export function subscribeZones(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export const zoneVersion = () => version;
 // The person's own display zone (profiles.display_timezone, AA23); null or unknown follows the device.
-export function setViewerZone(zone) { viewer = isZone(zone) ? zone : null; }
+export function setViewerZone(zone) { const next = isZone(zone) ? zone : null; if (next !== viewer) { viewer = next; changed(); } }
 export const viewerZone = () => viewer || deviceZone();
 export const viewerZoneIsChosen = () => !!viewer;
 // The zone settings and similar screens show while a business is open; null when none (the platform admin).
-export function setScreenZone(zone) { screen = isZone(zone) ? zone : null; }
+export function setScreenZone(zone) { const next = isZone(zone) ? zone : null; if (next !== screen) { screen = next; changed(); } }
 export const screenZone = () => screen || viewerZone();
 
 const toDate = (value) => {
@@ -76,13 +82,16 @@ export function formatInstant(value, zone, { style = "datetime", label = false, 
   return mine ? `${withLabel}, ${mine}` : withLabel;
 }
 
-// The viewer's own time for a moment shown on another clock, or "" when the two clocks read the same (AA23).
+// The viewer's own time for a moment shown on another clock, or "" when the two clocks read the same (AA23). When the
+// viewer's calendar day differs it is named: "10:00 PM on Mar 14 your time".
 export function yourTime(value, zone) {
   const d = toDate(value);
   const mine = viewerZone();
   if (!d || !isZone(zone) || !isZone(mine)) return "";
   const same = fmt(zone, { ...STYLES.time, ...STYLES.day }).format(d) === fmt(mine, { ...STYLES.time, ...STYLES.day }).format(d);
-  return same ? "" : `${plain(fmt(mine, STYLES.time).format(d))} your time`;
+  if (same) return "";
+  const day = zoneDay(d, zone) === zoneDay(d, mine) ? "" : ` on ${plain(fmt(mine, STYLES.monthDay).format(d))}`;
+  return `${plain(fmt(mine, STYLES.time).format(d))}${day} your time`;
 }
 
 // A calendar day with no time ("2027-03-15"): never shifted by any zone (F11). style as above: "date", "day",
@@ -105,9 +114,11 @@ export function zoneMidnight(day, zone) {
       .formatToParts(new Date(t)).map((x) => [x.type, x.value]));
     return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
   };
-  let t = guess - offset(guess);
-  t = guess - offset(t);
-  return new Date(t);
+  const first = guess - offset(guess);
+  const second = guess - offset(first);
+  // a midnight the clocks skip (Santiago, 7 Sep 2025): the second correction lands on the day before, so the first
+  // instant of the day is the first correction
+  return new Date(zoneDay(second, zone) === day ? second : first);
 }
 
 // "YYYY-MM-DD" of a moment on a zone's clock.

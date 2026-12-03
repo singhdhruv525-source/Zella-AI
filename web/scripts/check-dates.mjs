@@ -17,7 +17,7 @@ const rootArg = process.argv.indexOf("--root");
 const ROOT = rootArg > 0 ? process.argv[rootArg + 1] : new URL("../src", import.meta.url).pathname;
 const ALLOWED = new Set(["lib/time.js"]);
 const DATE_OPTS = /\b(month|day|hour|minute|year|weekday|dateStyle|timeStyle|second)\b/;
-const DEVICE = /\.(get|set)(Hours|Date|Day|Month|FullYear|Minutes)\(|\.getTimezoneOffset\(/g;
+const DEVICE = /\.(get|set)(Hours|Date|Day|Month|FullYear|Minutes)\s*\(|\.getTimezoneOffset\s*\(/g;
 
 function files(dir) {
   return readdirSync(dir).flatMap((n) => {
@@ -45,7 +45,7 @@ export function check(src) {
   const found = [];
   const line = (i) => text.slice(0, i).split("\n").length;
   const optedOut = (i) => text.split("\n")[line(i) - 1].includes("device zone, labelled");
-  for (const m of text.matchAll(/\b(toLocaleDateString|toLocaleTimeString|toLocaleString)\(|\bIntl\.DateTimeFormat\(/g)) {
+  for (const m of text.matchAll(/\b(toLocaleDateString|toLocaleTimeString|toLocaleString)\s*\(|\bIntl\.DateTimeFormat\s*\(/g)) {
     const a = args(text, m.index + m[0].length - 1);
     const name = m[1] ?? "Intl.DateTimeFormat";
     if (/timeZone\b/.test(a) || optedOut(m.index)) continue;
@@ -56,7 +56,7 @@ export function check(src) {
     if (!optedOut(m.index)) found.push({ line: line(m.index), what: "today as the UTC date" });
   }
   for (const m of text.matchAll(DEVICE)) {
-    if (!optedOut(m.index)) found.push({ line: line(m.index), what: `the device's clock (${m[0].slice(1, -1)})` });
+    if (!optedOut(m.index)) found.push({ line: line(m.index), what: `the device's clock (${m[0].slice(1).replace(/\s*\($/, "")})` });
   }
   return found;
 }

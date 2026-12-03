@@ -1,5 +1,6 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
 import { formatInstant, setScreenZone, setViewerZone } from "./lib/time";
+import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
@@ -118,6 +119,7 @@ function Blocked({ workspace, onSignOut, signOutError }) {
  * failed checks show an unavailable or stale-count notice with a retry action.
  */
 function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackName, onSignOut, signOutError, onReload, base = "/app", navPreview, invites }) {
+  useZones();   // times on screen follow the profile's zone once it loads (AA23)
   const path = usePath();
   const route = readPage(path, base);
   const page = route.key;

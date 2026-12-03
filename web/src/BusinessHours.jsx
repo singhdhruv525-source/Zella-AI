@@ -17,7 +17,7 @@ export const SAY = {
   BAD_TIMEZONE: "Choose a time zone from the list.",
   BAD_HOURS: "Check the opening and closing times.",
   CLOSES_BEFORE_OPENS: "The closing time can't be the same as the opening time. A closing time earlier than the opening time means the next morning.",
-  HOURS_OVERLAP: "Two time ranges on the same day overlap.",
+  HOURS_OVERLAP: "Two time ranges overlap. Check ranges that continue into the next day.",
   BAD_DATES: "Check the dates: the last day can't be before the first, and at most a year apart.",
   IN_THE_PAST: "That date has already passed.",
   NO_PHONE: "Add your mobile number under My account first.",

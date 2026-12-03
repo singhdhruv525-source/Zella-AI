@@ -1,6 +1,6 @@
 -- Undoes sql/zella_overnight_hours.sql: puts back zella_available_slots, zella_business_open and
--- zella_save_business_hours exactly as they were, drops zella_open_ranges and the check business_hours_not_empty, and
--- puts back business_hours_check (closes > opens). Refuses (ROLLBACK_BLOCKED) while any business has hours past
+-- zella_save_business_hours exactly as they were, drops zella_open_ranges, zella_wall_instants and the check
+-- business_hours_not_empty, and puts back business_hours_check (closes > opens). Refuses (ROLLBACK_BLOCKED) while any business has hours past
 -- midnight stored, since the old check can't hold them and no row is deleted (DB-4): the owner changes those hours
 -- first. Refuses (ROLLBACK_DRIFT) when a function has changed since. Safe to run twice.
 begin;
@@ -14,12 +14,13 @@ end $$;
 do $$
 declare s text;
   replaced constant jsonb := '{
-    "public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)": "e2765f525483d80b9dafdab0ce605e56",
-    "public.zella_business_open(uuid,timestamp with time zone)": "2826c2b72ed7b81c4dadd8356ac3703b",
-    "public.zella_save_business_hours(uuid,jsonb)": "0c59af67fe0319ded71d677705663c9d"
+    "public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)": "f81b99a3ebb23e30e28f793204eebaf9",
+    "public.zella_business_open(uuid,timestamp with time zone)": "944902b226a421eef42ffa5053ceccc1",
+    "public.zella_save_business_hours(uuid,jsonb)": "63f9a7910e57a68f24add0aff2546963"
 }';
   added constant jsonb := '{
-    "public.zella_open_ranges(uuid,date,date)": "223d1282203cd11d59ebb41e51b52e9c"
+    "public.zella_wall_instants(tsrange,text)": "af4ea0605ce88493cef40e83c728ed7f",
+    "public.zella_open_ranges(uuid,date,date)": "c4651fb4f79fe19adeea72a211e93163"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop
@@ -226,6 +227,7 @@ begin
 end $function$;
 
 drop function if exists public.zella_open_ranges(uuid, date, date);
+drop function if exists public.zella_wall_instants(tsrange, text);
 alter table public.business_hours drop constraint if exists business_hours_not_empty;
 do $$
 begin

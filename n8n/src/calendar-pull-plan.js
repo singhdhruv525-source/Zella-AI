@@ -5,7 +5,7 @@ if (!c || !c.connection_id || !c.refresh_token || !c.calendar_id) return { json:
 if (provider === 'outlook') {
   const MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appointment_id';
   const where = String(c.calendar_id) === 'primary' ? 'me/calendarView' : 'me/calendars/' + encodeURIComponent(String(c.calendar_id)) + '/calendarView';
-  const q = new URLSearchParams({ startDateTime: c.from, endDateTime: c.to, $top: '250', $select: 'id,showAs,isCancelled,isAllDay,start,end',
+  const q = new URLSearchParams({ startDateTime: c.from, endDateTime: c.to, $top: '250', $select: 'id,showAs,isCancelled,isAllDay,start,end,originalStartTimeZone,originalEndTimeZone',
     $expand: "singleValueExtendedProperties($filter=id eq '" + MS_PROP + "')" });
   return { json: { connection_id: c.connection_id, provider, token_form: { refresh_token: String(c.refresh_token) },
     url: 'https://graph.microsoft.com/v1.0/' + where + '?' + q.toString(), prefer: 'outlook.timezone="UTC"' } };

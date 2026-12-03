@@ -130,7 +130,8 @@ Deno.test("Brain tools: a start without Z or an offset is refused, so it is neve
   const starts = ["2027-03-15T17:00:00", "2027-03-15 17:00", "2027-03-15T17:00:00.000", "2027-03-15T17:00:00Z", "2027-03-15T17:00:00-07:00", "2027-03-15T17:00:00+0530"];
   const p = plan(toolMsg(starts.map((start, i) => ({ id: "o" + i, name: "book_appointment", arguments: { start } }))));
   if (p.kind !== "tools") throw new Error("not tools");
-  eq(p.calls.map((c) => c.kind === "invalid" && /offset/.test(c.why ?? "")), [true, true, true, false, false, false], "only times with Z or an offset pass");
+  eq(p.calls.slice(0, 3).map((c) => c.kind === "invalid" && /offset/.test(c.why ?? "")), [true, true, true], "a time without Z or an offset is refused for it");
+  eq(p.calls.slice(3).map((c) => [c.kind, (c.record?.p_args as Record<string, unknown> | undefined)?.start]), starts.slice(3).map((s) => ["brain", s]), "a time with Z or an offset reaches the booking planner unchanged");
 });
 Deno.test("Brain tools: replies keep the id and name, hide the transfer number, pass screening, and fail safely", () => {
   const ok = brainToolReply("check_availability", "a", true, { status: "slots", say: "Offer.", slots: [{ say: "Mon 9", start: "s", secret: 1 }] });

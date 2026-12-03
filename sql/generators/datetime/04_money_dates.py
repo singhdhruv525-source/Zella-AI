@@ -63,8 +63,8 @@ REPLACED = [
         ("'date', to_char(now() at time zone 'UTC', 'FMDD Mon YYYY')", f"'date', public.zella_when_words(now(), {TZ}, false)"),
     ]),
     ('public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)', [
-        ("to_char(to_timestamp((o ->> 'trial_end')::double precision) at time zone 'UTC', 'FMMonth FMDD')",
-         "public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null))"),
+        ("to_char(to_timestamp((o ->> 'trial_end')::double precision) at time zone 'UTC', 'FMMonth FMDD') || '. Your saved card is charged then, unless you cancel before.'",
+         "public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. Your saved card is charged after that, unless you cancel before.'"),
     ]),
     ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', [
         ("to_char(per.period_end at time zone 'UTC', 'FMMonth FMDD')",

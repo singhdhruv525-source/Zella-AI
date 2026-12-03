@@ -49,7 +49,7 @@ declare s text;
     ],
     "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": [
         "4117094051bffaf3c64c131a44216db6",
-        "4fb7b06a9463c97b9ed9a617ca16fa9c"
+        "65f8aeeb6daba163e3fba33a86ea7443"
     ],
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": [
         "e7a39b17547fe5eefda25aa12c7fc0d2",
@@ -208,7 +208,7 @@ begin
   if l.stripe_id is null then raise exception 'WAITING: subscription % is not linked yet', o ->> 'id'; end if;
   if o ->> 'status' is distinct from 'trialing' or o ->> 'trial_end' is null then return 'ignored'; end if;
   perform public.zella_notify_owners(l.business_id, 'trial_ending', 'Your trial ends soon',
-    'Your trial ends on ' || public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. Your saved card is charged then, unless you cancel before.', 'info', 'settings');
+    'Your trial ends on ' || public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. Your saved card is charged after that, unless you cancel before.', 'info', 'settings');
   update public.billing_events set business_id = l.business_id where id = e.id;
   return 'applied';
 end $function$;

@@ -6,12 +6,15 @@
 --       was keyed on the UTC date;
 --   F23 the 60 invitations a day limit restarted at UTC midnight (19:00 EST).
 --
---   zella_appointment_timezone_trg (trigger zella_appointment_timezone, before insert on appointments): a new
---     appointment carries its business's zone (zella_subject_time_zone, the one lookup)
+--   zella_appointment_timezone_trg (trigger zella_appointment_timezone, before insert on appointments and before an
+--     update of start_time): a new or moved appointment carries its business's current zone (zella_subject_time_zone,
+--     the one lookup), so the "moved" notice never reads a zone the business has left
 --   zella_business_timezone_follow_trg (trigger zella_business_timezone_follow, after its time zone changes): the
 --     business's appointments from now on carry the new zone; past ones keep the zone they happened in
 --   zella_rate_limit_day(key, max, business): a limit per business day, from local midnight to local midnight (23 and
---     25 hour days exact); its counter row is kept until a day after the day ends
+--     25 hour days exact); one counter per business day, whatever the zone: a zone change during the day keeps the
+--     day's count. Its row is stamped two UTC days after the date, after that day has ended in every zone, so
+--     zella_rate_limit's clean-up (rows a day old) keeps it until a day after
 -- Replaced (each must be exactly the version of production plus sql/zella_business_clock.sql, or this file's; else
 -- VERSION_MISMATCH and nothing changes, DB-3):
 --   zella_appointment_conflict_guard   "(Dec 2, 2026 at 11:05 AM, Los Angeles time)"
@@ -44,9 +47,9 @@ declare s text;
     ]
 }';
   added constant jsonb := '{
-    "public.zella_appointment_timezone_trg()": "81de30eae4a4474012c3447bbd48b2f4",
+    "public.zella_appointment_timezone_trg()": "d8f120b378dc216440bf052d9d32dc42",
     "public.zella_business_timezone_follow_trg()": "2bdf349e2d91a8dc91a2268c0bb54546",
-    "public.zella_rate_limit_day(text,integer,uuid)": "954392867e0f86ab0d0138025a84114e"
+    "public.zella_rate_limit_day(text,integer,uuid)": "4825b695bb666296f765286fce590d02"
 }';
 begin
   if to_regprocedure('public.zella_when_words(timestamptz,text,boolean)') is null then
@@ -69,11 +72,12 @@ end $$;
 create or replace function public.zella_appointment_timezone_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if tg_op = 'UPDATE' and new.start_time is not distinct from old.start_time then return new; end if;
   new.timezone := coalesce(public.zella_subject_time_zone(new.business_id, null), new.timezone);
   return new;
 end $$;
 drop trigger if exists zella_appointment_timezone on public.appointments;
-create trigger zella_appointment_timezone before insert on public.appointments
+create trigger zella_appointment_timezone before insert or update of start_time on public.appointments
   for each row execute function public.zella_appointment_timezone_trg();
 
 create or replace function public.zella_business_timezone_follow_trg() returns trigger
@@ -91,12 +95,11 @@ create trigger zella_business_timezone_follow after update of timezone on public
 -- ---- F23: a limit per business day (local midnight to local midnight)
 create or replace function public.zella_rate_limit_day(p_key text, p_max integer, p_business uuid) returns boolean
 language plpgsql security definer set search_path = public as $$
-declare v_day date := public.zella_business_today(p_business); v_end timestamptz; h integer;
+declare v_day date := public.zella_business_today(p_business); h integer;
 begin
-  -- the counter row is stamped with the day's END, so zella_rate_limit's clean-up (rows a day old) never removes it
-  -- before a 25 hour day is over
-  v_end := public.zella_business_moment(p_business, (v_day + 1)::timestamp);
-  insert into public.rate_limits as r (key, window_start, hits) values (left(p_key || ':' || v_day::text, 200), v_end, 1)
+  -- one counter per business date: the stamp comes from the date alone (two UTC days on, after the day has ended in
+  -- every zone), so a zone change keeps the count and zella_rate_limit's clean-up (rows a day old) keeps the row
+  insert into public.rate_limits as r (key, window_start, hits) values (left(p_key || ':' || v_day::text, 200), (v_day + 2)::timestamp at time zone 'UTC', 1)
     on conflict (key, window_start) do update set hits = r.hits + 1 returning hits into h;
   return h <= p_max;
 end $$;

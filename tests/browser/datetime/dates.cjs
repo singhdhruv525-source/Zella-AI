@@ -66,7 +66,7 @@ async function signIn(p, email) {
     // Today: the business's Sunday 14 Mar, its 21:00 visit today, Monday's 09:00 not
     const today = await p.locator("main").innerText();
     check(`[${tag}] Today shows the business's Sunday 14 Mar, with the 21:00 visit`, /Evening check/.test(today) && !/Morning cleaning/.test(today), today.slice(0, 400));
-    if (viewer !== biz) check(`[${tag}] Today: the visit's time has the viewer's own time beside it (AA23)`, /9:00 PM[\s\S]{0,40}\d{1,2}:00 [AP]M your time/.test(today), today.match(/9:00 PM[^\n]*/)?.[0]);
+    if (viewer !== biz) check(`[${tag}] Today: the visit's time has the viewer's own time beside it (AA23)`, /9:00 PM[\s\S]{0,40}\d{1,2}:00 [AP]M( on [A-Z][a-z]{2} \d{1,2})? your time/.test(today), today.match(/9:00 PM[^\n]*/)?.[0]);
     if (viewer === "America/Los_Angeles") await p.screenshot({ path: `${SHOTS}/today-${viewer.split("/")[1]}-1280.png`, fullPage: true });
     // Money: the invoice due day is 15 Mar, never the 14th (F11)
     await p.goto(APP + "/app/money"); await p.waitForTimeout(2500);
@@ -119,5 +119,7 @@ async function signIn(p, email) {
   }
   await browser.close();
   console.log(out.join("\n"));
-  console.log(`${out.filter((l) => l.startsWith("PASS")).length} passed, ${out.filter((l) => l.startsWith("FAIL")).length} failed`);
+  const failed = out.filter((l) => l.startsWith("FAIL")).length;
+  console.log(`${out.filter((l) => l.startsWith("PASS")).length} passed, ${failed} failed`);
+  if (failed) process.exitCode = 1;
 })();

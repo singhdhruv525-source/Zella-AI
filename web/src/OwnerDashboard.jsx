@@ -30,6 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import { setScreenZone, setViewerZone } from "./lib/time";
+import { useZones } from "./lib/useZones";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
 import { STAGE_OPTIONS } from "./businessList";
 import { navigate, segments, usePath } from "./router";
@@ -112,6 +113,7 @@ const loadAdminAccess = () => callOwnerFunction("me_admin");
 const pathFor = (label) => NAVIGATION.find((n) => n.label === label)?.path ?? "/";
 
 export default function OwnerDashboard({ onSignOut }) {
+  useZones();   // times on screen follow the profile's zone once it loads (AA23)
   const path = usePath();
   // Permissions first: nothing below loads or shows protected data before they have (see the note further down).
   const { access, retry: retryAccess } = useAdminAccess(loadAdminAccess, supabase.auth);

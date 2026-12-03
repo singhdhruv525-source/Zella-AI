@@ -120,7 +120,7 @@ function YourTimeZone({ zone }) {
   return (
     <div className="zs-grid">
       <Field label="Your time zone" hint={`Shown as "your time" next to a business's time when they differ. It never changes a business's hours or days. ${saved ? "" : `Now: this device's, ${zoneName(device)}.`}`} full>
-        <select value={value ? "chosen" : "device"} disabled={state.busy} onChange={(e) => { if (e.target.value === "device") { setValue(""); save(""); } else setValue(saved || device); }}>
+        <select value={value ? "chosen" : "device"} disabled={state.busy} onChange={(e) => { if (e.target.value === "device") { setValue(""); save(""); } else { setValue(saved || device); if (!saved) save(device); } }}>
           <option value="device">Follow this device</option>
           <option value="chosen">Choose a time zone</option>
         </select>

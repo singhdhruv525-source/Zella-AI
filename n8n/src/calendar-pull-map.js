@@ -26,6 +26,24 @@ if (marker) {
     if (state.seen.includes(next) || next === state.url) throw new Error();
   } catch { return fail(name + '_bad_pagination', false); }
 }
+// The day an all-day event's midnight belongs to, from its UTC time: Tokyo's 15 Mar 2027 is 14 Mar 15:00 UTC. An IANA
+// zone gives the day exactly. A Windows zone name ("Tokyo Standard Time") can't be read here, so the UTC time of day
+// decides: a midnight from UTC-12 to UTC+14 falls between 10:00 UTC the day before and 12:00 UTC the same day, so
+// before 10:00 is the same day, after 12:00 the next; between them only the zones west of UTC-10 keep the same day.
+function allDayDate(utc, zone) {
+  const t = Date.parse(String(utc).slice(0, 19) + 'Z');
+  if (!Number.isFinite(t)) return null;
+  if (typeof zone === 'string' && zone) {
+    try {
+      const d = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    } catch {}
+  }
+  const tod = ((t % 86400000) + 86400000) % 86400000, H = 3600000;
+  const west = /hawai|aleutian|dateline|utc-1[0-2]/i.test(String(zone || ''));
+  const next = tod > 12 * H || (tod >= 10 * H && !west);
+  return new Date(t - tod + (next ? 86400000 : 0)).toISOString().slice(0, 10);
+}
 const events = [];
 for (const e of list) {
   if (!e || typeof e.id !== 'string') continue;
@@ -34,8 +52,12 @@ for (const e of list) {
     if (Array.isArray(e.singleValueExtendedProperties) && e.singleValueExtendedProperties.some((p) => p && p.value)) continue;
     if (!e.start || !e.end || typeof e.start.dateTime !== 'string' || typeof e.end.dateTime !== 'string') continue;
     // with Prefer: outlook.timezone="UTC" the times come back in UTC, without a zone suffix. An all-day event is its
-    // days: the database turns them into the business's own midnights (F4), never UTC ones.
-    if (e.isAllDay) events.push({ id: e.id, start: e.start.dateTime.slice(0, 10), end: e.end.dateTime.slice(0, 10), all_day: true });
+    // days: the database turns them into the business's own midnights (F4), never UTC ones. Graph moves an all-day
+    // event's midnights from the zone it was made in to UTC, so its days are read back in that zone first.
+    if (e.isAllDay) {
+      const start = allDayDate(e.start.dateTime, e.originalStartTimeZone), end = allDayDate(e.end.dateTime, e.originalEndTimeZone || e.originalStartTimeZone);
+      if (start && end) events.push({ id: e.id, start, end, all_day: true });
+    }
     else events.push({ id: e.id, start: e.start.dateTime.slice(0, 19) + 'Z', end: e.end.dateTime.slice(0, 19) + 'Z', all_day: false });
     continue;
   }

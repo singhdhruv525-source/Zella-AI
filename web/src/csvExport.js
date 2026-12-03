@@ -8,7 +8,7 @@ const TIME_COLUMN = /(_at|_time)$/;
 const cell = (v) => {
   let s = v === null || v === undefined ? "" : String(v);
   if (/^[=+\-@]/.test(s)) s = `'${s}`;   // stops spreadsheets running it as a formula
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;   // a bare CR can start a row in some readers
 };
 
 export function exportCsv(rows, columns, zone) {

@@ -9,7 +9,11 @@ HEADER = r"""
 -- old shape (all_day with UTC midnights, from an n8n not yet updated) is read as its day the same way.
 -- Replaced (must be exactly the version of sql/zella_review_sql_fixes.sql, or this file's; else VERSION_MISMATCH
 -- and nothing changes, DB-3): zella_replace_calendar_busy. Timed events are kept exactly as before.
--- Who: no grant changes. Needs sql/zella_business_clock.sql. Safe to run twice. Verify: an all-day event's
+-- Who: no grant changes. Trust boundary: zella_replace_calendar_busy runs as its owner and checks no membership; it
+-- trusts its caller, so only service_role (the n8n Calendar Sync worker, which takes the connection id from
+-- zella_claim_calendar_pulls) may run it, and anon, authenticated and public may not (TEN-3, SEC-7; tests/datetime/run.sh
+-- checks these grants). Granting it to a signed-in role would need a membership check on the connection's business
+-- first. Needs sql/zella_business_clock.sql. Safe to run twice. Verify: an all-day event's
 -- blocked_times row starts at the business's local midnight. Needs the owner's approval before it is applied to
 -- production (NN-4); calendar sync is switched off (calendar_sync_live). Ship n8n/src/calendar-pull-map.js with it.
 -- Rollback: sql/rollback/zella_calendar_all_day_rollback.sql (rows already stored are not changed; the next refresh

@@ -65,8 +65,8 @@ function Allowance({ a }) {
 export function BusinessCallingUsage({ w }) {
   const [page, setPage] = useState(0);
   const r = useRange(w.timezone, () => setPage(0));
-  const summary = useAsync(() => (r.range ? rpc("zella_call_usage_summary", { p_business_id: w.id, ...r.range }) : Promise.resolve(null)), [w.id, r.from, r.to]);
-  const rows = useAsync(() => (r.range ? rpc("zella_call_usage_records", { p_business_id: w.id, ...r.range, p_limit: PAGE, p_offset: page * PAGE }) : Promise.resolve(null)), [w.id, r.from, r.to, page]);
+  const summary = useAsync(() => (r.range ? rpc("zella_call_usage_summary", { p_business_id: w.id, ...r.range }) : Promise.resolve(null)), [w.id, w.timezone, r.from, r.to]);
+  const rows = useAsync(() => (r.range ? rpc("zella_call_usage_records", { p_business_id: w.id, ...r.range, p_limit: PAGE, p_offset: page * PAGE }) : Promise.resolve(null)), [w.id, w.timezone, r.from, r.to, page]);
   return (
     <>
       <Card title="Calling usage" sub={`AI call time from your call records, counted once per call. Days and times are ${zoneName(w.timezone)}.`}>

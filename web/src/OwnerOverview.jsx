@@ -75,8 +75,6 @@ function staleNote(r) {
   return `The latest refresh failed. Showing what loaded at ${at}.`;
 }
 
-const timeZone = viewerZone();   // the person's own zone (AA23)
-
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
 // (the server refuses the writes anyway).
 // onOpenIndustry: opens the Businesses list filtered to one industry, or null when this admin may not open that page.
@@ -150,7 +148,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <LoadNotice r={r} what="the overview" />
 
-      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
+      <GreetingBand date={shownAt} timeZone={viewerZone()} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
 
       <div className="owner-stat-grid owner-stat-grid--five sp-kpis">
         <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />

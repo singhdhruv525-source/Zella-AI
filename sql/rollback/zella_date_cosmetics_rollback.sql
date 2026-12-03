@@ -14,9 +14,9 @@ declare s text;
     "public.zella_resend_invitation(uuid)": "a0c7a9e4e89dbbe930f0b1a1aa41781b"
 }';
   added constant jsonb := '{
-    "public.zella_appointment_timezone_trg()": "81de30eae4a4474012c3447bbd48b2f4",
+    "public.zella_appointment_timezone_trg()": "d8f120b378dc216440bf052d9d32dc42",
     "public.zella_business_timezone_follow_trg()": "2bdf349e2d91a8dc91a2268c0bb54546",
-    "public.zella_rate_limit_day(text,integer,uuid)": "954392867e0f86ab0d0138025a84114e"
+    "public.zella_rate_limit_day(text,integer,uuid)": "4825b695bb666296f765286fce590d02"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

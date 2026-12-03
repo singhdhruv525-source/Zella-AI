@@ -828,6 +828,24 @@ test('outlook: busy times skip cancelled, free and Zella-made events; refused to
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_fatal, true);
   assert.equal(map({ statusCode: 401, body: {} }).error.p_error, 'microsoft_401');
 });
+test('outlook: an all-day event keeps its own days, read back from the zone it was made in (Graph sends its midnights in UTC)', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  assert.ok(decodeURIComponent(p.url).includes('originalStartTimeZone,originalEndTimeZone'));
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000' }, end: { dateTime: end + '.0000000' } });
+  assert.deepEqual(map([
+    ev('tokyo', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'Asia/Tokyo'),
+    ev('tokyo-win', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'Tokyo Standard Time'),
+    ev('ny-win', '2027-03-15T04:00:00', '2027-03-16T04:00:00', 'Eastern Standard Time'),
+    ev('honolulu-win', '2027-03-15T10:00:00', '2027-03-16T10:00:00', 'Hawaiian Standard Time'),
+    ev('auckland-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'New Zealand Standard Time'),
+    ev('utc', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'UTC'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['tokyo', '2027-03-15', '2027-03-16'], ['tokyo-win', '2027-03-15', '2027-03-16'], ['ny-win', '2027-03-15', '2027-03-16'],
+    ['honolulu-win', '2027-03-15', '2027-03-16'], ['auckland-win', '2027-03-15', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
+  ]);
+});
 test('outlook: the workflow sends Microsoft items to Microsoft\'s token box and Google\'s to Google\'s', () => {
   const w = JSON.parse(readFileSync(new URL('./workflows/zella-calendar-sync.json', import.meta.url), 'utf8'));
   const names = w.nodes.map((n) => n.name);

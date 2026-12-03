@@ -14,7 +14,10 @@
 --   zella_brain_prompt        adds "TODAY": the business's date and time from zella_business_local_now (its zone
 --                             through zella_subject_time_zone, the one zone lookup), built per call (AI-10)
 --   zella_ai_booking, zella_ai_manage_booking   read `start` with zella_offset_instant: without an offset the answer
---                             is need_info ("The time was not clear"), never a guess
+--                             is need_info ("The time was not clear"), never a guess. A party too large for the AI
+--                             gets no slots to copy, so check_availability tells the receptionist the asked day's offset
+--                             ("start as that date and time followed by -04:00"); on a day the clock changes, a message
+--                             for the team instead
 -- Who: no grant changes; the four new functions are server only (SEC-7). Needs sql/zella_business_clock.sql.
 -- Safe to run twice. Verify: select public.zella_brain_prompt(<business>) shows "- It is <day>, <date> at <time>".
 -- Needs the owner's approval before it is applied to production (NN-4); deploy the receptionist's tool check
@@ -27,11 +30,11 @@ declare s text;
   replaced constant jsonb := '{
     "public.zella_brain_prompt(uuid)": [
         "87466ed3ae42a7f4767fbcae7de238c0",
-        "d987875ee783ca9a78319f5e8716adb0"
+        "6aac0e92976d52543935ef60d43b52fe"
     ],
     "public.zella_ai_booking(text,uuid,text,jsonb)": [
         "3241f334d1adcdbad549a465e3c57e6e",
-        "24d5a85edd8bd8e574009e5a28bed541"
+        "1dc1ce8c15c4698fee1c9097d039aa63"
     ],
     "public.zella_ai_manage_booking(text,uuid,text,jsonb)": [
         "4e44bde81572948e1df7dc516f1c8e14",
@@ -98,7 +101,7 @@ begin
   v_tz := public.zella_subject_time_zone(p_business_id, null);
   v_now := public.zella_business_local_now(p_business_id);
   t := t || E'\nTODAY\n- It is ' || to_char(v_now, 'FMDay') || ', ' || public.zella_local_words(v_now, v_tz) || E'.\n'
-         || E'- "Today", "tomorrow" and days of the week mean this business''s days. Give check_availability dates as YYYY-MM-DD for those days, and give start exactly as check_availability returned it.\n';
+         || E'- "Today", "tomorrow" and days of the week mean this business''s days. Give check_availability dates as YYYY-MM-DD for those days, and give start exactly as check_availability returned it (for a large party, as its instruction says).\n';
   select string_agg('- ' || message, E'\n' order by created_at) into n
     from public.live_notices where business_id = p_business_id and cleared_at is null and ends_at > now();
   if n is not null then
@@ -120,7 +123,7 @@ declare
   v_call_biz uuid; v_call_phone text; v_biz uuid; v_tz text;
   v_dur integer; v_from timestamptz; v_to timestamptz; v_day date; v_days integer; v_slots jsonb;
   v_start timestamptz; v_title text; v_first text; v_last text; v_phone text; v_email text; v_notes text;
-  v_lead jsonb; v_cust uuid; v_appt uuid; v_err text; v_when text; v_book_rules jsonb; v_notice integer; v_ahead integer; v_window integer; v_tables boolean; v_party integer; v_pref jsonb;
+  v_lead jsonb; v_cust uuid; v_appt uuid; v_err text; v_when text; v_book_rules jsonb; v_notice integer; v_ahead integer; v_window integer; v_tables boolean; v_party integer; v_pref jsonb; v_off interval; v_offtxt text;
 begin
   if nullif(p_provider_call_id, '') is not null then
     select c.business_id, c.from_number into v_call_biz, v_call_phone from public.calls c where c.external_call_id = p_provider_call_id limit 1;
@@ -148,8 +151,22 @@ begin
       return jsonb_build_object('ok', false, 'status', 'need_info', 'say', 'Ask how many people the reservation is for, then try again with party_size.');
     end if;
     if p_action = 'availability' and v_party > public.zella_max_party_ai(v_biz) then
+      -- no slots to copy, so start is the asked day's time with that day's offset (F5); a day the clock changes on
+      -- has no single offset, so a message instead
+      begin v_day := nullif(v_args ->> 'date', '')::date; exception when others then v_day := null; end;
+      v_day := greatest(coalesce(v_day, (now() at time zone v_tz)::date), (now() at time zone v_tz)::date);
+      v_off := ((v_day::timestamp at time zone v_tz) at time zone v_tz) - ((v_day::timestamp at time zone v_tz) at time zone 'UTC');
+      if v_off is distinct from ((((v_day + 1)::timestamp at time zone v_tz) at time zone v_tz) - (((v_day + 1)::timestamp at time zone v_tz) at time zone 'UTC')) then
+        return jsonb_build_object('ok', true, 'status', 'large_party', 'slots', '[]'::jsonb, 'say',
+          'Parties of more than ' || public.zella_max_party_ai(v_biz) || ' are arranged by the team. The clock changes on ' || public.zella_local_words(v_day::timestamp, v_tz, false)
+          || ', so take a message with the preferred time, the name and a phone number for the team instead of booking. Do not say it is booked.');
+      end if;
+      v_offtxt := case when v_off < interval '0' then '-' else '+' end || to_char(case when v_off < interval '0' then -v_off else v_off end, 'HH24:MI');
       return jsonb_build_object('ok', true, 'status', 'large_party', 'slots', '[]'::jsonb, 'say',
-        'Parties of more than ' || public.zella_max_party_ai(v_biz) || ' are arranged by the team. Ask for the preferred day and time, the name and a phone number, then call book_appointment with that time: it is passed to the team to confirm. Do not say it is booked.');
+        'Parties of more than ' || public.zella_max_party_ai(v_biz) || ' are arranged by the team. Ask for the preferred time on ' || public.zella_local_words(v_day::timestamp, v_tz, false)
+        || ' (for another day, call check_availability with that date), the name and a phone number, then call book_appointment with start as that date and time followed by '
+        || v_offtxt || ', for example ' || to_char(v_day, 'YYYY-MM-DD') || 'T19:00:00' || v_offtxt
+        || ': it is passed to the team to confirm. If the caller can''t give one clear time, take a message instead. Do not say it is booked.');
     end if;
     v_pref := public.zella_seating_pref(v_biz, v_args ->> 'seating');
   end if;
