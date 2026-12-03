@@ -48,10 +48,10 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       const noFwd = forms.findIndex((f) => f.num === "forward" && !f.fwd.trim());
       if (noFwd >= 0) throw new Error(`Location ${noFwd + 2} forwards its own number: add that number. Nothing was changed for it.`);
       if (reason.trim().length < 3) throw new Error("Add what the business asked for. Nothing was changed.");
-      // the names held before the save: open locations and pending paid requests (a request read that is refused
-      // leaves requests out, so a lost request answer is then not known to be saved and stays for a retry)
-      const names = async (l) => { const rq = await api.requests(businessId).catch(() => null); return l ? [...(l.items ?? []).filter((x) => stateOf(x) !== "closed").map((x) => x.name), ...pendingNames(rq)] : null; };
-      const taken = (await names(list)) ?? [];
+      // the names held: open locations and pending paid requests, or null when either read failed. With no complete
+      // list from before the save, a failure is never counted as saved: the form stays for a retry
+      const names = async (l) => { const rq = await api.requests(businessId).catch(() => null); return l && rq ? [...(l.items ?? []).filter((x) => stateOf(x) !== "closed").map((x) => x.name), ...pendingNames(rq)] : null; };
+      const taken = await names(list);
       const r = await addLocations(forms, {
         add: (f) => api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
           f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim()),

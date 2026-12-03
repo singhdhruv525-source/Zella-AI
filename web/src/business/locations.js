@@ -497,9 +497,12 @@ export const pendingNames = (requests) => (Array.isArray(requests?.items) ? requ
 // Adds each form in order (add), stopping at the first refusal. A failure is checked against the names held after it
 // (read: open locations and pending requests, or null when they can't be read): a form whose name only it can have
 // added counts as saved. taken: the names held before the save; each form added joins them, so a second form with the
-// same name is the server's real refusal, never counted as saved. Returns { done: [{ form, result, saved }], failed, error }.
+// same name is the server's real refusal, never counted as saved. taken null: the names before the save aren't fully
+// known (a read failed), so no failure is ever counted as saved; the form stays for a retry.
+// Returns { done: [{ form, result, saved }], failed, error }.
 export async function addLocations(forms, { add, read, taken = [] }) {
-  const held = [...taken];
+  const known = Array.isArray(taken);
+  const held = known ? [...taken] : [];
   const done = [];
   for (const form of forms) {
     try {
@@ -507,7 +510,8 @@ export async function addLocations(forms, { add, read, taken = [] }) {
       done.push({ form, result });
       held.push(form.name);
     } catch (error) {
-      const after = await read().catch(() => null);
+      const now = await read().catch(() => null);   // read again either way, so the screen shows what is saved now
+      const after = known ? now : null;
       if (savedByName(form, held, after)) { done.push({ form, saved: true }); held.push(form.name); continue; }
       return { done, failed: form, error };
     }

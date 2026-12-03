@@ -422,3 +422,17 @@ test("the wizard's Locations step: an answer missing a field it relies on is una
   assert.equal(locationsStepState({ feature_on: false }, { all_locations: 1 }), "off", "switch off, one location: a full answer");
   assert.equal(locationsStepState({ feature_on: true, most: 1 }, { all_locations: 1 }), "off");
 });
+
+test("adding locations: with no complete list from before the save, a lost answer is never counted as saved", async () => {
+  const { addLocations } = await import("../src/business/locations.js");
+  // the requests read before the save failed (taken: null); a pending request already held the name, so the add was
+  // refused; the read after works and shows that old request: it is not this save, so the form stays for a retry
+  const refused = async () => { throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); };
+  const r = await addLocations([{ name: "Eastside" }], { add: refused, read: async () => ["Main", "Eastside"], taken: null });
+  assert.equal(r.failed?.name, "Eastside");
+  assert.equal(r.done.length, 0);
+  assert.equal(r.error.code, "LOCATION_NAME_TAKEN");
+  // the page passes null when either read before the save failed
+  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /const rq = await api\.requests\(businessId\)\.catch\(\(\) => null\); return l && rq \?/);
+});
