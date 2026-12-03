@@ -29,7 +29,8 @@
 --     zella_check_data_rights_due ("Due Mon DD" in the business's zone), zella_remind_reconnects (all 08:00 local),
 --     zella_remind_integrations and zella_send_gap_reports (Monday 08:00 local), zella_post_weekly_reviews (Monday
 --     00:00 local, so it covers the business's own Monday-to-Sunday week); a business acts once a day (or week), as
---     before, only in a different hour
+--     before, only in a different hour; the integration reminder is sent once per the business's own week (not "none
+--     in the last 7 days", which skipped a week when the clocks changed)
 --   zella_store_lookup_begin         also returns the business's time zone, so the receptionist says the day an order
 --                                    was placed as the business counts it (voice-rules/orders.ts; audit row 46)
 --   zella_performance_review         "the last N days" counts local calendar days (exact across daylight saving)
@@ -157,7 +158,7 @@ declare s text;
     ],
     "public.zella_remind_integrations()": [
         "f716717553685b88b465d62202662405",
-        "fa99b2d2aea4c96d8433c29e0ed89a39"
+        "8a95c3d2575c89820b32915a5543b378"
     ],
     "public.zella_store_lookup_begin(text,uuid,text,text)": [
         "206660100666d54cd9e02ebd93c5fddf",
@@ -1096,7 +1097,8 @@ begin
     if not exists (select 1 from public.business_phone_numbers p where p.business_id = b.id and p.status = 'active') then v_missing := array_append(v_missing, 'a phone number for your assistant'::text); end if;
     if not exists (select 1 from public.calendar_connections c where c.business_id = b.id and c.status = 'active') then v_missing := array_append(v_missing, 'your calendar'::text); end if;
     continue when cardinality(v_missing) = 0;
-    continue when exists (select 1 from public.staff_notifications where business_id = b.id and kind = 'integration_reminder' and created_at > now() - interval '7 days');
+    continue when exists (select 1 from public.staff_notifications where business_id = b.id and kind = 'integration_reminder'   -- once per local week
+                            and created_at >= public.zella_business_moment(b.id, date_trunc('week', public.zella_business_local_now(b.id))));
     perform public.zella_notify_owners(b.id, 'integration_reminder', 'Connect ' || array_to_string(v_missing, ' and '), 'Zella Voice works best when these are connected. Open Settings to finish.', 'info', 'settings');
     n := n + 1;
   end loop;
