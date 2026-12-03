@@ -538,7 +538,7 @@ These must never happen:
 
 ```mermaid
 flowchart LR
-  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> L[Location changes] --> ACT[Active configuration]
+  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> L[Location changes] --> R[Record changes] --> ACT[Active configuration]
 ```
 
 A location uses the business's setting unless that setting is changed for the location; a change at one location
@@ -2177,7 +2177,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Retention of call recordings and transcripts (D-13, D-27) | **90 days**, deleted automatically; the UI, the docs and the privacy policy say the same. The job is real and scheduled, behind the purge switch, off. | `sql/zella_privacy_retention.sql` |
 | Privacy policy and terms | Drafted for owner and legal review, naming every processor; linked from both sign in pages; the owner accepts both during onboarding (recorded server side). | `sql/zella_privacy_retention.sql`, `/privacy`, `/terms` |
 | AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. | `sql/zella_call_disclosure.sql` |
-| Account deletion (REQ-PRV-01) | The owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
+| Account deletion (REQ-PRV-01) | The business owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
 
 ### 23.2 Still open
 
@@ -2221,7 +2221,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Decisions given in chat (24 Nov) | Written into this document (and the rulebook when it is a rule) in the same pull request as the work that implements them; a decision with no code change goes in its own docs pull request straight away; always logged in `docs/MEMORY.md` with its date (`AGT-9`). Audit of the chat: `docs/OWNER_DECISIONS_AUDIT.md` | `AGT-9` |
 | CodeRabbit findings (25 Nov) | Claude fixes every finding itself, requests a new review, and merges only when every merge condition holds | `docs/MEMORY.md` §1, `NN-5` |
 | Full review before merge (25 Nov) | "Make sure coderabbit review everything": the last review before a merge is a full review of the final head ("@coderabbitai full review"), not an incremental one | `docs/MEMORY.md` §1 and §5, `NN-5` |
-| Limits and caps (25 Nov) | Zella Voice admins set every plan limit and cap at Create Business and can change them later; the owner may choose a lower monthly spending limit and what happens at the limit, never above the plan | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44 |
+| Limits and caps (25 Nov) | Zella Voice admins set every plan limit and cap at Create Business and can change them later; the business owner may choose a lower monthly spending limit and what happens at the limit, never above the plan | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44 |
 | Silent callers (25 Nov) | After 1 minute with no voice the receptionist ends the call politely | REQ-VOX-13, `AI-24` |
 | Urgent texts (25 Nov) | Always on for team members; only the business owner changes who receives them | §28, REQ-CRM-23 |
 | CRM polish (25 Nov) | The owner approved 26 polish changes to the CRM Today page ("yes to whole CRM"): polish only, Glass, the dock, the picture palette and the Zella Voice brand kept; no feature, section or order changes; Today's subtitle is the date, with the business name on a second, quieter line (revised the same day: no "A · B" meta line); the motion changes (no lift, bounce, spring, shine or ripple; one easing curve) apply to every CRM page; the admin dashboard does not change. List in `docs/DESIGN_SYSTEM.md` (CRM polish) and `docs/ZELLA_COPY_CHANGELOG.md` | `web/src/styles/crm-polish.css`, `web/src/BusinessToday.jsx`, `AGT-9` |
