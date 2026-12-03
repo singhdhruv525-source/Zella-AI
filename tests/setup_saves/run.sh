@@ -1,8 +1,11 @@
 #!/bin/bash
 # The setup wizard's nine saves, each one database transaction (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026):
 #   zella_setup_save_business / _owner / _operations / _team / _receptionist / _integrations / _spam / _automations /
-#   _terminology   authorize first (businesses.manage and a two step sign in), write the step's data, record the step's
-#                  saved marker in setup_data.saved_steps and write the audit row, all or nothing
+#   _terminology   server only (the edge function checks the admin's session, businesses.manage and the two step
+#                  sign in, then calls them with the service key and the admin as p_actor); each re-checks that p_actor
+#                  is an active admin with businesses.manage, writes the step's data, records the step's saved marker in
+#                  setup_data.saved_steps and writes the audit row, all or nothing (owner decision, 3 Dec 2026)
+#   sql/zella_setup_actor.sql   the inner audit writers name that admin (zella.actor) when there is no signed in user
 #   zella_setup_live_sync   after a save commits: the transfer and fallback numbers and the language reach the live
 #                           receptionist (server only); a failure is only a warning for the save
 # Who may run them, that a failure after the data write leaves nothing saved, that data, marker and audit commit in one
@@ -19,12 +22,26 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_setup_saves.sql"; RB="$REPO/sql/rollback/zella_setup_saves_rollback.sql"
-[ -f "$F" ] && [ -f "$RB" ] || { echo "FAIL the migration and its rollback exist"; echo "1 failed"; exit 1; }
+FA="$REPO/sql/zella_setup_actor.sql"; RBA="$REPO/sql/rollback/zella_setup_actor_rollback.sql"
+[ -f "$F" ] && [ -f "$RB" ] && [ -f "$FA" ] && [ -f "$RBA" ] || { echo "FAIL the migrations and their rollbacks exist"; echo "1 failed"; exit 1; }
 q "truncate public.industries cascade" > /dev/null 2>&1
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
 STEPS="business owner operations team receptionist integrations spam automations terminology"
 fns() { q "select count(*) from pg_proc where proname like 'zella\_setup\_save\_%' or proname in ('zella_setup_live_sync','zella_setup_transfer_patch','zella_setup_fallback_patch','zella_setup_automation_status')"; }
-ALL_FNS=17   # nine saves, live sync, three rules, the four helpers (_authorize, _as_server, _done, _mark)
+ALL_FNS=16   # nine saves, live sync, three rules, the three helpers (_authorize, _done, _mark)
+
+# ---- the actor fallback (sql/zella_setup_actor.sql): apply twice, roll back twice, apply; it comes first (a prerequisite)
+ACTOR_FNS="'zella_request_actor','zella_audit_privileged','zella_set_report_schedule','zella_knowledge_version_log','zella_knowledge_guard'"
+adefs() { q "select md5(string_agg(pg_get_functiondef(p.oid), '|' order by p.proname)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($ACTOR_FNS)"; }
+ORIG=$(adefs)
+"${P[@]}" -f "$FA" > /dev/null && [ "$(q "select count(*) from pg_proc where proname = 'zella_request_actor'")" = 1 ] && ok "actor fallback applies" || { bad "actor apply: $("${P[@]}" -f "$FA" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+AFTER_A=$(adefs)
+"${P[@]}" -f "$FA" > /dev/null && [ "$(adefs)" = "$AFTER_A" ] && ok "actor fallback applies again" || bad "actor second apply"
+"${P[@]}" -f "$RBA" > /dev/null && [ "$(adefs)" = "$ORIG" ] && ok "actor rollback restores the four functions exactly and drops the helper" || bad "actor rollback"
+"${P[@]}" -f "$RBA" > /dev/null && [ "$(adefs)" = "$ORIG" ] && ok "actor rollback runs twice" || bad "actor second rollback"
+[ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'VERSION_MISMATCH: a prerequisite')" -ge 1 ] && [ "$(fns)" = 0 ] && ok "the saves refuse to apply without the actor fallback" || bad "saves without actor fallback: $(fns)"
+"${P[@]}" -f "$FA" > /dev/null && [ "$(adefs)" = "$AFTER_A" ] && ok "actor fallback applies again after its rollback" || bad "actor re-apply"
+[ "$(q "select has_function_privilege('authenticated', 'public.zella_request_actor()', 'execute')::text || has_function_privilege('anon', 'public.zella_request_actor()', 'execute')::text")" = falsefalse ] && ok "the actor helper is server only" || bad "actor helper grants"
 
 # ---- apply, again, roll back, again, apply again (DB-2, DB-4)
 [ "$(fns)" = 0 ] || bad "a clean database to start with: $(fns)"
@@ -38,11 +55,12 @@ FLAGS=$(q "select string_agg(distinct p.prosecdef::text || array_to_string(p.pro
 GRANTS=$(q "select string_agg(p.proname || '=' || has_function_privilege('authenticated', p.oid, 'execute')::text || '/' || has_function_privilege('anon', p.oid, 'execute')::text, ' ' order by p.proname)
   from pg_proc p where p.proname like 'zella\_setup\_%' and (p.proname like 'zella\_setup\_save\_%' or p.proname in ('zella_setup_live_sync','zella_setup_transfer_patch','zella_setup_fallback_patch','zella_setup_automation_status'))")
 EXPECT=""
-for s in $STEPS; do EXPECT="$EXPECT zella_setup_save_$s=true/false"; done
-for s in _as_server _authorize _done _mark; do EXPECT="$EXPECT zella_setup_save$s=false/false"; done
+for s in $STEPS; do EXPECT="$EXPECT zella_setup_save_$s=false/false"; done
+for s in _authorize _done _mark; do EXPECT="$EXPECT zella_setup_save$s=false/false"; done
 EXPECT="$EXPECT zella_setup_live_sync=false/false zella_setup_transfer_patch=false/false zella_setup_fallback_patch=false/false zella_setup_automation_status=false/false"
 [ "$(echo $GRANTS | tr ' ' '\n' | sort | tr '\n' ' ')" = "$(echo $EXPECT | tr ' ' '\n' | sort | tr '\n' ' ')" ] \
-  && ok "signed in admins may call the nine saves; helpers, rules and the live sync are server only; signed out nobody (SEC-6, SEC-7)" || bad "grants: $GRANTS"
+  && ok "no signed in user, admin or not, may call a save, a helper, a rule or the live sync; signed out nobody (SEC-6, SEC-7)" || bad "grants: $GRANTS"
+[ "$(q "select bool_and(has_function_privilege('service_role', p.oid, 'execute')) from pg_proc p where p.proname like 'zella\\_setup\\_save\\_%' and p.proname not in ('zella_setup_save_authorize','zella_setup_save_done','zella_setup_save_mark')")" = t ] && ok "the nine saves are granted to the server (service role)" || bad "service role grants"
 [ "$(q "select bool_and(has_function_privilege('service_role', 'public.zella_setup_live_sync(uuid)', 'execute'))")" = t ] && ok "the live sync runs for the server" || bad "live sync grant"
 
 # ---- people: 1 a Zella Voice owner, 2 a support admin without businesses.manage, 3 business A's owner (a member, not an
@@ -50,10 +68,15 @@ EXPECT="$EXPECT zella_setup_live_sync=false/false zella_setup_transfer_patch=fal
 U=c7000000-0000-0000-0000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1','admin@saves.test',now()), ('${U}2','support@saves.test',now()),
    ('${U}3','owner@saves.test',now()), ('${U}4','someone@saves.test',now()), ('${U}5','viewer@saves.test',now())" > /dev/null
-q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin'), ('${U}5','read_only_admin')" > /dev/null
+q "insert into auth.users (id, email, invited_at) values ('${U}6','gone@saves.test',now()), ('${U}7','manager@saves.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','support_admin'), ('${U}5','read_only_admin'), ('${U}6','zella_owner'), ('${U}7','support_admin')" > /dev/null
+q "update public.platform_admins set is_active = false where user_id = '${U}6'" > /dev/null   # 6: an admin no longer active
 q "insert into public.profiles (id) values ('${U}1') on conflict do nothing" > /dev/null   # every admin has a profile (automations.created_by)
 q "delete from public.platform_role_permissions where role in ('support_admin','read_only_admin');
    insert into public.platform_role_permissions (role, permission) values ('support_admin','support.manage'), ('read_only_admin','businesses.view')" > /dev/null
+# srv <sql>: runs as the server (the edge function's service key); prints the answer, or the error code
+srv() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true); set local role service_role; $1; commit;" 2>&1 \
+  | grep -v '^{"role"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
 # as <user digit> <sql> [aal]: runs as that signed in person; prints the answer, or the error code
 as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', '${3:-aal2}')::text, true);
   set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
@@ -62,7 +85,7 @@ CTX="'{\"ip\":\"203.0.113.7\",\"user_agent\":\"setup-saves-test\"}'::jsonb"
 # ---- two dental drafts: A (the one being set up) and B (the other tenant), each with a receptionist
 DEN=$(q "select id from public.industries where slug='dental'"); SAL=$(q "select id from public.industries where slug='beauty-salon'")
 mk() { local b a; b=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data, timezone) values ('$1', '$DEN', 'owner_setup', '{}'::jsonb, 'America/New_York') returning id" | head -1)
-  a=$(q "insert into public.ai_agents (business_id, name, agent_type, status) values ('$b', 'Receptionist', 'receptionist', 'paused') returning id" | head -1)
+  a=$(q "insert into public.ai_agents (business_id, name, agent_type, status, is_default) values ('$b', 'Receptionist', 'receptionist', 'paused', true) returning id" | head -1)
   q "insert into public.ai_agent_configs (agent_id, business_id, personality, knowledge_base, escalation_rules, voice_config) values ('$a', '$b', 'friendly', '{\"about\":\"About $1\"}', '{}', '{\"language\":\"en-US\"}')" > /dev/null
   echo "$b"; }
 BA=$(mk 'Alpha Dental'); BB=$(mk 'Beta Dental')
@@ -81,6 +104,7 @@ snap() { q "select md5(concat_ws('|',
   (select string_agg(row(a.name, a.status, a.trigger_config)::text, ',' order by a.name) from public.automations a where a.business_id = '$1'),
   (select string_agg(row(r.enabled, r.local_hour)::text, ',') from public.business_report_schedules r where r.business_id = '$1'),
   (select count(*) from public.audit_logs l where l.business_id = '$1')))"; }
+T0=$(q "select clock_timestamp()")   # rows before this are the fixtures' own (written as postgres, no admin)
 marker() { q "select coalesce(setup_data -> 'saved_steps' ->> '$2', '-') from public.businesses where id = '$1'"; }
 
 # each step's request, as the edge function sends it (validated and built there; BE-1)
@@ -116,22 +140,26 @@ declare -A ACT=([business]=business.updated [owner]=owner.saved [operations]=bus
 # the saved-step marker each save records (spam shares Phone and integrations; terminology is the CRM step)
 declare -A MK=([business]=business [owner]=owner [operations]=operations [team]=team [receptionist]=receptionist [integrations]=integrations
   [spam]=integrations [automations]=automations [terminology]=crm)
-call() { if [ "$1" = business ]; then echo "select public.zella_setup_save_business('$2', ${IN[business]}, null, $CTX)"; else echo "select public.zella_setup_save_$1('$2', ${IN[$1]}, $CTX)"; fi; }
+# call <step> <business> [actor digit]: the save as the edge function makes it, for that admin (1 by default)
+call() { local a="'${U}${3:-1}'"; [ "${3:-1}" = none ] && a=null; [ "${3:-1}" = stranger ] && a="'c7eeeeee-0000-4000-8000-000000000000'"
+  if [ "$1" = business ]; then echo "select public.zella_setup_save_business($a, '$2', ${IN[business]}, null, $CTX)"; else echo "select public.zella_setup_save_$1($a, '$2', ${IN[$1]}, $CTX)"; fi; }
 
 # ---- who may save (TEN-3, TEN-7, SEC-9): every step, every wrong caller refused, nothing changed
 BEFORE_A=$(snap "$BA")
 for s in $STEPS; do
-  R="$(as 2 "$(call $s "$BA")")/$(as 3 "$(call $s "$BA")")/$(as 4 "$(call $s "$BA")")/$(as 5 "$(call $s "$BA")")/$(as 1 "$(call $s "$BA")" aal1)"
-  [ "$R" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/MFA_REQUIRED" ] && ok "$s: refused without businesses.manage (support admin, the business's own owner, a user, a read only admin) and without a two step sign in" || bad "$s refusals: $R"
+  R="$(srv "$(call $s "$BA" 2)")/$(srv "$(call $s "$BA" 3)")/$(srv "$(call $s "$BA" 4)")/$(srv "$(call $s "$BA" 5)")/$(srv "$(call $s "$BA" 6)")/$(srv "$(call $s "$BA" none)")/$(srv "$(call $s "$BA" stranger)")"
+  [ "$R" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] \
+    && ok "$s: a forged actor is refused (support admin, the business's own owner, a user, a read only admin, an inactive admin, none, a stranger)" || bad "$s refusals: $R"
+  [ "$(as 1 "$(call $s "$BA")")" = permission ] && ok "$s: a signed in admin can't call it directly (server only)" || bad "$s direct call: $(as 1 "$(call $s "$BA")")"
 done
 [ "$(snap "$BA")" = "$BEFORE_A" ] && ok "the refused saves changed nothing" || bad "a refused save wrote"
-[ "$(as 1 "select public.zella_setup_save_spam('c7ffffff-0000-0000-0000-000000000000', ${IN[spam]}, $CTX)")" = NOT_FOUND ] && ok "an unknown business: NOT_FOUND" || bad "unknown business"
+[ "$(srv "select public.zella_setup_save_spam('${U}1', 'c7ffffff-0000-0000-0000-000000000000', ${IN[spam]}, $CTX)")" = NOT_FOUND ] && ok "an unknown business: NOT_FOUND" || bad "unknown business"
 
 # ---- a failure after the data write leaves nothing saved: the audit row is the last write, made to fail
 q "create function public.zt_audit_down() returns trigger language plpgsql as \$\$ begin raise exception 'zt audit down'; end \$\$;
    create trigger zt_audit_down before insert on public.audit_logs for each row when (new.business_id = '$BA'::uuid) execute function public.zt_audit_down()" > /dev/null
 for s in $STEPS; do
-  R=$(as 1 "$(call $s "$BA")")
+  R=$(srv "$(call $s "$BA")")
   [ "$(snap "$BA")" = "$BEFORE_A" ] && [ "$(marker "$BA" ${MK[$s]})" = - ] && ok "$s: an audit write that fails undoes the data and the marker too (nothing saved)" || bad "$s half saved: $R"
 done
 q "drop trigger zt_audit_down on public.audit_logs; drop function public.zt_audit_down()" > /dev/null
@@ -139,7 +167,7 @@ q "drop trigger zt_audit_down on public.audit_logs; drop function public.zt_audi
 # ---- each save: data, marker and audit row, written by one transaction (the same xmin)
 BEFORE_B=$(snap "$BB")
 for s in $STEPS; do
-  R=$(as 1 "$(call $s "$BA")")
+  R=$(srv "$(call $s "$BA")")
   TX=$(q "select count(distinct x) from (
       select b.xmin::text as x from public.businesses b where b.id = '$BA'
       union all select (select l.xmin::text from public.audit_logs l where l.business_id = '$BA' and l.action = '${ACT[$s]}' order by l.created_at desc limit 1)) t")
@@ -173,26 +201,94 @@ KEYS=$(q "select string_agg(k, ',' order by k) from jsonb_object_keys((select se
 [ "$(q "select setup_data ? 'owner' and setup_data ? 'operations' and setup_data ? 'integrations' from public.businesses where id = '$BA'")" = t ] && ok "each save merges only its own setup_data key" || bad "setup_data keys"
 
 # a retried save is safe: the same request again changes the data to the same values and records one more audit row
-AGAIN=$(snap "$BA"); as 1 "$(call team "$BA")" > /dev/null
+AGAIN=$(snap "$BA"); srv "$(call team "$BA")" > /dev/null
 [ "$(q "select count(*) from public.staff_members where business_id = '$BA' and is_active")" = 2 ] && ok "team: the same request again adds no second member (retry safe)" || bad "team retry"
 
 # ---- the first save makes the business: one creation key, one business (BIZ-14), its marker and audit with it
 KEY=c7aaaaaa-0000-4000-8000-000000000001
-NEWB=$(as 1 "select public.zella_setup_save_business(null, ${IN[business]}, '$KEY', $CTX) ->> 'businessId'")
-AGAIN=$(as 1 "select public.zella_setup_save_business(null, ${IN[business]}, '$KEY', $CTX) ->> 'businessId'")
+NEWB=$(srv "select public.zella_setup_save_business('${U}1', null, ${IN[business]}, '$KEY', $CTX) ->> 'businessId'")
+AGAIN=$(srv "select public.zella_setup_save_business('${U}1', null, jsonb_set(${IN[business]}, '{name}', '\"Renamed On Retry\"'), '$KEY', $CTX) ->> 'businessId'")
 [ -n "$NEWB" ] && [ "$NEWB" = "$AGAIN" ] && [ "$(marker "$NEWB" business)" != - ] && [ "$(q "select count(*) from public.audit_logs where business_id = '$NEWB' and action = 'business.draft_created'")" = 1 ] \
   && [ "$(q "select coalesce(setup_data ->> 'saved_steps_from', 'none') from public.businesses where id = '$NEWB'")" = none ] \
-  && ok "the first save creates the draft with its marker and audit; a retry with the same key returns it" || bad "create: $NEWB / $AGAIN"
+  && [ "$(q "select name from public.businesses where id = '$NEWB'")" = "Alpha Dental Care" ] \
+  && ok "the first save creates the draft with its marker and audit; a retry with the same key returns it without writing" || bad "create: $NEWB / $AGAIN / $(q "select name from public.businesses where id = '$NEWB'")"
+# F5: a creation key of a business past the draft stage is refused, and that business is not touched
+USED=c7aaaaaa-0000-4000-8000-0000000000bb
+q "update public.businesses set creation_key = '$USED', onboarding_status = 'active', is_active = true where id = '$BB'" > /dev/null
+B_ACTIVE=$(snap "$BB")
+[ "$(srv "select public.zella_setup_save_business('${U}1', null, ${IN[business]}, '$USED', $CTX)")" = CREATION_KEY_USED ] && [ "$(snap "$BB")" = "$B_ACTIVE" ] \
+  && ok "a creation key of a business past the draft stage is refused (CREATION_KEY_USED) and that business is untouched" || bad "creation key reuse"
+q "update public.businesses set creation_key = null, onboarding_status = 'owner_setup', is_active = false where id = '$BB'" > /dev/null
 
 # ---- refusals in words, nothing saved
 q "update public.businesses set onboarding_status = 'active' where id = '$BB'" > /dev/null
-[ "$(as 1 "select public.zella_setup_save_business('$BB', jsonb_set(${IN[business]}, '{industry_id}', to_jsonb('$SAL'::text)), null, $CTX)")" = INDUSTRY_LOCKED ] && ok "business: the industry can't change after setup is finished (INDUSTRY_LOCKED)" || bad "industry lock"
+[ "$(srv "select public.zella_setup_save_business('${U}1', '$BB', jsonb_set(${IN[business]}, '{industry_id}', to_jsonb('$SAL'::text)), null, $CTX)")" = INDUSTRY_LOCKED ] && ok "business: the industry can't change after setup is finished (INDUSTRY_LOCKED)" || bad "industry lock"
 q "update public.businesses set onboarding_status = 'owner_setup' where id = '$BB'" > /dev/null
 q "update public.business_invitations set status = 'sent' where business_id = '$BA'" > /dev/null
-[ "$(as 1 "select public.zella_setup_save_owner('$BA', '{\"name\":\"Ada\",\"email\":\"other@alpha.test\",\"phone\":\"\"}'::jsonb, $CTX)")" = INVITE_EMAIL_LOCKED ] && ok "owner: a sent invitation's email can't change here (INVITE_EMAIL_LOCKED)" || bad "invite lock"
-[ "$(as 1 "select public.zella_setup_save_owner('$BB', ${IN[owner]}, $CTX)")" = INVITE_ELSEWHERE ] && ok "owner: an email with a pending invitation for another business is refused (INVITE_ELSEWHERE)" || bad "invite elsewhere"
+[ "$(srv "select public.zella_setup_save_owner('${U}1', '$BA', '{\"name\":\"Ada\",\"email\":\"other@alpha.test\",\"phone\":\"\"}'::jsonb, $CTX)")" = INVITE_EMAIL_LOCKED ] && ok "owner: a sent invitation's email can't change here (INVITE_EMAIL_LOCKED)" || bad "invite lock"
+[ "$(srv "select public.zella_setup_save_owner('${U}1', '$BB', ${IN[owner]}, $CTX)")" = INVITE_ELSEWHERE ] && ok "owner: an email with a pending invitation for another business is refused (INVITE_ELSEWHERE)" || bad "invite elsewhere"
 NOREC=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('No Receptionist', '$DEN', 'ai_setup', '{}') returning id" | head -1)
-[ "$(as 1 "$(call receptionist "$NOREC")")/$(as 1 "$(call operations "$NOREC")")" = "NO_RECEPTIONIST/NO_RECEPTIONIST" ] && ok "receptionist and operations: a business without a receptionist is refused before anything is written" || bad "no receptionist"
+[ "$(srv "$(call receptionist "$NOREC")")/$(srv "$(call operations "$NOREC")")" = "NO_RECEPTIONIST/NO_RECEPTIONIST" ] && ok "receptionist and operations: a business without a receptionist is refused before anything is written" || bad "no receptionist"
+
+# ---- no elevation (F1): two saves in one transaction work, and the request's claims are the same after a save
+TWO=$("${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true) is null; set local role service_role;
+  select current_setting('request.jwt.claims') || '|' || coalesce(current_setting('zella.actor', true), '');
+  select public.zella_setup_save_terminology('${U}1', '$BA', ${IN[terminology]}, $CTX) is not null;
+  select public.zella_setup_save_spam('${U}1', '$BA', ${IN[spam]}, $CTX) is not null;
+  select current_setting('request.jwt.claims') || '|' || coalesce(current_setting('zella.actor', true), '') || '|' || coalesce(auth.uid()::text, 'none'); commit;" 2>&1 | tr '\n' ' ')
+[ "$TWO" = 'f {"role":"service_role"}| t t {"role":"service_role"}||none ' ] && ok "two saves in one transaction work, and the claims and the actor are the same after them (no elevation)" || bad "two saves / claims: $TWO"
+CL=$(as 1 "select current_setting('request.jwt.claims')::jsonb ->> 'sub'")
+[ "$CL" = "${U}1" ] && ok "a signed in admin's own claims are never changed by this file (nothing sets them)" || bad "claims: $CL"
+
+# ---- the inner audit writers name the admin (F2, sql/zella_setup_actor.sql)
+q "insert into public.appointments (business_id, staff_id, title, start_time, end_time, status)
+   select '$BA', id, 'Visit', now() + interval '2 days', now() + interval '2 days 30 minutes', 'scheduled' from public.staff_members where business_id = '$BA' and name = 'Ann Alpha'" > /dev/null
+REPORT=$(echo "${IN[automations]}" | sed 's/"early":false/"daily_report":{"enabled":true,"hour":8,"roles":["owner"],"period":"yesterday"},"early":false/')
+R1=$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $REPORT, $CTX) is not null")
+[ "$(q "select enabled || '/' || local_hour || '/' || coalesce(updated_by::text, 'none') from public.business_report_schedules where business_id = '$BA' and kind = 'daily_summary'")" = "true/8/${U}1" ] \
+  && [ "$(q "select string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'report_schedule_changed'")" = "${U}1" ] \
+  && ok "daily report on: saved as the server, and the schedule and its audit row name the admin" || bad "daily report: $R1 / $(q "select enabled, updated_by from public.business_report_schedules where business_id = '$BA'")"
+TEAM1=$(echo "${IN[team]}" | sed 's/{"id":"","name":"Ann Alpha"[^}]*},//')
+R2=$(srv "select public.zella_setup_save_team('${U}1', '$BA', $TEAM1, $CTX) ->> 'removed'")
+[ "$R2" -ge 1 ] 2>/dev/null && [ "$(q "select is_active from public.staff_members where business_id = '$BA' and name = 'Ann Alpha'")" = f ] \
+  && ok "the team save switches off a member who has a future appointment (the server path of the availability rules)" || bad "staff with appointment: $R2"
+srv "$(call operations "$BA")" > /dev/null; srv "$(call receptionist "$BA")" > /dev/null
+srv "$(call operations "$BA")" > /dev/null; srv "$(call receptionist "$BA")" > /dev/null
+KN=$(q "select count(*) || '/' || count(distinct source_key) || '/' || count(*) filter (where source_key is null) from public.knowledge_items where business_id = '$BA' and status <> 'archived' and source_key is not null")
+[ "${KN%%/*}" -ge 1 ] 2>/dev/null && [ "$(echo "$KN" | cut -d/ -f1)" = "$(echo "$KN" | cut -d/ -f2)" ] \
+  && ok "setup knowledge keeps its source_key and a second save adds no duplicates ($KN)" || bad "setup knowledge: $KN"
+[ "$(q "select string_agg(distinct coalesce(created_by::text, 'none'), ',') from public.knowledge_items where business_id = '$BA' and created_at > '$T0'")" = "${U}1" ] \
+  && [ "$(q "select string_agg(distinct coalesce(changed_by::text, 'none'), ',') from public.knowledge_versions where business_id = '$BA' and created_at > '$T0'")" = "${U}1" ] \
+  && ok "setup knowledge items and their versions name the admin" || bad "knowledge actor: $(q "select string_agg(distinct coalesce(created_by::text, 'none'), ',') from public.knowledge_items where business_id = '$BA'") / $(q "select string_agg(distinct coalesce(changed_by::text, 'none'), ',') from public.knowledge_versions where business_id = '$BA'")"
+PRIV=$(q "select count(*) || '/' || string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id in ('$BA', '$NEWB') and action like 'privileged%' and created_at > '$T0'")
+[ "${PRIV%%/*}" -ge 1 ] 2>/dev/null && [ "${PRIV#*/}" = "${U}1" ] \
+  && ok "the privileged change audit rows written inside the saves name the admin ($PRIV)" || bad "privileged audit actor: $PRIV"
+[ "$(q "select coalesce(user_id::text, 'none') from public.audit_logs where business_id = '$BA' and action = 'terminology.updated' order by created_at desc limit 1")" = "${U}1" ] && ok "each save's own audit row names the admin" || bad "save audit actor"
+
+# ---- the server's input is still checked (F3): the switch is a real boolean; actions carry only a type
+AUT_STR=$(echo "${IN[automations]}" | sed 's/"start_on_save":false/"start_on_save":"true"/')
+AUT_NONE=$(echo "${IN[automations]}" | sed 's/,"start_on_save":false//')
+AUT_ACT=$(echo "${IN[automations]}" | sed 's/\[{"type":"send_sms"}\]/[{"type":"send_sms","to":"+15555550100","body":"hi"}]/')
+AUT_TYPE=$(echo "${IN[automations]}" | sed 's/"trigger_type":"appointment_reminder"/"trigger_type":"Any Thing!"/')
+R3="$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $AUT_STR, $CTX)")/$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $AUT_NONE, $CTX)")"
+[ "$R3" = "INVALID_INPUT/INVALID_INPUT" ] && ok "start_on_save must be sent, as a true or false value (never a string)" || bad "start_on_save checks: $R3"
+R4="$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $AUT_ACT, $CTX)")/$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $AUT_TYPE, $CTX)")"
+[ "$R4" = "INVALID_INPUT/INVALID_INPUT" ] && [ "$(q "select count(*) from public.automations where business_id = '$BA' and actions::text like '%body%'")" = 0 ] \
+  && ok "an action carrying more than its type, or an unknown kind of trigger, is refused and nothing is stored" || bad "actions checks: $R4"
+
+# ---- the audit rows say what was saved (F4), and the request details are marked as reported by the client
+srv "select public.zella_setup_save_terminology('${U}1', '$BA', '{\"overrides\":{\"customers\":\"Clients\"},\"requested\":{\"customers\":\"Patients\"}}'::jsonb, '{\"ip\":\"10.9.9.9\",\"user_agent\":\"forged\"}'::jsonb)" > /dev/null
+[ "$(q "select new_data -> 'overrides' ->> 'customers' from public.audit_logs where business_id = '$BA' and action = 'terminology.updated' order by created_at desc limit 1")" = "$(q "select terminology_overrides ->> 'customers' from public.businesses where id = '$BA'")" ] \
+  && ok "terminology: the audit row says the words that were saved, never the request's own version" || bad "terminology audit"
+[ "$(q "select (new_data ->> 'client_reported')::text || '|' || host(ip_address) || '|' || user_agent from public.audit_logs where business_id = '$BA' and action = 'terminology.updated' order by created_at desc limit 1")" = '["ip_address", "user_agent"]|10.9.9.9|forged' ] \
+  && ok "the IP and user agent are stored and marked as reported by the client" || bad "client reported: $(q "select new_data from public.audit_logs where business_id = '$BA' and action = 'terminology.updated' order by created_at desc limit 1")"
+srv "$(call integrations "$BA")" > /dev/null; srv "$(call automations "$BA")" > /dev/null
+[ "$(q "select a.new_data - 'client_reported' = jsonb_build_object('phone_mode', b.setup_data #> '{integrations,phone,mode}', 'calendar', b.setup_data #> '{integrations,calendar}', 'email', b.setup_data #> '{integrations,email}', 'lead_sources', b.setup_data #> '{integrations,lead_sources}')
+     from public.audit_logs a, public.businesses b where a.business_id = '$BA' and b.id = '$BA' and a.action = 'integrations.preferences_updated' order by a.created_at desc limit 1")" = t ] \
+  && ok "integrations: the audit row is the choices as saved" || bad "integrations audit: $(q "select new_data from public.audit_logs where business_id = '$BA' and action = 'integrations.preferences_updated' order by created_at desc limit 1")"
+[ "$(q "select a.new_data -> 'enabled' = (select coalesce(jsonb_agg(t.trigger_type order by t.trigger_type), '[]') from public.automations t where t.business_id = '$BA' and t.status <> 'disabled' and t.trigger_type = 'appointment_reminder')
+     from public.audit_logs a where a.business_id = '$BA' and a.action = 'automations.updated' order by a.created_at desc limit 1")" = t ] \
+  && ok "automations: the audit row lists what is switched on as saved" || bad "automations audit"
 
 # ---- the transfer and fallback rule (ported from setup_sync_test.ts; the database's copy is the only one)
 tp() { q "select coalesce(public.zella_setup_transfer_patch($1) ->> 'transfer_number', case when public.zella_setup_transfer_patch($1) is null then 'none' else 'null' end)"; }
@@ -246,18 +342,18 @@ AUD=$(q "select string_agg(action, ',' order by action) from public.audit_logs w
   and (old_data is null or old_data = '{}'::jsonb or new_data is null or new_data = '{}'::jsonb)")
 [ -z "$AUD" ] && ok "every save with a before records before and after values" || bad "audit without before or after: $AUD"
 LEAK=$(q "select string_agg(action, ',') from public.audit_logs where business_id = '$BA' and action in ($(for s in $STEPS; do printf "'%s'," "${ACT[$s]}"; done | sed 's/,$//'))
-  and (coalesce(old_data::text, '') || coalesce(new_data::text, '')) ~ '[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[a-z]{2,}|[0-9]{7,}'")
+  and regexp_replace(coalesce(old_data::text, '') || coalesce(new_data::text, ''), '[0-9a-f]{32}', '', 'g') ~ '[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[a-z]{2,}|[0-9]{7,}'")   # a config hash (md5) is not a number
 [ -z "$LEAK" ] && ok "no audit row of a save holds a full email or phone number" || bad "audit leaks: $LEAK"
-[ "$(q "select (old_data ? 'config_hash') and (new_data ? 'config_hash') from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'")" = t ] \
+[ "$(q "select bool_and((old_data ? 'config_hash') and (new_data ? 'config_hash')) from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'")" = t ] \
   && ok "receptionist edits record which configuration calls got before and after (COM-04)" || bad "config hash"
 [ "$(q "select (old_data ? 'name') and (old_data ? 'timezone') and not (old_data ? 'email') from public.audit_logs where business_id = '$BA' and action = 'business.updated'")" = t ] \
   && ok "business: the audit keeps the fields that changed, before and after" || bad "business old_data"
 
 # ---- drift (DB-3): a changed function makes the apply and the rollback stop, changing nothing
-q "create or replace function public.zella_setup_save_spam(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+q "create or replace function public.zella_setup_save_spam(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed save (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(fns)" = $ALL_FNS ] && ok "rollback refuses a changed save (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift: $(fns)"
-q "drop function public.zella_setup_save_spam(uuid, jsonb, jsonb)" > /dev/null
+q "drop function public.zella_setup_save_spam(uuid, uuid, jsonb, jsonb)" > /dev/null
 "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = $ALL_FNS ] && ok "applies again once the changed function is gone" || bad "re-apply after drift"
 # a missing prerequisite (here the voice apply, sql/zella_cartesia_voices.sql) stops the apply before anything changes
 "${P[@]}" -f "$RB" > /dev/null

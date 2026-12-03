@@ -256,6 +256,9 @@ test("a save error sits by the action, takes focus, keeps the unsaved notice and
   assert.match(wiz, /<p className="wiz-footer-error">\{error\}<\/p>/);
   assert.match(wiz, /\{dirty && <div className="wiz-unsaved" role="status">/, "the notice stays after a failed save");
   assert.match(wiz, /saveFailed \? "Not saved"/);
+  // a lost answer may hide a save that went through: the header says so, never "Not saved" (UX-1, UX-2; #182 thread 4790248552)
+  assert.match(wiz, /setSaveFailed\(err\?\.status \? "refused" : "unconfirmed"\);/);
+  assert.match(wiz, /const headerSaved = saving \? "Saving…" : saveFailed === "unconfirmed" \? "Save not confirmed" : saveFailed \? "Not saved" : savedWords\(savedAt, now\);/);
   // fields the step files mark point at the message
   assert.match(src("wizard/BusinessStep.jsx"), /aria-describedby=\{showErrors && !value\.name\.trim\(\) \? "wiz-error" : undefined\}/);
   assert.match(src("wizard/OwnerStep.jsx"), /aria-describedby=\{showErrors && !value\.name\.trim\(\) \? "wiz-error" : undefined\}/);
