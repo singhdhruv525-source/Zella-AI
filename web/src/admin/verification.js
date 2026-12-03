@@ -68,3 +68,9 @@ export function deskState({ answer, error, loading }) {
   if (error) return "stale";
   return rows.length ? "ready" : "empty";
 }
+
+// Whether an answer is for the business the screen asked about (a link from a business's page: ?business=<id>), or for
+// every business when none was asked. An answer for another scope is never shown as this one (UX-1). No answer yet, or
+// an older server's fallback ({ available: false }), is left to the screen's other states.
+export const sameBusiness = (answer, business) =>
+  !answer || answer.available === false || (answer.businessId ?? null) === (business || null);

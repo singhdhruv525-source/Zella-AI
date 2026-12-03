@@ -183,4 +183,20 @@ q "drop function public.zella_admin_documents_page(jsonb)" > /dev/null; "${P[@]}
 "${P[@]}" -f "$RB" > /dev/null 2>&1; [ "$(state)" = 0/1/0 ] && [ "$(q "select count(*) from public.business_verification_documents where review_checks is not null")" = 4 ] \
   && ok "rollback with stored checklists keeps the column and its values, removes the rest" || bad "rollback keeps data: $(state)"
 "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2/1/1 ] && ok "applies over a kept column" || bad "apply over kept column"
+# a checklist that commits while the rollback runs is never dropped with the column: the rollback locks the table before
+# it looks (the index is dropped first here, so dropping it can't be what waits for the decision)
+q "create table public.zt_kept_checks as select id, review_checks from public.business_verification_documents where review_checks is not null;
+   update public.business_verification_documents set review_checks = null where review_checks is not null;
+   drop index public.business_verification_documents_status_idx" > /dev/null
+RACE=$(q "select id from public.zt_kept_checks order by id limit 1")
+"${P[@]}" -c "begin; update public.business_verification_documents d set review_checks = k.review_checks from public.zt_kept_checks k
+  where d.id = k.id and k.id = '$RACE'; select pg_sleep(2); commit;" > /dev/null &
+sleep 0.5
+"${P[@]}" -f "$RB" > /dev/null 2>&1; wait
+[ "$(col)" = 1 ] && [ "$(q "select count(*) from public.business_verification_documents where review_checks is not null")" = 1 ] \
+  && ok "a checklist stored while the rollback runs is kept with its column" || bad "rollback race: column $(col), the checklist stored during the rollback was lost"
+[ "$(col)" = 1 ] || q "alter table public.business_verification_documents add column review_checks jsonb" > /dev/null
+q "update public.business_verification_documents d set review_checks = k.review_checks from public.zt_kept_checks k where d.id = k.id;
+   drop table public.zt_kept_checks" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 2/1/1 ] && ok "applies again after the race check" || bad "apply after race: $(state)"
 echo "$fails failed"; [ $fails -eq 0 ]
