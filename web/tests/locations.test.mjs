@@ -529,3 +529,9 @@ test("Add location after an unknown outcome: Add waits for a checked list, and a
   assert.match(addGuardText(true), /may already have been added or sent/);
   assert.match(addGuardText(false), /Nothing was sent/);
 });
+
+test("the close flow is keyed by its location, so a preview or clash choice from another location never comes back", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/BusinessDetails.jsx", import.meta.url), "utf8");
+  assert.match(src, /<LocationClose key=\{locId\} [^>]*locationId=\{locId\}/);
+});

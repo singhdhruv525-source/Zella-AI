@@ -257,7 +257,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   };
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
   if (shown === "locations" && locId && locAction === "close") {
-    return <LocationClose businessId={businessId} locs={locs} locationId={locId} term={term} canManage={canManage}
+    // keyed by the location: a new location starts the flow afresh, so no preview, clash choice or step from another
+    // location (L2 to L3 and back to L2 while a preview loads) ever comes back (UX-1)
+    return <LocationClose key={locId} businessId={businessId} locs={locs} locationId={locId} term={term} canManage={canManage}
       onBack={() => goLocation(locId)} onClosed={(text) => { setLocNotice(text); goLocation(null); locs.reload(); }} />;
   }
 
