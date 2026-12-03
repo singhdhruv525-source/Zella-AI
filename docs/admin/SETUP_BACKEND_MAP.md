@@ -37,20 +37,20 @@ database directly as the admin.
 |---|---|---|---|---|---|---|
 | `dashboard_data` (`OwnerDashboard.jsx:145`, the wizard's industry list) | `index.ts:3505` | businesses.view | Due cancellations (`zella_process_cancellations`, `index.ts:2961`) | Yes | No (read) | Partly: reads every business, invitation and subscription to return the industry list (F3) |
 | `setup_check_duplicates` (`CreateBusinessWizard.jsx:227`) | `lifecycle.ts:284` | businesses.manage | Nothing | Yes (read) | No | Yes: `zella_business_duplicates` (`sql/zella_business_creation_key.sql:64`) |
-| `setup_save_business` (`:236`) | `index.ts:550` | businesses.manage | New draft (`zella_create_business_draft`, `sql/zella_business_creation_key.sql:39`, through `lifecycle.ts:65`), business fields, industry (`zella_change_business_industry`, `sql/baseline/05_functions_1.sql:5301`) | Yes: creation key, advisory lock (BIZ-14) | Edge (`index.ts:1295`) | Edge: "industry can't change after setup is finished" (`index.ts:582`), field validation |
-| `setup_save_owner` (`:244`) | `index.ts:608` | businesses.manage | `business_invitations` insert or update, `setup_data.owner`, onboarding status, transfer number | Mostly: a second save updates the same invitation | Edge (`index.ts:1306`) | Edge: "one open owner invitation per email across businesses" and "email can't change after sending" (`index.ts:631-649`) are check-then-write, no constraint |
-| `setup_save_operations` (`:258`) | `onboarding.ts:86` | businesses.manage | Hours (`zella_replace_business_hours`, `sql/zella_replace_business_hours.sql:7`), `businesses.description`, `setup_data.operations`, receptionist knowledge and booking rules | Yes (replaces) | Edge (`onboarding.ts:403`) | Edge: hour, booking-rule and details validation (`onboarding.ts:59`, `:108-120`) |
-| `setup_save_team` (`:266`) | `onboarding.ts:161` | businesses.manage | `staff_members` one row at a time (up to 50 writes in sequence), removed members switched off | Mostly: a retry after a partial failure adds the earlier new rows again (no key) | Edge (`onboarding.ts:404`) | Edge (F6) |
+| `setup_save_business` (`:236`) | `index.ts` `saveBusiness` → `zella_setup_save_business` (`sql/zella_setup_saves.sql`) | businesses.manage, checked again in the database | New draft (`zella_create_business_draft`), business fields, industry (`zella_change_business_industry`), the `business` marker | Yes: creation key, advisory lock (BIZ-14) | Database, same transaction | Database: industry lock (INDUSTRY_LOCKED); field validation in the edge |
+| `setup_save_owner` (`:244`) | `index.ts` `saveOwner` → `zella_setup_save_owner` | businesses.manage, checked again in the database | `business_invitations` insert or update, `setup_data.owner`, onboarding status, the `owner` marker; then the live sync | Mostly: a second save updates the same invitation | Database, same transaction | Database: the email lock and one open invitation per email (INVITE_EMAIL_LOCKED, INVITE_ELSEWHERE), checked on the locked rows |
+| `setup_save_operations` (`:258`) | `onboarding.ts` `saveOperations` → `zella_setup_save_operations` | businesses.manage, checked again in the database | Hours (`zella_replace_business_hours`), `businesses.description`, `setup_data.operations`, receptionist knowledge and booking rules, the `operations` marker | Yes (replaces) | Database, same transaction | Edge: hour, booking-rule and details validation; database: no receptionist refuses first |
+| `setup_save_team` (`:266`) | `onboarding.ts` `saveTeam` → `zella_setup_save_team` | businesses.manage, checked again in the database | `staff_members` (one transaction), removed members switched off, the `team` marker | Yes: by member id, else by name and email (F6 fixed) | Database, same transaction | Database: an id of another business's member is a new member (TEN-5) |
 | `setup_save_modules` (`:272`) | `index.ts:713` | businesses.manage | `business_modules` (`zella_set_business_modules`, `sql/baseline/05_functions_4.sql:1200`) | Yes (replaces) | Edge (`index.ts:1326`) | Split: "module is the industry's" in DB; dependencies only in edge (`module_deps.ts:21`) |
-| `setup_save_terminology` (`:276`) | `index.ts:691` | businesses.manage | `businesses.terminology_overrides` | Yes | Edge (`index.ts:1318`) | Edge: allowed keys and lengths |
-| `setup_save_receptionist` (`:287`) | `index.ts:755` | businesses.manage | `ai_agents`, `ai_agent_configs`, languages (`zella_setup_language_apply`, `sql/zella_setup_enforcement.sql:196`), voice (`zella_setup_voice_apply`, `sql/zella_cartesia_voices.sql:113`), transfer number | Yes (replaces); language undo on voice refusal is hand-written (`index.ts:859-880`) | Edge (`index.ts:1336`); the voice change also in DB | Split: voice and language in DB; capabilities, triggers, personality allow-lists in edge |
-| `setup_save_integrations` (`:300`) | `index.ts:1006` | businesses.manage | `setup_data.integrations`, transfer and fallback numbers into the receptionist | Yes | Edge (`index.ts:1348`) | Edge: fallback must be E.164 and not the forwarded line (`index.ts:1042-1043`) |
-| `setup_save_spam` (`:301`) | `onboarding.ts:359` | businesses.manage | `spam_settings` upsert | Yes | Edge (`onboarding.ts:406`) | Edge: value clamps (the table also has checks) |
-| `setup_save_automations` (`:307`) | `index.ts:1065` | businesses.manage | `automations` per type and per industry rule (a select and a write per rule, in sequence), daily report (`zella_set_report_schedule`, `sql/zella_report_schedules.sql:160`) | Yes | Edge (`index.ts:1364`) | Edge: start-on-save status (`live.ts:33`) |
+| `setup_save_terminology` (`:276`) | `index.ts` `saveTerminology` → `zella_setup_save_terminology` | businesses.manage, checked again in the database | `businesses.terminology_overrides`, the `crm` marker | Yes | Database, same transaction | Edge: allowed keys and lengths |
+| `setup_save_receptionist` (`:287`) | `index.ts` `saveReceptionist` → `zella_setup_save_receptionist` | businesses.manage, checked again in the database | `ai_agents`, `ai_agent_configs`, languages (`zella_setup_language_apply`), voice (`zella_setup_voice_apply`), the `receptionist` marker; then the live sync | Yes (replaces); a refused voice rolls the languages back with the whole save | Database, same transaction (the voice change writes its own row there too) | Split: voice and language in DB; capabilities, triggers, personality allow-lists in edge |
+| `setup_save_integrations` (`:300`) | `index.ts` `saveIntegrations` → `zella_setup_save_integrations` | businesses.manage, checked again in the database | `setup_data.integrations`, the `integrations` marker; then the live sync (transfer and fallback numbers) | Yes | Database, same transaction | Edge: fallback must be E.164 and not the forwarded line; the live rule in `zella_setup_fallback_patch` |
+| `setup_save_spam` (`:301`) | `onboarding.ts` `saveSpam` → `zella_setup_save_spam` | businesses.manage, checked again in the database | `spam_settings` upsert, the `integrations` marker | Yes | Database, same transaction | Edge: value clamps (the table also has checks) |
+| `setup_save_automations` (`:307`) | `index.ts` `saveAutomations` → `zella_setup_save_automations` | businesses.manage, checked again in the database | `automations` per type and per industry rule, daily report (`zella_set_report_schedule`), the `automations` marker | Yes | Database, same transaction | Database: each status (`zella_setup_automation_status`, BIZ-07) with the switch passed in; the definitions are built in the edge |
 | `setup_document_upload_url` (`OwnerStep.jsx:67`) | `onboarding.ts:227` | businesses.manage | A signed upload link (storage) | No: a new path each time; unconfirmed uploads are cleaned up | No | Edge: kinds, types, 10 MB |
 | `setup_document_confirm` (`OwnerStep.jsx:70`) | `onboarding.ts:241` | businesses.manage | New `business_verification_documents` row, older ones marked replaced | No key; a retry of the same path adds a second row and replaces the first | Edge (`onboarding.ts:405`) | Edge: path belongs to the business, metadata matches; DB: `FILE_REMOVED` trigger |
 | `document_view` (`OwnerStep.jsx:82`) | `onboarding.ts:282` | businesses.manage | Nothing (60 second signed link) | Yes | Edge (`onboarding.ts:407`) | n/a |
-| `document_review` (`OwnerStep.jsx:93`) | `onboarding.ts:302` | businesses.manage | Through `zella_admin_document_decide` (`sql/zella_admin_documents.sql:189`) as the admin; before that function is applied, a compare-and-set update | Yes: STALE / NO_CHANGE on a repeat | **Database** (same transaction); edge only before the function is applied (`onboarding.ts:409`) | **Yes, since I8** (section 6) |
+| `document_review` (`OwnerStep.jsx:93`) | `onboarding.ts:302` | businesses.manage | Through `zella_admin_document_decide` (`sql/zella_admin_documents.sql:189`) as the admin; before that function is applied, refused (NOT_INSTALLED, nothing written; PR #167) | Yes: STALE / NO_CHANGE on a repeat | **Database** (same transaction), never the edge | **Yes, since I8** (section 6) |
 | `setup_load` (`CreateBusinessWizard.jsx:116`) | `index.ts:442` | businesses.view | Nothing | Yes (read) | No | n/a: 15 queries over 10 round trips (F2) |
 | `setup_finish` (`CreateBusinessWizard.jsx:350`) | `index.ts:1157` → `owner_invite.ts:86` | businesses.manage | Invitation claim, the owner email, `business_members`, `businesses.is_active`, onboarding status | Yes: the invitation is claimed (open → sent) before the email | Edge (`index.ts:1479`) | **Edge**: every go-live check (`owner_invite.ts:47`, F4) |
 
@@ -140,7 +140,7 @@ the edge and the update only applies while the status is still the one seen.
 `CHECKS_INCOMPLETE` until the owner step sends `checks`. Reject now needs a reason of 10 or more characters. The older
 Verification page (`web/src/VerificationQueue.jsx:109`) also calls `document_review` without checks.
 
-Tests: `web/supabase/functions/owner-provision-business/document_review_test.ts` (9 tests).
+Tests: `web/supabase/functions/owner-provision-business/document_review_test.ts` (10 tests).
 
 ## 7. The setup-state read (built, not applied)
 
@@ -209,8 +209,8 @@ to `owner_invite.ts` `setupProblems` must change this function too.
   `setup_finish` use them so there is one implementation.
 - **F5** I8 fixed: `document_review` now decides in the database. Today's wizard verify is refused until it sends the
   checklist (section 6).
-- **F6** `setup_save_team` writes up to 50 rows one by one with no idempotency key; a retry after a partial failure
-  can add members twice. R8.
+- **F6** Fixed (PR #167): `setup_save_team` is one transaction; a member without an id is found by name and email, so a
+  retry adds no one twice.
 - **F7** `setup_document_confirm` has no idempotency key: a retried confirm of the same path inserts a second row
   (the first becomes replaced). A unique index on `file_path` (or `business_id, file_path`) would make it safe (DB-8).
 - **F8** The plan and readiness functions the wizard calls directly don't require the two step sign in in the
@@ -219,7 +219,7 @@ to `owner_invite.ts` `setupProblems` must change this function too.
 ## 9. Proposals (not built)
 
 1. R1: `setup_finish` reads `goLive` from the database (one implementation of the go-live checks).
-2. R12: one `zella_admin_setup_save_*` function per step, called as the admin, audited in the same transaction.
+2. R12: built (PR #167) as `zella_setup_save_*` in `sql/zella_setup_saves.sql`, with R8, R9 and R10.
 3. S1: a light industries read for the builder (active industries only).
 4. F7: a unique index on `business_verification_documents (business_id, file_path)`.
 5. F8: `zella_mfa_satisfied()` in `zella_setup_plan_saved`, `zella_admin_plan_get`, `zella_admin_plan_save`.
@@ -230,18 +230,20 @@ The wizard's order is now business, owner, integrations, receptionist, operation
 `onboarding_status` stays the one way ladder in the older order (`advance()` unchanged; other screens and the go live
 rules read it), so a status no longer says which steps were saved.
 
-- **Edge:** after every successful `setup_save_*` action, `recordSavedStep` (`saved_steps.ts`, called in `index.ts`
-  right after `trackSetup`) merges `{ <stepKey>: <ISO time> }` into `businesses.setup_data.saved_steps`. Read and write
-  are one compare and set on `businesses.updated_at`: a write that landed in between is read again and kept (3 tries,
-  then logged; the save itself stands). Spam maps to `integrations`, modules and terminology to `crm`. Tests:
-  `saved_steps_test.ts`. A database function doing the merge in one statement would close the last race with writers
-  that don't move `updated_at`; not added here (no migration). Before a save of a draft with no marker yet,
-  `ladderBefore` reads its `onboarding_status`; the first marker then also keeps it as `setup_data.saved_steps_from`
-  (once, never changed later). If that read fails, the save stops before it runs with a plain error (`setup_read_failed`, 503): a failed read is never taken for a new draft. A draft begun in the journey order gets none or `started`.
+- **Database (owner decision, 3 Dec 2026):** each of the nine setup saves is one function in
+  `sql/zella_setup_saves.sql`, called as the admin, that writes the step's data, merges `{ <stepKey>: <ISO time> }` into
+  `businesses.setup_data.saved_steps` and writes the audit row in one transaction; a failure anywhere rolls all three
+  back, so a step is never saved without its marker or its audit row. Spam maps to `integrations`, terminology to
+  `crm`; modules records none. The ladder before the save is read on the locked business row: a draft's first marker
+  keeps it once as `setup_data.saved_steps_from`; a draft the save made gets none. The edge's own marker writer
+  (`saved_steps.ts`, `step_not_recorded`, `setup_read_failed`) is gone. Tests: `tests/setup_saves/run.sh`.
+- **Live sync:** after a save commits, `zella_setup_live_sync` (server only) carries the transfer and fallback numbers
+  (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`, the only copy of that rule, moved from `setup_sync.ts`)
+  and the language to the live receptionist. A problem is only the warning admins already see.
 - **App:** `setup_load` returns `setup_data`, so `fromServer` reads `savedSteps`. `stepProgress` counts a step saved
   when it was saved in this session or is in `saved_steps`; a draft with no `saved_steps` (older, old order) still uses
   the ladder, and an older draft whose first marker was just added keeps what `saved_steps_from` (the ladder before it)
-  says was saved, so its completed steps don't reopen. An early Phone save of a new draft still completes nothing else. A draft reopens at `resumeKey` (the first step not done, else Review); an Edit button's step wins.
+  says was saved, so its completed steps don't reopen. An early Phone save of a new draft still completes nothing else. A draft reopens at `resumeKey` (the first step not done, else Review) once the saved-plan check has answered (`planSettled`; until then the loading state stays), so a fully saved draft opens at Review, not Plan; an Edit button's step wins. Only the newest `setup_load` may change the screen.
 - **List label (`RESUME_AT`, from status only):** `owner_setup`, `industry_setup` and `ai_setup` name Phone and
   integrations. `communications_setup` is ambiguous (journey order: Phone saved; older order: everything through Phone
   saved) and names AI receptionist, the earlier of the two.

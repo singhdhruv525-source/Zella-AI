@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { hasUnsavedChanges, resumeKey, stepProgress, voicesNeedLoading } from "./wizardProgress";
+import { hasUnsavedChanges, planSettled, resumeKey, stepProgress, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -143,26 +143,30 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [step]);
 
-  async function reload(id, jump) {
+  // current: whether this load is still the newest; an older answer that arrives last changes nothing (null).
+  async function reload(id, jump, current = () => true) {
     const data = await callOwnerFunction("setup_load", { businessId: id });
+    if (!current()) return null;
     const next = fromServer(data, industries);
     setSetup(next);
     setSaved(next);
-    // An Edit button's step wins; a finished setup opens at Review; a draft at its first step not done, in the journey
-    // order, from what the server says was saved (setup_data.saved_steps). The Plan step's state comes from the saved
-    // plan check, so a draft's step is chosen only once that check for this business has answered.
-    if (jump) {
-      if (STEP[startStep] !== undefined) setStep(STEP[startStep]);
-      else if (["testing", "ready", "active"].includes(next.onboardingStatus)) setStep(RESUME_STEP[next.onboardingStatus] ?? 0);
-      else {
-        const pid = ++planRequest.current;
-        const plan = await planCheck(id);
-        if (pid === planRequest.current) setPlanStatus(plan);
-        setStep(STEP[resumeKey(STEPS, progressOf(next, plan))] ?? 0);
-      }
-    }
+    if (jump) setOpening(next);
     return next;
   }
+
+  // Where a loaded draft opens. An Edit button's step wins; a finished setup opens at Review; a draft at its first step
+  // not done, in the journey order, from what the server says was saved (setup_data.saved_steps). That last one also
+  // needs the saved-plan check's answer, so it waits for it (planSettled): a fully saved draft opens at Review, not Plan.
+  const [opening, setOpening] = useState(null);   // the loaded draft until its step is chosen
+  useEffect(() => {
+    const next = opening;
+    if (!next) return;
+    const finished = ["testing", "ready", "active"].includes(next.onboardingStatus);
+    if (STEP[startStep] === undefined && !finished && !planSettled(planStatus)) return;
+    setOpening(null);
+    setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeKey(STEPS, progressOf(next))]) ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opening, planStatus]);
 
   const loadRequest = useRef(0);   // only the newest load may update the screen
   function loadDraft() {
@@ -170,7 +174,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const id = ++loadRequest.current;
     setLoadError("");
     setLoading(true);
-    reload(initialBusinessId, true)
+    reload(initialBusinessId, true, () => id === loadRequest.current)
       .catch((err) => id === loadRequest.current && setLoadError(friendlyError(err)))
       .finally(() => id === loadRequest.current && setLoading(false));
   }
@@ -410,7 +414,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     } catch (err) {
       focusError.current = true;
       setSaveFailed(true);
-      setError(saveProblem(friendlyError(err), { partly: wrote.current }));
+      setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !err?.status }));
     } finally {
       busy.current = false;
       setSaving(false);
@@ -466,7 +470,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     run(() => leaveTo(to));
   };
 
-  if (loading) {
+  if (loading || opening) {
     return (
       <section className="wiz" aria-busy="true">
         <div className="owner-empty-state" role="status"><strong>Loading business setup…</strong></div>

@@ -1,0 +1,94 @@
+// cd web/supabase/functions/owner-provision-business && deno test --no-lock --allow-read=index.ts,onboarding.ts setup_saves_test.ts
+// The nine setup saves are one database transaction each (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026). The edge
+// function only authenticates, validates, calls the save as the admin, translates its answer, then runs the live sync.
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { LIVE_SYNC_WARNING, SAVE_FUNCTIONS, liveSync, setupSave } from "./setup_saves.ts";
+
+class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
+const A = "11111111-1111-4111-8111-111111111111";
+
+function caller(answer: { data?: unknown; error?: { code?: string; message?: string; details?: string } | null }) {
+  const calls: [string, unknown][] = [];
+  const client = { rpc: async (name: string, args: unknown) => { calls.push([name, args]); return { data: answer.data ?? null, error: answer.error ?? null }; } };
+  return { client: client as unknown as SupabaseClient, calls };
+}
+
+Deno.test("each of the nine saves has its one database function", () => {
+  assertEquals(SAVE_FUNCTIONS, {
+    setup_save_business: "zella_setup_save_business", setup_save_owner: "zella_setup_save_owner", setup_save_operations: "zella_setup_save_operations",
+    setup_save_team: "zella_setup_save_team", setup_save_receptionist: "zella_setup_save_receptionist", setup_save_integrations: "zella_setup_save_integrations",
+    setup_save_spam: "zella_setup_save_spam", setup_save_automations: "zella_setup_save_automations", setup_save_terminology: "zella_setup_save_terminology",
+  });
+});
+
+Deno.test("a save calls its function as the admin with the request context, and answers what it answered", async () => {
+  const c = caller({ data: { businessId: A, team: 2, added: 1, removed: 0 } });
+  const out = await setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: { team: [] } }, { ip: "203.0.113.7", user_agent: "t" }, InputError);
+  assertEquals(c.calls, [["zella_setup_save_team", { p_business_id: A, p_input: { team: [] }, p_context: { ip: "203.0.113.7", user_agent: "t" } }]]);
+  assertEquals(out, { businessId: A, team: 2, added: 1, removed: 0 });
+});
+
+Deno.test("the database's refusals are answered in words with their stable code; nothing was saved", async () => {
+  const cases: [string, number, RegExp][] = [
+    ["NOT_ALLOWED", 403, /businesses\.manage/], ["MFA_REQUIRED", 403, /authenticator app/], ["NOT_FOUND", 404, /Business not found/],
+    ["INDUSTRY_NOT_FOUND", 400, /industry is not available/], ["INDUSTRY_LOCKED", 409, /can't be changed after setup is finished/],
+    ["INVITE_EMAIL_LOCKED", 409, /already sent to a different email/], ["INVITE_ELSEWHERE", 409, /pending invitation for another business/],
+    ["NO_RECEPTIONIST", 409, /no AI receptionist/], ["INVALID_INPUT", 400, /wasn't valid/],
+  ];
+  for (const [code, status, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [status, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+});
+
+Deno.test("a plan's languages and a refused voice say why, from the refusal's detail", async () => {
+  const plan = caller({ error: { code: "P0001", message: "PLAN_LANGUAGES", details: JSON.stringify({ allowance: 1, plan_languages: ["en-US"] }) } });
+  const e1 = await assertRejects(() => setupSave(plan.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+  assertEquals(/This plan includes 1 language/.test(e1.message), true, e1.message);
+  const voice = caller({ error: { code: "P0001", message: "VOICE_REFUSED", details: "UNKNOWN_VOICE" } });
+  const e2 = await assertRejects(() => setupSave(voice.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+  assertEquals(e2.message, "Pick a voice from the list.");
+});
+
+Deno.test("before the database update the save is refused, never done the older way", async () => {
+  const c = caller({ error: { code: "PGRST202", message: "Could not find the function" } });
+  const err = await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+  assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [503, "NOT_INSTALLED"]);
+  assertEquals(/Nothing was saved/.test(err.message), true);
+});
+
+Deno.test("any other database error is thrown as it is (the function answers its generic words)", async () => {
+  const c = caller({ error: { code: "XX000", message: "connection reset" } });
+  await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError), Error, "connection reset");
+});
+
+Deno.test("the live sync runs after the save: its problems are only a warning with today's words", async () => {
+  const ok = caller({ data: { warnings: [] } });
+  assertEquals(await liveSync(ok.client, A), {});
+  assertEquals(ok.calls, [["zella_setup_live_sync", { p_business_id: A }]]);
+  assertEquals(await liveSync(caller({ data: { warnings: ["language: GREETING_TEXT"] } }).client, A), { liveSyncWarning: LIVE_SYNC_WARNING });
+  assertEquals(await liveSync(caller({ error: { code: "XX000", message: "down" } }).client, A), { liveSyncWarning: LIVE_SYNC_WARNING });
+  const throwing = { rpc: () => { throw new Error("socket closed"); } } as unknown as SupabaseClient;
+  assertEquals(await liveSync(throwing, A), { liveSyncWarning: LIVE_SYNC_WARNING });
+  assertEquals(LIVE_SYNC_WARNING, "Saved. Some answers didn't reach the live receptionist yet; save this step again or check Settings.");
+});
+
+Deno.test("the edge function writes no setup data, marker or audit row itself for the nine saves", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  const onboarding = await Deno.readTextFile(new URL("./onboarding.ts", import.meta.url));
+  for (const gone of ["recordSavedStep", "ladderBefore", "mergeSetupData", "step_not_recorded", "syncSetupToLive", "transferPatch", "fallbackPatch", "savedStatus("]) {
+    assertEquals(index.includes(gone), false, `index.ts still has ${gone}`);
+  }
+  for (const gone of ['from("staff_members").insert', 'from("spam_settings").upsert', 'rpc("zella_replace_business_hours"', "mergeSetupData"]) {
+    assertEquals(onboarding.includes(gone), false, `onboarding.ts still has ${gone}`);
+  }
+  for (const action of ["setup_save_business", "setup_save_owner", "setup_save_terminology", "setup_save_receptionist", "setup_save_integrations", "setup_save_automations"]) {
+    assertEquals(new RegExp(`^  ${action}: \\(`, "m").test(index), false, `AUDITED still writes ${action}`);
+  }
+  for (const action of ["setup_save_operations", "setup_save_team", "setup_save_spam"]) {
+    assertEquals(new RegExp(`^    ${action}: \\(r\\) =>`, "m").test(onboarding), false, `onboarding audited still writes ${action}`);
+  }
+});

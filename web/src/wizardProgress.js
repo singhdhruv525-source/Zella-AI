@@ -82,6 +82,9 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
 // Where the wizard reopens a draft: the first step in the journey order that isn't done (optional steps can wait),
 // else Review. progress: stepProgress(...).
 export const resumeKey = (steps, progress) => steps.find((s) => progress[s.key] === "todo")?.key ?? "review";
+// Whether the saved-plan check has answered (ok or error). A draft reopens at resumeKey only then: before it answers,
+// Plan reads as not done and a fully saved draft would open at Plan instead of Review.
+export const planSettled = (planStatus) => planStatus?.state === "ok" || planStatus?.state === "error";
 
 // Unsaved changes: compare what is on screen with what was last saved. Documents upload straight away, so they
 // never count as unsaved.
