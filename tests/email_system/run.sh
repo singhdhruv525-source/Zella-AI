@@ -202,6 +202,8 @@ C=$(q "select string_agg(c.code || ':' || (r ->> 'email') || ':' || (r ->> 'role
 [ "$C" = "M27:invitee@example.com:invited" ] && ok "the claim writes to the invited address of this business only, never another business's invitation" || bad "claim M27 $C"
 [ "$(q "select count(*) from public.zz_claimed c, jsonb_array_elements(c.recipients) r where c.business_id = '$BA' and r ->> 'email' in ('person6@locations.test', 'person11@locations.test')")" = 0 ] \
   && ok "the claim resolves people from each intent's own business" || bad "claim cross"
+[ "$(q "select string_agg(code || ':' || coalesce(mandatory::text, 'catalogue'), ',' order by code) from public.zz_claimed where code in ('U1', 'U2', 'U3', 'U4') and business_id = '$BA'")" = "U1:catalogue,U2:catalogue,U3:catalogue,U4:catalogue" ] \
+  && ok "usage notices are not forced: the catalogue decides (U1 and U3 follow the owner's settings, U2 and U4 always go)" || bad "usage mandatory $(q "select string_agg(code || ':' || coalesce(mandatory::text, '-'), ',') from public.zz_claimed where code like 'U%'")"
 q "drop table public.zz_claimed" > /dev/null
 [ "$(q "select count(*) from public.billing_email_intents where status = 'pending'")" = 0 ] && ok "every intent was handed to the worker" || bad "pending left"
 T=$(render M2 "$BA")

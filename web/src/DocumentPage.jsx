@@ -14,6 +14,9 @@ const PROBLEMS = {
   busy: ["Too many tries", "Please wait a minute and try again."],
   unavailable: ["This document can't open right now", "Nothing has changed. Please try again in a minute."],
 };
+// these two can clear up on their own; Try again asks the server again with the link read on first load, so the code
+// never goes back into the address bar
+const RETRYABLE = new Set(["busy", "unavailable"]);
 
 function readDocumentLink(search) {
   const q = new URLSearchParams(search);
@@ -24,6 +27,7 @@ function readDocumentLink(search) {
 export default function DocumentPage() {
   const link = useMemo(() => readDocumentLink(window.location.search), []);
   const [state, setState] = useState(link ? { loading: true } : { problem: "invalid" });
+  const [attempt, setAttempt] = useState(0);
   const frame = useRef(null);
   useEffect(() => {
     if (!link) return undefined;
@@ -39,7 +43,7 @@ export default function DocumentPage() {
       else setState({ problem: PROBLEMS[body?.reason] ? body.reason : "unavailable" });
     })();
     return () => { live = false; };
-  }, [link]);
+  }, [link, attempt]);
 
   const html = useMemo(() => (state.document ? renderDocument(state.document, { appUrl: window.location.origin, legalAddress: state.document.legalAddress }) : null), [state.document]);
   if (!html) {
@@ -50,6 +54,9 @@ export default function DocumentPage() {
           <div className="cp-brand"><span>Zella <span className="cp-ai">Voice</span></span></div>
           <h1>{title}</h1>
           <p>{body}</p>
+          {link && RETRYABLE.has(state.problem) && (
+            <button type="button" className="owner-primary-button cp-button" onClick={() => { setState({ loading: true }); setAttempt((n) => n + 1); }}>Try again</button>
+          )}
         </section>
       </main>
     );

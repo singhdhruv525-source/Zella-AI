@@ -1358,7 +1358,10 @@ location and number emails (P, S7) are decided by the database into one queue, `
 notice, `email:<code>:<business object>[:<occurrence>]`; `people` names who it is for, or null for the business's
 owners), claimed by one function (`zella_billing_email_claim`) and written by one worker
 (`_shared/billingEmails.ts`, run by the billing worker and by `platform-emails`) with the catalogue's strict rendering
-into the platform outbox, which holds everything while `email_live` is off. Billing dates are on the business's own
+into the platform outbox. While `email_live` is off, a due outbox row is marked `dry_run` (test mode) and nothing is
+sent; that is final, so turning `email_live` on later sends only emails queued after it, never the earlier dry runs.
+An intent missing a fact the email needs, or with no one to send it to, stays in `billing_email_intents` as `held`,
+with its error, and never reaches the outbox. Billing dates are on the business's own
 clock in American style and name only facts the database holds (`sql/zella_billing_email_fixes.sql`).
 
 **One email layout and the Must emails (owner decision MA4; `sql/zella_email_must.sql` and

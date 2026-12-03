@@ -32,7 +32,7 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_email_common(uuid)": ["b6f8560d7cf2999a3379d966dceb7a02", "a18483fa3f285ca33bbe16efb6677829"],
-    "public.zella_billing_email_invoice_trg()": ["cc75a8987f19e2ae96c066395b79af45", "d0e27e3e48c9b3755ae15715f114fb84"],
+    "public.zella_billing_email_invoice_trg()": ["cc75a8987f19e2ae96c066395b79af45", "99a227f5a5d3ccdb061917bc2e52e4d9"],
     "public.zella_billing_email_subscription_trg()": ["6129b20726a9fa4e7a24940582a5943b", "8130723234b64a042764106d636eb830"],
     "public.zella_billing_email_pack_trg()": ["160bccec10e7dd48cdd6997409cb7f38", "18ab24fcfc544512f4446e9fdf1cb0a4"],
     "public.zella_billing_email_sweep()": ["262f5799f88c3da0aa51004a712431ae", "d980316c154ef2eddb9351ce2d02b222"],
@@ -145,7 +145,8 @@ begin
   d := jsonb_strip_nulls(jsonb_build_object('invoice', new.number, 'total', public.zella_usd_text(new.total_minor), 'amount', public.zella_usd_text(coalesce(nullif(new.amount_paid_minor, 0), new.total_minor)),
          'period', case when new.period_start is not null and v_tz is not null then to_char(new.period_start at time zone v_tz, 'Mon FMDD') || ' to ' || to_char(new.period_end at time zone v_tz, 'Mon FMDD, YYYY') end,
          'date', public.zella_business_time_text(new.business_id, coalesce(new.paid_at, now()), false),
-         'lines', (select jsonb_agg(jsonb_build_array(coalesce(l ->> 'description', 'Plan'), public.zella_usd_text((l ->> 'amount')::bigint))) from jsonb_array_elements(new.lines) l)));
+         'lines', (select jsonb_agg(jsonb_build_array(coalesce(l ->> 'description', 'Plan'), public.zella_usd_text((l ->> 'amount')::bigint))) from jsonb_array_elements(new.lines) l),
+         'pdfUrl', case when new.invoice_pdf ~ '^https://' then new.invoice_pdf end));   -- Stripe's own PDF of this invoice (C1)
   if new.status = 'open' and (tg_op = 'INSERT' or old.status = 'draft') then
     perform public.zella_billing_email(new.business_id, 'C1', new.stripe_invoice_id, '1', d);
   elsif new.status = 'paid' then
