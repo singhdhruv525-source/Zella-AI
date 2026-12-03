@@ -139,9 +139,13 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   paid invoice). **`docs/BACKEND_SCHEMA.md` is not regenerated for these tables yet:** the owner has a pending decision
   to regenerate it only after the migrations are applied (it is generated from the live schema's isolated copy); the
   generator already carries each new table's purpose. Regenerate it in the pull request that records the apply. Open for
-  the owner: approving each migration in order, and how an offer's `plan` rule should match the per-business tiers
-  (core, nova, apex): it names shared plans today, so the plan change preview can't tell whether an offer excludes the
-  target tier.
+  the owner: approving each migration in order.
+  **Owner's decisions (3 Dec 2026), follow-ups after the stack merges, not built in #177:**
+  - Offer tier eligibility: an offer's `plan` rule names shared plans, not the core, nova and apex tiers, so the plan
+    change preview can't tell whether an offer excludes the target tier. A separate follow-up pull request adds a tier
+    rule to offers and checks it in `zella_admin_plan_change_preview`.
+  - A failed extra-number order: the add-on keeps its quantity when its number order is rejected, cancelled or fails.
+    A follow-up adds a "Request replacement number" action on the add-on card. No automatic retries.
 - **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
   Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
   Privacy Policy, Data Processing Addendum, Messaging Terms, Order Form, Trust and Security Overview, team and partner
