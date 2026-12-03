@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
-import { clashWord, closeBilling, closeTiles, errorWords, moveResultWords, outcomeUnknown, stateOf, termsOf } from "./locations.js";
+import { clashWord, closeBilling, closeTiles, errorWords, moveResultWords, outcomeUnknown, partialStopWords, previewKey, stateOf, teamGate, termsOf } from "./locations.js";
 import "./locations.css";
 
 // the reason the server requires and audits, in the pop-up system's field
@@ -30,7 +30,11 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const open = items.filter((x) => stateOf(x) !== "closed");
   const others = open.filter((x) => x.id !== locationId);
   const [n, setN] = useState(1);
-  const [members, setMembers] = useState(undefined);
+  // the team read: list (undefined loading, null a first read that failed), the save tick it answers and whether the
+  // latest read failed (a failed read again keeps the last list, marked by teamGate as possibly out of date)
+  const [mem, setMem] = useState({ list: undefined, tick: -1, failed: false });
+  const members = mem.list;
+  const [savedSome, setSavedSome] = useState(false);
   const [moveTo, setMoveTo] = useState({});
   const [newMain, setNewMain] = useState("");
   const [typed, setTyped] = useState("");
@@ -40,16 +44,24 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const [said, setSaid] = useState("");
   const [memTick, setMemTick] = useState(0);   // read the team again after a save that stopped part way
   const [rev, setRev] = useState(0);   // moves on after every change, or one whose reply was lost: every read here is taken again
-  useEffect(() => { api.members(businessId).then((m) => setMembers(m?.members ?? []), () => setMembers(null)); }, [businessId, said, memTick, rev]);
+  useEffect(() => {
+    let on = true;
+    const t = memTick;
+    api.members(businessId).then((m) => on && setMem({ list: Array.isArray(m?.members) ? m.members : [], tick: t, failed: false }),
+      () => on && setMem((x) => ({ list: x.list ?? null, tick: t, failed: true })));
+    return () => { on = false; };
+  }, [businessId, said, memTick, rev]);
+  const gate = teamGate({ tick: memTick, readTick: mem.tick, failed: mem.failed, savedSome });
   // where bookings and callbacks move: another live location of the same business
   const liveOthers = others.filter((o) => stateOf(o) === "live");
   const [target, setTarget] = useState("");
+  const [pick, setPick] = useState(0);   // moves on with every change of destination: each read gets its own preview key
   const to = target || liveOthers[0]?.id || "";
   const toName = others.find((o) => o.id === to)?.name ?? "another location";
   // each preview is kept with the destination (and save) it was read for: until the read for the destination now chosen
   // has answered, the preview is loading, so no move or cancel can go out against clashes the admin didn't see
   const [pv, setPv] = useState({ key: "", value: undefined });
-  const pvKey = `${to}|${said}|${rev}`;
+  const pvKey = previewKey({ locationId, to, pick, said, rev });
   const preview = pv.key === pvKey ? pv.value : undefined;   // undefined: loading; null: couldn't load
   const [card, setCard] = useState(undefined);
   // the clash choice belongs to the preview it was made on: a new preview (another destination, or read again after a
@@ -62,7 +74,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     let on = true;
     (to ? api.closePreview(locationId, to) : Promise.reject(new Error("none"))).then((p) => on && setPv({ key: pvKey, value: p }), () => on && setPv({ key: pvKey, value: null }));
     return () => { on = false; };
-  }, [locationId, to, said, pvKey]);
+  }, [locationId, to, pick, said, rev, pvKey]);
   useEffect(() => { let on = true; api.card(locationId).then((c) => on && setCard(c), () => on && setCard(null)); return () => { on = false; }; }, [locationId, said, rev]);
   const onlyHere = useMemo(() => (members ?? []).filter((m) => Array.isArray(m.locations) && m.locations.length === 1 && m.locations[0] === locationId), [members, locationId]);
   const steps = STEPS.map((s, i) => (i === 1 ? terms.appointments[0].toUpperCase() + terms.appointments.slice(1) : s));
@@ -105,9 +117,9 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       for (const m of onlyHere) { const dest = moveTo[m.member_id] ?? others[0]?.id; await api.memberSet(m.member_id, dest === "all" ? [] : [dest], reason.trim()); saved++; }
       setSaid("Their locations are changed."); await locs.reload();
     } catch (e) {
-      const why = errorWords(e.code, terms);
-      setErr(saved ? `Saved for ${saved} of ${onlyHere.length} team members, then this stopped: ${why.replace(/ Nothing was changed\.$/, " The rest weren't saved.")} The list below shows what is saved now.` : why);
-      if (saved || outcomeUnknown(e.code)) { setMemTick((t) => t + 1); locs.reload(); }
+      setErr(saved ? `${partialStopWords(saved, onlyHere.length, e.code, terms, "team members", "work")} Save stays off until the team is read again.` : errorWords(e.code, terms));
+      // some saved, or a lost reply: read the team again; Save waits for that read (teamGate)
+      if (saved || outcomeUnknown(e.code)) { setSavedSome(true); setMemTick((t) => t + 1); locs.reload(); }
     } finally { setBusy(false); }
   }
   const told = regulated ? `Each message to the ${terms.customers} is a draft a person approves before anything is sent.`
@@ -134,7 +146,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   </>;
   const destSelect = (
     <label className="lc-field"><span>Move them to</span>
-      <select value={to} disabled={busy} onChange={(e) => { setTarget(e.target.value); setCancelClashes(false); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+      <select value={to} disabled={busy} onChange={(e) => { setTarget(e.target.value); setPick((x) => x + 1); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
       <small>Same time, same staff where they also work there. Only a live location of this business.</small></label>
   );
   // after a change of destination the choice stays on screen while that destination's preview loads
@@ -165,7 +177,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   if (n === 4) body = <>
     <div className="lc-scard"><div className="lc-scard-h"><h3>{!members ? "People" : `${onlyHere.length} ${onlyHere.length === 1 ? "person works" : "people work"} only at ${word}`}</h3></div>
       {members === undefined && <p className="lc-muted" role="status">Loading team members</p>}
-      {members === null && <p className="lc-errline">Team members couldn't load. Nothing has changed.</p>}
+      {members !== undefined && gate.note && (gate.tone === "status" ? <p className="lc-muted" role="status">{gate.note}</p>
+        : <p className="lc-errline" role="alert">{gate.note} <button type="button" className="lc-link" onClick={() => setMemTick((t) => t + 1)}>Try again</button></p>)}
       {members && onlyHere.length === 0 && <p className="lc-muted">No one works only here.</p>}
       {onlyHere.map((m, i) => (
         <div key={m.member_id} className="lc-fgrid">
@@ -175,7 +188,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
         </div>
       ))}
       {onlyHere.length > 0 && <><Reason value={reason} onChange={setReason} />
-        <div><button type="button" className="owner-secondary-button" disabled={busy || reason.trim().length < 3}
+        <div><button type="button" className="owner-secondary-button" disabled={busy || !gate.canSave || reason.trim().length < 3}
           onClick={saveMembers}>Save where they work</button></div></>}
     </div>
     {card?.staff && Number(card.staff.staff_only_here) > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{card.staff.staff_only_here} staff work only at {word}</h3></div>

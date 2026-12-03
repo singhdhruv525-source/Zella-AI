@@ -503,20 +503,56 @@ export function slotNote(l, priceText) {
   return "In use";
 }
 
-// Every page of zella_locations_list (the server returns at most 100 a call), so no open location is left out. A missing
-// or malformed page is a failed read, never an empty list (UX-1). fetchPage(limit, offset) returns one page.
-export async function collectPages(fetchPage, page = 100, most = 10000) {
+// Every page of zella_locations_list (the server returns at most 100 a call), until the items cover the server's total,
+// so no open location is left out. A missing or malformed page, an empty page before the total is reached, or more pages
+// than the safety cap (maxPages) is a failed read, never a short list shown as complete (UX-1). fetchPage(limit, offset)
+// returns one page.
+export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
+  const fail = (code) => Object.assign(new Error(code), { code });
   const items = [];
   let first = null;
-  for (let offset = 0; offset < most; offset += page) {
-    const r = await fetchPage(page, offset);
-    if (!r || typeof r !== "object" || !Array.isArray(r.items)) throw Object.assign(new Error("BAD_RESPONSE"), { code: "BAD_RESPONSE" });
+  for (let n = 0; ; n += 1) {
+    if (n >= maxPages) throw fail("LIST_TOO_LONG");
+    const r = await fetchPage(page, n * page);
+    if (!r || typeof r !== "object" || !Array.isArray(r.items)) throw fail("BAD_RESPONSE");
     first ??= r;
     items.push(...r.items);
     const total = Number(r.total);
-    if (!r.items.length || !Number.isFinite(total) || items.length >= total) break;
+    if (!Number.isFinite(total) || items.length >= total) break;
+    if (!r.items.length) throw fail("LIST_INCOMPLETE");
   }
   return { ...first, items, limit: items.length, offset: 0 };
+}
+
+// The title of a change that didn't come back: a lost reply may have been saved, so it is "Not confirmed", never the
+// refusal's title ("Not paused", "Not sent") (UX-10)
+export const failTitle = (code, refusedTitle) => (outcomeUnknown(code) ? "Not confirmed" : refusedTitle);
+
+// A save made of one call per person that stopped part way: how many were saved, and what is known of the rest. A
+// refusal: the others weren't saved. A lost reply: the next one may have been saved too, so nothing is claimed.
+export function partialStopWords(saved, total, code, terms = {}, noun = "people", verb = "work") {
+  const head = `Saved where ${saved} of ${total} ${noun} ${verb}`;
+  if (outcomeUnknown(code)) return `${head}. Then the server's reply was lost, so the next change may have been saved too. The page is read again: check it before changing anyone else.`;
+  return `${head}, then this stopped: ${errorWords(code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved.`;
+}
+
+// Add location when the outcome isn't known: whether the list could be read again to check
+export const addUnknownWords = (refreshed) => refreshed
+  ? "The server's answer couldn't be confirmed, so it may have been added or sent. The Locations list is refreshed: check it before trying again."
+  : "The server's answer couldn't be confirmed, so it may have been added or sent, and the Locations list couldn't be refreshed either. Check the list before trying again.";
+
+// The close flow's preview belongs to the location, the destination and the read it came from (pick moves on with
+// every change of destination, rev with every saved change): an older read, even for the same destination, never
+// stands in for the one pending (A to B and back to A shows loading, not the first A read)
+export const previewKey = ({ locationId, to, pick = 0, said = "", rev = 0 }) => `${locationId}|${to}|${pick}|${rev}|${said}`;
+
+// The close flow's team save: Save waits until the team has been read again after the last save, and a failed read
+// after some were saved says the list may be out of date, never that nothing changed
+export function teamGate({ tick, readTick, failed, savedSome }) {
+  if (readTick !== tick) return { canSave: false, note: "Reading the team again", tone: "status" };
+  if (failed && savedSome) return { canSave: false, note: "The team couldn't be read again, so this list may be out of date. Some changes were saved.", tone: "error" };
+  if (failed) return { canSave: false, note: "Team members couldn't load. Nothing has changed.", tone: "error" };
+  return { canSave: true, note: "", tone: "" };
 }
 
 // zella_location_history pages back by (created_at, id): the next page's cursor is both parts the server sent, so two
@@ -527,3 +563,27 @@ export function historyCursor(r) {
 }
 export const historyArgs = (locationId, cursor) =>
   ({ p_location: locationId, p_limit: 10, p_before: cursor?.before ?? null, p_before_id: cursor?.beforeId ?? null });
+
+// The go-live number step (zella_location_numbers.sql): numberNext has words only for these choice states, plus no
+// choice and no number; any other state (assigned, forward_verified) is a chosen number that isn't active yet, so it goes
+// to nextStepView ("isn't active yet"), never "has no number yet"
+const NUMBER_NEXT = new Set(["forward_unverified", "waiting_for_order", "ordered"]);
+export const numberRoute = (choice, hasNumber) => (NUMBER_NEXT.has(choice) || (!choice && !hasNumber) ? "numberNext" : "nextStepView");
+
+// The Locations pilot read (usePilotLocations). A refusal that means "no pilot here" (not allowed, or the function isn't
+// on this server) hides the card; any other failure of the first pilot read is shown as an error with Try again, never as
+// "no pilot" (UX-1). A failure after a good read keeps it, marked as possibly out of date.
+const NO_PILOT = new Set(["NOT_ALLOWED", "PGRST202"]);
+export function pilotAfterPilotFail(prev, code) {
+  if (NO_PILOT.has(code)) return null;
+  return prev ? { ...prev, error: code || "error" } : { pilot: null, list: null, at: null, error: code || "error", pilotFailed: true };
+}
+// The Overview card from that read. now: the time of the last good snapshot (moves on with every Refresh or Try again),
+// so a location that passes 7 days not live shows as overdue after a refresh; mountedAt only before the first one.
+export function overviewView(s, mountedAt = Date.now()) {
+  if (!s) return { kind: "hidden" };
+  if (s.pilotFailed && !s.pilot) return { kind: "pilot_error" };
+  if (s.pilot && s.error && !s.list) return { kind: "list_error" };
+  const card = s.pilot && s.list ? overviewCard(s.pilot, s.list, s.at ?? mountedAt) : null;
+  return card ? { kind: "card", card, stale: Boolean(s.error) } : { kind: "hidden" };
+}

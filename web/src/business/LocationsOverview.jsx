@@ -4,18 +4,20 @@
 // s: the page's usePilotLocations() read, so the page's Refresh reloads it too. A list that couldn't be read shows as
 // not available with Try again; a failed refresh keeps the last list, marked as possibly out of date (UX-1).
 import { useState } from "react";
-import { overviewCard } from "./locations.js";
+import { overviewView } from "./locations.js";
 import "./locations.css";
 
 export default function LocationsOverview({ s, onOpenBusiness }) {
-  const [now] = useState(() => Date.now());
-  const c = s?.pilot && s.list ? overviewCard(s.pilot, s.list, now) : null;
+  // mountedAt only until the first good snapshot; after that the card's clock is the snapshot's own time (overviewView)
+  const [mountedAt] = useState(() => Date.now());
+  const v = overviewView(s, mountedAt);
+  const c = v.card;
   const retry = <button type="button" className="lc-link" onClick={() => s.reload()}>Try again</button>;
-  if (s?.pilot && s.error && !s.list) {
+  if (v.kind === "pilot_error" || v.kind === "list_error") {
     return (
       <section className="lc-scard" aria-labelledby="lc-ov-title">
         <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2></div>
-        <p className="lc-errline" role="status">The Locations pilot's list couldn't be loaded. {retry}</p>
+        <p className="lc-errline" role="status">{v.kind === "pilot_error" ? "The Locations pilot couldn't be checked." : "The Locations pilot's list couldn't be loaded."} {retry}</p>
       </section>
     );
   }
@@ -23,7 +25,7 @@ export default function LocationsOverview({ s, onOpenBusiness }) {
   return (
     <section className="lc-scard" aria-labelledby="lc-ov-title">
       <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2><span className="lc-muted">Shown once any business has 2 or more</span></div>
-      {s.error && <p className="lc-warnline" role="status">Couldn't refresh. These numbers may be out of date. {retry}</p>}
+      {v.stale && <p className="lc-warnline" role="status">Couldn't refresh. These numbers may be out of date. {retry}</p>}
       <div className="lc-nums lc-ovnums">
         <div className="lc-num"><span>Businesses with several</span><b>{c.several}</b><small>The Locations pilot</small></div>
         <div className="lc-num"><span>Locations live</span><b>{c.live}</b></div>

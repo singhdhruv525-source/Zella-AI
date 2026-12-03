@@ -337,7 +337,7 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
 });
 
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
-import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs } from "../src/business/locations.js";
+import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView } from "../src/business/locations.js";
 
 test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
   for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
@@ -421,4 +421,94 @@ test("History paging with tied timestamps: every change once, none skipped", () 
   assert.equal(pages, 2);
   assert.deepEqual(seen, rows.map((r) => r.id));
   assert.equal(new Set(seen).size, rows.length);
+});
+
+test("a lost pause reply is titled as not confirmed, never 'Not paused'", () => {
+  assert.equal(failTitle("network", "Not paused"), "Not confirmed");
+  assert.equal(failTitle("Failed to fetch", "Not sent"), "Not confirmed");
+  assert.equal(failTitle("NOT_ACTIVE", "Not paused"), "Not paused");
+  assert.doesNotMatch(errorWords("network"), /Nothing was changed|Not paused/);
+});
+
+test("a partial staff update whose next reply was lost never says the others weren't saved", () => {
+  const refused = partialStopWords(1, 3, "NOT_ALLOWED", {}, "people", "work");
+  assert.match(refused, /^Saved where 1 of 3 people work, then this stopped: Your admin role doesn't allow this/);
+  assert.match(refused, /The others weren't saved\./);
+  const lost = partialStopWords(1, 3, "network", {}, "people", "work");
+  assert.match(lost, /^Saved where 1 of 3 people work\./);
+  assert.doesNotMatch(lost, /weren't saved|Nothing was changed/);
+  assert.match(lost, /may have been saved/);
+});
+
+test("Add location: an unknown outcome says whether the list could be checked", () => {
+  assert.match(addUnknownWords(true), /may have been added or sent\. The Locations list is refreshed: check it before trying again\./);
+  assert.match(addUnknownWords(false), /couldn't be refreshed either/);
+  assert.doesNotMatch(addUnknownWords(true) + addUnknownWords(false), /Not sent|Nothing was/);
+});
+
+test("the close preview's key holds the location and each read: A to B and back to A never reuses the first A read", () => {
+  const a1 = previewKey({ locationId: "L2", to: "A", pick: 0 }), b = previewKey({ locationId: "L2", to: "B", pick: 1 }), a2 = previewKey({ locationId: "L2", to: "A", pick: 2 });
+  assert.notEqual(a1, b);
+  assert.notEqual(a1, a2);
+  // another location closing toward the same destination is another preview
+  assert.notEqual(previewKey({ locationId: "L2", to: "A", pick: 0 }), previewKey({ locationId: "L3", to: "A", pick: 0 }));
+  // read again after a saved change
+  assert.notEqual(previewKey({ locationId: "L2", to: "A", rev: 0 }), previewKey({ locationId: "L2", to: "A", rev: 1 }));
+});
+
+test("after a partial team save, Save waits for the team to be read again, and a failed read doesn't claim nothing changed", () => {
+  // delayed: the read for the save (tick 1) hasn't answered yet
+  assert.deepEqual(teamGate({ tick: 1, readTick: 0, failed: false, savedSome: true }), { canSave: false, note: "Reading the team again", tone: "status" });
+  // failed after some were saved
+  const f = teamGate({ tick: 1, readTick: 1, failed: true, savedSome: true });
+  assert.equal(f.canSave, false);
+  assert.doesNotMatch(f.note, /Nothing has changed/);
+  assert.match(f.note, /may be out of date/);
+  // answered: Save again
+  assert.equal(teamGate({ tick: 1, readTick: 1, failed: false, savedSome: true }).canSave, true);
+  // a first read that failed, before any save
+  assert.match(teamGate({ tick: 0, readTick: 0, failed: true, savedSome: false }).note, /Nothing has changed/);
+});
+
+test("the list keeps paging past 10,000 until the total is covered, and a short list is a failed read", async () => {
+  const all = Array.from({ length: 10050 }, (_, k) => ({ id: `l${k}` }));
+  const page = async (limit, offset) => ({ total: all.length, items: all.slice(offset, offset + limit) });
+  assert.equal((await collectPages(page)).items.length, 10050);
+  await assert.rejects(collectPages(page, 100, 50), { code: "LIST_TOO_LONG" });
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 500, items: offset < 200 ? all.slice(offset, offset + limit) : [] })), { code: "LIST_INCOMPLETE" });
+});
+
+test("the number step goes to numberNext only for the choice states it has words for", () => {
+  for (const c of ["forward_unverified", "waiting_for_order", "ordered"]) assert.equal(numberRoute(c, true), "numberNext");
+  assert.equal(numberRoute(undefined, false), "numberNext");
+  // a chosen number that isn't active yet: "isn't active yet", never "has no number yet"
+  assert.equal(numberRoute("assigned", true), "nextStepView");
+  assert.equal(numberRoute("forward_verified", true), "nextStepView");
+  assert.equal(numberRoute(undefined, true), "nextStepView");
+  assert.match(nextStepView({ next: "number" }, { name: "Bayview", number: "+15555550102", numberActive: false }).title, /isn't active yet/);
+});
+
+test("the Overview card's clock is the last good snapshot, so Refresh shows a location newly over 7 days", () => {
+  const day = 86400000, t0 = Date.UTC(2026, 11, 2, 15, 0);
+  const pilot = { business_id: "b1", business_name: "Harbor Hair Studio" };
+  const list = { items: [loc({ name: "Main", is_main: true }), loc({ name: "W", status: "setting_up", created_at: new Date(t0 - 6.5 * day).toISOString() })] };
+  assert.equal(overviewView({ pilot, list, at: t0, error: "" }, t0).card.tooLong, 0);
+  // a refresh a day later: the same list, a newer snapshot
+  assert.equal(overviewView({ pilot, list, at: t0 + day, error: "" }, t0).card.tooLong, 1);
+  assert.equal(overviewView({ pilot, list, at: t0 + day, error: "network" }, t0).stale, true);
+});
+
+test("a first pilot read that fails shows an error, not 'no pilot'", () => {
+  const failed = pilotAfterPilotFail(null, "network");
+  assert.equal(failed.pilotFailed, true);
+  assert.equal(overviewView(failed).kind, "pilot_error");
+  // a refusal that means there is no pilot here hides the card
+  assert.equal(pilotAfterPilotFail(null, "NOT_ALLOWED"), null);
+  assert.equal(overviewView(null).kind, "hidden");
+  // after a good read, a failure keeps the card, marked out of date
+  const good = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true }), loc({ name: "B" })] }, at: Date.now(), error: "" };
+  const after = pilotAfterPilotFail(good, "network");
+  assert.equal(overviewView(after).kind, "card");
+  assert.equal(overviewView(after).stale, true);
+  assert.equal(overviewView({ pilot: { business_id: "b1" }, list: null, error: "network" }).kind, "list_error");
 });

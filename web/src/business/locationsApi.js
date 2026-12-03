@@ -5,7 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
-import { collectPages, historyArgs } from "./locations.js";
+import { collectPages, historyArgs, pilotAfterPilotFail } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -54,7 +54,8 @@ export const api = {
 };
 
 // The business's allowance and locations, read together. A reload that fails keeps what was shown with a "stale" note
-// (UX-1): status is loading, ready, error (nothing to show) or stale (last data plus the time it failed).
+// (UX-1): status is loading, ready, error (nothing to show) or stale (last data plus the time it failed). reload()
+// settles to true when the read succeeded, false when it failed, so a caller can say whether the list was checked.
 export function useLocations(businessId) {
   const [s, setS] = useState({ status: "loading", allowance: null, list: null, holds: null, requests: null, at: null, failedAt: null, error: "" });
   const live = useRef(true);
@@ -72,8 +73,10 @@ export function useLocations(businessId) {
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
       const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
       if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
+      return true;
     } catch (e) {
       if (current()) setS((x) => (x.list ? { ...x, status: "stale", failedAt: Date.now(), error: e.code } : { ...x, status: "error", error: e.code }));
+      return false;
     }
   }, [businessId]);
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
@@ -117,15 +120,16 @@ export function usePilotLocations() {
     const current = () => live.current && mine === gen.current;
     let p;
     // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
-    try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => (x ? { ...x, error: e?.code || "error" } : null)); return; }
+    // a refusal meaning "no pilot here" hides it; any other failure is shown (pilotFailed, or the last list marked stale)
+    try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => pilotAfterPilotFail(x, e?.code)); return; }
     if (!p?.business_id) { if (current()) setS(null); return; }
     try {
       const list = await api.list(p.business_id);
-      if (current()) setS({ pilot: p, list, error: "" });
+      if (current()) setS({ pilot: p, list, at: Date.now(), error: "" });   // at: this snapshot's time (overviewView)
     } catch (e) {
-      if (current()) setS((x) => ({ pilot: p, list: x?.pilot?.business_id === p.business_id ? x.list : null, error: e?.code || "error" }));
+      if (current()) setS((x) => (x?.pilot?.business_id === p.business_id ? { ...x, error: e?.code || "error" } : { pilot: p, list: null, at: null, error: e?.code || "error" }));
     }
   }, []);
   useEffect(() => { const t = setTimeout(reload, 0); return () => clearTimeout(t); }, [reload]);
-  return { pilot: s?.pilot ?? null, list: s?.list ?? null, error: s?.error ?? "", reload };
+  return { pilot: s?.pilot ?? null, list: s?.list ?? null, at: s?.at ?? null, error: s?.error ?? "", pilotFailed: s?.pilotFailed === true, reload };
 }

@@ -14,7 +14,7 @@ import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
-  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor,
+  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor, partialStopWords, outcomeUnknown, numberRoute,
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
 } from "./locations.js";
 import "./locations.css";
@@ -314,7 +314,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     // the number step follows the location's number choice (zella_location_numbers.sql); the others, the step itself
     // only the choice states numberNext has words for; an assigned or verified number that isn't active yet goes to
     // nextStepView ("isn't active yet"), never "has no number yet"
-    const v = gl.next === "number" && (["forward_unverified", "waiting_for_order", "ordered"].includes(numberChoice) || (!numberChoice && !num))
+    const v = gl.next === "number" && numberRoute(numberChoice, Boolean(num)) === "numberNext"
       ? numberNext(numberChoice, { name: l.name, number: num?.e164, testCallsOn: gl.testCallsOn })
       : nextStepView(read.goLive, { name: l.name, number: num?.e164, numberActive: num?.status === "active", testCallsOn: gl.testCallsOn });
     const act = { phone: () => onTab("phone"), transfers: () => setDialog({ kind: "transfers" }), greeting: () => setDialog({ kind: "greeting" }),
@@ -499,7 +499,8 @@ function StaffDialog({ l, businessId, terms, onClose, onDone, onUnknown }) {
         try { for (const [id, v] of changed) { await api.staffSet(id, v === "here" ? [l.id] : [], r); saved++; } }
         catch (e) {
           if (!saved) throw e;
-          onDone(`Saved where ${saved} of ${changed.length} people work, then this stopped: ${errorWords(e.code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved. Open Change who works here again for them.`);
+          // a refusal: the others weren't saved; a lost reply: the next one may have been (partialStopWords)
+          onDone(`${partialStopWords(saved, changed.length, e.code, terms, "people", "work")}${outcomeUnknown(e.code) ? "" : " Open Change who works here again for them."}`);
           return null;
         }
         return changed.length;

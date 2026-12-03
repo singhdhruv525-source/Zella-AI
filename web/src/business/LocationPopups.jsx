@@ -10,7 +10,7 @@ import { Icon } from "../BusinessUI";
 import { moneyText } from "../lib/money.js";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
-import { addResultOf, errorWords, hoursText, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
+import { addResultOf, addUnknownWords, errorWords, failTitle, hoursText, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
@@ -40,6 +40,7 @@ export function PausePopup({ l, b, al, terms, onClose, onDone, onUnknown }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errCode, setErrCode] = useState("");   // a lost reply is titled Not confirmed, never Not paused
   const lines = pauseLines(l.name, terms, al, l.is_extra);
   async function run() {
     if (reason.trim().length < 3) { setErr("Add a reason. Nothing was changed."); return; }
@@ -49,7 +50,7 @@ export function PausePopup({ l, b, al, terms, onClose, onDone, onUnknown }) {
       // the chosen date's midnight in the location's own zone, sent with its offset (never read in the server's zone)
       const r = await api.pause(l.id, until === "date" ? zoneMidnight(date, l.time_zone) : null, reason.trim());
       onDone(`${l.name} paused. Callers hear it's closed for now and can leave a message.${Number.isFinite(r?.future_bookings) ? ` ${r.future_bookings} future ${terms.appointments} stay.` : ""}`);
-    } catch (e) { if (outcomeUnknown(e.code)) onUnknown?.(); setErr(errorWords(e.code, terms)); setBusy(false); }
+    } catch (e) { if (outcomeUnknown(e.code)) onUnknown?.(); setErrCode(e.code ?? ""); setErr(errorWords(e.code, terms)); setBusy(false); }
   }
   return (
     <Popup size="narrow" tint="biz" icon="storefront" eyebrow={bizEyebrow(b, al)} title={`Pause ${l.name}`} sub={<Tag tone="on">Live now</Tag>}
@@ -73,7 +74,7 @@ export function PausePopup({ l, b, al, terms, onClose, onDone, onUnknown }) {
         <Field label="Reason" icon="chat" hint="Kept in the audit log. At least 3 characters." error={err && reason.trim().length < 3 ? "Add a reason. Nothing was changed." : null}>
           <textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Who asked, and why" />
         </Field>
-        {err && reason.trim().length >= 3 && <Alert tone="d" title="Not paused">{err}</Alert>}
+        {err && reason.trim().length >= 3 && <Alert tone="d" title={failTitle(errCode, "Not paused")}>{err}</Alert>}
       </div>
     </Popup>
   );
@@ -117,11 +118,15 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     try {
       const r = await api.addWithNumber(businessId, name, f.zone, address, f.copy || null, f.num, f.num === "forward" ? f.fwd.trim() : null, f.reason.trim());
       const out = addResultOf(r);
-      onDone();   // read the list again either way: it shows what the server holds now
-      if (!out.ok) { setErr({ text: "The server's answer couldn't be confirmed, so it may have been added or sent. The Locations list is refreshed: check it before trying again.", field: "" }); return; }
+      if (!out.ok) {
+        // the outcome isn't known: read the list again and wait for it before offering Add again (busy stays on)
+        const refreshed = (await onDone()) !== false;
+        setErr({ text: addUnknownWords(refreshed), field: "", unknown: true }); return;
+      }
+      onDone();
       setSent({ requested: out.requested, number: out.number, at: new Date() });
     } catch (e) {
-      if (outcomeUnknown(e.code)) onDone();
+      if (outcomeUnknown(e.code)) { const refreshed = (await onDone()) !== false; setErr({ text: addUnknownWords(refreshed), field: "", unknown: true }); return; }
       const t = errorWords(e.code, terms);
       setErr({ text: t, field: e.code === "LOCATION_NAME_TAKEN" || e.code === "NAME_REQUIRED" ? "name" : "" });
     } finally { setBusy(false); }
@@ -137,7 +142,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     primary = <button type="button" className="zp-btn" aria-disabled={off || undefined} onClick={() => !off && go(i + 1)}>Continue</button>;
   } else {
     if (busy) why = paid ? "Sending. Keep this panel open." : "Adding. Keep this panel open.";
-    else if (err.text) { why = err.field === "reason" ? "Add what the business asked for." : "Not sent. See the note above."; bad = true; }
+    else if (err.text) { why = err.field === "reason" ? "Add what the business asked for." : `${err.unknown ? "Not confirmed" : "Not sent"}. See the note above.`; bad = true; }
     primary = <button type="button" className="zp-btn" onClick={submit} disabled={busy}>{busy ? <Saving>{paid ? "Sending" : "Adding"}</Saving> : paid ? "Send for approval" : "Add location"}</button>;
   }
 
@@ -234,7 +239,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     const used = Number(al?.used) || 0, inc = Number(al?.included) || 0;
     body = (
       <div className="zp-fg">
-        {err.text && err.field !== "reason" && <Alert tone="d" title="Not sent">{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
+        {err.text && err.field !== "reason" && <Alert tone="d" title={err.unknown ? "Not confirmed" : "Not sent"}>{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
         <div className="lc-sum"><Minis>
           <Mini tint="biz" label="Name" value={Nm} />
           <Mini tint="biz" label="Address" value={`${f.line1.trim() || "Not entered"}${f.city.trim() ? `, ${f.city.trim()}` : ""}`} />
