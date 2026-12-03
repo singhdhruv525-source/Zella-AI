@@ -627,6 +627,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | STOP / START / HELP keywords | Built |
 | Opt-out wins, instantly and for that business (`NN-8`) | Built |
 | Contact hours: calls in business hours, replies immediately, reminders 07:00–21:00, other service messages and marketing 09:00–19:00, in the recipient's time zone when known (D-03) | Built |
+| Reminder times chosen by each business (owner decision, 1 Dec 2026): up to 3, each from 15 minutes to 7 days before the visit, else the industry's default, else the platform default (24 h and 2 h before when booked more than 48 h ahead); only between 07:00 and 21:00 in the customer's own time zone when recorded, otherwise the business's, moved earlier to 20:00 when needed; "1 day before" keeps the visit's clock time across daylight saving changes; reminders already waiting are recalculated when it is applied | Built on the branch, not applied (`sql/zella_reminder_times.sql`, `sql/zella_customer_timezone.sql`) |
 | Frequency limits: one unprompted message a day, one check-in per visit, until plans set them (D-23) | Built |
 | Templates fully editable except protected compliance content | Built |
 | Marketing email, with a one-click unsubscribe link (`/u/<code>`) | Built, off: refused until the app address (`app_base_url`) is set, because the unsubscribe link needs it |
