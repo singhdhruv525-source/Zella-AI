@@ -17,7 +17,7 @@ import { isUnknownAction } from "./businessList.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
-import { OFFER_CHIPS, blankOffer, offerViews, offerReady, offerCountsFrom, paymentsNote, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
+import { OFFER_CHIPS, appliedText, blankOffer, offerViews, offerReady, offerCountsFrom, paymentsNote, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -741,6 +741,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
   const [confirmApply, setConfirmApply] = useState(false);
   const [claimAsk, setClaimAsk] = useState(null);   // { claim, status }
   const [result, setResult] = useState("");
+  const [applied, setApplied] = useState(false);   // the last action was an apply: its words follow `payments` when shown
 
   const load = useCallback(async () => {
     try {
@@ -757,6 +758,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
     setBusy(true);
     setError("");
     setResult("");
+    setApplied(false);
     try {
       const res = await rpc("zella_offer_transition", { p_id: offerId, p_action: action, p_note: extraNote || null });
       if (res && res.ok === false) {
@@ -779,11 +781,12 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
     setBusy(true);
     setError("");
     setResult("");
+    setApplied(false);
     try {
       const res = await rpc("zella_offer_apply_admin", { p_offer_id: offerId, p_business_id: applyTo, p_note: applyNote, p_idempotency_key: newIdempotencyKey("admin") });
-      // only what the server confirmed; while payments are off nothing is charged, and the words say so (NN-11)
-      const later = { on: " It waits for the business's next payment.", off: " Payments aren't connected, so nothing is charged yet." }[payments] ?? "";
-      if (res?.ok) setResult(res.repeat ? "This was already applied. Nothing new was recorded." : `Applied and recorded.${later}`);
+      // only what the server confirmed; the payments words are worked out from the current state when shown (NN-11)
+      if (res?.ok && res.repeat) setResult("This was already applied. Nothing new was recorded.");
+      else if (res?.ok) setApplied(true);
       // one_per_year: the database's own words (one discount a year); anything else in its words too
       else setError(`${res?.message ?? "Couldn't apply this offer"}. Nothing was changed.`.replace("..", "."));
       setApplyTo("");
@@ -805,6 +808,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
     try {
       await rpc("zella_offer_set_redemption", { p_id: id, p_status: status, p_note: why.trim() });
       setClaimAsk(null);
+      setApplied(false);
       setResult(status === "cancelled" ? "Claim canceled. Nothing was charged." : "Reversal recorded. No one was refunded by this.");
       await load();
       onChanged();
@@ -876,7 +880,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
         {s === "pending_approval" && ownSubmission && <p className="op-muted">Waiting for another Zella Voice owner to approve this offer.</p>}
         {readError && <p className="owner-form-error" role="alert">The latest refresh of this offer failed ({readError}). It may be out of date. <button type="button" className="op-link" onClick={load}>Try again</button></p>}
         {error && <div className="owner-form-error" role="alert">{error}</div>}
-        {result && <div className="owner-form-success" role="status">{result}</div>}
+        {(applied || result) && <div className="owner-form-success" role="status">{applied ? appliedText(payments) : result}</div>}
 
         {(mayChange || actions.length > 0) && (
         <div className="ic-actions of-actions">

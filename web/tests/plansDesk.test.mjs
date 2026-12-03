@@ -472,3 +472,18 @@ test("after a failed refresh, payments are not known on every tab, never the las
   assert.match(o, /payments=\{payments\}\n\s*lookups=\{lookups\}/);
   assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
 });
+
+// review fixes, third pass (PR #172): the apply result's payments words follow the current payments state
+import { APPLIED, appliedText } from "../src/admin/plans.js";
+
+test("an apply that worked, then a failed refresh: the result no longer says payments are off", () => {
+  // the apply succeeded while payments were off
+  assert.equal(appliedText(paymentsState(false)), "Applied and recorded. Payments aren't connected, so nothing is charged yet.");
+  assert.equal(appliedText(paymentsState(true)), "Applied and recorded. It waits for the business's next payment.");
+  // the next refresh failed: the state is unknown and the words claim nothing about payments
+  assert.equal(appliedText(paymentsState(false, { stale: true })), APPLIED);
+  const o = src("OffersPage.jsx");
+  // the stored result holds no payments words; they are worked out from the current state when shown
+  assert.doesNotMatch(o, /const later = /);
+  assert.match(o, /applied \? appliedText\(payments\) : result/);
+});

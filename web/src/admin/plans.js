@@ -231,6 +231,12 @@ export function readOfferRules(answer) {
 
 // Payments on, off or not known, from the server's switch (zella_offer_capabilities): only true or false counts, and
 // only from a read that worked: after a failed refresh the last answer may be old, so it is not known (UX-1).
+// An offer applied to a business, in words. The payments part follows the payments state when it is shown, never the
+// state at the time of the apply: after a failed refresh it says nothing about payments (UX-1, NN-11).
+export const APPLIED = "Applied and recorded.";
+export function appliedText(payments) {
+  return APPLIED + ({ on: " It waits for the business's next payment.", off: " Payments aren't connected, so nothing is charged yet." }[payments] ?? "");
+}
 export const paymentsState = (billing, { stale = false } = {}) => (stale ? "unknown" : billing === true ? "on" : billing === false ? "off" : "unknown");
 
 // Arrow keys through a row of chips (role radio): the next index, wrapping, or null for a key that isn't a move.
