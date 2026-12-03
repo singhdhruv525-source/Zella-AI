@@ -17,8 +17,9 @@ DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 
 mapfile -t FILES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
 if [ -n "$UNTIL" ]; then
-  if ! printf '%s\n' "${FILES[@]}" | grep -qx "$UNTIL"; then
-    [[ "$UNTIL" =~ ^[A-Za-z0-9_]+$ ]] && [ -f "$REPO/sql/$UNTIL.sql" ] || { echo "build_live: sql/$UNTIL.sql does not exist" >&2; exit 1; }
+  # a plain file name of sql/, checked before the manifest lookup, which compares it literally (never as a pattern)
+  [[ "$UNTIL" =~ ^[A-Za-z0-9_]+$ ]] && [ -f "$REPO/sql/$UNTIL.sql" ] || { echo "build_live: sql/$UNTIL.sql does not exist" >&2; exit 1; }
+  if ! printf '%s\n' "${FILES[@]}" | grep -Fqx -- "$UNTIL"; then
     UNTIL=""   # not applied yet: it comes after every file production has, so the state before it is production now
   fi
 fi
