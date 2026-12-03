@@ -3,7 +3,7 @@
 // steps set up the main location; this step only adds others. Optional: a business can go live with its main location
 // and add the rest from its page. Save and continue adds each new one with zella_location_add, which decides whether it
 // is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../business/locationsApi";
 import { addFailureWords, addLocations, allowanceView, errorWords, latestReads, pendingRequestsView, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
 import { moneyText } from "../lib/money.js";
@@ -23,8 +23,15 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
   // the paid requests waiting for approval, read after a lost answer: { status: "unread" | "loading" | "done", value }
   // (value null: the read failed). Only the newest read is shown; while one runs the step says it is checking.
   const [requests, setRequests] = useState({ status: "unread" });
-  const readRequests = useMemo(() => latestReads(() => api.requests(businessId), setRequests), [businessId]);
-  useEffect(() => () => readRequests.stop(), [readRequests]);
+  // a fresh reader for each effect setup, stopped only by its own cleanup: StrictMode runs cleanup and setup twice in
+  // development, so a reader made once and stopped in a cleanup would never publish again
+  const reader = useRef(null);
+  useEffect(() => {
+    const r = latestReads(() => api.requests(businessId), setRequests);
+    reader.current = r;
+    return () => { r.stop(); if (reader.current === r) reader.current = null; };
+  }, [businessId]);
+  const readRequests = useCallback(() => reader.current?.(), []);
   // each read has a generation: only the newest may publish, so an older read that answers late never replaces a newer
   // list (and none publishes after the step is gone). Resolves with the list it read, or null.
   const gen = useRef(0);
