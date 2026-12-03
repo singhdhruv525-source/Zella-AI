@@ -181,21 +181,43 @@ export function planBusinessRows(rows) {
 const NOT_SHOWN = "Not shown by this server";
 const STALE = "Not known: the list didn't refresh";
 
+const CHECKING = "Checking…";
+
 // the list as it was before a change whose refresh failed: approver status may have changed, so it is not shown
 export function staleApprovers(list) {
-  return list && typeof list === "object" ? { ...list, stale: true } : list;
+  return list && typeof list === "object" ? { ...list, stale: true, checking: false } : list;
+}
+
+// Refreshes the admins list after a grant or revoke: from the moment it starts, the list shows "Checking…" with no
+// action and no count; only a successful answer replaces it, a failure leaves it stale, and an earlier refresh that
+// answers after a newer one started changes nothing (UX-1). Resolves true only when its answer was shown.
+export function approversRefresher() {
+  let latest = 0;
+  return async (fetchList, setList) => {
+    const mine = ++latest;
+    setList((a) => (a && typeof a === "object" ? { ...a, checking: true } : a));
+    try {
+      const fresh = await fetchList();
+      if (mine !== latest) return false;
+      setList(fresh);
+      return true;
+    } catch {
+      if (mine === latest) setList((a) => staleApprovers(a));
+      return false;
+    }
+  };
 }
 
 export function approverRows(list) {
-  const stale = list?.stale === true;
+  const stale = list?.stale === true, checking = list?.checking === true;
   return (list?.admins ?? []).filter((a) => a.is_active !== false).map((a) => {
     const owner = a.role === "zella_owner";
     const known = typeof a.approver === "boolean";
     return {
       id: a.user_id, email: a.email || "An admin", you: a.isYou === true, owner,
-      state: owner ? "Approves as an owner" : stale ? STALE : !known ? NOT_SHOWN : a.approver ? "Approver" : "Not an approver",
-      // unknown or stale is never offered as grant or revoke: admin permissions fail closed
-      action: owner || stale || !known ? null : a.approver ? "revoke" : "grant",
+      state: owner ? "Approves as an owner" : checking ? CHECKING : stale ? STALE : !known ? NOT_SHOWN : a.approver ? "Approver" : "Not an approver",
+      // unknown, checking or stale is never offered as grant or revoke: admin permissions fail closed
+      action: owner || checking || stale || !known ? null : a.approver ? "revoke" : "grant",
     };
   });
 }
@@ -203,7 +225,7 @@ export function approverRows(list) {
 // how many people besides you can approve your request: other active owners (zella_can_approve: an owner approves as
 // an owner) and granted admins; null when any admin's status is unknown or stale (never counted as zero)
 export function approverCount(rows) {
-  if (!Array.isArray(rows) || rows.some((r) => r.state === NOT_SHOWN || r.state === STALE)) return null;
+  if (!Array.isArray(rows) || rows.some((r) => r.state === NOT_SHOWN || r.state === STALE || r.state === CHECKING)) return null;
   return rows.filter((r) => !r.you && (r.owner || r.state === "Approver")).length;
 }
 

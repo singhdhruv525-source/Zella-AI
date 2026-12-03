@@ -246,6 +246,44 @@ test("approvers: when the list doesn't refresh after a change, status is shown a
   assert.equal(staleApprovers(null), null);
   const h = src("admin/PlansHome.jsx");
   // a refresh that fails after a grant or revoke marks the list stale, never keeps the old status
-  assert.match(h, /callOwnerFunction\("admins_list"\)\.then\(setAdmins\)\.catch\(\(\) => setAdmins\(\(a\) => staleApprovers\(a\)\)\)/);
-  assert.match(h, /list\?\.stale/);
+  assert.match(h, /refreshAdmins\(\(\) => callOwnerFunction\("admins_list"\), setAdmins\)/);
+  assert.match(h, /list\?\.stale && !list\?\.checking/);
+});
+
+import { approversRefresher } from "../src/admin/plansHome.js";
+
+test("approvers: while the refresh after a change is on its way, status is checking and nothing is offered; only a reply restores it", async () => {
+  const before = { admins: [
+    { user_id: "u1", email: "owner@example.com", role: "zella_owner", isYou: true },
+    { user_id: "u3", email: "sam@example.com", role: "billing", approver: false },
+  ] };
+  const after = { admins: [before.admins[0], { ...before.admins[1], approver: true }] };
+  let list = before;
+  const set = (v) => { list = typeof v === "function" ? v(list) : v; };
+  const refresh = approversRefresher();
+  let answer;
+  const slow = refresh(() => new Promise((r) => { answer = r; }), set);
+  // the refresh has started, not finished: the old status, action and count are not shown
+  let rows = approverRows(list);
+  assert.deepEqual([rows[1].state, rows[1].action], ["Checking…", null]);
+  assert.equal(approverCount(rows), null);
+  answer(after);
+  assert.equal(await slow, true);
+  rows = approverRows(list);
+  assert.deepEqual([rows[1].state, rows[1].action], ["Approver", "revoke"]);
+  assert.equal(approverCount(rows), 1);
+  // a failed refresh leaves it stale, never the old status
+  assert.equal(await refresh(async () => { throw new Error("down"); }, set), false);
+  assert.equal(approverRows(list)[1].state, "Not known: the list didn't refresh");
+  // an earlier refresh answering after a newer one started changes nothing
+  let old;
+  const first = refresh(() => new Promise((r) => { old = r; }), set);
+  const second = refresh(async () => after, set);
+  await second;
+  old(before);
+  assert.equal(await first, false);
+  assert.equal(approverRows(list)[1].state, "Approver");
+  const h = src("admin/PlansHome.jsx");
+  assert.match(h, /useState\(approversRefresher\)/);
+  assert.match(h, /await onChanged\(\)/);
 });

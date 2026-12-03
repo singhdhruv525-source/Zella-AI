@@ -137,39 +137,83 @@ test("a blank where a value is stored is refused before save and review, so the 
 test("the price draft: no typing until it has opened, pending saves finish before review, Restore waits for no draft", () => {
   const s = readFileSync(new URL("../src/admin/PriceDraft.jsx", import.meta.url), "utf8");
   assert.match(s, /disabled=\{opening \|\| busy\}/);
-  assert.match(s, /await saving\.current/);
+  assert.match(s, /await saves\.idle\(\)/);
   assert.match(s, /draftErrors\(draft, stored\)/);
   assert.match(s, /<HistoryFold history=\{history\} canRestore=\{false\}/);
   assert.match(s, /Discard or publish this draft first/);
 });
 
-import { draftSaveSequence } from "../src/admin/priceDraft.js";
+import { draftSaveQueue } from "../src/admin/priceDraft.js";
+
+// a stand-in for the draft save: each request waits until the test lets it land, so requests can land in any order
+function fakeServer() {
+  const server = { held: null, sent: [], inFlight: 0, most: 0 };
+  server.send = (values) => new Promise((ok, no) => {
+    server.inFlight += 1; server.most = Math.max(server.most, server.inFlight);
+    server.sent.push({ values, land: () => { server.inFlight -= 1; server.held = values; ok(); }, refuse: (e) => { server.inFlight -= 1; no(e); } });
+  });
+  return server;
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const screen = () => { const v = { status: null, stored: [] }; v.onStatus = (s) => { v.status = s; }; v.onSaved = (x) => { v.stored.push(x); }; return v; };
 
 test("an earlier save that finishes after a newer edit never says the draft is saved", async () => {
-  const seq = draftSaveSequence();
-  let release;
-  const slow = seq.run(() => new Promise((r) => { release = r; }));
-  // a stored field is cleared while that save is still on its way
-  seq.edited();
-  release();
-  assert.equal(await slow, null);
+  const server = fakeServer(), ui = screen();
+  const q = draftSaveQueue({ onStatus: ui.onStatus, onSaved: ui.onSaved });
+  const slow = q.save("600", server.send);
+  await tick();
+  // a stored field is cleared while that save is still on its way (a blank is never sent)
+  q.edited();
+  server.sent[0].land(); await slow;
+  assert.equal(ui.status, null);
   // with no newer edit, the save's own answer is shown
-  assert.deepEqual(await seq.run(async () => {}), { text: "Saved in the draft.", bad: false });
-  let fail;
-  const lost = seq.run(() => new Promise((_, no) => { fail = no; }));
-  seq.edited();
-  fail(Object.assign(new Error("NOT_DRAFT"), { status: 409 }));
-  assert.equal(await lost, null);
-  const refused = await seq.run(async () => { throw Object.assign(new Error("Bad"), { status: 400 }); });
-  assert.equal(refused.bad, true);
-  assert.match(refused.text, /^Not saved\. /);
+  const next = q.save("650", server.send); await tick(); server.sent[1].land(); await next;
+  assert.deepEqual(ui.status, { text: "Saved in the draft.", bad: false });
+  ui.status = null;
+  const lost = q.save("660", server.send); await tick();
+  q.edited();
+  server.sent[2].refuse(Object.assign(new Error("NOT_DRAFT"), { status: 409 })); await lost;
+  assert.equal(ui.status, null);
+  const refused = q.save("670", server.send); await tick(); server.sent[3].refuse(Object.assign(new Error("Bad"), { status: 400 })); await refused;
+  assert.equal(ui.status.bad, true);
+  assert.match(ui.status.text, /^Not saved\. /);
   // stored is updated only by a save the server confirmed
-  let kept = 0;
-  await seq.run(async () => {}, () => { kept += 1; });
-  await seq.run(async () => { throw new Error("x"); }, () => { kept += 1; });
-  assert.equal(kept, 1);
+  assert.deepEqual(ui.stored, ["600", "650"]);
   const s = src("admin/PriceDraft.jsx");
-  assert.match(s, /useState\(draftSaveSequence\)/);
+  assert.match(s, /draftSaveQueue\(/);
   assert.match(s, /saves\.edited\(\)/);
-  assert.match(s, /if \(said\) setStatus\(said\)/);
+});
+
+test("overlapping saves never land out of order: one at a time, the latest values next, and review waits for all", async () => {
+  const server = fakeServer(), ui = screen();
+  const q = draftSaveQueue({ onStatus: ui.onStatus, onSaved: ui.onSaved });
+  // 600 is on its way; the owner types 700, then 750, before it lands
+  q.save("600", server.send); await tick();
+  q.edited(); q.save("700", server.send);
+  q.edited(); const last = q.save("750", server.send);
+  await tick();
+  assert.equal(server.sent.length, 1, "nothing else is sent while a save is on its way");
+  let reviewed = false;
+  const review = q.idle().then(() => { reviewed = true; });
+  server.sent[0].land(); await tick();
+  // only the latest values follow, never the in-between 700
+  assert.deepEqual(server.sent.map((r) => r.values), ["600", "750"]);
+  assert.equal(ui.status, null, "no Saved while a newer save is still to land");
+  assert.equal(reviewed, false, "review waits while a save is on its way");
+  server.sent[1].land(); await last; await review;
+  assert.equal(reviewed, true);
+  assert.equal(server.most, 1);
+  // the server holds what the screen says is saved
+  assert.equal(server.held, "750");
+  assert.deepEqual(ui.status, { text: "Saved in the draft.", bad: false });
+  // a refused save with newer values waiting still sends them
+  const q2 = draftSaveQueue({ onStatus: ui.onStatus, onSaved: ui.onSaved }), s2 = fakeServer();
+  q2.save("1", s2.send); await tick(); q2.edited(); const p2 = q2.save("2", s2.send);
+  s2.sent[0].refuse(new Error("lost")); await tick(); s2.sent[1].land(); await p2;
+  assert.equal(s2.held, "2");
+  assert.deepEqual(ui.status, { text: "Saved in the draft.", bad: false });
+  await q2.idle();
+  const s = src("admin/PriceDraft.jsx");
+  // review waits for the queue to be idle before its own save and read
+  assert.match(s, /await saves\.idle\(\);\s*await callOwnerFunction\("pricing_draft_save"/);
 });

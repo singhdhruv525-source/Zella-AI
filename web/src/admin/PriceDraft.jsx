@@ -9,7 +9,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { addLeaveGuard } from "../router";
 import { AreaTop } from "./PlansHome";
-import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftErrors, draftPayload, draftRefusal, draftSaveSequence, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
+import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftErrors, draftPayload, draftRefusal, draftSaveQueue, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
 
 const tierOf = (code) => code.replace(/^plan_/, "");
 const nextVersion = (v) => { const m = /^v(\d+)$/.exec(String(v ?? "")); return m ? `v${Number(m[1]) + 1}` : ""; };
@@ -31,7 +31,8 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   const [history, setHistory] = useState(undefined);
   const touched = useRef(new Set());
   const saveTimer = useRef(null);
-  const [saves] = useState(draftSaveSequence);   // counts edits, so a late save's answer can't overwrite a newer edit's status
+  // one save at a time, the latest values next; counts edits, so a late answer can't overwrite a newer edit's status
+  const [saves] = useState(() => draftSaveQueue({ onStatus: setStatus, onSaved: (next) => setStored((st) => keepStored(st, next)) }));
   const label = version || nextVersion(catalog?.catalog_version) || "the next version";
 
   // open: an existing draft continues; otherwise a new one is made
@@ -68,7 +69,6 @@ export default function PriceDraft({ catalog, counts, onClose }) {
 
   const changes = draftDiff(base, draft);
   const bad = draftErrors(draft, stored);
-  const saving = useRef(null);   // the save on its way; review waits for it, so it can't land after the review
   const dirty = useRef(false);
   useEffect(() => { dirty.current = changes.length > 0 && step !== "done"; });
   useEffect(() => addLeaveGuard(() => dirty.current), []);
@@ -77,17 +77,8 @@ export default function PriceDraft({ catalog, counts, onClose }) {
     if (!version) return;
     if (draftErrors(next, stored).length) { setStatus({ text: "Not saved yet: fix the values marked first.", bad: true }); return; }
     setStatus({ text: "Saving…", bad: false });
-    const run = (async () => {
-      // a newer edit while this save is on its way owns the status, so a late answer can't say "Saved" over it
-      const said = await saves.run(
-        () => callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, next, touched.current) }),
-        () => setStored((st) => keepStored(st, next)),
-      );
-      if (said) setStatus(said);
-    })();
-    saving.current = run;
-    await run;
-    if (saving.current === run) saving.current = null;
+    // the payload is built when the request is sent, from the latest values and every plan touched by then
+    await saves.save(next, (values) => callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, values, touched.current) }));
   }, [version, base, stored, saves]);
 
   const edit = (code, key, value) => {
@@ -107,10 +98,10 @@ export default function PriceDraft({ catalog, counts, onClose }) {
     if (!version) { setReview(null); setStep("review"); return; }
     setBusy(true);
     try {
-      // publication binds to what is reviewed: a save already on its way finishes first, then the whole draft is saved
-      // and read back; editing waits while this runs, and the review step has no inputs
+      // publication binds to what is reviewed: every save on its way or waiting finishes first, then the whole draft is
+      // saved and read back; editing waits while this runs, and the review step has no inputs
       clearTimeout(saveTimer.current);
-      await saving.current;
+      await saves.idle();
       await callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, draft, touched.current) });
       setStored((st) => keepStored(st, draft));
       setReview(await callOwnerFunction("pricing_review", { version }));

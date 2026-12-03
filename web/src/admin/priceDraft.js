@@ -196,23 +196,39 @@ export function draftRefusal(e) {
   return "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
 }
 
-// Saves as the owner types: each edit is counted, and a save's answer is shown only when no edit came after it began,
-// so an earlier save finishing late never says "Saved in the draft." over a newer edit (such as a blanked field) that
-// wasn't saved (UX-1, UX-2). `onSaved` runs only once the server confirmed the save. Returns the status to show, or
-// null when a newer edit owns the status.
-export function draftSaveSequence() {
-  let edits = 0;
+// Saves as the owner types, one request at a time: a save asked for while another is on its way waits, and when that
+// one lands only the latest values are sent, so an older save can never land after a newer one. Each edit is counted,
+// and a save's answer is shown only when no edit came after it began and no newer save is waiting, so an earlier save
+// finishing late never says "Saved in the draft." over a newer edit (such as a blanked field) that wasn't saved
+// (UX-1, UX-2). `onSaved` runs only once the server confirmed a save. `idle()` settles when nothing is on its way or
+// waiting; review waits for it.
+export function draftSaveQueue({ onStatus, onSaved }) {
+  let edits = 0, next = null, running = null;
+  async function drain() {
+    try {
+      while (next) {
+        const { values, send } = next;
+        next = null;
+        const at = edits;
+        try {
+          await send(values);
+          onSaved?.(values);
+          if (!next && at === edits) onStatus({ text: "Saved in the draft.", bad: false });
+        } catch (e) {
+          if (!next && at === edits) onStatus({ text: `Not saved. ${draftRefusal(e)}`, bad: true });
+        }
+      }
+    } finally {
+      running = null;
+    }
+  }
   return {
     edited() { edits += 1; },
-    async run(send, onSaved) {
-      const at = edits;
-      try {
-        await send();
-        onSaved?.();
-        return at === edits ? { text: "Saved in the draft.", bad: false } : null;
-      } catch (e) {
-        return at === edits ? { text: `Not saved. ${draftRefusal(e)}`, bad: true } : null;
-      }
+    save(values, send) {
+      next = { values, send };
+      if (!running) running = drain();
+      return running;
     },
+    idle() { return running ?? Promise.resolve(); },
   };
 }

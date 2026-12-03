@@ -12,7 +12,7 @@ import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
 import {
   approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
-  readApprovalsPage, readPlanBusinesses, staleApprovers, waitingCards,
+  approversRefresher, readApprovalsPage, readPlanBusinesses, waitingCards,
 } from "./plansHome.js";
 
 // a read that may not be on this server yet: null then, never an error
@@ -62,6 +62,7 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
   const [qPage, setQPage] = useState(0);
   const [report, setReport] = useState(null);
   const [admins, setAdmins] = useState(null);
+  const [refreshAdmins] = useState(approversRefresher);   // checking from the start of a refresh, stale if it fails
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [plan, setPlan] = useState(null);
@@ -144,7 +145,7 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
         <div><b>Plan fee only</b>Never the setup fee, usage, packs or add ons.</div>
         <div><b>Prices are locked</b>Core, Nova and Apex follow the price list. Custom is priced per business, never below its starting price, and waits for an approver.</div>
       </div>
-      {isOwner && <Approvers list={admins} onChanged={() => callOwnerFunction("admins_list").then(setAdmins).catch(() => setAdmins((a) => staleApprovers(a)))} />}
+      {isOwner && <Approvers list={admins} onChanged={() => refreshAdmins(() => callOwnerFunction("admins_list"), setAdmins)} />}
     </div>
   );
 }
@@ -236,7 +237,7 @@ function Approvers({ list, onChanged }) {
       const a = await callOwnerFunction("approver_grant", { userId: ask.row.id, approver: ask.grant, note: note.trim() });
       setMsg(grantText(a, ask.row.email) || "Done.");
       setAsk(null); setNote("");
-      onChanged();
+      await onChanged();   // the list reads "Checking…" until the refresh answers; actions wait while busy
     } catch (e) {
       setError(decideRefusal(e).replace("decide this", "change approvers"));
     } finally {
@@ -249,8 +250,8 @@ function Approvers({ list, onChanged }) {
       <summary>Approvers{count !== null ? ` (${count} besides you)` : ""}</summary>
       <p className="po-muted po-m0">Approvers decide discounts above 10% and Custom prices. Nobody approves their own request. {count === 0 && rows?.some((r) => r.state === "Not an approver") ? "No other admin can approve yet, so your own requests wait. Make one an approver here." : ""}</p>
       {msg && <p role="status">{msg}</p>}
-      {list?.stale && (
-        <div className="ic-warning" role="alert">
+      {list?.stale && !list?.checking && (
+        <div className="ic-warning po-warn" role="alert">
           <span>The list of admins didn't refresh after the change, so who can approve isn't shown.</span>
           <button type="button" className="owner-secondary-button" onClick={onChanged} disabled={busy}>Try again</button>
         </div>
