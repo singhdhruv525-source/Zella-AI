@@ -127,7 +127,7 @@ Deno.test("only the owner or the partner can approve: the database refuses every
     d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
     const err = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, role), InputError);
     assertEquals((err as InputError).status, 403);
-    assertEquals(d.calls.map((c) => c[0]).filter((f) => f !== "zella_number_order_decide"), [], "nothing is claimed or finished");
+    assertEquals(d.calls.map((c) => c[0]), ["zella_number_order_decide"], "the database decides; nothing is claimed or finished");
     assertEquals(seen, []);
   }
 });

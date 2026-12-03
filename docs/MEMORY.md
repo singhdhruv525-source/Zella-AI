@@ -217,6 +217,11 @@ most often needed:
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+- **Only the owner and the partner approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
+  `docs/admin/OWNER_DECISIONS.md`):** the owner's partner is one named platform admin (never seeded); switching on needs
+  both, switching off is either of them, other admins ask to stop. A yes counts only for the role its giver held when
+  giving it and still holds, and a partner later made an owner counts as an owner only. Built in
+  `sql/zella_platform_approvers.sql` (built, not applied; `tests/platform_approvers/run.sh`); architecture §18.5a.
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:d43469ed12d2e1488f253f8f26a7e1dd99ce4753b70459b0f45a15d71c279564 -->
@@ -673,6 +678,22 @@ most often needed:
   `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
+- **AI and phone area (owner decisions AP1 and MA1, 2 Dec 2026; built, not applied):** one admin area with seven
+  views replaces AI agents, Voice & numbers and the AI and switch panels in Settings (`web/src/admin/aiphone/`). The web
+  build deploys after its backend files and edge function (`docs/admin/DEPLOY_ORDER.md`). Known gaps, shown as "Not built
+  yet" rather than numbers: daily charts, the call explainer, texting registration status, abuse signals. Rollout and
+  number move lists have no `can_cancel`, and number orders no `can_resolve`, from the server yet; the screens use the
+  server's answer once it is sent and the rule it states until then (the database refuses either way).
+
+- **Platform AI change rollout, states only (owner decisions AA4 and AP11, 2 Dec 2026, as recorded in
+  `docs/ARCHITECTURE.md` §18.5b and `sql/zella_ai_rollouts.sql`):** a platform AI change passes the evaluation set and
+  the owner's (or the partner's) approval, goes to one pilot business, then to 5% of live non-regulated businesses for
+  48 hours with an automatic hold on a reported regression, then needs the owner's approval again before every
+  business. Built on `claude/aiphone-backend` (PR #180) as states only: no step changes a setting or a receptionist.
+  There is no evaluation runner (`ai_model_eval_runs` is written only by a future runner), so approval stays blocked
+  with `NEEDS_PASSING_EVAL`, and no regression monitor calls `zella_ai_rollout_report` yet. A regression reported
+  after the 48 hours (while waiting for the owner) still holds it. Not applied to the database, not deployed; the
+  hourly job `zella_ai_rollouts_tick` is created switched off.
 
 Waiting on the owner:
 

@@ -364,3 +364,9 @@ test("the payments note says on or off only when the server said so; otherwise i
   assert.doesNotMatch(PAYMENTS_UNKNOWN, /off|on\b/i);
   assert.match(readFileSync(new URL("../src/PlansPage.jsx", import.meta.url), "utf8"), /paymentsNote\(answer\?\.payments\)/);
 });
+
+test("a business's saved plan versions keep the server's newest first order: Latest is the newest version", () => {
+  const page = src("PlansPage.jsx");
+  assert.doesNotMatch(page, /\[\.\.\.versions\]\.reverse\(\)/, "zella_admin_plan_get already returns the newest version first");
+  assert.match(page, /\{versions\.map\(\(v, i\) => \(/);
+});

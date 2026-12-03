@@ -143,13 +143,14 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const isCancelled = Boolean(b.cancelled_at);
   const isSuspended = Boolean(b.suspended_at);
   const isLive = b.onboarding_status === "active" && !isSuspended && !isCancelled;
+  const stateNow = isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live" : "Not live";
 
   const ACTIONS = {
     suspend: {
       title: "Suspend this business now?",
       body: "The workspace, AI receptionist and running automations stop immediately. Reactivating starts again what was running before.",
       what: [["call", "The AI receptionist stops answering at once"], ["bolt", "Running automations stop"], ["desktop_access_disabled", "The workspace stops"], ["play_circle", "Reactivating starts again what was running before"]],
-      before: ["Business", "Live", "Suspended"],
+      before: ["Business", stateNow, "Suspended"],
       button: "Suspend now",
       danger: true,
       reason: true,

@@ -464,7 +464,7 @@ function PlanPanel({ row, onBack, onOpenBusiness }) {
             <Box title="Saved versions">
               {versions.length ? (
                 <Timeline label="Saved versions">
-                  {[...versions].reverse().map((v, i) => (
+                  {versions.map((v, i) => (   // newest first, as zella_admin_plan_get returns them
                     <TimelineItem key={v.version} state={i === 0 ? "now" : "done"} icon="sell"
                       title={`Version ${v.version}, ${tierName(v.tier)}`}
                       note={`${money(v.price_cents, currency)}${v.billing_interval === "yearly" ? " a year" : v.billing_interval === "monthly" ? " a month" : ""}, setup fee ${money(v.setup_fee_cents, currency)}, saved ${formatDate(v.saved_at)}`}

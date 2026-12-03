@@ -127,6 +127,7 @@ button.ap-tile:hover { border-color: var(--zella-border-strong); }
 /* the list takes the width; the chosen row opens in a side panel (ui/Popup.jsx, owner decision MA3) */
 .ap-ld { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .ap-lcol { background: var(--zella-card); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-panel); padding: 12px; display: grid; gap: 10px; }
+.ap-plain { list-style: none; margin: 0; padding: 0; }
 .ap-lrow { all: unset; box-sizing: border-box; cursor: pointer; display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 10px;
   border-radius: var(--zella-radius-card); font-size: var(--zella-text-base); border: 1px solid transparent; }
 .ap-lrow:hover { background: var(--zella-subtle); }

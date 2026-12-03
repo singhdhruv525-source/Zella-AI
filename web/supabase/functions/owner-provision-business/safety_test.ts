@@ -5,7 +5,7 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
-import { OFF_WORD, ON_WORD, SAFETY_PERMISSIONS, safetyHandlers, SAFETY_REFUSALS } from "./safety.ts";
+import { APPROVER_ACTIONS, approverMayAct, OFF_WORD, ON_WORD, SAFETY_PERMISSIONS, safetyHandlers, SAFETY_REFUSALS } from "./safety.ts";
 import { FRESH_CODE_ACTIONS } from "./mfa_gate.ts";
 import { PERMISSION_CATALOG } from "./settings.ts";
 
@@ -147,4 +147,26 @@ Deno.test("the owner's partner and asking to stop (sql/zella_platform_approvers.
   // half approved: the database's answer passes through as it is
   d = db(() => ({ data: { id: ID, status: "waiting", waiting_for: "partner" } }));
   assertEquals(await run(d, "live_switch_decide", { id: ID, approve: true, confirm: "ON" }), { id: ID, status: "waiting", waiting_for: "partner" });
+});
+
+Deno.test("the approvers read admits exactly whom the database admits: security.view, or the owner or the partner", async () => {
+  // a security admin with security.view but not businesses.view gets through the role check
+  assertEquals(SAFETY_PERMISSIONS.platform_approvers, "security.view");
+  // the owner or the partner without that permission: the dispatcher asks the database, which decides
+  const d = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
+  assertEquals(await approverMayAct(d.admin, "platform_approvers", "signed-in-admin"), true);
+  assertEquals(d.calls, [["zella_platform_is_approver", { p_user: "signed-in-admin" }]]);
+  // anyone else is refused, and so is everyone when the database can't answer (fails closed)
+  assertEquals(await approverMayAct(db(() => ({ data: false })).admin, "platform_approvers", "x"), false);
+  assertEquals(await approverMayAct(db(() => ({ error: "Could not find the function" })).admin, "platform_approvers", "x"), false);
+  // only for the actions listed: no other action is opened to approvers this way
+  const other = db(() => ({ data: true }));
+  assertEquals(await approverMayAct(other.admin, "live_switch_off", "x"), false);
+  assertEquals(other.calls.length, 0);
+  assertEquals(APPROVER_ACTIONS, ["platform_approvers"]);
+});
+
+Deno.test("an ask to stop sent while the database change is being undone says so in words", async () => {
+  const e = await assertRejects(() => run(db(() => ({ error: "NOT_INSTALLED: gone" })), "live_switch_ask_stop", { key: "sms_live", reason: "Wrong texts" }), InputError);
+  assertEquals([e.message, (e as InputError).status], SAFETY_REFUSALS.NOT_INSTALLED);
 });

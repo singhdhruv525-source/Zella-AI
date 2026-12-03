@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "../BusinessUI";
 import { useDialogFocus } from "../useDialogFocus";
 import { lockBodyScroll } from "../navigation/bodyScrollLock.js";
-import { escapeAction, initialFocus, keepBrand, popupClass, popupKind, stepStates, stepWord } from "./popupLogic.js";
+import { dragBelongs, escapeAction, initialFocus, keepBrand, popupClass, popupKind, stepStates, stepWord } from "./popupLogic.js";
 import { InPopup } from "./popupContext.js";
 import "./popup.css";
 
@@ -47,6 +47,7 @@ export function Popup({
   const [dy, setDy] = useState(0);
   const down = (e) => {
     if (e.button !== undefined && e.button !== 0) return;
+    if (!dragBelongs(e.target, e.currentTarget)) return;   // a nested pop-up's drag bubbles here through its portal
     if (!e.target.closest(".zp-grip, .zp-head") || e.target.closest("button, a, input, select, textarea")) return;
     if (typeof window !== "undefined" && window.matchMedia && !window.matchMedia("(max-width: 760px)").matches) return;
     drag.current = { y: e.clientY, id: e.pointerId };

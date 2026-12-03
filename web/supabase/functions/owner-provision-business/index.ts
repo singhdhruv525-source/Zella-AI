@@ -12,7 +12,7 @@ import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandl
 import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
-import { SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
+import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
@@ -27,7 +27,7 @@ import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
-import { recordSavedStep } from "./saved_steps.ts";
+import { ladderBefore, recordSavedStep } from "./saved_steps.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -3515,6 +3515,8 @@ Deno.serve(withCors(async (req: Request) => {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
     }
+    // the owner and the partner pass where the database admits them whatever their role (safety.ts APPROVER_ACTIONS)
+    if (!allowed) allowed = await approverMayAct(adminClient, action, user.id);
     if (!allowed) {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_PERMITTED", action, permission });   // ACC-15
       return respond({ error: "Your admin role doesn't allow this. Ask a Zella Voice owner to change your role or its permissions.", code: "NOT_PERMITTED", permission }, 403);
@@ -3693,8 +3695,9 @@ Deno.serve(withCors(async (req: Request) => {
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
+      const before = await ladderBefore(adminClient, action, fields);   // the ladder before a draft's first marker
       const result = await trackSetup(adminClient, action, fields, handler);   // SET-ONB-RETRY: setup steps are recorded
-      await recordSavedStep(adminClient, action, fields, result);   // which wizard step was saved (saved_steps.ts)
+      await recordSavedStep(adminClient, action, fields, result, undefined, before);   // which wizard step was saved (saved_steps.ts)
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from
       // their result only (passing the request there recorded empty before/after values).

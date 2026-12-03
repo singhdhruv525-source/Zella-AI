@@ -294,7 +294,8 @@ test("saved steps come from the server, and a draft reopens at the first step no
   const data = src("wizard/setupData.js");
   assert.match(data, /setup\.savedSteps = setupData\.saved_steps && typeof setupData\.saved_steps === "object" \? setupData\.saved_steps : \{\};/);
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps\)/);
+  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom\)/);
+  assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
   assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });

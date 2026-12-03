@@ -3,7 +3,8 @@
 -- nothing built did that.
 --   1. call_samples: one row per sampled call (business_id, call_id, the week), its verdict (right, wrong_fact,
 --      should_take_message, other) with a note, who reviewed it and when. Server only.
---   2. zella_call_samples_build(week_start): picks, for the 7 days before week_start (a Monday, UTC), from each live
+--   2. zella_call_samples_build(week_start): picks, for the 7 days before week_start (a Monday, midnight to midnight UTC
+--      whatever the session's time zone), from each live
 --      business that is not in a sensitive industry (zella_sensitive_industry: healthcare, dental, veterinary, legal,
 --      financial services, insurance, childcare are never sampled), answered inbound calls the receptionist handled:
 --      2% of its calls rounded up, at most 5, at most 200 in all. Same week twice adds nothing. Server only (a job).
@@ -12,7 +13,8 @@
 --      business, industry, time and length; no caller name, number, summary or transcript. zella_call_sample_open(
 --      actor, sample, reason): the transcript, after a typed reason, audited (calls.sample_transcript_opened), with
 --      phone numbers (last 4 kept), emails and the customer's own name masked. zella_call_sample_verdict(actor,
---      sample, verdict, note): recorded once, audited; a wrong_fact verdict raises a platform alert for the owner and
+--      sample, verdict, note): recorded once, audited, the note masked like the transcript (the sampled call's customer
+--      name included); a wrong_fact verdict raises a platform alert for the owner and
 --      the partner (call_sample_wrong_fact).
 --   4. zella_call_samples_summary(actor, week): the owner's weekly summary (the owner or the partner only): counts by
 --      verdict and every wrong_fact item, masked.
@@ -28,10 +30,10 @@ declare
   f record;
   mine constant jsonb := '{
     "public.zella_mask_call_text(text,uuid)": "a514cf8cc9da6e103844e519e2a8cd18",
-    "public.zella_call_samples_build(date)": "db832145b4b4ad1157e0c0c21178db98",
+    "public.zella_call_samples_build(date)": "97d14f585af829e00c6d142c9e398063",
     "public.zella_call_samples(uuid,date,integer,integer)": "4beaaea183f16b1d9dc23120f53ff831",
     "public.zella_call_sample_open(uuid,uuid,text)": "92b6e3ee888592f00dcc62ea0c1d8e16",
-    "public.zella_call_sample_verdict(uuid,uuid,text,text)": "4a17febc0177cc141089e5d64bef3c79",
+    "public.zella_call_sample_verdict(uuid,uuid,text,text)": "f02107ad741fe312521b83f834795bab",
     "public.zella_call_samples_summary(uuid,date)": "163115d9c931f9a8e2772e562552e673"
   }';
 begin
@@ -96,7 +98,8 @@ begin
            count(*) over (partition by c.business_id) total
       from public.calls c join public.businesses b on b.id = c.business_id
      where c.direction = 'inbound' and c.ai_handled and c.status in ('answered', 'completed')
-       and coalesce(c.started_at, c.created_at) >= v_week - 7 and coalesce(c.started_at, c.created_at) < v_week
+       and coalesce(c.started_at, c.created_at) >= (v_week - 7)::timestamp at time zone 'UTC'
+       and coalesce(c.started_at, c.created_at) < v_week::timestamp at time zone 'UTC'
        and b.onboarding_status = 'active' and b.is_active and b.suspended_at is null and b.cancelled_at is null
        and not public.zella_sensitive_industry(b.id)),
   picked as (select id, business_id from eligible where rn <= least(5, ceil(total * 0.02)) order by md5(id::text || 'pick' || v_week::text) limit 200)
@@ -150,7 +153,8 @@ begin
   select * into s from public.call_samples where id = p_id for update;
   if s.id is null then raise exception 'NOT_FOUND'; end if;
   if s.status = 'reviewed' then raise exception 'ALREADY_REVIEWED'; end if;
-  update public.call_samples set status = 'reviewed', verdict = p_verdict, note = public.zella_mask_call_text(v_note, null),
+  update public.call_samples set status = 'reviewed', verdict = p_verdict,
+         note = public.zella_mask_call_text(v_note, (select c.customer_id from public.calls c where c.id = s.call_id and c.business_id = s.business_id)),
          reviewed_by = p_actor, reviewed_at = now() where id = s.id returning * into s;
   perform public.zella_actor_audit(p_actor, 'calls.sample_reviewed', 'call_sample', s.id, s.business_id, null, jsonb_build_object('verdict', p_verdict));
   if p_verdict = 'wrong_fact' then
@@ -187,12 +191,15 @@ grant execute on function public.zella_call_samples_build(date), public.zella_ca
 
 -- 5
 do $$ declare v_id bigint; begin
-  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_call_samples_build') then
-    v_id := cron.schedule('zella_call_samples_build', '17 6 * * 1', 'select public.zella_call_samples_build(null)');
-    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-      perform cron.alter_job(job_id := v_id, active := false);
-    else
-      update cron.job set active = false where jobid = v_id;
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_call_samples_build') then
+      v_id := cron.schedule('zella_call_samples_build', '17 6 * * 1', 'select public.zella_call_samples_build(null)');
+      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+        perform cron.alter_job(job_id := v_id, active := false);
+      else
+        update cron.job set active = false where jobid = v_id;
+      end if;
     end if;
   end if;
 end $$;

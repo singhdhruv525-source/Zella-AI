@@ -8,6 +8,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_greeting_brand}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1   # this shell too: no PGHOSTADDR reaches psql below
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1"; }
@@ -42,6 +43,8 @@ BA=$(mk 'Draft Default Dental' ai_setup false "$OLD_DENTAL")            # draft 
 BB=$(mk 'Draft Custom Dental' ai_setup false "Hi, I'm Zella at Smile Dental. How can I help?")   # customized: untouched
 BC=$(mk 'Live Default Dental' active true "$OLD_DENTAL")                 # live: never changed here (NN-3)
 BD=$(mk 'Draft Other Default' owner_setup false "$OLD_SALON")            # another industry's default text: not this one's
+BE=$(mk 'Draft Half Default' ai_setup false "$OLD_DENTAL")               # receptionist already new, language still old
+q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{greeting}', to_jsonb($(lit "$NEW_DENTAL")::text)) where business_id = '$BE'" > /dev/null
 BEFORE=$(snap)
 
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
@@ -58,6 +61,8 @@ FIXED=$(q "select count(*) from public.industry_configurations where terminology
 [ "$(bg "$BB")|$(lg "$BB")" = "Hi, I'm Zella at Smile Dental. How can I help?|Hi, I'm Zella at Smile Dental. How can I help?" ] && ok "a customized draft greeting is untouched (DB-5)" || bad "draft B: $(bg "$BB")"
 [ "$(bg "$BC")|$(lg "$BC")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "a live business is untouched (its assistant changes only with the owner's approval)" || bad "live C: $(bg "$BC")"
 [ "$(bg "$BD")" = "$OLD_SALON" ] && ok "a draft holding another industry's default is untouched" || bad "draft D: $(bg "$BD")"
+[ "$(bg "$BE")|$(lg "$BE")" = "$NEW_DENTAL|$NEW_DENTAL" ] && [ "$(q "select concat_ws('/', new_data ->> 'receptionist', new_data ->> 'language', jsonb_array_length(new_data -> 'config_ids')) from public.audit_logs where action = 'receptionist.greeting_rebranded' and business_id = '$BE'")" = "false/true/0" ] \
+  && ok "a draft with only its language greeting on the old default: that one row changed, and the audit names it" || bad "draft E: $(bg "$BE") / $(lg "$BE")"
 [ "$(q "select voice_config ->> 'language' from public.ai_agent_configs where business_id = '$BA'")" = en-US ] && ok "the rest of the voice settings stay" || bad "voice_config other keys"
 AUD=$(q "select count(*) filter (where action = 'industry.greeting_rebranded') || '/' || count(*) filter (where action = 'receptionist.greeting_rebranded' and business_id = '$BA') from public.audit_logs")
 [ "$AUD" = "27/1" ] && ok "audited: one row per industry and per draft changed, before and after" || bad "audit: $AUD"
@@ -67,18 +72,43 @@ AFTER=$(snap); ROWS=$(q "select count(*) from public.audit_logs")
 
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "the rollback restores the old text exactly (industries, drafts, languages)" || bad "rollback: $(ig dental)"
 [ "$(ig dental)" = "$OLD_DENTAL" ] && [ "$(bg "$BA")" = "$OLD_DENTAL" ] && ok "dental and the draft say the old text again" || bad "rollback text"
+[ "$(bg "$BE")|$(lg "$BE")" = "$NEW_DENTAL|$OLD_DENTAL" ] && ok "the rollback restores only the row the migration changed (language), not the receptionist greeting it left" || bad "rollback E: $(bg "$BE") / $(lg "$BE")"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "the rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same result" || bad "re-apply"
 
 # a greeting changed to something else after the migration: the rollback leaves it (never rewrites a customization)
 q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{greeting}', '\"Our own words now.\"') where business_id = '$BA'" > /dev/null
-"${P[@]}" -f "$RB" > /dev/null 2>&1; [ "$(bg "$BA")" = "Our own words now." ] && ok "the rollback leaves a greeting customized since" || bad "rollback rewrote: $(bg "$BA")"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(bg "$BA")" = "Our own words now." ] && [ "$(lg "$BA")" = "$OLD_DENTAL" ] \
+  && ok "the rollback succeeds, leaves a greeting customized since and restores the language greeting" || bad "rollback with a customization: $(bg "$BA") / $(lg "$BA")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
+
+# a language row replaced after the migration (zella_config_migration_restore deletes the row and inserts a snapshot
+# copy): a row written since that holds the new text is not the migration's and stays; a restored copy of the very row
+# the migration wrote is still put back
+BR=$(mk 'Draft Replaced Language' ai_setup false "$OLD_DENTAL"); BS=$(mk 'Draft Restored Copy' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "insert into public.config_migration_snapshots (business_id, languages) select '$BS', to_jsonb(l) from public.business_languages l where l.business_id = '$BS'" > /dev/null
+q "insert into public.config_migration_snapshots (business_id, languages) values ('$BR', jsonb_build_object('business_id', '$BR', 'primary_language', 'en-US', 'extra_languages', '[]'::jsonb, 'greeting', $(lit "$NEW_DENTAL")::text, 'updated_at', now()))" > /dev/null
+q "select public.zella_config_migration_restore(id) from public.config_migration_snapshots where business_id in ('$BR', '$BS')" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(bg "$BR")|$(lg "$BR")" = "$OLD_DENTAL|$NEW_DENTAL" ] \
+  && ok "the rollback leaves a language row recreated since with the new text (not the migration's row)" || bad "replaced language row: $(bg "$BR") / $(lg "$BR")"
+[ "$(bg "$BS")|$(lg "$BS")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "the rollback still restores a restored copy of the row the migration wrote" || bad "restored copy: $(bg "$BS") / $(lg "$BS")"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
+# a draft going live while the migration runs: the migration waits for the activation and then leaves it (NN-3)
+BX=$(mk 'Draft Going Live' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -c "begin; update public.businesses set onboarding_status = 'active', is_active = true where id = '$BX'; select pg_sleep(2); commit;" > /dev/null 2>&1 &
+ACT=$!; for _ in $(seq 50); do [ "$(q "select count(*) from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'businesses' and l.mode = 'RowExclusiveLock' and l.pid <> pg_backend_pid()")" != 0 ] && break; done
+"${P[@]}" -f "$F" > /dev/null 2>&1; MIG=$?; wait "$ACT"
+[ $MIG = 0 ] && [ "$(bg "$BX")|$(lg "$BX")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "a business activated while the migration runs keeps its greeting (the migration waits, then sees it live)" || bad "activated during the migration: $(bg "$BX")"
 
 # the not-yet-applied Hotels seed now writes the new wording
 "${P[@]}" -f "$REPO/sql/zella_industry_hotels.sql" > /dev/null 2>&1
 HOT=$(ig hotels)
 [ "$HOT" = "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help with your stay today?" ] && ok "the Hotels seed's default says Zella Voice" || bad "hotels: $HOT"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(ig hotels)" = "$HOT" ] && [ "$(ig dental)" = "$OLD_DENTAL" ] \
+  && ok "the rollback leaves Hotels (seeded with the new text, never changed by the migration) and restores the others" || bad "rollback hotels: $(ig hotels)"
+"${P[@]}" -f "$F" > /dev/null 2>&1
 
 # no seed or migration that isn't applied yet still says "I'm Zella" in a greeting (applied ones are fixed by this migration)
 STATIC=$(grep -rlE "I'{1,2}m Zella" "$REPO/sql" "$REPO/n8n/src" | grep -v -e "/zella_more_industries.sql$" -e "/zella_greeting_brand.sql$" -e "/rollback/zella_greeting_brand_rollback.sql$" | sed "s|$REPO/||")

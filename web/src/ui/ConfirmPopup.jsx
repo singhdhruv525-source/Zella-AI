@@ -16,13 +16,15 @@ const plainError = (e) => e?.message ?? String(e);
 
 //   reason: null, or { label, hint, placeholder, min, max, rows (1 is a one line box), required, tooShort }
 //   check: "disable" (the action waits until everything is filled in) or "message" (it says what is missing)
+//   dirty: the page's own fields inside the confirm hold unsaved input (with the reason and the word, it opens the
+//     unsaved guard on Escape and Close)
 //   onConfirm({ reason, word }) does the change. Its answer then decides: `after(result)` may return
 //     { stay: true, message } to stay open (showing the message when there is one), or { done: true } when the page
 //     closes the pop-up itself; anything else closes it (UX-2: only after the server confirmed).
 export function ConfirmPopup({
   title, icon = "task_alt", tint, danger = false, eyebrow = null, sub = null, size = "dialog", what = null, children = null,
   reason = null, word = "", wordVerb = "confirm", caseless = false, wordMessage = null, check = "disable", mfa = false, ready = true,
-  confirmLabel = "Confirm", cancelLabel = "Cancel", busyLabel = "Working", errorText = plainError, after = null,
+  confirmLabel = "Confirm", cancelLabel = "Cancel", busyLabel = "Working", errorText = plainError, after = null, dirty = false,
   onConfirm, onClose,
 }) {
   const formId = useId();
@@ -62,7 +64,7 @@ export function ConfirmPopup({
   const area = reason && (reason.rows ?? 3) > 1;
   return (
     <Popup size={size} tint={isDanger ? "danger" : tint ?? "calm"} danger={isDanger} icon={icon} eyebrow={eyebrow} title={title} sub={sub}
-      busy={busy} dirty={Boolean(text.trim() || typed.trim())} onClose={onClose}
+      busy={busy} dirty={Boolean(dirty || text.trim() || typed.trim())} onClose={onClose}
       footer={<>
         <button type="button" className="zp-btn ghost" data-safe onClick={onClose} disabled={busy}>{cancelLabel}</button>
         <span className="zp-sp" />

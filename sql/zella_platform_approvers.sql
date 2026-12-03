@@ -6,19 +6,27 @@
 --   1. platform_partner: at most one row, the owner's partner (an active platform admin who is not a Zella Voice
 --      owner). Set or cleared only by a Zella Voice owner through zella_platform_partner_set, with a reason, audited
 --      (admin.partner_set, admin.partner_cleared). Never seeded: no partner exists until the owner names one.
---   2. zella_platform_approver_kind(user) is 'partner' for the partner, 'owner' for an active Zella Voice owner, else
---      null. zella_platform_is_approver(user) is the one rule (ARC-7). zella_actor_is_approver now asks it, so every
+--   2. zella_platform_approver_kind(user) is 'owner' for an active Zella Voice owner, 'partner' for the partner (who
+--      is not an owner: a partner later made an owner counts as an owner only), else null. zella_platform_is_approver(user) is the one rule (ARC-7). zella_actor_is_approver now asks it, so every
 --      existing caller (access requests, live switch cancel) follows it; can_approve no longer makes an approver and
 --      zella_admin_access_set refuses to set it (PARTNER_FUNCTION_REQUIRED). The column stays, unread (DB-6: contract later).
 --   3. Turning a live switch ON (a platform switch, or a business back to full service) needs the owner AND the
 --      partner (AA2, AA13): live_switch_approvals records each yes. One of them asks and the other approves; when
 --      another admin asks (platform.configure), both approve. A request with only one of the two is half approved
 --      ('waiting_for' says who is missing) and changes nothing. Nobody approves their own request or approves twice.
---      PARTNER_NOT_SET while no partner is named: nothing can be switched on by one person.
+--      A yes counts only while its giver holds the role they gave it in, and a partner's only from their current
+--      appointment (zella_platform_vote_counts); asking is the asker's yes only if they were the owner or the partner
+--      when asking. Someone whose earlier yes stopped counting may say yes again. A request waiting from before this
+--      file has no recorded yes from its asker, so both approve it (or it is cancelled and asked again).
+--      PARTNER_NOT_SET while no partner is named: nothing can be switched on by one person. A decision locks
+--      platform_partner (shared) and the voters' platform_admins rows, so a partner or role change can't slip between
+--      the count and the switch.
 --   4. Turning OFF (a platform switch off, or a business into message only) only by the owner or the partner, with
 --      OFF and a reason (AA12). Other admins with platform.configure or platform.on_call "ask to stop"
 --      (zella_live_switch_ask_stop): recorded in live_switch_stop_asks and raised as an urgent platform alert for both;
 --      switching off closes the ask; the owner or the partner may dismiss it with a reason. Every step is audited.
+--      Asking to stop, switching off and the rollback take the same lock (live_switch_stop_asks, share row exclusive)
+--      before reading anything, so no ask stays open for a switch already off, or hidden after a rollback.
 -- Who can do what after this file: the owner or the partner approve; switching on needs both; switching off is one
 -- of them; other admins ask. Business roles (TEN-9) are not touched.
 -- The six functions replaced here (zella_actor_is_approver, zella_admin_access_set, zella_live_switch_off,
@@ -33,21 +41,23 @@ do $$
 declare
   f record; d text;
   mine constant jsonb := '{
-    "public.zella_platform_approver_kind(uuid)": "e64474593cdb89bb5dc32f3f846b2a99",
+    "public.zella_platform_approver_kind(uuid)": "c6974862cbbea48883ffd19e390c2304",
     "public.zella_platform_is_approver(uuid)": "dc23571b0009c5e5fd7d2ab807370c5b",
     "public.zella_platform_partner_set(uuid,uuid,text)": "de56bfb81c7e6f539e3c28db8c2684fd",
     "public.zella_platform_approvers(uuid)": "2ee94d48d54632aa6f7d64fef2c61c70",
-    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "65d5549a99df9a5a7d1df1dbb26ed949",
-    "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794"
+    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "63d7c4cce728e4388f018a8ee02a4422",
+    "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794",
+    "public.zella_platform_vote_counts(uuid,text,timestamp with time zone)": "65c4fcf103a5cae18c54e2677ba7ef8b",
+    "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb"
   }';
   -- signature, its version before this file (sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql), this file's
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["b54a0308a77b17b6a4d128848d348c3f", "8c56441527ad46460960fae8569628d9"],
-    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "b931512993895b9e54716eb6d1009638"],
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4bb8e3e98ee07571cdab62e000c16464"],
-    "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "049f8da7e3cc6b2591d432d26bfa32c4"]
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["b54a0308a77b17b6a4d128848d348c3f", "6d6a6c7e973d8d19da9d7d426d376df4"],
+    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
+    "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
   }';
 begin
   if to_regclass('public.live_switch_requests') is null or to_regclass('public.platform_access_requests') is null
@@ -127,9 +137,25 @@ grant select on table public.live_switch_stop_asks to service_role;
 -- 2
 create or replace function public.zella_platform_approver_kind(p_user uuid)
 returns text language sql stable security definer set search_path = public as $$
-  select case when exists (select 1 from public.platform_partner pp where pp.user_id = pa.user_id) then 'partner'
-              when pa.role = 'zella_owner' then 'owner' end
+  -- the owner first: a partner later made an owner (an access request) counts as an owner, never as the partner, so two
+  -- owner accounts never fill both places
+  select case when pa.role = 'zella_owner' then 'owner'
+              when exists (select 1 from public.platform_partner pp where pp.user_id = pa.user_id) then 'partner' end
     from public.platform_admins pa where pa.user_id = p_user and pa.is_active;
+$$;
+
+-- 3: a yes counts only while its giver still is what they were when they gave it, and a partner's yes only from their
+-- current appointment (named again later means saying yes again)
+create or replace function public.zella_platform_vote_counts(p_user uuid, p_kind text, p_at timestamptz)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(p_kind = public.zella_platform_approver_kind(p_user)
+    and (p_kind = 'owner' or exists (select 1 from public.platform_partner pp where pp.user_id = p_user and pp.set_at <= p_at)), false);
+$$;
+
+-- whether a partner who can approve is named (not one made an owner since, not an inactive one)
+create or replace function public.zella_platform_partner_named()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.platform_partner pp where public.zella_platform_approver_kind(pp.user_id) = 'partner');
 $$;
 
 create or replace function public.zella_platform_is_approver(p_user uuid)
@@ -237,6 +263,8 @@ begin
   if not public.zella_platform_is_approver(p_actor) then raise exception 'APPROVER_REQUIRED'; end if;
   if upper(btrim(coalesce(p_confirm, ''))) <> 'OFF' then raise exception 'CONFIRM_MISMATCH'; end if;
   v_reason := public.zella_admin_reason(p_reason);
+  -- one at a time with asks to stop (and the rollback): an ask never reads a switch as on while it is being switched off
+  lock table public.live_switch_stop_asks in share row exclusive mode;
   if p_business is not null then
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     if not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
@@ -276,6 +304,9 @@ begin
     raise exception 'NOT_ALLOWED';
   end if;
   v_reason := public.zella_admin_reason(p_reason);
+  -- one at a time with switching off and with the rollback; held until this ask is saved
+  lock table public.live_switch_stop_asks in share row exclusive mode;
+  if to_regprocedure('public.zella_live_switch_stop_dismiss(uuid,uuid,text)') is null then raise exception 'NOT_INSTALLED'; end if;
   if p_business is not null then
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     select name into v_name from public.businesses where id = p_business;
@@ -317,7 +348,7 @@ end $$;
 -- 3: asking to switch on: platform.configure, or the owner or the partner
 create or replace function public.zella_live_switch_request_on(p_actor uuid, p_key text, p_business uuid, p_reason text)
 returns uuid language plpgsql security definer set search_path = public as $$
-declare v_reason text; v_id uuid;
+declare v_reason text; v_id uuid; v_kind text;
 begin
   if not (public.zella_actor_can(p_actor, 'platform.configure') or public.zella_platform_is_approver(p_actor)) then raise exception 'NOT_ALLOWED'; end if;
   v_reason := public.zella_admin_reason(p_reason);
@@ -334,23 +365,36 @@ begin
     raise exception 'REQUEST_OPEN';
   end if;
   insert into public.live_switch_requests (switch_key, business_id, reason, requested_by) values (p_key, p_business, v_reason, p_actor) returning id into v_id;
+  -- asking is the asker's yes only when the asker is the owner or the partner now; it counts only while they still are
+  v_kind := public.zella_platform_approver_kind(p_actor);
+  if v_kind is not null then
+    insert into public.live_switch_approvals (request_id, approver, approver_kind, reason) values (v_id, p_actor, v_kind, v_reason);
+  end if;
   perform public.zella_actor_audit(p_actor, 'platform.live_switch_on_requested', 'live_switch_request', v_id, p_business, null,
-    jsonb_build_object('key', p_key, 'reason', v_reason, 'requested_by_kind', public.zella_platform_approver_kind(p_actor)));
+    jsonb_build_object('key', p_key, 'reason', v_reason, 'requested_by_kind', v_kind));
   return v_id;
 end $$;
 
 -- 3: each yes is recorded; the switch goes on only once the owner and the partner have both said yes (asking counts
--- as the asker's yes when the asker is one of them)
+-- as the asker's yes when the asker was one of them when asking). A yes counts only while its giver still holds the
+-- role they gave it in (zella_platform_vote_counts); someone whose earlier yes no longer counts may say yes again.
 create or replace function public.zella_live_switch_decide(p_actor uuid, p_id uuid, p_approve boolean, p_confirm text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.live_switch_requests; v_reason text := nullif(left(btrim(coalesce(p_reason, '')), 300), ''); v_kind text;
-        v_owner boolean; v_partner boolean; v_by jsonb;
+        v_owner boolean; v_partner boolean; v_by jsonb; v_prev public.live_switch_approvals;
 begin
+  -- a partner change waits for this decision, and this decision for a partner change (zella_platform_partner_set)
+  lock table public.platform_partner in share mode;
   v_kind := public.zella_platform_approver_kind(p_actor);
   if v_kind is null then raise exception 'APPROVER_REQUIRED'; end if;
   if p_approve is null then raise exception 'DECISION_REQUIRED'; end if;
   select * into r from public.live_switch_requests where id = p_id for update;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
+  -- and a role change of anyone whose yes is counted waits too; then read who this admin is again
+  perform 1 from public.platform_admins
+   where user_id = p_actor or user_id in (select a.approver from public.live_switch_approvals a where a.request_id = r.id) for share;
+  v_kind := public.zella_platform_approver_kind(p_actor);
+  if v_kind is null then raise exception 'APPROVER_REQUIRED'; end if;
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   if r.requested_by = p_actor then raise exception 'OWN_REQUEST'; end if;
   if r.expires_at < now() then
@@ -364,23 +408,26 @@ begin
       jsonb_build_object('key', r.switch_key, 'reason', v_reason));
     return jsonb_build_object('id', r.id, 'status', 'rejected', 'key', r.switch_key, 'business_id', r.business_id);
   end if;
-  if exists (select 1 from public.live_switch_approvals where request_id = r.id and approver = p_actor) then raise exception 'ALREADY_APPROVED'; end if;
-  if upper(btrim(coalesce(p_confirm, ''))) <> 'ON' then raise exception 'CONFIRM_MISMATCH'; end if;
-  if not exists (select 1 from public.platform_partner pp join public.platform_admins pa on pa.user_id = pp.user_id and pa.is_active) then
-    raise exception 'PARTNER_NOT_SET';
+  select * into v_prev from public.live_switch_approvals where request_id = r.id and approver = p_actor;
+  if v_prev.approver is not null and public.zella_platform_vote_counts(v_prev.approver, v_prev.approver_kind, v_prev.approved_at) then
+    raise exception 'ALREADY_APPROVED';
   end if;
-  insert into public.live_switch_approvals (request_id, approver, approver_kind, reason) values (r.id, p_actor, v_kind, v_reason);
-  -- who has said yes, by what they are today (a former partner's yes no longer counts as the partner's)
-  select coalesce(bool_or(k = 'owner'), false), coalesce(bool_or(k = 'partner'), false) into v_owner, v_partner
-    from (select public.zella_platform_approver_kind(r.requested_by) k
-          union all select public.zella_platform_approver_kind(a.approver) from public.live_switch_approvals a where a.request_id = r.id) x;
+  if upper(btrim(coalesce(p_confirm, ''))) <> 'ON' then raise exception 'CONFIRM_MISMATCH'; end if;
+  if not public.zella_platform_partner_named() then raise exception 'PARTNER_NOT_SET'; end if;
+  insert into public.live_switch_approvals (request_id, approver, approver_kind, reason) values (r.id, p_actor, v_kind, v_reason)
+  on conflict (request_id, approver) do update set approver_kind = excluded.approver_kind, reason = excluded.reason, approved_at = now();
+  -- the yeses that count: each by the role its giver held when giving it and still holds
+  select coalesce(bool_or(a.approver_kind = 'owner'), false), coalesce(bool_or(a.approver_kind = 'partner'), false) into v_owner, v_partner
+    from public.live_switch_approvals a
+   where a.request_id = r.id and public.zella_platform_vote_counts(a.approver, a.approver_kind, a.approved_at);
   if not (v_owner and v_partner) then
     perform public.zella_actor_audit(p_actor, 'platform.live_switch_on_approved_once', 'live_switch_request', r.id, r.business_id, null,
       jsonb_build_object('key', r.switch_key, 'as', v_kind, 'reason', v_reason));
     return jsonb_build_object('id', r.id, 'status', 'waiting', 'key', r.switch_key, 'business_id', r.business_id,
       'waiting_for', case when v_owner then 'partner' else 'owner' end);
   end if;
-  select jsonb_agg(a.approver order by a.approved_at) into v_by from public.live_switch_approvals a where a.request_id = r.id;
+  select jsonb_agg(a.approver order by a.approved_at) into v_by from public.live_switch_approvals a   -- the yeses that count, the asker's too
+   where a.request_id = r.id and public.zella_platform_vote_counts(a.approver, a.approver_kind, a.approved_at);
   if r.business_id is not null then
     delete from public.business_message_only where business_id = r.business_id;
     perform public.zella_actor_audit(p_actor, 'business.message_only_off', 'business', r.business_id, r.business_id,
@@ -402,7 +449,7 @@ end $$;
 create or replace function public.zella_live_switches(p_actor uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare v_kind text := public.zella_platform_approver_kind(p_actor); v_approver boolean := v_kind is not null;
-        v_partner_set boolean := exists (select 1 from public.platform_partner pp join public.platform_admins pa on pa.user_id = pp.user_id and pa.is_active);
+        v_partner_set boolean := public.zella_platform_partner_named();
 begin
   if not (public.zella_actor_can(p_actor, 'businesses.view') or v_approver) then raise exception 'NOT_ALLOWED'; end if;
   return jsonb_build_object(
@@ -439,20 +486,23 @@ begin
                                 (select * from public.live_switch_requests where status <> 'requested' order by coalesce(decided_at, created_at) desc limit 20)) r
                           cross join lateral (
                             select coalesce(jsonb_agg(jsonb_build_object('as', a.approver_kind, 'email', (select u.email from auth.users u where u.id = a.approver),
-                                                                         'at', a.approved_at) order by a.approved_at), '[]'::jsonb) approvals,
-                                   bool_or(a.approver = p_actor) is true approved_by_me,
-                                   coalesce(public.zella_platform_approver_kind(r.requested_by) = 'owner', false) or coalesce(bool_or(public.zella_platform_approver_kind(a.approver) = 'owner'), false) has_owner,
-                                   coalesce(public.zella_platform_approver_kind(r.requested_by) = 'partner', false) or coalesce(bool_or(public.zella_platform_approver_kind(a.approver) = 'partner'), false) has_partner
-                              from public.live_switch_approvals a where a.request_id = r.id) y), '[]'::jsonb));
+                                                                         'at', a.approved_at, 'counts', a.counts) order by a.approved_at), '[]'::jsonb) approvals,
+                                   bool_or(a.approver = p_actor and a.counts) is true approved_by_me,
+                                   bool_or(a.approver_kind = 'owner' and a.counts) is true has_owner,
+                                   bool_or(a.approver_kind = 'partner' and a.counts) is true has_partner
+                              from (select a.*, public.zella_platform_vote_counts(a.approver, a.approver_kind, a.approved_at) counts
+                                      from public.live_switch_approvals a where a.request_id = r.id) a) y), '[]'::jsonb));
 end $$;
 
 revoke all on function public.zella_platform_approver_kind(uuid), public.zella_platform_is_approver(uuid), public.zella_actor_is_approver(uuid),
+  public.zella_platform_vote_counts(uuid, text, timestamptz), public.zella_platform_partner_named(),
   public.zella_platform_partner_set(uuid, uuid, text), public.zella_platform_approvers(uuid),
   public.zella_admin_access_set(uuid, uuid, text, boolean, text, boolean, text, boolean), public.zella_live_switch_off(uuid, text, uuid, text, text),
   public.zella_live_switch_ask_stop(uuid, text, uuid, text), public.zella_live_switch_stop_dismiss(uuid, uuid, text),
   public.zella_live_switch_request_on(uuid, text, uuid, text), public.zella_live_switch_decide(uuid, uuid, boolean, text, text),
   public.zella_live_switches(uuid) from public, anon, authenticated;
 grant execute on function public.zella_platform_approver_kind(uuid), public.zella_platform_is_approver(uuid), public.zella_actor_is_approver(uuid),
+  public.zella_platform_vote_counts(uuid, text, timestamptz), public.zella_platform_partner_named(),
   public.zella_platform_partner_set(uuid, uuid, text), public.zella_platform_approvers(uuid),
   public.zella_admin_access_set(uuid, uuid, text, boolean, text, boolean, text, boolean), public.zella_live_switch_off(uuid, text, uuid, text, text),
   public.zella_live_switch_ask_stop(uuid, text, uuid, text), public.zella_live_switch_stop_dismiss(uuid, uuid, text),
