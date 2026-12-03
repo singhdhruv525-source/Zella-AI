@@ -4,13 +4,14 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, Pill, useAsync, when } from "../settings/SettingsKit";
 import BusinessPicker from "../settings/panels/BusinessPicker";
 import { switchHint, switchText } from "../copy/liveSwitches";
-import { failureNote, listOrNull } from "../copy/secondPerson";
+import { decideOutcome, failureNote, listOrNull } from "../copy/secondPerson";
 import GuardDialog from "./GuardDialog";
 import RequestList from "./RequestList";
 
-// Live switches and per business "message only" (owner decisions D2 and R2; sql/zella_live_switches.sql).
-// Turning OFF is one person (platform.configure or on call), with the word OFF and a reason: contain first (INC-1).
-// Turning ON is two people: a request, then a yes from an owner or an approving admin who didn't ask, with the word ON.
+// Live switches and per business "message only" (owner decisions D2, AA2, AA12 and AA13; sql/zella_live_switches.sql,
+// sql/zella_platform_approvers.sql). Turning OFF is the owner or the partner alone, with the word OFF and a reason:
+// contain first (INC-1). Other admins with platform.configure or on call ask them to stop (an urgent alert). Turning ON
+// needs the owner and the partner both, with the word ON; a first yes waits for the other one.
 // The database decides every one of these; this screen only asks, and shows a change only once the server confirms it.
 const OFF = "OFF";
 const ON = "ON";
@@ -39,12 +40,16 @@ export default function LiveSwitches() {
       // a list the server didn't send is shown as unavailable, never as "nothing" or "full service" (UX-1)
       const switches = listOrNull(d, "switches"), messageOnly = listOrNull(d, "message_only"), requests = listOrNull(d, "requests");
       const unavailable = (what) => <Banner tone="error">{what} couldn&apos;t be read. <button type="button" className="zs-link" onClick={state.reload}>Try again</button></Banner>;
+      const asks = listOrNull(d, "stop_asks");
+      const askOnly = !d.can_turn_off && d.can_ask_stop;   // may ask the owner and the partner to stop, not switch off
+      const asked = new Set((asks ?? []).map((a) => `${a.key}:${a.business_id ?? ""}`));
       const waiting = new Set((requests ?? []).filter((r) => r.status === "requested").map((r) => `${r.key}:${r.business_id ?? ""}`));
       return (
         <>
-          <Card title="Live switches" sub="Turning a switch off takes one person, the word OFF and a reason. Turning one on takes two people: a request, then a yes from an owner or an approving admin who didn't ask.">
+          <Card title="Live switches" sub="The owner or the partner turns a switch off alone, with the word OFF and a reason. Turning one on needs both of them to say yes.">
             <Banner tone={notice.tone}>{notice.text}</Banner>
-            {!d.can_turn_off && <Banner tone="warn">Your admin role can see these but not change them. Platform operations or on call can turn a switch off.</Banner>}
+            {askOnly && <Banner tone="warn">Only the owner or the partner turns a switch off. You can ask them to stop one: they get an urgent alert.</Banner>}
+            {!d.can_turn_off && !d.can_ask_stop && <Banner tone="warn">Your admin role can see these but not change them. The owner or the partner turns a switch off, and platform operations or on call can ask them to.</Banner>}
             {!switches ? unavailable("The switches") : <ul className="sp-switches">
               {switches.map((s) => (
                 <li key={s.key} className="sp-switch">
@@ -57,6 +62,8 @@ export default function LiveSwitches() {
                     {s.on && d.can_turn_off && (
                       <button type="button" className="owner-secondary-button op-small sp-quiet-danger" onClick={() => setDialog({ kind: "off", key: s.key })}>Turn off</button>
                     )}
+                    {s.on && askOnly && (asked.has(`${s.key}:`) ? <Pill tone="warning">Asked to stop</Pill>
+                      : <button type="button" className="owner-secondary-button op-small sp-quiet-danger" onClick={() => setDialog({ kind: "ask", key: s.key })}>Ask to stop</button>)}
                     {!s.on && waiting.has(`${s.key}:`) && <Pill tone="warning">Waiting for a second person</Pill>}
                     {!s.on && d.can_request && !waiting.has(`${s.key}:`) && (
                       <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog({ kind: "request", key: s.key })}>Ask to turn on</button>
@@ -85,18 +92,38 @@ export default function LiveSwitches() {
                 ))}
               </ul>
             ) : <p className="zs-muted">Every business has its full service. Nothing is in message only.</p>}
-            {d.can_turn_off && (
+            {(d.can_turn_off || askOnly) && (
               <>
-                <h4 className="sp-section-title">Put a business in message only</h4>
+                <h4 className="sp-section-title">{d.can_turn_off ? "Put a business in message only" : "Ask to put a business in message only"}</h4>
                 <div className="sp-inline-form">
                   <BusinessPicker value={business} onChange={setBusiness} />
-                  <button type="button" className="owner-secondary-button sp-quiet-danger" disabled={!business} onClick={() => setDialog({ kind: "off", businessId: business })}>Message only</button>
+                  <button type="button" className="owner-secondary-button sp-quiet-danger" disabled={!business}
+                    onClick={() => setDialog({ kind: d.can_turn_off ? "off" : "ask", businessId: business })}>{d.can_turn_off ? "Message only" : "Ask for message only"}</button>
                 </div>
               </>
             )}
           </Card>
 
-          <Card title="Waiting for a second person" sub="Requests to turn something on. They expire after 2 days if nobody decides.">
+          <Card title="Asked to stop" sub="Admins who can't switch off ask the owner and the partner to. Switching off closes the ask; the owner or the partner can also keep it on, with a reason.">
+            {!asks ? unavailable("The asks to stop") : asks.length ? (
+              <ul className="sp-switches">
+                {asks.map((a) => (
+                  <li key={a.id} className="sp-switch">
+                    <div className="sp-switch-text">
+                      <strong>{a.key === "full_service" ? `Put ${a.business_name ?? "a removed business"} in message only` : `Turn off: ${switchText(a.key, true)}`}</strong>
+                      <span>Asked by {a.asked_by_email ?? "a former admin"} {when(a.created_at)}: {a.reason}</span>
+                    </div>
+                    <div className="sp-switch-side">
+                      <Pill tone="warning">Asked to stop</Pill>
+                      {a.can_dismiss && <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog({ kind: "dismiss", a })}>Keep it on</button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="zs-muted">Nobody has asked to stop anything.</p>}
+          </Card>
+
+          <Card title="Waiting for a second person" sub="Requests to turn something on. Each needs a yes from the owner and from the partner. They expire after 2 days if nobody decides.">
             {!requests ? unavailable("The waiting requests") : <RequestList rows={requests} approver={d.approver} describe={describe} empty="Nothing is waiting." busy={cancelling}
               onDecide={(r, approve) => setDialog({ kind: "decide", r, approve })} onCancel={cancel} />}
           </Card>
@@ -118,21 +145,43 @@ export default function LiveSwitches() {
               onClose={() => setDialog(null)}
               onConfirm={async ({ reason }) => {
                 await callOwnerFunction("live_switch_request", { key: dialog.key, businessId: dialog.businessId, reason });
-                done("Asked. Nothing changes until an owner or an approving admin who didn't ask approves it.");
+                done("Asked. Nothing changes until the owner and the partner both say yes.");
               }}>
-              <p>Say what was checked. An owner or an approving admin decides; you can&apos;t approve your own request.</p>
+              <p>Say what was checked. The owner and the partner both have to say yes; you can&apos;t approve your own request.</p>
             </GuardDialog>
           )}
           {dialog?.kind === "decide" && (
             <GuardDialog title={dialog.approve ? describe(dialog.r) : "Reject this request"} tone={dialog.approve ? "" : "danger"} word={dialog.approve ? ON : ""}
               reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note (kept in the audit log)" : "Why not (kept in the audit log)"}
-              confirmLabel={dialog.approve ? "Approve and turn on" : "Reject"} onClose={() => setDialog(null)}
+              confirmLabel={dialog.approve ? "Approve" : "Reject"} onClose={() => setDialog(null)}
               onConfirm={async ({ reason, word }) => {
                 const r = await callOwnerFunction("live_switch_decide", { id: dialog.r.id, approve: dialog.approve, confirm: word, reason });
-                done(r?.status === "applied" ? "Approved and on." : r?.status === "expired" ? "That request had expired. Nothing was changed." : "Rejected. Nothing was changed.");
+                done(decideOutcome(r));
               }}>
               <p>Asked by {dialog.r.requested_by_email}: {dialog.r.reason}</p>
-              {dialog.approve && <p>This takes effect at once.</p>}
+              {dialog.approve && <p>It switches on at once if the other approver has already said yes; otherwise your yes waits for theirs.</p>}
+            </GuardDialog>
+          )}
+          {dialog?.kind === "ask" && (
+            <GuardDialog tone="danger" icon="power_settings_new" confirmLabel="Ask to stop"
+              title={dialog.businessId ? "Ask to put this business in message only" : `Ask to turn off: ${switchText(dialog.key, true)}`}
+              onClose={() => setDialog(null)}
+              onConfirm={async ({ reason }) => {
+                const r = await callOwnerFunction("live_switch_ask_stop", { key: dialog.key, businessId: dialog.businessId, reason });
+                done(r?.repeated ? "Someone had already asked. Yours is recorded too, and the owner and the partner were alerted again. Nothing has switched off yet."
+                  : "Asked. The owner and the partner have an urgent alert. Nothing has switched off yet.");
+                setBusiness("");
+              }}>
+              <p>Say what is going wrong. The owner or the partner decides whether to switch it off.</p>
+            </GuardDialog>
+          )}
+          {dialog?.kind === "dismiss" && (
+            <GuardDialog title="Keep it on" confirmLabel="Keep it on" reasonLabel="Why it stays on (kept in the audit log)" onClose={() => setDialog(null)}
+              onConfirm={async ({ reason }) => {
+                await callOwnerFunction("live_switch_stop_dismiss", { id: dialog.a.id, reason });
+                done("Kept on. The ask is closed.");
+              }}>
+              <p>Asked by {dialog.a.asked_by_email ?? "a former admin"}: {dialog.a.reason}</p>
             </GuardDialog>
           )}
         </>

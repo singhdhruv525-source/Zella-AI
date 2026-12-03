@@ -142,7 +142,9 @@ Deno.test("the owner's partner and asking to stop (sql/zella_platform_approvers.
   // the database's refusals become words, with their status
   for (const [code, status] of [["APPROVER_REQUIRED", 403], ["PARTNER_NOT_SET", 409], ["ALREADY_APPROVED", 409], ["PARTNER_IS_OWNER", 400], ["ALREADY_OFF", 409]] as const) {
     const e = await assertRejects(() => run(db(() => ({ error: `${code}: refused` })), "live_switch_off", { key: "sms_live", confirm: "OFF", reason: "Wrong texts" }), InputError);
-    assertEquals([e.message, (e as InputError).status], SAFETY_REFUSALS[code]);
+    // the status the test expects, not the map's own: a changed status in SAFETY_REFUSALS fails here
+    assertEquals((e as InputError).status, status, code);
+    assertEquals(e.message, SAFETY_REFUSALS[code][0]);
   }
   // half approved: the database's answer passes through as it is
   d = db(() => ({ data: { id: ID, status: "waiting", waiting_for: "partner" } }));
@@ -163,7 +165,11 @@ Deno.test("the approvers read admits exactly whom the database admits: security.
   const other = db(() => ({ data: true }));
   assertEquals(await approverMayAct(other.admin, "live_switch_off", "x"), false);
   assertEquals(other.calls.length, 0);
-  assertEquals(APPROVER_ACTIONS, ["platform_approvers"]);
+  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list"]);
+  // the access request list admits the owner and the partner too, as zella_access_requests does
+  assertEquals(SAFETY_PERMISSIONS.access_requests_list, "security.view");
+  const list = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
+  assertEquals(await approverMayAct(list.admin, "access_requests_list", "signed-in-admin"), true);
 });
 
 Deno.test("an ask to stop sent while the database change is being undone says so in words", async () => {

@@ -40,9 +40,9 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
 };
 
 // Actions whose database function also admits the owner and the partner, whatever their role's permissions
-// (zella_platform_approvers: security.view, or an approver). For these, when the role lacks the permission, index.ts
+// (zella_platform_approvers and zella_access_requests: security.view, or an approver). For these, when the role lacks the permission, index.ts
 // asks the database whether the signed in admin is the owner or the partner, so the two checks admit the same people.
-export const APPROVER_ACTIONS = ["platform_approvers"];
+export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list"];
 
 export async function approverMayAct(admin: SupabaseClient, action: string, userId: string): Promise<boolean> {
   if (!APPROVER_ACTIONS.includes(action)) return false;
@@ -61,7 +61,7 @@ export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   APPROVER_REQUIRED: ["Only the Zella Voice owner or the owner's partner can do this. You can ask them.", 403],
   ALREADY_APPROVED: ["You've already approved this. It waits for the other person.", 409],
   PARTNER_NOT_SET: ["Switching on needs the owner and the partner, and no partner is named yet. Nothing was changed.", 409],
-  PARTNER_IS_OWNER: ["The partner has to be a different person from the owner's accounts.", 400],
+  PARTNER_IS_OWNER: ["The partner has to be a different person from the owner's accounts, and can't be made an owner. Clear or change the partner first. Nothing was changed.", 400],
   PARTNER_FUNCTION_REQUIRED: ["Approving admins are replaced by the owner's partner. Name the partner instead.", 409],
   OWN_ACCESS: ["You can't do this for your own account.", 403],
   ALREADY_OFF: ["This is already off.", 409],

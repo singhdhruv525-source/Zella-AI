@@ -15,15 +15,16 @@ declare
     "public.zella_platform_is_approver(uuid)": "dc23571b0009c5e5fd7d2ab807370c5b",
     "public.zella_platform_partner_set(uuid,uuid,text)": "de56bfb81c7e6f539e3c28db8c2684fd",
     "public.zella_platform_approvers(uuid)": "2ee94d48d54632aa6f7d64fef2c61c70",
-    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "63d7c4cce728e4388f018a8ee02a4422",
+    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "914507697240b38311ce36d79dff7266",
     "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794",
     "public.zella_platform_vote_counts(uuid,text,timestamp with time zone)": "65c4fcf103a5cae18c54e2677ba7ef8b",
-    "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb"
+    "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb",
+    "public.zella_platform_partner_guard()": "e3191875f67a5478244efdfe9dba6275"
   }';
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "6d6a6c7e973d8d19da9d7d426d376df4"],
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "b3c304b3a56cdbea63856866e2f5f62a"],
     "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
     "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
     "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
@@ -56,6 +57,8 @@ begin
   end loop;
 end $$;
 
+drop trigger if exists zella_platform_partner_guard on public.platform_admins;
+drop function if exists public.zella_platform_partner_guard();
 drop function if exists public.zella_live_switch_stop_dismiss(uuid, uuid, text);
 drop function if exists public.zella_live_switch_ask_stop(uuid, text, uuid, text);
 drop function if exists public.zella_platform_approvers(uuid);

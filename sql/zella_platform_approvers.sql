@@ -5,7 +5,9 @@
 -- the owner and the partner approve; other admins ask and do the daily work.
 --   1. platform_partner: at most one row, the owner's partner (an active platform admin who is not a Zella Voice
 --      owner). Set or cleared only by a Zella Voice owner through zella_platform_partner_set, with a reason, audited
---      (admin.partner_set, admin.partner_cleared). Never seeded: no partner exists until the owner names one.
+--      (admin.partner_set, admin.partner_cleared). Never seeded: no partner exists until the owner names one. The
+--      partner can't be made a Zella Voice owner (zella_platform_partner_guard, PARTNER_IS_OWNER): the owner clears or
+--      changes the partner first, so one account never holds both places.
 --   2. zella_platform_approver_kind(user) is 'owner' for an active Zella Voice owner, 'partner' for the partner (who
 --      is not an owner: a partner later made an owner counts as an owner only), else null. zella_platform_is_approver(user) is the one rule (ARC-7). zella_actor_is_approver now asks it, so every
 --      existing caller (access requests, live switch cancel) follows it; can_approve no longer makes an approver and
@@ -45,16 +47,17 @@ declare
     "public.zella_platform_is_approver(uuid)": "dc23571b0009c5e5fd7d2ab807370c5b",
     "public.zella_platform_partner_set(uuid,uuid,text)": "de56bfb81c7e6f539e3c28db8c2684fd",
     "public.zella_platform_approvers(uuid)": "2ee94d48d54632aa6f7d64fef2c61c70",
-    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "63d7c4cce728e4388f018a8ee02a4422",
+    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "914507697240b38311ce36d79dff7266",
     "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794",
     "public.zella_platform_vote_counts(uuid,text,timestamp with time zone)": "65c4fcf103a5cae18c54e2677ba7ef8b",
-    "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb"
+    "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb",
+    "public.zella_platform_partner_guard()": "e3191875f67a5478244efdfe9dba6275"
   }';
   -- signature, its version before this file (sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql), this file's
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "6d6a6c7e973d8d19da9d7d426d376df4"],
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "b3c304b3a56cdbea63856866e2f5f62a"],
     "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
     "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
     "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
@@ -196,6 +199,24 @@ begin
   return jsonb_build_object('changed', true, 'partner', p_user, 'before', cur.user_id);
 end $$;
 
+-- 1: the partner is never also a Zella Voice owner. Making the current partner an owner (zella_access_decide, or
+-- anything else that writes platform_admins) is refused (PARTNER_IS_OWNER) until the owner clears or changes the
+-- partner. It takes the lock zella_platform_partner_set takes, so naming a partner and a promotion never cross.
+create or replace function public.zella_platform_partner_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.role = 'zella_owner' and old.role is distinct from 'zella_owner' then
+    lock table public.platform_partner in share mode;
+    if exists (select 1 from public.platform_partner where user_id = new.user_id) then
+      raise exception 'PARTNER_IS_OWNER: the partner can''t be made a Zella Voice owner; clear or change the partner first';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_platform_partner_guard on public.platform_admins;
+create trigger zella_platform_partner_guard before update of role on public.platform_admins
+  for each row execute function public.zella_platform_partner_guard();
+
 -- Who approves, for the Users and access page (security.view, or the owner or the partner). Emails, never ids.
 create or replace function public.zella_platform_approvers(p_actor uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -255,16 +276,18 @@ begin
     'after', jsonb_build_object('role', p_role, 'is_active', v_active, 'can_approve', v_can), 'reason', v_reason);
 end $$;
 
--- 4: off is the owner or the partner (AA12). Closes any ask to stop the same switch.
+-- 4: off is the owner or the partner (AA12). Closes any ask to stop the same switch, and cancels any waiting request
+-- to switch it on, also when it already is off.
 create or replace function public.zella_live_switch_off(p_actor uuid, p_key text, p_business uuid, p_confirm text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare v_reason text; v_was jsonb; v_cancelled integer;
+declare v_reason text; v_was jsonb; v_cancelled integer; v_changed boolean;
 begin
+  -- one at a time with asks to stop (and the rollback): an ask never reads a switch as on while it is being switched
+  -- off. Taken first, before anything reads platform_admins, so it never waits on the rollback in the other order.
+  lock table public.live_switch_stop_asks in share row exclusive mode;
   if not public.zella_platform_is_approver(p_actor) then raise exception 'APPROVER_REQUIRED'; end if;
   if upper(btrim(coalesce(p_confirm, ''))) <> 'OFF' then raise exception 'CONFIRM_MISMATCH'; end if;
   v_reason := public.zella_admin_reason(p_reason);
-  -- one at a time with asks to stop (and the rollback): an ask never reads a switch as on while it is being switched off
-  lock table public.live_switch_stop_asks in share row exclusive mode;
   if p_business is not null then
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     if not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
@@ -272,23 +295,29 @@ begin
      where switch_key = 'full_service' and business_id = p_business and status = 'open';
     perform public.zella_resolve_platform_alerts('live_switch_stop_asked', p_business, 'full_service', 'Switched off');
     insert into public.business_message_only (business_id, reason, set_by) values (p_business, v_reason, p_actor) on conflict (business_id) do nothing;
-    if not found then return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', false); end if;
+    v_changed := found;
+    -- a waiting request to return it to full service is cancelled even when it already was in message only
     update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = 'Switched off: ' || v_reason
      where switch_key = 'full_service' and business_id = p_business and status = 'requested';
+    get diagnostics v_cancelled = row_count;
+    if not v_changed then
+      return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', false, 'requests_cancelled', v_cancelled);
+    end if;
     perform public.zella_actor_audit(p_actor, 'business.message_only_on', 'business', p_business, p_business,
       jsonb_build_object('message_only', false), jsonb_build_object('message_only', true, 'reason', v_reason));
-    return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', true);
+    return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', true, 'requests_cancelled', v_cancelled);
   end if;
   if not exists (select 1 from public.live_switch_catalog where key = p_key) then raise exception 'UNKNOWN_SWITCH'; end if;
   update public.live_switch_stop_asks set status = 'switched_off', closed_by = p_actor, closed_at = now(), close_reason = v_reason
    where switch_key = p_key and business_id is null and status = 'open';
   perform public.zella_resolve_platform_alerts('live_switch_stop_asked', null, p_key, 'Switched off');
   select value into v_was from public.platform_settings where key = p_key for update;
-  if v_was is distinct from 'true'::jsonb then return jsonb_build_object('key', p_key, 'on', false, 'changed', false); end if;
-  update public.platform_settings set value = 'false'::jsonb, updated_at = now() where key = p_key;
+  -- a waiting request to switch it on is cancelled even when the switch already is off
   update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = 'Switched off: ' || v_reason
    where switch_key = p_key and business_id is null and status = 'requested';
   get diagnostics v_cancelled = row_count;
+  if v_was is distinct from 'true'::jsonb then return jsonb_build_object('key', p_key, 'on', false, 'changed', false, 'requests_cancelled', v_cancelled); end if;
+  update public.platform_settings set value = 'false'::jsonb, updated_at = now() where key = p_key;
   perform public.zella_actor_audit(p_actor, 'platform.live_switch_off', 'platform_setting', null, null,
     jsonb_build_object('key', p_key, 'value', true), jsonb_build_object('key', p_key, 'value', false, 'reason', v_reason));
   return jsonb_build_object('key', p_key, 'on', false, 'changed', true, 'requests_cancelled', v_cancelled);
@@ -299,14 +328,15 @@ create or replace function public.zella_live_switch_ask_stop(p_actor uuid, p_key
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_reason text; s public.live_switch_stop_asks; v_alert uuid; v_name text; v_new boolean := false;
 begin
+  -- one at a time with switching off and with the rollback; held until this ask is saved. Taken first, before
+  -- anything reads platform_admins (whose trigger the rollback drops), so the two never wait on each other.
+  lock table public.live_switch_stop_asks in share row exclusive mode;
+  if to_regprocedure('public.zella_live_switch_stop_dismiss(uuid,uuid,text)') is null then raise exception 'NOT_INSTALLED'; end if;
   if not (public.zella_actor_can(p_actor, 'platform.configure') or public.zella_actor_can(p_actor, 'platform.on_call')
           or public.zella_platform_is_approver(p_actor)) then
     raise exception 'NOT_ALLOWED';
   end if;
   v_reason := public.zella_admin_reason(p_reason);
-  -- one at a time with switching off and with the rollback; held until this ask is saved
-  lock table public.live_switch_stop_asks in share row exclusive mode;
-  if to_regprocedure('public.zella_live_switch_stop_dismiss(uuid,uuid,text)') is null then raise exception 'NOT_INSTALLED'; end if;
   if p_business is not null then
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     select name into v_name from public.businesses where id = p_business;
@@ -494,6 +524,7 @@ begin
                                       from public.live_switch_approvals a where a.request_id = r.id) a) y), '[]'::jsonb));
 end $$;
 
+revoke all on function public.zella_platform_partner_guard() from public, anon, authenticated, service_role;
 revoke all on function public.zella_platform_approver_kind(uuid), public.zella_platform_is_approver(uuid), public.zella_actor_is_approver(uuid),
   public.zella_platform_vote_counts(uuid, text, timestamptz), public.zella_platform_partner_named(),
   public.zella_platform_partner_set(uuid, uuid, text), public.zella_platform_approvers(uuid),
