@@ -6,8 +6,9 @@
 -- Now:
 --   trigger zella_document_review_guard_trg (before update of status, first_verified_by on
 --     business_verification_documents) is the rule for every path, the old edge action included:
---     a decision (status becoming verified or rejected) needs a recorded reviewer (REVIEWER_REQUIRED) who isn't the
---     uploader (SECOND_PERSON_REQUIRED); a first approval can't be the uploader's either; verifying a document of a
+--     a decision (status becoming verified or rejected, or a verified or rejected document decided again with the same
+--     status, as the old edge action writes it) needs a recorded reviewer (REVIEWER_REQUIRED) who isn't the uploader
+--     (SECOND_PERSON_REQUIRED); the update that only records a first approval is not a decision; a first approval can't be the uploader's either; verifying a document of a
 --     business whose industry is regulated needs a first approval by someone else (SECOND_REVIEWER_REQUIRED); a
 --     rejection on any path clears a first approval, rejected to rejected included (never in the update that records it).
 --   business_verification_documents.first_verified_by, first_verified_at: the first approval of a regulated
@@ -65,7 +66,13 @@ begin
      and new.first_verified_by = old.uploaded_by then
     raise exception 'SECOND_PERSON_REQUIRED';
   end if;
-  if new.status in ('verified', 'rejected') and new.status is distinct from old.status then
+  -- a decision: status becoming verified or rejected, or a verified or rejected document decided again (the old edge
+  -- action writes status and reviewed_by even when the status stays). The one exception is the update that records a
+  -- first approval and nothing else (the desk on a rejected regulated document: status and reviewer unchanged)
+  if new.status in ('verified', 'rejected')
+     and (new.status is distinct from old.status
+          or not (new.first_verified_by is not null and new.first_verified_by is distinct from old.first_verified_by
+                  and new.reviewed_by is not distinct from old.reviewed_by)) then
     if new.reviewed_by is null then raise exception 'REVIEWER_REQUIRED'; end if;
     if new.reviewed_by = old.uploaded_by then raise exception 'SECOND_PERSON_REQUIRED'; end if;
     if new.status = 'verified'

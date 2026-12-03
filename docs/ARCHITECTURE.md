@@ -1802,9 +1802,11 @@ applied.
 **Live risk fixes, 2 Dec 2026 (ADMIN_GAPS #1, #3, #7, #8, #10; each built, not applied):**
 - *Second person on documents* (`sql/zella_document_second_person.sql`, SEC-18, B3): a trigger on
   `business_verification_documents` refuses a decision by the uploader (SECOND_PERSON_REQUIRED) on every path, the old
-  `document_review` action included. For a regulated industry (`industries.regulated`) verifying takes two different
+  `document_review` action included, and a same-status decision too (a rejected document rejected again); only the
+  update that records a first approval is not a decision. For a regulated industry (`industries.regulated`) verifying takes two different
   admins: the first "verify" is recorded as a first approval (`first_verified_by`), the second verifies; one admin may
-  reject, which clears a first approval on every path (the old edge action too, and on a document already rejected). The desk says "First approval recorded" from the answer, never "Verified".
+  reject, which clears a first approval on every path (the old edge action too, and on a document already rejected). The desk says "First approval recorded" from the answer, never "Verified". Its rollback clears a first approval still held (an audit row
+  `business.document_first_approval_cleared` keeps who approved), since the writers it restores don't clear one.
 - *Industry launch gate* (`sql/zella_industry_launch_gate.sql`, BIZ-8): a trigger on `businesses` lets a business be
   created in, or moved to, only a `launched` industry, or a `pilot` one when the business has `industry_pilot`
   (set by a platform admin with `platform.configure` and two step sign in, at creation with a reason or by

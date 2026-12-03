@@ -1,13 +1,16 @@
 -- Rollback of sql/zella_document_second_person.sql: puts zella_admin_document_decide back exactly as archived
 -- (sql/zella_admin_documents.sql's version), removes the review guard trigger and its function, and removes the
--- first approval columns while no document holds a first approval (kept otherwise, with a NOTICE, so no record of who
--- approved is lost; the audit rows stay either way). Refuses (ROLLBACK_DRIFT) if zella_admin_document_decide is
+-- first approval columns. A first approval still held is cleared first: the writers this puts back don't clear one on a
+-- rejection, so a kept approval could count toward verifying after the file is applied again (B3: two fresh approvals).
+-- Each cleared approval is written to audit_logs first (business.document_first_approval_cleared, with who approved and
+-- when), so no record of who approved is lost; the earlier audit rows stay too. Documents and their status are not
+-- changed. Refuses (ROLLBACK_DRIFT) if zella_admin_document_decide is
 -- neither this file's version nor that file's. Deletes no customer data. Safe to run twice.
 begin;
 set local client_min_messages = warning;
 
 do $$
-declare s constant text := 'public.zella_admin_document_decide(uuid,text,text,jsonb,text)'; d text; v_used boolean;
+declare s constant text := 'public.zella_admin_document_decide(uuid,text,text,jsonb,text)'; d text; v_n integer;
 begin
   if to_regprocedure(s) is not null then
     d := pg_get_functiondef(s::regprocedure);
@@ -26,12 +29,16 @@ begin
   drop trigger if exists zella_document_review_guard_trg on public.business_verification_documents;
   drop function if exists public.zella_document_review_guard();
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'business_verification_documents' and column_name = 'first_verified_by') then
-    execute 'select exists (select 1 from public.business_verification_documents where first_verified_by is not null)' into v_used;
-    if v_used then
-      raise notice 'first_verified_by and first_verified_at kept: documents hold first approvals';
-    else
-      alter table public.business_verification_documents drop column first_verified_by, drop column first_verified_at;
-    end if;
+    -- the guard trigger is gone, so this update is not refused; the audit row is written before the value is cleared
+    execute $q$
+      insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+      select business_id, null, 'business.document_first_approval_cleared', 'verification_document', id,
+             jsonb_build_object('status', status, 'first_verified_by', first_verified_by, 'first_verified_at', first_verified_at),
+             jsonb_build_object('status', status, 'reason', 'rollback')
+        from public.business_verification_documents where first_verified_by is not null or first_verified_at is not null$q$;
+    get diagnostics v_n = row_count;
+    if v_n > 0 then raise notice 'first approvals cleared (audited): %', v_n; end if;
+    alter table public.business_verification_documents drop column first_verified_by, drop column first_verified_at;
   end if;
 end $$;
 

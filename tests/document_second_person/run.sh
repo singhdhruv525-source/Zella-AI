@@ -116,7 +116,39 @@ D6=$(doc "$BD" owner_identity d6.pdf null)
   && ok "regulated, old path: rejecting a rejected document again clears its first approval" || bad "old path re-reject: $(q "select first_verified_by from public.business_verification_documents where id = '$D6'")"
 [ "$(decide 6 "$D6" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D6'")" = "${U}6" ] \
   && ok "regulated, old path: after that, the next verify is a new first approval, not a final one" || bad "old path re-reject then verify: $(status "$D6")"
+# a same-status decision is still a decision: the uploader can't make it on any path (SEC-18). A rejected regulated
+# document holding a new first approval can't have it cleared by the uploader's re-rejection
+D7=$(doc "$BD" owner_identity d7.pdf "'${U}1'")
+[ "$(decide 6 "$D7" reject pending_review)" = rejected ] && [ "$(decide 5 "$D7" verify rejected)" = rejected ] \
+  && [ "$(upd "$D7" rejected 1)" = SECOND_PERSON_REQUIRED ] \
+  && [ "$(q "select first_verified_by || '/' || reviewed_by from public.business_verification_documents where id = '$D7'")" = "${U}5/${U}6" ] \
+  && ok "old path: the uploader can't re-reject their own rejected document (its first approval stays)" || bad "same-status self reject: $(q "select coalesce(first_verified_by::text, 'none') || '/' || reviewed_by from public.business_verification_documents where id = '$D7'")"
+[ "$(upd "$S1" verified 1)" = SECOND_PERSON_REQUIRED ] && [ "$(q "select reviewed_by from public.business_verification_documents where id = '$S1'")" = "${U}5" ] \
+  && ok "old path: the uploader can't re-verify their own verified document either" || bad "same-status self verify"
+[ "$(q "update public.business_verification_documents set status = 'rejected', reviewed_by = null where id = '$D7' returning status")" = REVIEWER_REQUIRED ] \
+  && ok "a same-status decision with no reviewer recorded is refused" || bad "same-status no reviewer"
+[ "$(upd "$D7" rejected 2)" = rejected ] && [ "$(q "select coalesce(first_verified_by::text, 'none') from public.business_verification_documents where id = '$D7'")" = none ] \
+  && ok "old path: another admin's re-rejection still clears the first approval" || bad "same-status other reject"
+# a first approval keeps its exception: a row decided before this rule by its uploader can still get a first approval
+D8=$(doc "$BD" owner_identity d8.pdf "'${U}1'")
+q "alter table public.business_verification_documents disable trigger zella_document_review_guard_trg; update public.business_verification_documents set status = 'rejected', reviewed_by = '${U}1', reviewed_at = now() where id = '$D8'; alter table public.business_verification_documents enable trigger zella_document_review_guard_trg" > /dev/null
+[ "$(decide 5 "$D8" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D8'")" = "${U}5" ] \
+  && ok "a first approval on a rejected document is not refused for the earlier reviewer" || bad "first approval exception: $(decide 5 "$D8" verify rejected)"
 # the rejection trigger and every existing refusal still work
 [ "$(decide 6 "$D1" verify pending_review)" = STALE ] && ok "the existing STALE check still runs first" || bad "stale"
+
+# ---- rollback with first approvals held: the restored writers don't clear them, so the rollback does (audited), and
+# applying again starts every regulated document over with two fresh approvals
+if [ -z "${BEFORE:-}" ]; then
+  HELD=$(q "select count(*) from public.business_verification_documents where first_verified_by is not null")
+  [ "$HELD" -ge 1 ] || bad "fixture: a first approval is held ($HELD)"
+  BEFORE_ROWS=$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_verification_documents")
+  "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && ok "rollback with first approvals held removes the columns" || bad "rollback held: $(state)"
+  [ "$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_verification_documents")" = "$BEFORE_ROWS" ] && ok "rollback keeps every document and its status" || bad "rollback rows"
+  [ "$(q "select count(*) from public.audit_logs where action = 'business.document_first_approval_cleared' and old_data ? 'first_verified_by' and new_data ->> 'reason' = 'rollback'")" = "$HELD" ] \
+    && ok "rollback writes an audit row for each first approval it clears ($HELD)" || bad "rollback audit: $(q "select count(*) from public.audit_logs where action = 'business.document_first_approval_cleared'")"
+  "${P[@]}" -f "$F" > /dev/null && [ "$(decide 6 "$D7" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D7'")" = "${U}6" ] \
+    && ok "applied again, the next verify is a new first approval" || bad "reapply after rollback: $(status "$D7")"
+fi
 
 echo "$fails failed"; [ $fails -eq 0 ]
