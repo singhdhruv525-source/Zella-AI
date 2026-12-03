@@ -5,7 +5,7 @@
 // is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../business/locationsApi";
-import { addFailureWords, addLocations, allowanceView, errorWords, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
+import { addFailureWords, addLocations, allowanceView, errorWords, pendingRequestsView, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
 import { moneyText } from "../lib/money.js";
 import "../business/locations.css";
 
@@ -20,6 +20,8 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
   const [err, setErr] = useState("");
   const [forms, setForms] = useState([]);
   const [reason, setReason] = useState("");
+  // the paid requests waiting for approval, read after a lost answer (undefined: not read; null: the read failed)
+  const [requests, setRequests] = useState(undefined);
   // each read has a generation: only the newest may publish, so an older read that answers late never replaces a newer
   // list (and none publishes after the step is gone). Resolves with the list it read, or null.
   const gen = useRef(0);
@@ -56,9 +58,11 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       if (r.failed) {
         // the forms that went through go; the one that stopped and the rest stay, never cleared on a name match
         setForms((x) => x.slice(r.done.length));
+        // a paid request that went through shows only among the requests, so read them too and show them below the list
+        if (r.lost) api.requests(businessId).then(setRequests, () => setRequests(null));
         throw new Error(addFailureWords(r, errorWords));
       }
-      setForms([]); setReason(""); load();
+      setForms([]); setReason(""); setRequests(undefined); load();
       return true;
     };
     return () => { saveRef.current = null; };
@@ -89,6 +93,16 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
             {l.is_main && <div><button type="button" className="lc-link" onClick={() => onGoTo?.("business")}>Change on the Business step</button></div>}
           </div>
         ))}
+        {pendingRequestsView(requests).state !== "unread" && (
+          <div className="lc-wform is-saved" aria-label="Waiting for approval">
+            <div className="lc-wform-h"><b>Waiting for approval</b></div>
+            {pendingRequestsView(requests).state === "error"
+              ? <span className="lc-errline" role="status">The requests waiting for approval couldn't be loaded. <button type="button" className="lc-link" onClick={() => api.requests(businessId).then(setRequests, () => setRequests(null))}>Try again</button></span>
+              : pendingRequestsView(requests).items.length
+                ? pendingRequestsView(requests).items.map((q) => <span key={q.id} className="lc-muted">{q.name}, an extra location sent to the Zella Voice owner or partner for approval.</span>)
+                : <span className="lc-muted">No requests are waiting for approval.</span>}
+          </div>
+        )}
         {forms.map((f, i) => (
           <div key={i} className="lc-wform">
             <div className="lc-wform-h"><b>{f.name.trim() || "New location"}</b><button type="button" className="lc-link" disabled={saving} onClick={() => setForms((x) => x.filter((_, j) => j !== i))}>Remove</button></div>

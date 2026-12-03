@@ -435,3 +435,22 @@ test("adding locations: a lost answer always keeps the form and says it couldn't
     add: async (f) => { if (f.name === "Eastside") throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "requested" }; }, read: async () => {} });
   assert.equal(addFailureWords(refused, (c) => `words for ${c}`), "Westside sent for approval. Eastside: words for LOCATION_NAME_TAKEN");
 });
+
+test("a lost paid request answer: the form stays and the requests waiting for approval are shown, or said to be unread", async () => {
+  const { addLocations, pendingRequestsView } = await import("../src/business/locations.js");
+  // the paid request was saved but its answer was lost: the form stays (never cleared on a name)
+  const r = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error("network"), { code: "network" }); }, read: async () => {} });
+  assert.equal(r.failed?.name, "Eastside");
+  assert.equal(r.lost, true);
+  // the requests read after it: the ones still waiting, by name
+  assert.deepEqual(pendingRequestsView({ items: [{ id: "1", name: "Eastside", status: "requested" }, { id: "2", name: "Old", status: "rejected" }, { id: "3", name: "Late", status: "expired" }] }),
+    { state: "ready", items: [{ id: "1", name: "Eastside" }] });
+  assert.deepEqual(pendingRequestsView({ items: [] }), { state: "ready", items: [] });
+  // the requests read failed: said so, never shown as none waiting
+  assert.deepEqual(pendingRequestsView(null), { state: "error", items: [] });
+  assert.deepEqual(pendingRequestsView(undefined), { state: "unread", items: [] });
+  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /if \(r\.lost\) api\.requests\(businessId\)\.then\(setRequests, \(\) => setRequests\(null\)\);/);
+  assert.match(step, /Waiting for approval/);
+  assert.match(step, /The requests waiting for approval couldn't be loaded/);
+});

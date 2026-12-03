@@ -497,6 +497,14 @@ export async function addLocations(forms, { add, read }) {
   }
   return { done, failed: null, error: null, lost: false };
 }
+// the paid extra location requests still waiting for approval (zella_location_requests), read after a lost answer so
+// a request that went through can be seen: unread (not asked), error (the read failed: never shown as none) or ready
+export function pendingRequestsView(requests) {
+  if (requests === undefined) return { state: "unread", items: [] };
+  if (!Array.isArray(requests?.items)) return { state: "error", items: [] };
+  return { state: "ready", items: requests.items.filter((r) => r.status === "requested").map((r) => ({ id: r.id, name: r.name })) };
+}
+
 // what a save that stopped says: the ones that went through, then the one that stopped and why
 export function addFailureWords(r, words) {
   const said = r.done.map((d) => `${d.form.name.trim()} ${d.result?.result === "requested" ? "sent for approval" : "added"}`);
