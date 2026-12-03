@@ -418,6 +418,8 @@ didn't load and offers Try again; empty lists offer their add button (Support "N
 Settings "Assign a number", Offers "New offer"); notes about missing setup speak to the admin, with any file name in
 the note's hover tip.
 
+**Price list and plan discount (built, not applied or deployed; branch `claude/pricing-catalog-ui`, 2 Dec 2026).** Plans & subscriptions has a Price list view next to the businesses: the v11 catalog read from the database (`sql/zella_pricing_v11.sql`, built, not applied), never typed into the page. Core is $239 a month with 200 minutes, Nova $499 with 600 and Apex $1,099 with 1,750; Custom is priced per business. Extra location $39 a month, extra phone number $15, overage 40 cents a minute, minute packs of 100 for $30 and 250 for $70 (packs last 90 days). Limits the platform doesn't enforce yet are marked "Not built yet". In a business's setup, the Plan and pricing step takes a discount on the plan fee only (0 to 100%, `billing.manage`), never on the setup fee, usage, packs or add-ons, and shows the fee after it once the server confirms.
+
 | Group | Page | What it does | Permission |
 |---|---|---|---|
 | — | **Overview** | Platform health, businesses, calls, alerts at a glance. Five numbers open their list (each only for an admin who may open that page): Businesses (the list, filters cleared), Setups in progress (the list at Stage: Draft), AI receptionists live (AI receptionists), Calls, last 30 days (Voice & numbers, Calls) and Open support tickets (Support). The list's own total is the exact count for its filter | `businesses.view` |
