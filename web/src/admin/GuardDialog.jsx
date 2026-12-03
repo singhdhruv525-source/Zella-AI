@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SheetGrip } from "../navigation/SheetGrip";
 import { Icon } from "../BusinessUI";
@@ -6,11 +6,14 @@ import { useDialogFocus } from "../useDialogFocus";
 import { needsFreshCode } from "../adminAccess";
 import { verifyMfaCode } from "../mfa";
 import { friendlyError } from "./adminOps";
+import { failureNote } from "../copy/secondPerson";
 
 // One dialog for a guarded change (owner decisions R1, R2, D2): a typed reason (kept in the audit log), and, when
 // `word` is set, the word to type to confirm (OFF to switch off, ON to approve switching on). The server checks both
 // again. If the server asks for a new authenticator code first, the dialog asks for it and tries the same change once
 // more. onConfirm({ reason, word }) does the change; the dialog closes only after the server confirms it (UX-2).
+// A failure says "Nothing was changed" only when the server refused it; a caller that already knows what happened
+// (part of a change went through) throws an error with `handled: true`, and its words are shown as they are.
 export default function GuardDialog({ title, icon = "shield", tone = "", children, reasonLabel = "Reason (kept in the audit log)", reasonRequired = true,
   word = "", confirmLabel = "Confirm", onConfirm, onClose }) {
   const [reason, setReason] = useState("");
@@ -19,6 +22,10 @@ export default function GuardDialog({ title, icon = "shield", tone = "", childre
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dialogRef = useDialogFocus(onClose, busy);
+  const codeRef = useRef(null);
+  const askingCode = code !== null;
+  // when the server asks for a code, focus moves to the new field (once it is enabled again)
+  useEffect(() => { if (askingCode && !busy) codeRef.current?.focus(); }, [askingCode, busy]);
   const ready = (!reasonRequired || reason.trim().length >= 3) && (!word || typed.trim().toUpperCase() === word) && (code === null || code.length === 6);
 
   async function go() {
@@ -30,7 +37,7 @@ export default function GuardDialog({ title, icon = "shield", tone = "", childre
       onClose();
     } catch (e) {
       if (needsFreshCode(e)) { setCode(""); setError("For this change, enter a new code from your authenticator app."); }
-      else setError(`${friendlyError(e)} Nothing was changed.`);
+      else setError(e?.handled ? e.message : `${friendlyError(e)} ${failureNote(e)}`);
       setBusy(false);
     }
   }
@@ -58,7 +65,7 @@ export default function GuardDialog({ title, icon = "shield", tone = "", childre
           {code !== null && (
             <label className="owner-field sp-guard-word">
               <span>Authenticator code</span>
-              <input value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy}
+              <input ref={codeRef} value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             </label>
           )}

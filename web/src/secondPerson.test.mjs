@@ -1,6 +1,6 @@
 // node web/src/secondPerson.test.mjs: the words for requests that wait for a second person.
 import assert from "node:assert/strict";
-import { EVAL_STATE, REQUEST_STATUS, evalState, requestStatus, whyNotYou } from "./copy/secondPerson.js";
+import { EVAL_STATE, REQUEST_STATUS, decideOutcome, evalState, failureNote, listOrNull, requestStatus, whyNotYou } from "./copy/secondPerson.js";
 
 for (const s of ["requested", "applied", "rejected", "cancelled", "expired"]) assert.ok(REQUEST_STATUS[s].text, s);
 assert.equal(requestStatus("requested").text, "Waiting for a second person");
@@ -18,4 +18,22 @@ assert.equal(evalState(undefined).text, "Needs a passing evaluation");
 assert.equal(EVAL_STATE.passed.tone, "success");
 // no dashes in the words (house style) and the brand in full
 for (const t of [...Object.values(REQUEST_STATUS), ...Object.values(EVAL_STATE)].map((x) => x.text)) assert.doesNotMatch(t, /[–—]|Zella(?! Voice)/);
+// a failure says "nothing was changed" only when the server refused it; a lost answer says it couldn't be confirmed
+assert.equal(failureNote({ status: 409 }), "Nothing was changed.");
+assert.equal(failureNote({ status: 403 }), "Nothing was changed.");
+for (const e of [{}, { status: 500 }, { status: 502 }, new Error("Failed to fetch"), undefined]) assert.match(failureNote(e), /couldn't confirm/i);
+// a list the server didn't send is not an empty list
+assert.deepEqual(listOrNull({ requests: [] }, "requests"), []);
+assert.deepEqual(listOrNull({ requests: [1] }, "requests"), [1]);
+assert.equal(listOrNull({}, "requests"), null);
+assert.equal(listOrNull({ requests: "x" }, "requests"), null);
+assert.equal(listOrNull(null, "requests"), null);
+// a decision on switching on: a half approved request is never reported as rejected or as on
+assert.equal(decideOutcome({ status: "applied" }), "Approved and on.");
+assert.equal(decideOutcome({ status: "waiting", waiting_for: "partner" }), "Your yes is saved. It switches on once the partner says yes too.");
+assert.equal(decideOutcome({ status: "waiting", waiting_for: "owner" }), "Your yes is saved. It switches on once the owner says yes too.");
+assert.doesNotMatch(decideOutcome({ status: "waiting" }), /reject|on\.$/i);
+assert.equal(decideOutcome({ status: "rejected" }), "Rejected. Nothing was changed.");
+assert.match(decideOutcome({ status: "expired" }), /expired/);
+assert.doesNotMatch(decideOutcome({}), /reject/i);
 console.log("secondPerson: all checks passed");

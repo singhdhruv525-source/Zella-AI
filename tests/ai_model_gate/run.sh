@@ -90,6 +90,7 @@ q "update public.ai_model_change_requests set expires_at = now() - interval '1 m
 [ "$(dec "${U}1" "$R3" true "'Late'" "->> 'status'")" = "expired" ] && ok "after 7 days a request expires" || bad "expiry"
 R4=$(req "${U}3" voice_llm_model "'test-model-a'" "'Once more'")
 [ "$(srv "select public.zella_ai_model_cancel('${U}4', '$R4')")" = "NOT_ALLOWED" ] && ok "someone else can't cancel it" || bad "cancel other"
+[ "$(srv "select public.zella_ai_model_cancel(null, '$R4')")" = "NOT_ALLOWED" ] && ok "no actor can't cancel it either (fails closed)" || bad "cancel null actor"
 [ "$(srv "select public.zella_ai_model_cancel('${U}3', '$R4')")" = "cancelled" ] && ok "the requester cancels it" || bad "cancel"
 v=$(srv "select (j ->> 'can_request') || '/' || (j ->> 'owner') || '/' || (select string_agg(c ->> 'value' || ':' || (c ->> 'eval_state'), ',') from jsonb_array_elements(j -> 'settings') s, jsonb_array_elements(s -> 'choices') c where s ->> 'key' = 'voice_llm_model') from public.zella_ai_model_overview('${U}3') j")
 [ "$v" = "true/false/test-model-a:failed,test-model-b:passed" ] && ok "the page read: choices with each value's latest evaluation" || bad "overview: $v"
