@@ -833,19 +833,19 @@ It checks, in order:
    - Replies to the customer are never capped.
 6. Stop conditions of the sequence (reply received, resolved, booked, closed).
 7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner, 2 Dec 2026,
-   decisions AA20 and AA21, D-03, `COM-3`), with a night check on top: when the recipient's own time zone is known (from
-   their address, area code or a stated preference), nothing reaches them before 07:00 or after 21:00 there. Replies and
-   messages caused by the customer's own action skip the night check (AA25). Outside its window an item moves to the
-   next allowed time and is never dropped, except an appointment reminder, which moves earlier (below). When no allowed
-   time exists at all, the item is skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`):
+   decisions AA20 and AA21, D-03, `COM-3`), with a night check on top: when the recipient's own time zone is known (the
+   zone stored on their customer record; an area code is only an estimate and is not used), nothing reaches them before
+   07:00 or after 21:00 there. Replies and messages caused by the customer's own action skip the night check (AA25).
+   Outside its window an item moves to the next allowed time and is never dropped, except an appointment reminder,
+   which moves earlier when it is planned (below). When no allowed time exists at all, the item is skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`):
 
    | Contact | Allowed window | Outside the window |
    |---|---|---|
    | Calls (callbacks, lead calls) | the business's opening hours; businesses open 24/7 use 08:00–21:00 unless they set a narrower permitted window | wait for the next opening |
    | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
    | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
-   | Appointment reminders | 07:00–21:00 | moved **earlier** (for example to 20:00 the evening before), never past the appointment; with no allowed time left before the visit, skipped with the reason `no_time_before_visit` (AA22) |
-   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers: immediately if the freed slot is within 24 h, still subject to the night check, otherwise 09:00–19:00) | next window |
+   | Appointment reminders | 07:00–21:00, applied when the reminder is planned, not when it is due | moved only to an allowed time **earlier** than the original (for example to 20:00 the evening before), never later and never past the appointment; when no such time remains before the visit, skipped with the reason `no_time_before_visit` (AA22) |
+   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers: immediately if the freed slot is within 24 h, otherwise 09:00–19:00) | next window |
    | Marketing (reactivation, promotions, cross-sell) | 09:00–19:00 | next window |
 
    The calling window must also satisfy US calling-time rules (federal and state) for the called person's local time;
@@ -2255,7 +2255,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Turning a switch on and off | On needs both the owner and the partner: one asks, the other approves; when another admin asks, both approve. Off: the owner or the partner ("only you two"); other admins ask, which alerts both | Rulebook Part 3, REQ-ADM-16 |
 | Moving a number between businesses | Any admin prepares it; the owner or the partner approves, with the business's consent and a 24 hour hold | Rulebook "Who the owner is" |
 | Contact hours clock | "The automation will act according to that specific business time zone": every message window is on the business's (or location's) clock; when the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there, and calls also meet US calling-time rules. Replies and messages caused by the customer's own action go at once, at any hour, without the night check (AA25). Work with no allowed time at all is skipped with the reason `no_allowed_time` and one staff task (AA26). Decisions AA20, AA21, AA25 and AA26, written up in §9.6 on `claude/timezone-automations` (#190) | `COM-3`, `DB-10`, D-03 |
-| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); a reminder moves earlier, never later; one that can't land in its window before the visit is skipped with the reason `no_time_before_visit` (`AUT-4`), never sent at night, and the confirmation stands. Decision AA22, written up on `claude/timezone-automations` (#190) | `COM-3`, `COM-15` |
+| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); the window is applied when a reminder is planned: it moves only to an allowed time earlier than the original, never later; one with no such time before the visit is skipped with the reason `no_time_before_visit` (`AUT-4`), never sent at night, and the confirmation stands. Decision AA22, written up on `claude/timezone-automations` (#190) | `COM-3`, `COM-15` |
 | Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it. Its phone number is never inherited: each location has its own dedicated Zella Voice number (`COM-11`) | `ARC-6`, §6.11, REQ-LOC-09 |
 
 ### 23.3 Rulebook alignment
