@@ -404,3 +404,21 @@ test("History pages back with both parts of the server's cursor, so rows at the 
   assert.deepEqual(historyArgs("L1", null), { p_location: "L1", p_limit: 10, p_before: null, p_before_id: null });
   assert.deepEqual(historyArgs("L1", { before: at, beforeId: "a1" }), { p_location: "L1", p_limit: 10, p_before: at, p_before_id: "a1" });
 });
+
+test("History paging with tied timestamps: every change once, none skipped", () => {
+  // a stand in for zella_location_history: newest first by (at, id), the cursor is the last row's (at, id)
+  const t1 = "2026-11-20T15:00:00Z", t2 = "2026-11-19T15:00:00Z";
+  const rows = [...Array.from({ length: 13 }, (_, k) => ({ at: t1, id: `a${String(k).padStart(2, "0")}` })), { at: t2, id: "b00" }, { at: t2, id: "b01" }]
+    .sort((x, y) => (y.at.localeCompare(x.at)) || y.id.localeCompare(x.id));
+  const server = ({ p_limit, p_before, p_before_id }) => {
+    const older = rows.filter((r) => !p_before || r.at < p_before || (r.at === p_before && p_before_id !== null && r.id < p_before_id));
+    const items = older.slice(0, p_limit), last = items[items.length - 1];
+    return { items, next_before: older.length > p_limit ? last.at : null, next_before_id: older.length > p_limit ? last.id : null };
+  };
+  const seen = [];
+  let cursor = null, pages = 0;
+  do { const r = server(historyArgs("L1", cursor)); seen.push(...r.items.map((x) => x.id)); cursor = historyCursor(r); pages += 1; } while (cursor && pages < 10);
+  assert.equal(pages, 2);
+  assert.deepEqual(seen, rows.map((r) => r.id));
+  assert.equal(new Set(seen).size, rows.length);
+});
