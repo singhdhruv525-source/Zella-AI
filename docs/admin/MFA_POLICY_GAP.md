@@ -143,22 +143,33 @@ them the same way; deleting them needs a separate approval. They are not in the 
 them as an optional list: each missing one is skipped without refusing, and the file's output says which were
 protected and which were not present. For each present one it:
 
-1. records its previous state in `public.zella_mfa_policy_gap_prior` (row security on or off, and every table and
-   column grant to `anon` and `authenticated`, with grant option), once: a second run keeps the first record;
+1. records its previous state in `public.zella_mfa_policy_gap_prior` (the table's oid, row security on or off and
+   every table and column grant to `anon` and `authenticated`, with grant option), once: a second run keeps the first
+   record;
 2. turns row security on if it was off;
 3. revokes every table and column grant to `anon` and `authenticated`;
 4. adds the marked `zella_mfa_required` policy (unless the table already has one).
 
-It refuses (`VERSION_MISMATCH`) if a backup name is not a table, or if a grant to `anon` or `authenticated` was made by
-another role (the rollback could not put it back exactly). The record table itself has row security on, no grants to
-`anon` or `authenticated`, and the policy. The rollback restores each backup table from the record (grants, row
-security on or off, its other policies untouched, the marked policy dropped) and then drops the record table. No row
-of the backups is read or changed.
+It locks the present backup tables first. It refuses (`VERSION_MISMATCH`) before changing anything if a backup name is
+not a table; if a grant to `anon` or `authenticated` was made by another role (the rollback could not put it back
+exactly); if a backup table has a table or column grant to `PUBLIC` or a policy other than `zella_mfa_required` (both
+would stay in force after the file: row security keeps what a permissive policy admits, and `PUBLIC` reaches `anon`);
+or if a record table already exists that doesn't carry this file's marker, or has a row that doesn't match its table
+(another relation, a table that is gone or a state other than the one the file leaves). The record table itself has
+row security on, no grants to `anon` or `authenticated` and the policy.
 
-Tested with fake backup tables in the isolated database: one with row security off, table and column grants to both
-roles and a permissive policy; one like production; one missing. Apply, apply again, check, roll back, roll back
-again: policies, row security and every grant (with grantor) are exactly as before. The rest of the suite runs
-without them.
+The rollback locks the recorded backup tables and checks every one before it restores or deletes anything: each must
+still be the relation recorded (same oid) and still be in the state the file left it (row security on, no grant to
+`anon`, `authenticated` or `PUBLIC`, no policy but `zella_mfa_required`). Otherwise it refuses (`DRIFT`) and keeps the
+record. When nothing changed, it restores each backup table from the record (grants, row security on or off, the
+marked policy dropped) and then drops the record table. No row of the backups is read or changed.
+
+Tested with fake backup tables in the isolated database: one with row security off and table and column grants to
+both roles; one like production; one missing. Apply, apply again, check, roll back, roll back again: policies, row
+security and every grant (with grantor) are exactly as before. Also tested: a table or column grant to `PUBLIC`, a
+permissive policy and an unmarked record table each stop the file; a grant to `authenticated` or `PUBLIC`, row security
+turned off, a new policy, a renamed table and a record with another oid each make the rollback refuse with the record
+kept; a conflicting record stops a second apply. The rest of the suite runs without them.
 
 ## Observations, not changed here
 
@@ -181,6 +192,7 @@ each of the 60 tables without the policy, the same `create policy` as `zella_mfa
 Rollback `sql/rollback/zella_mfa_policy_gap_rollback.sql` (run with `sql/rollback/run.sh`): drops
 `zella_mfa_required` only on the 60 tables and only where it carries this file's comment and still has its form;
 refuses on a changed helper (`VERSION_MISMATCH`) or a changed policy (`DRIFT`), including one with no predicate and a
-marked policy on a backup table. Tested to restore `pg_policies` exactly.
+marked policy on a backup table, and on any change to a backup table after the file (above). Tested to restore
+`pg_policies` exactly.
 
-Tests: `tests/mfa_policy_gap/run.sh` (47 checks: 36 without backup tables, 11 with fake ones).
+Tests: `tests/mfa_policy_gap/run.sh` (58 checks: 36 without backup tables, 22 with fake ones).

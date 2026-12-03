@@ -197,9 +197,9 @@ q "drop policy zella_mfa_required on public.vapi_refusals; create policy zella_m
 [ "$(policies)" = "$POL_AFTER" ] || { bad "fixture not restored after the rollback drift check"; exit 1; }
 
 # ---------- production's backup tables (owner decision S1): optional, protected, restored exactly ----------
-# backup_20261104_presets, _records and _types exist only in production. Fakes here: presets with row security OFF,
-# grants to anon and authenticated (table and column) and a permissive policy; records like production (on, no grants);
-# types missing (the file must skip it without refusing).
+# backup_20261104_presets, _records and _types exist only in production. Fakes here: presets with row security OFF and
+# grants to anon and authenticated (table and column); records like production (on, no grants, no policy); types
+# missing (the file must skip it without refusing). A PUBLIC grant or another policy is refused, checked first.
 BK="'backup_20261104_presets','backup_20261104_records','backup_20261104_types'"
 state() { policies; q "select coalesce(string_agg(format('%s rls=%s force=%s', relname, relrowsecurity, relforcerowsecurity), E'\n' order by relname), '')
   from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r','p')"
@@ -211,9 +211,23 @@ rollback || bad "rollback before the backup table checks"
 q "create table public.backup_20261104_presets (id int primary key, payload text)" > /dev/null
 q "insert into public.backup_20261104_presets values (1, 'x')" > /dev/null
 q "grant select on public.backup_20261104_presets to anon; grant select, insert on public.backup_20261104_presets to authenticated; grant update (payload) on public.backup_20261104_presets to authenticated" > /dev/null
-q "create policy bk_read on public.backup_20261104_presets for select to authenticated using (true)" > /dev/null
 q "create table public.backup_20261104_records (id int primary key); alter table public.backup_20261104_records enable row level security" > /dev/null
+# write the owner's default privileges out once, so the grant and revoke checks below can put the ACL back as it was
+q "grant select on public.backup_20261104_records to public; revoke select on public.backup_20261104_records from public" > /dev/null
 S0=$(state)
+rbout() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
+# refused before anything changes: a grant to PUBLIC (table or column) or a policy other than zella_mfa_required on a
+# backup table would stay in force after the file (row security keeps what a permissive policy admits)
+for setup in "grant select on public.backup_20261104_records to public|revoke select on public.backup_20261104_records from public|a table grant to PUBLIC" \
+             "grant select (id) on public.backup_20261104_records to public|revoke select (id) on public.backup_20261104_records from public|a column grant to PUBLIC" \
+             "create policy bk_read on public.backup_20261104_presets for select to authenticated using (true)|drop policy bk_read on public.backup_20261104_presets|a permissive policy of its own" \
+             "create table public.zella_mfa_policy_gap_prior (tbl text primary key)|drop table public.zella_mfa_policy_gap_prior|a record table without this file's marker"; do
+  IFS='|' read -r mk undo what <<< "$setup"
+  q "$mk" > /dev/null; SX=$(state); out=$("${P[@]}" -f "$MIG" 2>&1)
+  [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$SX" ] && ok "backups: $what stops the file (VERSION_MISMATCH) and changes nothing" || bad "backups, $what: $(echo "$out" | grep -m1 -E 'ERROR|NOTICE')"
+  q "$undo" > /dev/null
+done
+[ "$(state)" = "$S0" ] || { bad "backup fixture not restored after the refusal checks: $(diff <(echo "$S0") <(state) | head -6)"; exit 1; }
 r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets")
 [ "$r" = "1" ] && ok "backups before: a fake backup table with row security off and grants is readable by an aal1 session (the exposure S1 closes)" || bad "backup fixture: $r"
 out=$("${P[@]}" -f "$MIG" 2>&1); code=$?
@@ -238,6 +252,26 @@ S2=$(state); out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_POR
 [[ "$out" == *DRIFT* ]] && [ "$(state)" = "$S2" ] && ok "backups: the rollback refuses a changed marked backup policy (DRIFT) and changes nothing" || bad "backup drift: $(echo "$out" | grep -m1 ERROR)"
 q "alter policy zella_mfa_required on public.backup_20261104_presets using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))" > /dev/null
 [ "$(state)" = "$S1" ] || { bad "backup fixture not restored after the drift check"; exit 1; }
+# a backup table changed after the file ran (grant, row security, another policy): the rollback refuses (DRIFT) before
+# it restores or deletes anything, and keeps the record
+for setup in "grant select on public.backup_20261104_records to authenticated|revoke select on public.backup_20261104_records from authenticated|a grant to authenticated added after" \
+             "grant select on public.backup_20261104_records to public|revoke select on public.backup_20261104_records from public|a grant to PUBLIC added after" \
+             "alter table public.backup_20261104_presets disable row level security|alter table public.backup_20261104_presets enable row level security|row security turned off after" \
+             "create policy bk_read on public.backup_20261104_records for select to authenticated using (true)|drop policy bk_read on public.backup_20261104_records|a policy added after" \
+             "alter table public.backup_20261104_records rename to zt_bk_moved|alter table public.zt_bk_moved rename to backup_20261104_records|a recorded table that is gone" \
+             "update public.zella_mfa_policy_gap_prior set tbl_oid = 1 where tbl = 'backup_20261104_records'|update public.zella_mfa_policy_gap_prior set tbl_oid = 'public.backup_20261104_records'::regclass where tbl = 'backup_20261104_records'|a recorded table that is not the same relation (oid)"; do
+  IFS='|' read -r mk undo what <<< "$setup"
+  q "$mk" > /dev/null; SX=$(state); REC=$(q "select string_agg(format('%s %s %s', tbl, rls_was_on, prior_grants), ' ' order by tbl) from public.zella_mfa_policy_gap_prior" 2>&1); out=$(rbout)
+  [[ "$out" == *DRIFT* ]] && [ "$(state)" = "$SX" ] && [ "$(q "select string_agg(format('%s %s %s', tbl, rls_was_on, prior_grants), ' ' order by tbl) from public.zella_mfa_policy_gap_prior" 2>&1)" = "$REC" ] \
+    && ok "backups: rollback refuses $what (DRIFT), changes nothing and keeps the record" || bad "backups rollback, $what: $(echo "$out" | grep -m1 -E 'ERROR|NOTICE')"
+  q "$undo" > /dev/null
+done
+[ "$(state)" = "$S1" ] || { bad "backup fixture not restored after the rollback drift checks"; exit 1; }
+# a record that names the right table but another relation: apply refuses too, instead of trusting it
+q "update public.zella_mfa_policy_gap_prior set tbl_oid = 1 where tbl = 'backup_20261104_records'" > /dev/null; SX=$(state); out=$("${P[@]}" -f "$MIG" 2>&1)
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$SX" ] && ok "backups: apply refuses a recorded previous state that conflicts with the table (VERSION_MISMATCH)" || bad "backups conflicting record: $(echo "$out" | grep -m1 -E 'ERROR|NOTICE')"
+q "update public.zella_mfa_policy_gap_prior set tbl_oid = 'public.backup_20261104_records'::regclass where tbl = 'backup_20261104_records'" > /dev/null
+[ "$(state)" = "$S1" ] || { bad "backup fixture not restored after the conflicting record check"; exit 1; }
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback restores row security, table and column grants and policies exactly, and removes its record table" || bad "backup rollback: $(diff <(echo "$S0") <(state) | head -6)"
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback runs twice" || bad "backup second rollback"
 r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets"); [ "$r" = "1" ] && ok "backups: after rollback the previous access is back exactly (aal1 reads again)" || bad "backup after rollback: $r"

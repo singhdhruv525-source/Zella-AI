@@ -34,7 +34,7 @@ GROUPS = [
         "zella_migration_values": "Values a migration replaced (for example retention periods), kept so its rollback puts back exactly what it found (server only, no tenant data).",
         "platform_report_runs": "One weekly platform summary per week for Zella Voice admins (counts only; server only, read through zella_admin_weekly_reports with reports.view).",
         "zella_text_archive": "Every stored text value the writing cleanup changed, with the original, kept for its exact rollback (server only).",
-        "zella_mfa_policy_gap_prior": "Previous row security and anon and authenticated grants of production's backup tables, kept so the two step sign in fix's rollback restores them exactly; dropped by that rollback (server only, no tenant data).",
+        "zella_mfa_policy_gap_prior": "Previous row security and anon and authenticated grants of production's backup tables (with each table's oid), kept so the two step sign in fix's rollback restores them exactly; dropped by that rollback (server only, no tenant data).",
         "rate_limits": "Counters that slow down repeated requests per key and window.",
         "zella_migration_settings": "Platform settings a migration inserted, so its rollback removes only those (server only).",
         "oauth_states": "Calendar sign ins in progress: hash of a single use value per person, business and provider, 5 minutes (server only).",

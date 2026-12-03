@@ -4,7 +4,10 @@
 -- other policy. It refuses (VERSION_MISMATCH) if zella_mfa_satisfied() is not the version the file was written for,
 -- and refuses (DRIFT) if a marked policy no longer has the file's form. No data is touched. Safe to run twice.
 -- Production's backup tables (owner decision S1) are restored from public.zella_mfa_policy_gap_prior: row security on
--- or off, grants to anon and authenticated, policies, exactly as before; then that record table is dropped.
+-- or off, grants to anon and authenticated, policies, exactly as before; then that record table is dropped. Before it
+-- restores or deletes anything it locks them and refuses (DRIFT, record kept) if one is gone, is another relation than
+-- the one recorded (oid), or no longer has the state the file left (row security on, no grant to anon, authenticated
+-- or PUBLIC, no other policy).
 -- After it, those 60 tables are back to their previous policies: an aal1 session of a person with two step sign in
 -- set up can again read the nine of them that signed in people may read (see docs/admin/MFA_POLICY_GAP.md).
 begin;
@@ -76,6 +79,28 @@ begin
      'zella_mfa_policy_gap: previous state of the backup tables, for sql/rollback/zella_mfa_policy_gap_rollback.sql' then
     raise exception 'DRIFT: public.zella_mfa_policy_gap_prior is not this file''s record table; roll back by hand';
   end if;
+  -- hold each recorded backup table until commit, then check every one before anything is restored or deleted: it must
+  -- still be the same relation, in the state sql/zella_mfa_policy_gap.sql left it (row security on, no grant to anon,
+  -- authenticated or PUBLIC, no policy but zella_mfa_required). Otherwise DRIFT, and the record is kept.
+  for r in select tbl from public.zella_mfa_policy_gap_prior loop
+    if to_regclass(format('public.%I', r.tbl)) is not null then execute format('lock table public.%I in access exclusive mode', r.tbl); end if;
+  end loop;
+  select string_agg(pr.tbl, ', ' order by pr.tbl) into bad from public.zella_mfa_policy_gap_prior pr
+   where pr.tbl <> all (backups) or to_regclass(format('public.%I', pr.tbl)) is null
+      or to_regclass(format('public.%I', pr.tbl))::oid <> pr.tbl_oid;
+  if bad is not null then
+    raise exception 'DRIFT: % is gone or is not the table sql/zella_mfa_policy_gap.sql recorded; the record is kept; roll back by hand', bad;
+  end if;
+  select string_agg(pr.tbl, ', ' order by pr.tbl) into bad from public.zella_mfa_policy_gap_prior pr join pg_class c on c.oid = pr.tbl_oid
+   where not c.relrowsecurity
+      or exists (select 1 from aclexplode(c.relacl) x where x.grantee in (0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid))
+      or exists (select 1 from pg_attribute a cross join lateral aclexplode(a.attacl) x
+                  where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                    and x.grantee in (0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid))
+      or exists (select 1 from pg_policy pp where pp.polrelid = c.oid and pp.polname <> 'zella_mfa_required');
+  if bad is not null then
+    raise exception 'DRIFT: row security, grants or policies on % changed after sql/zella_mfa_policy_gap.sql; the record is kept; roll back by hand', bad;
+  end if;
   -- every marked backup policy must still be the exact form the file created, before anything is dropped
   select string_agg(p.tablename, ', ') into bad from pg_policies p
     join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
@@ -87,8 +112,7 @@ begin
   if bad is not null then
     raise exception 'DRIFT: zella_mfa_required on % changed after sql/zella_mfa_policy_gap.sql; roll back by hand', bad;
   end if;
-  for r in select * from public.zella_mfa_policy_gap_prior where tbl = any (backups) order by tbl loop
-    continue when to_regclass(format('public.%I', r.tbl)) is null;
+  for r in select * from public.zella_mfa_policy_gap_prior order by tbl loop
     if exists (select 1 from pg_policies p
                  join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
                  join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass and d.objsubid = 0
