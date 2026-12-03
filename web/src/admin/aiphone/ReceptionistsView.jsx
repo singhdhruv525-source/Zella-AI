@@ -11,7 +11,8 @@ import AgentDeliveries from "../../AgentDeliveries";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { settingLabel } from "../../copy/settingLabels.js";
 import { formatPhone } from "../voiceView.js";
-import { RECEPTIONIST_FILTERS, receptionistChips, receptionistStatus, rolloutApproval, rolloutCanCancel, rolloutOpen, rolloutSteps } from "../aiPhone.js";
+import { RECEPTIONIST_FILTERS, openRollouts, receptionistChips, receptionistStatus, rolloutApproval, rolloutCanCancel, rolloutSteps } from "../aiPhone.js";
+import { listOrNull } from "../../copy/secondPerson.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, KV, NotBuilt, ReadState, Skel, St, Steps } from "./parts";
 
@@ -51,21 +52,26 @@ export default function ReceptionistsView({ ctx }) {
           {(m) => (
             <>
               <h3>Platform receptionist</h3>
-              <div className="ap-acts">{(m.settings ?? []).filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
+              {/* a settings list the server didn't send is unavailable, never an empty row (UX-1) */}
+              {listOrNull(m, "settings") ? <div className="ap-acts">{m.settings.filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
                 <span key={s.key}>{settingLabel(s.key)}: <b>{s.value == null ? "Not set" : String(s.value)}</b></span>
-              ))}</div>
+              ))}</div> : <span data-state="error"><St tone="red">Unavailable</St> The model settings couldn&apos;t be read. <button type="button" className="ap-link" onClick={models.reload}>Try again</button></span>}
               <span className="ap-muted">Values come from settings; nothing here is typed in.</span>
             </>
           )}
         </ReadState>
         <ReadState r={rollouts} what="platform AI changes">
-          {(d) => (
-            <>
-              {!d.evaluation_runner && <span><St tone="grey">Not built yet</St> No evaluation runner yet, so nothing can pass and no change can be approved.</span>}
-              {(d.rollouts ?? []).filter(rolloutOpen).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} who={{ approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" }} />)}
-              {!(d.rollouts ?? []).some(rolloutOpen) && <span className="ap-muted">No platform AI change is open.</span>}
-            </>
-          )}
+          {(d) => {
+            const open = openRollouts(d);
+            return (
+              <>
+                {!d.evaluation_runner && <span><St tone="grey">Not built yet</St> No evaluation runner yet, so nothing can pass and no change can be approved.</span>}
+                {!open && <span data-state="error"><St tone="red">Unavailable</St> The platform AI changes couldn&apos;t be read, so none are shown. <button type="button" className="ap-link" onClick={rollouts.reload}>Try again</button></span>}
+                {(open ?? []).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} who={{ approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" }} />)}
+                {open && !open.length && <span className="ap-muted">No platform AI change is open.</span>}
+              </>
+            );
+          }}
         </ReadState>
       </div>
       <ReadState r={agents} what="receptionists" skeleton={<Skel h={400} label="Loading receptionists" />}>
