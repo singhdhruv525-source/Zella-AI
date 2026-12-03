@@ -845,7 +845,7 @@ It checks, in order:
    | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
    | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
    | Appointment reminders | 07:00–21:00 | moved **earlier** (for example to 20:00 the evening before), never past the appointment; with no allowed time left before the visit, skipped with the reason `no_time_before_visit` (AA22) |
-   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers: immediately if the freed slot is within 24 h, otherwise 09:00–19:00) | next window |
+   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers: immediately if the freed slot is within 24 h, still subject to the night check, otherwise 09:00–19:00) | next window |
    | Marketing (reactivation, promotions, cross-sell) | 09:00–19:00 | next window |
 
    The calling window must also satisfy US calling-time rules (federal and state) for the called person's local time;
