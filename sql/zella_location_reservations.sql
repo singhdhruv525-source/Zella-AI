@@ -37,7 +37,7 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_reservation_sync()": "0cb5c77d72167a00717c60597376d14f",
+    "public.zella_reservation_sync()": "0de38221fd3304e48e7980bf42bfd184",
     "public.zella_reservation_conflicts(uuid)": "8e9ee3853e3eeb926be6a9cb2fb7900f"
   }';
 begin
@@ -52,7 +52,7 @@ begin
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
-       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = '6dd65e1ebbd6781492a550760aa59cf8') then   -- AA17's version
+       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = '3e396025ac85f812ac1e17879f09d2cf') then   -- AA17's version
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -129,12 +129,18 @@ create policy resource_reservations_member_read on public.resource_reservations 
 -- created here unless sql/zella_location_book_anyway.sql already replaced it (running this file again keeps that version)
 do $outer$ begin
   if to_regprocedure('public.zella_reservation_sync()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = '6dd65e1ebbd6781492a550760aa59cf8' then return; end if;
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = '3e396025ac85f812ac1e17879f09d2cf' then return; end if;
   execute $sql$
 create or replace function public.zella_reservation_sync()
 returns trigger language plpgsql security definer set search_path = public as $fn$
-declare v_period tstzrange; v_overlap boolean;
+declare v_period tstzrange; v_overlap boolean; v_kept boolean := false;
 begin
+  -- an overlap already kept stays kept while the booked time, people and resources are unchanged (a location-only edit)
+  if tg_op = 'UPDATE' and new.business_id = old.business_id and new.start_time = old.start_time and new.end_time = old.end_time
+     and new.staff_id is not distinct from old.staff_id and new.crew_staff_ids is not distinct from old.crew_staff_ids
+     and new.resource_ids is not distinct from old.resource_ids then
+    v_kept := exists (select 1 from public.resource_reservations r where r.appointment_id = new.id and r.overlap_allowed);
+  end if;
   delete from public.resource_reservations r where r.appointment_id = new.id;
   if not public.zella_appointment_holds_time(new.status, new.booking_state, new.hold_expires_at) or new.end_time <= now() or new.end_time <= new.start_time then
     return null;
@@ -144,6 +150,7 @@ begin
    where r.business_id = new.business_id and r.active and r.hold_expires_at is not null and r.hold_expires_at < now();
   v_period := tstzrange(new.start_time, new.end_time, '[)');
   v_overlap := new.conflict_note is not null;
+  v_overlap := v_overlap or v_kept;
   begin
     insert into public.resource_reservations (business_id, appointment_id, location_id, staff_id, period, exclusive, overlap_allowed, hold_expires_at)
     select new.business_id, new.id, new.location_id, s, v_period, true, v_overlap,

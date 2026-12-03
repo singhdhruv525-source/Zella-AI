@@ -36,10 +36,10 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_location_reservations.sql first';
   end if;
   d := pg_get_functiondef('public.zella_reservation_sync()'::regprocedure);
-  if md5(d) not in ('0cb5c77d72167a00717c60597376d14f', '6dd65e1ebbd6781492a550760aa59cf8') then
+  if md5(d) not in ('0de38221fd3304e48e7980bf42bfd184', '3e396025ac85f812ac1e17879f09d2cf') then
     raise exception 'VERSION_MISMATCH: zella_reservation_sync is not a version this file was written for';
   end if;
-  if md5(d) = '0cb5c77d72167a00717c60597376d14f' then
+  if md5(d) = '0de38221fd3304e48e7980bf42bfd184' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_location_book_anyway', 'public.zella_reservation_sync()', d, md5(d)) on conflict (migration, signature) do nothing;
   end if;

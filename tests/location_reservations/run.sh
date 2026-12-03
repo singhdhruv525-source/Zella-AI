@@ -41,6 +41,9 @@ apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback
 [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")/$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O1'")" = "t/f" ] \
   && ok "an overlap that already existed is kept and marked on the later booking, never cancelled" || bad "existing overlap"
 [ "$(as "${U}01" "select public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'")" = 1 ] && ok "the owner can see 1 overlap was kept" || bad "conflicts read"
+R=$(q "update public.appointments set location_id = location_id where id = '$O2'" 2>&1)
+[ -z "$R" ] && [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")" = t ] \
+  && ok "a location-only change to the kept overlap still saves, and the overlap stays marked (same time and staff)" || bad "kept overlap location change: $R"
 [ "$(as "${U}06" "select public.zella_reservation_conflicts('$BA')")" = NOT_ALLOWED ] && ok "another business can't read that count" || bad "cross conflicts"
 q "update public.appointments set status = 'cancelled' where id in ('$O1', '$O2')" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where appointment_id in ('$O1', '$O2')")" = 0 ] && ok "cancelling a booking releases its reservations" || bad "cancel release"

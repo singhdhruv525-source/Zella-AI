@@ -26,10 +26,10 @@ begin
     raise exception 'ROLLBACK_BLOCKED: "book anyway" is on for a business or was used';
   end if;
   d := pg_get_functiondef('public.zella_reservation_sync()'::regprocedure);
-  if md5(d) <> '0cb5c77d72167a00717c60597376d14f' then
-    if md5(d) <> '6dd65e1ebbd6781492a550760aa59cf8' then raise exception 'ROLLBACK_DRIFT: zella_reservation_sync is neither version'; end if;
+  if md5(d) <> '0de38221fd3304e48e7980bf42bfd184' then
+    if md5(d) <> '3e396025ac85f812ac1e17879f09d2cf' then raise exception 'ROLLBACK_DRIFT: zella_reservation_sync is neither version'; end if;
     select definition into a from public.zella_function_archive where migration = 'zella_location_book_anyway' and signature = 'public.zella_reservation_sync()'
-       and definition_md5 = '0cb5c77d72167a00717c60597376d14f';
+       and definition_md5 = '0de38221fd3304e48e7980bf42bfd184';
     if a is null then raise exception 'ROLLBACK_DRIFT: the archived zella_reservation_sync is missing'; end if;
     execute a;
   end if;
