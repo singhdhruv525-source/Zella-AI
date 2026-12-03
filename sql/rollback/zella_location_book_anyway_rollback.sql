@@ -8,7 +8,7 @@ begin;
 do $$
 declare f record; d text; a text;
   owned constant jsonb := '{
-    "public.zella_book_anyway_trg()": "57a1d185c3c932cda90930a24a1de920",
+    "public.zella_book_anyway_trg()": "989fddc335723ec900422140d2f2f226",
     "public.zella_book_anyway_record()": "2be2e88d2b9a536432bdb50c8642a9e9",
     "public.zella_book_anyway_set(uuid,boolean,text)": "d0b5a22608d0ed175b114aee75ab81fb",
     "public.zella_book_anyway_uses(uuid,integer)": "6e50b73c275df862c6882ab7c8903949"

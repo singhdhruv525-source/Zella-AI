@@ -21,6 +21,8 @@ apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
+[ "$(q "select count(*) from public.live_switch_catalog where key = 'setup_test_calls_enabled'")/$(q "select count(*) from public.platform_settings where key = 'setup_test_calls_enabled'")" = 0/0 ] \
+  && ok "the rollback removes the switch's catalog row and its setting" || bad "catalog row left after rollback"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 OLD=$(q "insert into public.live_switch_requests (switch_key, reason, requested_by, created_at, expires_at) values ('setup_test_calls_enabled', 'Old ask', '${U}07', now() - interval '5 days', now() - interval '3 days') returning id" | head -1)

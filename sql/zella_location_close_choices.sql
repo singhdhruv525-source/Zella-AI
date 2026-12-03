@@ -28,7 +28,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_location_fit(uuid,uuid)": "1282d1f5280c84bf9a5fb2e6a37ca812",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "1b2e6516ecdd21c762386d5dd6f13619"
+    "public.zella_location_close_move(uuid,uuid,boolean,text)": "1b7c085ba354e385e5421974553adf9c"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -123,6 +123,7 @@ create or replace function public.zella_location_close_move(p_location uuid, p_t
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l public.locations; t public.locations; a jsonb; r record; v_why text; v_reg boolean; v_biz text; v_when text; v_addr text;
         v_moved integer := 0; v_cancel integer := 0; v_left integer := 0; v_cb integer; v_q integer := 0; v_d integer := 0; v_reason text; v_id uuid;
+        v_only integer;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
@@ -194,8 +195,12 @@ begin
   perform public.zella_actor_audit(auth.uid(), 'location.close_prepared', 'location', l.id, l.business_id, null,
     jsonb_build_object('location_id', l.id, 'target', t.id, 'moved', v_moved, 'cancelled', v_cancel, 'left', v_left, 'callbacks_moved', v_cb,
                        'messages_queued', v_q, 'drafts', v_d, 'by', a ->> 'kind', 'reason', v_reason));
+  -- people who work only here block the close too (the same check as zella_location_close, MEMBERS_ONLY_HERE)
+  select count(distinct x.member_id) into v_only from public.member_locations x where x.location_id = l.id
+     and not exists (select 1 from public.member_locations y join public.locations o on o.id = y.location_id
+                      where y.member_id = x.member_id and y.location_id <> l.id and o.status <> 'closed');
   return jsonb_build_object('moved', v_moved, 'cancelled', v_cancel, 'left', v_left, 'callbacks_moved', v_cb, 'messages_queued', v_q, 'drafts', v_d,
-                            'ready_to_close', v_left = 0);
+                            'members_only_here', v_only, 'ready_to_close', v_left = 0 and v_only = 0);
 end $$;
 revoke all on function public.zella_location_close_move(uuid, uuid, boolean, text) from public, anon;
 grant execute on function public.zella_location_close_move(uuid, uuid, boolean, text) to authenticated;

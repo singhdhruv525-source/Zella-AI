@@ -10,7 +10,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_reservation_sync()": "0de38221fd3304e48e7980bf42bfd184",
-    "public.zella_reservation_conflicts(uuid)": "8e9ee3853e3eeb926be6a9cb2fb7900f"
+    "public.zella_reservation_conflicts(uuid)": "6abef45cc528b4eab3f7bf37abfa650b"
   }';
 begin
   if to_regclass('public.location_requests') is not null or to_regclass('public.location_go_live_checks') is not null

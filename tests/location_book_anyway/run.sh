@@ -34,6 +34,11 @@ book "${U}01" "$BA" First "$SA" 10 '{}' > /dev/null
 [ "$(as "${U}01" "select public.zella_book_anyway_uses('$BA') ->> 'book_anyway'")" = false ] && ok "book anyway starts off for every business" || bad "default"
 [ "$(book "${U}01" "$BA" Over "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "while off, the owner's own book anyway attempt is refused: SLOT_TAKEN" || bad "off owner"
 [ "$(book "${U}02" "$BA" Over "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "while off, an admin's attempt is refused too" || bad "off admin"
+bt=0; for v in '"TRUE"' '"t"' '"yes"' '"on"' '"1"'; do [ "$(book "${U}01" "$BA" Over "$SA" 10 "{\"allow_overlap\":$v}")" = SLOT_TAKEN ] && bt=$((bt + 1)); done
+[ "$bt" = 5 ] && ok "while off, other spellings of true (TRUE, t, yes, on, 1) are refused too: SLOT_TAKEN" || bad "off spellings: $bt of 5 refused"
+YES=$(book "${U}01" "$BA" Spelled "$SA" 30 '{"allow_overlap":"yes"}')
+[ "$(q "select (metadata ? 'allow_overlap') or conflict_note is not null from public.appointments where id = '$YES'")" = f ] \
+  && ok "while off, the flag is removed whatever its spelling: the conflict guard runs its check and records no team override" || bad "spelled flag used: $YES"
 [ "$(q "select count(*) from public.book_anyway_uses where kind = 'used'")" = 0 ] && ok "nothing is recorded for a refused attempt" || bad "recorded while off"
 # ---- only the business owner turns it on (wrong roles, other business, platform)
 den=0; for who in 02 03 04 06 11; do [ "$(as "${U}$who" "select public.zella_book_anyway_set('$BA', true, 'We need it')")" = NOT_ALLOWED ] && den=$((den + 1)) || bad "person $who turned it on"; done
