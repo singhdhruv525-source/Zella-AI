@@ -134,7 +134,11 @@ Answer:
     "quantity": 3, "unit_quantity": null, "status": "chosen | active | draft", "starts_at": null,
     "stop_at": null, "quantity_after_stop": null, "stop_reason": null, "included_in_plan": false, "max_quantity": 3,
     "pack": null, "unit_price": { "amount_minor": 1500, "currency": "USD" }, "amount": { "amount_minor": 4500, "currency": "USD" },
-    "warning": null }],
+    "warning": null },
+    { "code": "follow_up_plus_pack", "quantity": 1, "unit_price": { "amount_minor": 1900, "currency": "USD" },
+      "amount": { "amount_minor": 1900, "currency": "USD" }, "...": "as above" },
+    { "code": "extra_phone_number", "quantity": 2, "unit_price": { "amount_minor": 1500, "currency": "USD" },
+      "amount": { "amount_minor": 3000, "currency": "USD" }, "...": "as above" }],
   "one_off_packs": [{ "code": "minutes_100", "name": "100 minutes", "kind": "pack", "billing": "one_off", "quantity": 1,
     "pack": { "resource": "minutes", "quantity": 100, "valid_days": 90 },
     "unit_price": { "amount_minor": 3000, "currency": "USD" }, "amount": { "amount_minor": 3000, "currency": "USD" }, "...": "as above" }],
@@ -150,8 +154,11 @@ Answer:
 - Lines are in the price list's order. `amount` = `unit_price` × `quantity`; no other rounding. The only rounding is
   the plan fee's discount: `(list × (10000 − bp) + 5000) / 10000`, whole cents, half up.
 - **The discount applies to the plan fee only** (P3, O1), never add-ons, packs or the setup fee. `discount` is `null`
-  when none (or 0%) was entered. Above 10% its `status` is `waiting_for_approval` (O2): show both totals and say the
-  lower one waits for approval. Up to 10%: `applies`.
+  when none (or 0%) was entered. Its `status` follows the effective price's approval rule (O2): `waiting_for_approval`
+  for the newest discount while it waits for an approver (show both totals and say the lower one waits for approval),
+  else `applies` for the discount in force (`zella_plan_discount_in_force`: approved, or not needing approval). A
+  declined, expired or withdrawn discount never shows. Before `sql/zella_plan_discount_rule.sql` is applied there are no
+  approvals yet: the newest discount, above 10% `waiting_for_approval`.
 - `monthly`: the plan fee (monthly plans only) plus monthly add-ons. `first_month`: the plan fee for its interval (a
   yearly plan's whole year), monthly add-ons, one-off packs and the setup fee. Add-ons are monthly on yearly plans too.
 - `stop_at` + `quantity_after_stop` on a live line: "4 now, 1 from 1 Jan" (0 = stops then). `included_in_plan: true`
@@ -205,13 +212,16 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 ## 5. Tests
 
 - `tests/business_addons/run.sh` (isolated database `zella_addbe` from `tests/lib/build_live.sh`, then the plans page
-  pricing and closed plan limits files): 99 checks. Apply, re-apply, exact rollback, rollback refusal with data, drift; row security and
+  pricing and closed plan limits files): 115 checks. Apply, re-apply, exact rollback (a failed fingerprint never matches),
+  rollback refusal with data, an add-on committed during the rollback blocks it, drift; row security and
   grants; roles (non admin, business owner, staff, another business's owner, view only, no two step sign in); every
-  rule above per plan; quote math (10% applies, 15% waits, 33.33% rounds half up, yearly plan, packs one-off); both
+  rule above per plan; quote math (10% applies, 15% waits, 33.33% rounds half up, yearly plan, packs one-off; with the
+  approval rule applied, an approved 15% applies and a declined 20% never shows); a save racing go live; both
   saves with idempotency, refusals that change nothing and audit rows; stops at the end of the business's month in its
   time zone; upgrades Core to Nova to Apex in setup and on a live business; going live; cross-business reads; AD1 the
-  shared allowance; AD2 seat and number limits through the enforced check, number order requests (no telephony.manage,
-  retries, approval only by another owner), over-limit notices with nobody removed; AD3 packs granted at go live for 90
+  shared allowance, checked now and at the period end (a restored stop counts as an increase); AD2 seat and number
+  limits through the enforced check, number order requests (no telephony.manage, retries, an owner can't approve their
+  own order), over-limit notices with nobody removed, resolved when the reduction is cancelled or revised; AD3 packs granted at go live for 90
   days, never twice, or waiting for the first period; AD4 downgrade stops at the period end with notices, at once in setup.
 - `web/supabase/functions/owner-provision-business/addons_test.ts` (`deno test -A`): 8 tests.
 

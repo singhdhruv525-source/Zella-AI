@@ -19,13 +19,15 @@ for f in zella_admin_plans_page zella_pricing_v11 zella_plan_limits_closed; do
 done
 
 FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
-snapshot() { q "select md5(string_agg(x, '|' order by x)) from (
+snapshot() { local out; out=$(q "select md5(string_agg(x, '|' order by x)) from (
     select grp || hash || items as x from ($FP) f
     union all select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select p.oid::regprocedure::text || coalesce(array_to_string(p.proacl, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select relname || coalesce(array_to_string(relacl, ','), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
     union all select tgname || tgrelid::regclass::text from pg_trigger where not tgisinternal
-    union all select polname || polrelid::regclass::text from pg_policy) s" 2>&1 | tail -1; }
+    union all select polname || polrelid::regclass::text from pg_policy) s")
+  # a failed query never yields a fingerprint, so two failures can't compare equal as an exact restoration
+  [[ $? -eq 0 && $out =~ ^[0-9a-f]{32}$ ]] && echo "$out" || echo "SNAPSHOT_FAILED_$RANDOM$RANDOM"; }
 tables() { q "select count(*) from pg_tables where schemaname = 'public' and tablename in ('business_addons', 'business_addon_requests')"; }
 
 # ---- apply, again, roll back, again, apply again; the rollback restores everything exactly (DB-2, DB-4)
@@ -37,6 +39,17 @@ AFTER=$(snapshot)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(tables)" = 0 ] && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly: tables, functions, triggers, policy, grants" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+[[ "$AFTER" =~ ^[0-9a-f]{32}$ ]] && [[ "$BEFORE" =~ ^[0-9a-f]{32}$ ]] \
+  && ok "every fingerprint is a real md5, so the exact-restoration checks compare real state" || bad "snapshot: $BEFORE / $AFTER"
+# an add-on saved in another session while the rollback runs waits for it, and then blocks it: never dropped
+RBZ=$(q "insert into public.businesses (name, onboarding_status) values ('Test Rollback Race', 'business_info') returning id" | head -1)
+( "${P[@]}" -c "begin; insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$RBZ', 'v11', 'extra_user', 1, 'chosen');
+  select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
+q "select pg_sleep(1)" > /dev/null
+RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED); wait $BG
+[ "$RACE" = 1 ] && [ "$(tables)" = 2 ] && [ "$(q "select count(*) from public.business_addons where business_id = '$RBZ'")" = 1 ] \
+  && ok "an add-on committed while the rollback runs blocks it (table lock); the add-on is kept (DB-4)" || bad "rollback race: blocked=$RACE tables=$(tables)"
+q "delete from public.business_addons where business_id = '$RBZ'; delete from public.businesses where id = '$RBZ'" > /dev/null
 
 SD=$(q "select string_agg(p.proname || ':' || p.prosecdef || ':' || coalesce(array_to_string(p.proconfig, ','), '-'), ';' order by p.proname) from pg_proc p
         where proname in ('zella_admin_addons_quote','zella_admin_setup_save_addons','zella_admin_business_addons_set','zella_addons_quote_build',
@@ -206,6 +219,20 @@ R=$(setup "$BA" addons-setup-0003 extra_phone_number=1 extra_user=3 follow_up_pl
   && ok "a refused save changes nothing" || bad "refused save changed rows"
 [ "$(setup "$BL" addons-setup-0005 extra_user=1)" = NOT_IN_SETUP ] && ok "a live business's add-ons change from its page, not the setup step: NOT_IN_SETUP" || bad "live setup"
 [ "$(setup "$BZ" addons-setup-0006 extra_user=1)" = BUSINESS_CLOSED ] && [ "$(setr "$BZ" addons-set-0006 extra_user=1)" = BUSINESS_CLOSED ] && ok "a cancelled business: BUSINESS_CLOSED" || bad "closed"
+# a setup save racing go live: the save reads the status under the business's row lock, so it waits for the go live
+# and then refuses, and no chosen row lands in a live business (activation would never start it)
+BR=$(mk 'Test Race Salon'); plan "$BR" core 23900 19900
+( "${P[@]}" -c "begin; select 1 from public.businesses where id = '$BR' for update; update public.businesses set onboarding_status = 'active' where id = '$BR';
+  select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
+q "select pg_sleep(1)" > /dev/null
+RS=$(setup "$BR" addons-race-0001 extra_user=1); wait $BG
+[ "$RS" = NOT_IN_SETUP ] && [ "$(rows "$BR")" = "-" ] && ok "a setup save that waits for go live refuses (NOT_IN_SETUP); no chosen add-on in a live business" || bad "setup race: $RS / $(rows "$BR")"
+BR2=$(mk 'Test Race Live' active); plan "$BR2" core 23900 19900
+( "${P[@]}" -c "begin; select 1 from public.businesses where id = '$BR2' for update; update public.businesses set onboarding_status = 'testing' where id = '$BR2';
+  select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
+q "select pg_sleep(1)" > /dev/null
+RS=$(setr "$BR2" addons-race-0002 extra_user=1); wait $BG
+[ "$(rows "$BR2")" = "extra_user:1:chosen" ] && ok "the business page save reads the status under the same lock: back in setup, the row is chosen" || bad "set race: $RS / $(rows "$BR2")"
 
 # ---- business page on a live business: a start is immediate, a stop runs to the end of the month
 [ "$(as 6 "select public.zella_admin_business_addons_set('$BL', '[{\"code\":\"extra_user\",\"quantity\":2}]'::jsonb, 'no', 'addons-set-0000')")" = REASON_REQUIRED ] && ok "a change needs the business's request as a reason (REASON_REQUIRED)" || bad "reason"
@@ -286,8 +313,14 @@ ORD=$(q "select string_agg(e164 || ':' || kind || ':' || status || ':' || (reque
 [ "$(as 6 "select public.zella_admin_setup_save_addons('$BS', '$NUMS'::jsonb, 'addons-num-0005')" | jq -r .result)" = duplicate ] && [ "$(q "select count(*) from public.number_orders where business_id = '$BS'")" = 2 ] \
   && ok "a repeated save asks for no more numbers" || bad "orders repeated"
 O1=$(q "select id from public.number_orders where e164 = '+15555550101'")
-[ "$(q "select public.zella_number_order_decide('${U}6', '$O1', true, 'Looks right')" 2>&1 | grep -o 'SECOND_PERSON_REQUIRED\|OWNER_REQUIRED' | head -1)" != "" ] \
-  && [ "$(q "select public.zella_number_order_decide('${U}1', '$O1', true, 'Approved for the add on') ->> 'status'")" = approved ] \
+code() { "${P[@]}" -c "$1" 2>&1 | sed -nE 's/^ERROR: +([A-Z_]+).*/\1/p' | head -1; }
+[ "$(code "select public.zella_number_order_decide('${U}6', '$O1', true, 'Looks right')")" = OWNER_REQUIRED ] \
+  && ok "AD2: the billing admin who asked can't decide (OWNER_REQUIRED)" || bad "decide by requester"
+OO=$(q "select public.zella_addons_request_numbers('${U}1', '$BS', '[\"+15555550105\"]'::jsonb, 'addons-num-owner') -> 0 ->> 'id'")
+[ -n "$OO" ] && [ "$(code "select public.zella_number_order_decide('${U}1', '$OO', true, 'My own order')")" = SECOND_PERSON_REQUIRED ] \
+  && [ "$(q "select status from public.number_orders where id = '$OO'")" = requested ] \
+  && ok "AD2: a Zella Voice owner can't approve the number order they asked for (SECOND_PERSON_REQUIRED)" || bad "owner self approve: $OO"
+[ "$(q "select public.zella_number_order_decide('${U}1', '$O1', true, 'Approved for the add on') ->> 'status'")" = approved ] \
   && [ "$(q "select status from public.number_orders where e164 = '+15555550102'")" = requested ] \
   && ok "AD2: the request needs approval from someone other than the requester (the existing decide); approval buys nothing" || bad "decide"
 
@@ -304,6 +337,41 @@ q "update public.business_addons set stop_at = now() - interval '1 minute' where
 [ "$(lim "$BW" team_members)" = 2 ] && [ "$(q "select count(*) from public.business_members where business_id = '$BW' and status = 'active'")" = 4 ] \
   && ok "at the period end the limit is 2; the 4 members stay (new invites are refused until it's back under)" || bad "seat after period: $(lim "$BW" team_members)"
 [ "$(quote "$BW" | jq -c '[.notices[] | .kind]')" = '["over_seat_limit"]' ] && ok "the quote shows the business's notices" || bad "quote notices"
+# a cancelled or revised reduction resolves its notice (a new one for the new limit when still over)
+BV=$(mk 'Test Seats Revise' active); plan "$BV" nova 49900 34900
+q "insert into public.business_members (business_id, user_id, role, status) select '$BV', ('c8100000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'staff', 'active' from generate_series(1, 4) g" > /dev/null
+setr "$BV" addons-rev-0001 extra_user=2 > /dev/null
+setr "$BV" addons-rev-0002 extra_user=0 > /dev/null
+open_n() { q "select coalesce(string_agg(kind || ':' || (detail ->> 'limit_after'), ',' order by created_at), '-') from public.business_addon_notices where business_id = '$1' and resolved_at is null"; }
+[ "$(open_n "$BV")" = "over_seat_limit:2" ] || bad "revise setup: $(open_n "$BV")"
+setr "$BV" addons-rev-0003 extra_user=1 > /dev/null
+[ "$(open_n "$BV")" = "over_seat_limit:3" ] && ok "a revised reduction (to 1) replaces its notice with one for the new limit (3 seats)" || bad "revised notice: $(open_n "$BV")"
+setr "$BV" addons-rev-0004 extra_user=2 > /dev/null
+[ "$(open_n "$BV")" = "-" ] && [ "$(quote "$BV" | jq -c '.notices')" = '[]' ] && [ "$(rows "$BV")" = "extra_user:2:active" ] \
+  && ok "cancelling the reduction resolves its notice; the quote no longer warns" || bad "cancelled notice: $(open_n "$BV")"
+
+# AD1 both now and at the period end: Core's allowance (2 packs or 4 singles) holds while a stop still runs
+BK=$(mk 'Test Automation Live' active); plan "$BK" core 23900 19900
+setr "$BK" addons-auto-0001 follow_up_plus_pack=1 win_back_recall_pack=1 > /dev/null
+setr "$BK" addons-auto-0002 win_back_recall_pack=0 > /dev/null
+[ "$(rows "$BK")" = "follow_up_plus_pack:1:active,win_back_recall_pack:1:active:0" ] || bad "auto setup: $(rows "$BK")"
+[ "$(setr "$BK" addons-auto-0003 single_automation=2)" = AUTOMATION_LIMIT ] && [ "$(rows "$BK")" = "follow_up_plus_pack:1:active,win_back_recall_pack:1:active:0" ] \
+  && ok "AD1: two singles that start now while both packs run to the period end: refused (AUTOMATION_LIMIT)" || bad "auto now: $(rows "$BK")"
+q "update public.business_addons set stop_at = now() - interval '1 minute' where business_id = '$BK' and addon_code = 'win_back_recall_pack' and status <> 'stopped'" > /dev/null
+[ "$(setr "$BK" addons-auto-0004 single_automation=2 | jq -r .result)" = saved ] && [ "$(rows "$BK")" = "follow_up_plus_pack:1:active,single_automation:2:active" ] \
+  && ok "AD1: after the stop takes effect the same two singles fit" || bad "auto after stop: $(rows "$BK")"
+setr "$BK" addons-auto-0005 single_automation=0 > /dev/null
+[ "$(setr "$BK" addons-auto-0006 win_back_recall_pack=1)" = AUTOMATION_LIMIT ] && [ "$(rows "$BK")" = "follow_up_plus_pack:1:active,single_automation:2:active:0" ] \
+  && ok "AD1: a pack that starts now while two singles run to the period end: refused" || bad "auto pack now: $(rows "$BK")"
+BK2=$(mk 'Test Automation Restore' active); plan "$BK2" core 23900 19900
+q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop, stop_reason) values
+   ('$BK2', 'v11', 'follow_up_plus_pack', 1, 'active', now(), null, null, null),
+   ('$BK2', 'v11', 'win_back_recall_pack', 1, 'active', now(), now() + interval '10 days', 0, 'removed'),
+   ('$BK2', 'v11', 'single_automation', 2, 'active', now(), now() + interval '10 days', 0, 'removed')" > /dev/null
+[ "$(setr "$BK2" addons-auto-0007 win_back_recall_pack=1 single_automation=2)" = AUTOMATION_LIMIT ] && [ "$(rows "$BK2")" = "follow_up_plus_pack:1:active,single_automation:2:active:0,win_back_recall_pack:1:active:0" ] \
+  && ok "AD1: restoring scheduled stops counts as an increase at the period end (1 pack + restored pack + 2 restored singles: refused)" || bad "auto restore: $(rows "$BK2")"
+[ "$(setr "$BK2" addons-auto-0008 win_back_recall_pack=1 | jq -r .result)" = saved ] && [ "$(setr "$BK2" addons-auto-0009 follow_up_plus_pack=0 | jq -r .result)" = saved ] \
+  && ok "AD1: a restore within the allowance and a pure reduction are allowed" || bad "auto allowed: $(rows "$BK2")"
 
 # ---- AD3: packs chosen in setup are granted at go live, for 90 days
 BP=$(mk 'Test Packs Salon'); plan "$BP" core 23900 19900
@@ -352,6 +420,23 @@ own() { as $1 "select coalesce(string_agg(distinct business_id::text, ','), '-')
   && ok "row security: Salon's owner sees only Salon's rows; Salon's staff, the Clinic's owner and a stranger see none" || bad "rls: $(own 3) $(own 7) $(own 8)"
 [ "$(as 3 "select count(*) from public.business_addon_requests")" = permission ] && ok "saved requests are server only" || bad "requests readable"
 [ "$(quote "$BB" | jq -c '.monthly_addons')" = '[]' ] && ok "another business's quote holds none of Salon's add-ons" || bad "cross quote"
+
+# ---- the quote's discount follows the approval rule once sql/zella_plan_discount_rule.sql is applied
+for f in zella_offers_owner_only zella_plan_discount_rule; do
+  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "$f.sql (needed for the approval checks)"
+done
+BG2=$(mk 'Test Approved Discount'); plan "$BG2" core 23900 19900
+as 6 "select public.zella_admin_plan_discount_set('$BG2', 1500, 'addons-appr-0001')" > /dev/null
+[ "$(quote "$BG2" | jq -c '[.discount.percent_bp, .discount.status]')" = '[1500,"waiting_for_approval"]' ] && ok "15% waiting for an approver shows as waiting" || bad "pending: $(quote "$BG2" | jq -c .discount)"
+AID=$(q "select id from public.discount_approvals where business_id = '$BG2' and status = 'pending'")
+as 1 "select public.zella_admin_discount_decide('$AID', 'approve', 'Agreed with the owner')" > /dev/null
+[ "$(quote "$BG2" | jq -c '[.discount.percent_bp, .discount.status, .plan_fee.amount_minor]')" = '[1500,"applies",20315]' ] \
+  && ok "an approved 15% shows as applying, as the effective price does (zella_plan_discount_in_force)" || bad "approved: $(quote "$BG2" | jq -c .discount)"
+as 6 "select public.zella_admin_plan_discount_set('$BG2', 2000, 'addons-appr-0002')" > /dev/null
+AID=$(q "select id from public.discount_approvals where business_id = '$BG2' and status = 'pending'")
+as 1 "select public.zella_admin_discount_decide('$AID', 'decline', 'Too much')" > /dev/null
+[ "$(quote "$BG2" | jq -c '[.discount.percent_bp, .discount.status, .plan_fee.amount_minor]')" = '[1500,"applies",20315]' ] \
+  && ok "a declined 20% never shows; the approved 15% still applies" || bad "declined: $(quote "$BG2" | jq -c '[.discount, .plan_fee]')"
 
 # ---- the rollback refuses while customer data exists, and changes nothing; drift is refused
 NOW=$(snapshot)
