@@ -25,7 +25,7 @@ import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
-import { ladderBefore, recordSavedStep } from "./saved_steps.ts";
+import { LadderReadError, ladderBefore, recordSavedStep } from "./saved_steps.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -3701,6 +3701,8 @@ Deno.serve(withCors(async (req: Request) => {
 
       return respond(result);
     } catch (error) {
+      // the ladder before the save couldn't be read: nothing ran, and the answer says so
+      if (error instanceof LadderReadError) return respond({ error: error.message, code: "setup_read_failed" }, 503);
       if (error instanceof InputError) {
         // a database refusal's stable code (DB-12), when a module kept one, goes back with the words
         const code = (error as { code?: unknown }).code;

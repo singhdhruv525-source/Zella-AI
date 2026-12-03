@@ -2,8 +2,8 @@
 // (no network; one test reads index.ts, so it needs that one read permission)
 // Each setup save records its own step in businesses.setup_data.saved_steps, so the wizard can follow the journey order
 // while onboarding_status stays a one way ladder in the old order.
-import { assertEquals } from "jsr:@std/assert@1";
-import { SAVED_STEP, ladderBefore, recordSavedStep, withSavedStep } from "./saved_steps.ts";
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { LadderReadError, SAVED_STEP, ladderBefore, recordSavedStep, withSavedStep } from "./saved_steps.ts";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const AT = "2026-12-01T12:00:00.000Z";
@@ -94,7 +94,7 @@ Deno.test("the function records the step after every successful action, before i
   const at = index.indexOf("const result = await trackSetup(adminClient, action, fields, handler);");
   const rec = index.indexOf("await recordSavedStep(adminClient, action, fields, result, undefined, before);");
   assertEquals(before > 0 && at > before && rec > at && rec - at < 300, true, "the ladder is read before the save, the step recorded after it");
-  assertEquals(/import \{ ladderBefore, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
+  assertEquals(/import \{ LadderReadError, ladderBefore, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
 });
 
 Deno.test("an older draft's first marker keeps the ladder it had before, once; later markers never change it", () => {
@@ -121,7 +121,22 @@ Deno.test("the ladder before a save is read only for a setup save of a draft wit
   assertEquals(await read({ onboarding_status: "automation_setup", setup_data: { saved_steps_from: "ai_setup" } }), null);
   assertEquals(await read({ onboarding_status: "automation_setup", setup_data: {} }, "setup_finish"), null, "not a step save");
   assertEquals(await read({ onboarding_status: "automation_setup", setup_data: {} }, "setup_save_business", {}), null, "a new business");
-  assertEquals(await read(null, "setup_save_owner", { businessId: A }, true), null, "a failed read never stops the save");
+  assertEquals(await read(null), null, "no such business: the save itself refuses it");
+});
+
+Deno.test("a failed ladder read is not a new draft: the save stops before it runs, with a plain error", async () => {
+  // a read error or a thrown read would otherwise write the first marker without saved_steps_from, and an older
+  // draft's saved receptionist step would read as not done
+  // deno-lint-ignore no-explicit-any
+  const err: Error = await assertRejects(() => ladderBefore(statusAdmin(null, true) as any, "setup_save_owner", { businessId: A }), LadderReadError);
+  assertEquals(err.message, "The setup couldn't be read, so nothing was saved. Try again.");
+  const throwing = { from: () => { throw new Error("socket closed"); } };
+  // deno-lint-ignore no-explicit-any
+  await assertRejects(() => ladderBefore(throwing as any, "setup_save_owner", { businessId: A }), LadderReadError);
+  // the function answers it as a refusal before the handler runs (no step recorded, nothing saved)
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(/if \(error instanceof LadderReadError\) return respond\(\{ error: error\.message, code: "setup_read_failed" \}, 503\);/.test(index), true);
+  assertEquals(/import \{ LadderReadError, ladderBefore, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
 });
 
 Deno.test("recording the first marker of an older draft writes its baseline", async () => {

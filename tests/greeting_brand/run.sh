@@ -95,6 +95,18 @@ q "select public.zella_config_migration_restore(id) from public.config_migration
 [ "$(bg "$BS")|$(lg "$BS")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "the rollback still restores a restored copy of the row the migration wrote" || bad "restored copy: $(bg "$BS") / $(lg "$BS")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
+# two runs change different rows of one draft: run 1 its receptionist greeting, run 2 only a language row added since.
+# The rollback restores both (every run not undone yet), not only the rows of the latest audit row
+BM=$(mk 'Draft Two Runs' ai_setup false "$OLD_DENTAL")
+q "delete from public.business_languages where business_id = '$BM'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "insert into public.business_languages (business_id, primary_language, extra_languages, greeting) values ('$BM', 'en-US', '{}', $(lit "$OLD_DENTAL"))" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1
+RUNS=$(q "select count(*) from public.audit_logs where action = 'receptionist.greeting_rebranded' and business_id = '$BM'")
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$RUNS" = 2 ] && [ "$(bg "$BM")|$(lg "$BM")" = "$OLD_DENTAL|$OLD_DENTAL" ] \
+  && ok "the rollback restores the rows of every run not undone yet (run 1's receptionist, run 2's language row)" || bad "two runs: runs=$RUNS $(bg "$BM") / $(lg "$BM")"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
 # a draft the migration changed that has gone live since: the rollback leaves its live assistant as it is (NN-3), names
 # it in a notice for the owner and records no undo for it, so it stays eligible if the owner later approves
 BL=$(mk 'Draft Then Live' ai_setup false "$OLD_DENTAL")

@@ -237,7 +237,7 @@ rules read it), so a status no longer says which steps were saved.
   `saved_steps_test.ts`. A database function doing the merge in one statement would close the last race with writers
   that don't move `updated_at`; not added here (no migration). Before a save of a draft with no marker yet,
   `ladderBefore` reads its `onboarding_status`; the first marker then also keeps it as `setup_data.saved_steps_from`
-  (once, never changed later). A draft begun in the journey order gets none or `started`.
+  (once, never changed later). If that read fails, the save stops before it runs with a plain error (`setup_read_failed`, 503): a failed read is never taken for a new draft. A draft begun in the journey order gets none or `started`.
 - **App:** `setup_load` returns `setup_data`, so `fromServer` reads `savedSteps`. `stepProgress` counts a step saved
   when it was saved in this session or is in `saved_steps`; a draft with no `saved_steps` (older, old order) still uses
   the ladder, and an older draft whose first marker was just added keeps what `saved_steps_from` (the ladder before it)
