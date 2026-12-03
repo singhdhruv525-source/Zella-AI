@@ -12,7 +12,7 @@ import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandl
 import { PLATFORM_PERMISSIONS, platformHandlers } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
-import { SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
+import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessChange, businessDetail, detailHandlers, lifecycleOf,
@@ -3512,6 +3512,8 @@ Deno.serve(withCors(async (req: Request) => {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
     }
+    // the owner and the partner pass where the database admits them whatever their role (safety.ts APPROVER_ACTIONS)
+    if (!allowed) allowed = await approverMayAct(adminClient, action, user.id);
     if (!allowed) {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_PERMITTED", action, permission });   // ACC-15
       return respond({ error: "Your admin role doesn't allow this. Ask a Zella Voice owner to change your role or its permissions.", code: "NOT_PERMITTED", permission }, 403);

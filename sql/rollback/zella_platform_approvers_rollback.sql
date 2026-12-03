@@ -11,20 +11,22 @@ do $$
 declare
   f record; d text; v_busy boolean;
   mine constant jsonb := '{
-    "public.zella_platform_approver_kind(uuid)": "e64474593cdb89bb5dc32f3f846b2a99",
+    "public.zella_platform_approver_kind(uuid)": "c6974862cbbea48883ffd19e390c2304",
     "public.zella_platform_is_approver(uuid)": "dc23571b0009c5e5fd7d2ab807370c5b",
     "public.zella_platform_partner_set(uuid,uuid,text)": "de56bfb81c7e6f539e3c28db8c2684fd",
     "public.zella_platform_approvers(uuid)": "2ee94d48d54632aa6f7d64fef2c61c70",
-    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "65d5549a99df9a5a7d1df1dbb26ed949",
-    "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794"
+    "public.zella_live_switch_ask_stop(uuid,text,uuid,text)": "63d7c4cce728e4388f018a8ee02a4422",
+    "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794",
+    "public.zella_platform_vote_counts(uuid,text,timestamp with time zone)": "65c4fcf103a5cae18c54e2677ba7ef8b",
+    "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb"
   }';
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["b54a0308a77b17b6a4d128848d348c3f", "8c56441527ad46460960fae8569628d9"],
-    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "b931512993895b9e54716eb6d1009638"],
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4bb8e3e98ee07571cdab62e000c16464"],
-    "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "049f8da7e3cc6b2591d432d26bfa32c4"]
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["b54a0308a77b17b6a4d128848d348c3f", "6d6a6c7e973d8d19da9d7d426d376df4"],
+    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
+    "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
   }';
 begin
   if to_regclass('public.live_switch_requests') is not null then
@@ -33,6 +35,9 @@ begin
     if v_busy then raise exception 'ROLLBACK_DRIFT: a request to switch on is waiting; decide or cancel it first'; end if;
   end if;
   if to_regclass('public.live_switch_stop_asks') is not null then
+    -- the lock asking to stop takes before it reads anything: an ask in flight finishes first (and is seen here), and one
+    -- that waits for this rollback finds the file gone and is refused (NOT_INSTALLED)
+    execute 'lock table public.live_switch_stop_asks in share row exclusive mode';
     execute 'select exists (select 1 from public.live_switch_stop_asks where status = ''open'')' into v_busy;
     if v_busy then raise exception 'ROLLBACK_DRIFT: an ask to switch off is open; the owner or the partner switches off or dismisses it first'; end if;
   end if;
@@ -54,6 +59,8 @@ end $$;
 drop function if exists public.zella_live_switch_stop_dismiss(uuid, uuid, text);
 drop function if exists public.zella_live_switch_ask_stop(uuid, text, uuid, text);
 drop function if exists public.zella_platform_approvers(uuid);
+drop function if exists public.zella_platform_partner_named();
+drop function if exists public.zella_platform_vote_counts(uuid, text, timestamptz);
 drop function if exists public.zella_platform_partner_set(uuid, uuid, text);
 drop function if exists public.zella_platform_is_approver(uuid);
 drop function if exists public.zella_platform_approver_kind(uuid);
