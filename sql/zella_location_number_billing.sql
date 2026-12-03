@@ -63,7 +63,7 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_location_request_decide(uuid,boolean,text)": ["0ea8dc6dc92c25fe69a033aa8e37eedd", "849731aee701294b6059c45bff90e19f"],
-    "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "9e155abbfcf41bbaa5c58d71d65b19a3"],
+    "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "aae29e690f5469f1118b9f83cbe47495"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["c9b70ddd6dfdf324e93d3f2aa79d7ab4", "2fb9b5068310359f6e63b2188a26b961"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["cd6b54170113960f975f2a5a9b9a1006", "fb36544d84d2ebdba043712a3d506212"],
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": ["8b29e15953f994f65f949e655af1c7b1", "a20c53a31d29fd9a6c5562e1936f0edf"]
@@ -77,7 +77,7 @@ declare s text; d text;
     "public.zella_extra_line_audit(billing_extra_lines,text,text,jsonb)": "bd2c8183cc5c8491cceb920f365fd708",
     "public.zella_extra_line_begin(uuid)": "2f04981582edfc0397c520e6ef19fcb4",
     "public.zella_extra_line_decide(uuid,boolean,text)": "ffa6da0103f9fe1a2d182d48c471f1c3",
-    "public.zella_extra_line_end(uuid,text)": "256fadcaee88ae6fe081e1c102bc2cb3",
+    "public.zella_extra_line_end(uuid,text)": "d539c9d572e4e5e1d2494cb4650f71cc",
     "public.zella_extra_line_expire_due()": "1f40db5171934fe4b4ccf2891ffcebdd",
     "public.zella_extra_line_invoice_trg()": "b59ca9cc3b0210275641764de0a9767f",
     "public.zella_extra_line_label(billing_extra_lines)": "313c38ef2bfcec8c10b630b93e9af88f",
@@ -92,9 +92,9 @@ declare s text; d text;
     "public.zella_extra_number_request(uuid,uuid,text)": "871c7905b0ca9d15d0bd348c58e7b5f8",
     "public.zella_owner_extra_line_cancel(uuid,uuid)": "c3ce3a2ebdcc9e492a6f20af45e95a22",
     "public.zella_owner_extra_line_confirm(uuid,uuid)": "6bc3f18b2c0b7f676d708a5566544ae0",
-    "public.zella_owner_extra_line_refresh(uuid,uuid)": "b27f23d8a86fea5e3f13b8def74ab418",
+    "public.zella_owner_extra_line_refresh(uuid,uuid)": "6954a03643c8493d506cf566add47f4e",
     "public.zella_owner_extra_line_retry(uuid,uuid)": "252e5c3d4f5196d348c44cc37ea25406",
-    "public.zella_owner_extra_lines(uuid)": "4eb11cec6370cee25ef04f48a548564c",
+    "public.zella_owner_extra_lines(uuid)": "5874e40d83783f223efe3c3e0c5ce619",
     "public.zella_stripe_after_extra_preview(billing_outbox)": "3587944c06c8b1ecc11980c344499870",
     "public.zella_stripe_after_extra_price(billing_outbox)": "ceb8ffa35473de7463686c6a6930d49e",
     "public.zella_stripe_after_extra_update(billing_outbox)": "8168dc9ccd1c45119e0a342e6418ee3b",
@@ -501,12 +501,16 @@ begin
                           (select i.hosted_invoice_url from public.billing_invoices i where i.stripe_invoice_id = x.stripe_invoice_id and i.business_id = p_business_id) end,
         'can_confirm', x.status = 'previewed' and x.preview_expires_at > now(),
         'can_refresh', x.status = 'approved' or (x.status = 'previewed' and x.preview_expires_at <= now())
-                       or (x.status = 'payment_failed' and x.failure_code in ('PAYMENT_NOT_COMPLETED', 'STRIPE_REFUSED')),
+                       or (x.status = 'payment_failed' and (x.failure_code in ('PAYMENT_NOT_COMPLETED', 'STRIPE_REFUSED')
+                                                            or (x.failure_code = 'PAYMENT_FAILED' and x.stripe_invoice_id is null))),
         'can_retry', x.status = 'payment_failed' and x.failure_code in ('PAYMENT_FAILED', 'PAYMENT_NEEDS_ACTION') and x.stripe_invoice_id is not null,
         'can_cancel', x.status in ('approved', 'preparing', 'previewed', 'confirmed', 'payment_failed'),
         'created_at', x.created_at) order by x.created_at desc)
-      from (select * from public.billing_extra_lines where business_id = p_business_id and status not in ('rejected')
-             order by created_at desc limit 50) x), '[]'::jsonb));
+      from (select * from public.billing_extra_lines where business_id = p_business_id
+               and status in ('requested', 'approved', 'preparing', 'previewed', 'confirmed', 'payment_failed', 'cancelling', 'active', 'ending')
+            union all
+            (select * from public.billing_extra_lines where business_id = p_business_id and status in ('dry_run', 'cancelled', 'ended')
+              order by created_at desc limit 50)) x), '[]'::jsonb));
 end $$;
 
 create or replace function public.zella_owner_extra_line_confirm(p_business_id uuid, p_line_id uuid) returns jsonb
@@ -534,7 +538,8 @@ begin
   return jsonb_build_object('line_id', x.id, 'status', 'confirmed', 'changed', true);
 end $$;
 
--- A fresh amount: a new preview after the old one expired, Stripe dropped the pending update or refused a command.
+-- A fresh amount: a new preview after the old one expired, Stripe dropped the pending update or refused a command
+-- (a card refused on the update itself, with no invoice to pay again, included).
 create or replace function public.zella_owner_extra_line_refresh(p_business_id uuid, p_line_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare x public.billing_extra_lines;
@@ -545,7 +550,8 @@ begin
   if x.id is null then raise exception 'NOT_FOUND'; end if;
   if x.pay_by <= now() then raise exception 'REQUEST_EXPIRED'; end if;
   if not (x.status = 'approved' or (x.status = 'previewed' and x.preview_expires_at <= now())
-          or (x.status = 'payment_failed' and x.failure_code in ('PAYMENT_NOT_COMPLETED', 'STRIPE_REFUSED'))) then
+          or (x.status = 'payment_failed' and (x.failure_code in ('PAYMENT_NOT_COMPLETED', 'STRIPE_REFUSED')
+                                               or (x.failure_code = 'PAYMENT_FAILED' and x.stripe_invoice_id is null)))) then
     raise exception 'INVALID_INPUT';
   end if;
   x := public.zella_extra_line_begin(x.id);
@@ -779,6 +785,9 @@ begin
   if exists (select 1 from public.billing_extra_lines o where o.business_id = x.business_id and o.stripe_price = x.stripe_price and o.status in ('confirmed', 'payment_failed', 'cancelling')) then
     raise exception 'EXTRA_CHARGE_PENDING';
   end if;
+  -- one release at a time per business (the same order as the paid grant: the line, then the business), so this count
+  -- sees an end another release just committed and two releases never both send the same quantity
+  perform 1 from public.businesses where id = x.business_id for update;
   select * into s from public.subscriptions where id = x.subscription_id;
   update public.billing_extra_lines set status = 'ending', ended_by = auth.uid(), end_reason = left(btrim(p_reason), 300), updated_at = now(),
          ends_at = coalesce(s.current_period_end, (public.zella_billing_period_bounds(x.business_id, now()) ->> 'to')::timestamptz)
@@ -857,7 +866,7 @@ end $$;
 -- units than lines sold and not yet ended (BIL-4).
 create or replace function public.zella_stripe_bind_lines(o jsonb, p_business_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare x jsonb; l public.billing_stripe_links; v_item text; v_price text; v_sum bigint := 0; v_out jsonb := '{}'::jsonb;
+declare x jsonb; l public.billing_stripe_links; v_item text; v_price text; v_sum bigint := 0; v_out jsonb := '{}'::jsonb; v_units jsonb := '{}'::jsonb;
 begin
   for x in select * from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) loop
     v_item := coalesce(x #>> '{parent,invoice_item_details,invoice_item}', x ->> 'invoice_item');
@@ -875,6 +884,12 @@ begin
            or coalesce((x ->> 'quantity')::bigint, 1) > (select count(*) from public.billing_extra_lines e where e.business_id = p_business_id and e.stripe_price = v_price
                                                             and e.status in ('active', 'ending')) then
           raise exception 'BINDING: extra line price % is not ours at this amount and quantity', v_price;
+        end if;
+        -- every line of this Price on the invoice together: never more units than sold
+        v_units := v_units || jsonb_build_object(v_price, coalesce((v_units ->> v_price)::bigint, 0) + coalesce((x ->> 'quantity')::bigint, 1));
+        if (v_units ->> v_price)::bigint > (select count(*) from public.billing_extra_lines e where e.business_id = p_business_id and e.stripe_price = v_price
+                                             and e.status in ('active', 'ending')) then
+          raise exception 'BINDING: extra line price % billed for more units than sold', v_price;
         end if;
       else
         if l.stripe_id is null or l.business_id <> p_business_id or l.local_kind is distinct from 'plan_price'
@@ -990,8 +1005,10 @@ end $$;
 revoke all on function public.zella_location_request_decide(uuid, boolean, text) from service_role;   -- as the file it replaces had it
 
 do $$ begin
-  if to_regclass('cron.job') is not null and not exists (select 1 from cron.job where jobname = 'zella_extra_line_expire_due') then
-    perform cron.schedule('zella_extra_line_expire_due', '41 * * * *', 'select public.zella_extra_line_expire_due()');
+  if to_regclass('cron.job') is not null then   -- read cron.job only once it is known to exist
+    if not exists (select 1 from cron.job where jobname = 'zella_extra_line_expire_due') then
+      perform cron.schedule('zella_extra_line_expire_due', '41 * * * *', 'select public.zella_extra_line_expire_due()');
+    end if;
   end if;
 end $$;
 
