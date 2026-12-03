@@ -276,11 +276,11 @@ acc() { as "$1" "select public.zella_business_industry_update_accept('$UPD', $2)
   && ok "admin accept needs businesses.manage" || bad "admin accept roles"
 [ "$(as 1 "select public.zella_admin_industry_update_accept('$UPD', 1, 'short')")" = REASON_REQUIRED ] && ok "admin accept needs a written reason" || bad "admin reason"
 [ "$(acc 3 2)" = STALE ] && ok "accept against another version than the business runs: STALE" || bad "accept stale"
-L1=$(LIVE)
+L1=$(LIVE); [ -n "$L1" ] || { echo "FAIL fixture: live read before accept"; exit 1; }
 [ "$(acc 3 1 | jq -r '[.version, .before_version, .via] | map(tostring) | join("/")')" = "3/1/owner" ] && ok "the owner accepts version 3" || bad "owner accept"
 [ "$(bi "$BA" version)/$(bi "$BA" config,terminology,customer)/$(bi "$BA" config,terminology,customers)/$(bi "$BA" config,safety_rules)/$(bi "$BA" config,details,description)" = "3/Client/Dental patients/Never give clinical advice. Send emergencies to 911./Dental care" ] \
   && ok "after accepting: version 3's words, lines and details, and the business's own word kept (ARC-6)" || bad "effective after: $(as 3 "select public.zella_business_industry('$BA')->'config'")"
-[ "$(LIVE)" = "$L1" ] && ok "accepting changes no shared table: other businesses are untouched" || bad "accept changed live"
+L2=$(LIVE); [ -n "$L2" ] && [ "$L2" = "$L1" ] && ok "accepting changes no shared table: other businesses are untouched" || bad "accept changed live"
 AA=$(q "select (old_data->>'version') || '>' || (new_data->>'version') || '|' || business_id || '|' || user_id || '|' || (new_data->>'via') || '|' || (old_data->'config'->'terminology'->>'customer') from public.audit_logs where action = 'business.industry_update_accepted'")
 [ "$AA" = "1>3|$BA|${U}3|owner|Client" ] && ok "accept audited: who, which business, version and configuration before and after (DB-13)" || bad "accept audit: $AA"
 [ "$(acc 3 3)" = STALE ] && ok "accepting twice: STALE" || bad "accept twice"
