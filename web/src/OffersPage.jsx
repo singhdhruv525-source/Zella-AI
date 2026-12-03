@@ -17,7 +17,7 @@ import { isUnknownAction } from "./businessList.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
-import { OFFER_CHIPS, blankOffer, offerReady, offerCountsFrom, paymentsNote, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
+import { OFFER_CHIPS, blankOffer, offerViews, offerReady, offerCountsFrom, paymentsNote, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -170,6 +170,7 @@ export default function OffersPage({ onOpenBusiness }) {
   const [editing, setEditing] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [notice, setNotice] = useState("");
+  const [view, setView] = useState(0);   // which 1,000 offers: offers past 1,000 are reached with Previous and Next
   const legacy = useRef(false);   // this server has no offers_page: zella_offers_list from now on
   const request = useRef(0);
 
@@ -181,7 +182,7 @@ export default function OffersPage({ onOpenBusiness }) {
       if (!legacy.current) {
         // null: this server's database hasn't got offers_page yet (docs/admin/PLANS_BACKEND.md)
         // every page of 100, so no offer is out of reach (admin/plans.js readAllOffers)
-        try { next = await readAllOffers((page, size) => callOwnerFunction("offers_page", { status: "all", page, size })); }
+        try { next = await readAllOffers((page, size) => callOwnerFunction("offers_page", { status: "all", page, size }), { view }); }
         catch (err) { if (!isUnknownAction(err)) throw err; }
         if (!next) {
           // only the latest refresh may switch to the older read: an earlier one can still say "unavailable"
@@ -201,7 +202,7 @@ export default function OffersPage({ onOpenBusiness }) {
     } finally {
       if (mine === request.current) setLoading(false);
     }
-  }, []);
+  }, [view]);
 
   // who is signed in: a Zella Voice owner creates and changes offers; billing.manage may pause, end and archive
   const [meAdmin, setMeAdmin] = useState(null);
@@ -229,7 +230,9 @@ export default function OffersPage({ onOpenBusiness }) {
   const state = deskState({ rows, error, loading });
   const caps = list?.capabilities ?? {};
   // on, off or unknown: "off" only when the server said so (UX-1, NN-11)
-  const payments = paymentsState(caps.billing);
+  // after a failed refresh the last answer may be old: unknown on every tab, never the old on or off
+  const payments = paymentsState(caps.billing, { stale: Boolean(error) });
+  const views = offerViews(list ?? {});
   // BIL-1: creating, approving and changing offers is a Zella Voice owner's; the server refuses anyone else too
   const isOwner = list?.is_owner === true || meAdmin?.role === "zella_owner";
   const canManageBilling = isOwner || Boolean(meAdmin?.permissions?.includes("billing.manage"));
@@ -272,7 +275,7 @@ export default function OffersPage({ onOpenBusiness }) {
       <div className="sp-bpage-head sp-vdesk-head">
         <div className="sp-vdesk-title">
           <h1 className="sp-bpage-title">Plans and offers</h1>
-          <span className="op-muted" aria-live="polite">{all ? `Offers: ${offerCountText(all, { total: list?.total, waiting: list?.totals?.pending_approval })}` : "Offers"}</span>
+          <span className="op-muted" aria-live="polite">{all ? `Offers: ${offerCountText(all, { total: list?.total, waiting: list?.totals?.pending_approval, from: list?.from })}` : "Offers"}</span>
         </div>
         <div className="pd-head-actions">
           <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>
@@ -347,6 +350,15 @@ export default function OffersPage({ onOpenBusiness }) {
                       ))}
                     </ul>
                   )}
+                {views && (
+                  <div className="sp-desk-foot">
+                    <span>{offerCountText(all, { total: list.total, from: list.from, waiting: 0 })}</span>
+                    <div className="bl-pager">
+                      <button type="button" className="owner-secondary-button" disabled={loading || views.previous === null} onClick={() => setView(views.previous)}>Previous</button>
+                      <button type="button" className="owner-secondary-button" disabled={loading || views.next === null} onClick={() => setView(views.next)}>Next</button>
+                    </div>
+                  </div>
+                )}
               </section>
             )}
             {shown ? (
@@ -357,6 +369,7 @@ export default function OffersPage({ onOpenBusiness }) {
                 isOwner={isOwner}
                 canManageBilling={canManageBilling}
                 caps={caps}
+                payments={payments}
                 lookups={lookups}
                 onBack={wide ? null : back}
                 onEdit={(id) => setEditing({ id })}
@@ -708,7 +721,7 @@ const REDEMPTION = {
 
 // The chosen offer, in the desk's right column (or on its own with Back on a phone). Every action is the server's
 // (zella_offer_transition, zella_offer_apply_admin, zella_offer_set_redemption) and shows only to a Zella Voice owner.
-function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, lookups, onBack, onEdit, onChanged, onOpenBusiness }) {
+function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = "unknown", lookups, onBack, onEdit, onChanged, onOpenBusiness }) {
   const mayChange = isOwner;
   // pause, end and archive stay open to every billing.manage admin; the rest is a Zella Voice owner's
   const mayRun = mayChange || canManageBilling;
@@ -769,7 +782,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, lookups, on
     try {
       const res = await rpc("zella_offer_apply_admin", { p_offer_id: offerId, p_business_id: applyTo, p_note: applyNote, p_idempotency_key: newIdempotencyKey("admin") });
       // only what the server confirmed; while payments are off nothing is charged, and the words say so (NN-11)
-      const later = { on: " It waits for the business's next payment.", off: " Payments aren't connected, so nothing is charged yet." }[paymentsState(caps?.billing)] ?? "";
+      const later = { on: " It waits for the business's next payment.", off: " Payments aren't connected, so nothing is charged yet." }[payments] ?? "";
       if (res?.ok) setResult(res.repeat ? "This was already applied. Nothing new was recorded." : `Applied and recorded.${later}`);
       // one_per_year: the database's own words (one discount a year); anything else in its words too
       else setError(`${res?.message ?? "Couldn't apply this offer"}. Nothing was changed.`.replace("..", "."));
@@ -927,7 +940,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, lookups, on
             {confirmApply ? (
               <div className="bd-confirm" role="group" aria-labelledby="pd-apply-title">
                 <h3 id="pd-apply-title">Apply {o.name} to {lookups.businesses.find((b) => b.id === applyTo)?.name ?? "this business"}?</h3>
-                <p>{o.summary}. The database checks the business still qualifies and records who applied it.{paymentsState(caps?.billing) === "off" ? " Payments aren't connected, so nothing is charged yet." : ""}</p>
+                <p>{o.summary}. The database checks the business still qualifies and records who applied it.{payments === "off" ? " Payments aren't connected, so nothing is charged yet." : ""}</p>
                 <div className="ic-actions">
                   <button type="button" className="owner-secondary-button" onClick={() => setConfirmApply(false)} disabled={busy}>Go back</button>
                   <button type="button" className="owner-primary-button" disabled={busy || !applyTo} onClick={apply}>{busy ? "Applying…" : "Yes, apply it"}</button>

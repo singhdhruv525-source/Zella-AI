@@ -178,33 +178,46 @@ export function offerCountsFrom(totals) {
   return t;
 }
 
-// Every offer, page by page (offers_page gives 100 at a time): null when the server hasn't got offers_page yet. Stops
-// at `maxPages` pages; the answer's `total` then says how many there are, so the page can say the list is partial.
+// Offers page by page (offers_page gives 100 at a time), one view of `maxPages` pages from `view` (0: offers 1 to
+// 1,000, 1: 1,001 to 2,000...): null when the server hasn't got offers_page yet. The answer's `total` and `from` say
+// where this view sits, so the page can move to the next view and say which offers it shows.
 export const OFFER_PAGE_SIZE = 100;
 export const OFFER_PAGES_MAX = 10;
-export async function readAllOffers(fetchPage, { size = OFFER_PAGE_SIZE, maxPages = OFFER_PAGES_MAX } = {}) {
-  const first = readOffersPage(await fetchPage(0, size));
+export async function readAllOffers(fetchPage, { size = OFFER_PAGE_SIZE, maxPages = OFFER_PAGES_MAX, view = 0 } = {}) {
+  const start = Math.max(0, Math.floor(Number(view) || 0)) * maxPages;
+  const first = readOffersPage(await fetchPage(start, size));
   if (!first) return null;
+  // a page past the end comes back as the last page: the view starts there
+  const at = Number.isSafeInteger(Number(first.page)) ? Number(first.page) : start;
   const byId = new Map(first.offers.map((o) => [o.id, o]));
   const total = Number(first.total);
-  for (let page = 1; page < maxPages && Number.isSafeInteger(total) && byId.size < total; page += 1) {
+  for (let page = at + 1; page < start + maxPages && Number.isSafeInteger(total) && at * size + byId.size < total; page += 1) {
     const next = readOffersPage(await fetchPage(page, size));
     // a page past the end comes back as the last page: stop there
     if (!next) throw new Error("Offers didn't load. Try again.");
     if (Number(next.page) !== page || !next.offers.length) break;
     for (const o of next.offers) if (!byId.has(o.id)) byId.set(o.id, o);
   }
-  return { ...first, offers: [...byId.values()] };
+  return { ...first, offers: [...byId.values()], from: at * size, viewSize: size * maxPages };
+}
+
+// Previous and Next for the offers views: which views exist around this one, from the server's total.
+export function offerViews({ total, from, viewSize } = {}) {
+  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(from) || !(viewSize > 0) || total <= viewSize) return null;
+  const view = Math.floor(from / viewSize);
+  return { view, previous: view > 0 ? view - 1 : null, next: (view + 1) * viewSize < total ? view + 1 : null };
 }
 
 // The page head's count. With `total` above the offers loaded, it says the list is partial (never a smaller number
 // as if it were all of them); `waiting` is the server's count of offers waiting for approval when it has one.
-export function offerCountText(offers, { total, waiting } = {}) {
+export function offerCountText(offers, { total, waiting, from = 0 } = {}) {
   const loaded = offers?.length ?? 0;
   const all = Number.isSafeInteger(total) && total > loaded ? total : loaded;
   if (!all) return "No offers yet";
   const wait = Number.isSafeInteger(waiting) ? waiting : (offers ?? []).filter((o) => o.status === "pending_approval").length;
-  const head = all > loaded ? `Showing the first ${count(loaded)} of ${count(all)} offers` : `${count(all)} ${all === 1 ? "offer" : "offers"}`;
+  const head = all <= loaded ? `${count(all)} ${all === 1 ? "offer" : "offers"}`
+    : from > 0 ? `Showing offers ${count(from + 1)} to ${count(from + loaded)} of ${count(all)}`
+      : `Showing the first ${count(loaded)} of ${count(all)} offers`;
   return `${head}${wait ? `, ${count(wait)} waiting for approval` : ""}`;
 }
 
@@ -216,8 +229,9 @@ export function readOfferRules(answer) {
   return answer;
 }
 
-// Payments on, off or not known, from the server's switch (zella_offer_capabilities): only true or false counts.
-export const paymentsState = (billing) => (billing === true ? "on" : billing === false ? "off" : "unknown");
+// Payments on, off or not known, from the server's switch (zella_offer_capabilities): only true or false counts, and
+// only from a read that worked: after a failed refresh the last answer may be old, so it is not known (UX-1).
+export const paymentsState = (billing, { stale = false } = {}) => (stale ? "unknown" : billing === true ? "on" : billing === false ? "off" : "unknown");
 
 // Arrow keys through a row of chips (role radio): the next index, wrapping, or null for a key that isn't a move.
 export function chipMove(at, n, key) {

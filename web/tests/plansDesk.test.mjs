@@ -434,3 +434,41 @@ test("plans desk: no other plan opens while a save is in flight; Refresh reads t
   assert.doesNotMatch(p, /apply only to a business with no plan of its own/);
   assert.doesNotMatch(p, /limits for businesses without a plan of their own/);
 });
+
+// review fixes, second pass (PR #172)
+import { offerViews } from "../src/admin/plans.js";
+
+test("offers past 1,000 are reached a view at a time with Previous and Next", async () => {
+  const all = Array.from({ length: 2350 }, (_, i) => ({ id: `o${i}`, name: `Offer ${i}`, status: "active", redemptions: {} }));
+  const fetchPage = async (page, size) => {
+    const at = Math.min(page, Math.ceil(all.length / size) - 1);
+    return { available: true, page: at, size, total: all.length, totals: { all: all.length }, rows: all.slice(at * size, at * size + size) };
+  };
+  const first = await readAllOffers(fetchPage);
+  assert.deepEqual([first.offers.length, first.from], [1000, 0]);
+  assert.deepEqual(offerViews(first), { view: 0, previous: null, next: 1 });
+  const last = await readAllOffers(fetchPage, { view: 2 });
+  assert.deepEqual([last.offers.length, last.from, last.offers[0].id, last.offers.at(-1).id], [350, 2000, "o2000", "o2349"]);
+  assert.deepEqual(offerViews(last), { view: 2, previous: 1, next: null });
+  assert.equal(offerCountText(last.offers, { total: last.total, from: last.from, waiting: 0 }), "Showing offers 2,001 to 2,350 of 2,350");
+  // a view past the end starts at the server's last page
+  const past = await readAllOffers(fetchPage, { view: 9 });
+  assert.equal(past.offers[0].id, "o2300");
+  // 1,000 or fewer: no Previous and Next
+  assert.equal(offerViews({ total: 1000, from: 0, viewSize: 1000 }), null);
+  const o = src("OffersPage.jsx");
+  assert.match(o, /readAllOffers\([^\n]*\{ view \}\)/);
+  assert.match(o, /onClick=\{\(\) => setView\(views\.next\)\}>Next</);
+});
+
+test("after a failed refresh, payments are not known on every tab, never the last on or off", () => {
+  assert.equal(paymentsState(true, { stale: true }), "unknown");
+  assert.equal(paymentsState(false, { stale: true }), "unknown");
+  assert.equal(paymentsState(false, { stale: false }), "off");
+  const o = src("OffersPage.jsx");
+  assert.match(o, /const payments = paymentsState\(caps\.billing, \{ stale: Boolean\(error\) \}\);/);
+  // one state for the payments line, Reports and the offer's apply copy
+  assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
+  assert.match(o, /payments=\{payments\}\n\s*lookups=\{lookups\}/);
+  assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
+});
