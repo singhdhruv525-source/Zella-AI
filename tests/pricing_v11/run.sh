@@ -21,7 +21,7 @@ F="$REPO/sql/zella_pricing_v11.sql"; RB="$REPO/sql/rollback/zella_pricing_v11_ro
 # Everything the migration touches, so a rollback can be compared with the state before it: the structure fingerprint,
 # the exact text of the two changed functions, the business_plans constraints, the pack prices, grants on functions.
 FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
-# a failed query never compares equal to anything: it prints a value no other call prints
+# a failed query or anything but an md5 prints nothing and returns nonzero: never a marker that could compare equal
 snapshot() { local out; out=$(q "select md5(string_agg(x, '|' order by x)) from (
     select grp || hash || items as x from ($FP) f
     union all select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
@@ -29,8 +29,16 @@ snapshot() { local out; out=$(q "select md5(string_agg(x, '|' order by x)) from 
     union all select code || ':' || price_cents || ':' || active from public.billing_pack_catalog
     union all select p.oid::regprocedure::text || coalesce(array_to_string(p.proacl, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select relname || coalesce(array_to_string(relacl, ','), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
-    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2>/dev/null)
-  if [[ "$out" =~ ^[0-9a-f]{32}$ ]]; then echo "$out"; else echo "SNAPSHOT_FAILED_${RANDOM}_${RANDOM}_$(date +%s%N)"; fi; }
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2>/dev/null) || return 1
+  [[ $out =~ ^[0-9a-f]{32}$ ]] || return 1
+  echo "$out"; }
+# a failed snapshot prints nothing and returns nonzero, so every comparison checks that status first
+same() { local now; [[ ${1:-} =~ ^[0-9a-f]{32}$ ]] || return 1; now=$(snapshot) || return 1; [ "$now" = "$1" ]; }
+GOOD=$(snapshot) || GOOD=""
+OUT=$(P=("${P[@]}"); P[${#P[@]}-1]="zella_no_such_db_$$"; snapshot 2>/dev/null); RC=$?
+NOSAME=$(P=("${P[@]}"); P[${#P[@]}-1]="zella_no_such_db_$$"; same "$GOOD" 2>/dev/null && echo same || echo differ)
+[ "$RC" != 0 ] && [ -z "$OUT" ] && [ "$NOSAME" = differ ] && same "$GOOD" \
+  && ok "a failed snapshot returns nonzero with no fingerprint, and a comparison with it never matches" || bad "snapshot failure: rc=$RC out=$OUT same=$NOSAME"
 tables() { q "select count(*) from pg_tables where schemaname = 'public' and (tablename like 'pricing\\_%' or tablename in ('business_plan_discounts', 'business_plan_discount_receipts'))"; }
 
 # old tiers exist before the change (test data only): they must keep working after it
@@ -49,18 +57,18 @@ oldplan() { q "insert into public.business_plans (business_id, version, tier, bi
 oldplan "$BOLD1" base 9900; oldplan "$BOLD2" pro 19900
 
 # ---- apply, again, roll back, again, apply again; the rollback restores everything exactly (DB-2, DB-4)
-BEFORE=$(snapshot)
+BEFORE=$(snapshot) || { bad "snapshot before apply"; echo "$fails failed"; exit 1; }
 [[ "$BEFORE" =~ ^[0-9a-f]{32}$ ]] && ok "the structure snapshot reads (a failed read never counts as a match)" || bad "snapshot: $BEFORE"
 [ "$(tables)" = 0 ] || bad "a clean database to start with: $(tables)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(tables)" = 11 ] && ok "applies (eleven tables)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-AFTER=$(snapshot)
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply"
+AFTER=$(snapshot) || { bad "snapshot after apply"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && same "$AFTER" && ok "applies again with no change (safe to run twice)" || bad "second apply"
 [ "$(q "select count(*) from public.audit_logs where action = 'pricing.catalog_published'")" = 1 ] && ok "the publication is audited once, not on the second run" || bad "publish audit rows"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(tables)" = 0 ] && ok "rollback removes the tables" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
-[ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly: functions, constraint, pack prices, grants, archive" || bad "rollback is not exact"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
+same "$BEFORE" && ok "rollback restores everything exactly: functions, constraint, pack prices, grants, archive" || bad "rollback is not exact"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && same "$BEFORE" && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.audit_logs where action = 'pricing.catalog_withdrawn'")" = 1 ] && ok "the withdrawal is audited once; no audit row is removed" || bad "withdraw audit rows"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && same "$AFTER" && ok "applies again after the rollback, to the same state" || bad "re-apply"
 
 # a discount entered in another session while the rollback runs waits for it, and then blocks it: never dropped
 ( "${P[@]}" -c "begin; insert into public.business_plan_discounts (business_id, percent_bp, entered_by, idempotency_key) values ('$BOLD1', 500, '${U}6', 'race-discount-1');
@@ -256,13 +264,13 @@ NBX=$(q "select count(*) from public.business_plan_discounts where business_id =
 [ "$(fee "$BOLD2" plan_fee,amount_minor)/$(fee "$BOLD2" discount)" = "19900/" ] && ok "another business's price is untouched by these discounts" || bad "cross business price"
 
 # ---- the rollback refuses while customer data uses the new parts, and changes nothing
-NOW=$(snapshot)
-[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED)" = 1 ] && [ "$(snapshot)" = "$NOW" ] && ok "rollback refuses (ROLLBACK_BLOCKED) while a business is on a new tier or has a discount; nothing changed" || bad "rollback with data"
+NOW=$(snapshot) || bad "snapshot before the blocked rollback"
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED)" = 1 ] && same "$NOW" && ok "rollback refuses (ROLLBACK_BLOCKED) while a business is on a new tier or has a discount; nothing changed" || bad "rollback with data"
 # a discount alone blocks it too: with no plan on a new tier left (test rows only), the discount guard is what refuses
 q "delete from public.business_plans where tier not in ('base', 'pro')" > /dev/null
-ND=$(q "select count(*) from public.business_plan_discounts"); NOW=$(snapshot)
+ND=$(q "select count(*) from public.business_plan_discounts"); NOW=$(snapshot) || bad "snapshot before the discount only rollback"
 [ "$(q "select count(*) from public.business_plans where tier not in ('base', 'pro')")" = 0 ] && [ "$ND" -gt 0 ] \
-  && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_BLOCKED: a plan discount')" = 1 ] && [ "$(snapshot)" = "$NOW" ] && [ "$(q "select count(*) from public.business_plan_discounts")" = "$ND" ] \
+  && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_BLOCKED: a plan discount')" = 1 ] && same "$NOW" && [ "$(q "select count(*) from public.business_plan_discounts")" = "$ND" ] \
   && ok "rollback refuses on a discount alone (no new tier plan); every discount row is kept" || bad "discount only rollback"
 
 # ---- drift
