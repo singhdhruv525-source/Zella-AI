@@ -2575,6 +2575,12 @@ current number choice counts, a `new` choice keeps the number step to do until i
 reads the number choice under a share lock; an ordered number that arrives after its location closed goes to the main
 location; the staged location indexes must be valid (`INDEX_INVALID`); and the locations rollback takes the businesses
 lock and the five tables before the location tables, so it never deadlocks with a new business or a new row.
+Follow-ups the same day: a new callback takes the business row in share mode (the row a close and a main change hold),
+so it is placed after them and never at a closed old main; location email keys for P5, P6, P10, P12 and P13 take a
+number from `location_email_event_seq` per transition (two in one transaction never collide); P15 reaches the person
+affected whatever their role; a passed test call that verifies the same forwarding keeps the choice's revision, so it
+still counts for go-live; and the next opening uses `zella_location_local_first` (the first moment after now that a wall
+time happens, from the real offsets, so a 30 minute fall back such as Lord Howe Island's is handled too).
 
 ### 26.2 The Locations screens (2 Dec 2026; approved mock-up MA2, branch `claude/locations-ui`)
 

@@ -61,7 +61,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
     "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
-    "public.zella_location_fill_trg()": "f8718a4ef37b94dc3e51971fba892d67",
+    "public.zella_location_fill_trg()": "6d4ed52443d1e0f790c13430aa96107d",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
     "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",
@@ -230,11 +230,16 @@ begin
   elsif tg_table_name = 'callbacks' and (to_jsonb(new) ->> 'call_id') is not null then
     select c.location_id into v from public.calls c where c.id = (to_jsonb(new) ->> 'call_id')::uuid and c.business_id = new.business_id;
   end if;
-  -- a new callback never lands at a closed location: it waits for a close in flight (the close holds the location's row),
-  -- then goes to the main location; a close that comes after it waits for it and counts it (OPEN_CALLBACKS)
-  if tg_table_name = 'callbacks' and v is not null then
-    select l.status into v_status from public.locations l where l.id = v for share;
-    if v_status = 'closed' then v := null; end if;
+  -- a new callback never lands at a closed location. It takes the business row in share mode, the row a close and a main
+  -- change hold for update: one in flight finishes first, and the location and the main are then read as committed (a
+  -- main change and a close of the old main in one transaction included). A close that comes after waits for this
+  -- insert and counts it (OPEN_CALLBACKS). A closed location gives way to the main location.
+  if tg_table_name = 'callbacks' then
+    perform 1 from public.businesses b where b.id = new.business_id for share;
+    if v is not null then
+      select l.status into v_status from public.locations l where l.id = v;
+      if v_status = 'closed' then v := null; end if;
+    end if;
   end if;
   new.location_id := coalesce(v, (select l.id from public.locations l where l.business_id = new.business_id and l.is_main));
   return new;

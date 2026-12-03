@@ -11,7 +11,7 @@ declare f record; d text; a text; v boolean;
     "public.zella_location_number_order(uuid,text,text,uuid)": "09d612614c428a1fdd15d8d139fe3a66",
     "public.zella_location_chosen_number_trg()": "aba5f9bcc88b784c2d7ff09d0ec5ad1a",
     "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
-    "public.zella_location_choice_revision_trg()": "02d923f5f015cb16cf3d6442bdb9c7ca",
+    "public.zella_location_choice_revision_trg()": "a267bf265f9357537459d806875b72af",
     "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
   }';
 begin
