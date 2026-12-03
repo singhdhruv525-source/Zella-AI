@@ -12,7 +12,7 @@ import { isUnknownAction } from "../businessList.js";
 import { addLeaveGuard } from "../router";
 import { saveRefusal } from "./plans.js";
 import {
-  WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, codeCheck, codeSwitchBody, generateCode, newOfferErrors,
+  WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, claimsPage, codeCheck, codeEnabled, codeSwitchBody, confirmText, generateCode, newOfferErrors,
   newOfferPayload, offerGroups, offerValue, stateAction, stateWord, usedRows, whenText,
 } from "./offersDesk.js";
 
@@ -68,7 +68,7 @@ function OfferCard({ o, onOpen }) {
       <span className="po-ofoot"><StateMark status={o.status} /><span>{whenText(o)}</span></span>
       <span className="po-val">{v.big}</span>
       {v.on && <span className="po-on">{v.on}</span>}
-      <button type="button" className="po-open" onClick={() => onOpen(o.id)} aria-label={`Open ${o.name}, ${v.big} ${v.on}, ${stateWord(o.status)}`}>{o.name}</button>
+      <button type="button" className="po-open" data-offer-open={o.id} onClick={() => onOpen(o.id)} aria-label={`Open ${o.name}, ${v.big} ${v.on}, ${stateWord(o.status)}`}>{o.name}</button>
       {o.code && <CodeChip code={o.code} />}
       <span className="po-meter" aria-hidden="true"><i style={{ width: `${bar.percent}%` }} /></span>
       <span className="po-ofoot"><span>{bar.text}</span>{o.problems?.length > 0 && <span>{o.problems.length} {o.problems.length === 1 ? "thing" : "things"} to fix</span>}</span>
@@ -96,8 +96,8 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
   const v = offerValue(row);
   const [audience, setAudience] = useState(null);
   const [ownSubmission, setOwnSubmission] = useState(false);
-  const [codeOn, setCodeOn] = useState(row.code_enabled !== false);
-  const [ask, setAsk] = useState(false);
+  const [codeOn, setCodeOn] = useState(codeEnabled(row));   // null: the server didn't say, shown as unknown
+  const [ask, setAsk] = useState(null);   // the action captured when its confirmation opened
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
@@ -107,19 +107,22 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
     rpc("zella_offer_detail", { p_id: row.id }).then((d) => {
       if (!live) return;
       setOwnSubmission(Boolean(d?.offer?.submitted_by) && d.offer.submitted_by === me);
-      if (typeof d?.offer?.code_enabled === "boolean") setCodeOn(d.offer.code_enabled);
+      if (codeEnabled(d?.offer) !== null) setCodeOn(codeEnabled(d.offer));
     }).catch(() => {});
     return () => { live = false; };
   }, [row.id, me]);
   const action = stateAction(row, { isOwner, canManage, ownSubmission });
-  async function run() {
-    if (action.action === "copy") { onCopy(row); return; }
+  // an open confirmation stays bound to the action it opened for; if the offer's action changed since (another admin
+  // acted, a refresh), it closes rather than run the new action under the old words
+  const open = ask && ask?.action === action?.action ? ask : null;
+  async function run(act) {
+    if (act.action === "copy") { onCopy(row); return; }
     setBusy(true); setError(""); setSaid("");
     try {
-      const res = await rpc("zella_offer_transition", { p_id: row.id, p_action: action.action, p_note: null });
+      const res = await rpc("zella_offer_transition", { p_id: row.id, p_action: act.action, p_note: null });
       if (res && res.ok === false) setError(`Fix these first: ${(res.problems ?? []).join(" ")} Nothing was changed.`);
       else setSaid(`Done. The offer is now ${stateWord(res?.status).toLowerCase()}.`);
-      setAsk(false);
+      setAsk(null);
       onChanged();
     } catch (e) {
       setError(saveRefusal(e, /SECOND_PERSON/.test(String(e?.message)) ? "Someone else has to approve an offer you submitted" : e?.message));
@@ -138,15 +141,15 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
           {row.code && <div className="po-mt"><CodeChip code={row.code} /></div>}
           {error && <p className="po-error" role="alert">{error}</p>}
         </div>
-        {action && !ask && <button type="button" className="owner-secondary-button" onClick={() => (action.confirm ? setAsk(true) : run())} disabled={busy}>{action.label}</button>}
+        {action && !open && <button type="button" className="owner-secondary-button" onClick={() => (action.confirm ? setAsk(action) : run(action))} disabled={busy}>{action.label}</button>}
       </div>
-      {ask && action && (
+      {open && (
         <div className="bd-confirm" role="group" aria-labelledby="po-act-title">
-          <h3 id="po-act-title">{action.label}?</h3>
-          <p>{action.action === "pause" ? "New claims stop until it's resumed. Businesses that already claimed keep their terms." : "This approves the offer. It goes live at its start time."}</p>
+          <h3 id="po-act-title">{open.label}?</h3>
+          <p>{confirmText(open.action)}</p>
           <div className="ic-actions">
-            <button type="button" className="owner-secondary-button" onClick={() => setAsk(false)} disabled={busy}>Go back</button>
-            <button type="button" className="owner-secondary-button" onClick={run} disabled={busy}>{busy ? "Working…" : `Yes, ${action.label.toLowerCase()}`}</button>
+            <button type="button" className="owner-secondary-button" onClick={() => setAsk(null)} disabled={busy}>Go back</button>
+            <button type="button" className="owner-secondary-button" onClick={() => run(open)} disabled={busy}>{busy ? "Working…" : `Yes, ${open.label.toLowerCase()}`}</button>
           </div>
         </div>
       )}
@@ -181,7 +184,7 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
-  const may = on ? isOwner || canManage : isOwner;
+  const may = on === null ? false : on ? isOwner || canManage : isOwner;
   async function go() {
     const body = codeSwitchBody(offerId, !on, note);
     if (!body) { setError("Add a reason of 5 to 500 characters."); return; }
@@ -198,10 +201,10 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
   return (
     <section className="po-card">
       <h3>Coupon code</h3>
-      <p className="po-muted po-mb">{on ? `${code} works for businesses who qualify. Codes ignore upper and lower case.` : `${code} is off. Businesses can't use it.`}</p>
+      <p className="po-muted po-mb">{on === null ? `Whether ${code} is on isn't shown by this server yet. The server checks it each time a business uses it.` : on ? `${code} works for businesses who qualify. Codes ignore upper and lower case.` : `${code} is off. Businesses can't use it.`}</p>
       {said && <p role="status" className="po-m0">{said}</p>}
       {may && !ask && <button type="button" className="owner-secondary-button" onClick={() => { setAsk(true); setSaid(""); }}>{on ? "Turn this code off" : "Turn this code back on"}</button>}
-      {!may && !on && <p className="po-muted po-m0">Only the owner can turn it back on.</p>}
+      {!may && on === false && <p className="po-muted po-m0">Only the owner can turn it back on.</p>}
       {ask && (
         <div className="bd-confirm" role="group" aria-labelledby="po-code-title">
           <h3 id="po-code-title">{on ? `Turn ${code} off?` : `Turn ${code} back on?`}</h3>
@@ -225,7 +228,7 @@ function WhoUsed({ offerId }) {
   useEffect(() => {
     let live = true;
     callOwnerFunction("offer_claims_page", { offerId, status: "all", page, size: 25 })
-      .then((a) => live && setData(a?.available === false ? null : a))
+      .then((a) => live && setData(a?.available === false ? null : claimsPage(a) ?? false))
       .catch((e) => live && setData(isUnknownAction(e) || e?.status === 503 ? null : false));
     return () => { live = false; };
   }, [offerId, page]);

@@ -79,13 +79,30 @@ export function claimsBar(o) {
 // open to every billing.manage admin (INC-1). Nobody approves their own submission.
 export function stateAction(o, { isOwner = false, canManage = false, ownSubmission = false } = {}) {
   switch (o?.status) {
-    case "draft": return isOwner ? { action: "submit", label: "Submit" } : null;
+    case "draft": return isOwner ? { action: "submit", label: "Submit", confirm: true } : null;
     case "pending_approval": return isOwner && !ownSubmission ? { action: "approve", label: "Approve", confirm: true } : null;
     case "scheduled": case "active": return isOwner || canManage ? { action: "pause", label: "Pause offer", confirm: true } : null;
     case "paused": return isOwner ? { action: "resume", label: "Resume" } : null;
     case "expired": return isOwner ? { action: "copy", label: "Copy as new" } : null;
     default: return null;
   }
+}
+
+// what a confirmation says, for the action it will run (never another action's words)
+const CONFIRM = {
+  submit: "Submitting locks its terms. Once it's approved it's scheduled for its start time, or goes live if that has passed.",
+  approve: "This approves the offer. It goes live at its start time.",
+  pause: "New claims stop until it's resumed. Businesses that already claimed keep their terms.",
+};
+export const confirmText = (action) => CONFIRM[action] ?? "";
+
+// a coupon code's state from the server: true, false, or null when the server didn't say (shown as unknown, UX-1)
+export const codeEnabled = (o) => (typeof o?.code_enabled === "boolean" ? o.code_enabled : null);
+
+// offer_claims_page's answer, only when it has a rows list and a total; anything else is an error, never zero (UX-1)
+export function claimsPage(a) {
+  if (!a || !Array.isArray(a.rows) || !Number.isSafeInteger(a.total) || a.total < 0) return null;
+  return a;
 }
 
 // ---- New offer (O6)
@@ -116,12 +133,13 @@ export function generateCode(rand = Math.random, taken = []) {
   }
   return "";
 }
-// codes ignore case (A6); checked against the codes this page can see, and again by the database when created
+// codes ignore case (A6); checked against the codes this page can see only (other pages of offers aren't), and against
+// every offer by the database when created, so a pass is never called free everywhere
 export function codeCheck(text, taken = []) {
   const code = String(text ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,20}$/.test(code)) return { ok: false, code, msg: "Use 4 to 20 letters, numbers or hyphens." };
   if (taken.some((c) => String(c).toUpperCase() === code)) return { ok: false, code, msg: `${code} is already used by another offer. Try another.` };
-  return { ok: true, code, msg: `${code} is free to use. Create checks it again.` };
+  return { ok: true, code, msg: `No offer on this page uses ${code}. Create checks every offer.` };
 }
 
 const toCents = (t) => {
@@ -142,6 +160,24 @@ export function newOfferErrors(f, taken = []) {
   if (String(f.total ?? "").trim() && !whole(f.total)) e.push("total uses as a whole number");
   if (f.start && f.end && f.end < f.start) e.push("an end date after the start");
   return e;
+}
+
+// Copy as new: the source offer's terms the form can hold; the code and the dates start blank (new ones are chosen),
+// and anything the form can't hold starts blank too, so nothing is chosen for the owner (BIZ-7)
+export function copyStart(o) {
+  const out = { name: `${o?.name ?? "Offer"} (copy)`, coupon: Boolean(o?.code) };
+  const kind = o?.discount_kind ?? o?.discount?.kind;
+  const bp = o?.percent_off_bp ?? o?.discount?.percent_off_bp, cents = o?.amount_off_cents ?? o?.discount?.amount_off_minor;
+  if (kind === "percent" && Number.isSafeInteger(bp)) { out.kind = "percent"; out.amount = String(bp / 100); }
+  else if (kind === "fixed" && Number.isSafeInteger(cents)) { out.kind = "fixed"; out.amount = (cents / 100).toFixed(2); }
+  else { out.kind = "percent"; out.amount = ""; }
+  out.months = o?.duration === "once" ? "1" : o?.duration === "repeating" && Number.isSafeInteger(o?.duration_months) ? String(o.duration_months) : "";
+  const rules = o?.eligibility?.match === "all" && Array.isArray(o.eligibility.rules) ? JSON.stringify(o.eligibility.rules) : null;
+  out.who = rules === null ? "" : WHO.find(([, , r]) => JSON.stringify(r) === rules)?.[0] ?? "";
+  out.per = Number.isSafeInteger(Number(o?.max_per_business)) && o?.max_per_business != null ? String(o.max_per_business) : "";
+  out.total = Number.isSafeInteger(Number(o?.max_redemptions)) && o?.max_redemptions != null ? String(o.max_redemptions) : "";
+  if (ZONES.some(([z]) => z === o?.timezone)) out.timezone = o.timezone;
+  return out;
 }
 
 // zella_offer_save's p_data (the same shape the full editor sends)
@@ -170,12 +206,12 @@ export function codeSwitchBody(offerId, enabled, note) {
 }
 
 const HOW = { code: "Entered the code", dashboard: "Claimed in the dashboard", admin: "Given by Zella Voice" };
-// offer_claims_page rows: who used it. While payments are off nothing came off a charge, whatever a row says.
+// offer_claims_page rows: who used it. Each row's history is its own charge evidence (a charge that carried it, with
+// a whole amount), whatever the payments switch says now; the switch is shown on its own line (PaymentsNote).
 export function usedRows(page) {
-  const off = page?.payments !== "on";
   return (page?.rows ?? []).map((r) => {
     const m = r.discount_charged;
-    const state = off || !r.charged || !m ? "Recorded, not taken off any charge" : `${moneyText(m.amount_minor, m.currency)} taken off a charge`;
+    const state = r.charged === true && m && Number.isSafeInteger(m.amount_minor) ? `${moneyText(m.amount_minor, m.currency)} taken off a charge` : "Recorded, not taken off any charge";
     return { id: r.redemption_id, businessId: r.business_id, name: r.business_name || "A business", how: HOW[r.source] ?? "Claimed", when: date(r.claimed_at), state };
   });
 }

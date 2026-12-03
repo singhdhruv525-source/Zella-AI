@@ -97,12 +97,28 @@ export function quoteView(q, names = {}) {
   return {
     monthly: complete ? m(mo.after_discount_minor) : "Not final", first: complete ? m(fm.after_discount_minor) : "Not final",
     monthlyLines: lines, firstLines: first,
+    // a discount waiting for approval: the lower amount isn't in force yet, so the amount before it is shown too
+    pending: d?.status === "waiting_for_approval", before: m(mo.before_discount_minor),
     waiting: d?.status === "waiting_for_approval" ? `The ${bpText(d.percent_bp)} discount waits for approval. Until then the total is ${m(mo.before_discount_minor)} a month.` : "",
     incomplete: complete ? "" : "An add on isn't priced on this plan, so this total isn't final.",
     charging: "Not charged: payments are off.",
     notices: noticeLines(q, names),
   };
 }
+
+// The business page's changes: a quantity different from now, plus each line whose scheduled stop or decrease the
+// admin asked to cancel (sending the quantity it has now cancels it, zella_business_addons_set). `keep`: codes.
+export function cardChanges(lines, want, keep = []) {
+  const now = Object.fromEntries((lines ?? []).map((l) => [l.code, l.quantity]));
+  const out = Object.entries(want ?? {}).filter(([c, q]) => q !== (now[c] ?? 0)).map(([code, quantity]) => ({ code, quantity }));
+  for (const l of lines ?? []) {
+    if (keep.includes(l.code) && l.stop_at && !out.some((c) => c.code === l.code)) out.push({ code: l.code, quantity: l.quantity });
+  }
+  return out;
+}
+
+// number_search's answer: its rows, or null when it has no rows list (an error, never "no numbers found", UX-1)
+export const searchRows = (r) => (Array.isArray(r?.rows) ? r.rows : null);
 
 // AD2: one chosen number for each extra number added
 export function numbersNeeded(before, after) {
@@ -162,6 +178,7 @@ export function addonRefusal(e, names = {}) {
 export function changeLines(answer, names = {}) {
   return (answer?.changes ?? []).map((c) => {
     const name = names[c.code] || c.code;
+    if (c.cancelled_stop_at && c.from === c.to) return `${name}: the change set for ${date(c.cancelled_stop_at)} is cancelled. It stays at ${c.to}.`;
     const when = c.effective === "period_end" ? `Stops at the end of the month (${date(c.at)}).` : "Starts now.";
     return `${name}: ${c.from} to ${c.to}. ${c.effective === "period_end" || c.to > c.from ? when : "Changed now."}`;
   });

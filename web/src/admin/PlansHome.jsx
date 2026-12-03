@@ -40,11 +40,11 @@ export function PlanArt({ tier }) {
 }
 
 // the slim head of a view: its title, one grey line and at most one action (the shell's section switch already says
-// Plans or Offers, so this doesn't repeat it)
-export function AreaTop({ title, sub, children }) {
+// Plans or Offers, so this doesn't repeat it). `headingRef`: lets a page move keyboard focus to the title.
+export function AreaTop({ title, sub, children, headingRef }) {
   return (
     <div className="po-top">
-      <h2>{title}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>
       <span className="po-sub po-muted">{sub}</span>
       {children}
     </div>

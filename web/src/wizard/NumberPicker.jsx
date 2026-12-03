@@ -4,8 +4,9 @@
 // checks it again (TELEPHONY_MANAGE_REQUIRED).
 import { useState } from "react";
 import { callOwnerFunction } from "./api";
+import { searchRows } from "./addonsRules.js";
 
-export default function NumberPicker({ need, chosen, onChange }) {
+export default function NumberPicker({ need, chosen, onChange, disabled = false }) {
   const [area, setArea] = useState("");
   const [found, setFound] = useState(null);
   const [say, setSay] = useState("");
@@ -16,7 +17,8 @@ export default function NumberPicker({ need, chosen, onChange }) {
     setBusy(true); setSay("Searching…");
     try {
       const r = await callOwnerFunction("number_search", { areaCode: area.trim() });
-      const rows = Array.isArray(r?.rows) ? r.rows : [];
+      const rows = searchRows(r);
+      if (!rows) { setFound(null); setSay("The search didn't work. The server's answer had no list of numbers. Try again."); return; }
       setFound(rows); setSay(rows.length ? "" : "No numbers found for that area code.");
     } catch (e) {
       setFound(null); setSay(`The search didn't work. ${e?.message ?? ""}`.trim());
@@ -28,13 +30,13 @@ export default function NumberPicker({ need, chosen, onChange }) {
       <h3 id="po-pick-title">Choose {need} {need === 1 ? "number" : "numbers"}</h3>
       <p className="po-muted po-mb">Becomes a number request. Someone else approves it before anything is bought.</p>
       <div className="po-codeline">
-        <span className="po-inp"><input value={area} onChange={(e) => setArea(e.target.value)} inputMode="numeric" maxLength={3} aria-label="Area code" /></span>
-        <button type="button" className="owner-secondary-button" onClick={search} disabled={busy}>Search</button>
+        <span className="po-inp"><input value={area} disabled={disabled} onChange={(e) => setArea(e.target.value)} inputMode="numeric" maxLength={3} aria-label="Area code" /></span>
+        <button type="button" className="owner-secondary-button" onClick={search} disabled={busy || disabled}>Search</button>
       </div>
       {say && <p className="po-muted po-mt" role="status">{say}</p>}
       {chosen.length > 0 && (
         <ul className="po-does po-mt">
-          {chosen.map((n) => <li key={n}><span>{n} <button type="button" className="po-link" onClick={() => onChange(chosen.filter((x) => x !== n))}>Remove</button></span></li>)}
+          {chosen.map((n) => <li key={n}><span>{n} <button type="button" className="po-link" disabled={disabled} onClick={() => onChange(chosen.filter((x) => x !== n))}>Remove</button></span></li>)}
         </ul>
       )}
       {found?.length > 0 && left > 0 && (
@@ -44,7 +46,7 @@ export default function NumberPicker({ need, chosen, onChange }) {
               <span className="po-badge" aria-hidden="true">#</span>
               <span><b>{n.e164}</b><small>{n.region || "United States"}</small></span>
               <span className="po-st" />
-              <button type="button" className="owner-secondary-button" onClick={() => onChange([...chosen, n.e164])}>Choose</button>
+              <button type="button" className="owner-secondary-button" disabled={disabled} onClick={() => onChange([...chosen, n.e164])}>Choose</button>
             </div>
           ))}
         </div>

@@ -2,6 +2,8 @@
 // restore, through the pricing versions actions (docs/admin/PLANS_OFFERS_BACKEND.md section 3). Amounts typed as text
 // become integer cents by text, never floating point. Pure rules in src/admin/priceDraft.js.
 //   cd web && node --test tests/priceDraft.test.mjs
+// The dates below are written for UTC; pin it so the test reads the same on every machine.
+process.env.TZ = "UTC";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
