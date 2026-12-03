@@ -26,3 +26,28 @@ export const EVAL_STATE = {
   none: { text: "Needs a passing evaluation", tone: "warning" },
 };
 export const evalState = (state) => EVAL_STATE[state] ?? EVAL_STATE.none;
+
+// What a failed guarded change says about whether anything changed: "Nothing was changed" only when the server
+// answered with a refusal (a 4xx status). A lost or failed answer can't prove that, so it says so (UX-10, NN-11).
+export function failureNote(err) {
+  const status = Number(err?.status);
+  if (status >= 400 && status < 500) return "Nothing was changed.";
+  return "We couldn't confirm whether it was saved. Refresh the page to check before trying again.";
+}
+
+// A list the server sent, or null when it is missing: a missing list is never shown as an empty one (UX-1).
+export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key] : null);
+
+// What a decision on switching on did, from the server's answer (sql/zella_platform_approvers.sql): switching on needs
+// the owner and the partner, so a first yes is saved and waits for the other one. An answer this page doesn't know is
+// never reported as a rejection.
+export function decideOutcome(r) {
+  if (r?.status === "applied") return "Approved and on.";
+  if (r?.status === "waiting") {
+    const who = r.waiting_for === "owner" ? "the owner" : r.waiting_for === "partner" ? "the partner" : "the other approver";
+    return `Your yes is saved. It switches on once ${who} says yes too.`;
+  }
+  if (r?.status === "expired") return "That request had expired. Nothing was changed.";
+  if (r?.status === "rejected") return "Rejected. Nothing was changed.";
+  return "Sent. Refresh the page to see where the request stands.";
+}

@@ -11,7 +11,7 @@ declare s text; d text; v_has boolean;
     "public.zella_extra_line_audit(billing_extra_lines,text,text,jsonb)": "bd2c8183cc5c8491cceb920f365fd708",
     "public.zella_extra_line_begin(uuid)": "2f04981582edfc0397c520e6ef19fcb4",
     "public.zella_extra_line_decide(uuid,boolean,text)": "ffa6da0103f9fe1a2d182d48c471f1c3",
-    "public.zella_extra_line_end(uuid,text)": "256fadcaee88ae6fe081e1c102bc2cb3",
+    "public.zella_extra_line_end(uuid,text)": "d539c9d572e4e5e1d2494cb4650f71cc",
     "public.zella_extra_line_expire_due()": "1f40db5171934fe4b4ccf2891ffcebdd",
     "public.zella_extra_line_invoice_trg()": "b59ca9cc3b0210275641764de0a9767f",
     "public.zella_extra_line_label(billing_extra_lines)": "313c38ef2bfcec8c10b630b93e9af88f",
@@ -26,9 +26,9 @@ declare s text; d text; v_has boolean;
     "public.zella_extra_number_request(uuid,uuid,text)": "871c7905b0ca9d15d0bd348c58e7b5f8",
     "public.zella_owner_extra_line_cancel(uuid,uuid)": "c3ce3a2ebdcc9e492a6f20af45e95a22",
     "public.zella_owner_extra_line_confirm(uuid,uuid)": "6bc3f18b2c0b7f676d708a5566544ae0",
-    "public.zella_owner_extra_line_refresh(uuid,uuid)": "b27f23d8a86fea5e3f13b8def74ab418",
+    "public.zella_owner_extra_line_refresh(uuid,uuid)": "6954a03643c8493d506cf566add47f4e",
     "public.zella_owner_extra_line_retry(uuid,uuid)": "252e5c3d4f5196d348c44cc37ea25406",
-    "public.zella_owner_extra_lines(uuid)": "4eb11cec6370cee25ef04f48a548564c",
+    "public.zella_owner_extra_lines(uuid)": "5874e40d83783f223efe3c3e0c5ce619",
     "public.zella_stripe_after_extra_preview(billing_outbox)": "3587944c06c8b1ecc11980c344499870",
     "public.zella_stripe_after_extra_price(billing_outbox)": "ceb8ffa35473de7463686c6a6930d49e",
     "public.zella_stripe_after_extra_update(billing_outbox)": "8168dc9ccd1c45119e0a342e6418ee3b",
@@ -41,7 +41,7 @@ declare s text; d text; v_has boolean;
   }';
   known constant jsonb := '{
     "public.zella_location_request_decide(uuid,boolean,text)": ["0ea8dc6dc92c25fe69a033aa8e37eedd", "849731aee701294b6059c45bff90e19f"],
-    "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "9e155abbfcf41bbaa5c58d71d65b19a3"],
+    "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "aae29e690f5469f1118b9f83cbe47495"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["c9b70ddd6dfdf324e93d3f2aa79d7ab4", "2fb9b5068310359f6e63b2188a26b961"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["cd6b54170113960f975f2a5a9b9a1006", "fb36544d84d2ebdba043712a3d506212"],
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": ["8b29e15953f994f65f949e655af1c7b1", "a20c53a31d29fd9a6c5562e1936f0edf"]
@@ -75,8 +75,10 @@ begin
     execute 'select exists (select 1 from public.billing_extra_lines)' into v_has;
     if v_has then raise exception 'ROLLBACK_HAS_DATA: extra lines exist; a person decides what to keep'; end if;
   end if;
-  if to_regclass('cron.job') is not null and exists (select 1 from cron.job where jobname = 'zella_extra_line_expire_due') then
-    perform cron.unschedule('zella_extra_line_expire_due');
+  if to_regclass('cron.job') is not null then   -- read cron.job only once it is known to exist
+    if exists (select 1 from cron.job where jobname = 'zella_extra_line_expire_due') then
+      perform cron.unschedule('zella_extra_line_expire_due');
+    end if;
   end if;
   drop trigger if exists zella_extra_line_invoice on public.billing_invoices;
   drop trigger if exists zella_extra_line_location on public.locations;

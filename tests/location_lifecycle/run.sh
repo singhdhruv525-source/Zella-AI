@@ -18,8 +18,10 @@ cron() { q "select count(*) from cron.job where jobname = 'zella_location_resume
 BEFORE=$(snapshot)
 apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
-apply $M && [ "$(snapshot)" = "$AFTER" ] && [ "$(cron)" = 1 ] && ok "applies again with no change; one scheduled resume job (ARC-5)" || bad "second apply: $(apply_err $M)"
-rollback $M && [ "$(snapshot)" = "$BEFORE" ] && [ "$(cron)" = 0 ] && ok "rollback restores everything exactly and removes the job" || bad "rollback: $(rollback_err $M)"
+apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change" || bad "second apply: $(apply_err $M)"
+[ "$(cron)" = 1 ] && ok "one scheduled resume job (ARC-5)" || bad "resume jobs after the second apply: $(cron), not 1"
+rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
+[ "$(cron)" = 0 ] && ok "the rollback removes the scheduled job" || bad "resume jobs after the rollback: $(cron), not 0"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 
@@ -39,8 +41,10 @@ pilot_on "$BA"
 [ "$(as "${U}06" "select public.zella_location_add('$BB', 'Elsewhere')")" = LOCATIONS_NOT_ENABLED ] && ok "another business still can't add (only the pilot)" || bad "other business add"
 
 # ---- add within the plan (LO9)
-q "select public.zella_location_setting_set(id, 'greeting', '\"Thanks for calling\"') from public.locations where business_id = '$BA'" > /dev/null 2>&1   # signed out: refused
 LMAIN=$(q "select id from public.locations where business_id = '$BA' and is_main")
+R=$(q "select public.zella_location_setting_set(id, 'greeting', '\"Thanks for calling\"') from public.locations where business_id = '$BA'" 2>&1)
+echo "$R" | grep -q 'ERROR: *NOT_ALLOWED' && [ "$(q "select count(*) from public.location_settings where location_id = '$LMAIN'")" = 0 ] \
+  && ok "a signed out settings write is refused (NOT_ALLOWED) and writes nothing" || bad "signed out write: $R"
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LMAIN', 'greeting', '\"Thanks for calling Acme\"')" > /dev/null
 R=$(as "${U}01" "select public.zella_location_add('$BA', 'Uptown', 'America/Chicago', '{\"line1\":\"5 Oak Ave\",\"city\":\"Chicago\"}', '$LMAIN')")
 LUP=$(echo "$R" | grep -oE '"location_id": "[0-9a-f-]+"' | grep -oE '[0-9a-f-]{36}')
@@ -52,6 +56,10 @@ LUP=$(echo "$R" | grep -oE '"location_id": "[0-9a-f-]+"' | grep -oE '[0-9a-f-]{3
 [ "$(as "${U}02" "select public.zella_location_add('$BA', 'uptown')")" = LOCATION_NAME_TAKEN ] && ok "names are unique in the business" || bad "dup"
 [ "$(as "${U}02" "select public.zella_location_add('$BA', 'Lakeside', 'Mars/Base')")" = INVALID_SETTING ] && [ "$(q "select count(*) from public.locations where name = 'Lakeside'")" = 0 ] \
   && ok "a bad time zone refuses the whole add; nothing is saved" || bad "bad tz"
+q "insert into public.location_requests (business_id, name, price_cents, reason, requested_by, requested_as) values ('$BA', 'Pier', 4900, 'Asked earlier', '${U}01', 'business_owner')" > /dev/null
+[ "$(as "${U}02" "select public.zella_location_add('$BA', 'pier')")/$(q "select count(*) from public.locations where business_id = '$BA' and lower(name) = 'pier'")" = "LOCATION_NAME_TAKEN/0" ] \
+  && ok "an included add can't take the name a pending paid request holds (LOCATION_NAME_TAKEN)" || bad "included add over pending request name"
+q "delete from public.location_requests where business_id = '$BA' and name = 'Pier'" > /dev/null
 LLK=$(as "${U}02" "select public.zella_location_add('$BA', 'Lakeside') ->> 'location_id'")
 [ -n "$LLK" ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.added' and business_id = '$BA'")" = 2 ] && ok "an admin adds the third included location; both adds audited" || bad "admin add $LLK"
 
@@ -69,6 +77,9 @@ RID2=$(as "${U}09" "select public.zella_location_add('$BA', 'Airport', null, nul
 [ "$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Approved')" aal1)" = APPROVER_REQUIRED ] && ok "the partner needs a two step sign in" || bad "partner mfa"
 [ "$(as "${U}01" "select public.zella_location_request_decide('$RID', true, 'ok')" aal2)" = APPROVER_REQUIRED ] && ok "the business owner can't approve their own paid extra" || bad "business owner approves"
 LHB=$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Approved for March') ->> 'location_id'" aal2)
+[ "$(as "${U}01" "select string_agg((i ->> 'is_extra'), ',' order by i ->> 'is_extra') from jsonb_array_elements(public.zella_locations_list('$BA') -> 'items') i where i ->> 'id' in ('$LHB', '$LMAIN')")" = "false,true" ] \
+  && ok "the locations list says which location is a paid extra (is_extra), with the same reads as before" || bad "list is_extra"
+[ "$(as "${U}06" "select public.zella_locations_list('$BA')")" = NOT_ALLOWED ] && ok "(another business still can't read the list)" || bad "list cross"
 [ "$(q "select status || '|' || is_extra from public.locations where id = '$LHB'")" = "setting_up|true" ] && ok "the partner approves: Harbor exists, marked extra, still setting up" || bad "approve $LHB"
 [ "$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'again')" aal2)" = NOT_REQUESTED ] && ok "a request is decided once" || bad "twice"
 [ "$(as "${U}07" "select public.zella_location_request_decide('$RID2', false, 'Not this one') ->> 'result'" aal2)" = rejected ] && [ "$(q "select count(*) from public.locations where name = 'Airport'")" = 0 ] \
@@ -76,6 +87,16 @@ LHB=$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Ap
 [ "$(q "select count(*) from public.audit_logs where action in ('location.extra_requested','location.extra_approved','location.extra_rejected')")" = 4 ] && ok "asking, approving and rejecting are audited" || bad "request audit"
 [ "$(as "${U}07" "select jsonb_array_length(public.zella_location_requests() -> 'items')" aal2)" = 0 ] && ok "the approvers' list is empty once both are decided" || bad "approver list"
 [ "$(as "${U}06" "select public.zella_location_requests('$BA')")" = NOT_ALLOWED ] && ok "another business can't read these requests" || bad "cross requests"
+OLDR=$(as "${U}01" "select public.zella_location_add('$BA', 'Marina', null, null, null, 'A fourth salon') ->> 'request_id'")
+q "update public.location_requests set created_at = now() - interval '9 days', expires_at = now() - interval '2 days' where id = '$OLDR'" > /dev/null
+NEWR=$(as "${U}01" "select public.zella_location_add('$BA', 'Marina', null, null, null, 'Asking again') ->> 'request_id'")
+[ -n "$(echo "$NEWR" | grep -E '^[0-9a-f-]{36}$')" ] && [ "$(q "select status from public.location_requests where id = '$OLDR'")" = expired ] \
+  && ok "an expired request frees its name: asking again works and the old one is recorded as expired" || bad "expired name: $NEWR"
+as "${U}07" "select public.zella_location_request_decide('$NEWR', false, 'Not now')" aal2 > /dev/null
+q "delete from public.platform_role_permissions where role = 'platform_operations' and permission = 'businesses.view'" > /dev/null
+[ "$(as "${U}09" "select public.zella_location_add('$BA', 'Pier', null, null, null, 'Owner asked by phone')" aal2)" = NOT_ALLOWED ] \
+  && ok "a platform admin with businesses.manage but not businesses.view can't add" || bad "manage only add"
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'businesses.view')" > /dev/null
 
 # ---- downgrade below the count (LO6)
 [ "$(plan "$BA" nova 1)" = LOCATION_COUNT_OVER_PLAN ] && ok "moving to Nova (3 at most) with 4 locations is refused" || bad "downgrade"
@@ -102,6 +123,10 @@ as "${U}02" "select public.zella_location_pause('$LLK', null, 'Flood')" > /dev/n
 as "${U}01" "select public.zella_location_make_main('$LUP')" > /dev/null
 [ "$(q "select string_agg(name, ',') from public.locations where business_id = '$BA' and is_main")" = "Uptown Chicago" ] && ok "make main moves the one main flag" || bad "make main"
 as "${U}01" "select public.zella_location_make_main('$LMAIN')" > /dev/null
+as "${U}01" "select public.zella_location_pause('$LMAIN', null, 'Renovation')" > /dev/null; as "${U}01" "select public.zella_location_pause('$LUP', null, 'Renovation')" > /dev/null
+[ "$(as "${U}01" "select public.zella_location_close('$LLK', 'Lakeside', 'Lease ended')")/$(q "select status from public.locations where id = '$LLK'")" = "ONLY_ACTIVE_LOCATION/active" ] \
+  && ok "the last answering location can't be closed while the others are paused" || bad "close last active"
+as "${U}01" "select public.zella_location_resume('$LMAIN')" > /dev/null; as "${U}01" "select public.zella_location_resume('$LUP')" > /dev/null
 
 # ---- close (LO9, LO13, SEC-18)
 q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550142', 'active', '$LLK')" > /dev/null
@@ -117,7 +142,23 @@ q "update public.callbacks set status = 'completed' where location_id = '$LLK'" 
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LLK']::uuid[])" > /dev/null
 [ "$(as "${U}01" "select public.zella_location_close('$LLK', 'Lakeside', 'Lease ended')")" = MEMBERS_ONLY_HERE ] && ok "people who work only there are given another location or removed first" || bad "members"
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LLK','$LUP']::uuid[])" > /dev/null
-R=$(as "${U}01" "select public.zella_location_close('$LLK', 'Lakeside', 'Lease ended') ->> 'numbers_held'")
+# a limit saved while the close is running: the setter waits for the close, then sees the location closed (never a limit on a closed location)
+MMA=$(q "select id from public.business_members where business_id = '$BA' and user_id = '${U}03'")
+claims() { echo "select set_config('request.jwt.claims', json_build_object('sub','$1','role','authenticated','aal','aal1')::text, true)"; }
+TMPD=$(mktemp -d)
+( PGAPPNAME=zclose1 "${P[@]}" -c "begin" -c "$(claims "${U}01")" -c "set local role authenticated" \
+    -c "select public.zella_location_close('$LLK', 'Lakeside', 'Lease ended') ->> 'numbers_held'" -c "select pg_sleep(4)" -c "commit" > "$TMPD/c1" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zclose1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+[ "$UP" = yes ] && ( PGAPPNAME=zclose2 "${P[@]}" -c "begin" -c "$(claims "${U}02")" -c "set local role authenticated" \
+    -c "select public.zella_member_locations_set('$MMA', array['$LLK']::uuid[])" -c "commit" > "$TMPD/c2" 2>&1 ) &
+WAITED=no
+for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zclose2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done
+wait
+R=$(grep -m1 -xE '[0-9]+' "$TMPD/c1")
+[ "$WAITED" = yes ] && grep -q LOCATION_NOT_IN_BUSINESS "$TMPD/c2" && [ "$(q "select count(*) from public.member_locations where member_id = '$MMA'")" = 0 ] \
+  && ok "a limit saved while the location is closing waits for the close, then is refused (LOCATION_NOT_IN_BUSINESS): no limit points at a closed location" \
+  || bad "limit during close: waited $WAITED; $(grep -m1 -E 'ERROR|^\{' "$TMPD/c2"); $(q "select count(*) from public.member_locations where member_id = '$MMA'") limits"
+rm -rf "$TMPD"
 [ "$R" = 1 ] && [ "$(q "select status from public.locations where id = '$LLK'")" = closed ] && ok "the owner closes Lakeside; its number is held" || bad "close: $R"
 [ "$(q "select string_agg(location_id::text, ',') from public.member_locations where member_id = '$MSA'")" = "$LUP" ] && ok "the closed location leaves people's limits" || bad "limits after close"
 [ "$(as "${U}01" "select public.zella_location_rename('$LLK', 'Back')")" = LOCATION_CLOSED ] && ok "a closed location stays as history, read only" || bad "closed rename"
@@ -128,13 +169,16 @@ q "update public.location_number_holds set held_until = now() - interval '1 minu
 [ "$(as "${U}01" "select public.zella_location_number_holds('$BA') -> 'items' -> 0 ->> 'status'")" = decision_due ] && ok "after 30 days it shows as a decision for the business owner" || bad "due"
 [ "$(as "${U}02" "select public.zella_location_number_decide('$HID', 'keep', null)")" = NOT_ALLOWED ] && ok "an admin can't decide it (the business owner chooses)" || bad "admin decide"
 [ "$(as "${U}01" "select public.zella_location_number_decide('$HID', 'move', '$(q "select id from public.locations where business_id = '$BB'")')")" = LOCATION_NOT_IN_BUSINESS ] && ok "a number can't be moved to another business's location here (R4 is separate)" || bad "cross move"
+[ "$(as "${U}01" "select public.zella_location_number_decide('$HID', null, null)")/$(q "select status from public.location_number_holds where id = '$HID'")" = "BAD_CHOICE/held" ] \
+  && ok "no choice is refused (BAD_CHOICE), never read as a release" || bad "null choice"
 as "${U}01" "select public.zella_location_number_decide('$HID', 'keep', null)" > /dev/null
 [ "$(q "select location_id from public.business_phone_numbers where e164 = '+15555550142'")" = "$LMAIN" ] && ok "keep: the number moves to the main location" || bad "keep"
 
 # ---- extra days, metered only (LO5)
 q "update public.locations set status = 'active', went_live_at = now() - interval '10 days' where id = '$LHB'; select public.zella_location_extra_open('$LHB');
    update public.location_extra_periods set starts_at = now() - interval '10 days' where location_id = '$LHB'" > /dev/null
-[ "$(as "${U}01" "select public.zella_location_extra_days('$BA', (now() - interval '30 days')::date, now()::date) -> 'items' -> 0 ->> 'days'")" = 11 ] && ok "an extra live for 10 days counts 11 calendar days so far, by the day (LO5)" || bad "days"
+NYD="(now() at time zone 'America/New_York')::date"   # the billing dates on the business's clock, whatever the session's
+[ "$(as "${U}01" "select public.zella_location_extra_days('$BA', $NYD - 30, $NYD) -> 'items' -> 0 ->> 'days'")" = 11 ] && ok "an extra live for 10 days counts 11 calendar days so far, by the day (LO5)" || bad "days"
 [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', now()::date, now()::date) ->> 'charged'")" = false ] && ok "it is metered only: nothing is charged (payments off)" || bad "charged"
 [ "$(as "${U}02" "select public.zella_location_extra_days('$BA', now()::date, now()::date)")" = NOT_ALLOWED ] && ok "a business admin can't read billing days (TEN-9)" || bad "admin days"
 # AA18: a paused location still counts against the plan and still bills
@@ -143,16 +187,19 @@ as "${U}01" "select public.zella_location_pause('$LHB', null, 'Closed for repair
 [ "$(q "select status from public.locations where id = '$LHB'")" = paused ] && [ "$(al "${U}01" "$BA" used)" = "$U0" ] \
   && ok "AA18: pausing the paid extra leaves the count unchanged ($U0 used): a paused location counts against the plan" || bad "AA18 count"
 [ "$(q "select count(*) from public.location_extra_periods where location_id = '$LHB' and ends_at is null")" = 1 ] \
-  && [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', (now() - interval '30 days')::date, now()::date) -> 'items' -> 0 ->> 'days'")" = 11 ] \
+  && [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', $NYD - 30, $NYD) -> 'items' -> 0 ->> 'days'")" = 11 ] \
   && ok "AA18: while paused its metered days keep running (still billed)" || bad "AA18 billing"
 as "${U}01" "select public.zella_location_resume('$LHB')" > /dev/null
 R=$(as "${U}01" "select public.zella_location_close('$LHB', 'Harbor', 'Did not work out') ->> 'extra_ends_at'")
 [ -n "$R" ] && [ "$(q "select ends_at > now() from public.location_extra_periods where location_id = '$LHB'")" = t ] && ok "closing an extra ends its days at the end of the period, not today (LO5)" || bad "extra end: $R"
 
 # ---- structure
-[ "$(q "select count(*) from pg_class where relname in ('location_requests','location_number_holds','location_extra_periods') and relrowsecurity")" = 3 ] && ok "row security on the three new tables, no client grants" || bad "rls"
+[ "$(q "select count(*) from pg_class where relname in ('location_requests','location_number_holds','location_extra_periods') and relrowsecurity")" = 3 ] \
+  && [ "$(q "select count(*) from (values ('anon'), ('authenticated')) r(r), (values ('public.location_requests'), ('public.location_number_holds'), ('public.location_extra_periods')) t(t),
+              (values ('select'), ('insert'), ('update'), ('delete')) p(p) where has_table_privilege(r, t, p)")" = 0 ] \
+  && ok "row security on the three new tables, no client grants (no table privilege for signed out or signed in users)" || bad "rls or grants"
 [ "$(q "select count(*) from pg_proc where proname ~ '^zella_location' and has_function_privilege('anon', oid, 'execute')")" = 0 ] && ok "signed out callers run nothing" || bad "anon"
 [ "$(q "select count(*) from pg_proc where proname in ('zella_location_create','zella_location_extra_open','zella_location_resume_due','zella_location_limits','zella_location_plan_guard_trg') and has_function_privilege('authenticated', oid, 'execute')")" = 0 ] \
   && ok "the helpers and the job are server only (SEC-7)" || bad "server only"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once requests, holds or extra days exist (DB-4)" || bad "rollback not blocked"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once requests, holds or extra days exist (DB-4)" || bad "rollback not blocked"
 loc_done

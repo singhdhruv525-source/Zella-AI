@@ -47,7 +47,7 @@ SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_
 # ---- without its source each file refuses clearly and changes nothing (DB-3)
 S0=$(snapshot); refused=0
 for M in "${SOURCED[@]}"; do
-  e=$(apply_err $M); if grep -q VERSION_MISMATCH <<< "$e" && [ "$(snapshot)" = "$S0" ]; then refused=$((refused + 1)); else bad "$M without its source: $e"; fi
+  apply $M; e=$(apply_err $M); if grep -q VERSION_MISMATCH <<< "$e" && [ "$(snapshot)" = "$S0" ]; then refused=$((refused + 1)); else bad "$M without its source: $e"; fi
 done
 [ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
@@ -364,14 +364,14 @@ for M in "${EMAILS[@]}"; do rollback $M || bad "rollback $M: $(rollback_err $M)"
 [ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ('public.emergency_ack_alerts'::regclass, 'public.number_moves'::regclass, 'public.texting_registrations'::regclass, 'public.business_industry_updates'::regclass, 'public.business_industry_update_reminders'::regclass, 'public.industry_safety_applications'::regclass, 'public.business_texting_pauses'::regclass)")" = 0 ] \
   && [ -z "$(q "select 1 from pg_proc where proname = 'zella_claim_platform_emails' and prosrc like '%withdrawn: the emergency%'")" ] \
   && ok "the ${#EMAILS[@]} email rollbacks run with emails queued, keep every queued email, remove every trigger and restore the outbox claim" || bad "rollback with emails"
-[ "$(rollback_err zella_texting_pause)/$(rollback_err zella_support_access)/$(rollback_err zella_ownership_transfer)" = "ROLLBACK_BLOCKED/ROLLBACK_BLOCKED/ROLLBACK_BLOCKED" ] \
+[ "$(rollback_try zella_texting_pause)/$(rollback_try zella_support_access)/$(rollback_try zella_ownership_transfer)" = "ROLLBACK_BLOCKED/ROLLBACK_BLOCKED/ROLLBACK_BLOCKED" ] \
   && ok "the pause, support access and ownership transfer rollbacks refuse once they hold records (roll forward)" || bad "feature rollbacks"
 # a record written while the rollback runs: the rollback waits for it and refuses, nothing is dropped (the tables are
 # emptied first so the check would otherwise pass)
 q "delete from public.business_texting_pauses; delete from public.support_access_grants; delete from public.ownership_transfers" > /dev/null
 race() { # migration table insert
   "${P[@]}" -c "begin; $3; select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-  sleep 0.5; local e; e=$(rollback_err $1); wait
+  sleep 0.5; local e; e=$(rollback_try $1); wait
   echo "$e/$(q "select count(*) from public.$2" 2>&1 | head -1)"
 }
 [ "$(race zella_texting_pause business_texting_pauses "insert into public.business_texting_pauses (business_id, note) values ('$BA', 'Race test pause')")" = "ROLLBACK_BLOCKED/1" ] \

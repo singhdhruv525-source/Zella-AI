@@ -28,8 +28,8 @@ declare s text;
 
   }';
   owned constant jsonb := '{
-    "public.zella_purge_notice_claim(integer)": "3ef3f3984b7620382efc6f5c5cf3d084",
-    "public.zella_purge_notice_finish(uuid,uuid,boolean,text,text)": "e4b6c610d7fb6d5839b06eb0b99a65b2",
+    "public.zella_purge_notice_claim(integer)": "d178b0831afcff38dd3419ff9a74ce99",
+    "public.zella_purge_notice_finish(uuid,uuid,boolean,text,text)": "1fb2b89571ace7ab8c5ea495102e4aa5",
     "public.zella_purge_notice_trg()": "15dd2703b553cc40189873fbad623af8"
   }';
 begin
@@ -91,26 +91,42 @@ end $$;
 drop trigger if exists zella_purge_notice on public.retention_purge_runs;
 create trigger zella_purge_notice after update of status on public.retention_purge_runs for each row execute function public.zella_purge_notice_trg();
 
+-- A claim whose worker never reported back (its lease of 10 minutes ran out) counts as a failed try: claimed again
+-- while tries remain, given up (address erased, alerted) at the fifth, so a notice is never handed out without end.
 create or replace function public.zella_purge_notice_claim(p_limit integer default 20)
 returns table (id uuid, to_email text, data jsonb, claim_token uuid)
 language plpgsql security definer set search_path = public as $$
+declare v_gone integer;
 begin
   if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'email_live'), false) then
-    update public.business_purge_notices n set status = 'dry_run', to_email = null, data = '{}'::jsonb, claim_token = null, finished_at = now()
+    update public.business_purge_notices n set status = 'dry_run', to_email = null, data = '{}'::jsonb, claim_token = null, last_error = null, finished_at = now()
      where n.status in ('pending', 'claimed');
     return;
+  end if;
+  update public.business_purge_notices n set status = 'failed', to_email = null, data = '{}'::jsonb, claim_token = null, attempts = n.attempts + 1,
+         last_error = 'LEASE_EXPIRED', finished_at = now()
+   where n.status = 'claimed' and n.claimed_at < now() - interval '10 minutes' and n.attempts + 1 >= 5;
+  get diagnostics v_gone = row_count;
+  if v_gone > 0 then
+    perform public.zella_platform_alert('business_email_failed', 'A data deletion notice was not delivered', 'M18 gave up after 5 tries; its address is erased', 'warning', null, 'purge_notice');
   end if;
   return query
   with due as (select n.id from public.business_purge_notices n
                 where (n.status = 'pending' and n.next_attempt_at <= now()) or (n.status = 'claimed' and n.claimed_at < now() - interval '10 minutes')
                 order by n.created_at limit greatest(1, least(coalesce(p_limit, 20), 50)) for update skip locked)
-  update public.business_purge_notices n set status = 'claimed', claimed_at = now(), claim_token = gen_random_uuid() from due where n.id = due.id
+  update public.business_purge_notices n set status = 'claimed', claimed_at = now(), claim_token = gen_random_uuid(),
+         attempts = n.attempts + (n.status = 'claimed')::int, last_error = case when n.status = 'claimed' then 'LEASE_EXPIRED' else n.last_error end
+    from due where n.id = due.id
   returning n.id, n.to_email, n.data, n.claim_token;
 end $$;
 
 create or replace function public.zella_purge_notice_finish(p_id uuid, p_claim_token uuid, p_ok boolean, p_provider_id text, p_error text)
 returns text language plpgsql security definer set search_path = public as $$
 declare n public.business_purge_notices;
+  -- a fixed code only (HTTP_500, SEND_FAILED, MISSING_FIELD:M18:date): provider text can carry the address this
+  -- notice erases, so anything else is kept as SEND_FAILED
+  v_code text := case when p_error is null then null
+                      when length(p_error) <= 60 and p_error ~ '^[A-Z][A-Z0-9_]*(:[A-Za-z0-9_]+)*$' then p_error else 'SEND_FAILED' end;
 begin
   select * into n from public.business_purge_notices where id = p_id for update;
   if n.id is null or n.status <> 'claimed' or n.claim_token is distinct from p_claim_token then return 'stale'; end if;
@@ -120,11 +136,11 @@ begin
     return 'sent';
   elsif n.attempts + 1 >= 5 then
     update public.business_purge_notices set status = 'failed', to_email = null, data = '{}'::jsonb, claim_token = null, attempts = attempts + 1,
-           last_error = left(p_error, 300), finished_at = now() where id = n.id;
+           last_error = v_code, finished_at = now() where id = n.id;
     perform public.zella_platform_alert('business_email_failed', 'A data deletion notice was not delivered', 'M18 gave up after 5 tries; its address is erased', 'warning', null, 'purge_notice');
     return 'failed';
   end if;
-  update public.business_purge_notices set status = 'pending', claim_token = null, attempts = attempts + 1, last_error = left(p_error, 300),
+  update public.business_purge_notices set status = 'pending', claim_token = null, attempts = attempts + 1, last_error = v_code,
          next_attempt_at = now() + make_interval(mins => (n.attempts + 1) * (n.attempts + 1)) where id = n.id;
   return 'retry';
 end $$;

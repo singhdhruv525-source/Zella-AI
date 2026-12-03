@@ -6,6 +6,7 @@
 // a dependency of the app: run it by hand after changing an icon, then commit the PNGs with this file (REL-10).
 //   node scripts/email-icons.mjs [path to playwright]
 import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { ICONS, TONES } from "../supabase/functions/_shared/businessEmails.js";
 
@@ -46,7 +47,7 @@ const P = {
   list:'<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   star:'<path d="M12 2l3 7 7 .3-5.5 4.7 2 7-6.5-4-6.5 4 2-7L2 9.3 9 9z"/>',
 };
-const OUT = new URL("../public/brand/email/", import.meta.url).pathname;
+const OUT = fileURLToPath(new URL("../public/brand/email/", import.meta.url));   // decoded: a space in the path stays a space
 const colors = { ...Object.fromEntries(Object.entries(TONES).map(([k, t]) => [k, t.fg])), neutral: "#6C6660" };
 const missing = ICONS.filter((n) => !P[n]);
 if (missing.length) { console.error("no drawing for", missing.join(", ")); process.exit(1); }

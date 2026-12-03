@@ -104,12 +104,15 @@ export function renderDocument(doc, o = {}) {
       + `${after ? `<div class="g"><span>Monthly from your next bill (USD)</span><span>${after}</span></div>` : ""}</div>`
       + `<div class="box"><b>Where the amounts come from</b>The amount charged now is the paid invoice's, from our payment provider. Monthly amounts are your plan's prices.</div>`;
   } else {
+    // each held number with its own date (one line per number); a document made before the list has one number
+    const holds = Array.isArray(f.holds) && f.holds.length ? f.holds.filter((h) => h && h.phone) : f.phone ? [{ phone: f.phone, holdUntil: f.holdUntil }] : [];
+    const heldText = holds.length > 1 ? `${holds.length} numbers held until the dates below` : holds[0]?.holdUntil ? `Number held until ${tx(holds[0].holdUntil)}` : "";
     meta = biz + from + row("Requested", f.requestedBy ? `By ${f.requestedBy}` : null) + status(f.change === "closed" ? "Closed" : "Changed", "heads", [f.effective ? `Takes effect ${f.effective}` : null, `Change reference ${doc.ref}`]);
     body = `<h2>What changes</h2><div class="na"><div><small>Now</small><b>${tx(f.location)} open</b>${f.phone ? `<small>Answers on ${tx(f.phone)}</small>` : ""}</div><span style="text-align:center">&rarr;</span>`
-      + `<div class="after"><small>After</small><b>${tx(f.location)} closed</b><small>Its history stays in Zella&nbsp;Voice</small>${f.holdUntil ? `<small>Number held until ${tx(f.holdUntil)}</small>` : ""}</div></div>`
+      + `<div class="after"><small>After</small><b>${tx(f.location)} closed</b><small>Its history stays in Zella&nbsp;Voice</small>${heldText ? `<small>${heldText}</small>` : ""}</div></div>`
       + `<h2>Effect on billing</h2><table><tr><th>Item</th><th>Change</th><th class="r">Monthly</th></tr>`
       + (money(f.monthlyEndingCents) ? `<tr><td>${tx(f.location)}<small>A paid extra</small></td><td>Ends at the end of this billing period</td><td class="r">${money(f.monthlyEndingCents)}</td></tr>` : `<tr><td>${tx(f.location)}<small>Included in your plan</small></td><td>No change</td><td class="r">$0.00</td></tr>`)
-      + (f.phone ? `<tr><td>${tx(f.phone)}<small>Held at no charge</small></td><td>${f.holdUntil ? `Released ${tx(f.holdUntil)} unless you keep it` : "Held for you"}</td><td class="r">$0.00</td></tr>` : "")
+      + holds.map((h) => `<tr><td>${tx(h.phone)}<small>Held at no charge</small></td><td>${h.holdUntil ? `Released ${tx(h.holdUntil)} unless you keep it` : "Held for you"}</td><td class="r">$0.00</td></tr>`).join("")
       + `</table><div class="tot"><div class="g"><span>Charged by this change (USD)</span><span>${tx(money(f.chargedCents) ?? "$0.00")}</span></div></div>`
       + `<div class="box"><b>This isn't an invoice.</b>Nothing is charged by this change.</div>`;
   }

@@ -9,27 +9,27 @@ do $$
 declare s text; d text;
   owned constant jsonb := '{
     "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "f9d61af903511d6b1ba281d578fde579",
-    "public.zella_email_call_route_trg()": "5cb83c8a959429aa7e34c5782f09b03b",
+    "public.zella_email_call_route_trg()": "109088e00f5ee79a96f92d1eba7e9214",
     "public.zella_email_default_voice()": "1e39de956c94c595c33eae826584301a",
-    "public.zella_email_default_voice_trg()": "3f0e29da09023e8b8c6eddf401633c8e",
-    "public.zella_email_export_trg()": "3e01eac5c667eea5ba55faee67e16306",
-    "public.zella_email_failed(uuid,text)": "4b9f74e48b964acb32c70521abc36b76",
-    "public.zella_email_invitation_trg()": "04cc67452adf92f976edfe42973891ed",
+    "public.zella_email_default_voice_trg()": "7d94a29cd7f5bdc441a77c13bb04236f",
+    "public.zella_email_export_trg()": "5adfddb0f99bc84787294f3e2acc15d2",
+    "public.zella_email_failed(uuid,text)": "aaf2be8ae5ee650766ba380a3bfd5d1a",
+    "public.zella_email_invitation_trg()": "78f3fd8fa2bcab490a2c287dc0a73e6f",
     "public.zella_email_language_words(text,text[])": "0ca6f8094ddd96d0c9ab781bf20f5643",
-    "public.zella_email_languages_trg()": "222b7dd23e60aca76b91a70793b410d5",
-    "public.zella_email_message_only_trg()": "24ed8794b37b7ab5582846aa611c65ca",
+    "public.zella_email_languages_trg()": "7e9333ec383952727aab024bc6944c60",
+    "public.zella_email_message_only_trg()": "4b6fc4b408c41045500f986abdcebdd9",
     "public.zella_email_number_words(text)": "5497ab89c4f02f7bb38d71870f61678d",
     "public.zella_email_people(uuid,text[],uuid)": "f9585a8782e2d3c79a52c91cc8171369",
     "public.zella_email_person(uuid,uuid)": "1389000654134a53a974a1b178cb5c86",
-    "public.zella_email_privacy_due_sweep()": "469e266291143283a360e026eda1b2f9",
-    "public.zella_email_reserve_trg()": "bd01d23d89e03cb710a0015f69ac8c37",
-    "public.zella_email_role_trg()": "2936046ef8d0384ae9ae9de1081d6467",
-    "public.zella_email_suspension_trg()": "077fa02fef926757a980842c30f6c541",
+    "public.zella_email_privacy_due_sweep()": "9a1b28ba0c8783e17ce834c3166e86e3",
+    "public.zella_email_reserve_trg()": "72780db58b69622db6d67c1eaaa01103",
+    "public.zella_email_role_trg()": "6dee1617ab1a9aaf24ad2062c7f80f31",
+    "public.zella_email_suspension_trg()": "b3850e20d65ec7b418300c8a44551d41",
     "public.zella_email_voice_name(text)": "68c0c678f54bf78cfcbc02e20c45f5e7",
-    "public.zella_email_voice_trg()": "2ecb47143e7ba2f78032fcde354e80d5"
+    "public.zella_email_voice_trg()": "fa29fa89bb7bd4b9c1691087907916ce"
   }';
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "5a9946a4974ae200a65871512d2deffd"],
+    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "8705c191863c611c4ac57c44e7d7044d"],
     "public.zella_billing_usage_email_trg()": ["e7b79085e5a2c83f7079b4b31757cc0e", "db3070b256f56b76628f714a52f79b95"],
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
@@ -46,8 +46,10 @@ begin
     d := md5(pg_get_functiondef(s::regprocedure));
     if d <> known -> s ->> 0 and d <> known -> s ->> 1 then raise exception 'ROLLBACK_DRIFT: % is not a known version', s; end if;
   end loop;
-  if exists (select 1 from pg_namespace where nspname = 'cron') and exists (select 1 from cron.job where jobname = 'zella_email_privacy_due_sweep') then
-    perform cron.unschedule('zella_email_privacy_due_sweep');
+  if to_regclass('cron.job') is not null then   -- read cron.job only once it is known to exist
+    if exists (select 1 from cron.job where jobname = 'zella_email_privacy_due_sweep') then
+      perform cron.unschedule('zella_email_privacy_due_sweep');
+    end if;
   end if;
   drop trigger if exists zella_email_message_only on public.business_message_only;
   drop trigger if exists zella_email_suspension on public.businesses;

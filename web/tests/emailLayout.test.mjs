@@ -3,6 +3,7 @@
 // carries customer details, the dark mode classes and the Outlook wrapper are there, each email stays under 100 KB,
 // dates are American, "Zella Voice" is never split, nothing claims an attachment, and a snapshot per catalogue entry.
 //   cd web && node --test tests/emailLayout.test.mjs          (UPDATE_SNAPSHOTS=1 to rewrite the snapshot file)
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -134,6 +135,17 @@ test("usage alerts at 80% and 100% for minutes, texts and emails (BIL-5), and th
   assert.equal(shared.emailByCode("U1").mandatory, false);
 });
 
+test("a completed change reads before and now; a scheduled change reads now and after", () => {
+  for (const c of ["P5", "P6", "P9", "P10", "P14", "M5", "M24"]) {
+    const r = renderEmail(c);
+    assert.match(r.text, /What changed\n\* [^\n]*: was [^\n]*, now /, c);
+    assert.doesNotMatch(r.text, /What changed\n\* [^\n]*: now [^\n]*, after /, c);
+    assert.match(r.html, />Before</, c);
+  }
+  assert.match(renderEmail("P5").text, /New bookings: was On, now Off/);
+  for (const c of ["B4"]) assert.match(renderEmail(c).text, /: now [^\n]*, after /, c);
+});
+
 test("the admin preview renders exactly what the sender renders", () => {
   assert.equal(preview.renderEmail, renderEmail);
   assert.equal(preview.EMAILS, EMAILS);
@@ -146,7 +158,9 @@ test("a snapshot per catalogue entry, rendered with the sample data", () => {
     const r = renderEmail(e.code);
     return [e.code, { subject: r.subject, preheader: r.preheader, text: r.text, html: createHash("sha256").update(r.html).digest("hex") }];
   }));
-  if (process.env.UPDATE_SNAPSHOTS === "1" || !existsSync(file)) writeFileSync(file, JSON.stringify(now, null, 1) + "\n");
+  // the committed baseline is required: only an explicit update writes it (a missing file never passes against itself)
+  if (process.env.UPDATE_SNAPSHOTS === "1") writeFileSync(file, JSON.stringify(now, null, 1) + "\n");
+  else assert.ok(existsSync(file), `missing snapshot ${fileURLToPath(file)}: run with UPDATE_SNAPSHOTS=1 and review the diff`);
   const saved = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(Object.keys(saved).sort(), Object.keys(now).sort(), "the catalogue's codes changed: run with UPDATE_SNAPSHOTS=1 and review the diff");
   for (const code of Object.keys(now)) assert.deepEqual(now[code], saved[code], `${code} changed: run with UPDATE_SNAPSHOTS=1 and review the diff`);

@@ -13,7 +13,10 @@ are links to a printable page (`/documents`), never attachments.
 
 1. The server renders it (`renderEmail(code, values)`) and queues it with `zella_queue_platform_email`, keyed
    `email:<code>:<object id>:<occurrence>`, unique per business. The same key again changes nothing, so an email is
-   never sent twice.
+   never sent twice. Billing, location and number emails and the Must emails come in one step earlier: the database
+   stores an intent in `billing_email_intents` (its facts, who it is for), and the worker renders it into the outbox.
+   An intent missing a fact the email needs, or with no one to send it to, stays there as `held` with its error and
+   gets no outbox row, so a held notice is found in `billing_email_intents`, not in `platform_emails`.
 2. The sender claims due emails (`zella_claim_platform_emails`). While `email_live` is off, they are marked test mode
    (`dry_run`) and nothing is handed out.
 3. The sender sends with `<business_id>:<key>` as the provider's idempotency key (unique across businesses) and reports back (`zella_finish_platform_email`)
@@ -122,7 +125,9 @@ business's people only. "Waiting" in the name: the event's own function isn't on
 point (`zella_business_email`) are ready. M1, M6, M8 to M13, M22 and M23 are now built (next section, owner decisions
 AA31 to AA34); M14 (impersonation) stays not built (C5). M7, M19, M20 and M26 of the email review are P16, E14,
 E15 and D5. M18 is queued by the purge itself, just before the delete, in its own small queue that keeps the address
-only until it is sent (`sql/zella_email_purge_notice.sql`, AA29). The footer's legal line is "Zella Voice LLC", with
+only until the notice is finished (`sql/zella_email_purge_notice.sql`, AA29): sent, recorded as a dry run (while
+`email_live` is off the claim clears the address and sends nothing) or failed for good (after 5 tries, a claim that ran out of
+time counting as one). The footer's legal line is "Zella Voice LLC", with
 the postal address once it is set (AA30).
 
 | Code | Email | Sent when | Can be switched off |

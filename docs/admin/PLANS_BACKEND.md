@@ -113,6 +113,8 @@ Their limits apply only to a business with no plan of its own. `last_changed_by`
 - Order: active, waiting for approval, scheduled, paused, draft, expired, archived; newest change first within each.
 - `totals` are for the search and type, before the status filter. `percent_off_bp` is basis points (1500 = 15%).
 - `businesses` counts businesses with any redemption; `businesses_holding` those with a pending or confirmed one.
+- `discount_confirmed.amount_minor` sums confirmed redemptions; it is `null` when any confirmed redemption has no worked
+  out amount (never a partial sum), and `0` when none is confirmed.
 - `last_changed_by` is the newest admin change; a business's own claim never shows here. It is `null` when none.
 - Never returned: internal notes, eligibility rules, redemption idempotency keys.
 - Offer currency is lowercase `usd` as stored; upper-case it for display.

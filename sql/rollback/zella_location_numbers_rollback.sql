@@ -1,16 +1,18 @@
--- Rollback of sql/zella_location_numbers.sql: puts zella_location_go_live_steps back exactly as archived, drops the two
--- triggers, the five functions and location_number_choices.
+-- Rollback of sql/zella_location_numbers.sql: puts zella_location_go_live_steps back exactly as archived, drops the four
+-- triggers, the seven functions, the choice_revision column on location_test_calls and location_number_choices.
 -- Refuses, changing nothing: ROLLBACK_DRIFT (a function changed since, or the archive is missing); ROLLBACK_BLOCKED (a
 -- location's number choice is recorded: customer data, DB-4). Number orders are never touched. Safe to run twice.
 begin;
 do $$
 declare f record; d text; a text; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_number_choose(uuid,text,text,text)": "90e4bc279a97d6118279488c18d4a635",
+    "public.zella_location_number_choose(uuid,text,text,text)": "42c29de40619505ae8ef4e87d484174e",
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
-    "public.zella_location_number_order(uuid,text,text,uuid)": "6d7a0a3be00f6bd369fefe4440227e97",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "9d0bb69d1384bcdba0c49fd95d911a02",
     "public.zella_location_chosen_number_trg()": "be23cadf5e9943a9f9d40d3b0bafaef9",
-    "public.zella_location_forward_verified_trg()": "6470f5c0c87bc45877eecb84b868588b"
+    "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
+    "public.zella_location_choice_revision_trg()": "02d923f5f015cb16cf3d6442bdb9c7ca",
+    "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
   }';
 begin
   if to_regclass('public.location_email_intents') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_emails.sql first'; end if;
@@ -20,6 +22,8 @@ begin
     end if;
   end loop;
   if to_regclass('public.location_number_choices') is null then return; end if;
+  -- held to commit: no choice is saved and no trigger fires between the check and the drops
+  lock table public.business_phone_numbers, public.location_test_calls, public.location_number_choices in access exclusive mode;
   execute 'select exists (select 1 from public.location_number_choices)' into v;
   if v then raise exception 'ROLLBACK_BLOCKED: a location''s number choice is recorded'; end if;
   d := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
@@ -33,6 +37,13 @@ begin
   delete from public.zella_function_archive where migration = 'zella_location_numbers';
 end $$;
 drop trigger if exists zella_location_forward_verified on public.location_test_calls;
+drop trigger if exists zella_location_test_call_choice on public.location_test_calls;
+drop trigger if exists zella_location_choice_revision on public.location_number_choices;
+drop function if exists public.zella_location_test_call_choice_trg();
+drop function if exists public.zella_location_choice_revision_trg();
+do $$ begin
+  if to_regclass('public.location_test_calls') is not null then alter table public.location_test_calls drop column if exists choice_revision; end if;
+end $$;
 drop trigger if exists zella_location_chosen_number on public.business_phone_numbers;
 drop function if exists public.zella_location_forward_verified_trg();
 drop function if exists public.zella_location_chosen_number_trg();

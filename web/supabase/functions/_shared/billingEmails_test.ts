@@ -65,6 +65,31 @@ Deno.test("with no card on file the billing emails say so in their own words, ne
   assert(withCard.text.includes("Card: Visa ending 4242"));
 });
 
+Deno.test("with no card known, A3 and B1 ask for a card instead of promising a charge (BILLING_EMAILS A3, B1)", () => {
+  for (const [code, f] of [["A3", { amount: "$299.00", trialEnd: "Feb 1, 2027" }], ["B1", { amount: "$299.00", renewDate: "Feb 1, 2027" }]] as const) {
+    const m = render(code, { hasCard: false, ...f });
+    assert(/Add a card/.test(m.text), `${code} asks for a card: ${m.text}`);
+    assert(!/we will charge|Nothing to do|saved card|card you saved/i.test(m.text), `${code} promises no charge: ${m.text}`);
+    const card = render(code, { hasCard: true, card: "4242", cardBrand: "Visa", ...f });
+    assert(/we will charge your Visa ending 4242/.test(card.text), `${code} with a card: ${card.text}`);
+  }
+  // auto-debit off keeps the invoice wording
+  assert(/we will email your invoice/.test(render("B1", { hasCard: false, autoPayOn: false, amount: "$299.00", renewDate: "Feb 1, 2027" }).text));
+});
+
+Deno.test("C1 links this invoice's own PDF when Stripe gave one, and offers no PDF link otherwise", () => {
+  const f = { hasCard: true, card: "4242", cardBrand: "Visa", invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
+  assert(render("C1", { ...f, pdfUrl: "https://pay.stripe.com/invoice/x/pdf" }).text.includes("Invoice PDF: https://pay.stripe.com/invoice/x/pdf"));
+  assert(!/Invoice PDF/.test(render("C1", f).text.replace("The invoice PDF is Stripe's", "")));
+});
+
+Deno.test("the 80% notices say appointment messages continue only from a small reserve, never that they always go out", () => {
+  for (const code of ["U1", "U3"]) {
+    const m = render(code, { used: 81, included: 100, renewDate: "Feb 1, 2027" });
+    assert(/small reserve/.test(m.text) && !/always go out/.test(m.text), `${code}: ${m.text}`);
+  }
+});
+
 Deno.test("A1 never claims an attachment; D1 gives the bank's reason and a retry date only when there is one", () => {
   const a1 = render("A1", { amount: "$299.00", period: "Jan 1 to Jan 31, 2027" });
   assert(!/attached/.test(a1.text) && /View your receipt/.test(a1.text));

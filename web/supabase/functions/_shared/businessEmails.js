@@ -234,14 +234,14 @@ export const EMAILS = [
     preheader: "Calls are still answered. Callers hear it's closed for now and can leave a message.", headline: `${d.location} is paused`,
     summary: { text: `Calls to ${d.location} are still answered. Callers hear it is closed for now and can leave a message, and no new bookings are taken there.`,
       tiles: [["Paused by", d.changedBy], ["Resumes", has(d, "resumeDate") ? d.resumeDate : "When you resume it", null, true]] },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [[`Calls to ${d.location}`, "Answered and booked", "Answered as closed", "Messages are taken"], ["New bookings", "On", "Off"]] },
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[`Calls to ${d.location}`, "Answered and booked", "Answered as closed", "Messages are taken"], ["New bookings", "On", "Off"]] },
       rows("Still the same", [["cal", "Bookings already made", "Kept. Their reminders still go out."]])],
     button: [`Resume ${d.location} now`, L(d, "/settings/locations")], footer: LOC_FOOT })),
   e("P6", "locations", "Location resumed", "a paused location is resumed", M, (d) => ({
     tone: "good", icon: "refresh", label: "Open again", where: `Location: ${d.location}`, subject: `${d.location} is open again`,
     preheader: `Taking calls and bookings as usual since ${d.time}.`, headline: `${d.location} is open again`, sub: d.time,
     summary: { text: `${d.location} is taking calls and bookings as usual again.` },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [[`Calls to ${d.location}`, "Answered as closed", "Answered and booked"]] }],
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[`Calls to ${d.location}`, "Answered as closed", "Answered and booked"]] }],
     button: ["See today's calls", L(d, "/calls")], footer: LOC_FOOT })),
   e("P7", "locations", "Location closed", "a location is closed", M, (d) => ({
     tone: "heads", icon: "store", label: "Closed", where: `Location: ${d.location}`, subject: `${d.location} is closed`,
@@ -265,14 +265,14 @@ export const EMAILS = [
     const subject = kept || moved ? `${d.phone} now answers for ${d.target}` : `${d.phone} will be released`;
     return { tone: "info", icon: "move", label: kept ? "Number kept" : moved ? "Number moved" : "Number released", subject, headline: subject,
       summary: { text: kept ? `${d.phone} stays with ${d.business} and now answers for ${d.target}.` : moved ? `${d.phone} now answers for ${d.target}.` : `${d.phone} will be released. We'll confirm when that is done.` },
-      blocks: kept || moved ? [{ t: "nowAfter", title: "What changed", items: [[d.phone, "Held", `Answers for ${d.target}`]] }] : [],
+      blocks: kept || moved ? [{ t: "nowAfter", done: true, title: "What changed", items: [[d.phone, "Held", `Answers for ${d.target}`]] }] : [],
       button: ["See your numbers", L(d, "/settings/phone")], footer: LOC_FOOT };
   }),
   e("P10", "locations", "Main location changed", "a different location becomes the main one", M, (d) => ({
     tone: "info", icon: "store", label: "Main location", where: "Locations", subject: "Your main location changed",
     preheader: `${d.newMain} is now the main location of ${d.business}. Before, it was ${d.oldMain}.`, headline: "Your main location changed", sub: d.time,
     summary: { text: `${d.newMain} is now the main location of ${d.business}. Before, it was ${d.oldMain}.`, tiles: [["Changed by", d.changedBy], ["Main location", d.newMain, null, true]] },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [["Main location", d.oldMain, d.newMain]] }],
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Main location", d.oldMain, d.newMain]] }],
     button: ["See your locations", L(d, "/settings/locations")], footer: LOC_FOOT })),
   e("P11", "locations", "New number ordered", "a new number is ordered for a location", M, (d) => ({
     tone: "info", icon: "phone", label: "Number ordered", where: `Location: ${d.location}`, subject: `A new number for ${d.location} is ordered`,
@@ -307,7 +307,7 @@ export const EMAILS = [
     tone: "urgent", icon: "trash", label: "Released", where: "Numbers", subject: `${d.phone} was released`, preheader: "Calls to it no longer reach you.",
     headline: `${d.phone} was released`, sub: d.time,
     summary: { text: `${d.phone} was released and no longer belongs to ${d.business}.`, tiles: [["Calls to it", "Stopped", null, true]] },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [[d.phone, `One of ${d.business}'s numbers`, "Not yours", "It can't be recovered"]] }],
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[d.phone, `One of ${d.business}'s numbers`, "Not yours", "It can't be recovered"]] }],
     button: ["See your numbers", L(d, "/settings/phone")], footer: LOC_FOOT })),
   e("P15", "locations", "Your locations changed", "where a team member works changes (sent only to that person)", M, (d) => ({
     tone: "brand", icon: "pin", label: "Your locations", where: "Your team", subject: "Where you work changed", preheader: `${d.changedBy} changed where you work at ${d.business}.`,
@@ -394,7 +394,7 @@ export const EMAILS = [
       subject: pct === 100 ? `This month's ${what} are used up` : `You've used 80% of this month's ${what}`,
       headline: pct === 100 ? `This month's ${what} are used up` : `You've used 80% of your ${what}`,
       summary: { text: pct === 100 ? `Appointment confirmations and reminders still go out from a small reserve. Other ${what} wait until your plan renews or you add a pack.`
-        : `Appointment ${what === "texts" ? "reminders" : "emails"} always go out. Other ${what} pause at 100% until your plan renews or you add a pack.`,
+        : `At 100%, other ${what} pause until your plan renews or you add a pack. Appointment ${what === "texts" ? "reminders" : "emails"} keep going out from a small reserve until that runs out too.`,
         tiles: [["Used", String(d.used), `of ${d.included}`, true], ["Renews", d.renewDate]] },
       blocks: [{ t: "meter", label: `${up(what)} used this month`, pct, marks: [`${d.used} used`, `${d.included} in your plan`] }],
       button: [`Add a ${what} pack`, L(d, BILLING)], footer: pct === 100 ? BILL_FOOT : { why: "you're on the billing list for this account.", stop: "You can turn this email off in Settings > Notifications. The email at 100% is always sent." } }))),
@@ -459,7 +459,7 @@ export const EMAILS = [
     tone: "good", icon: "bolt", label: "Active again", subject: "Your Zella Voice account is active again", preheader: `Your AI receptionist answers calls again from ${d.time}.`,
     headline: "Your Zella Voice account is active again", sub: d.time,
     summary: { text: "Your AI receptionist answers your calls again, and your texts and automations restarted.", tiles: [["Calls", "Answered", null, true], ["Data", "All kept"]] },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [["Calls to your numbers", "Not answered by your receptionist", "Your AI receptionist"]] }],
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Calls to your numbers", "Not answered by your receptionist", "Your AI receptionist"]] }],
     button: ["Open Today", L(d, "/")], footer: SVC_FOOT })),
   e("M6", "must", "Emergency not acknowledged (waiting)", "an emergency call is not acknowledged for 15 minutes", M, (d) => ({
     tone: "urgent", icon: "warn", label: "Emergency", subject: "An emergency call still needs a person", preheader: `It came in ${d.cameIn}, and no one has acknowledged it.`,
@@ -497,7 +497,7 @@ export const EMAILS = [
     if (stage === "completed") return {
       tone: "good", icon: "key", label: "Ownership", subject: `Ownership of ${d.business} was transferred`, headline: `${d.newOwnerName} is now the owner`, sub: `Completed ${d.time}`,
       summary: { text: "The 48 hour wait ended with no cancellation, so ownership moved. The previous owner stays on the team as an admin. Both of you get this email." },
-      blocks: [{ t: "nowAfter", title: "What changed", items: [["Owner", d.changedBy, d.newOwnerName, "Billing, ownership and deletion"]] }],
+      blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Owner", d.changedBy, d.newOwnerName, "Billing, ownership and deletion"]] }],
       button: ["Open Zella Voice", L(d, "/")], secondary: has(d, "documentUrl") ? [["Download the transfer record (PDF)", d.documentUrl]] : [], footer: SEC_FOOT };
     if (stage === "code") return {
       tone: "heads", icon: "key", label: "Ownership", subject: `Your code to transfer ownership of ${d.business}`, preheader: `It works until ${d.until}.`,
@@ -592,12 +592,12 @@ export const EMAILS = [
   e("M24", "must", "Your receptionist's settings changed", "Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it", M, (d) => ({
     tone: "info", icon: "spark", label: "Your receptionist", subject: `Your AI receptionist's ${d.setting.toLowerCase()} changed`, headline: `Your AI receptionist's ${d.setting.toLowerCase()} changed`, sub: d.time,
     summary: { text: d.changedBy === "Zella Voice" ? "Zella Voice changed this setting for you. Everything else stays as it was." : `${d.changedBy} changed this setting. Everything else stays as it was.` },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])],
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])],
     button: ["See your receptionist", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
   e("M25", "must", "Where calls go changed", "the transfer or fallback number changes", M, (d) => ({
     tone: "info", icon: "fwd", label: "Your calls", subject: "Where your calls go changed", headline: "Where your calls go changed", sub: d.time,
     summary: { text: `${d.setting} changed.` },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]]),
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]]),
       alert("Not expected?", "If you didn't expect this, reply to this email or contact us at once.", "shield", "urgent")],
     button: ["See where calls go", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
   e("M27", "must", "Invitation expired", "an owner's invitation expires before it's accepted", M, (d) => ({
@@ -618,8 +618,10 @@ export const EMAILS = [
     button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
-    summary: { text: `On ${d.trialEnd} we will charge ${d.hasCard ? `your ${cardText(d)}` : "the card you saved"} ${d.amount} and your plan continues. Nothing to do.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
-    button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
+    // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
+    summary: { text: d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
+      : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
+    button: d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.amount}`, headline: "Your plan is active",
     summary: { text: "Your trial is over and your first payment went through. Thank you.", tiles: [["Paid", d.amount, null, true], ["Card", `ending ${d.card}`]] },
@@ -636,10 +638,12 @@ export const EMAILS = [
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
     tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
+    // one of three (BILLING_EMAILS B1): auto-debit off, the invoice; a card known, the charge; none known, payment needed
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.renewDate} we will email your invoice for about ${d.amount} plus any pay as you go minutes.`
-      : `On ${d.renewDate} we will charge ${d.hasCard ? `your ${cardText(d)}` : "your saved card"} about ${d.amount} plus any pay as you go minutes.`,
+      : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
+      : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
       tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },
-    button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Your card expires before your next renewal", headline: "Time for a new card",
     summary: { text: `The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.` },
@@ -660,7 +664,8 @@ export const EMAILS = [
     summary: { text: (has(d, "autoPayOn") && d.autoPayOn === false) || !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
       tiles: [["Total", d.total, null, true], ["Period", d.period]] },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars. The invoice PDF is Stripe's, our payment provider's." }],
-    button: ["View invoice", L(d, BILLING)], secondary: [["Invoice PDF", L(d, BILLING)]], footer: BILL_FOOT })),
+    // the PDF link is this invoice's own, from Stripe; without one there is no PDF link (never a generic page under its name)
+    button: ["View invoice", L(d, BILLING)], ...(has(d, "pdfUrl") && /^https:\/\//.test(d.pdfUrl) ? { secondary: [["Invoice PDF", d.pdfUrl]] } : {}), footer: BILL_FOOT })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", icon: "receipt", label: "Paid", subject: `Receipt: ${d.packPrice}`, headline: "Here's your receipt", sub: d.date,
     summary: { text: "Thank you. Your payment went through." },
@@ -686,7 +691,7 @@ export const EMAILS = [
   e("C7", "billing_c", "Credit note", "an issued invoice is reduced", M, (d) => ({
     tone: "good", icon: "receipt", label: "Credit note", subject: `Credit note for invoice ${d.invoice}`, headline: "Your invoice was reduced",
     summary: { text: `Invoice ${d.invoice} was reduced by ${d.credit}.` },
-    blocks: [{ t: "nowAfter", title: "Your invoice", items: [["Invoice total", `Reduced by ${d.credit}`, d.newTotal, "New total"]] }],
+    blocks: [{ t: "nowAfter", done: true, title: "Your invoice", items: [["Invoice total", `Reduced by ${d.credit}`, d.newTotal, "New total"]] }],
     button: ["Download PDF", L(d, BILLING)], footer: BILL_FOOT })),
 
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
@@ -790,7 +795,7 @@ export const EMAILS = [
   e("E14", "billing_e", "Plan changed by Zella Voice", "Zella Voice saves a new version of a paying business's plan", M, (d) => ({
     tone: "info", icon: "doc", label: "Plan change", subject: "Zella Voice changed your plan", headline: "Your plan changed", sub: `From ${d.priceDate}`,
     summary: { text: `Zella Voice saved a new version of your plan. It applies from ${d.priceDate}.` },
-    blocks: [{ t: "nowAfter", title: "What changed", items: [["Price", d.oldValue, d.newValue], ["Allowance", d.allowanceBefore, d.allowanceAfter]] }],
+    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Price", d.oldValue, d.newValue], ["Allowance", d.allowanceBefore, d.allowanceAfter]] }],
     button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
   e("E15", "billing_e", "Discount on your plan", "Zella Voice puts a discount on the plan fee", M, (d) => ({
     tone: "good", icon: "money", label: "Discount", subject: `A ${d.percent} discount is on your plan`, headline: `A ${d.percent} discount is on your plan`, sub: `From ${d.date}`,
@@ -880,7 +885,7 @@ export const EMAILS = [
     blocks: [rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])], footer: BILL_FOOT })),
   e("H4", "billing_h", "Spending limit or auto reload changed", "the limit or auto reload settings change", M, (d) => ({
     tone: "info", icon: "shield", label: "Spending limit", subject: "Your spending limit was changed", headline: "Spending limit changed",
-    summary: { text: `${d.changedBy} changed your monthly spending limit.` }, blocks: [{ t: "nowAfter", title: "What changed", items: [["Monthly spending limit", d.oldValue, d.newValue]] }], footer: BILL_FOOT })),
+    summary: { text: `${d.changedBy} changed your monthly spending limit.` }, blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Monthly spending limit", d.oldValue, d.newValue]] }], footer: BILL_FOOT })),
   e("H5", "billing_h", "Billing details changed", "the name, address or tax ID on invoices changes", M, (d) => ({
     tone: "info", icon: "doc", label: "Billing details", subject: "Your billing details were changed", headline: "Billing details changed", sub: d.time,
     summary: { text: "Your next invoice will use the new details." }, blocks: [rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])], footer: BILL_FOOT })),
@@ -945,14 +950,15 @@ const BLOCKS = {
       + textSpan("ef", { fontSize: "13px", lineHeight: "18px", color: C.faint }, k) + textSpan("et", { fontSize: "15px", lineHeight: "21px", fontWeight: 600, color: C.text }, v) + `</td>`
       + `<td valign="top" align="right" class="${i ? "eline" : ""}" style="${css({ padding: `${i ? 12 : 2}px 0 0 8px`, ...lineTop(i) })}">${chipOf(c, tone)}</td></tr>`).join(""));
   },
+  // a change already made (done) reads Before and Now; a change still to come reads Now and After
   nowAfter(b, tone) {
-    const t = TONES[tone];
+    const t = TONES[tone]; const [first, second] = b.done ? ["Before", "Now"] : ["Now", "After"];
     const box = (extra) => css({ width: "46%", borderRadius: "12px", padding: "10px 12px", ...extra });
     return secTitle(b.title) + b.items.map(([k, now, after, sub]) => table({ ...FULL, style: css({ margin: "0 0 8px" }) }, `<tr>`
-      + `<td class="ecol eline" width="46%" valign="top" style="${box({ border: `1px solid ${C.border}` })}">${chipHtml("Now")}`
+      + `<td class="ecol eline" width="46%" valign="top" style="${box({ border: `1px solid ${C.border}` })}">${chipHtml(first)}`
       + textSpan("ef", { marginTop: "6px", fontSize: "13px", color: C.faint }, k) + textSpan("et", { fontSize: "16px", fontWeight: 700, color: C.text }, now) + `</td>`
       + `<td class="ecol ehidesm ef" width="8%" align="center" valign="middle" style="${css({ width: "8%", fontSize: "18px", color: C.faint })}">&rarr;</td>`
-      + `<td class="ecol t${tone}bg t${tone}bd" width="46%" valign="top" style="${box({ border: `1px solid ${t.bd}`, background: t.bg })}">${chipHtml("After", tone)}`
+      + `<td class="ecol t${tone}bg t${tone}bd" width="46%" valign="top" style="${box({ border: `1px solid ${t.bd}`, background: t.bg })}">${chipHtml(second, tone)}`
       + textSpan("ef", { marginTop: "6px", fontSize: "13px", color: C.faint }, k) + textSpan("et", { fontSize: "16px", fontWeight: 700, color: C.text }, after)
       + (sub ? textSpan("ef", { fontSize: "12px", color: C.faint }, sub) : "") + `</td></tr>`)).join("");
   },
@@ -1024,7 +1030,7 @@ function blockText(b) {
   const head = b.title ? [b.title] : [];
   switch (b.t) {
     case "rows": return [...head, ...b.rows.map(([, k, v, c]) => `* ${k}: ${v}${chipTextOf(c)}`)];
-    case "nowAfter": return [...head, ...b.items.map(([k, now, after, sub]) => `* ${k}: now ${now}, after ${after}${sub ? ` (${sub})` : ""}`)];
+    case "nowAfter": return [...head, ...b.items.map(([k, now, after, sub]) => `* ${k}: ${b.done ? `was ${now}, now ${after}` : `now ${now}, after ${after}`}${sub ? ` (${sub})` : ""}`)];
     case "receipt": return [b.title + (b.ref ? `, ${b.ref}` : "") + chipTextOf(b.status), ...b.lines.map(([k, v, s]) => `* ${k}${s ? ` (${s})` : ""}: ${v}`), `${b.total[0]}: ${b.total[1]}`, ...(b.note ? [b.note] : [])];
     case "timeline": return [...head, ...b.steps.map(([st, , t, when, c]) => `* ${st === "done" ? "Done" : st === "now" ? "Now" : "Next"}: ${t}, ${when}${chipTextOf(c)}`)];
     case "stats": return [...head, ...b.tiles.map(([k, v, s]) => `* ${k}: ${v}${s ? ` (${s})` : ""}`)];
