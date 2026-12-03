@@ -58,7 +58,8 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
         </div>
       </div>
       {toast && <div className="ap-toast" role="status" aria-live="polite">{toast} <button type="button" className="ap-link" onClick={() => setToast("")}>Dismiss</button></div>}
-      <View key={view} ctx={ctx} />
+      {/* a new item address (/ai-phone/calls/<id>) opens that item, even from the same view */}
+      <View key={`${view}:${itemId ?? ""}`} ctx={ctx} />
     </section>
   );
 }

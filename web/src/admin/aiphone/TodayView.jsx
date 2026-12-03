@@ -30,7 +30,7 @@ export default function TodayView({ ctx }) {
                 <Tile key={h.key} {...h} onOpen={() => go(h.view)} openLabel={`Open ${h.view}`} />
               ))}
             </div>
-            <Attention attention={t.attention} go={go} checksLive={health.data?.checks_live} asOf={clock(t.as_of)} now={Date.parse(t.as_of) || 0} empty={!(t.waiting?.items ?? []).length} />
+            <Attention attention={t.attention} go={go} health={health} asOf={clock(t.as_of)} now={Date.parse(t.as_of) || 0} empty={!(t.waiting?.items ?? []).length} />
             <FindCall go={go} say={say} />
             <div className="ap-done">
               <span><b>Switches</b> {t.switches ? `${t.switches.listed} switches: ${t.switches.on} on, ${t.switches.listed - t.switches.on} off. ${t.switches.requests_waiting} ${t.switches.requests_waiting === 1 ? "request" : "requests"} waiting${t.switches.stop_asks_open ? `, ${t.switches.stop_asks_open} ${t.switches.stop_asks_open === 1 ? "ask" : "asks"} to stop` : ""}.` : "Not available."}</span>
@@ -56,6 +56,22 @@ function TodaySkeleton() {
 // Only during an outage: a provider whose check is failing, in words (design 1.2 item 1). Unknown is never red.
 function Outage({ health, go }) {
   const o = health.data;
+  if (health.status === "failed" || health.status === "refused" || health.status === "not_installed") {
+    return (
+      <div className="ap-stale" role="status" data-state="health-unknown">
+        <span>Provider health couldn&apos;t be read, so an outage wouldn&apos;t show here. {health.error}</span>
+        <button type="button" className="ap-btn ghost" onClick={health.reload}>Try again</button>
+      </div>
+    );
+  }
+  if (health.status === "stale") {
+    return (
+      <div className="ap-stale" role="status" data-state="stale">
+        <span>The latest provider health check failed to load. Showing what loaded at {clock(health.okAt)}; it may be out of date.</span>
+        <button type="button" className="ap-btn ghost" onClick={health.reload}>Try again</button>
+      </div>
+    );
+  }
   if (!o?.checks_live) return null;
   const down = (o.providers ?? []).filter((p) => p.ok === false);
   if (!down.length) return null;
@@ -77,11 +93,12 @@ function Waiting({ items, total, viewer, ctx }) {
   if (!items.length) return null;
   const i = Math.min(at, items.length - 1);
   const card = waitingCard(items[i], { me: viewer, now: Date.parse(ctx.today.data?.as_of) || 0 });
-  const decide = async (approve, { reason, word }) => {
-    const body = { id: card.id, approve, reason };
-    if (card.decide === "live_switch_decide") body.confirm = word;
-    const r = await callOwnerFunction(card.decide, body);
-    ctx.say(resultText(card, approve, r));
+  // the dialog keeps the request it was opened for, so a refresh behind it can't change what is confirmed
+  const decide = async (c, approve, { reason, word }) => {
+    const body = { id: c.id, approve, reason };
+    if (c.decide === "live_switch_decide") body.confirm = word;
+    const r = await callOwnerFunction(c.decide, body);
+    ctx.say(resultText(c, approve, r));
     ctx.refreshToday();
   };
   return (
@@ -93,8 +110,8 @@ function Waiting({ items, total, viewer, ctx }) {
       </div>
       <div className="acts">
         {card.decide && card.canDecide && <>
-          <button type="button" className="ap-btn ghost" onClick={() => setDialog({ approve: false })}>Decline</button>
-          <button type="button" className="ap-btn" onClick={() => setDialog({ approve: true })}>Approve</button>
+          <button type="button" className="ap-btn ghost" onClick={() => setDialog({ approve: false, card })}>Decline</button>
+          <button type="button" className="ap-btn" onClick={() => setDialog({ approve: true, card })}>Approve</button>
         </>}
         {card.open && <button type="button" className={card.canDecide || items[i].can_decide ? "ap-btn" : "ap-btn ghost"} onClick={() => ctx.go(card.open)}>
           {card.open === "receptionists" ? "Open change" : card.open === "quality" ? "Open quality" : "Open switches"}</button>}
@@ -110,13 +127,13 @@ function Waiting({ items, total, viewer, ctx }) {
         </div>
       )}
       {dialog && (
-        <GuardDialog title={dialog.approve ? `Approve: ${card.title}` : `Decline: ${card.title}`} tone={dialog.approve ? "" : "danger"}
-          word={dialog.approve ? card.word : ""} reasonRequired={!dialog.approve || card.decide === "number_move_decide"}
+        <GuardDialog title={dialog.approve ? `Approve: ${dialog.card.title}` : `Decline: ${dialog.card.title}`} tone={dialog.approve ? "" : "danger"}
+          word={dialog.approve ? dialog.card.word : ""} reasonRequired={!dialog.approve || dialog.card.decide === "number_move_decide"}
           reasonLabel={dialog.approve ? "Note (kept in the audit log)" : "Why not (kept in the audit log)"}
-          confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.approve, v)}>
-          <p>{card.asked}</p>
-          {dialog.approve && card.decide === "live_switch_decide" && <p>Switching on needs the owner and the partner. If the other one hasn&apos;t approved yet, yours is recorded and it stays off until they do.</p>}
-          {dialog.approve && card.decide === "number_move_decide" && <p>After approval the move waits for the 24 hour hold before anyone can complete it.</p>}
+          confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.card, dialog.approve, v)}>
+          <p>{dialog.card.asked}</p>
+          {dialog.approve && dialog.card.decide === "live_switch_decide" && <p>Switching on needs the owner and the partner. If the other one hasn&apos;t approved yet, yours is recorded and it stays off until they do.</p>}
+          {dialog.approve && dialog.card.decide === "number_move_decide" && <p>After approval the move waits for the 24 hour hold before anyone can complete it.</p>}
         </GuardDialog>
       )}
     </div>
@@ -136,14 +153,18 @@ function resultText(card, approve, r) {
   return "Approved.";
 }
 
-function Attention({ attention, go, checksLive, asOf, now, empty }) {
+function Attention({ attention, go, health, asOf, now, empty }) {
   const items = attention?.items ?? [];
   const total = attention?.total ?? 0;
   if (!items.length) {
+    // "Every check ran" only when provider health was read just now and its checks are on
+    const allRan = health.status === "ok" && health.data?.checks_live === true;
     return (
       <div className="ap-card" data-state="empty">
-        {empty ? <p><b>Nothing needs you.</b> Every check ran at {asOf}.</p> : <p><b>Nothing needs attention.</b> Checked at {asOf}.</p>}
-        {checksLive === false && <p className="ap-muted">Provider checks are off, so provider health is unknown.</p>}
+        {empty ? <p><b>Nothing needs you.</b> {allRan ? `Every check ran at ${asOf}.` : `Checked at ${asOf}.`}</p> : <p><b>Nothing needs attention.</b> Checked at {asOf}.</p>}
+        {health.status === "ok" && health.data?.checks_live === false && <p className="ap-muted">Provider checks are off, so provider health is unknown.</p>}
+        {health.status === "loading" && <p className="ap-muted">Checking provider health…</p>}
+        {health.status !== "ok" && health.status !== "loading" && <p className="ap-muted">Provider health couldn&apos;t be read just now, so it is unknown.</p>}
       </div>
     );
   }

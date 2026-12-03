@@ -68,6 +68,10 @@ Each step needs its own approval; none turns a switch or a timed job on. After `
 
 Rollback: newest first, each file's `sql/rollback/` counterpart, after redeploying the previous edge function.
 
+The AI and phone web build (branch `claude/aiphone-ui`) goes last, after step 3 and with its own approval, so the new
+area never runs ahead of its backend. Switching on the timed jobs stays a separate step (step 4). To undo it, redeploy
+the previous web build first.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in

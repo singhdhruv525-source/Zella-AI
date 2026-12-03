@@ -11,13 +11,13 @@ import AgentDeliveries from "../../AgentDeliveries";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { settingLabel } from "../../copy/settingLabels.js";
 import { formatPhone } from "../voiceView.js";
-import { RECEPTIONIST_FILTERS, receptionistChips, receptionistStatus, rolloutApproval, rolloutSteps } from "../aiPhone.js";
+import { RECEPTIONIST_FILTERS, receptionistChips, receptionistStatus, rolloutApproval, rolloutCanCancel, rolloutOpen, rolloutSteps } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, KV, NotBuilt, ReadState, Skel, St, Steps } from "./parts";
 
 const PAGE = 25;
 const STATUS_WORD = { proposed: "Waiting for the evaluation and approval", approved_for_pilot: "Approved, choose one pilot business", pilot: "In its pilot", canary: "On 5% for 48 h",
-  held: "Held after a regression", awaiting_owner: "Waiting for approval again", done: "On for every business", rejected: "Rejected", cancelled: "Canceled" };
+  held: "Held after a regression", awaiting_owner: "Waiting for approval again", approved_all: "Approved for every business", done: "On for every business", rejected: "Rejected", cancelled: "Canceled" };
 
 export default function ReceptionistsView({ ctx }) {
   const models = useRead(() => callOwnerFunction("ai_models"), []);
@@ -62,8 +62,8 @@ export default function ReceptionistsView({ ctx }) {
           {(d) => (
             <>
               {!d.evaluation_runner && <span><St tone="grey">Not built yet</St> No evaluation runner yet, so nothing can pass and no change can be approved.</span>}
-              {(d.rollouts ?? []).filter((r) => !["rejected", "cancelled", "done"].includes(r.status)).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} />)}
-              {!(d.rollouts ?? []).some((r) => !["rejected", "cancelled", "done"].includes(r.status)) && <span className="ap-muted">No platform AI change is open.</span>}
+              {(d.rollouts ?? []).filter(rolloutOpen).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} who={{ approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" }} />)}
+              {!(d.rollouts ?? []).some(rolloutOpen) && <span className="ap-muted">No platform AI change is open.</span>}
             </>
           )}
         </ReadState>
@@ -112,7 +112,7 @@ export default function ReceptionistsView({ ctx }) {
   );
 }
 
-function Rollout({ r, runner, onAct }) {
+function Rollout({ r, runner, onAct, who }) {
   const ap = rolloutApproval(r, runner);
   return (
     <div className="ap-card" data-rollout={r.id}>
@@ -127,7 +127,7 @@ function Rollout({ r, runner, onAct }) {
         {r.can_approve && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "reject", r })}>Reject</button>}
         {r.can_choose_pilot && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "pilot", r })}>Choose the pilot business</button>}
         {r.can_widen && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "widen", r })}>Move to 5% for 48 h</button>}
-        {!["done", "rejected", "cancelled"].includes(r.status) && (r.can_approve || r.can_widen || r.can_choose_pilot) && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "cancel", r })}>Cancel</button>}
+        {rolloutCanCancel(r, who) && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "cancel", r })}>Cancel</button>}
       </div>
       {ap.why && <p className="ap-muted">{ap.why}</p>}
     </div>

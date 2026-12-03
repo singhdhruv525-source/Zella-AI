@@ -9,7 +9,7 @@ import GuardDialog from "../GuardDialog";
 import ProviderOrders, { OrderDialog } from "../ProviderOrders";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { formatPhone } from "../voiceView.js";
-import { numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
+import { moveCanCancel, numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, KV, NotBuilt, ReadState, Skel, St } from "./parts";
 
@@ -113,8 +113,9 @@ function Pages({ total, offset, onChange }) {
 function NumberPanel({ row, ctx, manage, onBack, onAction }) {
   const s = numberStatus(row);
   const setup = row.business_state === "setup";
-  const tests = useRead(() => (setup ? callOwnerFunction("setup_test_calls", { businessId: row.business_id }) : Promise.resolve(null)), [row.business_id, setup]);
-  const testOn = tests.data?.switch_on === true;
+  const tests = useRead(() => (setup ? callOwnerFunction("setup_test_calls", { businessId: row.business_id }) : Promise.resolve({})), [row.business_id, setup]);
+  // on only when the server says so now; a failed or old read is never shown as "off" (UX-1)
+  const testOn = tests.status === "ok" && tests.data?.switch_on === true;
   return (
     <div className="ap-panel" aria-label={`Number ${formatPhone(row.e164)}`}>
       <div className="ap-phead">
@@ -137,7 +138,9 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
         {setup && (
           <div className="ap-acts">
             <button type="button" className="ap-btn ghost" aria-disabled={!testOn} disabled={!testOn} onClick={() => onAction({ kind: "test", row })}>Place a setup test call</button>
-            {!testOn && <span className="ap-muted">{tests.loading ? "Checking the switch…" : "Setup test calls is off. The owner and the partner switch it on."}</span>}
+            {!testOn && (tests.status === "loading" ? <span className="ap-muted">Checking the switch…</span>
+              : tests.status === "ok" && tests.data?.switch_on === false ? <span className="ap-muted">Setup test calls is off. The owner and the partner switch it on.</span>
+              : <span className="ap-muted" role="status">Couldn&apos;t check the Setup test calls switch, so the button stays off. <button type="button" className="ap-link" onClick={tests.reload}>Try again</button></span>)}
           </div>
         )}
         <div className="ap-acts">
@@ -247,6 +250,7 @@ function OrdersAndMoves({ ctx }) {
   useRegister(ctx.register, moves.reload);
   const [dialog, setDialog] = useState(null);
   const done = (t) => { ctx.say(t); moves.reload(); ctx.refreshToday(); };
+  const who = { approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" };
   return (
     <>
       <ProviderOrders me={ctx.me} say={(t) => { ctx.say(t); ctx.refreshToday(); }} errors={false} />
@@ -266,6 +270,7 @@ function OrdersAndMoves({ ctx }) {
                     <td className="ap-acts">
                       {m.can_decide && <><button type="button" className="ap-btn ghost" onClick={() => setDialog({ m, approve: false })}>Decline</button><button type="button" className="ap-btn" onClick={() => setDialog({ m, approve: true })}>Approve</button></>}
                       {m.can_complete && <button type="button" className="ap-btn" onClick={() => setDialog({ m, complete: true })}>Complete the move</button>}
+                      {moveCanCancel(m, who) && <button type="button" className="ap-btn ghost" onClick={() => setDialog({ m, cancel: true })}>Cancel the move</button>}
                     </td>
                   </tr>))}</tbody>
               </table>
@@ -274,9 +279,10 @@ function OrdersAndMoves({ ctx }) {
         </ReadState>
       </div>
       {dialog && (
-        <GuardDialog title={dialog.complete ? "Complete the move" : dialog.approve ? "Approve the move" : "Decline the move"} tone={dialog.approve === false ? "danger" : ""}
-          reasonRequired={!dialog.complete} confirmLabel={dialog.complete ? "Complete" : dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)}
+        <GuardDialog title={dialog.cancel ? "Cancel the move" : dialog.complete ? "Complete the move" : dialog.approve ? "Approve the move" : "Decline the move"} tone={dialog.approve === false || dialog.cancel ? "danger" : ""}
+          reasonRequired={!dialog.complete} confirmLabel={dialog.cancel ? "Cancel the move" : dialog.complete ? "Complete" : dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
+            if (dialog.cancel) { await callOwnerFunction("number_move_cancel", { id: dialog.m.id, reason }); done("Move canceled. The number stays where it is."); return; }
             if (dialog.complete) { await callOwnerFunction("number_move_complete", { id: dialog.m.id }); done("Moved. The number is paused at the new business until it is set up there."); return; }
             const r = await callOwnerFunction("number_move_decide", { id: dialog.m.id, approve: dialog.approve, reason });
             done(dialog.approve ? `Approved. It can be completed after ${fmtDay(r?.hold_until)}.` : "Declined. Nothing moved.");

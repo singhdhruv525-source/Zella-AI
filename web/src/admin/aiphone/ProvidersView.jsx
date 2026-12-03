@@ -9,7 +9,7 @@ import { can, rpc, since } from "../adminOps.jsx";
 import GuardDialog from "../GuardDialog";
 import { ProviderErrors } from "../ProviderOrders";
 import { navigate } from "../../router";
-import { moneyText, providerCards } from "../aiPhone.js";
+import { moneyText, providerCards, usageTile } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 
@@ -53,10 +53,8 @@ export default function ProvidersView({ ctx }) {
         )}
       </ReadState>
       <div className="ap-nums">
-        <Tile label="Minutes, last 24 h" value={day.data ? Number(day.data.voice?.minutes ?? 0).toLocaleString("en-US") : null} grey={day.status === "loading" ? "Loading" : "Not available"}
-          lines={day.data ? [`${Number(day.data.voice?.calls ?? 0).toLocaleString("en-US")} calls answered by AI`] : []} />
-        <Tile label="Minutes, last 30 days" value={month.data ? Number(month.data.voice?.minutes ?? 0).toLocaleString("en-US") : null} grey={month.status === "loading" ? "Loading" : "Not available"}
-          lines={month.data ? [`${Number(month.data.voice?.calls ?? 0).toLocaleString("en-US")} calls answered by AI`] : []} />
+        <Tile label="Minutes, last 24 h" {...usageTile({ ...day, asOf: clock(day.okAt) })} />
+        <Tile label="Minutes, last 30 days" {...usageTile({ ...month, asOf: clock(month.okAt) })} />
         <Tile label="Vapi sign in check" value={overview.data?.refusals_24h != null ? String(overview.data.refusals_24h) : null} grey="Not available"
           lines={overview.data?.refusals_24h != null ? [`Refused in 24 h. ${overview.data.last_refusal_at ? `Last refused ${new Date(overview.data.last_refusal_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.` : "None refused yet."}`] : ["The sign in check isn't on this server yet."]} />
         <div className="ap-tile"><span>Provider error logs</span>{can(ctx.me, "telephony.manage") ? <small>Read from Telnyx and Vapi when you ask, below.</small> : <small>Reading them needs telephony.manage.</small>}</div>
@@ -65,12 +63,13 @@ export default function ProvidersView({ ctx }) {
         <div className="ap-owner" data-owner-only>
           <div className="ohd"><span className="ap-tag o">Owner only</span><b>Costs, last 30 days</b>
             <span className="ap-muted">Estimated from the price list, {month.data.providerReportedAvailable ? "to compare with provider reported usage." : "not checked against provider bills yet."}</span></div>
+          {month.status === "stale" && <p className="ap-stale" role="status" data-state="stale">The latest refresh failed. These costs are from {clock(month.okAt)} and may be out of date.</p>}
           <div className="ap-two">
             <div className="ap-card">
               <span className="ap-muted">All voice costs</span>
               {month.data.voice.priced ? <b className="ap-big">{moneyText(month.data.voice.estimated_cost) || "Nothing priced in this period"}</b>
                 : <p><b>No prices entered.</b> Costs can&apos;t be estimated until you add the providers&apos; per minute prices.</p>}
-              <span className="ap-muted">{Number(month.data.voice.minutes ?? 0).toLocaleString("en-US")} minutes. US dollars only.</span>
+              <span className="ap-muted">{month.data.voice.minutes != null ? `${Number(month.data.voice.minutes).toLocaleString("en-US")} minutes` : "Minutes not available"}. US dollars only.</span>
               {(month.data.voice.by_provider ?? []).length > 0 && (
                 <table className="ap-table"><thead><tr><th>Provider</th><th className="n">Estimated</th></tr></thead>
                   <tbody>{month.data.voice.by_provider.map((p) => <tr key={p.provider + p.currency}><td>{PROVIDERS.find(([k]) => k === p.provider)?.[1] ?? p.provider}</td><td className="n">{moneyText({ [p.currency]: p.estimated_cost })}</td></tr>)}</tbody></table>

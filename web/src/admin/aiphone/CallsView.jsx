@@ -5,7 +5,7 @@
 // yet, so each says "Not built yet" instead of a made up chart (NN-11).
 import { useState } from "react";
 import { can, rpc, since } from "../adminOps.jsx";
-import { CALL_FILTERS, callFilterArgs, callResult, failureWords, heroTiles } from "../aiPhone.js";
+import { CALL_FILTERS, callFilterArgs, callResult, failureWords, heroTiles, periodWords } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { Chips, KV, NotBuilt, ReadState, Skel, St, Tile } from "./parts";
 
@@ -41,9 +41,9 @@ export default function CallsView({ ctx }) {
           <div className="ap-nums ap-apex">
             {hero ? hero.map((h) => <Tile key={h.key} {...h} />) : (
               <>
-                <Tile label={`Inbound calls, last ${days} days`} value={o.inbound.toLocaleString("en-US")} lines={[`${o.completed.toLocaleString("en-US")} completed. A rate shows for the last 24 hours only.`, `As of ${clock(o.to)}`]} />
-                <Tile label={`Calls that failed, last ${days} days`} value={o.failed.toLocaleString("en-US")} lines={[`${o.missed.toLocaleString("en-US")} missed`, `As of ${clock(o.to)}`]} />
-                <Tile label={`Transfers that didn't connect, last ${days} days`} value={o.transfers_failed.toLocaleString("en-US")} lines={[`As of ${clock(o.to)}`]} />
+                <Tile label={`Inbound calls, ${periodWords(days)}`} value={o.inbound.toLocaleString("en-US")} lines={[`${o.completed.toLocaleString("en-US")} completed. ${days === 1 ? "The 24 hour figures aren't available yet." : "A rate shows for the last 24 hours only."}`, `As of ${clock(o.to)}`]} />
+                <Tile label={`Calls that failed, ${periodWords(days)}`} value={o.failed.toLocaleString("en-US")} lines={[`${o.missed.toLocaleString("en-US")} missed`, `As of ${clock(o.to)}`]} />
+                <Tile label={`Transfers that didn't connect, ${periodWords(days)}`} value={o.transfers_failed.toLocaleString("en-US")} lines={[`As of ${clock(o.to)}`]} />
               </>
             )}
             <Tile label="In progress now" value={o.in_progress.toLocaleString("en-US")} lines={["Calls started in the last 2 hours that haven't ended"]} />
@@ -65,18 +65,18 @@ export default function CallsView({ ctx }) {
           <ReadState r={list} what="calls" skeleton={<>{[0, 1, 2, 3, 4].map((i) => <Skel key={i} h={64} label="Loading a call" />)}</>}>
             {(d) => d.rows.length ? (
               <>
-                <div role="list">
+                <ul className="ap-plain">
                   {d.rows.map((c) => {
                     const r = callResult(c);
                     return (
-                      <button key={c.id} type="button" role="listitem" className="ap-lrow" aria-current={c.id === picked ? "true" : undefined} onClick={() => setPicked(c.id)}>
+                      <li key={c.id}><button type="button" className="ap-lrow" aria-current={c.id === picked ? "true" : undefined} onClick={() => setPicked(c.id)}>
                         <St tone={r.tone}>{r.word}</St><span className="r">{at(c.created_at)}</span>
                         <b>{c.business_name}</b>
                         <small>{c.direction === "outbound" ? "Outbound call" : "Caller"} {c.caller ? `ending ${String(c.caller).replace(/\D/g, "").slice(-4)}` : "withheld"}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
-                      </button>
+                      </button></li>
                     );
                   })}
-                </div>
+                </ul>
                 <div className="ap-lfoot">
                   <span>Showing {offset + 1} to {Math.min(offset + PAGE, d.total)} of {d.total.toLocaleString("en-US")}</span>
                   <span className="ap-acts">
@@ -90,7 +90,7 @@ export default function CallsView({ ctx }) {
             )}
           </ReadState>
         </div>
-        {picked ? <CallPanel id={picked} ctx={ctx} onBack={() => setPicked(null)} /> : (
+        {picked ? <CallPanel key={picked} id={picked} ctx={ctx} onBack={() => setPicked(null)} /> : (
           <div className="ap-panel"><div className="ap-pbody"><p className="ap-muted">Choose a call to see what was recorded for it.</p></div></div>
         )}
       </div>

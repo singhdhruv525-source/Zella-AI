@@ -9,7 +9,7 @@ import { rpc } from "../adminOps.jsx";
 import GuardDialog from "../GuardDialog";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
-import { switchGroups, switchName } from "../aiPhone.js";
+import { switchGroups, switchName, switchSummary } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St } from "./parts";
 
@@ -36,14 +36,21 @@ export default function SwitchesView({ ctx }) {
       <div className="ap-vhead"><div><h1 tabIndex={-1}>Switches</h1><p>{approverWords}</p></div></div>
       <ReadState r={r} what="the switches" skeleton={<><Skel h={48} /><Skel h={420} label="Loading the switches" /></>}>
         {() => {
+          const sum = switchSummary(d);
+          if (!sum) {
+            return (
+              <div className="ap-err" role="alert" data-state="error">
+                <p><b>Couldn&apos;t read the switches.</b> The server&apos;s answer had no switch list, so no count is shown. Nothing was changed.</p>
+                <button type="button" className="ap-btn ghost" onClick={r.reload}>Try again</button>
+              </div>
+            );
+          }
           const groups = switchGroups(d);
-          const all = groups.flatMap((g) => g.rows);
-          const on = all.filter((s) => s.on).length;
-          const waiting = (d.requests ?? []).filter((q) => q.status === "requested");
+          const waiting = Array.isArray(d.requests) ? d.requests.filter((q) => q.status === "requested") : [];
           let marked = false;
           return (
             <>
-              <div className="ap-done"><span><b>{all.length} switches:</b> {on} on, {all.length - on} off. {waiting.length} {waiting.length === 1 ? "request" : "requests"} waiting.</span></div>
+              <div className="ap-done"><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting == null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
               {!d.partner_set && <p className="ap-note"><b>No partner named yet.</b> Switching on needs the owner and the partner, so nothing can be switched on until the owner names one.</p>}
               {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} onDecide={(approve) => setDialog({ kind: "decide", q, approve })} onCancel={async () => {
                 try { await callOwnerFunction("live_switch_cancel", { id: q.id }); done("Request canceled. Nothing was changed."); } catch (e) { ctx.say(`${e.message} Nothing was changed.`); }

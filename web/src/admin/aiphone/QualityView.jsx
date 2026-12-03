@@ -21,13 +21,13 @@ export default function QualityView({ ctx }) {
   useRegister(ctx.register, emergencies.reload);
   useRegister(ctx.register, gaps.reload);
   const s = summary.data ? sampleTile(summary.data) : null;
+  const sGrey = { loading: "Loading", refused: "Not for your role", not_installed: "Not available yet" }[summary.status] ?? "Not available";
   const e = emergencies.data ? emergencyCounts(emergencies.data) : null;
   return (
     <>
       <div className="ap-vhead"><div><h1 tabIndex={-1}>Quality</h1><p>Call samples, emergencies, knowledge gaps and abuse, this week.</p></div></div>
       <div className="ap-nums">
-        {s ? <Tile label="Samples reviewed this week" value={s.value} lines={[s.line]} />
-          : <Tile label="Samples reviewed this week" value={null} grey={summary.status === "loading" ? "Loading" : summary.status === "refused" ? "Not for your role" : "Not available"} lines={[]} />}
+        <Tile label="Samples reviewed this week" value={s?.value ?? null} grey={sGrey} lines={s?.line ? [s.line] : []} />
         {e ? <Tile label="Emergencies this week" value={e.value} lines={[e.line]} warn={false} need={e.need} />
           : <Tile label="Emergencies this week" value={null} grey={emergencies.status === "loading" ? "Loading" : "Not available"} />}
         {gaps.data ? <Tile label="Knowledge gaps open" value={Number(gaps.data.open_gaps).toLocaleString("en-US")} lines={[`Across ${(gaps.data.by_industry ?? []).length} industries`]} />
