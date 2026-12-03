@@ -6,7 +6,7 @@ import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
 import { decimalText, moneyText } from "./lib/money.js";
 import { TIERS, tierLabel } from "./lib/tiers.js";
-import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "./admin/planDiscount.js";
+import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, percentToBp, planSaveResult, readPlanPricing } from "./admin/planDiscount.js";
 import { saveRefusal } from "./admin/plans.js";
 import { isUnknownAction } from "./businessList.js";
 import { callOwnerFunction } from "./wizard/api";
@@ -146,8 +146,11 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
       p_acknowledgements: review.reasons, p_idempotency_key: review.key });
     if (e) { setError(e.message?.includes("STRIPE_PLAN_MANAGED") ? "This plan is now managed through Stripe. Reload to see its current terms." : friendlyError(e)); return; }
     setReview(null);
+    // a Custom price waits for an approver: no version is in force, so the form doesn't lock and setup doesn't move on
+    const r = planSaveResult(data);
+    setSaved(r.text);
+    if (!r.saved) return;
     setLocked(true);
-    setSaved(data.result === "duplicate" ? `Version ${data.version} was already saved.` : `Saved as version ${data.version}. The owner can now be invited.`);
     onSaved?.();
   }
 
