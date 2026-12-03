@@ -168,7 +168,7 @@ test("a decision that ends after the admin changed the list reloads the list now
   const d = src("admin/VerificationDesk.jsx");
   assert.match(d, /useEffect\(\(\) => \{ loadRef\.current = load; \}, \[load\]\);/);
   assert.match(d, /const decided = async \(message\) => \{ say\(message\); setChosenId\(null\); await loadRef\.current\(\); \};/);
-  assert.match(d, /const unsure = async \(message\) => \{ say\(message\); await loadRef\.current\(\); \};/);
+  assert.match(d, /const unsure = async \(message\) => \{ tell\(message\); await loadRef\.current\(\); \};/);
 });
 
 // review 6167018733: a refusal that means the open document is out of date (another admin decided it, a newer copy
@@ -182,4 +182,18 @@ test("STALE, REPLACED and NOT_FOUND reload the list and close the dialog in both
   const q = src("VerificationQueue.jsx");
   assert.match(q, /if \(listOutdated\(err\)\) \{\n\s+const words = decideError\(err\);\n\s+setReason\(""\); returnFocus\.current = heading\.current; closeDialog\(\);\n\s+await load\(\);\n\s+setError\(\(cur\) => \(cur \? `\$\{words\} \$\{cur\}` : words\)\);/);
   assert.match(src("admin/VerificationDesk.jsx"), /if \(listOutdated\(e\)\) await onDecided\(words\);/);
+});
+
+// review 6176095590: while the document's pop-up stays open (Ask for a new copy, a decision whose answer was lost), what
+// happened is shown inside it and focus stays in it; the page's notice is for a decision that closed it
+test("feedback for an open document stays inside its pop-up; the page notice shows once it is closed", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /const tell = \(message\) => setNotice\(message\);/, "no focus move while the pop-up is open");
+  assert.match(d, /const say = \(message\) => \{ focusNotice\.current = true; setNotice\(message\); \};/);
+  assert.match(d, /onDecided=\{decided\} onUnsure=\{unsure\} onNotice=\{tell\} notice=\{notice\} \/>/);
+  assert.match(d, /\{notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex=\{-1\} ref=\{noticeRef\}>\{notice\}<\/div>\}/);
+  assert.match(d, /function DocumentPanel\(\{ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice, notice \}\)/);
+  assert.match(d, /\{notice && <div tabIndex=\{-1\} ref=\{noticeBox\}><Alert tone="n" role="status">\{notice\}<\/Alert><\/div>\}/);
+  // the button that asked waits while saving and loses focus; focus goes to the notice inside the pop-up, never the page
+  assert.match(d, /useEffect\(\(\) => \{ if \(notice\) noticeBox\.current\?\.focus\(\); \}, \[notice\]\);/);
 });

@@ -100,3 +100,11 @@ test("the suspend confirm shows the business's real state now: a draft is Not li
   assert.match(page, /before: \["Business", stateNow, "Suspended"\]/);
   assert.match(page, /const stateNow = isCancelled \? "Canceled" : isSuspended \? "Suspended" : isLive \? "Live" : "Not live";/);
 });
+
+// review 6176095590: Go back in a business action's side panel closes the way Escape and Close do, so a typed reason
+// opens the unsaved guard first; a clean panel still closes at once
+test("a business action's Go back goes through the unsaved guard and waits while saving", () => {
+  const s = src("BusinessDetails.jsx");
+  assert.match(s, /<CloseButton disabled=\{busy\}>Go back<\/CloseButton>/);
+  assert.doesNotMatch(s, /onClick=\{\(\) => \{ setPending\(null\); setReason\(""\); \}\} disabled=\{busy\}>Go back/);
+});

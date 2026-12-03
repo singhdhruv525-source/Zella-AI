@@ -31,7 +31,7 @@ import LocationClose from "./business/LocationClose";
 import { useLocations } from "./business/locationsApi";
 import { railHint, showLocations } from "./business/locations.js";
 import "./business/businessDetail.css";
-import { Popup, Saving } from "./ui/Popup";
+import { CloseButton, Popup, Saving } from "./ui/Popup";
 import { BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 
 const TAB_COMPONENTS = {
@@ -424,7 +424,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           eyebrow={<span>{b.name}</span>}
           sub={<Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
           footer={<>
-            <button type="button" className="zp-btn ghost" data-safe onClick={() => { setPending(null); setReason(""); }} disabled={busy}>Go back</button>
+            <CloseButton disabled={busy}>Go back</CloseButton>
             <span className="zp-sp" />
             <button type="button" className={action.danger ? "zp-btn danger" : "zp-btn"} onClick={action.run} disabled={busy}>{busy ? <Saving>Working</Saving> : action.button}</button>
           </>}>

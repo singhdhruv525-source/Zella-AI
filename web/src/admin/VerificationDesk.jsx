@@ -85,10 +85,13 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   const total = typeof answer?.total === "number" ? answer.total : null;
   const choose = (id) => { setChosenId(id); setNotice(""); };
   const back = () => { focusRow.current = chosenId; setChosenId(null); };
+  // a decision that closes the document: the page's notice, focused. While the document stays open, its pop-up shows
+  // the notice and focus stays in it (tell); the page shows it once the pop-up is closed.
   const say = (message) => { focusNotice.current = true; setNotice(message); };
+  const tell = (message) => setNotice(message);
   const decided = async (message) => { say(message); setChosenId(null); await loadRef.current(); };
   // the answer was lost: say so, reload, and keep the document open so its status shows (I5)
-  const unsure = async (message) => { say(message); await loadRef.current(); };
+  const unsure = async (message) => { tell(message); await loadRef.current(); };
   const showAll = () => {
     setBusiness(null); setPage(0); setChosenId(null); setNotice("");
     window.history.replaceState(null, "", window.location.pathname);
@@ -132,7 +135,7 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
           <button type="button" className="owner-secondary-button op-small" onClick={showAll}>Show all</button>
         </div>
       )}
-      {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
+      {notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
       {error && <div className="owner-form-error op-gap" role="alert">{state === "stale" ? "The list couldn't be refreshed. It shows what was there before." : "Documents didn't load."} {error} <button type="button" className="op-link" onClick={load}>Try again</button></div>}
 
       {status === "missing" ? <MissingDocuments key={refreshKey} onOpenBusiness={onOpenBusiness} /> : (
@@ -175,7 +178,7 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
           )}
           {shown && (
             <DocumentPanel key={shown.id} doc={shown} onBack={back} onOpenBusiness={onOpenBusiness}
-              onDecided={decided} onUnsure={unsure} onNotice={say} />
+              onDecided={decided} onUnsure={unsure} onNotice={tell} notice={notice} />
           )}
         </div>
       )}
@@ -186,7 +189,7 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
 // One document: its details, the file (images inline; any other file opens in a new tab with a link asked for when
 // the admin opens it, I6, since each link is recorded and works for a minute), and for one waiting for review, the
 // checklist and the decision. A rejected document can ask the owner for a new copy (I7).
-function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice }) {
+function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice, notice }) {
   const kind = previewKind(doc.mime_type);
   const [view, setView] = useState({ url: "", error: "", loading: kind === "image" });
   const [checks, setChecks] = useState({});
@@ -195,6 +198,10 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
   const [rejecting, setRejecting] = useState(false);
   const inFlight = useRef(false);
   const waiting = doc.status === "pending_review";
+  // what happened while the pop-up stays open is shown in it, and focus goes there (the button that asked waited and
+  // lost focus); never to the page under the pop-up
+  const noticeBox = useRef(null);
+  useEffect(() => { if (notice) noticeBox.current?.focus(); }, [notice]);
 
 
   // an image's one minute link (document_view, recorded), asked for again with Try again
@@ -270,6 +277,7 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
           <button type="button" className="zp-btn" onClick={() => onOpenBusiness(doc.business_id)}>Open business</button>
         </>
       )}>
+      {notice && <div tabIndex={-1} ref={noticeBox}><Alert tone="n" role="status">{notice}</Alert></div>}
       {view.loading ? <div className="zp-doc" role="status" aria-busy="true"><Tag>Loading</Tag><span className="zp-muted">Getting the document. This takes a moment.</span></div>
         : view.error ? cantShow
         : kind === "image" ? <div className="zp-doc"><img className="zp-docimg" src={view.url} alt={`${kindLabel(doc.kind)} for ${doc.business_name}`} onError={() => setView({ url: "", error: "failed", loading: false })} />{fileChip && <Tag tone="plain">{fileChip}</Tag>}</div>
