@@ -225,9 +225,10 @@ most often needed:
   the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there. Replies and messages caused by
   the customer's own action go at once, at any hour (AA25). Work with no allowed time is skipped as `no_allowed_time`
   with one staff task (AA26). `COM-3`, `DB-10`, Architecture D-03 and §23.1e.
-- **Late bookings (owner, 2 Dec 2026, decision AA22):** the window is applied when a reminder is planned; it moves
-  only to an allowed time earlier than the original, never later; one with no such time before the visit is skipped
-  with the reason `no_time_before_visit` and the confirmation stands (`COM-3`, `COM-15`, Architecture §23.1e).
+- **Late bookings (owner, 2 Dec 2026, decision AA22):** the window is applied when a reminder is planned and again
+  when it is prepared; it moves only to an allowed time earlier than the original, never later; one with no such
+  time before the visit is skipped with the reason `no_time_before_visit` and the confirmation stands (`COM-3`,
+  `COM-15`, Architecture §23.1e).
 
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
