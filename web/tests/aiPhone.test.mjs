@@ -9,6 +9,7 @@ import {
   receptionistStatus, receptionistChips, switchGroups, stopTarget, emergencyAck, emergencyCounts, callResult, failureWords,
   rolloutSteps, rolloutApproval, moneyText, keyRows, providerCards, sampleTile, VERDICTS, gapBars, approverNote,
   numberPanelActions, CALL_FILTERS, callFilterArgs,
+  rolloutOpen, rolloutCanCancel, moveCanCancel, switchSummary, usageTile, periodWords, readSuccess, readFailure,
 } from "../src/admin/aiPhone.js";
 
 const NOW = Date.parse("2026-12-02T15:10:00Z");
@@ -325,4 +326,85 @@ test("a number's setup test call switch that couldn't be read says so with Try a
   assert.match(view, /tests\.data\?\.switch_on === false \? <span className="zp-muted">Setup test calls is off\./, "off only after a read that says off");
   assert.match(view, /Couldn&apos;t check the setup test calls switch\./);
   assert.match(view, /onClick=\{tests\.reload\}>Try again</);
+});
+
+// ---------- CodeRabbit review of PR #181 ----------
+test("a missing price is never formatted as money", () => {
+  assert.equal(moneyText({ USD: null }), "");
+  assert.equal(moneyText({ USD: undefined }), "");
+  assert.equal(moneyText({ USD: "" }), "");
+  assert.equal(moneyText({ USD: 0 }), "$0.00");
+  assert.equal(moneyText({ USD: "1.5" }), "$1.50");
+});
+
+test("a rollout approved for every business is finished: last step, not open, nothing to cancel (AA4)", () => {
+  assert.deepEqual(rolloutSteps({ status: "approved_all" }).map((s) => s.state), ["ok", "ok", "ok", "ok", "ok", "ok"]);
+  for (const s of ["approved_all", "rejected", "cancelled"]) assert.equal(rolloutOpen({ status: s }), false);
+  for (const s of ["proposed", "approved_for_pilot", "pilot", "canary", "held", "awaiting_owner"]) assert.equal(rolloutOpen({ status: s }), true);
+});
+
+test("Cancel shows for the proposer and for the owner or the partner in every open state", () => {
+  const r = { status: "canary", proposed_by_email: "admin@example.com", can_approve: false, can_widen: false, can_choose_pilot: false };
+  assert.equal(rolloutCanCancel(r, { approver: true, email: "owner@example.com" }), true);
+  assert.equal(rolloutCanCancel(r, { approver: false, email: "admin@example.com" }), true);
+  assert.equal(rolloutCanCancel(r, { approver: false, email: "other@example.com" }), false);
+  assert.equal(rolloutCanCancel({ ...r, status: "approved_all" }, { approver: true }), false);
+  assert.equal(rolloutCanCancel({ ...r, can_cancel: false }, { approver: true }), false);   // the server's own answer wins
+  assert.equal(rolloutCanCancel({ ...r, can_cancel: true }, { approver: false, email: "x@example.com" }), true);
+});
+
+test("an open number move can be canceled, so a stale approved move never blocks the number", () => {
+  const m = { status: "approved", prepared_by_email: "admin@example.com", can_complete: false };
+  assert.equal(moveCanCancel(m, { approver: true, email: "owner@example.com" }), true);
+  assert.equal(moveCanCancel(m, { approver: false, email: "admin@example.com" }), true);
+  assert.equal(moveCanCancel(m, { approver: false, email: "other@example.com" }), false);
+  assert.equal(moveCanCancel({ ...m, status: "completed" }, { approver: true }), false);
+  assert.equal(moveCanCancel({ ...m, can_cancel: false }, { approver: true }), false);
+});
+
+test("the sample tile never says no samples beside a nonzero count, and a missing count is not zero", () => {
+  assert.deepEqual(sampleTile({ total: 4, reviewed: 1 }), { value: "1 of 4", bar: 0.25, line: "" });
+  assert.equal(sampleTile({}).value, null);
+  assert.equal(sampleTile({ total: 0, reviewed: 0 }).line, "No samples this week yet");
+});
+
+test("a missing switch list is refused, never counted as zero", () => {
+  assert.equal(switchSummary(null), null);
+  assert.equal(switchSummary({}), null);
+  assert.equal(switchSummary({ switches: "x" }), null);
+  assert.deepEqual(switchSummary({ switches: [], requests: [] }), { listed: 0, on: 0, off: 0, waiting: 0 });
+  assert.deepEqual(switchSummary({ switches: [{ key: "sms_live", on: true }, { key: "email_live", on: false }] }), { listed: 2, on: 1, off: 1, waiting: null });
+  assert.deepEqual(switchSummary({ switches: [{ key: "sms_live", on: false }], requests: [{ status: "requested" }, { status: "applied" }] }), { listed: 1, on: 0, off: 1, waiting: 1 });
+});
+
+test("usage tiles say unavailable for a missing number and mark retained numbers as stale", () => {
+  assert.deepEqual(usageTile({ status: "ok", data: { voice: { minutes: 12, calls: 3 } } }), { value: "12", grey: undefined, lines: ["3 calls answered by AI"] });
+  assert.deepEqual(usageTile({ status: "ok", data: { voice: {} } }), { value: null, grey: "Not available", lines: [] });
+  assert.deepEqual(usageTile({ status: "ok", data: { voice: { minutes: 12 } } }), { value: "12", grey: undefined, lines: ["Calls not available"] });
+  assert.deepEqual(usageTile({ status: "loading", data: null }), { value: null, grey: "Loading", lines: [] });
+  assert.deepEqual(usageTile({ status: "refused", data: null }), { value: null, grey: "Not for your role", lines: [] });
+  assert.deepEqual(usageTile({ status: "stale", data: { voice: { minutes: 0, calls: 0 } }, asOf: "3:10 PM" }),
+    { value: "0", grey: undefined, lines: ["0 calls answered by AI", "Refresh failed. As of 3:10 PM, may be out of date."] });
+});
+
+test("call periods read as words: never \"last 1 days\"", () => {
+  assert.equal(periodWords(1), "last 24 hours");
+  assert.equal(periodWords(7), "last 7 days");
+  assert.equal(periodWords(30), "last 30 days");
+});
+
+test("a read keeps its states apart: no answer is a failure, a refusal drops what was shown, a failed refresh keeps it", () => {
+  const prev = { key: "a#0", depsKey: "a", data: { x: 1 }, error: "", refused: false, notInstalled: false, okAt: 5 };
+  const ok = readSuccess(prev, { key: "a#1", depsKey: "a", data: { x: 2 }, now: 9 });
+  assert.equal(ok.data.x, 2); assert.equal(ok.error, ""); assert.equal(ok.okAt, 9);
+  assert.deepEqual(readSuccess(prev, { key: "a#1", depsKey: "a", data: [], now: 9 }).data, []);
+  for (const missing of [null, undefined]) {
+    const s = readSuccess({ ...prev, depsKey: "b" }, { key: "a#1", depsKey: "a", data: missing, now: 9 });
+    assert.equal(s.data, null); assert.ok(s.error); assert.equal(s.refused, false);
+  }
+  const refused = readFailure(prev, { key: "a#1", depsKey: "a", error: "Not allowed", refused: true, notInstalled: false });
+  assert.equal(refused.data, null); assert.equal(refused.refused, true); assert.equal(refused.okAt, null);
+  const stale = readFailure(prev, { key: "a#1", depsKey: "a", error: "Network", refused: false, notInstalled: false });
+  assert.deepEqual(stale.data, { x: 1 }); assert.equal(stale.okAt, 5);
+  assert.equal(readFailure(prev, { key: "b#0", depsKey: "b", error: "Network", refused: false, notInstalled: false }).data, null);
 });

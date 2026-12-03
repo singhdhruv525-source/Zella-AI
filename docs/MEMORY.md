@@ -673,6 +673,12 @@ most often needed:
   `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
+- **AI and phone area (owner decisions AP1 and MA1, 2 Dec 2026; built, not applied):** one admin area with seven
+  views replaces AI agents, Voice & numbers and the AI and switch panels in Settings (`web/src/admin/aiphone/`). The web
+  build deploys after its backend files and edge function (`docs/admin/DEPLOY_ORDER.md`). Known gaps, shown as "Not built
+  yet" rather than numbers: daily charts, the call explainer, texting registration status, abuse signals. Rollout and
+  number move lists have no `can_cancel`, and number orders no `can_resolve`, from the server yet; the screens use the
+  server's answer once it is sent and the rule it states until then (the database refuses either way).
 
 Waiting on the owner:
 

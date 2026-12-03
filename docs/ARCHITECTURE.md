@@ -1974,9 +1974,9 @@ Every timed job above is created switched off; each needs the owner's approval t
 | View | Reads | Asks the database to |
 |---|---|---|
 | Today | `aiphone_today`, `zella_admin_voice_overview` (provider health for the outage banner) | decide a number order, a number move or a switch request (Waiting for you); search calls with a reason (`call_search`) |
-| Numbers | `zella_admin_numbers`, `zella_admin_voice_overview` (counts), `provider_overview`, `number_moves_list`, `setup_test_calls` | assign, link, pause, resume, release, prepare a move, ask for a setup test call, ask to buy or release, decide and complete moves |
+| Numbers | `zella_admin_numbers`, `zella_admin_voice_overview` (counts), `provider_overview`, `number_moves_list`, `setup_test_calls` | assign, link, pause, resume, release, prepare a move, ask for a setup test call, ask to buy or release, decide, complete and cancel moves (`number_move_cancel`, so a stale approved move never blocks the number). Texting registration status: **planned**, not shown (no server read yet) |
 | Receptionists | `ai_models`, `ai_rollouts`, `agents_list`, `zella_admin_routing_get`, `agent_deliveries` | propose, approve, reject, pilot, widen and cancel a platform AI change; save call routing |
-| Calls | `zella_admin_voice_overview`, `zella_admin_calls`, `zella_admin_call_detail` (transcript audited, `telephony.manage`) | nothing |
+| Calls | `zella_admin_voice_overview`, `zella_admin_calls`, `zella_admin_call_detail` (transcript audited, `telephony.manage`) | nothing. The step by step call explainer: **planned**, not shown (no server read yet) |
 | Quality | `call_samples_summary` (owner and partner) or `call_samples` (`calls.content`), `emergencies_list`, `knowledge_gaps_overview`, `zella_admin_eval_overview` | open a sample with a reason, record a verdict, run a business's knowledge tests |
 | Providers | `zella_admin_voice_overview`, `provider_overview`, `usage_summary`, `voice_pricing_list` (owner and partner), `provider_errors` | add a price (owner and partner, US dollars) |
 | Switches | `live_switches`, `zella_admin_scheduler_health` | turn off (owner or partner, OFF and a reason), ask to stop (other admins), ask to turn on, decide, cancel, dismiss an ask, message only |
