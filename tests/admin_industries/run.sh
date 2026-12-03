@@ -163,14 +163,21 @@ q "insert into public.business_modules (business_id, module_id) select '$BA', id
 [ "$(save 5 "$DEN" "{\"modules\":$OFF}" 1 | jq -r .revision)" = 2 ] && ok "switch a module off and add one: revision 2" || bad "modules save"
 
 # waits until the named background session is inside pg_sleep (it holds its locks); stops the run if it never gets there
+# SQL for a background transaction: after its write it holds its locks until the foreground session (application name
+# zv_race_fg) is seen waiting on a lock, so the race is proven, not hoped for; if that never happens it fails and rolls back.
+# pg_stat_clear_snapshot: activity is otherwise read once per transaction and the wait would never be seen
+HOLD="reset role; do \$\$ declare n int := 0; begin loop n := n + 1; perform pg_stat_clear_snapshot();
+  exit when exists (select 1 from pg_stat_activity where application_name = 'zv_race_fg' and wait_event_type = 'Lock');
+  if n >= 200 then raise exception 'race fixture: the foreground save never waited'; end if; perform pg_sleep(0.05); end loop; end \$\$;"
 sleeping() { for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0; sleep 0.1; done
   echo "FAIL fixture: background session $1 never reached its sleep"; exit 1; }
 # concurrent saves against the same revision: the second waits and is STALE
 PGAPPNAME=zv_race_save "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}5','role','authenticated','aal','aal2')::text, true); set local role authenticated;
-  select public.zella_admin_industry_draft_save('$DEN', '{\"details\":{\"booking_model\":\"general\"}}'::jsonb, 2); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+  select public.zella_admin_industry_draft_save('$DEN', '{\"details\":{\"booking_model\":\"general\"}}'::jsonb, 2); $HOLD commit;" > /dev/null 2>&1 &
+RBG=$!
 sleeping zv_race_save
-RACE=$(save 1 "$DEN" '{"details":{"booking_model":"consultation"}}' 2); wait
-[ "$RACE" = STALE ] && [ "$(q "select config->'details'->>'booking_model' || revision from public.industry_versions where industry_id = '$DEN' and status = 'draft'")" = general3 ] && ok "two saves at once: the first wins, the second is STALE" || bad "race: $RACE"
+RACE=$(PGAPPNAME=zv_race_fg save 1 "$DEN" '{"details":{"booking_model":"consultation"}}' 2); wait $RBG; BGRC=$?
+[ "$BGRC" = 0 ] && [ "$RACE" = STALE ] && [ "$(q "select config->'details'->>'booking_model' || revision from public.industry_versions where industry_id = '$DEN' and status = 'draft'")" = general3 ] && ok "two saves at once: the first wins, the second is STALE" || bad "race: $RACE"
 
 # ---- reading the safety lines before editing them
 SAL1=$(q "select config->>'safety_rules' from public.industry_versions where industry_id = '$SAL' and version_no = 1")
@@ -343,10 +350,11 @@ PRIV2=$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ',' 
 # ---- a status change waiting on the industry: the safety save sees regulated after it commits
 FIT=$(q "select id from public.industries where slug = 'fitness'")
 PGAPPNAME=zv_race_status "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
-  select public.zella_admin_industry_status_set('$FIT', 'not_launched', true, 'not_launched', false, 'Counsel says regulated'); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+  select public.zella_admin_industry_status_set('$FIT', 'not_launched', true, 'not_launched', false, 'Counsel says regulated'); $HOLD commit;" > /dev/null 2>&1 &
+RBG=$!
 sleeping zv_race_status
-RACE2=$(safety 1 "$FIT" "'Never give training advice.'" 0 1 "'Fitness safety wording'" false); wait
-[ "$RACE2" = LEGAL_REVIEW_REQUIRED ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$FIT' and status = 'draft'")" = 0 ] \
+RACE2=$(PGAPPNAME=zv_race_fg safety 1 "$FIT" "'Never give training advice.'" 0 1 "'Fitness safety wording'" false); wait $RBG; BGRC=$?
+[ "$BGRC" = 0 ] && [ "$RACE2" = LEGAL_REVIEW_REQUIRED ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$FIT' and status = 'draft'")" = 0 ] \
   && ok "a safety save waits for a status change and is refused once the industry is regulated (LEGAL_REVIEW_REQUIRED)" || bad "regulated race: $RACE2"
 
 # ---- a business that moved industry while an update waited: publishing its new industry supersedes the old one
