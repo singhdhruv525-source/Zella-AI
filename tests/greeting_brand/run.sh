@@ -110,6 +110,31 @@ HOT=$(ig hotels)
   && ok "the rollback leaves Hotels (seeded with the new text, never changed by the migration) and restores the others" || bad "rollback hotels: $(ig hotels)"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
+# a second apply that changes only the language greeting records no config ids: the rollback still restores the
+# receptionist greeting the first apply changed (it reads every rebrand audit since the last undo, not only the latest)
+BF=$(mk 'Draft Two Applies' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "update public.business_languages set greeting = $(lit "$OLD_DENTAL") where business_id = '$BF'" > /dev/null   # the owner puts the old default back
+"${P[@]}" -f "$F" > /dev/null 2>&1
+[ "$(q "select string_agg(jsonb_array_length(new_data -> 'config_ids')::text, ',' order by created_at) from public.audit_logs where action = 'receptionist.greeting_rebranded' and business_id = '$BF'")" = "1,0" ] \
+  && ok "two applies: the second audit names no receptionist config" || bad "two applies audit"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(bg "$BF")|$(lg "$BF")" = "$OLD_DENTAL|$OLD_DENTAL" ] \
+  && ok "the rollback restores the receptionist greeting an earlier apply changed, not only the latest audit's rows" || bad "two applies rollback: $(bg "$BF") / $(lg "$BF")"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(bg "$BF")|$(lg "$BF")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "and runs twice" || bad "two applies second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
+# a draft the migration changed that went live since: the rollback never changes a live assistant (NN-3)
+BG=$(mk 'Draft Then Live' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "update public.businesses set onboarding_status = 'active', is_active = true where id = '$BG'" > /dev/null
+OUT=$("${P[@]}" -f "$RB" 2>&1); RC=$?
+[ $RC = 0 ] && [ "$(bg "$BG")|$(lg "$BG")" = "$NEW_DENTAL|$NEW_DENTAL" ] && [ "$(bg "$BF")|$(lg "$BF")" = "$OLD_DENTAL|$OLD_DENTAL" ] \
+  && ok "the rollback leaves a business that went live since (both greetings) and still restores the drafts" || bad "live since: $(bg "$BG") / $(lg "$BG")"
+echo "$OUT" | grep -q "live" && ok "and names the skipped live business in a notice" || bad "live notice: $OUT"
+[ "$(q "select count(*) from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BG'")" = 0 ] \
+  && ok "a skipped live business gets no undo audit row" || bad "live undo audit"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
 # no seed or migration that isn't applied yet still says "I'm Zella" in a greeting (applied ones are fixed by this migration)
 STATIC=$(grep -rlE "I'{1,2}m Zella" "$REPO/sql" "$REPO/n8n/src" | grep -v -e "/zella_more_industries.sql$" -e "/zella_greeting_brand.sql$" -e "/rollback/zella_greeting_brand_rollback.sql$" | sed "s|$REPO/||")
 [ -z "$STATIC" ] && ok "no other file in sql/ or n8n/src/ says \"I'm Zella\"" || bad "still in: $STATIC"

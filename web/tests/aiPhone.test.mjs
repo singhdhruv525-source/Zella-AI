@@ -10,7 +10,7 @@ import {
   rolloutSteps, rolloutApproval, moneyText, keyRows, providerCards, sampleTile, VERDICTS, gapBars, approverNote,
   numberPanelActions, CALL_FILTERS, callFilterArgs,
   rolloutOpen, rolloutCanCancel, moveCanCancel, switchSummary, usageTile, periodWords, readSuccess, readFailure,
-  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts,
+  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts, moveDialogWords,
 } from "../src/admin/aiPhone.js";
 
 const NOW = Date.parse("2026-12-02T15:10:00Z");
@@ -361,6 +361,14 @@ test("an open number move can be canceled, so a stale approved move never blocks
   assert.equal(moveCanCancel(m, { approver: false, email: "other@example.com" }), false);
   assert.equal(moveCanCancel({ ...m, status: "completed" }, { approver: true }), false);
   assert.equal(moveCanCancel({ ...m, can_cancel: false }, { approver: true }), false);
+});
+
+test("each number move dialog names the action it sends: cancel never reads as decline", () => {
+  assert.deepEqual(moveDialogWords({ cancel: true }), { title: "Cancel the move", confirmLabel: "Cancel the move", cancelLabel: "Go back", danger: true, reason: true });
+  assert.deepEqual(moveDialogWords({ approve: false }), { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true });
+  assert.deepEqual(moveDialogWords({ approve: true }), { title: "Approve the move", confirmLabel: "Approve", cancelLabel: "Cancel", danger: false, reason: true });
+  assert.deepEqual(moveDialogWords({ complete: true }), { title: "Complete the move", confirmLabel: "Complete", cancelLabel: "Cancel", danger: false, reason: false });
+  assert.doesNotMatch(words([{ cancel: true }, { approve: false }, { approve: true }, { complete: true }].map(moveDialogWords)), BANNED);
 });
 
 test("the sample tile never says no samples beside a nonzero count, and a missing count is not zero", () => {

@@ -139,3 +139,47 @@ test("both Verification pages show the checklist as the fill bar and three ticks
   // the server's rule says the same (verification.js REFUSAL.REASON_REQUIRED)
   assert.match(decideError({ code: "REASON_REQUIRED" }), /10 to 500 characters/);
 });
+
+// review fix pass (pull request 166): the business filter from a business's page, and reloads after a filter change
+import { sameBusiness } from "../src/admin/verification.js";
+
+test("a link with ?business=<id> shows that business only, with Show all; an answer for another scope is never shown", () => {
+  const b = "b1000000-0000-0000-0000-000000000001";
+  assert.equal(sameBusiness({ businessId: b, rows: [] }, b), true);
+  assert.equal(sameBusiness({ businessId: null, rows: [] }, null), true);
+  assert.equal(sameBusiness({ rows: [] }, null), true);
+  // the filter was asked for and the answer is for every business (or another one): not this business's list
+  assert.equal(sameBusiness({ businessId: null, rows: [] }, b), false);
+  assert.equal(sameBusiness({ rows: [] }, b), false);
+  assert.equal(sameBusiness({ businessId: "b2000000-0000-0000-0000-000000000002", rows: [] }, b), false);
+  // an answer for one business is not the full list
+  assert.equal(sameBusiness({ businessId: b, rows: [] }, null), false);
+  // no answer yet, or an older server's fallback, is left to the screen's other states
+  assert.equal(sameBusiness(null, b), true);
+  assert.equal(sameBusiness({ available: false }, b), true);
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /new URLSearchParams\(window\.location\.search\)\.get\("business"\)/);
+  assert.match(d, /callOwnerFunction\("documents_page", \{ status: status === "missing" \? "pending_review" : status, page, size: SIZE, \.\.\.\(business \? \{ businessId: business \} : \{\}\) \}\)/);
+  assert.match(d, /const answer = sameBusiness\(reply, business\) \? reply : null;/);
+  assert.match(d, />Show all<\/button>/);
+});
+
+test("a decision that ends after the admin changed the list reloads the list now chosen, not the one it started on", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /useEffect\(\(\) => \{ loadRef\.current = load; \}, \[load\]\);/);
+  assert.match(d, /const decided = async \(message\) => \{ say\(message\); setChosenId\(null\); await loadRef\.current\(\); \};/);
+  assert.match(d, /const unsure = async \(message\) => \{ say\(message\); await loadRef\.current\(\); \};/);
+});
+
+// review 6167018733: a refusal that means the open document is out of date (another admin decided it, a newer copy
+// replaced it, it was deleted) reloads the list and closes the dialog, in the older Verification queue too, so a retry
+// never sends the same stale expectedStatus again. A refusal the admin can correct keeps the dialog and its reason.
+import { listOutdated } from "../src/admin/verification.js";
+test("STALE, REPLACED and NOT_FOUND reload the list and close the dialog in both review screens", () => {
+  for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.equal(listOutdated({ code }), true, code);
+  for (const code of ["NO_CHANGE", "CHECKS_INCOMPLETE", "REASON_REQUIRED", "NOT_ALLOWED", "MFA_REQUIRED", "INVALID_INPUT", undefined]) assert.equal(listOutdated({ code }), false, String(code));
+  assert.equal(listOutdated(null), false);
+  const q = src("VerificationQueue.jsx");
+  assert.match(q, /if \(listOutdated\(err\)\) \{\n\s+const words = decideError\(err\);\n\s+setReason\(""\); returnFocus\.current = heading\.current; closeDialog\(\);\n\s+await load\(\);\n\s+setError\(\(cur\) => \(cur \? `\$\{words\} \$\{cur\}` : words\)\);/);
+  assert.match(src("admin/VerificationDesk.jsx"), /if \(listOutdated\(e\)\) await onDecided\(words\);/);
+});
