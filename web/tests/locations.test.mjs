@@ -436,3 +436,11 @@ test("adding locations: with no complete list from before the save, a lost answe
   const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
   assert.match(step, /const rq = await api\.requests\(businessId\)\.catch\(\(\) => null\); return l && rq \?/);
 });
+
+test("the wizard's Locations step: only real integers turn it on; a number sent as text is unavailable", async () => {
+  const { locationsStepState } = await import("../src/business/locations.js");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: "2" }), "unavailable");
+  assert.equal(locationsStepState({ feature_on: true, most: "3" }, { all_locations: 1 }), "unavailable");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: 2 }), "on");
+  assert.equal(locationsStepState({ feature_on: true, most: 3 }, { all_locations: 1 }), "on");
+});

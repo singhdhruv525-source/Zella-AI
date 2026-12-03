@@ -37,12 +37,12 @@ export function showLocations(allowance, list) {
 // The setup wizard's Locations step: "on" when it applies, "off" only when a valid allowance and list say it doesn't,
 // "unavailable" when either read failed or answered without its facts (shown with Try again, never as "doesn't apply")
 export function locationsStepState(allowance, list) {
-  if (showLocations(allowance, list)) return "on";
-  // "off" needs every fact it rests on: the switch, the plan's most when the switch is on (a number, or null for no
-  // limit) and how many locations the business has; anything missing or malformed is unavailable
+  // only real integers count, as evidence either way: the switch, the plan's most when the switch is on (an integer, or
+  // null for no limit) and how many locations the business has; anything missing or malformed is unavailable
   const count = Number.isInteger(list?.all_locations) && list.all_locations >= 0;
   const switchOk = typeof allowance?.feature_on === "boolean";
   const mostOk = allowance?.feature_on !== true || allowance.most === null || Number.isInteger(allowance.most);
+  if ((count && list.all_locations > 1) || (switchOk && mostOk && allowance.feature_on && (allowance.most === null || allowance.most > 1))) return "on";
   return count && switchOk && mostOk ? "off" : "unavailable";
 }
 
