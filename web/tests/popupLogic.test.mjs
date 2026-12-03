@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SIZES, TINTS, popupKind, popupClass, escapeAction, initialFocus, stepStates, stepWord, typedState, wordTiles,
-  createLayers, isDirty, safeTint,
+  createLayers, isDirty, safeTint, dragBelongs,
 } from "../src/ui/popupLogic.js";
 
 test("four sizes: narrow and wide side panels, two dialog widths", () => {
@@ -160,4 +160,23 @@ test("a reason: required ones need their minimum, optional ones take any length 
 test("the first focus never lands on Close when there is something else to focus", async () => {
   const { readFileSync } = await import("node:fs");
   assert.match(readFileSync(new URL("../src/ui/Popup.jsx", import.meta.url), "utf8"), /buttons: items\.filter\(\(el\) => !el\.classList\?\.contains\("zp-x"\)\)/);
+});
+
+test("a phone sheet drag belongs only to the nearest pop-up: a nested confirm's drag never closes the panel under it", async () => {
+  const outer = { name: "outer" }; const inner = { name: "inner" };
+  const at = (box) => ({ closest: (sel) => (sel === ".zp" ? box : null) });
+  assert.equal(dragBelongs(at(outer), outer), true, "the panel's own header");
+  assert.equal(dragBelongs(at(inner), inner), true, "the confirm's own header");
+  assert.equal(dragBelongs(at(inner), outer), false, "the confirm's drag bubbling to the panel is ignored");
+  assert.equal(dragBelongs(null, outer), false);
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/ui/Popup.jsx", import.meta.url), "utf8"), /if \(!dragBelongs\(e\.target, e\.currentTarget\)\) return;/);
+});
+
+test("a confirm with its own fields passes its dirty state: Escape and Close open the unsaved guard", async () => {
+  const { readFileSync } = await import("node:fs");
+  const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(confirm, /dirty=\{Boolean\(dirty \|\| text\.trim\(\) \|\| typed\.trim\(\)\)\}/);
+  const providers = readFileSync(new URL("../src/admin/aiphone/ProvidersView.jsx", import.meta.url), "utf8");
+  assert.match(providers, /<GuardConfirm[^>]*dirty=\{isDirty\(START, f\)\}/, "Add a price: a typed price counts as unsaved input");
 });

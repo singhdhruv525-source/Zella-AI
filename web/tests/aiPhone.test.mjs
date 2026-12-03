@@ -318,3 +318,11 @@ test("provider cards: unknown while checks are off, never green by default", () 
   assert.equal(down[1].word, "Down");
   assert.equal(down[1].tone, "red");
 });
+
+test("a number's setup test call switch that couldn't be read says so with Try again, never that it is off (UX-1)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const view = readFileSync(new URL("../src/admin/aiphone/NumbersView.jsx", import.meta.url), "utf8");
+  assert.match(view, /tests\.data\?\.switch_on === false \? <span className="zp-muted">Setup test calls is off\./, "off only after a read that says off");
+  assert.match(view, /Couldn&apos;t check the setup test calls switch\./);
+  assert.match(view, /onClick=\{tests\.reload\}>Try again</);
+});

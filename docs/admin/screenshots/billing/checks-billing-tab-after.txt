@@ -173,3 +173,6 @@ PASS phone-sections 375: no page errors
 PASS phone-sections 375: brand in full
 PASS phone-sections 375: no internal codes or server text
 PASS phone-sections 375: the setup stepper is not on the Billing tab (AA37)
+PASS extras 1440: every row's text has at least half the row and the chip never covers it: 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89
+PASS extras 1280: every row's text has at least half the row and the chip never covers it: 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.86
+PASS extras 375: every row's text has at least half the row and the chip never covers it: 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87

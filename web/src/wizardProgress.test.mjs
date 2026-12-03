@@ -121,3 +121,22 @@ test("the list's next step from status alone follows the journey order where the
   assert.equal(RESUME_AT.automation_setup, "crm");
   for (const s of ["testing", "ready", "active"]) assert.equal(RESUME_AT[s], "review", s);
 });
+
+test("an older draft keeps what its ladder said was saved when its first saved-step marker is added", () => {
+  // set up in the older order up to automation_setup (receptionist and automations saved), then Owner saved again:
+  // the server notes the ladder as it was before that first marker (setup_data.saved_steps_from)
+  const p = stepProgress(WIZARD_STEPS, rows(), "automation_setup", new Set(), { owner: "t" }, "automation_setup");
+  assert.equal(p.receptionist, "done", "saved in the older order before the marker");
+  assert.equal(p.automations, "done");
+  assert.equal(p.integrations, "done");
+  assert.equal(p.owner, "done");
+  // the baseline counts only up to where the ladder was then, never a later ladder move
+  const q = stepProgress(WIZARD_STEPS, rows(), "automation_setup", new Set(), { owner: "t", integrations: "t" }, "ai_setup");
+  assert.equal(q.receptionist, "done");
+  assert.equal(q.automations, "todo", "the ladder reached automation_setup after the markers began");
+  // a draft begun in the journey order has its first marker from the start: an early Phone save completes nothing else
+  const fresh = stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, "started");
+  assert.equal(fresh.receptionist, "todo");
+  assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, null).receptionist, "todo");
+  assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, "nonsense").receptionist, "todo");
+});

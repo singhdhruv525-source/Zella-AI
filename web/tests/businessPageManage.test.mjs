@@ -100,3 +100,10 @@ test("an automation's Set up opens the Automations step only once setup is finis
 test("a setup address with another step opens that step (the wizard is keyed by business and step)", () => {
   assert.match(src("OwnerDashboard.jsx"), /key=\{`\$\{wizard\.businessId \?\? "new"\}:\$\{wizard\.step \?\? ""\}`\}/);
 });
+
+test("the suspend confirm shows the business's real state now: a draft is Not live, never Live", () => {
+  const page = src("BusinessDetails.jsx");
+  assert.doesNotMatch(page, /before: \["Business", "Live", "Suspended"\]/);
+  assert.match(page, /before: \["Business", stateNow, "Suspended"\]/);
+  assert.match(page, /const stateNow = isCancelled \? "Canceled" : isSuspended \? "Suspended" : isLive \? "Live" : "Not live";/);
+});

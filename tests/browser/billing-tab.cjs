@@ -223,6 +223,24 @@ process.on("unhandledRejection", (e) => { console.log(out.slice(-4).join("\n"));
       });
     }
   }
+  if (WHICH === "after") {
+    // the extras rows: the text keeps the flexible column; the chip sits beside it or wraps under it, never squeezes it
+    for (const w of [1440, 1280, 375]) {
+      S = {}; const { ctx, p } = await open(b, w);
+      await p.goto(`${APP}/businesses/${BIZ}/billing`); await p.waitForTimeout(2600);
+      const sec = p.locator(".bt details.bt-sect summary").filter({ hasText: "Extra locations and numbers" });
+      if (await sec.count()) { await sec.click(); await p.waitForTimeout(400); }
+      const rows = await p.evaluate(() => [...document.querySelectorAll(".bt .bt-xrow")].map((r) => {
+        const t = r.querySelector("b").getBoundingClientRect(), row = r.getBoundingClientRect(), tag = r.querySelector(".bt-tag").getBoundingClientRect();
+        return { text: t.width / row.width, overlap: !(tag.top >= t.bottom - 1 || tag.left >= t.right - 1) };
+      }));
+      check(`extras ${w}: every row's text has at least half the row and the chip never covers it`, rows.length >= 6 && rows.every((r) => r.text >= 0.5 && !r.overlap),
+        rows.map((r) => r.text.toFixed(2)).join(" "));
+      const el = p.locator(".bt .bt-sect").filter({ hasText: "Extra locations and numbers" }).first();
+      const file = `${OUT}/5-billing-tab-extras-${w}.png`; await el.screenshot({ path: file }); shots.push(file);
+      await ctx.close();
+    }
+  }
   await b.close();
   fs.writeFileSync(`${OUT}/checks-billing-tab-${WHICH}.txt`, out.join("\n") + "\n");
   console.log(out.filter((l) => l.startsWith("FAIL")).join("\n")); console.log(`${out.filter((l) => l.startsWith("FAIL")).length} failed of ${out.length}; ${shots.length} screenshots`);

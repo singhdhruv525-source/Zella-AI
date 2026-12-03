@@ -12,6 +12,7 @@ import { moneyText, providerCards } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { isDirty } from "../../ui/popupLogic.js";
 
 const PROVIDERS = [["vapi", "Vapi, the voice provider"], ["telnyx", "Telnyx, the phone carrier"], ["llm", "AI model provider"], ["other", "Other"]];
 
@@ -106,11 +107,13 @@ export default function ProvidersView({ ctx }) {
   );
 }
 
+const START = { provider: "vapi", unitCost: "", incrementSeconds: "60", effectiveFrom: "", note: "" };
+
 function AddPrice({ onClose, done }) {
-  const [f, setF] = useState({ provider: "vapi", unitCost: "", incrementSeconds: "60", effectiveFrom: "", note: "" });
+  const [f, setF] = useState(START);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
-    <GuardConfirm tint="cust" icon="sell" title="Add a price" what={[["history", "Each price is a new version from its date"], ["attach_money", "US dollars only"]]} reasonRequired={false} reasonLabel="Note (kept with the price)" confirmLabel="Add the price" onClose={onClose}
+    <GuardConfirm dirty={isDirty(START, f)} tint="cust" icon="sell" title="Add a price" what={[["history", "Each price is a new version from its date"], ["attach_money", "US dollars only"]]} reasonRequired={false} reasonLabel="Note (kept with the price)" confirmLabel="Add the price" onClose={onClose}
       onConfirm={async ({ reason }) => {
         await callOwnerFunction("voice_pricing_add", { provider: f.provider, unitCost: f.unitCost, currency: "USD", incrementSeconds: Number(f.incrementSeconds),
           effectiveFrom: f.effectiveFrom ? new Date(f.effectiveFrom).toISOString() : null, note: reason || null });

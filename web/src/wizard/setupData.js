@@ -59,6 +59,7 @@ export function emptySetup() {
     industryRules: [],
     onboardingStatus: "started",
     savedSteps: {},
+    savedStepsFrom: null,
   };
 }
 
@@ -209,6 +210,8 @@ export function fromServer(data, industries = []) {
   setup.onboardingStatus = b.onboarding_status;
   // which steps the server recorded as saved, each by itself (owner-provision-business saved_steps.ts)
   setup.savedSteps = setupData.saved_steps && typeof setupData.saved_steps === "object" ? setupData.saved_steps : {};
+  // the ladder before the first marker (an older draft keeps what it says was saved)
+  setup.savedStepsFrom = typeof setupData.saved_steps_from === "string" ? setupData.saved_steps_from : null;
   return setup;
 }
 
