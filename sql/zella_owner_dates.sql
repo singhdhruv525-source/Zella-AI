@@ -20,7 +20,7 @@
 --   zella_post_team_summaries   each business's zone through zella_subject_time_zone, so one stored zone Postgres
 --                               doesn't know falls back instead of stopping every business's summary
 --   zella_table_board           the reservations list ends at the next local midnight; a table's state still looks 30
---                               minutes ahead across it (a 12:10 AM booking reads Reserved at 11:50 PM)
+--                               minutes ahead across it, inclusive (a 12:10 or 12:20 AM booking reads Reserved at 11:50 PM)
 -- Every zone through zella_subject_time_zone (the one lookup). Notes already stamped keep their text (DB-5).
 -- Who: no grant changes. Needs sql/zella_ai_dates.sql. Safe to run twice. Verify: zella_report_build on 7 Nov 2027
 -- counts a 23:30 visit. Needs the owner's approval before it is applied to production (NN-4).
@@ -52,7 +52,7 @@ declare s text;
     ],
     "public.zella_table_board(uuid,timestamp with time zone)": [
         "98ec8c26e251f06aba16b3484a3a0610",
-        "40946857c17b4b6f1a9fe101a909519f"
+        "5b53e793ffaed7c0d5cac6e9d1f53187"
     ],
     "public.zella_order_lookup_report(uuid,integer)": [
         "880e3e75b6ae9c54810ab2441e22ca1e",
@@ -258,17 +258,17 @@ CREATE OR REPLACE FUNCTION public.zella_table_board(p_business_id uuid, p_at tim
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_tz text; v_day_start timestamptz; v_day_end timestamptz; v_live_end timestamptz; v_tables jsonb; v_res jsonb; v_wait jsonb;
+declare v_tz text; v_day_start timestamptz; v_day_end timestamptz; v_tables jsonb; v_res jsonb; v_wait jsonb;
 begin
   if not exists (select 1 from business_members m where m.business_id = p_business_id and m.user_id = auth.uid() and m.status = 'active') then raise exception 'NOT_ALLOWED'; end if;
   select coalesce(nullif(timezone, ''), 'America/New_York') into v_tz from businesses where id = p_business_id;
   v_day_start := ((p_at at time zone v_tz)::date)::timestamp at time zone v_tz;
   v_day_end := ((p_at at time zone v_tz)::date + 1)::timestamp at time zone v_tz;   -- the next local midnight (F18)
-  v_live_end := greatest(v_day_end, p_at + interval '30 minutes');   -- a table's state looks 30 minutes ahead, past midnight too
   with res as (
     select a.*, nullif(trim(concat_ws(' ', c.first_name, c.last_name)), '') guest, c.phone guest_phone
       from appointments a left join customers c on c.id = a.customer_id
-     where a.business_id = p_business_id and a.start_time < v_live_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')
+     where a.business_id = p_business_id and (a.start_time < v_day_end or a.start_time <= p_at + interval '30 minutes') and a.end_time > v_day_start
+       and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')
   ),
   t as (
     select x.*,

@@ -129,10 +129,15 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F5: the next day in Santiago has one offset again (-03:00)" \
     "begin; $LARGE update public.businesses set timezone = 'America/Santiago' where id = '${B}1';
      select public.zella_ai_booking('', '${B}1', 'availability', jsonb_build_object('date', date '$SCLDST' + 1, 'party_size', 10)) ->> 'say' like '%followed by -03:00, for example%'; rollback" t
-  t "[$1] F5: the party of 10 with that start reaches the team as a request at 19:00 New York time" \
-    "begin; $LARGE create temp table lp on commit drop as select public.zella_ai_booking('', '${B}1', 'book', '{\"start\": \"$Y-07-20T19:00:00-04:00\", \"party_size\": 10, \"confirmed\": true, \"first_name\": \"Ana\", \"phone\": \"+15555550211\"}') r;
-       select (r ->> 'status') || ' ' || to_char(a.start_time at time zone 'America/New_York', 'MM-DD HH24:MI') from lp join public.appointments a on a.id = (r ->> 'appointment_id')::uuid; rollback" \
-    "requested 07-20 19:00"
+  # the booking itself must fall inside the booking limits (after now, at most a year ahead): the first day 30 or more
+  # days from today on which New York reads -04:00 all day (daylight time, no clock change); at most about 130 days out
+  BOOK=$(q "select min(d)::date from generate_series(current_date + 30, current_date + 300, interval '1 day') d
+             where ((d::date + 1)::timestamp at time zone 'America/New_York') - (d::date::timestamp at time zone 'America/New_York') = interval '24 hours'
+               and ((d::date + time '19:00') at time zone 'America/New_York') = (d::date + time '23:00') at time zone 'UTC'")
+  t "[$1] F5: the party of 10 with that start reaches the team as a request at 19:00 New York time ($BOOK, -04:00)" \
+    "begin; $LARGE create temp table lp on commit drop as select public.zella_ai_booking('', '${B}1', 'book', jsonb_build_object('start', '${BOOK}T19:00:00-04:00', 'party_size', 10, 'confirmed', true, 'first_name', 'Ana', 'phone', '+15555550211')) r;
+       select (r ->> 'status') || ' ' || to_char(a.start_time at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI') from lp join public.appointments a on a.id = (r ->> 'appointment_id')::uuid; rollback" \
+    "requested $BOOK 19:00"
   t "[$1] F5: the words helper (AA27): 'Feb 1, 2027 at 9:00 AM, Chicago time'; a date alone 'Feb 1, 2027'" \
     "select public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago') || ' / ' || public.zella_when_words(timestamptz '2027-02-01 15:00Z', 'America/Chicago', false)" \
     "Feb 1, 2027 at 9:00 AM, Chicago time / Feb 1, 2027"
@@ -354,6 +359,16 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      insert into public.restaurant_tables (id, business_id, name, max_party) values ('dc000000-0000-0000-0000-000000000003', '${B}3', 'T1', 4);
      insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status, booking_state, party_size, table_ids)
        values ('dc000000-0000-0000-0000-000000000013', '${B}3', '${K}31', 'Late table', timestamptz '2027-03-15 07:10+00', timestamptz '2027-03-15 08:40+00', 'confirmed', 'confirmed', 2, array['dc000000-0000-0000-0000-000000000003'::uuid]);
+     set session_replication_role = origin;
+     select set_config('request.jwt.claims', json_build_object('sub', '${U}3', 'role', 'authenticated', 'aal', 'aal2')::text, true); set local role authenticated;
+     select (b -> 'tables' -> 0 ->> 'state') || ' ' || (b -> 'tables' -> 0 -> 'next' ->> 'appointment_id') || ' ' || jsonb_array_length(b -> 'reservations')
+       from (select public.zella_table_board('${B}3', timestamptz '2027-03-15 06:50+00') b) x; rollback" \
+    "reserved dc000000-0000-0000-0000-000000000013 0"
+  t "[$1] F18: at 11:50 PM on 14 Mar in Los Angeles a table booked for exactly 12:20 AM (30 minutes ahead, the boundary) reads Reserved too; the 14th's list still doesn't show it" \
+    "begin; set session_replication_role = replica;
+     insert into public.restaurant_tables (id, business_id, name, max_party) values ('dc000000-0000-0000-0000-000000000003', '${B}3', 'T1', 4);
+     insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status, booking_state, party_size, table_ids)
+       values ('dc000000-0000-0000-0000-000000000013', '${B}3', '${K}31', 'Late table', timestamptz '2027-03-15 07:20+00', timestamptz '2027-03-15 08:50+00', 'confirmed', 'confirmed', 2, array['dc000000-0000-0000-0000-000000000003'::uuid]);
      set session_replication_role = origin;
      select set_config('request.jwt.claims', json_build_object('sub', '${U}3', 'role', 'authenticated', 'aal', 'aal2')::text, true); set local role authenticated;
      select (b -> 'tables' -> 0 ->> 'state') || ' ' || (b -> 'tables' -> 0 -> 'next' ->> 'appointment_id') || ' ' || jsonb_array_length(b -> 'reservations')

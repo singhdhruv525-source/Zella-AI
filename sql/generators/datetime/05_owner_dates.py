@@ -22,7 +22,7 @@ HEADER = r"""
 --   zella_post_team_summaries   each business's zone through zella_subject_time_zone, so one stored zone Postgres
 --                               doesn't know falls back instead of stopping every business's summary
 --   zella_table_board           the reservations list ends at the next local midnight; a table's state still looks 30
---                               minutes ahead across it (a 12:10 AM booking reads Reserved at 11:50 PM)
+--                               minutes ahead across it, inclusive (a 12:10 or 12:20 AM booking reads Reserved at 11:50 PM)
 -- Every zone through zella_subject_time_zone (the one lookup). Notes already stamped keep their text (DB-5).
 -- Who: no grant changes. Needs sql/zella_ai_dates.sql. Safe to run twice. Verify: zella_report_build on 7 Nov 2027
 -- counts a 23:30 visit. Needs the owner's approval before it is applied to production (NN-4).
@@ -57,13 +57,13 @@ REPLACED = [
          "    v_end := (date_trunc('day', now() at time zone m.tz) + interval '1 day') at time zone m.tz;   -- the next local midnight: 23 or 25 hours (F18)"),
     ]),
     ('public.zella_table_board(uuid,timestamp with time zone)', [
-        ("declare v_tz text; v_day_start timestamptz; v_day_end timestamptz;",
-         "declare v_tz text; v_day_start timestamptz; v_day_end timestamptz; v_live_end timestamptz;"),
         ("  v_day_end := v_day_start + interval '1 day';",
-         "  v_day_end := ((p_at at time zone v_tz)::date + 1)::timestamp at time zone v_tz;   -- the next local midnight (F18)\n"
-         "  v_live_end := greatest(v_day_end, p_at + interval '30 minutes');   -- a table's state looks 30 minutes ahead, past midnight too"),
+         "  v_day_end := ((p_at at time zone v_tz)::date + 1)::timestamp at time zone v_tz;   -- the next local midnight (F18)"),
+        # a table's state looks 30 minutes ahead, past midnight too, and includes a booking exactly 30 minutes ahead (the
+        # state's own test is <= p_at + 30 minutes); the reservations list below keeps the exclusive midnight bound
         ("     where a.business_id = p_business_id and a.start_time < v_day_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')\n  ),",
-         "     where a.business_id = p_business_id and a.start_time < v_live_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')\n  ),"),
+         "     where a.business_id = p_business_id and (a.start_time < v_day_end or a.start_time <= p_at + interval '30 minutes') and a.end_time > v_day_start\n"
+         "       and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')\n  ),"),
     ]),
     ('public.zella_order_lookup_report(uuid,integer)', [
         ("AS $function$\nbegin\n", "AS $function$\ndeclare v_tz text;\nbegin\n"),

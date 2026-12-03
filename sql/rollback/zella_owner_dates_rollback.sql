@@ -12,7 +12,7 @@ declare s text;
     "public.zella_add_lead_note(uuid,text)": "92d95c61ca200ec5508e986de0abd0a2",
     "public.zella_report_build(uuid,text,timestamp with time zone)": "3c9c62fd0a6ee3539b51d0becaf2449a",
     "public.zella_post_team_summaries()": "bd7caec0580347a594bf56df05743e11",
-    "public.zella_table_board(uuid,timestamp with time zone)": "40946857c17b4b6f1a9fe101a909519f",
+    "public.zella_table_board(uuid,timestamp with time zone)": "5b53e793ffaed7c0d5cac6e9d1f53187",
     "public.zella_order_lookup_report(uuid,integer)": "81f8a0971afcb7f89a4f5ab6f63aecc0"
 }';
   added constant jsonb := '{
