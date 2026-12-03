@@ -9,7 +9,8 @@
 --      details). At most 100 calls a run. Each call is checked again once locked, so overlapping runs never alert it twice
 --      inside 15 minutes. Acknowledging the call (zella_acknowledge_escalation) stops it.
 --   3. zella_aiphone_emergencies(actor, days): the Quality list (businesses.view): business, when, acknowledged after
---      how many minutes or not yet, times alerted; no caller name, number or transcript. At most 100 calls, the ones still
+--      how many minutes or not yet, times alerted (late: neither acknowledged nor resolved within 15 minutes); no caller
+--      name, number or transcript. At most 100 calls, the ones still
 --      waiting chosen and listed first.
 --   4. The pg_cron job zella_emergency_ack_check, every 5 minutes, created switched OFF (the owner switches it on).
 -- Who can do what after it: nobody signed in calls these; the server and the job do. Every function here is new:
@@ -21,8 +22,8 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_emergency_ack_check()": "bdae87acfab34604f6ea75d6e7a3aef8",
-    "public.zella_aiphone_emergencies(uuid,integer)": "05046985cd5e543f53c6e9f495163367"
+    "public.zella_emergency_ack_check()": "b09662f7a71a06afa2b88006c8d01a46",
+    "public.zella_aiphone_emergencies(uuid,integer)": "d8334f39c9c4faad43dbd9349fc72b37"
   }';
 begin
   if to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null
@@ -82,10 +83,12 @@ begin
     on conflict (call_id) do update set times = emergency_ack_alerts.times + 1, last_alerted_at = now();
     n := n + 1;
   end loop;
-  -- acknowledged or resolved since: their platform alerts close
+  -- acknowledged or resolved since: their platform alerts close. Every alerted call has an emergency_ack_alerts row, so
+  -- the calls are reached by their key through it, never by casting every call's id to text
   update public.platform_alerts a set status = 'resolved', resolved_at = now(), resolution_note = 'Acknowledged by the business'
    where a.kind = 'emergency_unacknowledged' and a.status <> 'resolved'
-     and exists (select 1 from public.calls x where x.id::text = a.dedupe_key and (x.escalation_acknowledged_at is not null or x.escalation_resolved_at is not null));
+     and exists (select 1 from public.emergency_ack_alerts e join public.calls x on x.id = e.call_id
+                  where e.call_id::text = a.dedupe_key and (x.escalation_acknowledged_at is not null or x.escalation_resolved_at is not null));
   return n;
 end $$;
 
@@ -101,7 +104,7 @@ begin
        where x.escalation_reason = 'emergency' and x.escalated_at > now() - make_interval(days => v_days))
     select jsonb_build_object('days', v_days, 'as_of', now(), 'total', (select count(*) from e),
       'not_acknowledged', (select count(*) from e where escalation_acknowledged_at is null and escalation_resolved_at is null),
-      'late', (select count(*) from e where coalesce(escalation_acknowledged_at, now()) > escalated_at + interval '15 minutes'),
+      'late', (select count(*) from e where coalesce(escalation_acknowledged_at, escalation_resolved_at, now()) > escalated_at + interval '15 minutes'),
       'calls', coalesce((select jsonb_agg(jsonb_build_object('call_id', e.id, 'business_id', e.business_id, 'business_name', b.name,
                   'escalated_at', e.escalated_at,
                   'acknowledged_after_minutes', case when e.escalation_acknowledged_at is not null
@@ -118,12 +121,15 @@ grant execute on function public.zella_emergency_ack_check(), public.zella_aipho
 
 -- 4
 do $$ declare v_id bigint; begin
-  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_emergency_ack_check') then
-    v_id := cron.schedule('zella_emergency_ack_check', '*/5 * * * *', 'select public.zella_emergency_ack_check()');
-    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-      perform cron.alter_job(job_id := v_id, active := false);
-    else
-      update cron.job set active = false where jobid = v_id;
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_emergency_ack_check') then
+      v_id := cron.schedule('zella_emergency_ack_check', '*/5 * * * *', 'select public.zella_emergency_ack_check()');
+      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+        perform cron.alter_job(job_id := v_id, active := false);
+      else
+        update cron.job set active = false where jobid = v_id;
+      end if;
     end if;
   end if;
 end $$;

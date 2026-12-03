@@ -46,6 +46,10 @@ M2=$(prep "${U}1" "$NB" "$C")
 [ "$(dec "${U}2" "$M2" false "'Consent unclear'")" = "rejected" ] && ok "the partner rejects it" || bad "reject"
 M3=$(prep "${U}3" "$NB" "$C")
 [ "$(srv "select public.zella_number_move_cancel('${U}4', '$M3', 'Not mine')")" = "NOT_ALLOWED" ] && ok "someone else can't cancel a move" || bad "cancel other"
+[ "$(srv "select public.zella_number_move_cancel(null, '$M3', 'No actor')")" = "NOT_ALLOWED" ] && ok "with no actor nobody can cancel a move (fails closed)" || bad "cancel null actor"
+mc() { srv "select m ->> 'can_cancel' from jsonb_array_elements(public.zella_number_moves('$1', 50)) m where m ->> 'id' = '$2'"; }
+[ "$(mc "${U}3" "$M3")/$(mc "${U}2" "$M3")/$(mc "${U}4" "$M3")/$(mc "${U}1" "$M1")" = "true/true/false/false" ] \
+  && ok "the list says who may cancel: the preparer and the partner on an open move, not support, nobody on a completed one" || bad "can_cancel"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with an open move" || ok "rollback refuses while a move is open"
 [ "$(srv "select public.zella_number_move_cancel('${U}3', '$M3', 'Business changed its mind') ->> 'status'")" = "cancelled" ] && ok "the admin who prepared it cancels it" || bad "cancel"
 M4=$(prep "${U}3" "$NB" "$C"); dec "${U}1" "$M4" true > /dev/null

@@ -2,7 +2,7 @@
 # sql/zella_emergency_ack.sql on an isolated database (tests/lib/aiphone_fixtures.sh), never production. Made up calls
 # only. Checks: applies, again, rolls back, again, applies again; an emergency not acknowledged after 15 minutes alerts
 # the business's team and Zella Voice once per 15 minutes, at most 4 times; one acknowledged, resolved, under 15
-# minutes or not an emergency doesn't; acknowledging closes the platform alert; alerts never carry caller details; the
+# minutes or not an emergency doesn't (a resolved one isn't late either); acknowledging closes the platform alert; alerts never carry caller details; the
 # Quality list (businesses.view) with minutes; grants; the job starts off; rollback keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_emergency}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
@@ -12,15 +12,18 @@ state() { q "select (select count(*) from pg_proc where proname in ('zella_emerg
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true" ] && ok "rolls back (keeps the table)" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
+nocron_cycle "$F" "$RB" && ok "applies and rolls back on a database without pg_cron (the job is skipped)" || bad "without pg_cron"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "2/true" ] && ok "applies again after the rollback" || bad "re-apply"
 E=ca000000-0000-0000-0000-0000000e00
 q "insert into public.calls (id, business_id, direction, status, from_number, needs_human, escalation_reason, escalated_at, transcript) values
    ('${E}01', '$A', 'inbound', 'completed', '+15125559901', true, 'emergency', now() - interval '20 minutes', 'Caller Jo said the boiler is leaking gas'),
    ('${E}02', '$A', 'inbound', 'completed', '+15125559902', true, 'emergency', now() - interval '5 minutes', null),
    ('${E}03', '$B', 'inbound', 'completed', '+15125559903', true, 'complaint', now() - interval '40 minutes', null),
-   ('${E}04', '$B', 'inbound', 'completed', '+15125559904', true, 'emergency', now() - interval '30 minutes', null)" > /dev/null || bad "fixtures"
-q "update public.calls set escalation_acknowledged_at = now() - interval '25 minutes' where id = '${E}04'" > /dev/null
-[ "$(srv "select public.zella_emergency_ack_check()")" = "1" ] && ok "only the emergency waiting over 15 minutes is alerted (not under 15, not acknowledged, not a complaint)" || bad "check"
+   ('${E}04', '$B', 'inbound', 'completed', '+15125559904', true, 'emergency', now() - interval '30 minutes', null),
+   ('${E}05', '$B', 'inbound', 'completed', '+15125559905', true, 'emergency', now() - interval '30 minutes', null)" > /dev/null || bad "fixtures"
+q "update public.calls set escalation_acknowledged_at = now() - interval '25 minutes' where id = '${E}04';
+   update public.calls set escalation_resolved_at = now() - interval '25 minutes' where id = '${E}05'" > /dev/null
+[ "$(srv "select public.zella_emergency_ack_check()")" = "1" ] && ok "only the emergency waiting over 15 minutes is alerted (not under 15, not acknowledged, not resolved, not a complaint)" || bad "check"
 [ "$(q "select count(*) || '/' || max(severity) from public.staff_notifications where kind = 'emergency_unacknowledged' and business_id = '$A' and entity_id = '${E}01'")" = "1/urgent" ] \
   && ok "the business's team and on call get an urgent notice for that call" || bad "notify"
 [ "$(q "select severity || '/' || business_id from public.platform_alerts where kind = 'emergency_unacknowledged' and dedupe_key = '${E}01'")" = "urgent/$A" ] && ok "Zella Voice gets an urgent alert" || bad "platform alert"
@@ -31,7 +34,7 @@ q "update public.emergency_ack_alerts set last_alerted_at = now() - interval '16
 [ "$(srv "select public.zella_emergency_ack_check()")" = "0" ] && [ "$(q "select times from public.emergency_ack_alerts where call_id = '${E}01'")" = "4" ] \
   && ok "alerted again every 15 minutes, at most 4 times" || bad "max times"
 v=$(srv "select (j ->> 'total') || '/' || (j ->> 'not_acknowledged') || '/' || (j ->> 'late') from public.zella_aiphone_emergencies('${U}5', 7) j")
-[ "$v" = "3/2/1" ] && ok "the Quality list counts 3 emergencies, 2 not acknowledged, 1 past 15 minutes" || bad "list counts: $v"
+[ "$v" = "4/2/1" ] && ok "the Quality list counts 4 emergencies, 2 not acknowledged, 1 past 15 minutes (one resolved after 5 minutes isn't late)" || bad "list counts: $v"
 v=$(srv "select (c ->> 'waiting_minutes') || '/' || (c ->> 'times_alerted') || '/' || (c ? 'transcript')::text from jsonb_array_elements(public.zella_aiphone_emergencies('${U}5', 7) -> 'calls') c where c ->> 'call_id' = '${E}01'")
 [ "$v" = "20/4/false" ] && ok "each row: minutes waiting and times alerted, no transcript" || bad "list row: $v"
 [ "$(srv "select c ->> 'acknowledged_after_minutes' from jsonb_array_elements(public.zella_aiphone_emergencies('${U}5', 7) -> 'calls') c where c ->> 'call_id' = '${E}04'")" = "5" ] && ok "acknowledged ones show after how many minutes" || bad "ack minutes"

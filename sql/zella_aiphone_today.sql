@@ -9,8 +9,8 @@
 --     never on their own request) and waiting_hours; a number order waiting 48 hours or more says reminded;
 --   - hero: answer rate over the last 24 hours (inbound calls that ended; no rate under 20 calls, not_enough), the same
 --     for the 24 hours before, calls that failed with the top reason, tool response p95 in ms against 800 (no p95 under
---     100 tool calls), tool calls that failed, and numbers needing attention;
---   - attention: at most 8 of: emergencies not acknowledged after 15 minutes, numbers not linked to voice on a live
+--     100 finished tool calls, the ones with a duration), tool calls that failed, and numbers needing attention;
+--   - attention: at most 8 of: emergencies not acknowledged or resolved after 15 minutes (however old), numbers not linked to voice on a live
 --     business, numbers still active on a closed business; plus the total;
 --   - switches: how many listed, how many on, requests waiting, asks to stop open; as_of.
 --   Tool calls are read per business through the existing (business_id, created_at) index, never a full scan.
@@ -25,7 +25,7 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_aiphone_today(uuid)": "6125353ca3042ce74994465ccb8d2a55"
+    "public.zella_aiphone_today(uuid)": "490f56865f78881b9f26b09813bf41a0"
   }';
 begin
   if to_regclass('public.number_moves') is null or to_regclass('public.ai_change_rollouts') is null or to_regclass('public.live_switch_stop_asks') is null
@@ -44,7 +44,7 @@ returns jsonb language plpgsql stable security definer set search_path = public 
 declare v_kind text := public.zella_platform_approver_kind(p_actor); v_app boolean := v_kind is not null;
         v_waiting jsonb; v_hero jsonb; v_attention jsonb; v_att_total integer; v_switches jsonb;
         v_total integer; v_answered integer; v_prev_total integer; v_prev_answered integer; v_failed integer; v_top text;
-        v_tools integer; v_tool_failed integer; v_p95 numeric; v_numbers integer;
+        v_tools integer; v_tool_failed integer; v_tool_timed integer; v_p95 numeric; v_numbers integer;
 begin
   if not public.zella_actor_can(p_actor, 'businesses.view') then raise exception 'NOT_ALLOWED'; end if;
 
@@ -90,9 +90,9 @@ begin
   select c.failure_reason into v_top from public.calls c
    where c.direction = 'inbound' and c.created_at >= now() - interval '24 hours' and c.status in ('missed', 'failed') and c.failure_reason is not null
    group by c.failure_reason order by count(*) desc, c.failure_reason limit 1;
-  select count(*), count(*) filter (where t.status = 'failed'),
+  select count(*), count(*) filter (where t.status = 'failed'), count(*) filter (where t.finished_at is not null),
          percentile_cont(0.95) within group (order by extract(epoch from t.finished_at - t.created_at) * 1000) filter (where t.finished_at is not null)
-    into v_tools, v_tool_failed, v_p95
+    into v_tools, v_tool_failed, v_tool_timed, v_p95
     from public.businesses b cross join lateral (
       select x.status, x.created_at, x.finished_at from public.ai_tool_calls x where x.business_id = b.id and x.created_at >= now() - interval '24 hours') t;
 
@@ -101,7 +101,7 @@ begin
            floor(extract(epoch from now() - x.escalated_at) / 60)::int minutes
       from public.calls x join public.businesses b on b.id = x.business_id
      where x.escalation_reason = 'emergency' and x.escalation_acknowledged_at is null and x.escalation_resolved_at is null
-       and x.escalated_at <= now() - interval '15 minutes' and x.escalated_at > now() - interval '2 days'
+       and x.escalated_at <= now() - interval '15 minutes'   -- however old: an emergency nobody handled stays here (partial index)
     union all
     select 'number_not_linked', b.name, n.id, n.created_at, null
       from public.business_phone_numbers n join public.businesses b on b.id = n.business_id
@@ -126,9 +126,11 @@ begin
         'rate', case when v_total >= 20 then round(100.0 * v_answered / v_total, 1) end,
         'previous_rate', case when v_prev_total >= 20 then round(100.0 * v_prev_answered / v_prev_total, 1) end),
     'failed_calls', jsonb_build_object('count', v_failed, 'top_reason', v_top),
-    'tool_p95', jsonb_build_object('tool_calls', v_tools, 'failed', v_tool_failed, 'minimum', 100, 'not_enough', v_tools < 100, 'target_ms', 800,
-        'p95_ms', case when v_tools >= 100 then round(v_p95)::int end,
-        'within_target', case when v_tools >= 100 then v_p95 <= 800 end),
+    -- the p95 needs 100 finished tool calls (each with a duration); tool_calls stays the count of every one
+    'tool_p95', jsonb_build_object('tool_calls', v_tools, 'finished', v_tool_timed, 'failed', v_tool_failed, 'minimum', 100,
+        'not_enough', v_tool_timed < 100, 'target_ms', 800,
+        'p95_ms', case when v_tool_timed >= 100 then round(v_p95)::int end,
+        'within_target', case when v_tool_timed >= 100 then v_p95 <= 800 end),
     'numbers_needing_attention', v_numbers);
   v_switches := jsonb_build_object(
     'listed', (select count(*) from public.live_switch_catalog),

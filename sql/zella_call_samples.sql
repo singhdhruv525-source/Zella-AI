@@ -191,12 +191,15 @@ grant execute on function public.zella_call_samples_build(date), public.zella_ca
 
 -- 5
 do $$ declare v_id bigint; begin
-  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_call_samples_build') then
-    v_id := cron.schedule('zella_call_samples_build', '17 6 * * 1', 'select public.zella_call_samples_build(null)');
-    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-      perform cron.alter_job(job_id := v_id, active := false);
-    else
-      update cron.job set active = false where jobid = v_id;
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_call_samples_build') then
+      v_id := cron.schedule('zella_call_samples_build', '17 6 * * 1', 'select public.zella_call_samples_build(null)');
+      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+        perform cron.alter_job(job_id := v_id, active := false);
+      else
+        update cron.job set active = false where jobid = v_id;
+      end if;
     end if;
   end if;
 end $$;

@@ -14,8 +14,8 @@ declare
     "public.zella_ai_rollout_widen(uuid,uuid)": "4e457db3395a7d7a6132dfd381100254",
     "public.zella_ai_rollout_report(uuid,boolean,text)": "63bb661cf6439be54c22197ab46863c0",
     "public.zella_ai_rollouts_tick()": "6ee7822e9c3f2e36accea434e6c62222",
-    "public.zella_ai_rollout_cancel(uuid,uuid,text)": "3dcdf1179200beca241874abdee18992",
-    "public.zella_ai_rollouts(uuid)": "35ede93c6cb8945ff680a10bb0a0c473"
+    "public.zella_ai_rollout_cancel(uuid,uuid,text)": "a0bab41b4a1841f8f95405c7e3689b09",
+    "public.zella_ai_rollouts(uuid)": "c57277fc9b851dc51207d380fe2f7be3"
   }';
 begin
   if to_regclass('public.ai_change_rollouts') is not null then
@@ -30,8 +30,11 @@ begin
 end $$;
 
 do $$ begin
-  if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_ai_rollouts_tick') then
-    perform cron.unschedule('zella_ai_rollouts_tick');
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if exists (select 1 from cron.job where jobname = 'zella_ai_rollouts_tick') then
+      perform cron.unschedule('zella_ai_rollouts_tick');
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_ai_rollouts(uuid);

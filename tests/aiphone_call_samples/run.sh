@@ -13,6 +13,7 @@ state() { q "select (select count(*) from pg_proc where proname in ('zella_mask_
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true" ] && ok "rolls back (keeps the table)" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
+nocron_cycle "$F" "$RB" && ok "applies and rolls back on a database without pg_cron (the job is skipped)" || bad "without pg_cron"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "6/true" ] && ok "applies again after the rollback" || bad "re-apply"
 W=$(q "select date_trunc('week', now() at time zone 'UTC')::date")
 CU=ca000000-0000-0000-0000-00000000cc01; K=ca000000-0000-0000-0000-00000000ca11

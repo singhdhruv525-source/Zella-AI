@@ -23,8 +23,11 @@ begin
 end $$;
 
 do $$ begin
-  if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_call_samples_build') then
-    perform cron.unschedule('zella_call_samples_build');
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if exists (select 1 from cron.job where jobname = 'zella_call_samples_build') then
+      perform cron.unschedule('zella_call_samples_build');
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_call_samples_summary(uuid, date);
