@@ -481,3 +481,24 @@ test("the ported words keep the house style", () => {
     assert.doesNotMatch(t, BANNED);
   }
 });
+
+// review 6176095590: a guarded form with its own fields tells the pop-up when they hold unsaved input, so Escape and
+// Close open the unsaved guard; an untouched form still closes at once
+test("number, rollout and transfer forms pass their dirty state to the guarded confirm", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../src/admin/aiphone/${f}`, import.meta.url), "utf8");
+  const numbers = read("NumbersView.jsx");
+  assert.match(numbers, /import \{[^}]*\bisDirty\b[^}]*\} from "\.\.\/\.\.\/ui\/popupLogic\.js";/);
+  assert.match(numbers, /<GuardConfirm tint="core" icon="link"[^\n]*dirty=\{isDirty\(\{ vapi: "" \}, \{ vapi \}\)\}/, "link");
+  assert.match(numbers, /<GuardConfirm tint="core" icon="add_call"[^\n]*dirty=\{isDirty\(assignStart, assign\)\}/, "assign");
+  assert.match(numbers, /const \[assignStart\] = useState\(\(\) => \(\{ e164: "", businessId: row\.business_id \?\? "", vapi: "", label: "" \}\)\);/);
+  assert.match(numbers, /const \[assign, setAssign\] = useState\(assignStart\);/);
+  assert.match(numbers, /<GuardConfirm tint="core" icon="swap_horiz" title=\{`Prepare a move[^\n]*dirty=\{isDirty\(\{ to: "", note: "", at: "" \}, \{ to, \.\.\.consent \}\)\}/, "move");
+  const receptionists = read("ReceptionistsView.jsx");
+  assert.match(receptionists, /import \{[^}]*\bisDirty\b[^}]*\} from "\.\.\/\.\.\/ui\/popupLogic\.js";/);
+  assert.match(receptionists, /const \[start\] = useState\(\(\) => \(\{ key: settings\[0\]\?\.key \?\? "", value: "", biz: "" \}\)\);/);
+  assert.match(receptionists, /title="Propose a platform AI change"[^\n]*dirty=\{isDirty\(start, \{ key, value, biz \}\)\}/, "propose");
+  assert.match(receptionists, /title=\{`Choose one pilot business for \$\{what\}`\}[^\n]*dirty=\{isDirty\(start, \{ key, value, biz \}\)\}/, "pilot");
+  assert.match(receptionists, /const \[start\] = useState\(\(\) => routingForm\(rt\)\);/);
+  assert.match(receptionists, /title="Edit transfers"[^\n]*dirty=\{isDirty\(start, f\)\}/, "transfers");
+});

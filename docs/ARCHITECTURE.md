@@ -1910,7 +1910,10 @@ pure rules (sizes, tints, which control takes focus, what Escape does, the typed
 fact, the brand's no break space) are in `web/src/ui/popupLogic.js`, unit tested in `web/tests/popupLogic.test.mjs`.
 Focus moves to the first field, or to the safe button of a danger dialog; Tab stays inside; Escape and the scrim close
 the top layer only (one stack shared with `useDialogFocus`), open the unsaved guard first when there is unsaved input,
-and do nothing while saving; focus goes back to the opener. A pop-up changes only the look: every server call stays
+and do nothing while saving; focus goes back to the opener. Every Back, Cancel or Go back that closes a pop-up goes
+through the same guard (`CloseButton`), and a confirm's own fields are disabled while it saves. While a pop-up stays
+open, what happened is shown inside it (the Verification desk's Ask for a new copy and a decision whose answer was
+lost); the page's notice is for a change that closed it. A pop-up changes only the look: every server call stays
 with the page that opens it. Inside the admin (`AdminPopups` in `web/src/ui/popupContext.js`) the settings `Confirm`
 uses it; the business CRM keeps its own approved pop-ups (`Modal`, `BottomSheet`, the booking and spam incident panels,
 the notification bell, its settings confirm), unchanged. GuardDialog, IncidentDialog, ActionDialog, ReasonDialog,

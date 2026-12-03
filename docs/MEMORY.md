@@ -694,6 +694,10 @@ most often needed:
   with `NEEDS_PASSING_EVAL`, and no regression monitor calls `zella_ai_rollout_report` yet. A regression reported
   after the 48 hours (while waiting for the owner) still holds it. Not applied to the database, not deployed; the
   hourly job `zella_ai_rollouts_tick` is created switched off.
+- **One pop-up for the whole admin (owner decision MA3, 2 Dec 2026, the approved pop-up mock-up):** every admin
+  pop-up is `Popup` (`web/src/ui/Popup.jsx`), and every confirm is `ConfirmPopup` with presets that keep each old
+  dialog's rules; only the look changed (NN-6). The business CRM keeps its own pop-ups. Built on `claude/popup-system`
+  (PR #182); architecture REQ-ADM-22, design system "Pop-ups". Recorded here 3 Dec 2026.
 
 Waiting on the owner:
 

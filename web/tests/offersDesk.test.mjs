@@ -149,3 +149,11 @@ test("Copy uses a click only and falls back to selecting the text", () => {
   assert.match(s, /callOwnerFunction\("offer_claims_page"/);
   assert.match(s, /callOwnerFunction\("offer_code_switch"/);
 });
+
+// review 6176095590: Go back in the claim dialog closes the way Escape does, so a typed reason opens the guard first
+test("the claim dialog's Go back goes through the unsaved guard and waits while saving", () => {
+  const s = readFileSync(new URL("../src/OffersPage.jsx", import.meta.url), "utf8");
+  const claim = s.slice(s.indexOf("function ClaimDialog"));
+  assert.match(claim, /<CloseButton disabled=\{busy\}>Go back<\/CloseButton>/);
+  assert.doesNotMatch(claim.slice(0, claim.indexOf("</Popup>")), /onClick=\{onClose\} disabled=\{busy\}>Go back/);
+});

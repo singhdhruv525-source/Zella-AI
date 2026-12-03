@@ -450,7 +450,11 @@ footer, until the list is scrolled to the end.
 Platform roles use named permissions (`businesses.view/manage`, `telephony.manage`, `comms.manage`, `ai.configure`,
 `integrations.manage`, `billing.view/manage`, `plans.manage`, `support.manage`, `security.view/manage`, `audit.view`,
 `analytics.view`, `reports.view`). Only the Zella Voice owner manages platform admins. An admin alerts bell shows
-platform alerts live. The Growth page (prospects and demos, REQ-ADM-18) and its `growth.manage` permission come
+platform alerts live. Every admin pop-up (the alerts panel, a business's actions, a Verification desk document, the
+AI and phone dialogs, an offer claim, every confirm) is one shared pop-up (owner decision MA3, 2 Dec 2026): a side
+panel, a dialog, or a bottom sheet on a phone. Focus moves into it and stays there, and goes back where it was when it
+closes. Escape, Close, the scrim, Cancel and Go back close it, after a "Leave without saving?" check when something
+was typed, and nothing closes it while it saves. While it stays open, what happened is shown inside it. The Growth page (prospects and demos, REQ-ADM-18) and its `growth.manage` permission come
 later, not before launch (owner, 16 Nov 2026).
 
 **Who approves (owner decisions AA1, AA2, AA12 to AA14, 2 Dec 2026):** only the Zella Voice owner and the owner's

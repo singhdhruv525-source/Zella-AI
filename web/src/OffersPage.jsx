@@ -948,7 +948,7 @@ function ClaimDialog({ ask, busy, error, onClose, onConfirm }) {
     <Popup size="dialog" tint={reversal ? "apex" : "danger"} icon={reversal ? "undo" : "cancel"} title={title} eyebrow={<span>{ask.claim.business}</span>} busy={busy}
       dirty={Boolean(why.trim())} onClose={onClose}
       footer={<>
-        <button type="button" className="zp-btn ghost" data-safe onClick={onClose} disabled={busy}>Go back</button>
+        <CloseButton disabled={busy}>Go back</CloseButton>
         <span className="zp-sp" />
         {sure
           ? <button type="button" className={reversal ? "zp-btn" : "zp-btn danger"} disabled={busy || !why.trim()} onClick={() => onConfirm(why)}>{busy ? <Saving /> : reversal ? "Yes, record reversal" : "Yes, cancel claim"}</button>
