@@ -6,6 +6,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=zbuildlive_test
+# the guard in this process too: the builder runs as a child, and the cleanup below is this script's own psql call
+. "$HERE/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 fails=0
 refused() {   # refused <label> <name>
   local out
