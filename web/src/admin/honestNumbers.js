@@ -62,3 +62,12 @@ export function bellPanelState({ loaded, loadFailed, shown, counts }) {
   if (!counts) return "checking";
   return "uncounted";
 }
+
+// The bell's re-reads after "updating": at most `max` in a row. Only a load that agrees (the list, or calm) resets the
+// count, and the 30 second refresh does too (AdminAlertsBell). "checking", which every re-read passes through while its
+// counts are on their way, keeps the count, as do "uncounted", "loading" and "failed".
+export function bellRetry(panel, tries, max = 3) {
+  if (panel === "updating") return tries >= max ? { tries, reload: false } : { tries: tries + 1, reload: true };
+  if (panel === "list" || panel === "calm") return { tries: 0, reload: false };
+  return { tries, reload: false };
+}

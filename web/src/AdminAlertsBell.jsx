@@ -3,7 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
-import { alertTotal, bellCount, bellPanelState, countBadge } from "./admin/honestNumbers.js";
+import { alertTotal, bellCount, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -27,7 +27,7 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const [counts, setCounts] = useState(null);   // exact open counts from count queries; the list shows at most 40
   const refresh = useRef(0);   // the latest refresh: only its counts are used
   const [listGen, setListGen] = useState(0);   // the refresh that read the list shown
-  const retries = useRef(0);   // reads again after "updating", a few times, then the 30 second timer
+  const retries = useRef(0);   // re-reads after "updating" in a row (bellRetry); reset by a load that agrees or the timer
   const seen = useRef(null);
   const box = useRef(null);
   const bell = useRef(null);
@@ -64,7 +64,7 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   useEffect(() => {
     unlockAlerts();
     load();
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(() => { retries.current = 0; load(); }, 30000);   // a new round of re-reads
     return () => { clearInterval(timer); tabCount(0); };
   }, []);
   useEffect(() => {
@@ -94,10 +94,10 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   // the panel uses the counts of the refresh that read this list; the badge keeps the latest counts it has
   const panel = bellPanelState({ loaded: rows !== null, loadFailed, shown: list.length, counts: counts && counts.gen === listGen ? counts : null });
   useEffect(() => {
-    if (panel !== "updating") { retries.current = 0; return; }
-    if (retries.current >= 3) return;   // still out of step: the 30 second refresh takes over
-    retries.current += 1;
-    load();
+    // at most three re-reads in a row; still out of step after that, the 30 second refresh takes over
+    const next = bellRetry(panel, retries.current);
+    retries.current = next.tries;
+    if (next.reload) load();
   }, [panel, counts]);
   const full = list.length >= LIST_LIMIT;   // a full list may not be every open alert
   const loudTotal = alertTotal(counts?.loud, list.filter((a) => a.severity !== "info").length, full);

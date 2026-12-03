@@ -39,6 +39,8 @@ if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 3/1/f/t ] && ok "applies twice" || bad "second apply"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t/t ] && ok "rollback removes all of it and restores the replaced functions exactly" || bad "rollback: $(state)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t/t ] && ok "rollback runs twice" || bad "second rollback"
+  [ "$(q "select count(*) from pg_proc where proname in ('zella_nanp_digits','zella_nanp_area_not_us','zella_us_e164','zella_us_destination_problem')")" = 0 ] \
+    && ok "rollback leaves the grants as before: the helpers it added are gone, with their grants" || bad "rollback helpers left"
   q "create function public.zella_us_destination_problem(p_number text) returns text language sql as \$\$ select null::text \$\$" > /dev/null
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && ok "refuses when a different zella_us_destination_problem exists" || bad "version guard"
   q "drop function public.zella_us_destination_problem(text)" > /dev/null
@@ -159,6 +161,26 @@ q "insert into public.business_phone_numbers (business_id, e164) values ('$B3', 
 [ "$(q "select position('not a valid US phone number' in pg_get_functiondef('public.zella_config_migration_preview(uuid)'::regprocedure)) > 0")" = t ] \
   && ok "the setup migration preview says the number isn't a valid US phone number" || bad "preview words"
 [ "$(rules "$C2" fallback_number)" = "+19005550123" ] && ok "L8 leaves saved numbers as they are" || bad "L8 changed rows"
+
+# ---- SEC-6: the helpers are not callable by anyone signed in or signed out; the security definer callers (routing
+# save, the routing guard, the setup migration, zella_transfer_destination) run as their owner and need no grant
+for f in "zella_nanp_digits(text)" "zella_nanp_area_not_us(text)" "zella_us_e164(text)" "zella_us_destination_problem(text)"; do
+  [ "$(q "select has_function_privilege('anon', 'public.$f', 'execute')::text || has_function_privilege('authenticated', 'public.$f', 'execute')::text || has_function_privilege('service_role', 'public.$f', 'execute')::text || coalesce((select bool_or(a.grantee = 0) from pg_proc p, aclexplode(p.proacl) a where p.oid = 'public.$f'::regprocedure and a.privilege_type = 'EXECUTE'), false)::text")" = falsefalsetruefalse ] \
+    && ok "SEC-6: $f is not executable by public, anon or authenticated (service_role only)" || bad "grants on $f: $(q "select proacl from pg_proc where oid = 'public.$f'::regprocedure")"
+done
+[ "$("${P[@]}" -c "set role anon; select public.zella_nanp_digits('2125550123')" 2>&1 | grep -o 'permission denied' | head -1)" = "permission denied" ] \
+  && [ "$("${P[@]}" -c "set role anon; select public.zella_nanp_area_not_us('416')" 2>&1 | grep -o 'permission denied' | head -1)" = "permission denied" ] \
+  && ok "SEC-6: anon calling either helper is refused (permission denied)" || bad "anon can call a helper"
+# the paths that use them still work for a signed in admin and at call time, through their security definer callers
+[ "$(save "$B1" '{"transfer_number":"(212) 555-0166","fallback_number":"+13125550199"}')" = "$B1" ] && [ "$(rules "$C1" transfer_number)" = "+12125550166" ] \
+  && [ "$(save "$B1" '{"transfer_number":"+14165550123"}')" = INVALID_TRANSFER_NUMBER ] \
+  && ok "after the revoke: a signed in admin's routing save still normalizes a US number and refuses a Canadian one" || bad "routing after revoke: $(save "$B1" '{"transfer_number":"(212) 555-0166"}')"
+SR=$("${P[@]}" -c "set role service_role; update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_number\":\"+447911123456\"}'::jsonb where id = '$C1' returning id" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | head -1)
+[ "$SR" = TRANSFER_NUMBER_NOT_ALLOWED ] && ok "after the revoke: the routing guard still runs for a service role writer (the setup wizard's sync)" || bad "guard as service_role: $SR"
+q "insert into public.business_phone_numbers (business_id, e164) values ('$B1', '+12125550901')" > /dev/null
+TD1=$("${P[@]}" -c "set role service_role; select public.zella_transfer_destination(null, '+12125550901', null, null)::text" 2>&1 | head -1)
+[ "$(q "select ('$TD1'::jsonb ->> 'ok') || '/' || ('$TD1'::jsonb ->> 'number')")" = "true/+12125550166" ] \
+  && ok "after the revoke: zella_transfer_destination, called as service_role (the voice edge function), still returns the US transfer number" || bad "transfer as service_role: $TD1"
 
 # ---- the edge function's check (us_number.ts) gives the same answer as the database for every area code
 if command -v deno > /dev/null && [ -f "$TS" ]; then

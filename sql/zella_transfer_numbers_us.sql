@@ -43,7 +43,8 @@
 --    where nullif(k.val, '') is not null and public.zella_us_destination_problem(k.val) is not null;
 -- Not covered here: the on call phone (zella_on_call_now, zella_on_call_save, and zella_transfer_destination when it
 -- hands a call to the on call person keep zella_normalize_e164), a follow up for the owner to decide.
--- Who can do what after it: unchanged (telephony.manage for call routing); fewer numbers are accepted.
+-- Who can do what after it: unchanged (telephony.manage for call routing); fewer numbers are accepted. The new
+-- functions are executable by service_role only (SEC-6); the rollback drops them, grants included.
 -- Safe to run twice. Needs the owner's approval before it is applied to production (NN-4).
 -- Rollback: sql/rollback/zella_transfer_numbers_us_rollback.sql. Tests: tests/transfer_numbers_us/run.sh.
 begin;
@@ -143,8 +144,16 @@ begin
   if public.zella_nanp_area_not_us(v_npa) then return 'NOT_US'; end if;
   return null;
 end $$;
-revoke all on function public.zella_us_destination_problem(text) from public, anon;
-grant execute on function public.zella_us_destination_problem(text) to authenticated, service_role;
+-- SEC-6: execute is revoked from everyone and granted to service_role only. The callers are security definer functions
+-- (zella_admin_routing_save, zella_agent_routing_guard, the setup migration's preview and apply,
+-- zella_transfer_destination), which run as their owner; no signed in user, web code or edge code calls these directly
+-- (the edge function has its own copy, us_number.ts)
+revoke all on function public.zella_nanp_area_not_us(text) from public, anon, authenticated;
+revoke all on function public.zella_nanp_digits(text) from public, anon, authenticated;
+revoke all on function public.zella_us_destination_problem(text) from public, anon, authenticated;
+grant execute on function public.zella_nanp_area_not_us(text) to service_role;
+grant execute on function public.zella_nanp_digits(text) to service_role;
+grant execute on function public.zella_us_destination_problem(text) to service_role;
 
 -- the setup migration preview's words for a refused number
 do $$

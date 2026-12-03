@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { alertTotal, answerRateNote, bellPanelState, countBadge, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+import { alertTotal, answerRateNote, bellPanelState, bellRetry, countBadge, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -88,6 +88,28 @@ test("the bell's panel: calm only when the list and all three counts are zero; a
   const bell = src("AdminAlertsBell.jsx");
   assert.match(bell, /bellPanelState\(/);
   assert.match(bell, /Updating the list/);
+});
+
+test("the bell's re-reads after 'updating' stop at three, even when each re-read passes through 'checking'", () => {
+  // the list and the counts keep disagreeing: each re-read starts a new refresh, so the panel says "checking" until
+  // that refresh's counts arrive, then "updating" again
+  let tries = 0, reloads = 0;
+  for (let i = 0; i < 10; i++) {
+    for (const panel of ["checking", "updating"]) {
+      const r = bellRetry(panel, tries); tries = r.tries; if (r.reload) reloads += 1;
+    }
+  }
+  assert.equal(reloads, 3);
+  // "uncounted", "loading" and "failed" keep the count too
+  for (const panel of ["uncounted", "loading", "failed"]) assert.deepEqual(bellRetry(panel, 3), { tries: 3, reload: false });
+  // a load that agrees resets it
+  assert.deepEqual(bellRetry("calm", 3), { tries: 0, reload: false });
+  assert.deepEqual(bellRetry("list", 3), { tries: 0, reload: false });
+  assert.deepEqual(bellRetry("updating", 0), { tries: 1, reload: true });
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /bellRetry\(panel, retries\.current\)/);
+  // the 30 second refresh starts a new round of re-reads
+  assert.match(bell, /setInterval\(\(\) => \{ retries\.current = 0; load\(\); \}, 30000\)/);
 });
 
 test("the bell shows the list before the counts arrive, and only the latest refresh's counts are used", () => {
