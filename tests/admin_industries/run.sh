@@ -162,10 +162,13 @@ OFF=$(echo "$MODS" | jq -c '.[0].is_active = false | . + [{"slug":"smile-plans",
 q "insert into public.business_modules (business_id, module_id) select '$BA', id from public.industry_modules where industry_id = '$DEN' and slug = '$OFFSLUG'" > /dev/null
 [ "$(save 5 "$DEN" "{\"modules\":$OFF}" 1 | jq -r .revision)" = 2 ] && ok "switch a module off and add one: revision 2" || bad "modules save"
 
+# waits until the named background session is inside pg_sleep (it holds its locks); stops the run if it never gets there
+sleeping() { for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0; sleep 0.1; done
+  echo "FAIL fixture: background session $1 never reached its sleep"; exit 1; }
 # concurrent saves against the same revision: the second waits and is STALE
-"${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}5','role','authenticated','aal','aal2')::text, true); set local role authenticated;
+PGAPPNAME=zv_race_save "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}5','role','authenticated','aal','aal2')::text, true); set local role authenticated;
   select public.zella_admin_industry_draft_save('$DEN', '{\"details\":{\"booking_model\":\"general\"}}'::jsonb, 2); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = '$DB' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.1; done
+sleeping zv_race_save
 RACE=$(save 1 "$DEN" '{"details":{"booking_model":"consultation"}}' 2); wait
 [ "$RACE" = STALE ] && [ "$(q "select config->'details'->>'booking_model' || revision from public.industry_versions where industry_id = '$DEN' and status = 'draft'")" = general3 ] && ok "two saves at once: the first wins, the second is STALE" || bad "race: $RACE"
 
@@ -339,9 +342,9 @@ PRIV2=$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ',' 
 
 # ---- a status change waiting on the industry: the safety save sees regulated after it commits
 FIT=$(q "select id from public.industries where slug = 'fitness'")
-"${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
+PGAPPNAME=zv_race_status "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
   select public.zella_admin_industry_status_set('$FIT', 'not_launched', true, 'not_launched', false, 'Counsel says regulated'); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = '$DB' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.1; done
+sleeping zv_race_status
 RACE2=$(safety 1 "$FIT" "'Never give training advice.'" 0 1 "'Fitness safety wording'" false); wait
 [ "$RACE2" = LEGAL_REVIEW_REQUIRED ] && [ "$(q "select count(*) from public.industry_versions where industry_id = '$FIT' and status = 'draft'")" = 0 ] \
   && ok "a safety save waits for a status change and is refused once the industry is regulated (LEGAL_REVIEW_REQUIRED)" || bad "regulated race: $RACE2"
