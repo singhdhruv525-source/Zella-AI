@@ -832,15 +832,19 @@ It checks, in order:
      - one after-visit check-in per visit.
    - Replies to the customer are never capped.
 6. Stop conditions of the sequence (reply received, resolved, booked, closed).
-7. **Contact hours (REQ-MSG-07)**, in the **recipient's local time zone when known** (from their address, area code or a
-   stated preference), otherwise the business's time zone:
+7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner, 2 Dec 2026,
+   decisions AA20 and AA21, D-03, `COM-3`), with a night check on top: when the recipient's own time zone is known (from
+   their address, area code or a stated preference), nothing reaches them before 07:00 or after 21:00 there. Replies and
+   messages caused by the customer's own action skip the night check (AA25). Outside its window an item moves to the
+   next allowed time and is never dropped, except an appointment reminder, which moves earlier (below). When no allowed
+   time exists at all, the item is skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`):
 
    | Contact | Allowed window | Outside the window |
    |---|---|---|
    | Calls (callbacks, lead calls) | the business's opening hours; businesses open 24/7 use 08:00–21:00 unless they set a narrower permitted window | wait for the next opening |
-   | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time | — |
+   | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
    | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
-   | Appointment reminders | 07:00–21:00 | moved **earlier** (for example to 20:00 the evening before), never past the appointment |
+   | Appointment reminders | 07:00–21:00 | moved **earlier** (for example to 20:00 the evening before), never past the appointment; with no allowed time left before the visit, skipped with the reason `no_time_before_visit` (AA22) |
    | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers: immediately if the freed slot is within 24 h, otherwise 09:00–19:00) | next window |
    | Marketing (reactivation, promotions, cross-sell) | 09:00–19:00 | next window |
 
@@ -1115,7 +1119,7 @@ Sources:
 | Handler | AI / staff / AI then staff | **AI** (if the lead asks for a person: transfer to the owner or the people the business chooses, REQ-VOX-06) |
 | Eligible sources | Google Ads forms, website forms, Meta lead forms, manually added leads, approved CRM/API integrations | all of them, but a source never authorises a call by itself: every lead passes consent, eligibility, duplicate and opt-out checks first |
 | Caller number | one of the business's outbound numbers | required to enable |
-| Calling hours and days | the business's opening hours (24/7 businesses: 08:00–21:00 unless configured narrower), checked in the **lead's local time zone when known**, else the business's | business hours (REQ-MSG-07) |
+| Calling hours and days | the business's opening hours (24/7 businesses: 08:00–21:00 unless configured narrower), on the business's (or location's) clock, with the night check in the **lead's local time zone when known** (D-03, `COM-3`) | business hours (REQ-MSG-07) |
 | First-call delay | time after the lead arrives | **about 1 minute**; if closed, queued for the next opening |
 | Max attempts, spacing | numbers | **set by the business's plan** within the platform ceiling (REQ-BIL-08); until plans exist **2 attempts per follow-up sequence**, about **2–3 hours** apart |
 | Voicemail behaviour | none / leave approved message | **leave a short, professional voicemail** where consent and calling rules permit; never sensitive information |
