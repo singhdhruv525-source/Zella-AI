@@ -17,7 +17,7 @@ import { Chips, ReadState, Skel, St, Steps } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Popup } from "../../ui/Popup";
 import { Alert, Box, Fill, IconRow, IconRows, Mini, Minis, Tag } from "../../ui/PopupParts";
-import { tagTone } from "../../ui/popupLogic.js";
+import { isDirty, tagTone } from "../../ui/popupLogic.js";
 
 const PAGE = 25;
 const STATUS_WORD = { proposed: "Waiting for the evaluation and approval", approved_for_pilot: "Approved, choose one pilot business", pilot: "In its pilot", canary: "On 5% for 48 h",
@@ -146,10 +146,11 @@ function RolloutDialog({ dialog, models, onClose, done }) {
   const [key, setKey] = useState(settings[0]?.key ?? "");
   const [value, setValue] = useState("");
   const [biz, setBiz] = useState("");
+  const [start] = useState(() => ({ key: settings[0]?.key ?? "", value: "", biz: "" }));
   const choices = settings.find((s) => s.key === key)?.choices ?? [];
   if (dialog.kind === "propose") {
     return (
-      <GuardConfirm tint="nova" icon="science" title="Propose a platform AI change" confirmLabel="Propose" onClose={onClose}
+      <GuardConfirm tint="nova" icon="science" title="Propose a platform AI change" confirmLabel="Propose" onClose={onClose} dirty={isDirty(start, { key, value, biz })}
         what={[["checklist", "Only values on the owner's allowed list"], ["storefront", "A business picking from the approved list doesn't need this"]]}
         onConfirm={async ({ reason }) => {
           if (!key || !value) throw new Error("Choose a setting and a value from the allowed list.");
@@ -169,7 +170,7 @@ function RolloutDialog({ dialog, models, onClose, done }) {
   const what = `${settingLabel(r.key)}: ${r.value}`;
   if (dialog.kind === "pilot") {
     return (
-      <GuardConfirm tint="nova" icon="flag" title={`Choose one pilot business for ${what}`}
+      <GuardConfirm tint="nova" icon="flag" title={`Choose one pilot business for ${what}`} dirty={isDirty(start, { key, value, biz })}
         what={[["storefront", "A live business outside regulated industries"], ["gpp_bad", "The server refuses any other"]]} reasonRequired={false} confirmLabel="Start the pilot" onClose={onClose}
         onConfirm={async () => { if (!biz) throw new Error("Choose a business."); await callOwnerFunction("ai_rollout_pilot", { id: r.id, businessId: biz }); done("The pilot is recorded for that business."); }}>
         <div className="ap-dlg-fields"><BusinessPicker value={biz} onChange={setBiz} /></div>
@@ -241,12 +242,16 @@ function AgentPanel({ a, available, ctx, asOf, onBack }) {
   );
 }
 
+// the transfer form as it opens, from the saved routing
+const routingForm = (rt) => ({ transfer_enabled: rt.transfer_enabled !== false, transfer_number: rt.transfer_number ?? "", fallback_number: rt.fallback_number ?? "",
+  transfer_route: rt.transfer_route ?? "primary", transfer_open_hours_only: rt.transfer_open_hours_only !== false });
+
 function RoutingDialog({ rt, businessId, onClose, done }) {
-  const [f, setF] = useState({ transfer_enabled: rt.transfer_enabled !== false, transfer_number: rt.transfer_number ?? "", fallback_number: rt.fallback_number ?? "",
-    transfer_route: rt.transfer_route ?? "primary", transfer_open_hours_only: rt.transfer_open_hours_only !== false });
+  const [start] = useState(() => routingForm(rt));
+  const [f, setF] = useState(start);
   const set = (k, v) => setF({ ...f, [k]: v });
   return (
-    <GuardConfirm tint="nova" icon="phone_forwarded" title="Edit transfers" confirmLabel="Save" onClose={onClose}
+    <GuardConfirm tint="nova" icon="phone_forwarded" title="Edit transfers" confirmLabel="Save" onClose={onClose} dirty={isDirty(start, f)}
       onConfirm={async ({ reason }) => { await rpc("zella_admin_routing_save", { p_business_id: businessId, p_rules: f, p_reason: reason }); done("Transfers saved."); }}>
       <div className="ap-dlg-fields">
         <label className="owner-field"><span><input type="checkbox" checked={f.transfer_enabled} onChange={(e) => set("transfer_enabled", e.target.checked)} /> Put callers through to a person</span></label>

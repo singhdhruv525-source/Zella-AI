@@ -141,6 +141,7 @@ html[data-zella-theme="glass"] .zp-layer {
 .zp-err { color: var(--zp-dang); font-size: var(--zella-text-sm); font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .zp-match { font-size: var(--zella-text-sm); font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .zp-fg { display: grid; gap: 14px; }
+.zp-fields { display: grid; gap: 14px; }
 .zp-layer fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .zp-layer legend { font-weight: 600; font-size: var(--zella-text-base); margin-bottom: 8px; padding: 0; }
 .zp-opts { display: grid; gap: 10px; }

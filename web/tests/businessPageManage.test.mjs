@@ -31,8 +31,7 @@ test("the shell reads the step from the address and the wizard opens at it", () 
   assert.match(dash, /onOpenSetup=\{\(id, step\) => setWizard\(\{ businessId: id, step \}\)\}/);
   const wizard = src("CreateBusinessWizard.jsx");
   // the Edit button's step wins; otherwise a draft reopens where its saved steps say (journey order, 1 Dec 2026)
-  assert.match(wizard, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);\n\s+else if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\);/);
-  assert.match(wizard, /setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
+  assert.match(wizard, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
 });
 
 test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {
@@ -103,4 +102,12 @@ test("the suspend confirm shows the business's real state now: a draft is Not li
   assert.doesNotMatch(page, /before: \["Business", "Live", "Suspended"\]/);
   assert.match(page, /before: \["Business", stateNow, "Suspended"\]/);
   assert.match(page, /const stateNow = isCancelled \? "Canceled" : isSuspended \? "Suspended" : isLive \? "Live" : "Not live";/);
+});
+
+// review 6176095590: Go back in a business action's side panel closes the way Escape and Close do, so a typed reason
+// opens the unsaved guard first; a clean panel still closes at once
+test("a business action's Go back goes through the unsaved guard and waits while saving", () => {
+  const s = src("BusinessDetails.jsx");
+  assert.match(s, /<CloseButton disabled=\{busy\}>Go back<\/CloseButton>/);
+  assert.doesNotMatch(s, /onClick=\{\(\) => \{ setPending\(null\); setReason\(""\); \}\} disabled=\{busy\}>Go back/);
 });

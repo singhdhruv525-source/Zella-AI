@@ -447,12 +447,13 @@ CRM keeps its own approved pop-ups and never uses this one.
 | Reason | A field with a chat icon; its helper says where it is kept ("Kept in the audit log."). |
 | Money (`Receipt`, `Slots`) | An apex band with the big amount, icon lines, a total line, and a lock stamp for what isn't charged. The slot bar shows included slots in apex and a new paid one in coral with a dashed edge. |
 | Footer and states | A sticky footer: Back or Cancel on the left, one primary on the right, a status line between (`FootNote`, red when something needs fixing). Saving: a spinner and the verb with an ellipsis (`Saving`), every button waits. Error and refused: a red alert that says what happened, whether anything changed and what to do. Done: a soft check that draws once (`Done`). |
-| Focus and Escape | Focus moves to `data-autofocus`, else the safe button (`data-safe`) of a danger dialog, else the first field. Tab stays inside. Escape and the scrim close the top layer only; with unsaved input (`dirty`) the guard opens first ("Leave without saving?", Keep editing focused); while saving (`busy`) they do nothing. Focus goes back to the control that opened it. `CloseButton` closes the same way. |
+| Focus and Escape | Focus moves to `data-autofocus`, else the safe button (`data-safe`) of a danger dialog, else the first field. Tab stays inside. Escape and the scrim close the top layer only; with unsaved input (`dirty`) the guard opens first ("Leave without saving?", Keep editing focused); while saving (`busy`) they do nothing. Focus goes back to the control that opened it. `CloseButton` closes the same way, and every Back, Cancel or Go back that closes a pop-up is a `CloseButton`. A form with its own fields passes `dirty` (compared with the values it opened with), so an untouched form still closes at once. |
 | Motion | The panel slides in 24 px, a dialog rises 6 px over 320 ms, the check draws over 700 ms; reduced motion turns every animation off. |
 | Words | Brand in full; inside a pop-up "Zella Voice" never breaks across a line (a no break space, `keepBrand`). No internal codes or permission names on screen. |
 
 Confirms are `ConfirmPopup` (`web/src/ui/ConfirmPopup.jsx`): what happens, the page's own content, the typed word, then
-the reason. Its presets keep each one's rules: `GuardConfirm` (reason unless optional, the word in any case, a new
+the reason. The page's own content sits in a fieldset that is disabled while the confirm saves and enabled again when
+it fails, so nothing can be changed after it was sent. Its presets keep each one's rules: `GuardConfirm` (reason unless optional, the word in any case, a new
 authenticator code when the server asks, the action waits until filled in), `ReasonConfirm` (a one line reason, says
 what is missing), `IncidentConfirm` (text of a minimum length; an answer that is a string keeps it open),
 `ActionConfirm` (the business page's actions; the page closes it) and the admin's settings `Confirm`.
