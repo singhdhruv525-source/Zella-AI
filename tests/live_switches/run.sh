@@ -90,8 +90,8 @@ R2=$(req "${U}1" email_live null "'Email provider verified'")
 [ "$(dec "${U}6" "$R2" false)" = "REASON_REQUIRED" ] && ok "rejecting needs a reason" || bad "reject reason"
 [ "$(dec "${U}6" "$R2" false null "'Not before Monday'" "->> 'status'")" = "rejected" ] && [ "$(val email_live)" = "false" ] && ok "another owner rejects it; nothing changes" || bad "reject"
 R3=$(req "${U}1" email_live null "'Monday now'")
-[ "$(off "${U}3" email_live null "'OFF'" "'Still testing'" "->> 'changed'")" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$R3'")" = "requested" ] \
-  && ok "turning off a switch that is already off leaves its request" || bad "off leaves request"
+[ "$(off "${U}3" email_live null "'OFF'" "'Still testing'" "->> 'changed'")" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$R3'")" = "cancelled" ] \
+  && ok "turning off a switch that is already off still cancels its request to turn on" || bad "off cancels request"
 q "update public.platform_settings set value = 'true' where key = 'email_live'" > /dev/null
 q "update public.live_switch_requests set status = 'requested' where id = '$R3'" > /dev/null
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
@@ -99,6 +99,7 @@ q "update public.live_switch_requests set expires_at = now() - interval '1 minut
 [ "$(dec "${U}6" "$R3" true "'ON'" null "->> 'status'")" = "expired" ] && [ "$(val email_live)" = "false" ] && ok "after 2 days a request expires instead of applying" || bad "expiry"
 R4=$(req "${U}2" email_live null "'Try again'")
 [ "$(srv "select public.zella_live_switch_cancel('${U}3', '$R4')")" = "NOT_ALLOWED" ] && ok "someone else can't cancel a request" || bad "cancel other"
+[ "$(srv "select public.zella_live_switch_cancel(null, '$R4')")" = "NOT_ALLOWED" ] && ok "no actor can't cancel it either (fails closed)" || bad "cancel null actor"
 [ "$(srv "select public.zella_live_switch_cancel('${U}2', '$R4')")" = "cancelled" ] && ok "the requester cancels it" || bad "cancel"
 
 # the guard on direct writes
@@ -107,10 +108,13 @@ R4=$(req "${U}2" email_live null "'Try again'")
 [ "$(srv "delete from public.platform_settings where key = 'sms_live'")" = "SECOND_PERSON_REQUIRED" ] && ok "nor delete one" || bad "direct delete"
 [ "$(srv "begin; update public.platform_settings set value = 'false' where key = 'sms_live' returning value; rollback")" = "false" ] && ok "turning one off directly still works (off is always safe)" || bad "direct off"
 [ "$(srv "begin; insert into public.platform_settings (key, value) values ('some_other_setting', '1') returning key; rollback")" = "some_other_setting" ] && ok "other settings aren't affected" || bad "other settings"
+[ "$(srv "update public.platform_settings set key = 'sms_renamed' where key = 'sms_live'")" = "SECOND_PERSON_REQUIRED" ] && ok "nor rename a listed switch to a key that isn't listed" || bad "direct rename"
 
 # message only
 q "insert into public.callbacks (id, business_id, customer_id, status, due_at, auto_call) values ('c8000000-0000-0000-0000-0000000000d1', '$A', '$CA', 'scheduled', now() - interval '5 minutes', true),
      ('c8000000-0000-0000-0000-0000000000d2', '$B', '$CB', 'scheduled', now() + interval '1 day', true);
+   insert into public.customers (id, business_id, first_name, phone, do_not_contact) values ('c8000000-0000-0000-0000-0000000000c3', '$A', 'Lee', '+15555550103', true);
+   insert into public.callbacks (id, business_id, customer_id, status, due_at, auto_call) values ('c8000000-0000-0000-0000-0000000000d3', '$A', 'c8000000-0000-0000-0000-0000000000c3', 'scheduled', now() - interval '5 minutes', true);
    insert into public.followup_tasks (id, business_id, customer_id, kind, channel, status, due_at) values ('c8000000-0000-0000-0000-0000000000e1', '$A', '$CA', 'missed_call', 'call', 'pending', now() - interval '5 minutes')" > /dev/null || bad "fixtures"
 tools() { q "select coalesce((select string_agg(t, ',' order by t) from jsonb_array_elements_text(public.zella_setup_disabled_tools('$1')) t), '')"; }
 before_tools=$(tools "$A")
@@ -133,9 +137,14 @@ q "update public.callbacks set due_at = now() - interval '1 minute' where id = '
 srv "select public.zella_claim_callbacks(10)" > /dev/null
 [ "$(q "select status || '/' || outcome from public.callbacks where id = 'c8000000-0000-0000-0000-0000000000d1'")" = "needs_review/message_only" ] && ok "a due automatic callback goes to a person instead" || bad "callback: $(q "select status || '/' || coalesce(outcome,'') from public.callbacks where id = 'c8000000-0000-0000-0000-0000000000d1'")"
 [ "$(q "select coalesce(outcome, '') from public.callbacks where id = 'c8000000-0000-0000-0000-0000000000d2'")" != "message_only" ] && ok "the other business's callback isn't" || bad "other callback"
+v=$(q "select status || '/' || coalesce(outcome, '') from public.callbacks where id = 'c8000000-0000-0000-0000-0000000000d3'")
+[ "$v" = "cancelled/do_not_contact" ] && ok "a do not call customer's callback still closes as do not contact, not to a person" || bad "dnc callback: $v"
 srv "select public.zella_claim_followup_calls(10, null)" > /dev/null
 [ "$(q "select status || '/' || outcome from public.followup_tasks where id = 'c8000000-0000-0000-0000-0000000000e1'")" = "skipped/message_only" ] && ok "a due follow up call is skipped, with the reason" || bad "followup"
 [ "$(off "${U}2" full_service "'$A'" "'OFF'" "'Twice'" "->> 'changed'")" = "false" ] && ok "message only twice changes nothing" || bad "mo twice"
+RM=$(req "${U}2" full_service "'$A'" "'Bookings look fixed'")
+[ "$(off "${U}3" full_service "'$A'" "'OFF'" "'Not yet'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status from public.live_switch_requests where id = '$RM'")" = "cancelled" ] \
+  && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] && ok "message only again cancels a waiting request to return to full service" || bad "mo cancels request"
 [ "$(srv "insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'sneak', '${U}2')" | grep -c 'permission denied')" = "1" ] && ok "the server key can't write the list directly" || bad "mo direct"
 # back to full service: two people
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with a business in message only" || ok "rollback refuses while a business is in message only"
@@ -168,5 +177,11 @@ n=$(q "select count(*) from public.live_switch_requests")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/false/0" ] && [ "$(fp)" = "$orig" ] && [ "$(q "select count(*) from public.live_switch_requests")" = "$n" ] \
   && ok "rollback restores the functions exactly and keeps all $n requests" || bad "final rollback: $(state)"
 [ "$(val sms_live)" = "true" ] && ok "rolling back changes no switch" || bad "rollback changed a switch"
+# a changed function that is neither production's version nor this file's is drift, not "already the original"
+q "create table public._ls_keep as select pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure) d" > /dev/null
+q "do \$\$ begin execute replace((select d from public._ls_keep), 'AS \$function\$', 'AS \$function\$ /* changed elsewhere */'); end \$\$" > /dev/null
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: public.zella_prepare_sms')" = "1" ] && ok "rollback refuses a function that matches neither known version" || bad "unknown version"
+q "do \$\$ begin execute (select d from public._ls_keep); end \$\$; drop table public._ls_keep" > /dev/null
+[ "$(fp)" = "$orig" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "restored, the rollback runs again" || bad "restore after unknown version"
 
 echo "$fails failed"; [ "$fails" = 0 ]

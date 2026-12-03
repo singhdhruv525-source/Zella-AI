@@ -3,6 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, useAsync } from "../settings/SettingsKit";
 import { describeAccessRequest } from "../copy/adminRoles";
+import { failureNote, listOrNull } from "../copy/secondPerson";
 import RequestList from "./RequestList";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
@@ -12,28 +13,32 @@ import { GuardConfirm } from "../ui/ConfirmPopup";
 export default function AccessRequests({ kind, catalog, refreshKey = 0, onChanged }) {
   const state = useAsync(() => callOwnerFunction("access_requests_list"), [refreshKey]);
   const [dialog, setDialog] = useState(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState({ text: "", tone: "success" });
+  const [cancelling, setCancelling] = useState(false);
   const decide = (r, approve) => setDialog({ r, approve });
   const cancel = async (r) => {
-    setNotice("");
-    try { await callOwnerFunction("access_request_cancel", { id: r.id }); setNotice("Request cancelled. Nothing was changed."); }
-    catch (e) { setNotice(`${e.message} Nothing was changed.`); }
-    state.reload();
+    if (cancelling) return;   // one cancel at a time; the buttons are disabled meanwhile
+    setCancelling(true); setNotice({ text: "", tone: "success" });
+    try { await callOwnerFunction("access_request_cancel", { id: r.id }); setNotice({ text: "Request cancelled. Nothing was changed.", tone: "success" }); }
+    catch (e) { setNotice({ text: `${e.message} ${failureNote(e)}`, tone: "error" }); }
+    finally { setCancelling(false); state.reload(); }
   };
   return (
     <Card title="Waiting for a second person" sub="Making someone a Zella Voice owner and changing what a role may do need an owner's request and a yes from an owner or an approving admin who didn't ask.">
-      <Banner tone="success">{notice}</Banner>
-      <LoadState state={state}>{(d) => (
-        <RequestList rows={(d.requests ?? []).filter((r) => !kind || r.kind === kind)} approver={d.approver}
-          describe={(r) => describeAccessRequest(r, catalog)} onDecide={decide} onCancel={cancel} empty="Nothing is waiting." />
-      )}</LoadState>
+      <Banner tone={notice.tone}>{notice.text}</Banner>
+      <LoadState state={state}>{(d) => {
+        const rows = listOrNull(d, "requests");
+        if (!rows) return <Banner tone="error">The waiting requests couldn&apos;t be read. <button type="button" className="zs-link" onClick={state.reload}>Try again</button></Banner>;
+        return <RequestList rows={rows.filter((r) => !kind || r.kind === kind)} approver={d.approver} busy={cancelling}
+          describe={(r) => describeAccessRequest(r, catalog)} onDecide={decide} onCancel={cancel} empty="Nothing is waiting." />;
+      }}</LoadState>
       {dialog && (
         <GuardConfirm title={dialog.approve ? "Approve this change" : "Reject this request"} tone={dialog.approve ? "" : "danger"}
           reasonRequired={!dialog.approve} reasonLabel={dialog.approve ? "Note" : "Why not"}
           confirmLabel={dialog.approve ? "Approve and apply" : "Reject"} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("access_request_decide", { id: dialog.r.id, approve: dialog.approve, reason });
-            setNotice(r?.status === "applied" ? "Approved and applied." : r?.status === "expired" ? "That request had expired. Nothing was changed." : "Rejected. Nothing was changed.");
+            setNotice({ text: r?.status === "applied" ? "Approved and applied." : r?.status === "expired" ? "That request had expired. Nothing was changed." : "Rejected. Nothing was changed.", tone: "success" });
             state.reload(); onChanged?.();
           }}>
           <p>{describeAccessRequest(dialog.r, catalog)}.</p>
