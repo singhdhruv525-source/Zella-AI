@@ -9,7 +9,7 @@ import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
 import MissingDocuments from "./MissingDocuments";
-import { CHECKS, checksComplete, decideError } from "./admin/verification.js";
+import { CHECKS, checksComplete, decideError, listOutdated } from "./admin/verification.js";
 
 // Every business's verification documents in one place: the business registration and the owner's photo ID
 // collected in the Create Business wizard. Files are private; "View" asks the server for a link that works for one
@@ -106,7 +106,15 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
       closeDialog();
       await load();
     } catch (err) {
-      // the dialog stays open with the reason; the document's status is whatever the server still has
+      // The document changed under the admin (decided by someone else, replaced, deleted): reload the list and close
+      // the dialog, so a retry never sends the same stale expectedStatus. Otherwise the dialog stays open with the reason.
+      if (listOutdated(err)) {
+        const words = decideError(err);
+        setReason(""); returnFocus.current = heading.current; closeDialog();
+        await load();
+        setError((cur) => (cur ? `${words} ${cur}` : words));
+        return;
+      }
       setDialogError(err?.code ? decideError(err) : friendlyError(err));
     } finally {
       inFlight.current = false;

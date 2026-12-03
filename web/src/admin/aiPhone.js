@@ -6,6 +6,7 @@
 import { LIVE_SWITCHES } from "../copy/liveSwitches.js";
 import { settingLabel } from "../copy/settingLabels.js";
 import { humanize } from "../copy/labels.js";
+import { decideOutcome, failureNote, listOrNull } from "../copy/secondPerson.js";
 import { formatCount, formatMonthDay } from "../lib/format.js";
 
 // ---------- views and addresses ----------
@@ -199,6 +200,15 @@ export function moveCanCancel(m, { approver = false, email = "" } = {}) {
   return Boolean(approver) || (Boolean(email) && m.prepared_by_email === email);
 }
 
+// The words of the number move confirmation: each names the action it sends (number_move_cancel, _complete, _decide).
+// Canceling keeps its own words, never "Decline", and its dismiss button reads "Go back" so two buttons never say "Cancel".
+export function moveDialogWords(d) {
+  if (d?.cancel) return { title: "Cancel the move", confirmLabel: "Cancel the move", cancelLabel: "Go back", danger: true, reason: true };
+  if (d?.complete) return { title: "Complete the move", confirmLabel: "Complete", cancelLabel: "Cancel", danger: false, reason: false };
+  if (d?.approve) return { title: "Approve the move", confirmLabel: "Approve", cancelLabel: "Cancel", danger: false, reason: true };
+  return { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true };
+}
+
 // ---------- Receptionists ----------
 export function receptionistStatus(a, available = true) {
   if (!available || typeof a?.live !== "boolean") return { word: "Unknown", tone: "grey" };
@@ -256,6 +266,27 @@ export function switchSummary(d) {
   return { listed: d.switches.length, on, off: d.switches.length - on,
     waiting: Array.isArray(d.requests) ? d.requests.filter((r) => r?.status === "requested").length : null };
 }
+// The lists beside the switches, each as the server sent it or null when it is missing: a missing list is shown as
+// unavailable, never as "nobody asked", "nothing waiting" or "full service" (UX-1).
+export function switchLists(d) {
+  return { asks: listOrNull(d, "stop_asks"), messageOnly: listOrNull(d, "message_only"), requests: listOrNull(d, "requests") };
+}
+// What a decision on a waiting switch request did, from the server's answer (decideOutcome, one source for the words).
+// A first yes waits for the other approver; an answer this page doesn't know is never reported as done (NN-11).
+export function switchDecideWords(r, approve) {
+  if (!approve && r?.status === "rejected") return "Declined. Nothing was changed.";
+  return decideOutcome(r);
+}
+// What an ask to stop did: the server says when someone had already asked, and both are alerted again.
+export function askStopWords(r) {
+  return r?.repeated ? "Someone had already asked. Yours is recorded too, and the owner and the partner were alerted again. Nothing has stopped yet."
+    : "Sent to the owner and the partner. Nothing has stopped yet.";
+}
+// A failed cancel is an error, and says "Nothing was changed" only for a server refusal (failureNote, UX-10).
+export function cancelFailWords(e) {
+  return `${e?.message || "The request couldn't be canceled."} ${failureNote(e)}`;
+}
+
 // "Stop something": the first switch that is on and that this person can turn off or ask to stop.
 export function stopTarget(d) {
   if (!d?.can_turn_off && !d?.can_ask_stop) return null;
@@ -328,6 +359,12 @@ export function rolloutSteps(r) {
 // Open until it is approved for every business, rejected or canceled (sql/zella_ai_rollouts.sql).
 const ROLLOUT_CLOSED = new Set(["approved_all", "rejected", "cancelled", "done", "completed"]);
 export const rolloutOpen = (r) => Boolean(r?.status) && !ROLLOUT_CLOSED.has(r.status);
+// The open platform AI changes, or null when the server's answer has no rollout list: shown as unavailable, never as
+// "No platform AI change is open" (UX-1).
+export function openRollouts(d) {
+  const list = listOrNull(d, "rollouts");
+  return list ? list.filter(rolloutOpen) : null;
+}
 // zella_ai_rollout_cancel: the proposer, the owner or the partner, while it is open. The server's can_cancel wins when sent.
 export function rolloutCanCancel(r, { approver = false, email = "" } = {}) {
   if (!rolloutOpen(r)) return false;

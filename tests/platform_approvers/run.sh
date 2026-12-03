@@ -202,7 +202,8 @@ v=$(dec "${U}1" "$R9" true "'ON'" null "->> 'waiting_for'")
 cancel "$R9"; pset "${U}1" "'${U}2'" "'Partner back'" > /dev/null
 R10=$(req "${U}3" calls_live null "'Calls ready'")
 [ "$(dec "${U}2" "$R10" true "'ON'" null "->> 'waiting_for'")" = "owner" ] || bad "partner yes first"
-q "update public.platform_admins set role = 'zella_owner' where user_id = '${U}2'" > /dev/null
+# an overlap made before zella_platform_partner_guard existed (or with triggers off): the vote rule still holds
+q "set session_replication_role = replica; update public.platform_admins set role = 'zella_owner' where user_id = '${U}2'" > /dev/null
 pset "${U}1" "'${U}8'" "'New partner after a promotion'" > /dev/null
 v=$(dec "${U}8" "$R10" true "'ON'" null "->> 'waiting_for'")
 [ "$v" = "owner" ] && [ "$(val calls_live)" = "false" ] && ok "a former partner's yes is not reused as an owner's yes after a promotion" || bad "partner vote as owner: $v"
@@ -218,7 +219,7 @@ v=$(srv "select (r ->> 'waiting_for') || '/' || (r ->> 'can_decide') from jsonb_
 [ "$v" = "partner/true" ] && ok "the page shows it waiting for the partner, who may say yes again" || bad "read reappointed: $v"
 [ "$(dec "${U}2" "$R11" true "'ON'" null "->> 'status'")" = "applied" ] && ok "the partner's yes in the current appointment completes it" || bad "re-vote partner"
 off "${U}1" calls_live null "'OFF'" "'Again'" > /dev/null
-q "update public.platform_admins set role = 'zella_owner' where user_id = '${U}2'" > /dev/null
+q "set session_replication_role = replica; update public.platform_admins set role = 'zella_owner' where user_id = '${U}2'" > /dev/null
 R12=$(req "${U}3" calls_live null "'Calls ready'")
 v=$(dec "${U}1" "$R12" true "'ON'")
 [ "$v" = "PARTNER_NOT_SET" ] && [ "$(srv "select public.zella_platform_approver_kind('${U}2')")" = "owner" ] && [ "$(val calls_live)" = "false" ] \
@@ -247,6 +248,22 @@ q "update public.platform_settings set value = 'true' where key = 'sms_live'; up
 AR=$(srv "select public.zella_access_request('${U}1', 'owner_role', '${U}5', null, null, 'Second owner account')")
 [ "$(srv "select public.zella_access_decide('${U}7', '$AR', true, null)")" = "APPROVER_REQUIRED" ] && ok "a former approving admin can't decide an access request" || bad "access legacy"
 [ "$(srv "select public.zella_access_decide('${U}2', '$AR', false, 'Not needed') ->> 'status'")" = "rejected" ] && ok "the partner decides it" || bad "access partner"
+# the partner is never made an owner while still the partner: one account never holds both places
+AR2=$(srv "select public.zella_access_request('${U}1', 'owner_role', '${U}2', null, null, 'Partner becomes an owner')")
+v=$(srv "select public.zella_access_decide('${U}6', '$AR2', true, 'Yes')")
+[ "$v" = "PARTNER_IS_OWNER" ] && [ "$(q "select role from public.platform_admins where user_id = '${U}2'")" = "security_admin" ] \
+  && [ "$(q "select status from public.platform_access_requests where id = '$AR2'")" = "requested" ] && ok "approving the partner as an owner is refused and changes nothing" || bad "promote partner: $v"
+[ "$(q "update public.platform_admins set role = 'zella_owner' where user_id = '${U}2'" 2>&1 | grep -c PARTNER_IS_OWNER)" = "1" ] && ok "also when written directly" || bad "promote partner direct"
+srv "select public.zella_access_cancel('${U}1', '$AR2')" > /dev/null
+# switching off something already off still cancels a waiting request to switch it on
+RQ=$(req "${U}3" calls_live null "'Calls ready'")
+[ "$(off "${U}1" calls_live null "'OFF'" "'Not yet'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status from public.live_switch_requests where id = '$RQ'")" = "cancelled" ] \
+  && [ "$(val calls_live)" = "false" ] && ok "switching off a switch that is already off cancels its waiting request" || bad "off cancels request"
+q "insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'Test', '${U}1')" > /dev/null
+RQ=$(req "${U}3" full_service "'$B'" "'Bookings fixed'")
+[ "$(off "${U}2" full_service "'$B'" "'OFF'" "'Not yet'" "->> 'changed'")" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$RQ'")" = "cancelled" ] \
+  && ok "the same for a business already in message only" || bad "mo off cancels request"
+q "delete from public.business_message_only where business_id = '$B'" > /dev/null
 
 # grants
 for fn in "zella_platform_is_approver(uuid)" "zella_platform_approver_kind(uuid)" "zella_platform_vote_counts(uuid,text,timestamptz)" "zella_platform_partner_named()" "zella_platform_partner_set(uuid,uuid,text)" "zella_platform_approvers(uuid)" \
@@ -262,11 +279,13 @@ done
 # rollback guards
 R8=$(req "${U}3" email_live null "'Waiting'")
 [ "$R8" = "ALREADY_ON" ] && off "${U}1" email_live null "'OFF'" "'For rollback test'" > /dev/null && R8=$(req "${U}3" email_live null "'Waiting'")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with a waiting request" || ok "rollback refuses while a request to switch on waits"
+[ "$(q "select status from public.live_switch_requests where id = '$R8'")" = "requested" ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: a request to switch on is waiting')" = "1" ] \
+  && [ "$(state)" = "8/true/6" ] && ok "rollback refuses while a request to switch on waits" || bad "rollback with a waiting request"
 srv "select public.zella_live_switch_cancel('${U}3', '$R8')" > /dev/null
 q "update public.platform_settings set value = 'true' where key = 'email_live'" > /dev/null
 S4=$(ask "${U}4" email_live null "'Open ask'" "->> 'id'")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with an open ask" || ok "rollback refuses while an ask to stop is open"
+[ "$(q "select status from public.live_switch_stop_asks where id = '$S4'")" = "open" ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: an ask to switch off is open')" = "1" ] \
+  && [ "$(state)" = "8/true/6" ] && ok "rollback refuses while an ask to stop is open" || bad "rollback with an open ask"
 srv "select public.zella_live_switch_stop_dismiss('${U}1', '$S4', 'Fine')" > /dev/null
 q "create or replace function public.zella_live_switch_stop_dismiss(p_actor uuid, p_id uuid, p_reason text) returns text language sql as \$\$ select 'changed' \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
@@ -284,5 +303,7 @@ n=$(q "select (select count(*) from public.live_switch_approvals) || '/' || (sel
   && [ "$(q "select (select count(*) from public.live_switch_approvals) || '/' || (select count(*) from public.live_switch_stop_asks) || '/' || (select count(*) from public.platform_partner)")" = "$n" ] \
   && ok "rollback restores the six functions exactly and keeps every row ($n)" || bad "final rollback: $(state)"
 [ "$(val sms_live)" = "true" ] && ok "rolling back changes no switch" || bad "rollback changed a switch"
+[ "$(q "select count(*) from pg_trigger where tgname = 'zella_platform_partner_guard'")/$(q "select to_regprocedure('public.zella_platform_partner_guard()') is null")" = "0/t" ] \
+  && ok "rollback removes the partner guard" || bad "rollback partner guard"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -221,6 +221,7 @@ button.ap-tile:hover { border-color: var(--zella-border-strong); }
   .ap-lrow { min-height: 44px; }
 }
 .ap-toast .ap-link { color: inherit; margin-left: var(--zella-space-2); }
+.ap-toast.err { background: var(--zella-danger-bg); color: var(--zella-danger); border: 1px solid var(--zella-danger-border); }
 .ap-banner p { margin: 0; }
 .ap-h4 { margin: 0; font-size: var(--zella-text-base); }
 .ap-tile.tinted { background: var(--ap-t); color: var(--ap-k); border-color: var(--ap-d); }

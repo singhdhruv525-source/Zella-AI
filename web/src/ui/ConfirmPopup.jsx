@@ -4,13 +4,14 @@
 // ReasonDialog, IncidentDialog, ActionDialog and the admin's settings Confirm (ARC-7). The presets at the bottom keep
 // each one's rules exactly as they were (what is required, when the button waits, what an error says, whether it
 // closes): only the look changed (NN-6). The server checks the reason and the word again.
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Popup, FootNote, Saving } from "./Popup";
 import { Alert, Field, IconRow, IconRows, Tag, TypedConfirm, What } from "./PopupParts";
 import { reasonShort, typedState } from "./popupLogic.js";
 import { needsFreshCode } from "../adminAccess";
 import { verifyMfaCode } from "../mfa";
 import { friendlyError } from "../admin/adminOps";
+import { failureNote } from "../copy/secondPerson";
 
 const plainError = (e) => e?.message ?? String(e);
 
@@ -35,6 +36,10 @@ export function ConfirmPopup({
   const [error, setError] = useState("");
   // errorTitle (optional): the alert's title for an error; every caller without it keeps "Not done"
   const [errTitle, setErrTitle] = useState("Not done");
+  const codeRef = useRef(null);
+  const askingCode = code !== null;
+  // when the server asks for a code, focus moves to the new field (once it is enabled again)
+  useEffect(() => { if (askingCode && !busy) codeRef.current?.focus(); }, [askingCode, busy]);
   const short = reasonShort(text, reason);
   const wordOk = typedState(typed, word, { caseless }) === "match";
   const codeOk = code === null || code.length === 6;
@@ -57,7 +62,7 @@ export function ConfirmPopup({
       if (next?.done) { setBusy(false); return; }
       onClose();
     } catch (e) {
-      if (mfa && needsFreshCode(e)) { setCode(""); setError("For this change, enter a new code from your authenticator app."); }
+      if (mfa && needsFreshCode(e)) { setCode(""); setErrTitle("Not done"); setError("For this change, enter a new code from your authenticator app."); }
       else { setErrTitle(errorTitle?.(e) ?? "Not done"); setError(errorText(e)); }
       setBusy(false);
     }
@@ -88,7 +93,7 @@ export function ConfirmPopup({
         )}
         {code !== null && (
           <Field label="Authenticator code" icon="lock">
-            <input value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+            <input ref={codeRef} value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
           </Field>
         )}
         {error && <Alert tone="d" title={errTitle}>{error}</Alert>}
@@ -101,11 +106,13 @@ export function ConfirmPopup({
 
 // A guarded change (owner decisions R1, R2, D2): a reason unless it is optional, the word to type (any case), a new
 // authenticator code when the server asks for one, then the same change once more. The action waits until it is filled in.
+// A failure says "Nothing was changed" only when the server refused it (failureNote); a caller that already knows what
+// happened (part of a change went through) throws an error with `handled: true`, and its words are shown as they are.
 export function GuardConfirm({ tone = "", reasonLabel = "Reason", reasonRequired = true, word = "", ...rest }) {
   return (
     <ConfirmPopup {...rest} danger={tone === "danger"} word={word} caseless mfa
       reason={{ label: reasonRequired ? reasonLabel : `${reasonLabel} (optional)`, required: reasonRequired, min: 3, max: 300, rows: 3 }}
-      errorText={(e) => `${friendlyError(e)} Nothing was changed.`} />
+      errorText={(e) => (e?.handled ? e.message : `${friendlyError(e)} ${failureNote(e)}`)} />
   );
 }
 

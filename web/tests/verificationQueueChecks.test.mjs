@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 const q = readFileSync(new URL("../src/VerificationQueue.jsx", import.meta.url), "utf8");
 
 test("verify asks for the three checks and sends them with the status the admin saw", () => {
-  assert.match(q, /import \{ CHECKS, checksComplete, decideError \} from "\.\/admin\/verification\.js";/);
+  assert.match(q, /import \{ CHECKS, checksComplete, decideError, listOutdated \} from "\.\/admin\/verification\.js";/);
   assert.match(q, /callOwnerFunction\("document_review", \{ documentId: doc\.id, status: next, note, expectedStatus: doc\.status, checks \}\)/);
   assert.match(q, /disabled=\{Boolean\(busy\) \|\| !checksComplete\(checks\)\}/);
 });
