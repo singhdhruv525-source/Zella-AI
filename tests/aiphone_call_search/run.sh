@@ -34,7 +34,10 @@ echo "$v" | grep -q '"caller": "…7788"' && ok "the caller as the last 4 digits
 [ "$(cs "${U}4" "'birch'" null null null "" 1 1 "->> 'calls'" | grep -o '"call_id"' | wc -l)" = "1" ] && [ "$(cs "${U}4" "'birch'" null null null "" 1 0 "->> 'total'")" = "2" ] \
   && ok "by business name, paginated" || bad "name search"
 [ "$(cs "${U}4" "'%%'" null null null "" 50 0 "->> 'total'")" = "0" ] && ok "a wildcard typed in the name matches nothing extra" || bad "wildcard"
-[ "$(q "select count(*) from public.audit_logs where action = 'calls.searched'")" = "5" ] && ok "every search is audited" || bad "audit count"
+# a call that started 20 days ago but was recorded only now (a late status event may carry a start up to 30 days old)
+q "insert into public.calls (business_id, direction, status, ai_handled, started_at, created_at, from_number) values ('$B', 'inbound', 'completed', true, now() - interval '20 days', now(), '+15125554455')" > /dev/null
+[ "$(cs "${U}4" null "'4455'" "now() - interval '25 days'" "now() - interval '15 days'" "" 50 0 "->> 'total'")" = "1" ] && ok "a call recorded late is found by when it started" || bad "late recorded"
+[ "$(q "select count(*) from public.audit_logs where action = 'calls.searched'")" = "6" ] && ok "every search is audited" || bad "audit count"
 [ "$(q "select (new_data ->> 'caller_last4') || '/' || (new_data ->> 'matched') || '/' || (new_data ->> 'reason') from public.audit_logs where action = 'calls.searched' order by created_at limit 1")" = "7788/2/Ticket 4411: owner asks why a call was missed" ] \
   && ok "with what was searched, how many matched and the reason" || bad "audit content"
 [ "$(q "select count(*) from public.audit_logs where action = 'calls.searched' and new_data::text like '%5125557788%'")" = "0" ] && ok "the audit never holds the full number" || bad "audit number"

@@ -8,10 +8,10 @@ declare
   f record;
   mine constant jsonb := '{
     "public.zella_mask_call_text(text,uuid)": "a514cf8cc9da6e103844e519e2a8cd18",
-    "public.zella_call_samples_build(date)": "db832145b4b4ad1157e0c0c21178db98",
+    "public.zella_call_samples_build(date)": "97d14f585af829e00c6d142c9e398063",
     "public.zella_call_samples(uuid,date,integer,integer)": "4beaaea183f16b1d9dc23120f53ff831",
     "public.zella_call_sample_open(uuid,uuid,text)": "92b6e3ee888592f00dcc62ea0c1d8e16",
-    "public.zella_call_sample_verdict(uuid,uuid,text,text)": "4a17febc0177cc141089e5d64bef3c79",
+    "public.zella_call_sample_verdict(uuid,uuid,text,text)": "f02107ad741fe312521b83f834795bab",
     "public.zella_call_samples_summary(uuid,date)": "163115d9c931f9a8e2772e562552e673"
   }';
 begin

@@ -8,8 +8,8 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_emergency_ack_check()": "4512626912c88ab98e5af6c0c9731416",
-    "public.zella_aiphone_emergencies(uuid,integer)": "1150da40641a8e631b0c5fcc9eed6534"
+    "public.zella_emergency_ack_check()": "bdae87acfab34604f6ea75d6e7a3aef8",
+    "public.zella_aiphone_emergencies(uuid,integer)": "05046985cd5e543f53c6e9f495163367"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(mine) loop

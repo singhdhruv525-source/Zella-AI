@@ -674,6 +674,16 @@ most often needed:
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
 
+- **Platform AI change rollout, states only (owner decisions AA4 and AP11, 2 Dec 2026, as recorded in
+  `docs/ARCHITECTURE.md` §18.5b and `sql/zella_ai_rollouts.sql`):** a platform AI change passes the evaluation set and
+  the owner's (or the partner's) approval, goes to one pilot business, then to 5% of live non-regulated businesses for
+  48 hours with an automatic hold on a reported regression, then needs the owner's approval again before every
+  business. Built on `claude/aiphone-backend` (PR #180) as states only: no step changes a setting or a receptionist.
+  There is no evaluation runner (`ai_model_eval_runs` is written only by a future runner), so approval stays blocked
+  with `NEEDS_PASSING_EVAL`, and no regression monitor calls `zella_ai_rollout_report` yet. A regression reported
+  after the 48 hours (while waiting for the owner) still holds it. Not applied to the database, not deployed; the
+  hourly job `zella_ai_rollouts_tick` is created switched off.
+
 Waiting on the owner:
 
 - whether suspended businesses keep read-only access (L-5);

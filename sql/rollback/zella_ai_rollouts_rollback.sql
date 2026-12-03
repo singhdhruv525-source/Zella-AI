@@ -12,10 +12,10 @@ declare
     "public.zella_ai_rollout_reject(uuid,uuid,text)": "b0bc6bb14d2f8386ad1fa2a0a004eb37",
     "public.zella_ai_rollout_pilot(uuid,uuid,uuid)": "099b06186803797c1a423125031facb6",
     "public.zella_ai_rollout_widen(uuid,uuid)": "4e457db3395a7d7a6132dfd381100254",
-    "public.zella_ai_rollout_report(uuid,boolean,text)": "66385d24bd8b8399d71521ed0fcd2da3",
+    "public.zella_ai_rollout_report(uuid,boolean,text)": "63bb661cf6439be54c22197ab46863c0",
     "public.zella_ai_rollouts_tick()": "6ee7822e9c3f2e36accea434e6c62222",
     "public.zella_ai_rollout_cancel(uuid,uuid,text)": "3dcdf1179200beca241874abdee18992",
-    "public.zella_ai_rollouts(uuid)": "c84c21ae6d7ba001b9d05621de539b6e"
+    "public.zella_ai_rollouts(uuid)": "35ede93c6cb8945ff680a10bb0a0c473"
   }';
 begin
   if to_regclass('public.ai_change_rollouts') is not null then

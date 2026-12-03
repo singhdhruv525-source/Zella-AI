@@ -6,9 +6,11 @@
 --      not resolved 15 minutes after it was escalated (and less than 2 days ago), alert again every 15 minutes, at most
 --      4 times: the business's team and on call through zella_notify (urgent, kind emergency_unacknowledged, the
 --      call's page) and Zella Voice through one urgent platform alert per call (emergency_unacknowledged, no caller
---      details). At most 100 calls a run. Acknowledging the call (zella_acknowledge_escalation) stops it.
+--      details). At most 100 calls a run. Each call is checked again once locked, so overlapping runs never alert it twice
+--      inside 15 minutes. Acknowledging the call (zella_acknowledge_escalation) stops it.
 --   3. zella_aiphone_emergencies(actor, days): the Quality list (businesses.view): business, when, acknowledged after
---      how many minutes or not yet, times alerted; no caller name, number or transcript.
+--      how many minutes or not yet, times alerted; no caller name, number or transcript. At most 100 calls, the ones still
+--      waiting chosen and listed first.
 --   4. The pg_cron job zella_emergency_ack_check, every 5 minutes, created switched OFF (the owner switches it on).
 -- Who can do what after it: nobody signed in calls these; the server and the job do. Every function here is new:
 -- absent or exactly this file's version, otherwise VERSION_MISMATCH. Safe to run twice.
@@ -19,8 +21,8 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_emergency_ack_check()": "4512626912c88ab98e5af6c0c9731416",
-    "public.zella_aiphone_emergencies(uuid,integer)": "1150da40641a8e631b0c5fcc9eed6534"
+    "public.zella_emergency_ack_check()": "bdae87acfab34604f6ea75d6e7a3aef8",
+    "public.zella_aiphone_emergencies(uuid,integer)": "05046985cd5e543f53c6e9f495163367"
   }';
 begin
   if to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null
@@ -58,13 +60,18 @@ grant select on table public.emergency_ack_alerts to service_role;
 -- 2
 create or replace function public.zella_emergency_ack_check()
 returns integer language plpgsql security definer set search_path = public as $$
-declare c record; n integer := 0; v_mins integer;
+declare c record; n integer := 0; v_mins integer; v_times smallint; v_last timestamptz;
 begin
   for c in select x.id, x.business_id, x.escalated_at, e.times from public.calls x left join public.emergency_ack_alerts e on e.call_id = x.id
             where x.escalation_reason = 'emergency' and x.escalation_acknowledged_at is null and x.escalation_resolved_at is null
               and x.escalated_at <= now() - interval '15 minutes' and x.escalated_at > now() - interval '2 days'
               and (e.call_id is null or (e.times < 4 and e.last_alerted_at <= now() - interval '15 minutes'))
             order by x.escalated_at limit 100 for update of x skip locked loop
+    -- a run that overlapped this one may have alerted this call after the list above was read: check again now that
+    -- the call is locked, against the latest tracking row, and leave it if it is no longer due
+    v_times := null; v_last := null;
+    select times, last_alerted_at into v_times, v_last from public.emergency_ack_alerts where call_id = c.id for update;
+    if v_times is not null and (v_times >= 4 or v_last > now() - interval '15 minutes') then continue; end if;
     v_mins := floor(extract(epoch from now() - c.escalated_at) / 60)::int;
     perform public.zella_notify(c.business_id, 'emergency_unacknowledged', 'Emergency call not picked up yet',
       'An emergency call came in ' || v_mins || ' minutes ago and nobody has acknowledged it. Please call back now.', 'urgent', 'calls', c.id);
@@ -103,7 +110,7 @@ begin
                                           then floor(extract(epoch from now() - e.escalated_at) / 60)::int end,
                   'resolved', e.escalation_resolved_at is not null, 'times_alerted', e.times)
                 order by (e.escalation_acknowledged_at is null and e.escalation_resolved_at is null) desc, e.escalated_at desc)
-             from (select * from e order by escalated_at desc limit 100) e join public.businesses b on b.id = e.business_id), '[]'::jsonb)));
+             from (select * from e order by (escalation_acknowledged_at is null and escalation_resolved_at is null) desc, escalated_at desc limit 100) e join public.businesses b on b.id = e.business_id), '[]'::jsonb)));
 end $$;
 
 revoke all on function public.zella_emergency_ack_check(), public.zella_aiphone_emergencies(uuid, integer) from public, anon, authenticated;
