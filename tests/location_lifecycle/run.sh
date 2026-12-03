@@ -54,6 +54,10 @@ LUP=$(echo "$R" | grep -oE '"location_id": "[0-9a-f-]+"' | grep -oE '[0-9a-f-]{3
 [ "$(as "${U}02" "select public.zella_location_add('$BA', 'uptown')")" = LOCATION_NAME_TAKEN ] && ok "names are unique in the business" || bad "dup"
 [ "$(as "${U}02" "select public.zella_location_add('$BA', 'Lakeside', 'Mars/Base')")" = INVALID_SETTING ] && [ "$(q "select count(*) from public.locations where name = 'Lakeside'")" = 0 ] \
   && ok "a bad time zone refuses the whole add; nothing is saved" || bad "bad tz"
+q "insert into public.location_requests (business_id, name, price_cents, reason, requested_by, requested_as) values ('$BA', 'Pier', 4900, 'Asked earlier', '${U}01', 'business_owner')" > /dev/null
+[ "$(as "${U}02" "select public.zella_location_add('$BA', 'pier')")/$(q "select count(*) from public.locations where business_id = '$BA' and lower(name) = 'pier'")" = "LOCATION_NAME_TAKEN/0" ] \
+  && ok "an included add can't take the name a pending paid request holds (LOCATION_NAME_TAKEN)" || bad "included add over pending request name"
+q "delete from public.location_requests where business_id = '$BA' and name = 'Pier'" > /dev/null
 LLK=$(as "${U}02" "select public.zella_location_add('$BA', 'Lakeside') ->> 'location_id'")
 [ -n "$LLK" ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.added' and business_id = '$BA'")" = 2 ] && ok "an admin adds the third included location; both adds audited" || bad "admin add $LLK"
 
@@ -139,8 +143,8 @@ claims() { echo "select set_config('request.jwt.claims', json_build_object('sub'
 TMPD=$(mktemp -d)
 ( PGAPPNAME=zclose1 "${P[@]}" -c "begin" -c "$(claims "${U}01")" -c "set local role authenticated" \
     -c "select public.zella_location_close('$LLK', 'Lakeside', 'Lease ended') ->> 'numbers_held'" -c "select pg_sleep(4)" -c "commit" > "$TMPD/c1" 2>&1 ) &
-for i in $(seq 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zclose1' and query like 'select pg_sleep%'")" = 1 ] && break; sleep 0.1; done
-( PGAPPNAME=zclose2 "${P[@]}" -c "begin" -c "$(claims "${U}02")" -c "set local role authenticated" \
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zclose1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+[ "$UP" = yes ] && ( PGAPPNAME=zclose2 "${P[@]}" -c "begin" -c "$(claims "${U}02")" -c "set local role authenticated" \
     -c "select public.zella_member_locations_set('$MMA', array['$LLK']::uuid[])" -c "commit" > "$TMPD/c2" 2>&1 ) &
 WAITED=no
 for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zclose2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done

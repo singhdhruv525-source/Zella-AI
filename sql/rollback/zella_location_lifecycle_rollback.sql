@@ -12,7 +12,7 @@ declare f record; v boolean;
     "public.zella_location_limits(uuid,text,integer)": "918ee0fafde7d593714eae3518d19efe",
     "public.zella_location_allowance(uuid)": "16309d15281aaa6f7fa88c9c0ff5696e",
     "public.zella_location_create(uuid,text,text,jsonb,uuid,uuid,boolean)": "419bdefc1972aa2ab48a037dc3cf8bc7",
-    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "bd5e49d8fb81610ace4423f729ac95a9",
+    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "1ad31e887dc67d1c68e13a5103d83a42",
     "public.zella_location_request_decide(uuid,boolean,text)": "0ea8dc6dc92c25fe69a033aa8e37eedd",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",

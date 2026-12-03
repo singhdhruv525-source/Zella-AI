@@ -28,7 +28,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_location_fit(uuid,uuid)": "1282d1f5280c84bf9a5fb2e6a37ca812",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "1b7c085ba354e385e5421974553adf9c"
+    "public.zella_location_close_move(uuid,uuid,boolean,text)": "a71abaa164555feb8f2f9352b0f406ea"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -131,6 +131,7 @@ begin
   v_reason := public.zella_admin_reason(p_reason);
   if p_cancel_clashes is null then raise exception 'DECISION_REQUIRED'; end if;
   perform 1 from public.businesses where id = l.business_id for update;
+  select * into l from public.locations where id = l.id for update;   -- read again under the lock: a main change or close may have committed meanwhile
   perform public.zella_booking_lock(l.business_id);
   select * into t from public.locations where id = p_target and business_id = l.business_id;
   if t.id is null or t.id = l.id then raise exception 'LOCATION_NOT_IN_BUSINESS'; end if;
