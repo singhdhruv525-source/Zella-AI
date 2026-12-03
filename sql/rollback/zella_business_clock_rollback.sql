@@ -35,7 +35,7 @@ declare s text;
     "public.zella_notify_message_failures()": "428a1d5c71fb59eeabab800a0470cf62",
     "public.zella_check_data_rights_due()": "7421b41314fd239d276c8241f0e721aa",
     "public.zella_remind_reconnects()": "b4310534375956e47079032b8d5374cc",
-    "public.zella_remind_integrations()": "fa99b2d2aea4c96d8433c29e0ed89a39",
+    "public.zella_remind_integrations()": "8a95c3d2575c89820b32915a5543b378",
     "public.zella_store_lookup_begin(text,uuid,text,text)": "5356bf13c9212e29711f566c9bc6f530",
     "public.zella_run_schedule_group(text)": "d8d204d694f2626f2ad393affcff3ac7",
     "public.zella_admin_scheduler_health()": "d48abcf888e7fcc35e387969d1891c11"

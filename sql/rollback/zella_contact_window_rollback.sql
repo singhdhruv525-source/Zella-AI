@@ -1,6 +1,6 @@
 -- Undoes sql/zella_contact_window.sql: puts back the 21 functions it replaced exactly as they were (production's of
 -- 2 Dec 2026, and sql/zella_reminder_times.sql's zella_claim_reminders, zella_schedule_reminders and
--- zella_reminder_plan), and drops zella_subject_time_zone, zella_contact_class, zella_contact_next, zella_contact_window
+-- zella_reminder_plan, with the owner and grants it had), and drops zella_subject_time_zone, zella_contact_class, zella_contact_next, zella_contact_window
 -- and zella_contact_no_time; staff tasks it created stay. Only if every
 -- function is that file's version or already back (otherwise ROLLBACK_DRIFT and nothing changes). No row is changed
 -- or deleted (DB-4): due times already moved stay as they are; reminders skipped with 'no_time_before_visit' stay
@@ -11,31 +11,31 @@ do $$
 declare s text;
   replaced constant jsonb := '{
     "public.zella_next_call_time(timestamp with time zone,text,time without time zone,time without time zone)": "cb8fadf93fb9dab87547ea1e055373c0",
-    "public.zella_claim_callbacks(integer)": "2a98ff873bfb7c01b9b61dc403dde9a1",
-    "public.zella_claim_followup_calls(integer,text[])": "83c71c59fe05455fbfca37a1604ff155",
-    "public.zella_claim_followup_tasks(integer,text[])": "b449c138956a9ce2f01b544a90f9579a",
-    "public.zella_claim_followup_texts_base(integer,text[])": "c757cd5a11fd9eee022ee626936006e2",
-    "public.zella_claim_followup_emails_base(integer,text[])": "9d356761d4a2737b0f55d9ff57557062",
+    "public.zella_claim_callbacks(integer)": "d23cac717924a3aac309fb5ee95ab235",
+    "public.zella_claim_followup_calls(integer,text[])": "817a7beb82f9d8146502e50c5963978e",
+    "public.zella_claim_followup_tasks(integer,text[])": "aa59264a965848f97d0656ab5d5f89c0",
+    "public.zella_claim_followup_texts_base(integer,text[])": "dd9ae4beb6ba6ab53f41489195021418",
+    "public.zella_claim_followup_emails_base(integer,text[])": "c8a340c2383bb7407d26da0e8ded358e",
     "public.zella_claim_reminders(integer,text)": "3ce0d4dfe138512909a25df98c192c0d",
     "public.zella_schedule_reminders(uuid,jsonb,text)": "373e5586e6e45137b6a05b153f64f0ad",
     "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": "d64861c5e50e9318f02336baebd4c7e8",
     "public.zella_record_callback_attempt(uuid,text,text,text,text)": "27cd1c73299d6a92ea83394910abcc52",
     "public.zella_reschedule_callback(uuid,timestamp with time zone)": "d8ff0b7680b60164fb79f0c61b12c1c7",
     "public.zella_update_callback(uuid,text,text,timestamp with time zone,uuid)": "0e9dff4581a2b252b39ddc99e006a3a5",
-    "public.zella_complete_followup_task(uuid,text,text,text,uuid,integer)": "4d035dfd5201069140662112ebf87daa",
+    "public.zella_complete_followup_task(uuid,text,text,text,uuid,integer)": "4c0af3720e67d5b8b80b28f859ce2494",
     "public.zella_handle_staff_unavailable(uuid,uuid,timestamp with time zone,timestamp with time zone,text)": "ae66404dca1234044bb7d48ba2b88ea1",
     "public.zella_appointment_after()": "f92499b1f61c7e85860a79a680116abc",
     "public.zella_queue_no_show_followup()": "723605c371da5f85c107008a2d70f86c",
     "public.zella_queue_quote_followups()": "16b2330b86057fca2ce6702ca76c63b9",
     "public.zella_queue_lead_reactivation(integer)": "055ed70e25443b1030e3546885cbbaef",
-    "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": "9ed0a4fcf48320888f177e8e2a107677",
+    "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": "4915ee0e720e4a3dfd52606d29bd7333",
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "3faea500f407e153918dc1ddf7cb45b8",
-    "public.zella_skip_followup_task(uuid,text)": "b66436561f8548b7eeda6b3a92ca82c9"
+    "public.zella_skip_followup_task(uuid,text)": "717a5446e33c1bc17e07aa975c5a1106"
 }';
   added constant jsonb := '{
     "public.zella_subject_time_zone(uuid,uuid)": "2807ee58552e0d33dd84c1eab7ed3663",
     "public.zella_contact_class(text,text)": "290ee35b01898286aa2339ff38ab1866",
-    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "64c6b8bdc3889ec8dd9e64632a518577",
+    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "eeabe45e6f6d822ab2e1a2f735b0c656",
     "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
     "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
@@ -1007,7 +1007,13 @@ begin
   return 'skipped';
 end $function$;
 
--- the reminder plan of sql/zella_reminder_times.sql (one column fewer: dropped and created again)
+-- the reminder plan of sql/zella_reminder_times.sql (one column fewer: dropped and created again, same owner and grants)
+do $$
+begin
+  if to_regprocedure('public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)') is null then return; end if;
+  create temp table if not exists zella_plan_acl on commit drop as   -- its owner and grants, put back after it is created again
+    select p.proowner::regrole::text as owner, p.proowner as ownerid, p.proacl as acl from pg_proc p where p.oid = 'public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)'::regprocedure;
+ end $$;
 drop function if exists public.zella_reminder_plan(timestamptz, timestamptz, numeric[], text, text);
 CREATE OR REPLACE FUNCTION public.zella_reminder_plan(p_start timestamp with time zone, p_now timestamp with time zone, p_offsets numeric[], p_business_tz text, p_recipient_tz text)
  RETURNS TABLE(hours_before numeric, due_at timestamp with time zone, moved boolean)
@@ -1044,6 +1050,21 @@ begin
   end loop;
 end $function$;
 revoke all on function public.zella_reminder_plan(timestamptz, timestamptz, numeric[], text, text) from public, anon, authenticated;
+do $$   -- the planner keeps the owner and the grants it had before it was dropped (a drop loses both)
+declare r record; g record; f regprocedure := 'public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)'::regprocedure;
+begin
+  if to_regclass('pg_temp.zella_plan_acl') is null then return; end if;
+  select * into r from pg_temp.zella_plan_acl limit 1;
+  if r.owner is null then return; end if;
+  execute format('alter function %s owner to %s', f, r.owner);
+  execute format('revoke all on function %s from public', f);
+  for g in select distinct a.grantee from pg_proc p, aclexplode(p.proacl) a where p.oid = f and a.grantee <> 0 loop
+    execute format('revoke all on function %s from %s', f, g.grantee::regrole);
+  end loop;
+  for g in select a.grantee, a.privilege_type from aclexplode(coalesce(r.acl, acldefault('f', r.ownerid))) a loop
+    execute format('grant %s on function %s to %s', g.privilege_type, f, case when g.grantee = 0 then 'public' else g.grantee::regrole::text end);
+  end loop;
+end $$;
 drop function if exists public.zella_contact_window(text, uuid, uuid, timestamptz, uuid, time, time);
 drop function if exists public.zella_contact_next(text, uuid, uuid, timestamptz, uuid, time, time);
 drop function if exists public.zella_contact_no_time(uuid, uuid, uuid, text);

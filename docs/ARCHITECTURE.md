@@ -914,7 +914,8 @@ clock is UTC; nothing reads `current_date` or `date_trunc(..., now())` for a bus
 |---|---|---|
 | `zella_subject_time_zone(business, location)` | **The one time zone lookup** (`ARC-7`): the business's zone, or America/New_York when it has none or an unknown one | `sql/zella_contact_window.sql` |
 | `zella_contact_class(channel, kind)` | which `COM-3` window a contact keeps: call, call_followup, reminder, service, marketing, prompt (at once, night check on top), immediate (replies) | same |
-| `zella_contact_window(class, business, customer, at, location, start, end)` | the earliest allowed moment at or after `at`: the class's window on the business's clock, then the customer's night check, repeated until both hold; never null, never earlier | same |
+| `zella_contact_next(class, business, customer, at, location, start, end)` | the earliest allowed moment at or after `at`: the class's window on the business's clock (`start`/`end`: an automation's own narrower window, calls included), then the customer's night check, repeated until both hold; never earlier. **Null when no moment fits**: the hours never meet the customer's 07:00–21:00, or the business has no open time in the next 60 days (full-day closures). The claims decide with this one | same |
+| `zella_contact_window(...)` | the planners' form: the same answer, or `at` itself when `zella_contact_next` is null. That fallback is **not** an allowed time: the claim's `zella_contact_next` returns null for it and the item ends as `no_allowed_time` | same |
 | `zella_business_local_now`, `zella_business_today`, `zella_business_moment` | the business's wall clock, its today, and a local time back to an instant (23- and 25-hour days exact) | `sql/zella_business_clock.sql` |
 | `zella_business_month` | the business's calendar month (usage, AI caps) | `sql/zella_usage_month.sql` |
 
@@ -922,18 +923,25 @@ Who uses them: every producer that plans a callback, lead call, follow-up, offer
 work to n8n (`zella_claim_callbacks`, `zella_claim_followup_calls`, `zella_claim_followup_tasks`,
 `zella_claim_followup_texts_base`, `zella_claim_followup_emails_base`, `zella_claim_reminders`); `zella_prepare_sms`
 for marketing (outside its window: `outside_contact_hours`, and `zella_skip_followup_task` moves the task, never drops
-it). Waitlist offers for a slot within 24 hours go at once; the time to answer starts when the text is sent.
+it). Waitlist offers for a slot within 24 hours go at once; the time to answer starts when the text is sent and ends by
+the slot's start. An offer whose text could only go once the slot has started is not sent (skipped
+`offer_no_longer_open`; the expiry job hands the slot on), and `zella_offer_slot` counts only offers it makes, so a
+customer who can't be reached in time does not use up the business's offer limit. The claim reads the offer only
+within the task's own business (`TEN-3`).
 Owner-facing jobs act in each business's own hour from the hourly group: KPI check, trials, renewals, setup,
 failed messages, data-rights and reconnect notices at 08:00; integration reminders and gap reports Monday 08:00; the
 weekly review Monday 00:00 (the business's Monday-to-Sunday week), emailed from 08:00. The spam weekly report uses the
 business's week. Times in customer messages name the business's zone (for example "10:00 AM EST") when the customer's
 own zone is known and different (n8n `sms-plan.js`, `email-plan.js`, `sms-task-plan.js`, `call-plan.js`; the claims
-put `customer.timezone` in the payload). The receptionist says an order's day in the business's zone
+put `customer.timezone` in the payload). A claim moves work whenever its allowed time is later than now, even by seconds;
+nothing is handed to n8n before its window opens. The no-show follow-up keeps its automation's own window
+(`window_start`, `window_end`, default 09:00–19:00) for calls too, when queued, claimed and retried. The receptionist says an order's day in the business's zone
 (`zella_store_lookup_begin` returns `timezone`; `voice-rules/orders.ts`). A business's zone must be one Postgres knows
 (trigger `zella_business_timezone_check`, `BAD_TIMEZONE`).
 
 Replies to the customer's own message and confirmations of a booking they just made go at once, at any hour (AA25).
-When a business's allowed hours never overlap the customer's 07:00–21:00, `zella_contact_next` finds no time: the
+When a business's allowed hours never overlap the customer's 07:00–21:00, or it is closed for longer than the 60-day
+search, `zella_contact_next` finds no time: the
 claim ends the item as skipped (a callback: `needs_review`, no automated call) with the reason `no_allowed_time`, and
 `zella_contact_no_time` opens one staff task for it (AA26, `AUT-4`).
 

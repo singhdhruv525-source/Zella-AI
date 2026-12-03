@@ -199,8 +199,9 @@ PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) 
 
 # ---- the final check when the sender claims a reminder (the worker was late; ARC-4, COM-3)
 # a zone where it is night now (22:00-05:59) and one where it is day (09:00-18:59), from whole-hour zones
-NIGHT=$(q "select z from unnest(array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5) limit 1")
 DAY=$(q "select z from unnest(array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']) z where extract(hour from now() at time zone z) between 9 and 18 limit 1")
+NIGHT=$(q "select z from unnest(array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5)
+            order by abs(extract(epoch from (now() at time zone z) - (now() at time zone '$DAY'))) limit 1")   # nearest the day zone, so both 07:00-21:00 windows meet
 q "update public.automations set status = 'active', trigger_config = '{\"hours_before\": [24], \"channel\": \"sms\"}' where business_id = '${B}7' and trigger_type = 'appointment_reminder'" > /dev/null
 q "update public.businesses set timezone = '$DAY' where id = '${B}7'" > /dev/null   # AA21: the business's clock decides too; daytime there, so the customer's zone is what's tested
 q "insert into public.customers (id, business_id, first_name, phone, timezone) values ('${K}8', '${B}7', 'Night', '+15555550108', '$NIGHT'), ('${K}9', '${B}7', 'Day', '+15555550109', '$DAY')" > /dev/null
@@ -214,11 +215,16 @@ q "insert into public.appointment_reminders (business_id, appointment_id, custom
    ('${B}7', '${A}71', '${K}8', 'reminder', 24, 'late', now() - interval '1 minute', 'sms'),
    ('${B}7', '${A}72', '${K}8', 'reminder', 0.5, 'late', now() - interval '1 minute', 'sms'),
    ('${B}7', '${A}73', '${K}9', 'reminder', 24, 'late', now() - interval '1 minute', 'sms')" > /dev/null
+LB=$(q "select now()")   # the claim can't move anything earlier than this
 CLAIM=$(q "select coalesce(string_agg(x->>'reminder_id', ','), '') from jsonb_array_elements(public.zella_claim_reminders(100, 'sms')) x")
 t "claim: a late reminder for a customer in daytime is sent" "select status from public.appointment_reminders where appointment_id = '${A}73' and reason = 'late'" sending
-t "claim: a late reminder for a customer at night waits for its window: 07:00 their time at the earliest, inside the business's 07:00-21:00 too (the visit is later)" \
-  "select status || '/' || (due_at > now()) || '/' || (due_at = public.zella_contact_window('reminder', business_id, customer_id, due_at)) || '/' || (to_char(due_at at time zone '$NIGHT', 'HH24:MI') between '07:00' and '20:59')
-     from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'" "pending/true/true/true"
+# the expected time, found without the code under test: the first minute from the claim on that is inside 07:00-21:00
+# both in the customer's zone and in the business's (whole-hour zones: windows open on a whole minute)
+FIRST="select min(m) from generate_series(date_trunc('minute', '$LB'::timestamptz) + interval '1 minute', '$LB'::timestamptz + interval '3 days', interval '1 minute') m
+        where (m at time zone '$NIGHT')::time >= '07:00' and (m at time zone '$NIGHT')::time < '21:00' and (m at time zone '$DAY')::time >= '07:00' and (m at time zone '$DAY')::time < '21:00'"
+t "claim: a late reminder for a customer at night waits for the first moment allowed on both clocks, before the visit" \
+  "select status || '/' || (due_at = ($FIRST)) || '/' || (due_at < (select start_time from public.appointments where id = '${A}71'))
+     from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'" "pending/true/true"
 t "claim: a late reminder at night for a visit before 07:00 is skipped with a reason, never sent at night" \
   "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}72' and reason = 'late'" "skipped/outside_contact_hours"
 case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'"),"*) bad "the night reminder was handed to the sender";; *) ok "the sender was never given the night reminders";; esac
