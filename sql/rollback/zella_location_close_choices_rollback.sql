@@ -6,9 +6,9 @@ begin;
 do $$
 declare f record; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_fit(uuid,uuid)": "a228b6fafa4f32b05d97e5e8194809e4",
+    "public.zella_location_fit(uuid,uuid)": "ea4f71644065f22fcafc30d1788e8578",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "a71abaa164555feb8f2f9352b0f406ea"
+    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "e2949c840c5bfc887c40083307e8d8de"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
@@ -22,7 +22,7 @@ begin
     if v then raise exception 'ROLLBACK_BLOCKED: bookings were moved or cancelled for a closing location'; end if;
   end if;
 end $$;
-drop function if exists public.zella_location_close_move(uuid, uuid, boolean, text);
+drop function if exists public.zella_location_close_move(uuid, uuid, boolean, text, uuid[]);
 drop function if exists public.zella_location_close_preview(uuid, uuid);
 drop function if exists public.zella_location_fit(uuid, uuid);
 drop table if exists public.location_close_moves;

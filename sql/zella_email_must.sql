@@ -49,7 +49,7 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "8705c191863c611c4ac57c44e7d7044d"],
+    "public.zella_billing_email_claim(integer)": ["35e78a1eb480b1b820a4a96a829fdbb8", "70baac4dfaf5934d691db079e82bcb08"],
     "public.zella_billing_usage_email_trg()": ["e7b79085e5a2c83f7079b4b31757cc0e", "db3070b256f56b76628f714a52f79b95"],
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
@@ -508,6 +508,9 @@ begin
       coalesce((select jsonb_agg(x.r) from (
         select jsonb_build_object('key', u.id, 'user_id', u.id, 'email', u.email, 'role', m.role) as r
           from jsonb_array_elements(i.people) p join public.business_members m on m.user_id = (p ->> 'user_id')::uuid and m.business_id = i.business_id and m.status = 'active'
+          -- still allowed now (sql/zella_location_emails.sql): never someone moved to a lower role since it was written,
+          -- except P15, which is about the person themself and reaches them whatever their role
+          and (i.code = 'P15' or coalesce(array_position(array['viewer', 'staff', 'manager', 'admin', 'owner'], m.role), 0) >= coalesce(array_position(array['viewer', 'staff', 'manager', 'admin', 'owner'], p ->> 'role'), 0))
           join auth.users u on u.id = m.user_id where u.email is not null
         union all
         select jsonb_build_object('key', s.id, 'user_id', null, 'email', s.email, 'role', 'staff')

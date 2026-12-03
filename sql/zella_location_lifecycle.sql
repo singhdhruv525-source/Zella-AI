@@ -17,16 +17,21 @@
 --      the business's owner (AA3) or a platform admin (AA11) can ask; it becomes a location_requests row for the owner
 --      or the partner to approve (zella_location_request_decide; zella_platform_is_approver, never the asker). Past the
 --      plan's most: LOCATION_LIMIT_REACHED.
---   3. zella_location_rename, zella_location_pause (until a date or until resumed; never the last active location),
+--   3. zella_location_rename (the main location only while the business is the pilot with the switch on:
+--      MAIN_RENAME_NOT_ENABLED, owner decision 3 Dec 2026), zella_location_pause (until a date or until resumed; never the
+--      last active location),
 --      zella_location_resume, zella_location_make_main: owner or admin, or a platform admin with a reason.
 --      zella_location_resume_due() resumes paused locations whose date has passed (database scheduled job, ARC-5).
 --   4. zella_location_close(location, typed name, reason): the business's owner only, or a platform admin with a reason
 --      (LO9, SEC-18). Refused while it is the main (MAIN_LOCATION: make another main first), while it has future bookings
---      (FUTURE_BOOKINGS), open callbacks (OPEN_CALLBACKS) or members limited only to it (MEMBERS_ONLY_HERE): the business
+--      (FUTURE_BOOKINGS), open callbacks (OPEN_CALLBACKS), members limited only to it (MEMBERS_ONLY_HERE) or, once
+--      sql/zella_location_screens.sql is applied, active staff linked only to it (STAFF_ONLY_HERE): the business
 --      chooses what happens to each first, nothing is cancelled for it (design "Close" steps 2 and 4). Its numbers are
 --      held 30 days (location_number_holds); afterwards the hold shows as a decision for the business owner:
 --      zella_location_number_decide(hold, keep | move | release, target, reason). keep = the main location, move = another
 --      open location of the same business, release = recorded as asked for (a person releases it with the provider).
+--      A number that moves to another business ends the old business's hold (number_left, trigger
+--      zella_location_hold_number_left); a keep or move that changes no number row is refused (NUMBER_NOT_IN_BUSINESS).
 --   5. location_extra_periods: an extra location is live from go-live (opened by sql/zella_location_go_live.sql) to the
 --      end of the billing period it closes in (LO5); zella_location_extra_days(business, from, to) counts its days.
 --   6. A trigger on business_plans refuses a new plan version whose most is below the business's open locations
@@ -47,20 +52,21 @@ declare f record;
     "public.zella_location_allowance(uuid)": "16309d15281aaa6f7fa88c9c0ff5696e",
     "public.zella_location_create(uuid,text,text,jsonb,uuid,uuid,boolean)": "419bdefc1972aa2ab48a037dc3cf8bc7",
     "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "1ad31e887dc67d1c68e13a5103d83a42",
-    "public.zella_location_request_decide(uuid,boolean,text)": "0ea8dc6dc92c25fe69a033aa8e37eedd",
+    "public.zella_location_request_decide(uuid,boolean,text)": "f1992bdc0af16bbc696cdff71d4066e7",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
-    "public.zella_location_rename(uuid,text,text)": "0ec3dfdd71a59ab419db468734fbdc87",
+    "public.zella_location_rename(uuid,text,text)": "6f5ae4fe5b308f8ff469221603123807",
     "public.zella_location_pause(uuid,timestamptz,text)": "f51fc152171cfedca781f7260a715088",
     "public.zella_location_resume(uuid,text)": "7d0a0180ada1456794293dcee6cb0b2b",
     "public.zella_location_resume_due()": "d8d92524522b11637daf3d34f457f60a",
     "public.zella_location_make_main(uuid,text)": "9cd5655a927b142eabc4b5ba5f8cb431",
-    "public.zella_location_close(uuid,text,text)": "a21a9920e23787cd8fbfecdee333ae7a",
+    "public.zella_location_close(uuid,text,text)": "640d9aad66352f784285e22eda71389c",
     "public.zella_location_number_holds(uuid)": "fd42325d2b1e8591e442639cf0d426a5",
-    "public.zella_location_number_decide(uuid,text,uuid,text)": "e8e3b2a4ef538c0230e56fcab579e000",
+    "public.zella_location_number_decide(uuid,text,uuid,text)": "4303e8cbd499189998aa219b63ce4cf4",
     "public.zella_location_extra_open(uuid)": "f0df85e8b789e8050340ed016ee25a97",
     "public.zella_location_extra_days(uuid,date,date)": "5113c729c1ef1283d92b6a849b3e46f5",
-    "public.zella_location_plan_guard_trg()": "ae3fa3f915ce978fa0b2204f6bce0331"
+    "public.zella_location_plan_guard_trg()": "ae3fa3f915ce978fa0b2204f6bce0331",
+    "public.zella_location_hold_number_left_trg()": "8bb8123f993512cf99ac7d232aee85fb"
   }';
 begin
   if to_regprocedure('public.zella_location_pilot_on(uuid)') is null or to_regprocedure('public.zella_location_actor(uuid,text[],text,text)') is null
@@ -113,7 +119,7 @@ create table if not exists public.location_number_holds (
   location_id uuid not null,
   number_id uuid not null references public.business_phone_numbers (id) on delete cascade,
   held_until timestamptz not null,
-  status text not null default 'held' check (status in ('held', 'kept', 'moved', 'release_asked')),
+  status text not null default 'held' check (status in ('held', 'kept', 'moved', 'release_asked', 'number_left')),
   target_location_id uuid,
   decided_by uuid,
   decided_at timestamptz,
@@ -271,8 +277,11 @@ begin
   if auth.uid() is null or not public.zella_platform_is_approver(auth.uid()) or not public.zella_mfa_satisfied() then raise exception 'APPROVER_REQUIRED'; end if;
   if p_approve is null then raise exception 'DECISION_REQUIRED'; end if;
   v_reason := public.zella_admin_reason(p_reason);
-  select * into r from public.location_requests where id = p_request for update;
+  -- the lock order an add uses (business, then its requests), so an add retiring this request never deadlocks with it
+  select * into r from public.location_requests where id = p_request;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
+  perform 1 from public.businesses where id = r.business_id for update;
+  select * into r from public.location_requests where id = p_request for update;   -- read again under both locks
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   if r.requested_by = auth.uid() then raise exception 'OWN_REQUEST'; end if;
   if r.expires_at < now() then
@@ -280,7 +289,6 @@ begin
     raise exception 'REQUEST_EXPIRED';
   end if;
   if p_approve then
-    perform 1 from public.businesses where id = r.business_id for update;
     if not public.zella_location_pilot_on(r.business_id) then raise exception 'LOCATIONS_NOT_ENABLED'; end if;
     al := public.zella_location_limits(r.business_id, (public.zella_billing_plan_current(r.business_id)).tier, (public.zella_billing_plan_current(r.business_id)).locations);
     if not (al ->> 'extras_allowed')::boolean
@@ -345,13 +353,20 @@ create or replace function public.zella_location_rename(p_location uuid, p_name 
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l public.locations; a jsonb; v_name text := btrim(coalesce(p_name, ''));
 begin
-  select * into l from public.locations where id = p_location for update;
+  select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
+  perform 1 from public.businesses where id = l.business_id for update;   -- the lock add and approval take: names are checked one at a time
+  select * into l from public.locations where id = p_location for update;
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
   if length(v_name) not between 1 and 80 then raise exception 'NAME_REQUIRED'; end if;
   if v_name = l.name then return jsonb_build_object('result', 'unchanged', 'location_id', l.id); end if;
-  if exists (select 1 from public.locations where business_id = l.business_id and id <> l.id and status <> 'closed' and lower(name) = lower(v_name)) then
+  -- owner decision (3 Dec 2026): the main location keeps its name unless this business is the Locations pilot with the
+  -- switch on (a main renamed outside the pilot would block the shared core rollback, sql/rollback/zella_locations_rollback.sql)
+  if l.is_main and not public.zella_location_pilot_on(l.business_id) then raise exception 'MAIN_RENAME_NOT_ENABLED'; end if;
+  if exists (select 1 from public.locations where business_id = l.business_id and id <> l.id and status <> 'closed' and lower(name) = lower(v_name))
+     -- a name a paid request still waiting for approval holds (an expired one frees it)
+     or exists (select 1 from public.location_requests where business_id = l.business_id and status = 'requested' and expires_at > now() and lower(name) = lower(v_name)) then
     raise exception 'LOCATION_NAME_TAKEN';
   end if;
   update public.locations set name = v_name, updated_at = now() where id = l.id;
@@ -469,6 +484,16 @@ begin
                                where y.member_id = x.member_id and y.location_id <> l.id and o.status <> 'closed')) then
     raise exception 'MEMBERS_ONLY_HERE' using detail = 'give them another location or end their access first';
   end if;
+  -- staff linked only here (sql/zella_location_screens.sql): no links at all means every location, so their last link is
+  -- never removed for them; they are given another open location first (nested: the table exists only once that file is applied)
+  if to_regclass('public.staff_locations') is not null then
+    if exists (select 1 from public.staff_locations x join public.staff_members s on s.id = x.staff_id and s.business_id = x.business_id
+                where x.business_id = l.business_id and x.location_id = l.id and s.is_active
+                  and not exists (select 1 from public.staff_locations y join public.locations o on o.id = y.location_id
+                                   where y.staff_id = x.staff_id and y.location_id <> l.id and o.status <> 'closed')) then
+      raise exception 'STAFF_ONLY_HERE' using detail = 'give them another location first';
+    end if;
+  end if;
   delete from public.member_locations where location_id = l.id;
   update public.locations set status = 'closed', closed_at = now(), close_reason = v_reason, paused_at = null, paused_until = null, pause_reason = null,
          updated_at = now() where id = l.id;
@@ -479,7 +504,8 @@ begin
   get diagnostics v_holds = row_count;
   if l.is_extra then   -- LO5: charged to the end of the period it closes in
     v_bnd := public.zella_billing_period_bounds(l.business_id, now());
-    v_tz := coalesce(public.zella_location_effective(l.id, 'time_zone') #>> '{}', 'America/New_York');
+    -- the business's clock, as zella_location_extra_days counts the days
+    select coalesce(b.timezone, 'America/New_York') into v_tz from public.businesses b where b.id = l.business_id;
     v_end := coalesce((v_bnd ->> 'to')::timestamptz, (date_trunc('month', now() at time zone v_tz) + interval '1 month') at time zone v_tz);
     update public.location_extra_periods set ends_at = greatest(v_end, starts_at + interval '1 second') where location_id = l.id and ends_at is null;
   end if;
@@ -508,7 +534,7 @@ grant execute on function public.zella_location_number_holds(uuid) to authentica
 
 create or replace function public.zella_location_number_decide(p_hold uuid, p_choice text, p_target uuid, p_reason text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare h public.location_number_holds; a jsonb; v_to uuid;
+declare h public.location_number_holds; a jsonb; v_to uuid; v_n integer;
 begin
   select * into h from public.location_number_holds where id = p_hold;
   if h.id is null then raise exception 'NOT_ALLOWED'; end if;
@@ -526,6 +552,8 @@ begin
   end if;
   if v_to is not null then
     update public.business_phone_numbers set location_id = v_to where id = h.number_id and business_id = h.business_id;
+    get diagnostics v_n = row_count;
+    if v_n <> 1 then raise exception 'NUMBER_NOT_IN_BUSINESS'; end if;   -- the number left the business: nothing is recorded
   end if;
   update public.location_number_holds set status = case p_choice when 'keep' then 'kept' when 'move' then 'moved' else 'release_asked' end,
          target_location_id = v_to, decided_by = auth.uid(), decided_at = now() where id = h.id;
@@ -535,6 +563,20 @@ begin
 end $$;
 revoke all on function public.zella_location_number_decide(uuid, text, uuid, text) from public, anon;
 grant execute on function public.zella_location_number_decide(uuid, text, uuid, text) to authenticated;
+
+-- a number that moves to another business ends the old business's hold on it (status number_left): it is no longer that
+-- business's to decide, and the new business's own close can hold it (one hold per number at a time)
+create or replace function public.zella_location_hold_number_left_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update public.location_number_holds set status = 'number_left', decided_at = now()
+   where number_id = new.id and status = 'held' and business_id <> new.business_id;
+  return null;
+end $$;
+revoke all on function public.zella_location_hold_number_left_trg() from public, anon, authenticated;
+drop trigger if exists zella_location_hold_number_left on public.business_phone_numbers;
+create trigger zella_location_hold_number_left after update of business_id on public.business_phone_numbers
+  for each row when (new.business_id is distinct from old.business_id) execute function public.zella_location_hold_number_left_trg();
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 5. extra location days (metered only; LO5). Opened at go-live by sql/zella_location_go_live.sql. Server only.
@@ -593,8 +635,10 @@ drop trigger if exists zella_location_plan_guard on public.business_plans;
 create trigger zella_location_plan_guard before insert on public.business_plans for each row execute function public.zella_location_plan_guard_trg();
 
 do $$ begin
-  if to_regclass('cron.job') is not null and not exists (select 1 from cron.job where jobname = 'zella_location_resume_due') then
-    perform cron.schedule('zella_location_resume_due', '23 * * * *', 'select public.zella_location_resume_due()');
+  if to_regclass('cron.job') is not null then   -- nested: cron.job is read only where pg_cron is installed
+    if not exists (select 1 from cron.job where jobname = 'zella_location_resume_due') then
+      perform cron.schedule('zella_location_resume_due', '23 * * * *', 'select public.zella_location_resume_due()');
+    end if;
   end if;
 end $$;
 

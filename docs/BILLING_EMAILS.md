@@ -98,7 +98,7 @@ can turn it off in Settings › Billing › Emails).
 | E10 | Please confirm a charge | a paid extra location or number is approved and waits for the business owner (AA24) | what it is, Stripe's exact amount today, the monthly price, confirm by (business's zone), nothing charged until confirmed | M |
 | E11 | Added to your plan | the paid invoice adds the extra location or number | what, monthly price, new monthly total, date | M |
 | E12 | Ends on <date> | an extra location is closed or an extra number released | what, the period end date (business's zone), no refund for the days left | M |
-| E13 | Nothing was added | an approved extra waited 7 days without payment | what, the date, nothing owed, the open invoice canceled | M |
+| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (the payment is refunded, owner rule R6 of 3 Dec 2026) | what, the date, nothing owed, the open invoice canceled | M |
 | E14 | Zella Voice changed your plan | Zella Voice saves a new version of a paying business's plan | price and allowances before and after, from when (business's zone) | M |
 | E15 | A discount is on your plan | a discount on the plan fee is entered | percent, from when, plan fee only | M |
 

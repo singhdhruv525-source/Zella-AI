@@ -1356,7 +1356,8 @@ until Stripe is live (billing step 4) and `email_live` is on, each switched on w
 **One intent queue (`sql/zella_email_intents_one_queue.sql`, built, not applied; ARC-7).** Billing emails (A to I) and
 location and number emails (P, S7) are decided by the database into one queue, `billing_email_intents` (one key per
 notice, `email:<code>:<business object>[:<occurrence>]`; `people` names who it is for, or null for the business's
-owners), claimed by one function (`zella_billing_email_claim`) and written by one worker
+owners), claimed by one function (`zella_billing_email_claim`; a named person moved to a lower role since the intent was
+written no longer gets it, except P15, which is about that person and reaches them whatever their role) and written by one worker
 (`_shared/billingEmails.ts`, run by the billing worker and by `platform-emails`) with the catalogue's strict rendering
 into the platform outbox. While `email_live` is off, a due outbox row is marked `dry_run` (test mode) and nothing is
 sent; that is final, so turning `email_live` on later sends only emails queued after it, never the earlier dry runs.
@@ -1637,7 +1638,13 @@ why (`PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`); the owner retries the same invoi
 7 days (the owner's default) is cancelled `NOT_PAID`, its invoice voided and the owners emailed; a payment that still
 arrives is refunded automatically and alerted. Closing a location or releasing a number ends the line at the period
 end (no mid-period refund); a paused location still bills (AA18). Later monthly bills follow the account's grace policy
-(BIL-6), nothing separate. Payments off: a dry run (ARC-8). The admin side of `zella_admin_business_addons_set`
+(BIL-6), nothing separate. The owner's money rules of 3 Dec 2026 (R1 to R8; built, not applied,
+`sql/zella_extra_line_money_rules.sql`, `sql/zella_extra_number_capacity.sql`; details in §6.6a of
+`docs/PAYMENTS_ARCHITECTURE.md`): each payment attempt has its own key carried on Stripe's invoice and only the current
+key is granted, never by Price alone; an invoice arriving for a cancelled line is voided at once; the confirm names the
+quote seen (`QUOTE_CHANGED`); automatic payment off refuses before the quote (`AUTO_DEBIT_OFF`); a refused void ends
+`cancelled` with `VOID_FAILED` and an admin alert; Stripe's paid time against `pay_by` decides a late payment; a release
+during a scheduled downgrade also updates the schedule's next phase; a paid extra number raises the number limit. Payments off: a dry run (ARC-8). The admin side of `zella_admin_business_addons_set`
 (claude/business-addons-backend) can still start an extra number without this approval and confirmation: see that
 branch's merge note.
 
@@ -2483,8 +2490,11 @@ flowchart TB
 
 ### 26.1 How locations are built (2 Dec 2026; built, not applied)
 
-Five migrations, applied in this order, each with a tested rollback (owner decisions LO1 to LO15, AA1, AA3, AA6, AA10,
-AA11; the settings order platform → industry → business → location → record is REQ-LOC-09, proposed in PR #178):
+Eleven migrations, applied in the order of this table (the order `tests/locations/lib.sh` lists them and
+`tests/locations/rehearsal.sh` applies and rolls back), each with a tested rollback and rolled back in reverse. The
+screens need all eleven: the last six add the reads, the close and number flows and the emails they call (owner
+decisions LO1 to LO15, AA1, AA3, AA6, AA10, AA11; the settings order platform → industry → business → location →
+record is REQ-LOC-09, proposed in PR #178):
 
 | File | What it adds |
 |---|---|
@@ -2527,6 +2537,29 @@ lock, tested with two bookings racing for one table); they have no exclusion con
 
 Decided by the owner (2 Dec 2026): AA17, "book anyway" is off by default and only the business owner turns it on, each
 use recorded; AA18, a paused location still counts against the plan and still bills.
+
+Rules the review of 3 Dec 2026 added (PR #184 and #188 findings): a pending paid request's name stays reserved for a
+rename too; approval locks the business before the request (the order an add uses); a close is refused while an active
+staff member is linked only to that location (`STAFF_ONLY_HERE`; no links means every location, so their last link is
+never removed for them), and staff link changes take the business lock a close takes; a new callback never lands at a
+closed location (the fill trigger waits for a close in flight and uses the main location); a number that moves to
+another business ends the old business's hold on it (`number_left`, trigger `zella_location_hold_number_left`), and a
+keep or move that changes no number row is refused (`NUMBER_NOT_IN_BUSINESS`); `zella_location_close_move` cancels
+clashes only when the caller sends exactly the clashes it showed (`p_clashes`, else `CLASHES_CHANGED`) and reports
+`staff_only_here`; setup test calls are ordered by `seq` (given at insert under the location lock), only a test of the
+current number choice counts, a `new` choice keeps the number step to do until its number is assigned, and go-live
+reads the number choice under a share lock; an ordered number that arrives after its location closed goes to the main
+location; the staged location indexes must be valid (`INDEX_INVALID`); and the locations rollback takes the businesses
+lock and the five tables before the location tables, so it never deadlocks with a new business or a new row.
+Follow-ups the same day: a new callback takes the business row in share mode (the row a close and a main change hold),
+so it is placed after them and never at a closed old main; location email keys for P5, P6, P10, P12 and P13 take a
+number from `location_email_event_seq` per transition (two in one transaction never collide); P15 reaches the person
+affected whatever their role; a passed test call that verifies the same forwarding keeps the choice's revision, so it
+still counts for go-live; and the next opening uses `zella_location_local_first` (the first moment after now that a wall
+time happens, from the real offsets, so a 30 minute fall back such as Lord Howe Island's is handled too) and
+`zella_location_period_next` (also the moment the clock falls back into a period, for weekly hours and short days).
+Owner decision (3 Dec 2026): the main location can be renamed only while the business is the Locations pilot with the
+switch on (`MAIN_RENAME_NOT_ENABLED` otherwise), since a main renamed outside the pilot blocks the core rollback.
 
 ## 27. Role and permission matrix (business roles)
 
