@@ -684,6 +684,16 @@ most often needed:
   `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
+- **Time zones and reminder times (owner, 1 Dec 2026, decisions T1 to T5):** Zella Voice works across time zones.
+  Each business chooses its reminder times (T1: at most 3, each from 15 minutes to 7 days before; T2: 15 and 30
+  minutes stay), else its industry's default, else the platform default (REQ-MSG-30). A reminder goes only between
+  07:00 and 21:00 in the customer's own time zone when the business has recorded it (`customers.timezone`), otherwise
+  the business's; one that falls outside moves earlier to 20:00 (T3), and is dropped if that is before the booking.
+  Reminders already waiting are recalculated when the change is applied (T4). Without a subscription, a business's
+  usage month is its own calendar month in its own time zone (T5). Built in `sql/zella_customer_timezone.sql`,
+  `sql/zella_reminder_times.sql` and `sql/zella_usage_month.sql`, not applied yet (owner's approval needed); the
+  `COM-15` wording is proposed in `docs/admin/RULE_PROPOSALS.md` (P-2026-12-01-1), the rulebook edit is the owner's.
+  Architecture REQ-MSG-30 and REQ-BIL-16a.
 
 Waiting on the owner:
 
