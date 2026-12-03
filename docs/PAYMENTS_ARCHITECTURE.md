@@ -540,13 +540,46 @@ sequenceDiagram
   BO->>DB: close the location / zella_extra_number_release → "ending" at the period end · quantity down, proration none · E12
 ```
 
+**The owner's money rules of 3 Dec 2026 (R1 to R8, `sql/zella_extra_line_money_rules.sql` and
+`sql/zella_extra_number_capacity.sql`, built, not applied; `tests/extra_line_money_rules/run.sh` with the fake Stripe
+flow):**
+- R1 **One key per payment attempt.** Every start and every refresh of a line's Stripe side is a new attempt with its own
+  key `<line id>:<n>` (`attempt_key`, `attempt_no`) and no invoice bound yet. The update sends it as the subscription's
+  metadata `zella_extra_attempt`, so Stripe's invoice for it carries it (`parent.subscription_details.metadata`). The
+  grant, the failed payment handlers and the update's answer find the line by that key, never by the Price alone; only
+  the current key is granted. An earlier attempt's paid invoice is refunded (the current attempt is left as it is, and a
+  person checks the item at Stripe); an update invoice with no key is quarantined. Check that Stripe keeps `metadata` on
+  a `pending_if_incomplete` update when step 4 is built, as for `proration_date` above.
+- R2 **Cancel while the update is on its way** stays allowed. An invoice that arrives for a cancelled line (the update's
+  answer, or a failed payment event) is voided at once (`extra_void`, key `extra_void:<line>:<invoice>`); a payment for
+  it is refunded (`LATE_PAYMENT_REFUNDED`).
+- R3 **The confirm names the quote** the owner saw (`quote`, the preview's proration time, read as `quote_id`); another
+  quote is refused `QUOTE_CHANGED` and nothing is sent; the same quote again changes nothing.
+- R4 **Automatic payment off** (Stripe's `collection_method` is not `charge_automatically`, kept on the subscription by
+  `zella_stripe_on_customer_subscription_updated`): no quote is asked for. An approved line waits with reason
+  `AUTO_DEBIT_OFF`; refresh and confirm refuse `AUTO_DEBIT_OFF`. Unknown counts as on (Checkout always charges
+  automatically).
+- R5 **A void Stripe refuses** (`zella_stripe_failed_extra_void`): the line goes to `cancelled` with reason `VOID_FAILED`
+  and an urgent alert (`billing_extra_void_failed`) tells an admin to void the invoice by hand in Stripe. A payment that
+  still arrives is refunded.
+- R6 **Late payment:** the grant compares Stripe's `status_transitions.paid_at` with `pay_by`. On time: granted, even when
+  the event arrives after `pay_by`. Late: withdrawn `NOT_PAID` with E13 and refunded, as the hourly sweep does. No paid
+  time: quarantined.
+- R7 **Release during a scheduled downgrade:** the release also sends the schedule both phases again
+  (`extra_schedule`, key `extra_schedule:<line>:<change>`, `proration_behavior: none`) with the extras still active, so
+  the next phase can't bring the released one back. Both this and the downgrade itself build the phases with
+  `zella_extra_schedule_phases` (ARC-7). A refusal raises `billing_extra_schedule_failed`.
+- R8 **A paid extra number raises the number limit:** `zella_entitlement_allows(business, 'phone_numbers')` (the check of
+  `sql/zella_plan_limits_closed.sql`) adds the business's paid extra numbers in force (active, or ending before its end,
+  `zella_extra_numbers_paid`) to the plan's; `zella_plan_limit_state` shows the same sum.
+
 | Status | Shown to the owner as | Reason codes |
 |---|---|---|
 | `requested` | waiting for approval (numbers) | |
 | `approved`, `preparing`, `previewed`, `confirmed`, `payment_failed` | waiting for payment | `PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`, `PAYMENT_NOT_COMPLETED`, `STRIPE_REFUSED` |
 | `active` | on your plan | |
 | `ending` → `ended` | ends on the period end | |
-| `cancelling` → `cancelled` | canceled, nothing added | `CANCELLED_BY_OWNER`, `NOT_PAID`, `LATE_PAYMENT_REFUNDED`, `LOCATION_NOT_CREATED` |
+| `cancelling` → `cancelled` | canceled, nothing added | `CANCELLED_BY_OWNER`, `NOT_PAID`, `LATE_PAYMENT_REFUNDED`, `LOCATION_NOT_CREATED`, `VOID_FAILED` |
 | `dry_run`, `rejected` | not added | |
 
 Binding (§6.0a): the router `zella_stripe_grant_subscription_update` sends an update invoice with an extra Price of
@@ -557,12 +590,16 @@ the whole account (BIL-6); a live call is never cut (BIL-5).
 
 **The business owner's confirm screen (CRM, not built; look approved separately).** RPCs, all for the business owner
 only (`zella_onboarding_authorize`: active owner, two step sign in; confirm, retry, refresh and cancel need a code
-verified session): `zella_owner_extra_lines(business)` (read), `zella_owner_extra_line_confirm(business, line)`,
+verified session): `zella_owner_extra_lines(business)` (read), `zella_owner_extra_line_confirm(business, line, quote)`,
 `zella_owner_extra_line_refresh(business, line)`, `zella_owner_extra_line_retry(business, line)`,
 `zella_owner_extra_line_cancel(business, line)`; numbers released with `zella_extra_number_release(line, reason)`.
 The read returns `{business_id, currency, time_zone, payments_live, plan_monthly_minor, extras_monthly_minor, items[]}`,
 each item `{line_id, kind, what, location_id, stage, status, reason_code, monthly_price_minor, amount_today_minor,
-confirm_by, pay_by, ends_at, pay_url, can_confirm, can_refresh, can_retry, can_cancel, created_at}`. The screen must show:
+quote_id, confirm_by, pay_by, ends_at, pay_url, can_confirm, can_refresh, can_retry, can_cancel, created_at}`, and the
+read also gives `auto_debit_on`. The screen passes the `quote_id` it showed back to confirm; `QUOTE_CHANGED` means
+another tab asked for a new amount (show the new one). `AUTO_DEBIT_OFF` (a reason code, and a refusal of refresh and
+confirm) is worded "Turn on automatic payment to add an extra." `VOID_FAILED` is worded like a cancel (nothing was
+added). The screen must show:
 1. what it is ("Extra location: Bayside", "Extra number for Main") and that a person at Zella Voice approved it;
 2. Stripe's exact amount charged today (`amount_today_minor`, "for the rest of this billing period"), then the monthly
    price ("$39.00 a month on each bill") and the new monthly total (plan + extras + this line);
