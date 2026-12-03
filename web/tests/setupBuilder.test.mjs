@@ -291,7 +291,8 @@ test("saved steps come from the server, and a draft reopens at the first step no
   const data = src("wizard/setupData.js");
   assert.match(data, /setup\.savedSteps = setupData\.saved_steps && typeof setupData\.saved_steps === "object" \? setupData\.saved_steps : \{\};/);
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps\)/);
+  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom\)/);
+  assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
   assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
@@ -302,4 +303,16 @@ test("the preview's next step is the step the wizard opens at, not the status la
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Live", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
     /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeKey\(STEPS, progress\)\]\]\?\.label\)/);
+});
+
+test("a loaded draft picks its step only after the saved-plan check answers, and an older load never lands last", () => {
+  const wiz = src("CreateBusinessWizard.jsx");
+  // the step is chosen in an effect that reads the current plan check, not the mount-time closure
+  assert.match(wiz, /if \(jump\) setOpening\(next\);/);
+  assert.match(wiz, /if \(STEP\[startStep\] === undefined && !finished && !planSettled\(planStatus\)\) return;/, "an Edit button's step and a finished setup don't wait");
+  assert.match(wiz, /\}, \[opening, planStatus\]\);/);
+  assert.match(wiz, /if \(loading \|\| opening\) \{/, "the loading state stays until the step is chosen (UX-1)");
+  // a superseded load commits nothing (StrictMode starts two setup_load calls on mount)
+  assert.match(wiz, /async function reload\(id, jump, current = \(\) => true\) \{\n {4}const data = await callOwnerFunction\("setup_load", \{ businessId: id \}\);\n {4}if \(!current\(\)\) return null;/);
+  assert.match(wiz, /reload\(initialBusinessId, true, \(\) => id === loadRequest\.current\)/);
 });

@@ -235,10 +235,13 @@ rules read it), so a status no longer says which steps were saved.
   are one compare and set on `businesses.updated_at`: a write that landed in between is read again and kept (3 tries,
   then logged; the save itself stands). Spam maps to `integrations`, modules and terminology to `crm`. Tests:
   `saved_steps_test.ts`. A database function doing the merge in one statement would close the last race with writers
-  that don't move `updated_at`; not added here (no migration).
+  that don't move `updated_at`; not added here (no migration). Before a save of a draft with no marker yet,
+  `ladderBefore` reads its `onboarding_status`; the first marker then also keeps it as `setup_data.saved_steps_from`
+  (once, never changed later). A draft begun in the journey order gets none or `started`.
 - **App:** `setup_load` returns `setup_data`, so `fromServer` reads `savedSteps`. `stepProgress` counts a step saved
   when it was saved in this session or is in `saved_steps`; a draft with no `saved_steps` (older, old order) still uses
-  the ladder. A draft reopens at `resumeKey` (the first step not done, else Review); an Edit button's step wins.
+  the ladder, and an older draft whose first marker was just added keeps what `saved_steps_from` (the ladder before it)
+  says was saved, so its completed steps don't reopen. An early Phone save of a new draft still completes nothing else. A draft reopens at `resumeKey` (the first step not done, else Review) once the saved-plan check has answered (`planSettled`; until then the loading state stays), so a fully saved draft opens at Review, not Plan; an Edit button's step wins. Only the newest `setup_load` may change the screen.
 - **List label (`RESUME_AT`, from status only):** `owner_setup`, `industry_setup` and `ai_setup` name Phone and
   integrations. `communications_setup` is ambiguous (journey order: Phone saved; older order: everything through Phone
   saved) and names AI receptionist, the earlier of the two.

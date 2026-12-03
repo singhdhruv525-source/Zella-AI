@@ -1,8 +1,9 @@
-// deno test --no-lock web/supabase/functions/owner-provision-business/saved_steps_test.ts   (no network)
+// cd web/supabase/functions/owner-provision-business && deno test --no-lock --allow-read=index.ts saved_steps_test.ts
+// (no network; one test reads index.ts, so it needs that one read permission)
 // Each setup save records its own step in businesses.setup_data.saved_steps, so the wizard can follow the journey order
 // while onboarding_status stays a one way ladder in the old order.
 import { assertEquals } from "jsr:@std/assert@1";
-import { SAVED_STEP, recordSavedStep, withSavedStep } from "./saved_steps.ts";
+import { SAVED_STEP, ladderBefore, recordSavedStep, withSavedStep } from "./saved_steps.ts";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const AT = "2026-12-01T12:00:00.000Z";
@@ -89,8 +90,43 @@ Deno.test("the first save takes the new business's id from its answer; other act
 
 Deno.test("the function records the step after every successful action, before it answers", async () => {
   const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  const before = index.indexOf("const before = await ladderBefore(adminClient, action, fields);");
   const at = index.indexOf("const result = await trackSetup(adminClient, action, fields, handler);");
-  const rec = index.indexOf("await recordSavedStep(adminClient, action, fields, result);");
-  assertEquals(at > 0 && rec > at && rec - at < 300, true);
-  assertEquals(/import \{ recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
+  const rec = index.indexOf("await recordSavedStep(adminClient, action, fields, result, undefined, before);");
+  assertEquals(before > 0 && at > before && rec > at && rec - at < 300, true, "the ladder is read before the save, the step recorded after it");
+  assertEquals(/import \{ ladderBefore, recordSavedStep \} from "\.\/saved_steps\.ts";/.test(index), true);
+});
+
+Deno.test("an older draft's first marker keeps the ladder it had before, once; later markers never change it", () => {
+  assertEquals(withSavedStep({ owner: { phone: "+15555550100" } }, "owner", AT, "automation_setup"),
+    { owner: { phone: "+15555550100" }, saved_steps_from: "automation_setup", saved_steps: { owner: AT } });
+  const later = withSavedStep({ saved_steps_from: "automation_setup", saved_steps: { owner: AT } }, "team", AT, "testing");
+  assertEquals(later, { saved_steps_from: "automation_setup", saved_steps: { owner: AT, team: AT } });
+  assertEquals(withSavedStep({ saved_steps: { business: AT } }, "integrations", AT, "communications_setup"),
+    { saved_steps: { business: AT, integrations: AT } }, "markers already began: no baseline is added");
+  assertEquals(withSavedStep({}, "business", AT), { saved_steps: { business: AT } }, "a new draft: none");
+});
+
+function statusAdmin(row: unknown, fail = false) {
+  return { from: (_t: string) => ({ select: (_c: string) => ({ eq: (_k: string, _v: string) => ({
+    maybeSingle: async () => (fail ? { data: null, error: new Error("down") } : { data: row, error: null }),
+  }) }) }) };
+}
+
+Deno.test("the ladder before a save is read only for a setup save of a draft with no marker yet", async () => {
+  // deno-lint-ignore no-explicit-any
+  const read = (row: unknown, action = "setup_save_owner", fields: Record<string, unknown> = { businessId: A }, fail = false) => ladderBefore(statusAdmin(row, fail) as any, action, fields);
+  assertEquals(await read({ onboarding_status: "automation_setup", setup_data: {} }), "automation_setup");
+  assertEquals(await read({ onboarding_status: "automation_setup", setup_data: { saved_steps: { owner: AT } } }), null);
+  assertEquals(await read({ onboarding_status: "automation_setup", setup_data: { saved_steps_from: "ai_setup" } }), null);
+  assertEquals(await read({ onboarding_status: "automation_setup", setup_data: {} }, "setup_finish"), null, "not a step save");
+  assertEquals(await read({ onboarding_status: "automation_setup", setup_data: {} }, "setup_save_business", {}), null, "a new business");
+  assertEquals(await read(null, "setup_save_owner", { businessId: A }, true), null, "a failed read never stops the save");
+});
+
+Deno.test("recording the first marker of an older draft writes its baseline", async () => {
+  const f = fakeAdmin({ setup_data: { owner: { phone: "+15555550100" } }, updated_at: "2026-12-01T11:00:00.000Z" });
+  // deno-lint-ignore no-explicit-any
+  assertEquals(await recordSavedStep(f.admin as any, "setup_save_owner", { businessId: A }, {}, AT, "automation_setup"), true);
+  assertEquals(f.writes, [{ owner: { phone: "+15555550100" }, saved_steps_from: "automation_setup", saved_steps: { owner: AT } }]);
 });

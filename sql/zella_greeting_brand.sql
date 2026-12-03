@@ -15,7 +15,10 @@
 --   Live businesses are not changed, even on the old default: changing a live assistant needs the owner's approval of
 --   that change (NN-3). Their number is printed as a notice so the owner can decide.
 -- Audit: one row per industry (industry.greeting_rebranded) and per draft business (receptionist.greeting_rebranded),
--- with the old and new text (DB-13). Safe to run twice: a second run finds nothing still on the old text.
+-- with the old and new text and exactly which rows changed (the receptionist config ids, whether the language row
+-- changed), so the rollback restores only those (DB-13, DB-4). Draft businesses are locked while they are changed, so
+-- an activation that commits meanwhile waits and a business that went live is not changed.
+-- Safe to run twice: a second run finds nothing still on the old text.
 -- Version guard: the old to new list must be exactly this file's (md5 below, shared with the rollback), every new text
 -- must differ from its old one and contain "Zella Voice"; otherwise VERSION_MISMATCH and nothing changes.
 -- Needs the owner's approval before it is applied to production. Rollback: sql/rollback/zella_greeting_brand_rollback.sql.
@@ -82,7 +85,7 @@ select null, null, 'industry.greeting_rebranded', 'industry', industry_id, jsonb
 
 -- 2. draft businesses still on their own industry's old default
 do $$
-declare r record; v_cfg int; v_lang int; v_live int;
+declare r record; v_cfg uuid[]; v_lang int; v_live int;
 begin
   for r in
     select b.id as business_id, m.old_text, m.new_text
@@ -94,18 +97,26 @@ begin
        and (exists (select 1 from public.ai_agents a join public.ai_agent_configs c on c.agent_id = a.id
                      where a.business_id = b.id and c.voice_config ->> 'greeting' = m.old_text)
             or exists (select 1 from public.business_languages l where l.business_id = b.id and l.greeting = m.old_text))
+       for update of b   -- an activation that commits meanwhile waits; the draft-only test then reads the committed row
   loop
-    update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(r.new_text)), updated_at = now()
-      from public.ai_agents a
-     where a.id = c.agent_id and a.business_id = r.business_id and c.voice_config ->> 'greeting' = r.old_text;
-    get diagnostics v_cfg = row_count;
+    -- the same lifecycle test again on the locked row, right before it changes (NN-3)
+    continue when not exists (select 1 from public.businesses b where b.id = r.business_id
+                                  and b.onboarding_status in ('started','business_info','owner_setup','industry_setup','ai_setup','communications_setup','automation_setup')
+                                  and not coalesce(b.is_active, false) and b.cancelled_at is null);
+    with changed as (
+      update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(r.new_text)), updated_at = now()
+        from public.ai_agents a
+       where a.id = c.agent_id and a.business_id = r.business_id and c.voice_config ->> 'greeting' = r.old_text
+      returning c.id)
+    select coalesce(array_agg(id order by id), '{}') into v_cfg from changed;
     update public.business_languages set greeting = r.new_text, updated_at = now()
      where business_id = r.business_id and greeting = r.old_text;
     get diagnostics v_lang = row_count;
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
     values (r.business_id, null, 'receptionist.greeting_rebranded', 'business', r.business_id,
             jsonb_build_object('greeting', r.old_text),
-            jsonb_build_object('greeting', r.new_text, 'receptionist', v_cfg > 0, 'language', v_lang > 0, 'source', 'sql/zella_greeting_brand.sql'));
+            jsonb_build_object('greeting', r.new_text, 'receptionist', cardinality(v_cfg) > 0, 'config_ids', to_jsonb(v_cfg),
+                               'language', v_lang > 0, 'source', 'sql/zella_greeting_brand.sql'));
   end loop;
 
   select count(distinct b.id) into v_live

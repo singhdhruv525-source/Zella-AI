@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { hasUnsavedChanges, resumeKey, stepProgress, voicesNeedLoading } from "./wizardProgress";
+import { hasUnsavedChanges, planSettled, resumeKey, stepProgress, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -143,16 +143,30 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [step]);
 
-  async function reload(id, jump) {
+  // current: whether this load is still the newest; an older answer that arrives last changes nothing (null).
+  async function reload(id, jump, current = () => true) {
     const data = await callOwnerFunction("setup_load", { businessId: id });
+    if (!current()) return null;
     const next = fromServer(data, industries);
     setSetup(next);
     setSaved(next);
-    // An Edit button's step wins; a finished setup opens at Review; a draft at its first step not done, in the journey
-    // order, from what the server says was saved (setup_data.saved_steps).
-    if (jump) setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeKey(STEPS, progressOf(next))]) ?? 0);
+    if (jump) setOpening(next);
     return next;
   }
+
+  // Where a loaded draft opens. An Edit button's step wins; a finished setup opens at Review; a draft at its first step
+  // not done, in the journey order, from what the server says was saved (setup_data.saved_steps). That last one also
+  // needs the saved-plan check's answer, so it waits for it (planSettled): a fully saved draft opens at Review, not Plan.
+  const [opening, setOpening] = useState(null);   // the loaded draft until its step is chosen
+  useEffect(() => {
+    const next = opening;
+    if (!next) return;
+    const finished = ["testing", "ready", "active"].includes(next.onboardingStatus);
+    if (STEP[startStep] === undefined && !finished && !planSettled(planStatus)) return;
+    setOpening(null);
+    setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeKey(STEPS, progressOf(next))]) ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opening, planStatus]);
 
   const loadRequest = useRef(0);   // only the newest load may update the screen
   function loadDraft() {
@@ -160,7 +174,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const id = ++loadRequest.current;
     setLoadError("");
     setLoading(true);
-    reload(initialBusinessId, true)
+    reload(initialBusinessId, true, () => id === loadRequest.current)
       .catch((err) => id === loadRequest.current && setLoadError(friendlyError(err)))
       .finally(() => id === loadRequest.current && setLoading(false));
   }
@@ -203,7 +217,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // Each step's state from saved data (wizardProgress.js stepProgress): the rail, Review and where a draft reopens.
   function progressOf(s) {
     const cfg = onboardingFor(industries.find((i) => i.id === s.business.industryId)?.slug);
-    return stepProgress(STEPS, reviewRows({ ...s, planStatus }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps);
+    return stepProgress(STEPS, reviewRows({ ...s, planStatus }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps, s.savedStepsFrom);
   }
 
   function validate() {
@@ -456,7 +470,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     run(() => leaveTo(to));
   };
 
-  if (loading) {
+  if (loading || opening) {
     return (
       <section className="wiz" aria-busy="true">
         <div className="owner-empty-state" role="status"><strong>Loading business setup…</strong></div>
@@ -525,7 +539,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const persisted = { ...(saved ?? setup), planStatus };
   const persistedConfig = onboardingFor(industries.find((i) => i.id === persisted.business.industryId)?.slug);
   const progress = businessId
-    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps)
+    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom)
     : {};
   // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
   const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];
