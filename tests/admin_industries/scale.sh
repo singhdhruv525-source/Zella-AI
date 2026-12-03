@@ -12,30 +12,30 @@ DB=${ZDB:-zella_indbe_scale}
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fx() { q "$1" > /dev/null || { echo "FAIL fixture: $2"; exit 1; }; }   # a fixture step that fails stops the run
-q "truncate public.industries cascade" > /dev/null 2>&1
+fx "set client_min_messages = warning; truncate public.industries cascade" "clear industries"
 "$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || exit 1
 for f in zella_industry_identity zella_admin_industries; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
 O=d6000000-0000-0000-0000-000000000001
 fx "insert into auth.users (id, email, invited_at) values ('$O','o@scale.test',now())" "owner user"
 fx "insert into public.platform_admins (user_id, role) values ('$O','zella_owner')" "owner admin"
 fx "alter table public.businesses disable trigger user" "business triggers off"
-q "insert into public.businesses (name, industry_id, onboarding_status, created_at, cancelled_at)
+fx "insert into public.businesses (name, industry_id, onboarding_status, created_at, cancelled_at)
    select 'Scale ' || g, (select id from public.industries order by slug offset (g % 28) limit 1),
           (array['active','active','owner_setup','testing'])[1 + g % 4], now() - (g || ' hours')::interval,
           case when g % 50 = 0 then now() end
      from generate_series(1, 1000) g" "1,000 businesses"
 # version 2 on every industry, with an update record for each business, half accepted; then a draft on each
-q "insert into public.industry_versions (industry_id, status, version_no, base_version, config, published_at)
+fx "insert into public.industry_versions (industry_id, status, version_no, base_version, config, published_at)
    select industry_id, 'published', 2, 1, jsonb_set(config, '{details,description}', '\"Version two\"'), now() from public.industry_versions where version_no = 1" "version 2"
-q "insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version, status)
+fx "insert into public.business_industry_updates (business_id, industry_id, version_id, from_version, to_version, status)
    select b.id, b.industry_id, v.id, 1, 2, case when row_number() over (order by b.id) % 2 = 0 then 'accepted' else 'available' end
      from public.businesses b join public.industry_versions v on v.industry_id = b.industry_id and v.version_no = 2 where b.cancelled_at is null" "update records"
-q "insert into public.industry_versions (industry_id, status, base_version, revision, config)
+fx "insert into public.industry_versions (industry_id, status, base_version, revision, config)
    select industry_id, 'draft', 2, 3, jsonb_set(config, '{safety_rules}', '\"Scale safety lines\"') from public.industry_versions where version_no = 2" "drafts"
-q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, created_at)
+fx "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, created_at)
    select null, '$O', 'industry.draft_saved', 'industry', (select id from public.industries order by slug offset (g % 28) limit 1), now() - (g || ' minutes')::interval
      from generate_series(1, 2000) g" "industry audit rows"
-q "insert into public.audit_logs (business_id, action, entity_type, created_at)
+fx "insert into public.audit_logs (business_id, action, entity_type, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), 'business.updated', 'business', now() - (g || ' minutes')::interval
      from generate_series(1, 18000) g" "business audit rows"
 fx "analyze" "analyze"
@@ -61,7 +61,7 @@ for spec in "page, first 25|public.zella_admin_industries_page('{}'::jsonb)" "pa
   if [ -n "$ms" ] && awk "BEGIN{exit !($ms <= 100)}"; then echo "PASS $name: ${ms} ms (budget 100)"; else echo "FAIL $name: ${ms:-error} ms (budget 100)"; fails=$((fails + 1)); fi
 done
 # the update job: every waiting update overdue, one batch of 200 (SCL-2), timed once
-q "update public.business_industry_updates set due_at = now() - interval '1 minute' where status = 'available'" > /dev/null
+fx "update public.business_industry_updates set due_at = now() - interval '1 minute' where status = 'available'" "updates due"
 ms=$("${P[@]}" -c "do \$\$ declare t timestamptz := clock_timestamp(); r jsonb; begin r := public.zella_industry_updates_due_batch(200);
   raise notice 'ms=% applied=%', round(extract(epoch from clock_timestamp() - t) * 1000, 1), r->>'applied'; end \$\$" 2>&1 | sed -n 's/.*ms=\([0-9.]*\) applied=\([0-9]*\).*/\1 \2/p')
 set -- $ms
