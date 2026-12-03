@@ -217,14 +217,16 @@ t "scheduler: the business-hour jobs run hourly and no longer in the daily or we
     where position('''' || j || '''' in split_part(split_part(d, 'when ''hourly''', 2), 'when ''daily''', 1)) > 0
       and position('''' || j || '''' in split_part(split_part(d, 'when ''daily''', 2), 'when ''weekly''', 1)) = 0
       and position('''' || j || '''' in split_part(split_part(d, 'when ''weekly''', 2), 'else', 1)) = 0" 10
-# each group's result names every job of its list (read from zella_run_schedule_group itself), each with 'ok'
-GJ() { echo "select (select count(*) from jsonb_each_text(public.zella_run_schedule_group('$1')) where value = 'ok') || '/' || (select count(*) from jsonb_each_text(public.zella_run_schedule_group('$1')))
-  || '/' || (select count(distinct m[1]) from ($G) g(d), regexp_matches(split_part(split_part(d, 'when ''$1''', 2), 'when ''', 1), '''(zella_[a-z_]+)''', 'g') m)"; }
-t "scheduler: every hourly job runs without failing (all 28 named, each 'ok')" "$(GJ hourly)" "28/28/28"
+# each group's result has exactly the jobs of its list (read from zella_run_schedule_group itself), by name, each 'ok':
+# the expected names with '=ok', sorted, must equal the result's keys and values, sorted; the count guards an empty list
+GJ() { echo "with e as (select distinct m[1] as j from ($G) g(d), regexp_matches(split_part(split_part(d, 'when ''$1''', 2), 'when ''', 1), '''(zella_[a-z_]+)''', 'g') m),
+  r as (select key, value from jsonb_each_text(public.zella_run_schedule_group('$1')))
+  select (select count(*) from e) || '/' || ((select string_agg(j || '=ok', ',' order by j) from e) = (select string_agg(key || '=' || value, ',' order by key) from r))"; }
+t "scheduler: the hourly group returns exactly its 28 jobs by name, each 'ok'" "$(GJ hourly)" "28/true"
 t "scheduler: the ten business-hour jobs are among the hourly results, each 'ok'" \
   "select count(*) from jsonb_each_text(public.zella_run_schedule_group('hourly')) where value = 'ok' and key in ('zella_check_kpis','zella_check_setup_incomplete','zella_check_trials','zella_check_renewals','zella_notify_message_failures','zella_check_data_rights_due','zella_remind_reconnects','zella_post_weekly_reviews','zella_remind_integrations','zella_send_gap_reports')" 10
-t "scheduler: the daily group still runs (all 14 named, each 'ok')" "$(GJ daily)" "14/14/14"
-t "scheduler: the weekly group still runs (its one job, 'ok')" "$(GJ weekly)" "1/1/1"
+t "scheduler: the daily group returns exactly its 14 jobs by name, each 'ok'" "$(GJ daily)" "14/true"
+t "scheduler: the weekly group returns exactly its one job by name, 'ok'" "$(GJ weekly)" "1/true"
 
 PRIV=$(q "select count(*) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace
   and p.proname in ('zella_business_local_now','zella_business_today','zella_business_moment','zella_business_timezone_trg','zella_performance_review_range') and has_function_privilege(r, p.oid, 'execute')")
