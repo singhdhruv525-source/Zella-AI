@@ -118,6 +118,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Locations go-live is blocked by a missing table (3 Dec 2026):** the go-live checklist's texting step
+  (`zella_location_go_live_steps`, `sql/zella_location_go_live.sql`) reads `public.texting_registrations`, and no
+  migration in this repository creates that table yet. Until it exists (with its approval path), the texting step stays
+  to do, so no location can be signed off or go live, and the Locations pilot can't start. Open for the owner: the
+  texting registration migration first (`docs/ARCHITECTURE.md` §26.1, `docs/SCHEMA_STATUS.md`).
+
 - **Plan limits and the Plans and offers page (1 Dec 2026), built, not applied or deployed:** `sql/zella_plan_limits_closed.sql`
   reads seats, phone numbers and languages from each business's own saved plan with or without a subscription; a shared
   plan applies only through a subscription to a business without a plan of its own; no plan and no subscription keeps

@@ -31,7 +31,7 @@ declare f record;
     "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
     "public.zella_location_pilot_problem(uuid,boolean)": "1d164adc7b5d7654d8b3eabd11c76a67",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
-    "public.zella_location_pilot_set(uuid,text)": "9c6e3b6dca190cd8e1b2882de40b663c",
+    "public.zella_location_pilot_set(uuid,text)": "4572b322903bffad293058152b3f8629",
     "public.zella_location_pilot_state()": "561a20c9dc7967c0ecc1d20ce5099d3e"
   }';
 begin
@@ -97,7 +97,7 @@ begin
   if auth.uid() is null or not public.zella_platform_is_approver(auth.uid()) or not public.zella_mfa_satisfied() then raise exception 'NOT_ALLOWED'; end if;
   v_reason := public.zella_admin_reason(p_reason);
   select value #>> '{}' into v_old from public.platform_settings where key = 'locations_pilot_business' for update;
-  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'locations_pilot_enabled'), false) then
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'locations_pilot_enabled' for update), false) then   -- an approval in flight finishes first
     raise exception 'PILOT_SWITCH_ON' using hint = 'Turn the Locations pilot switch off first.';
   end if;
   if p_business is not null then

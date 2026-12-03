@@ -10,7 +10,7 @@ declare f record;
     "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
     "public.zella_location_pilot_problem(uuid,boolean)": "1d164adc7b5d7654d8b3eabd11c76a67",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
-    "public.zella_location_pilot_set(uuid,text)": "9c6e3b6dca190cd8e1b2882de40b663c",
+    "public.zella_location_pilot_set(uuid,text)": "4572b322903bffad293058152b3f8629",
     "public.zella_location_pilot_state()": "561a20c9dc7967c0ecc1d20ce5099d3e"
   }';
 begin
@@ -31,10 +31,11 @@ begin
                                                         or (key = 'locations_pilot_business' and value <> 'null'::jsonb)) then
     raise exception 'ROLLBACK_BLOCKED: the Locations pilot is on or a pilot business is named';
   end if;
-  if to_regclass('public.live_switch_requests') is not null
-     and exists (select 1 from public.live_switch_requests where switch_key = 'locations_pilot_enabled' and status = 'requested'
-                  and expires_at >= now()) then   -- an expired request can't be approved any more, so it doesn't block
-    raise exception 'ROLLBACK_BLOCKED: a request to turn the Locations pilot on is open';
+  if to_regclass('public.live_switch_requests') is not null then   -- nested: the query is planned only when the table exists
+    if exists (select 1 from public.live_switch_requests where switch_key = 'locations_pilot_enabled' and status = 'requested'
+                and expires_at >= now()) then   -- an expired request can't be approved any more, so it doesn't block
+      raise exception 'ROLLBACK_BLOCKED: a request to turn the Locations pilot on is open';
+    end if;
   end if;
 end $$;
 

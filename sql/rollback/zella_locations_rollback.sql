@@ -16,7 +16,7 @@ declare f record; t text; v boolean;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
     "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
-    "public.zella_location_fill_trg()": "508a984a8ef75d8fd72e16eb708caecc",
+    "public.zella_location_fill_trg()": "f8718a4ef37b94dc3e51971fba892d67",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
     "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",
@@ -43,6 +43,10 @@ begin
   end loop;
   if to_regclass('public.locations') is null then return; end if;
   -- writers wait until this rollback commits (then find the tables gone), so nothing is written between the checks and the drops
+  -- the tables whose triggers write or read locations first, in the order their writers take them (a new business, then
+  -- its main location; a row, then its location), so a writer never holds one while this rollback holds the other
+  lock table public.businesses in share row exclusive mode;
+  lock table public.appointments, public.calls, public.callbacks, public.resources, public.business_phone_numbers in access exclusive mode;
   lock table public.locations, public.location_settings, public.member_locations in access exclusive mode;
   if exists (select 1 from public.locations where not is_main) then raise exception 'ROLLBACK_BLOCKED: a business has a location other than its main'; end if;
   if exists (select 1 from public.location_settings) then raise exception 'ROLLBACK_BLOCKED: a setting is changed for a location'; end if;

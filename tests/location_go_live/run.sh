@@ -90,6 +90,10 @@ TC=$(as "${U}09" "select public.zella_location_test_call_request('$LUP', 'Setup 
 [ -n "$(as "${U}09" "select public.zella_location_test_call_result('$TC', true)" aal2 | grep -i 'permission denied')" ] && ok "only the server records the result" || bad "result grant"
 srv "select public.zella_location_test_call_result('$TC', true, 'Answered as Uptown')" > /dev/null
 [ "$(gl "->> 'next'")" = owner_signoff ] && ok "a passed test call: next is the owner's sign-off" || bad "after test call"
+# a later request whose transaction started earlier (an older created_at) still supersedes the pass: request order counts
+TCX=$(q "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by, created_at) select '$BA', '$LUP', number_id, 'Again', '${U}09', now() - interval '1 hour' from public.location_test_calls where id = '$TC' returning id" | head -1)
+[ "$(gl "->> 'next'")" = test_call ] && ok "a newer test call request, still open, supersedes the earlier pass even with an older start time" || bad "request order: $(gl "->> 'next'")"
+q "delete from public.location_test_calls where id = '$TCX'" > /dev/null
 [ "$(as "${U}02" "select public.zella_location_signoff('$LUP')")" = NOT_ALLOWED ] && ok "a business admin can't sign off for the owner (AA11)" || bad "admin signoff"
 [ "$(as "${U}09" "select public.zella_location_signoff('$LUP', 'Owner asked')" aal2)" = NOT_ALLOWED ] && ok "a platform admin can't sign off for the owner" || bad "platform signoff"
 [ "$(as "${U}01" "select public.zella_location_signoff('$LUP') ->> 'ready'")" = true ] && ok "the business owner signs off: ready" || bad "signoff"
@@ -105,6 +109,22 @@ LHB=$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Ap
 q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550143', 'active', '$LHB')" > /dev/null
 as "${U}02" "select public.zella_location_setting_set('$LHB', 'knowledge', '[{\"question\":\"Where is it?\",\"answer\":\"At the harbor.\"}]')" > /dev/null
 TC2=$(as "${U}09" "select public.zella_location_test_call_request('$LHB', 'Setup check') ->> 'test_call_id'" aal2); srv "select public.zella_location_test_call_result('$TC2', true)" > /dev/null
+# turning the switch off waits for a request that read it as on and is still recording (the switch row is share locked)
+TMPD=$(mktemp -d)
+( PGAPPNAME=zsw1 "${P[@]}" -c "begin" -c "select 1 from public.locations where id = '$LHB' for update" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zsw2 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}09','role','authenticated','aal','aal2')::text, true)" -c "set local role authenticated" \
+    -c "select public.zella_location_test_call_request('$LHB', 'Second check') ->> 'test_call_id'" -c "commit" > "$TMPD/r2" 2>&1 ) &
+W2=no; for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw2' and wait_event_type = 'Lock'")" = 1 ] && { W2=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zsw3 "${P[@]}" -c "set role service_role" -c "select public.zella_live_switch_off('${U}07', 'setup_test_calls_enabled', null, 'OFF', 'Pause test calls')" > "$TMPD/r3" 2>&1 ) &
+W3=no; for i in $(seq 20); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw3' and wait_event_type = 'Lock'")" = 1 ] && { W3=yes; break; }; sleep 0.1; done
+wait
+TC3=$(grep -m1 -oE '^[0-9a-f-]{36}$' "$TMPD/r2")
+[ "$UP/$W2/$W3" = yes/yes/yes ] && [ -n "$TC3" ] && ok "a switch off waits for a request already past its switch check; the request is recorded before the switch turns off" \
+  || bad "switch during request: $UP/$W2/$W3 $(grep -m1 ERROR "$TMPD/r2") $(grep -m1 ERROR "$TMPD/r3")"
+rm -rf "$TMPD"
+[ -n "$TC3" ] && srv "select public.zella_location_test_call_result('$TC3', true)" > /dev/null
+ID2=$(srv "select public.zella_live_switch_request_on('${U}10', 'setup_test_calls_enabled', null, 'Setup week again')"); srv "select public.zella_live_switch_decide('${U}07', '$ID2', true, 'ON', 'Owner agrees')" > /dev/null
 as "${U}01" "select public.zella_location_signoff('$LHB')" > /dev/null
 q "delete from public.platform_role_permissions where role = 'platform_operations' and permission = 'businesses.view'" > /dev/null
 [ "$(as "${U}09" "select public.zella_location_go_live('$LHB', 'Owner asked by phone')" aal2)/$(q "select status from public.locations where id = '$LHB'")" = "NOT_ALLOWED/setting_up" ] \
