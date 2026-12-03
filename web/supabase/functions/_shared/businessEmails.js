@@ -187,10 +187,10 @@ export const EMAILS = [
     intro: ["Thank you. Your plan is active and your receipt is attached."], facts: [["Plan", d.plan], ["Amount", d.amount], ["Period", d.period]], button: ["View receipt", L(d, "/settings/billing")] })),
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
     tone: "brand", subject: "Your 5 day trial has started", heading: "Your trial has started",
-    intro: [`Nothing is charged today. Your trial ends on ${d.trialEnd}. Unless you cancel, we charge card ending ${d.card} ${d.amount} after that.`], facts: [["Trial ends", d.trialEnd], ["First charge", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`Nothing is charged today. Your trial ends on ${d.trialEnd}. Unless you cancel, we'll try to charge card ending ${d.card} ${d.amount} after that.`], facts: [["Trial ends", d.trialEnd], ["First charge", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", subject: `Your trial ends on ${d.trialEnd}`, heading: "Your trial ends soon",
-    intro: [`Your trial ends on ${d.trialEnd}. After that we charge card ending ${d.card} ${d.amount} and your plan continues. Nothing to do.`], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`Your trial ends on ${d.trialEnd}. After that we'll try to charge card ending ${d.card} ${d.amount} to continue your plan. Nothing to do.`], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", subject: `Payment received: ${d.amount}`, heading: "Your plan is active",
     intro: ["Your trial is over and your first payment went through. Thank you."], facts: [["Amount", d.amount], ["Card", `ending ${d.card}`]], button: ["View receipt", L(d, "/settings/billing")] })),
@@ -203,7 +203,7 @@ export const EMAILS = [
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
     tone: "info", subject: `Your plan renews on ${d.renewDate}`, heading: "Your plan renews soon",
-    intro: [`Your plan renews on ${d.renewDate}. After that we charge card ending ${d.card} about ${d.amount} plus any pay as you go minutes. Nothing to do.`], facts: [["Plan", d.plan], ["Estimated amount", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`Your plan renews on ${d.renewDate}. After that we'll try to charge card ending ${d.card} about ${d.amount} plus any pay as you go minutes. Nothing to do.`], facts: [["Plan", d.plan], ["Estimated amount", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", subject: "Your card expires before your next renewal", heading: "Time for a new card",
     intro: [`The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.`], button: ["Update card", L(d, "/settings/billing")] })),

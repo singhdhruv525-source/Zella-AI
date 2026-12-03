@@ -13,7 +13,7 @@
 -- Replaced (each must be exactly production's version, or this file's; else VERSION_MISMATCH and nothing changes,
 -- DB-3), dates in words with zella_when_words on the business's zone (zella_subject_time_zone), American style:
 --   zella_billing_email_subscription_trg, zella_billing_email_sweep   trialEnd, renewDate: "Dec 31, 2026 at 7:00 PM,
---                                       Los Angeles time" (the moment the card is charged)
+--                                       Los Angeles time" (a payment is attempted after it)
 --   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026", date "Dec 31, 2026"
 --   zella_billing_email_pack_trg        date "Dec 31, 2026"
 --   zella_stripe_on_customer_subscription_trial_will_end, zella_stripe_on_payment_intent_succeeded   the notices
@@ -49,7 +49,7 @@ declare s text;
     ],
     "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": [
         "4117094051bffaf3c64c131a44216db6",
-        "65f8aeeb6daba163e3fba33a86ea7443"
+        "0717f083e0b4d5582b60d9c85bce58bf"
     ],
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": [
         "e7a39b17547fe5eefda25aa12c7fc0d2",
@@ -208,7 +208,7 @@ begin
   if l.stripe_id is null then raise exception 'WAITING: subscription % is not linked yet', o ->> 'id'; end if;
   if o ->> 'status' is distinct from 'trialing' or o ->> 'trial_end' is null then return 'ignored'; end if;
   perform public.zella_notify_owners(l.business_id, 'trial_ending', 'Your trial ends soon',
-    'Your trial ends on ' || public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. Your saved card is charged after that, unless you cancel before.', 'info', 'settings');
+    'Your trial ends on ' || public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. We''ll try to charge your saved card after that, unless you cancel before.', 'info', 'settings');
   update public.billing_events set business_id = l.business_id where id = e.id;
   return 'applied';
 end $function$;

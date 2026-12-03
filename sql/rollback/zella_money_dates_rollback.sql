@@ -11,7 +11,7 @@ declare s text;
     "public.zella_billing_email_sweep()": "c8553276ff00920e89d63d8b0a2e4808",
     "public.zella_billing_email_invoice_trg()": "e8f69174baa96d4952dd8436f7677acc",
     "public.zella_billing_email_pack_trg()": "63041b605f88d25466496474025b72f3",
-    "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": "65f8aeeb6daba163e3fba33a86ea7443",
+    "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": "0717f083e0b4d5582b60d9c85bce58bf",
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": "edc1aaf10f605283dd3784da84a9db79",
     "public.zella_billing_maybe_reload(uuid,text)": "1b77c1b99bd84f093c281504688b7977",
     "public.zella_call_gate(uuid)": "dc05f2cb5f7cce2812490ae573c6c5a0",

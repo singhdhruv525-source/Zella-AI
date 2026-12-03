@@ -190,8 +190,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select (data ->> 'renewDate') = to_char(s.current_period_end at time zone 'Pacific/Honolulu', $WORDS) || ', Honolulu time'
               and to_char(s.current_period_end at time zone 'Pacific/Honolulu', 'DD') <> to_char(s.current_period_end at time zone 'UTC', 'DD')
        from public.billing_email_intents i join public.subscriptions s on s.business_id = i.business_id where i.business_id = '${B}5' and i.code = 'B1'" t
-  t "[$1] F3: the trial notice gives the trial's end exactly and promises no charge time: the card is charged after that" \
-    "select count(*) from pg_proc where proname = 'zella_stripe_on_customer_subscription_trial_will_end' and prosrc like '%Your saved card is charged after that, unless you cancel before.%' and prosrc not like '%charged then%'" 1
+  t "[$1] F3: the trial notice gives the trial's end exactly and promises no charge time: a payment is only attempted after that (BIZ-5)" \
+    "select count(*) from pg_proc where proname = 'zella_stripe_on_customer_subscription_trial_will_end' and prosrc like '%We''''ll try to charge your saved card after that, unless you cancel before.%' and prosrc not like '%charged then%' and prosrc not like '%card is charged%'" 1
   for f in zella_billing_email_invoice_trg zella_billing_email_pack_trg zella_stripe_on_customer_subscription_trial_will_end zella_stripe_on_payment_intent_succeeded; do
     t "[$1] F3: $f writes its dates on the business's clock, American style (no UTC date left)" \
       "select count(*) from pg_proc where proname = '$f' and prosrc ~ 'zella_when_words' and prosrc !~ 'at time zone ''UTC''' and prosrc !~ 'FMDD Mon'" 1

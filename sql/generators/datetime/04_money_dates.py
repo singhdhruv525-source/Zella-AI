@@ -15,7 +15,7 @@ HEADER = r"""
 -- Replaced (each must be exactly production's version, or this file's; else VERSION_MISMATCH and nothing changes,
 -- DB-3), dates in words with zella_when_words on the business's zone (zella_subject_time_zone), American style:
 --   zella_billing_email_subscription_trg, zella_billing_email_sweep   trialEnd, renewDate: "Dec 31, 2026 at 7:00 PM,
---                                       Los Angeles time" (the moment the card is charged)
+--                                       Los Angeles time" (a payment is attempted after it)
 --   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026", date "Dec 31, 2026"
 --   zella_billing_email_pack_trg        date "Dec 31, 2026"
 --   zella_stripe_on_customer_subscription_trial_will_end, zella_stripe_on_payment_intent_succeeded   the notices
@@ -64,7 +64,7 @@ REPLACED = [
     ]),
     ('public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)', [
         ("to_char(to_timestamp((o ->> 'trial_end')::double precision) at time zone 'UTC', 'FMMonth FMDD') || '. Your saved card is charged then, unless you cancel before.'",
-         "public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. Your saved card is charged after that, unless you cancel before.'"),
+         "public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. We''ll try to charge your saved card after that, unless you cancel before.'"),
     ]),
     ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', [
         ("to_char(per.period_end at time zone 'UTC', 'FMMonth FMDD')",
