@@ -1,6 +1,8 @@
 // The setup wizard's nine saves, one database transaction each (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026).
-// Each save's data, its saved-step marker and its audit row are written by one database function, as the admin, all or
-// nothing; this module calls it and puts its answer in words (BE-1). After a save commits, the live sync
+// Each save's data, its saved-step marker and its audit row are written by one database function, all or nothing. The
+// saves are server only (owner decision, 3 Dec 2026): after the function's own checks of the admin's session,
+// businesses.manage and the two step sign in, this module calls the save with the server's client, naming the admin as
+// p_actor (the database checks that admin again), and puts its answer in words (BE-1). After a save commits, the live sync
 // (zella_setup_live_sync) carries the transfer and fallback numbers and the language to the live receptionist; its
 // problems are only a warning, so a save that committed is never reported as failed. Tested in setup_saves_test.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -24,13 +26,13 @@ export const SAVE_FUNCTIONS: Record<string, string> = {
 // The database's refusals (DB-12), in words. Each refusal rolled the whole save back, so nothing was saved.
 const REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role can't change business setup (it needs businesses.manage).", 403],
-  MFA_REQUIRED: ["Enter the code from your authenticator app to continue.", 403],
   NOT_FOUND: ["Business not found", 404],
   INDUSTRY_NOT_FOUND: ["The selected industry is not available", 400],
   INDUSTRY_LOCKED: ["The industry can't be changed after setup is finished", 409],
   INVITE_EMAIL_LOCKED: ["An invitation was already sent to a different email. The owner email can't be changed here.", 409],
   INVITE_ELSEWHERE: ["This email already has a pending invitation for another business", 409],
   NO_RECEPTIONIST: ["This business has no AI receptionist", 409],
+  CREATION_KEY_USED: ["This setup session was already used for a business that finished setup. Nothing was saved. Close the wizard and start a new business.", 409],
   INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
@@ -39,10 +41,11 @@ export const LIVE_SYNC_WARNING = "Saved. Some answers didn't reach the live rece
 // The audit row's request details, from the function's own request context (never caller-written values: index.ts).
 export type SaveContext = { ip?: string | null; user_agent?: string | null };
 
-export async function setupSave(caller: SupabaseClient, action: string, args: Json, context: SaveContext, InputError: InputErrorClass): Promise<Json> {
+// server: the service key client; actor: the signed in admin's user id (checked by the function before this call)
+export async function setupSave(server: SupabaseClient, action: string, args: Json, context: SaveContext, InputError: InputErrorClass, actor: string): Promise<Json> {
   const fn = SAVE_FUNCTIONS[action];
   if (!fn) throw new InputError("Unknown action", 400);
-  const { data, error } = await caller.rpc(fn, { ...args, p_context: context });
+  const { data, error } = await server.rpc(fn, { p_actor: actor, ...args, p_context: context });
   if (!error) return (data ?? {}) as Json;
   const coded = (code: string, message: string, status: number) => Object.assign(new InputError(message, status), { code });
   if (error.code === "PGRST202") throw coded("NOT_INSTALLED", NOT_INSTALLED, 503);

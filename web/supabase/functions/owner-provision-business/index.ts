@@ -3217,7 +3217,8 @@ Deno.serve(withCors(async (req: Request) => {
 
     // the nine setup saves: one database transaction each, as the admin, with this request's details for the audit row
     const auditContext = requestContext(req, user.id);
-    const save: Save = (name, args) => setupSave(callerClient, name, args, { ip: auditContext.ip, user_agent: auditContext.userAgent }, InputError);
+    // server only (owner decision, 3 Dec 2026): called with the service key after the checks above, naming the admin
+    const save: Save = (name, args) => setupSave(adminClient, name, args, { ip: auditContext.ip, user_agent: auditContext.userAgent }, InputError, user.id);
     const handlers: Record<string, () => Promise<unknown>> = {
       setup_load: () => loadSetup(adminClient, requireId(fields.businessId)),
       setup_save_business: () => saveBusiness(fields, save),
