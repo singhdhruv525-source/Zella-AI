@@ -51,8 +51,8 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
       </Panel>
       {errors && <ProviderErrors manage={manage} />}
       {dialog?.kind && <OrderDialog dialog={dialog} onClose={() => setDialog(null)} onDone={done} />}
+      {/* GuardConfirm: deciding needs an authenticator code entered in the last 5 minutes (mfa_gate.ts); it asks for one */}
       {dialog?.decide && (
-        {/* GuardConfirm: deciding needs an authenticator code entered in the last 5 minutes (mfa_gate.ts); it asks for one */}
         <GuardConfirm title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
           tone={dialog.approve ? "danger" : ""} word={dialog.approve ? dialog.decide.e164 : ""} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
           onClose={() => setDialog(null)} onConfirm={async ({ reason }) => {
