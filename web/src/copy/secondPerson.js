@@ -26,3 +26,14 @@ export const EVAL_STATE = {
   none: { text: "Needs a passing evaluation", tone: "warning" },
 };
 export const evalState = (state) => EVAL_STATE[state] ?? EVAL_STATE.none;
+
+// What a failed guarded change says about whether anything changed: "Nothing was changed" only when the server
+// answered with a refusal (a 4xx status). A lost or failed answer can't prove that, so it says so (UX-10, NN-11).
+export function failureNote(err) {
+  const status = Number(err?.status);
+  if (status >= 400 && status < 500) return "Nothing was changed.";
+  return "We couldn't confirm whether it was saved. Refresh the page to check before trying again.";
+}
+
+// A list the server sent, or null when it is missing: a missing list is never shown as an empty one (UX-1).
+export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key] : null);

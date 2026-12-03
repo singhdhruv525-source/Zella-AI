@@ -14,7 +14,8 @@
 --      messages work as before. zella_message_only(business) is the one check.
 --   3. Turning OFF (a platform switch off, or a business into message only) is one person: an admin with
 --      platform.configure or platform.on_call, a typed confirm word OFF and a reason (INC-1: contain first). Audited
---      (platform.live_switch_off, business.message_only_on). An open request to turn the same switch on is cancelled.
+--      (platform.live_switch_off, business.message_only_on). An open request to turn the same switch on is cancelled,
+--      also when the switch already was off.
 --   4. Turning ON (a platform switch on, or a business back to full service) is two people (R2): a request with a
 --      reason from an admin with platform.configure, then an approval from an approver (zella_actor_is_approver: an
 --      owner or an approving admin) who did not ask, with the typed word ON. Applied in the same transaction; a request
@@ -37,11 +38,11 @@ declare
   f record;
   mine constant jsonb := '{
     "public.zella_message_only(uuid)": "176ea134ef1067b01619d89c5ff4decd",
-    "public.zella_live_switch_guard()": "9c3b0bb9f2902a9da58bc823f3efe36a",
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": "b54a0308a77b17b6a4d128848d348c3f",
+    "public.zella_live_switch_guard()": "d32c013132b9b33763ee632ccda26823",
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": "f5e40bdb92459f579079cc6f787509b3",
     "public.zella_live_switch_request_on(uuid,text,uuid,text)": "536a0f0171cd55222d3f1f3a7ed35259",
     "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": "87b150e5300c51cc4b9dae2bd77e1f5d",
-    "public.zella_live_switch_cancel(uuid,uuid)": "c1579141a40829511f79f440cc85e2dc",
+    "public.zella_live_switch_cancel(uuid,uuid)": "3566b95321285bc87f0ed60094f0916a",
     "public.zella_live_switches(uuid)": "3c816a7b46f8f6ded74516cff2f16c92"
   }';
 begin
@@ -122,7 +123,8 @@ create or replace function public.zella_live_switch_guard()
 returns trigger language plpgsql set search_path = public as $$
 begin
   if current_user not in ('service_role', 'authenticated', 'anon', 'authenticator') then return coalesce(new, old); end if;
-  if not exists (select 1 from public.live_switch_catalog where key = coalesce(new.key, old.key)) then return coalesce(new, old); end if;
+  -- both keys: a listed switch renamed to an unlisted key is still a listed switch
+  if not exists (select 1 from public.live_switch_catalog where key in (new.key, old.key)) then return coalesce(new, old); end if;
   if tg_op = 'DELETE' or (tg_op = 'UPDATE' and new.key is distinct from old.key)
      or (new.value = 'true'::jsonb and (tg_op = 'INSERT' or old.value is distinct from 'true'::jsonb)) then
     raise exception 'SECOND_PERSON_REQUIRED: a live switch is turned on only through a request and a second person''s approval';
@@ -136,7 +138,7 @@ create trigger zella_live_switch_guard before insert or update or delete on publ
 -- 3
 create or replace function public.zella_live_switch_off(p_actor uuid, p_key text, p_business uuid, p_confirm text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare v_reason text; v_was jsonb; v_cancelled integer;
+declare v_reason text; v_was jsonb; v_cancelled integer; v_changed boolean;
 begin
   if not (public.zella_actor_can(p_actor, 'platform.configure') or public.zella_actor_can(p_actor, 'platform.on_call')) then raise exception 'NOT_ALLOWED'; end if;
   if upper(btrim(coalesce(p_confirm, ''))) <> 'OFF' then raise exception 'CONFIRM_MISMATCH'; end if;
@@ -145,20 +147,26 @@ begin
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     if not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
     insert into public.business_message_only (business_id, reason, set_by) values (p_business, v_reason, p_actor) on conflict (business_id) do nothing;
-    if not found then return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', false); end if;
+    v_changed := found;
+    -- an open request to return it to full service is cancelled even when it already was in message only
     update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = 'Switched off: ' || v_reason
      where switch_key = 'full_service' and business_id = p_business and status = 'requested';
+    get diagnostics v_cancelled = row_count;
+    if not v_changed then
+      return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', false, 'requests_cancelled', v_cancelled);
+    end if;
     perform public.zella_actor_audit(p_actor, 'business.message_only_on', 'business', p_business, p_business,
       jsonb_build_object('message_only', false), jsonb_build_object('message_only', true, 'reason', v_reason));
-    return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', true);
+    return jsonb_build_object('key', p_key, 'business_id', p_business, 'on', false, 'changed', true, 'requests_cancelled', v_cancelled);
   end if;
   if not exists (select 1 from public.live_switch_catalog where key = p_key) then raise exception 'UNKNOWN_SWITCH'; end if;
   select value into v_was from public.platform_settings where key = p_key for update;
-  if v_was is distinct from 'true'::jsonb then return jsonb_build_object('key', p_key, 'on', false, 'changed', false); end if;
-  update public.platform_settings set value = 'false'::jsonb, updated_at = now() where key = p_key;
+  -- an open request to turn it on is cancelled even when the switch already is off
   update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = 'Switched off: ' || v_reason
    where switch_key = p_key and business_id is null and status = 'requested';
   get diagnostics v_cancelled = row_count;
+  if v_was is distinct from 'true'::jsonb then return jsonb_build_object('key', p_key, 'on', false, 'changed', false, 'requests_cancelled', v_cancelled); end if;
+  update public.platform_settings set value = 'false'::jsonb, updated_at = now() where key = p_key;
   perform public.zella_actor_audit(p_actor, 'platform.live_switch_off', 'platform_setting', null, null,
     jsonb_build_object('key', p_key, 'value', true), jsonb_build_object('key', p_key, 'value', false, 'reason', v_reason));
   return jsonb_build_object('key', p_key, 'on', false, 'changed', true, 'requests_cancelled', v_cancelled);
@@ -232,7 +240,8 @@ declare r public.live_switch_requests;
 begin
   select * into r from public.live_switch_requests where id = p_id for update;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
-  if r.requested_by <> p_actor and not public.zella_actor_is_approver(p_actor) then raise exception 'NOT_ALLOWED'; end if;
+  -- null safe: no actor (or an unknown one) is never the requester and never an approver, so it is refused
+  if r.requested_by is distinct from p_actor and not coalesce(public.zella_actor_is_approver(p_actor), false) then raise exception 'NOT_ALLOWED'; end if;
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now() where id = r.id;
   perform public.zella_actor_audit(p_actor, 'platform.live_switch_request_cancelled', 'live_switch_request', r.id, r.business_id, null,
@@ -288,12 +297,12 @@ begin
        $a$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$b$),
-      ('public.zella_claim_callbacks(integer)', 'f461b104451734eb97ab673d9dcce9e0', '12c40a0c9eaa9b8d5a7438d7495d9f9d',
-       $a$    if coalesce(v_cust.dnc, false) then$a$,
-       $b$    if public.zella_message_only(v_cb.business_id) then   /* zella_live_switches: a person calls back */
+      ('public.zella_claim_callbacks(integer)', 'f461b104451734eb97ab673d9dcce9e0', '0852ba59a692af5bcaf267f21e2655ed',
+       $a$    v_next := public.zella_next_call_time(now(), v_biz.tz);$a$,
+       $b$    if public.zella_message_only(v_cb.business_id) then   /* zella_live_switches: a person calls back (after do not call) */
       update public.callbacks set status = 'needs_review', outcome = 'message_only', updated_at = now() where id = v_cb.id; continue;
     end if;
-    if coalesce(v_cust.dnc, false) then$b$),
+    v_next := public.zella_next_call_time(now(), v_biz.tz);$b$),
       ('public.zella_claim_followup_calls(integer,text[])', 'd9c7b21d02cc49765aadeea1a54a2a4d', '7fb3dfcf27bb757119632a36cc8a5a4e',
        $a$    if v_cust.id is null or not public.zella_can_contact(v_task.business_id, v_task.customer_id, 'call', v_purpose)$a$,
        $b$    if public.zella_message_only(v_task.business_id) then   /* zella_live_switches */

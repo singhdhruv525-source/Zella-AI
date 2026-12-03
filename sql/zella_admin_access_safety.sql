@@ -16,7 +16,7 @@
 --      policies, no writes granted). zella_access_request (owner, with a reason), zella_access_decide (an approver who
 --      is neither the requester nor the person the request is about; approving applies it in the same transaction;
 --      rejecting needs a reason; a request is open for 7 days), zella_access_cancel (the requester or an owner) and
---      zella_access_requests (security.view: open requests and the last 20 decided). Every step is audited.
+--      zella_access_requests (security.view or an approver: open requests and the last 20 decided). Every step is audited.
 --   5. Guards: a write that the API roles (service_role, authenticated, anon, authenticator) send straight to
 --      platform_admins can't grant the owner role (SECOND_PERSON_REQUIRED), grant Super admin (REASON_REQUIRED) or
 --      change can_approve (OWNER_FUNCTION_REQUIRED); one straight to platform_role_permissions is refused
@@ -36,10 +36,10 @@ declare
     "public.zella_admin_access_guard()": "a65b10b660c494d59ee9fc6ffc834ecb",
     "public.zella_role_permissions_guard()": "1b6cfbc127b29fea1f732e3d8a64ece6",
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": "97ecd4a86bba3e36992d08098f7d8e04",
-    "public.zella_access_request(uuid,text,uuid,text,text[],text)": "084d515c0ff7702fd29eeef7052522c0",
+    "public.zella_access_request(uuid,text,uuid,text,text[],text)": "0399c5934496373a09f3c3557582c077",
     "public.zella_access_decide(uuid,uuid,boolean,text)": "b3d7d677a5b5018dcf6e9399d29caade",
-    "public.zella_access_cancel(uuid,uuid)": "cc880c49a06545f2c1dd0b386c70d16b",
-    "public.zella_access_requests(uuid)": "243d344c36937c521d05ea7f26c4ec9b"
+    "public.zella_access_cancel(uuid,uuid)": "0d9a183ff690938e2ef1fc8edc9208e5",
+    "public.zella_access_requests(uuid)": "0a96038ccb5755f10e31f805aa0a3adc"
   }';
 begin
   if to_regprocedure('public.zella_actor_role(uuid)') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
@@ -184,6 +184,9 @@ begin
     select * into t from public.platform_admins where user_id = p_target;
     if t.user_id is null or not t.is_active then raise exception 'NOT_FOUND'; end if;
     if t.role = 'zella_owner' then raise exception 'ALREADY_OWNER'; end if;
+    -- a request nobody decided in 7 days is closed first, so it never blocks a new one
+    update public.platform_access_requests set status = 'expired'
+     where kind = 'owner_role' and target_user = p_target and status = 'requested' and expires_at < now();
     if exists (select 1 from public.platform_access_requests where kind = 'owner_role' and target_user = p_target and status = 'requested') then
       raise exception 'REQUEST_OPEN';
     end if;
@@ -201,6 +204,8 @@ begin
     end if;
     select coalesce(array_agg(permission order by permission), '{}') into v_now from public.platform_role_permissions where role = p_role;
     if v_now = v_perms then raise exception 'UNCHANGED'; end if;
+    update public.platform_access_requests set status = 'expired'
+     where kind = 'role_permissions' and target_role = p_role and status = 'requested' and expires_at < now();
     if exists (select 1 from public.platform_access_requests where kind = 'role_permissions' and target_role = p_role and status = 'requested') then
       raise exception 'REQUEST_OPEN';
     end if;
@@ -265,7 +270,8 @@ declare r public.platform_access_requests;
 begin
   select * into r from public.platform_access_requests where id = p_id for update;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
-  if r.requested_by <> p_actor and public.zella_actor_role(p_actor) is distinct from 'zella_owner' then raise exception 'NOT_ALLOWED'; end if;
+  -- null safe: no actor (or an unknown one) is never the requester and never an owner, so it is refused
+  if r.requested_by is distinct from p_actor and public.zella_actor_role(p_actor) is distinct from 'zella_owner' then raise exception 'NOT_ALLOWED'; end if;
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   update public.platform_access_requests set status = 'cancelled', decided_by = p_actor, decided_at = now() where id = r.id;
   perform public.zella_actor_audit(p_actor, 'admin.access_request_cancelled', 'platform_access_request', r.id, null, null,
@@ -278,7 +284,8 @@ create or replace function public.zella_access_requests(p_actor uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare v_approver boolean := public.zella_actor_is_approver(p_actor);
 begin
-  if not public.zella_actor_can(p_actor, 'security.view') then raise exception 'NOT_ALLOWED'; end if;
+  -- security.view, or an approver: whoever may decide a request may read the list of them
+  if not (public.zella_actor_can(p_actor, 'security.view') or v_approver) then raise exception 'NOT_ALLOWED'; end if;
   return jsonb_build_object('approver', v_approver, 'requests', coalesce((
     select jsonb_agg(jsonb_build_object('id', r.id, 'kind', r.kind, 'role', r.target_role, 'permissions', to_jsonb(r.permissions), 'reason', r.reason,
           'status', case when r.status = 'requested' and r.expires_at < now() then 'expired' else r.status end,

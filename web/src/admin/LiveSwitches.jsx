@@ -4,6 +4,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, Pill, useAsync, when } from "../settings/SettingsKit";
 import BusinessPicker from "../settings/panels/BusinessPicker";
 import { switchHint, switchText } from "../copy/liveSwitches";
+import { failureNote, listOrNull } from "../copy/secondPerson";
 import GuardDialog from "./GuardDialog";
 import RequestList from "./RequestList";
 
@@ -21,24 +22,31 @@ function describe(r) {
 export default function LiveSwitches() {
   const state = useAsync(() => callOwnerFunction("live_switches"), []);
   const [dialog, setDialog] = useState(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState({ text: "", tone: "success" });
+  const [cancelling, setCancelling] = useState(false);
   const [business, setBusiness] = useState("");
-  const done = (text) => { setNotice(text); state.reload(); };
+  const done = (text) => { setNotice({ text, tone: "success" }); state.reload(); };
   const cancel = async (r) => {
+    if (cancelling) return;   // one cancel at a time; the buttons are disabled meanwhile
+    setCancelling(true);
     try { await callOwnerFunction("live_switch_cancel", { id: r.id }); done("Request cancelled. Nothing was changed."); }
-    catch (e) { setNotice(`${e.message} Nothing was changed.`); }
+    catch (e) { setNotice({ text: `${e.message} ${failureNote(e)}`, tone: "error" }); }
+    finally { setCancelling(false); }
   };
 
   return (
     <LoadState state={state}>{(d) => {
-      const waiting = new Set((d.requests ?? []).filter((r) => r.status === "requested").map((r) => `${r.key}:${r.business_id ?? ""}`));
+      // a list the server didn't send is shown as unavailable, never as "nothing" or "full service" (UX-1)
+      const switches = listOrNull(d, "switches"), messageOnly = listOrNull(d, "message_only"), requests = listOrNull(d, "requests");
+      const unavailable = (what) => <Banner tone="error">{what} couldn&apos;t be read. <button type="button" className="zs-link" onClick={state.reload}>Try again</button></Banner>;
+      const waiting = new Set((requests ?? []).filter((r) => r.status === "requested").map((r) => `${r.key}:${r.business_id ?? ""}`));
       return (
         <>
           <Card title="Live switches" sub="Turning a switch off takes one person, the word OFF and a reason. Turning one on takes two people: a request, then a yes from an owner or an approving admin who didn't ask.">
-            <Banner tone="success">{notice}</Banner>
+            <Banner tone={notice.tone}>{notice.text}</Banner>
             {!d.can_turn_off && <Banner tone="warn">Your admin role can see these but not change them. Platform operations or on call can turn a switch off.</Banner>}
-            <ul className="sp-switches">
-              {d.switches.map((s) => (
+            {!switches ? unavailable("The switches") : <ul className="sp-switches">
+              {switches.map((s) => (
                 <li key={s.key} className="sp-switch">
                   <div className="sp-switch-text">
                     <strong title={switchHint(s.key)}>{switchText(s.key, s.on)}</strong>
@@ -56,13 +64,13 @@ export default function LiveSwitches() {
                   </div>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </Card>
 
           <Card title="Message only" sub="A business in message only has its calls answered and messages taken. Its receptionist books nothing and changes nothing, and nothing goes out to its customers: no texts, emails or automatic callbacks. Returning it to full service takes two people.">
-            {(d.message_only ?? []).length ? (
+            {!messageOnly ? unavailable("The businesses in message only") : messageOnly.length ? (
               <ul className="sp-switches">
-                {d.message_only.map((m) => (
+                {messageOnly.map((m) => (
                   <li key={m.business_id} className="sp-switch">
                     <div className="sp-switch-text">
                       <strong>{m.business_name}</strong>
@@ -89,8 +97,8 @@ export default function LiveSwitches() {
           </Card>
 
           <Card title="Waiting for a second person" sub="Requests to turn something on. They expire after 2 days if nobody decides.">
-            <RequestList rows={d.requests} approver={d.approver} describe={describe} empty="Nothing is waiting."
-              onDecide={(r, approve) => setDialog({ kind: "decide", r, approve })} onCancel={cancel} />
+            {!requests ? unavailable("The waiting requests") : <RequestList rows={requests} approver={d.approver} describe={describe} empty="Nothing is waiting." busy={cancelling}
+              onDecide={(r, approve) => setDialog({ kind: "decide", r, approve })} onCancel={cancel} />}
           </Card>
 
           {dialog?.kind === "off" && (
