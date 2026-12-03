@@ -44,7 +44,7 @@ end $$;
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_offers_page(jsonb)": ["4b3a6afd0a57a111027c317e9924ddfb", "7ce2dd7c10705cdf0b8229eda58ec692"],
+    "public.zella_admin_offers_page(jsonb)": ["b45907a3b1ed4eaf4937c131e554315f", "4c57d0773fadb8b1321f4b38d8f96c38"],
     "public.zella_admin_plans_page(jsonb)": ["53f927fbde5f08c5acf7015c5bace588", "1858090d5e5d021dcdeadcb0b3583107"]
   }';
   owned constant text[] := array['public.zella_plan_catalog_differences(public.business_plans)',
@@ -189,7 +189,7 @@ end $$;
 -- 3 and 4. The two existing page reads gain what the screens still read from older calls
 -- ---------------------------------------------------------------------------------------------------------------
 do $$ begin
-  perform pg_temp.zella_plans_offers_reads_swap('public.zella_admin_offers_page(jsonb)', '4b3a6afd0a57a111027c317e9924ddfb',
+  perform pg_temp.zella_plans_offers_reads_swap('public.zella_admin_offers_page(jsonb)', 'b45907a3b1ed4eaf4937c131e554315f',
     E'  return jsonb_build_object(''status'', v_status, ''type'', v_type, ''page'', v_page, ''size'', v_size, ''total'', v_total, ''totals'', v_totals, ''rows'', v_rows);\n',
     E'  -- zella_plans_offers_reads: problems and charges per offer; payments, capabilities, owner and claim totals\n'
     || E'  select coalesce(jsonb_agg(x.value || jsonb_build_object(\n'
@@ -235,7 +235,7 @@ grant execute on function public.zella_admin_business_pricing_page(jsonb) to aut
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_offers_page(jsonb)": "7ce2dd7c10705cdf0b8229eda58ec692",
+    "public.zella_admin_offers_page(jsonb)": "4c57d0773fadb8b1321f4b38d8f96c38",
     "public.zella_admin_plans_page(jsonb)": "1858090d5e5d021dcdeadcb0b3583107"
   }';
 begin

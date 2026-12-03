@@ -57,7 +57,7 @@ end $$;
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "ff9d3148e570fe8fc2b9d414fa778309"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["675d44f78c6504a6e002f93ff7b0fe23", "54fa5f69a09e64411cb5896ca4553b73"],
     "public.zella_plan_effective_prices(uuid)": ["555895d605d0ee92703c67cc632bc324", "f10aa376982e05f490a9108963a31d5d"],
     "public.zella_admin_plan_pricing(uuid)": ["dd85ce133461e92282e8c607f978d22d", "2caf72f4690a13261bc3ec125835644a"],
     "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "e1a624906222638dd66caa3b6a6dda04"],
@@ -483,11 +483,11 @@ end $$;
 -- 4. P3 setup discount: locked after the first paid plan invoice, one discount at a time, approval above the threshold
 -- ---------------------------------------------------------------------------------------------------------------
 do $$ begin
-  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '5bd8fd46b8c234f4a867bae0ae99d43d',
+  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '675d44f78c6504a6e002f93ff7b0fe23',
     E'declare v_uid uuid; prev public.business_plan_discounts; dup public.business_plan_discounts; v_new public.business_plan_discounts;\n',
     E'declare v_uid uuid; prev public.business_plan_discounts; dup public.business_plan_discounts; v_new public.business_plan_discounts;\n'
     || E'        v_pol public.billing_discount_policy := public.zella_discount_policy(); v_appr public.discount_approvals;   /* zella_plan_discount_rule */\n');
-  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '5bd8fd46b8c234f4a867bae0ae99d43d',
+  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '675d44f78c6504a6e002f93ff7b0fe23',
     E'  insert into public.business_plan_discounts (business_id, percent_bp, entered_by, idempotency_key)\n'
     || E'  values (p_business_id, p_percent_bp, v_uid, p_idempotency_key) returning * into v_new;\n',
     E'  -- zella_plan_discount_rule (O1, O2): one discount at a time; locked after the first paid plan invoice; above the\n'
@@ -507,10 +507,10 @@ do $$ begin
     || E'  if p_percent_bp > v_pol.approval_above_bp then\n'
     || E'    v_appr := public.zella_discount_approval_request(p_business_id, ''setup'', v_new.id, null, p_percent_bp, null, null, v_uid);\n'
     || E'  end if;\n');
-  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '5bd8fd46b8c234f4a867bae0ae99d43d',
+  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '675d44f78c6504a6e002f93ff7b0fe23',
     E'          jsonb_build_object(''percent_bp'', v_new.percent_bp, ''applies_to'', v_new.applies_to));\n',
     E'          jsonb_build_object(''percent_bp'', v_new.percent_bp, ''applies_to'', v_new.applies_to, ''approval'', v_appr.status));\n');
-  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '5bd8fd46b8c234f4a867bae0ae99d43d',
+  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '675d44f78c6504a6e002f93ff7b0fe23',
     E'  return jsonb_build_object(''result'', ''saved'', ''discount_id'', v_new.id, ''percent_bp'', v_new.percent_bp,\n',
     E'  return jsonb_build_object(''result'', ''saved'', ''discount_id'', v_new.id, ''percent_bp'', v_new.percent_bp,\n'
     || E'                            ''approval'', case when v_appr.id is null then null else jsonb_build_object(''id'', v_appr.id, ''status'', v_appr.status) end,\n');
@@ -703,7 +703,7 @@ grant execute on function public.zella_admin_discount_policy_save(jsonb) to auth
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": "ff9d3148e570fe8fc2b9d414fa778309",
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": "54fa5f69a09e64411cb5896ca4553b73",
     "public.zella_plan_effective_prices(uuid)": "f10aa376982e05f490a9108963a31d5d",
     "public.zella_admin_plan_pricing(uuid)": "2caf72f4690a13261bc3ec125835644a",
     "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": "e1a624906222638dd66caa3b6a6dda04",

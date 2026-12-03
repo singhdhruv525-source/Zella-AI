@@ -8,7 +8,7 @@ begin;
 do $$
 declare s text; d text; v_has boolean := false;
   known constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["5bd8fd46b8c234f4a867bae0ae99d43d", "ff9d3148e570fe8fc2b9d414fa778309"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["675d44f78c6504a6e002f93ff7b0fe23", "54fa5f69a09e64411cb5896ca4553b73"],
     "public.zella_plan_effective_prices(uuid)": ["555895d605d0ee92703c67cc632bc324", "f10aa376982e05f490a9108963a31d5d"],
     "public.zella_admin_plan_pricing(uuid)": ["dd85ce133461e92282e8c607f978d22d", "2caf72f4690a13261bc3ec125835644a"],
     "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "e1a624906222638dd66caa3b6a6dda04"],

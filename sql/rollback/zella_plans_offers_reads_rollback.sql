@@ -6,7 +6,7 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_admin_offers_page(jsonb)": ["4b3a6afd0a57a111027c317e9924ddfb", "7ce2dd7c10705cdf0b8229eda58ec692"],
+    "public.zella_admin_offers_page(jsonb)": ["b45907a3b1ed4eaf4937c131e554315f", "4c57d0773fadb8b1321f4b38d8f96c38"],
     "public.zella_admin_plans_page(jsonb)": ["53f927fbde5f08c5acf7015c5bace588", "1858090d5e5d021dcdeadcb0b3583107"]
   }';
 begin

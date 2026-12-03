@@ -47,7 +47,7 @@ end $$;
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_pricing_immutable_trg()": ["2b79218d73e7d4f23605b73336b7a5b6", "36761562f15321a3eeda9d9d570b2cae"],
+    "public.zella_pricing_immutable_trg()": ["b3d38bce56cfdb3d4ef25a8cc6f68783", "36761562f15321a3eeda9d9d570b2cae"],
     "public.zella_offers_tick(text)": ["b201020bb3cf8ae10964b90e300993dd", "4d46fdda4548d70e1445c7d0b5e3c46b"]
   }';
   owned constant text[] := array['public.zella_admin_pricing_draft_create(text)', 'public.zella_admin_pricing_draft_save(text,jsonb)',
@@ -70,10 +70,10 @@ begin
     raise exception 'VERSION_MISMATCH: a function this file makes already exists';
   end if;
   -- the trigger function is replaced whole below: archive the original first
-  if md5(pg_get_functiondef('public.zella_pricing_immutable_trg()'::regprocedure)) = '2b79218d73e7d4f23605b73336b7a5b6' then
+  if md5(pg_get_functiondef('public.zella_pricing_immutable_trg()'::regprocedure)) = 'b3d38bce56cfdb3d4ef25a8cc6f68783' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_pricing_versions', 'public.zella_pricing_immutable_trg()', pg_get_functiondef('public.zella_pricing_immutable_trg()'::regprocedure),
-            '2b79218d73e7d4f23605b73336b7a5b6') on conflict (migration, signature) do nothing;
+            'b3d38bce56cfdb3d4ef25a8cc6f68783') on conflict (migration, signature) do nothing;
   end if;
 end $$;
 
