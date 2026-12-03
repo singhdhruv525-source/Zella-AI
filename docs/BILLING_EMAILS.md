@@ -18,7 +18,7 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
 
 | Choice | What happens at each renewal | Where they can pay |
 |---|---|---|
-| **Auto-debit on** (default) | a payment on the saved card is attempted automatically on the renewal date; the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
+| **Auto-debit on** (default) | a payment on the saved card is attempted automatically after the plan renews (Stripe can take about an hour, so no charge date or time is promised); the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
 | **Auto-debit off** | an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
 
 - The switch is in **Settings › Billing › Payment method**; only the owner (or a billing admin) can change it, and the
@@ -40,7 +40,7 @@ can turn it off in Settings › Billing › Emails).
 | # | Email | When it is sent | Main content | M/O |
 |---|---|---|---|---|
 | A1 | Welcome — payment received | first invoice paid | plan, amount, period, invoice PDF, what happens next | M |
-| A2 | Trial started | card saved, trial begins | trial end date, amount and date of the first charge, how to cancel | M |
+| A2 | Trial started | card saved, trial begins | trial end date, amount of the first charge (a payment is attempted after the trial ends; no charge date is promised), how to cancel | M |
 | A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "your trial ends on <date and time>. After that we'll try to charge card ending 4242 $X" (the trial end is exact; Stripe attempts the payment after it, so no charge time is promised and a payment that fails is never called charged); **payment needed**: no working card → "add a card" link | M |
 | A4 | Trial converted — paid | first charge after the trial succeeds | same as the Paid email (C3) | M |
 | A5 | Trial ended without payment | trial end with no working card | service paused, "add a card to continue" | M |
@@ -60,7 +60,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card a payment will be attempted on after the date shown; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |

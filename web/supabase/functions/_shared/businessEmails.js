@@ -219,7 +219,7 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", subject: `Invoice ${d.invoice}: ${d.total}`, heading: "Your invoice is ready",
-    intro: [`We will charge card ending ${d.card} on ${d.date}.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
+    intro: [`We'll try to charge card ending ${d.card} after ${d.date}.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
     button: ["View invoice", L(d, "/settings/billing")], secondary: [["Download PDF", L(d, "/settings/billing")]] })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", subject: `Receipt: ${d.packPrice}`, heading: "Here's your receipt",
@@ -351,7 +351,7 @@ export const EMAILS = [
 
   e("H1", "billing_h", "Automatic payment changed", "automatic payment is switched on or off", M, (d) => ({
     tone: "info", subject: d.autoPayOn ? "Automatic payment was switched on" : "Automatic payment was switched off", heading: d.autoPayOn ? "Automatic payment is on" : "Automatic payment is off",
-    intro: [d.autoPayOn ? `From your next renewal, we will charge the card ending ${d.card} automatically.` : `From your next renewal, we will email the invoice and you pay it by ${d.dueDate}.`], facts: [["Changed by", d.changedBy], ["When", d.time]] })),
+    intro: [d.autoPayOn ? `From your next renewal, we'll try to charge the card ending ${d.card} automatically.` : `From your next renewal, we will email the invoice and you pay it by ${d.dueDate}.`], facts: [["Changed by", d.changedBy], ["When", d.time]] })),
   e("H2", "billing_h", "Card updated", "the saved card is added, replaced or removed", M, (d) => ({
     tone: "info", subject: "Your card was updated", heading: "Card updated",
     facts: [["New card", `ending ${d.card}`], ["Changed by", d.changedBy], ["When", d.time]] })),
