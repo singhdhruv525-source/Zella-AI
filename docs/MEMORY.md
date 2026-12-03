@@ -213,6 +213,13 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Launch 22 industries with the launch gate (owner decision L7, 2 Dec 2026):** when the industry launch gate
+  (`sql/zella_industry_launch_gate.sql`) is applied, every industry is launched except the six regulated ones (BIZ-8):
+  legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until
+  HIPAA is solved. 22 of the 28 industries are launched, by stable key, once (a rerun launches nothing, so an industry
+  added later waits for a person's decision), each audited `industry.status_changed`, never over a launch state a
+  person set; the rollback undoes exactly those launches. A business in a pilot industry needs the pilot flag, set by
+  a platform admin (`platform.configure`, two step sign in, a reason, audited). Built, not applied (PR #175).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the

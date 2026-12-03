@@ -3,7 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
-import { alertTotal, bellCount, countBadge } from "./admin/honestNumbers.js";
+import { alertTotal, bellCount, bellPanelState, countBadge } from "./admin/honestNumbers.js";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -25,20 +25,20 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);   // never shown as "all calm" when alerts couldn't be read
   const [counts, setCounts] = useState(null);   // exact open counts from count queries; the list shows at most 40
+  const refresh = useRef(0);   // the latest refresh: only its counts are used
+  const [listGen, setListGen] = useState(0);   // the refresh that read the list shown
+  const retries = useRef(0);   // reads again after "updating", a few times, then the 30 second timer
   const seen = useRef(null);
   const box = useRef(null);
   const bell = useRef(null);
   const dialog = useRef(null);
 
   async function load() {
+    const gen = ++refresh.current;
     const { data, error: e } = await supabase.from("platform_alerts").select("id, kind, severity, title, detail, occurrences, last_seen_at, business_id")
       .eq("status", "open").order("last_seen_at", { ascending: false }).limit(LIST_LIMIT);
+    if (gen !== refresh.current) return;   // a newer refresh has started
     if (e) { setLoadFailed(true); return; }   // keep the last list we had
-    // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
-    const count = (q) => q.then((r) => r, (err) => ({ error: err }));
-    const base = () => supabase.from("platform_alerts").select("id", { count: "exact", head: true }).eq("status", "open");
-    const [all, loudRes, urgentRes] = await Promise.all([count(base()), count(base().neq("severity", "info")), count(base().eq("severity", "urgent"))]);
-    setCounts({ all, loud: loudRes, urgent: urgentRes });
     setLoadFailed(false);
     const list = (data ?? []).sort((a, b) => (RANK[a.severity] ?? 3) - (RANK[b.severity] ?? 3) || new Date(b.last_seen_at) - new Date(a.last_seen_at));
     if (seen.current) {
@@ -51,7 +51,15 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
       }
     }
     seen.current = new Set(list.map((a) => a.id));
-    setRows(list);
+    setListGen(gen);
+    setRows(list);   // the list shows now; the counts follow and never hold it back
+    // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
+    const count = (q) => q.then((r) => r, (err) => ({ error: err }));
+    const base = () => supabase.from("platform_alerts").select("id", { count: "exact", head: true }).eq("status", "open");
+    Promise.all([count(base()), count(base().neq("severity", "info")), count(base().eq("severity", "urgent"))]).then(([all, loudRes, urgentRes]) => {
+      if (gen !== refresh.current) return;   // counts of an older refresh never replace a newer one's
+      setCounts({ gen, all, loud: loudRes, urgent: urgentRes });
+    });
   }
   useEffect(() => {
     unlockAlerts();
@@ -83,6 +91,14 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   }
 
   const list = rows ?? [];
+  // the panel uses the counts of the refresh that read this list; the badge keeps the latest counts it has
+  const panel = bellPanelState({ loaded: rows !== null, loadFailed, shown: list.length, counts: counts && counts.gen === listGen ? counts : null });
+  useEffect(() => {
+    if (panel !== "updating") { retries.current = 0; return; }
+    if (retries.current >= 3) return;   // still out of step: the 30 second refresh takes over
+    retries.current += 1;
+    load();
+  }, [panel, counts]);
   const full = list.length >= LIST_LIMIT;   // a full list may not be every open alert
   const loudTotal = alertTotal(counts?.loud, list.filter((a) => a.severity !== "info").length, full);
   const loud = loudTotal.value;
@@ -104,10 +120,17 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
           {error && <p className="owner-bell-error" role="alert">{error}</p>}
           {loadFailed && <p className="owner-bell-error" role="alert">Alerts couldn't be loaded, so this list may be out of date.{" "}
             <button type="button" className="owner-bell-ack" onClick={load}>Try again</button></p>}
-          {rows === null && !loadFailed ? (
+          {panel === "loading" ? (
             <p className="owner-bell-empty">Loading alerts…</p>
-          ) : !list.length && loadFailed ? null : !list.length && !openTotal ? (
+          ) : panel === "failed" ? null : panel === "calm" ? (
             <p className="owner-bell-empty"><Icon name="verified" /> All systems calm. Nothing needs you right now.</p>
+          ) : panel === "updating" ? (
+            <p className="owner-bell-empty" role="status">New alerts are coming in. Updating the list…</p>
+          ) : panel === "checking" ? (
+            <p className="owner-bell-empty" role="status">Checking for alerts…</p>
+          ) : panel === "uncounted" ? (
+            <p className="owner-bell-empty">No alerts in the list, but they couldn't be counted, so a new one may not show yet.{" "}
+              <button type="button" className="owner-bell-ack" onClick={load}>Try again</button></p>
           ) : (
             <ul>
               {list.map((a) => (

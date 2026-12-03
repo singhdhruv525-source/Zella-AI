@@ -46,3 +46,19 @@ export function countBadge(total) {
   if (value > 9) return "9+";
   return total?.atLeast ? `${value}+` : String(value);
 }
+
+// The bell's panel. The list shows as soon as it arrives (the counts never hold it back). An empty list is "calm" only
+// when all three counts (all, loud, urgent) came back exactly zero: a count above zero beside an empty list means an
+// alert opened between the reads ("updating", and the bell reads again); counts still on their way are "checking";
+// a count that failed can't confirm zero ("uncounted"). "failed" when the list couldn't be read and none is shown.
+export function bellPanelState({ loaded, loadFailed, shown, counts }) {
+  if (shown > 0) return "list";
+  if (loadFailed) return "failed";
+  if (!loaded) return "loading";
+  const results = [counts?.all, counts?.loud, counts?.urgent];
+  const exact = (r) => r && !r.error && typeof r.count === "number";
+  if (results.some((r) => exact(r) && r.count > 0)) return "updating";
+  if (results.every((r) => exact(r) && r.count === 0)) return "calm";
+  if (!counts) return "checking";
+  return "uncounted";
+}

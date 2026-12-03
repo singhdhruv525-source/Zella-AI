@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { alertTotal, answerRateNote, countBadge, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+import { alertTotal, answerRateNote, bellPanelState, countBadge, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -69,6 +69,33 @@ test("the bell's badge and the tab keep a lower bound: never an exact looking nu
   assert.match(bell, /tabCount\(countBadge\(/);
   assert.match(bell, /\{badge\}/);
   assert.match(bell, /count unavailable/);
+});
+
+test("the bell's panel: calm only when the list and all three counts are zero; a count above zero beside an empty list is 'updating'", () => {
+  const zero = { count: 0 }, one = { count: 1 }, failed = { error: { message: "x" } };
+  const st = (shown, counts, extra = {}) => bellPanelState({ loaded: true, loadFailed: false, shown, counts, ...extra });
+  assert.equal(bellPanelState({ loaded: false, loadFailed: false, shown: 0, counts: null }), "loading");
+  assert.equal(st(2, null), "list");   // the list shows without waiting for the counts
+  assert.equal(st(0, { all: zero, loud: zero, urgent: zero }), "calm");
+  // the list and the all count were read before an urgent alert opened; the urgent count saw it
+  assert.equal(st(0, { all: zero, loud: one, urgent: one }), "updating");
+  assert.equal(st(0, { all: one, loud: zero, urgent: zero }), "updating");
+  assert.equal(st(0, { all: zero, loud: zero, urgent: one }), "updating");
+  assert.equal(st(0, null), "checking");   // counts still on their way: not calm yet
+  assert.equal(st(0, { all: zero, loud: zero, urgent: failed }), "uncounted");   // can't confirm zero: not calm
+  assert.equal(st(0, { all: zero, loud: zero, urgent: failed }, { loadFailed: true }), "failed");
+  assert.equal(bellPanelState({ loaded: false, loadFailed: true, shown: 0, counts: null }), "failed");
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /bellPanelState\(/);
+  assert.match(bell, /Updating the list/);
+});
+
+test("the bell shows the list before the counts arrive, and only the latest refresh's counts are used", () => {
+  const bell = src("AdminAlertsBell.jsx");
+  const load = bell.slice(bell.indexOf("async function load()"), bell.indexOf("useEffect("));
+  assert.ok(load.indexOf("setRows(list)") > 0 && load.indexOf("setRows(list)") < load.indexOf("Promise.all"), "setRows comes before the counts are awaited");
+  assert.doesNotMatch(load, /await Promise\.all/);
+  assert.match(load, /gen !== refresh\.current/);
 });
 
 test("the tab title shows the label it is given, a lower bound or an unknown count included", async () => {
