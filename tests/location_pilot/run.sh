@@ -57,10 +57,27 @@ industry "$BA" beauty-salon
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while the pilot is on" || bad "rollback not blocked"
 srv "select public.zella_live_switch_off('${U}10', 'locations_pilot_enabled', null, 'OFF', 'Pause the pilot')" > /dev/null
 [ "$(q "select public.zella_location_pilot_on('$BA')")" = f ] && ok "the partner alone switches it off (AA12)" || bad "off"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses with the switch off while a business is still named (that guard alone)" || bad "named guard: $(rollback_err $M)"
 as "${U}07" "select public.zella_location_pilot_set(null, 'Pilot over')" aal2 > /dev/null
 [ "$(q "select count(*) from public.audit_logs where action = 'location.pilot_cleared'")" = 1 ] && ok "clearing the pilot is audited" || bad "clear"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'locations_pilot_enabled'" > /dev/null
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses with the switch on and no business named (that guard alone)" || bad "switch guard: $(rollback_err $M)"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'locations_pilot_enabled'" > /dev/null
+# naming the pilot while an approval is turning the switch on: the name waits for it, then is refused (PILOT_SWITCH_ON)
+( PGAPPNAME=zpl1 "${P[@]}" -c "begin" -c "update public.platform_settings set value = 'true'::jsonb where key = 'locations_pilot_enabled'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zpl1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+R=$(as "${U}07" "select public.zella_location_pilot_set('$BA', 'Pilot again') ->> 'business_id'" aal2)
+wait
+[ "$UP/$R/$(q "select value from public.platform_settings where key = 'locations_pilot_business'")" = "yes/PILOT_SWITCH_ON/null" ] \
+  && ok "a pilot named while the switch is being turned on waits for it, then is refused; no business is named under a live switch" || bad "pilot during switch on: $UP/$R"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'locations_pilot_enabled'; update public.platform_settings set value = 'null'::jsonb where key = 'locations_pilot_business'" > /dev/null
 OLD=$(q "insert into public.live_switch_requests (switch_key, reason, requested_by, expires_at) values ('locations_pilot_enabled', 'Start again', '${U}07', now() + interval '1 day') returning id" | head -1)
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while a request to turn the pilot on can still be approved" || bad "open request: $(rollback_err $M)"
 q "update public.live_switch_requests set created_at = now() - interval '5 days', expires_at = now() - interval '3 days' where id = '$OLD'" > /dev/null
 rollback $M && [ "$(q "select count(*) from public.platform_settings where key like 'locations_pilot%'")" = 0 ] && ok "rollback works once it is off and cleared (an expired request doesn't block it)" || bad "rollback: $(rollback_err $M)"
+# the rollback still runs where the live switch requests table doesn't exist (its query is planned only when it does)
+apply $M || bad "re-apply: $(apply_err $M)"
+q "alter table public.live_switch_requests rename to live_switch_requests_away" > /dev/null
+rollback $M && ok "the rollback runs without the live switch requests table" || bad "rollback without requests table: $(rollback_err $M)"
+q "alter table public.live_switch_requests_away rename to live_switch_requests" > /dev/null
 loc_done

@@ -40,7 +40,7 @@ declare s text; d text; v_has boolean;
     "public.zella_stripe_grant_extra_line(jsonb,jsonb)": "294fb958ef93bb5177a4947f3a3af74a"
   }';
   known constant jsonb := '{
-    "public.zella_location_request_decide(uuid,boolean,text)": ["0ea8dc6dc92c25fe69a033aa8e37eedd", "849731aee701294b6059c45bff90e19f"],
+    "public.zella_location_request_decide(uuid,boolean,text)": ["f1992bdc0af16bbc696cdff71d4066e7", "ef378ee213f5250473b017f55a938c4c"],
     "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "aae29e690f5469f1118b9f83cbe47495"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["c9b70ddd6dfdf324e93d3f2aa79d7ab4", "2fb9b5068310359f6e63b2188a26b961"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["cd6b54170113960f975f2a5a9b9a1006", "fb36544d84d2ebdba043712a3d506212"],

@@ -11,15 +11,20 @@ C=$(q "insert into public.customers (business_id, first_name, phone) values ('$B
 S=$(q "insert into public.staff_members (business_id, name) values ('$B', 'Sam') returning id" | head -1)
 q "insert into public.appointments (business_id, customer_id, title, staff_id, start_time, end_time)
    values ('$B', '$C', 'Rehearsal cut', '$S', date_trunc('day', now()) + interval '3 days 10 hours', date_trunc('day', now()) + interval '3 days 11 hours')" > /dev/null
-rows() { # one hash of the protected customer rows, by fixed columns (the files add columns; the values must stay); fails closed
-  local h; h=$(q "select md5(string_agg(x, '|' order by x)) from (
-    select 'b' || row(id, name, timezone, onboarding_status)::text x from public.businesses
-    union all select 'm' || row(id, business_id, user_id, role, status)::text from public.business_members
-    union all select 'c' || row(id, business_id, first_name, phone)::text from public.customers
-    union all select 's' || row(id, business_id, name)::text from public.staff_members
-    union all select 'a' || row(id, business_id, customer_id, staff_id, title, start_time, end_time, status)::text from public.appointments) r" 2>&1)
+# the protected rows, whole: every column the table had before the files (captured once, below), so a change to any of
+# them shows. After the rollback the tables have exactly those columns again, so this compares complete rows; after an
+# apply it leaves out only the columns the files added. Fails closed.
+ROWTABLES="businesses business_members customers staff_members appointments"
+rows() {
+  local sql="" t h
+  for t in $ROWTABLES; do
+    sql="${sql:+$sql union all }select '$t' || (select jsonb_object_agg(k, v) from jsonb_each(to_jsonb(x)) e(k, v) where k = any (${BASECOLS[$t]}))::text from public.$t x"
+  done
+  h=$(q "select md5(string_agg(r, '|' order by r)) from ($sql) s(r)" 2>&1)
   [[ "$h" =~ ^[0-9a-f]{32}$ ]] && echo "$h" || { echo "$h" > "$ZLOG/snapshot_err"; echo "ROWS_FAILED $(date +%s%N) $RANDOM"; kill -USR1 "$ZMAIN"; }
 }
+declare -A BASECOLS
+for t in $ROWTABLES; do BASECOLS[$t]="'$(q "select array_agg(column_name::text order by column_name)::text from information_schema.columns where table_schema = 'public' and table_name = '$t'")'::text[]"; done
 [ "$(q "select count(*) from public.appointments where business_id = '$B'")" = 1 ] && ok "a customer, a staff member and an appointment exist before the baseline" || bad "seed"
 FILES=("${LOC_FILES[@]}")
 BEFORE=$(snapshot); ROWS=$(rows)

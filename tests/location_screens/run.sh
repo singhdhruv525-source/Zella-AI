@@ -37,6 +37,37 @@ q "insert into public.business_closures (business_id, starts_on, ends_on, label,
 q "update public.locations set status = 'paused', paused_at = now(), pause_reason = 'Repairs' where id = '$LCH'" > /dev/null
 [ "$(oa "$LCH" '2027-01-04 18:00Z' reason)" = paused ] && ok "a paused location is closed now" || bad "paused"
 q "update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LCH'" > /dev/null
+# the fall-back night (New York, 7 Nov 2027): 01:30 happens twice; the next opening is the first 01:30 (EDT, 05:30 UTC),
+# the moment the status check already reads as open, today and from the day before
+LFB=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Night owl', 'active') returning id" | head -1)
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'hours', '[{\"weekday\":0,\"opens\":\"01:30\",\"closes\":\"03:00\"}]')" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 04:45Z' next_open)/$(oa "$LFB" '2027-11-07 03:00Z' next_open)/$(oa "$LFB" '2027-11-07 05:30Z' open)" = "2027-11-07T05:30:00+00:00/2027-11-07T05:30:00+00:00/true" ] \
+  && ok "on the fall-back night the next opening is the first 01:30 (EDT), today and from the evening before" || bad "repeated hour: $(oa "$LFB" '2027-11-07 04:45Z' next_open)/$(oa "$LFB" '2027-11-07 03:00Z' next_open)"
+# hours of 01:30 to 01:40 and the clock at 01:45 EDT: the same day's second 01:30 (EST, 06:30 UTC) is the next opening
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:30\",\"closes\":\"01:40\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:45Z' open)/$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:30Z' open)" = "false/2027-11-07T06:30:00+00:00/true" ] \
+  && ok "at 01:45 EDT, closed, and the next opening is the second 01:30 that same night (EST)" || bad "second occurrence today: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+# hours of 00:30 to 01:30: closed at 01:45 EDT (05:45 UTC); at 06:00 UTC the clock falls back to 01:00 EST, inside the
+# hours again, so that moment is the next opening (not next Sunday); the same for a business short day of those hours
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"00:30\",\"closes\":\"01:30\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:45Z' open)/$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:00Z' open)" = "false/2027-11-07T06:00:00+00:00/true" ] \
+  && ok "hours the fall back returns into: the next opening is the fall-back moment itself" || bad "fall back into hours: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+q "insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('$BA', '2027-11-07', '2027-11-07', 'Short night', '00:30', '01:30')" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:00Z' open)" = "2027-11-07T06:00:00+00:00/true" ] \
+  && ok "and the same for a short day of those hours" || bad "fall back into a short day: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
+q "delete from public.business_closures where business_id = '$BA' and label = 'Short night'" > /dev/null
+# Lord Howe Island falls back 30 minutes (4 Apr 2027, 02:00 to 01:30): 01:40 happens at 14:40 and 15:10 UTC
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'time_zone', '\"Australia/Lord_Howe\"')
+   on conflict (location_id, setting_key) do update set value = excluded.value;
+   update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:40\",\"closes\":\"02:00\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-04-03 14:00Z' next_open)/$(oa "$LFB" '2027-04-03 15:05Z' next_open)" = "2027-04-03T14:40:00+00:00/2027-04-03T15:10:00+00:00" ] \
+  && ok "a 30 minute fall back (Lord Howe): the first 01:40 is the next opening, and after it the second one" || bad "lord howe: $(oa "$LFB" '2027-04-03 14:00Z' next_open)/$(oa "$LFB" '2027-04-03 15:05Z' next_open)"
+q "delete from public.location_settings where location_id = '$LFB'; delete from public.locations where id = '$LFB'" > /dev/null
+# no weekly hours set and closed today only: the next opening is local midnight tomorrow (open all day then)
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BB', '$LB', 'closures', '[{\"starts_on\":\"2027-02-01\",\"ends_on\":\"2027-02-01\",\"label\":\"Moving day\"}]')" > /dev/null
+[ "$(oa "$LB" '2027-02-01 15:00Z' reason)/$(oa "$LB" '2027-02-01 15:00Z' next_open)/$(oa "$LB" '2027-02-02 05:00Z' reason)" = "closed_day/2027-02-02T05:00:00+00:00/no_hours_set" ] \
+  && ok "no weekly hours and closed today: next open is tomorrow's local midnight, when the status check reads it open" || bad "no hours next: $(oa "$LB" '2027-02-01 15:00Z' next_open)"
+q "delete from public.location_settings where location_id = '$LB'" > /dev/null
 
 # ---- waiting by location; rows with no location count for main, and it says so
 q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LCH', now() - interval '5 minutes'), ('$BA', '$LCH', now() - interval '2 hours'),
@@ -55,6 +86,19 @@ SB=$(q "insert into public.staff_members (business_id, name) values ('$BB', 'Bo'
 [ "$(as "${U}03" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])")" = NOT_ALLOWED ] && ok "a manager can't link staff to locations" || bad "manager link"
 [ "$(as "${U}06" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])")" = NOT_ALLOWED ] && ok "another business's owner can't" || bad "cross link"
 [ "$(as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LB']::uuid[])")" = LOCATION_NOT_IN_BUSINESS ] && ok "staff can't be linked to another business's location (TEN-5)" || bad "cross location"
+# a staff link saved while a close is running waits for it (the business lock a close takes), then is refused: no link
+# points at a closed location
+TMPD=$(mktemp -d)
+( PGAPPNAME=zst1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BA' for update" \
+    -c "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$LCH'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zst1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zst2 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}02','role','authenticated','aal','aal1')::text, true)" -c "set local role authenticated" \
+    -c "select public.zella_staff_locations_set('$S2', array['$LCH']::uuid[]) ->> 'changed'" -c "commit" > "$TMPD/s2" 2>&1 ) &
+WAITED=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zst2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done
+wait
+[ "$UP/$WAITED" = yes/yes ] && grep -q LOCATION_NOT_IN_BUSINESS "$TMPD/s2" && [ "$(q "select count(*) from public.staff_locations where staff_id = '$S2'")" = 0 ] \
+  && ok "a staff link saved while the location is closing waits for the close, then is refused (LOCATION_NOT_IN_BUSINESS)" || bad "staff link during close: $UP/$WAITED $(head -3 "$TMPD/s2")"
+rm -rf "$TMPD"; q "update public.locations set status = 'active', closed_at = null, close_reason = null where id = '$LCH'" > /dev/null
 as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])" > /dev/null
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LCH']::uuid[])" > /dev/null
 st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"; }
@@ -69,19 +113,21 @@ st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"
 CHI="(date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago')"
 # last week's calls are worked out on Chicago's clock first (a week back, a minute or two earlier, never before that
 # day's midnight), then turned into UTC: the same steps as the card's window, so they stay inside it across a clock change
-WK() { echo "(greatest(($1 at time zone 'America/Chicago') - interval '7 days' - interval '$2 minutes', (($1 at time zone 'America/Chicago')::date - 7)::timestamp) at time zone 'America/Chicago')"; }
+# the window's two ends first (local times that exist, turned into instants), then the fixture a minute or two before the
+# end in UTC: never a local time the spring-forward gap skips
+WK() { echo "greatest(((($1 at time zone 'America/Chicago') - interval '7 days') at time zone 'America/Chicago') - interval '$2 minutes', (($1 at time zone 'America/Chicago')::date - 7)::timestamp at time zone 'America/Chicago')"; }
 q "set timezone = 'UTC'; insert into public.calls (business_id, direction, location_id, created_at) values ('$BA', 'inbound', '$LCH', greatest(now() - interval '1 minute', $CHI)),
    ('$BA', 'inbound', '$LCH', $(WK 'now()' 1)),
    ('$BA', 'inbound', '$LCH', $(WK 'now()' 2)),
    ('$BA', 'inbound', '$LCH', $CHI - interval '1 minute')" > /dev/null
 # the same steps at fixed moments: just after midnight, and the weeks of both 2027 clock changes (window as the card has it)
-[ "$(q "select count(*) from (values (timestamptz '2027-03-21 00:00:30-05'), (timestamptz '2027-03-14 03:00:30-05'), (timestamptz '2027-03-14 00:00:30-06'),
+[ "$(q "select count(*) from (values (timestamptz '2027-03-21 00:00:30-05'), (timestamptz '2027-03-21 03:00:30-05'), (timestamptz '2027-03-14 03:00:30-05'), (timestamptz '2027-03-14 00:00:30-06'),
        (timestamptz '2027-11-14 00:00:30-06'), (timestamptz '2027-11-07 01:30:00-06'), (timestamptz '2027-06-02 12:00:00-05')) t(at),
        lateral (select $(WK 't.at' 1) f1, $(WK 't.at' 2) f2,
                        ((t.at at time zone 'America/Chicago')::date - 7)::timestamp at time zone 'America/Chicago' w0,
                        ((t.at at time zone 'America/Chicago') - interval '7 days') at time zone 'America/Chicago' w1) x
-     where x.f1 >= x.w0 and x.f1 < x.w1 and x.f2 >= x.w0 and x.f2 < x.w1")" = 6 ] \
-  && ok "last week's fixtures land inside the card's window just after midnight and across both clock changes (6 of 6)" || bad "fixture window"
+     where x.f1 >= x.w0 and x.f1 < x.w1 and x.f2 >= x.w0 and x.f2 < x.w1")" = 7 ] \
+  && ok "last week's fixtures land inside the card's window just after midnight and across both clock changes (7 of 7)" || bad "fixture window"
 c() { as "${U}01" "select public.zella_location_card('$LCH') -> 'calls_today' ->> '$1'"; }
 [ "$(c today)/$(c same_day_last_week)/$(c time_zone)" = "2/2/America/Chicago" ] && ok "calls today in Chicago's day (2, with the escalated one) against 2 on the same weekday last week, up to the same time" || bad "calls $(c today)/$(c same_day_last_week)"
 

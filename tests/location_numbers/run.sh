@@ -87,5 +87,56 @@ srv "select public.zella_location_test_call_result('$TC5', true)" > /dev/null
 [ "$(q "select status || '/' || e164 from public.location_number_choices where location_id = '$LUP'")" = "forward_verified/+15555550145" ] \
   && ok "its passing result verifies exactly that forwarding" || bad "revision verify: $(q "select status || '/' || e164 from public.location_number_choices where location_id = '$LUP'")"
 rm -rf "$TMPD"
+[ "$(as "${U}01" "select public.zella_location_number_choose('$LUP', null)")" = BAD_CHOICE ] && ok "no mode is refused (BAD_CHOICE) before anything is written" || bad "null mode"
+# go-live waits for a number choice change still in flight: a location ready in every step, whose verified forwarding is
+# being changed (to forward_unverified) at that moment, is refused NOT_READY after the wait and stays setting up
+AG=$(q "insert into public.ai_agents (business_id, name, agent_type, is_default) values ('$BA', 'Receptionist', 'receptionist', true) returning id" | head -1)
+q "insert into public.ai_agent_configs (agent_id, business_id, knowledge_base) values ('$AG', '$BA', '{\"services\":[{\"name\":\"Haircut\"}]}')" > /dev/null
+q "insert into public.business_hours (business_id, weekday, opens, closes) values ('$BA', 1, '09:00', '17:00')" > /dev/null
+q "create table if not exists public.texting_registrations (business_id uuid primary key, status text not null); insert into public.texting_registrations values ('$BA', 'approved')" > /dev/null
+LGL=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Ready Point', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LGL', 'forward', '+15555550181')" > /dev/null
+NGL=$(q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550182', 'active', '$LGL') returning id" | head -1)
+for kv in "transfers|{\"transfer_number\":\"+15555550199\"}" "greeting|\"Thank you for calling Ready Point.\"" "services|[\"Haircut\"]" "knowledge|[{\"question\":\"Where do I park?\",\"answer\":\"Out front.\"}]"; do
+  as "${U}02" "select public.zella_location_setting_set('$LGL', '${kv%%|*}', '${kv#*|}')" > /dev/null
+done
+TGL=$(q "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) values ('$BA', '$LGL', '$NGL', 'Setup check', '${U}09') returning id" | head -1)
+srv "select public.zella_location_test_call_result('$TGL', true)" > /dev/null
+as "${U}01" "select public.zella_location_signoff('$LGL')" > /dev/null
+RDY=$(as "${U}01" "select (public.zella_location_go_live_state('$LGL') ->> 'ready') || '/' || coalesce(public.zella_location_go_live_state('$LGL') ->> 'next', '')")
+[ "$RDY" = "true/" ] && ok "a forwarding verified by its own test call leaves the location ready in every step (the verification is not a new revision)" || bad "ready location: $RDY $(as "${U}01" "select public.zella_location_go_live_state('$LGL') -> 'steps'")"
+TMPD=$(mktemp -d)
+( PGAPPNAME=zgl1 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true)" -c "set local role authenticated" \
+    -c "select public.zella_location_number_choose('$LGL', 'forward', '+15555550183') ->> 'status'" -c "reset role" -c "select pg_sleep(3)" -c "commit" > "$TMPD/g1" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zgl1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zgl2 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true)" -c "set local role authenticated" \
+    -c "select public.zella_location_go_live('$LGL')" -c "commit" > "$TMPD/g2" 2>&1 ) &
+WAITED=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zgl2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done
+wait
+[ "$UP/$WAITED" = yes/yes ] && grep -q forward_unverified "$TMPD/g1" && grep -q NOT_READY "$TMPD/g2" && [ "$(q "select status from public.locations where id = '$LGL'")" = setting_up ] \
+  && ok "go-live of a ready location waits for a forwarding change in flight, then refuses NOT_READY; it stays setting up" || bad "go-live during choice change: $UP/$WAITED $(grep -m1 ERROR "$TMPD/g2") $(q "select status from public.locations where id = '$LGL'")"
+rm -rf "$TMPD"
+# a new number chosen after a verified forwarding: the number and test call steps wait for the new number and its own test
+as "${U}01" "select public.zella_location_number_choose('$LUP', 'new')" > /dev/null
+ts() { as "${U}01" "select public.zella_location_go_live_state('$LUP') -> 'steps' -> 8 ->> '$1'"; }
+[ "$(gs state)/$(gs detail)/$(ts state)/$(ts detail)" = "to_do/waiting_for_order/to_do/stale" ] \
+  && ok "after switching to a new number, the old number and its passed test no longer count (number and test call steps to do)" || bad "pending new: $(gs state)/$(gs detail)/$(ts state)/$(ts detail)"
+# the same key again (a lost reply) returns the order placed, never an error
+LRT=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Retry', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LRT', 'new')" > /dev/null
+K=$(q "select gen_random_uuid()")
+OR1=$(as "${U}09" "select public.zella_location_number_order('$LRT', '+15555550176', 'Retry number', '$K') ->> 'number_order_id'" aal2)
+OR2=$(as "${U}09" "select public.zella_location_number_order('$LRT', '+15555550176', 'Retry number', '$K')" aal2)
+echo "$OR2" | grep -q "\"number_order_id\": \"$OR1\"" && echo "$OR2" | grep -q '"repeated": true' && [ "$(q "select count(*) from public.number_orders where e164 = '+15555550176'")" = 1 ] \
+  && ok "the same person and key again returns the original order (repeated), with no second order" || bad "same key retry: $OR2"
+[ "$(as "${U}09" "select public.zella_location_number_order('$LRT', '+15555550176', 'Retry number', gen_random_uuid())" aal2)" = NUMBER_ALREADY_ORDERED ] && ok "a different key is still refused while that order is open" || bad "other key"
+# an ordered number that arrives after its location closed goes to the main location, never the closed one
+LQ=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Quay', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LQ', 'new')" > /dev/null
+O4=$(as "${U}09" "select public.zella_location_number_order('$LQ', '+15555550177', 'Quay number', gen_random_uuid()) ->> 'number_order_id'" aal2)
+q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$LQ'" > /dev/null
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550177', 'active')" > /dev/null
+[ "$(q "select l.is_main from public.business_phone_numbers n join public.locations l on l.id = n.location_id where n.e164 = '+15555550177'")" = t ] \
+  && ok "a number ordered for a location that closed before it arrived lands at the main location" || bad "closed arrival: $(q "select location_id from public.business_phone_numbers where e164 = '+15555550177'")"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a choice is recorded (DB-4)" || bad "rollback not blocked"
 loc_done

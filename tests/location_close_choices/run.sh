@@ -35,6 +35,10 @@ echo "$P1" | grep -q '"clash": "target_closed_then"' && echo "$P1" | grep -q '"o
 [ "$(as "${U}06" "select public.zella_location_close_preview('$LK', '$LA')")" = NOT_ALLOWED ] && ok "another business can't" || bad "cross preview"
 [ "$(as "${U}01" "select public.zella_location_close_move('$LK', '$LB', false, 'Lease ended')")" = LOCATION_NOT_IN_BUSINESS ] && ok "bookings can't move to another business's location (TEN-5)" || bad "cross target"
 [ "$(as "${U}02" "select public.zella_location_close_move('$LK', '$LA', false, 'Lease ended')")" = NOT_ALLOWED ] && ok "a business admin can't move them (the owner closes, LO9)" || bad "admin move"
+# platform admins: businesses.view reads the preview but can't move; businesses.manage moves only with a reason (LO9)
+[ "$(as "${U}08" "select public.zella_location_close_preview('$LK', '$LA') ->> 'location_id'" aal2)" = "$LK" ] && ok "a support admin (businesses.view) reads the preview" || bad "support preview"
+[ "$(as "${U}08" "select public.zella_location_close_move('$LK', '$LA', false, 'Owner asked')" aal2)" = NOT_ALLOWED ] && ok "a support admin can't move bookings (view only)" || bad "support move"
+[ "$(as "${U}09" "select public.zella_location_close_move('$LK', '$LA', false, null)" aal2)" = REASON_REQUIRED ] && ok "a platform admin with businesses.manage is refused without a reason" || bad "platform move no reason"
 # Lakeside becomes the main location while the move waits for the business lock: the move reads it again under the lock and refuses
 TMPD=$(mktemp -d)
 ( PGAPPNAME=zmain1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BA' for update" \
@@ -59,18 +63,43 @@ echo "$R" | grep -q '"moved": 1' && echo "$R" | grep -q '"left": 1' && echo "$R"
 [ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended')")" = FUTURE_BOOKINGS ] && ok "the close is still refused while a clash is left" || bad "close refused"
 MM=$(q "select id from public.business_members where business_id = '$BA' and user_id = '${U}03'")
 q "insert into public.member_locations (business_id, member_id, location_id) values ('$BA', '$MM', '$LK')" > /dev/null   # the manager works only at Lakeside
-R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")
+# cancelling is bound to the clashes the preview showed: a different or missing list cancels nothing (CLASHES_CHANGED)
+[ "$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', '{}'::uuid[])")/$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")/$(q "select status from public.appointments where id = '$A2'")" = "CLASHES_CHANGED/CLASHES_CHANGED/scheduled" ] \
+  && ok "canceling with a clash list that isn't the current one, or none, is refused (CLASHES_CHANGED); nothing is canceled" || bad "clash binding"
+R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', array['$A2']::uuid[])")
 echo "$R" | grep -q '"cancelled": 1' && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
 echo "$R" | grep -q '"ready_to_close": false' && echo "$R" | grep -q '"members_only_here": 1' \
   && ok "not ready to close while someone works only there (the same blocker the close checks, MEMBERS_ONLY_HERE)" || bad "ready with member: $R"
 q "delete from public.member_locations where member_id = '$MM'" > /dev/null
 [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$A2' and kind = 'cancellation_confirmation' and status = 'pending'")" = 1 ] && ok "its cancellation notice is queued by the existing booking path" || bad "cancel queued"
+# staff linked only here block the close (no links would mean every location, so their last link isn't removed for them)
+SK=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Kim') returning id" | head -1)
+q "insert into public.staff_locations (business_id, staff_id, location_id) values ('$BA', '$SK', '$LK')" > /dev/null
+[ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended')")/$(q "select status from public.locations where id = '$LK'")" = "STAFF_ONLY_HERE/active" ] \
+  && ok "a staff member linked only to the closing location blocks the close (STAFF_ONLY_HERE)" || bad "staff only here"
+as "${U}01" "select public.zella_staff_locations_set('$SK', array['$LK','$LA']::uuid[])" > /dev/null
 [ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended') ->> 'result'")" = closed ] && ok "now the owner can close the location" || bad "close"
+# a callback made later from a call at the closed location goes to the main location, never the closed one
+CL=$(q "insert into public.calls (business_id, direction, location_id) values ('$BA', 'inbound', '$LK') returning id" | head -1)
+[ "$(q "insert into public.callbacks (business_id, call_id, due_at) values ('$BA', '$CL', now()) returning location_id" | head -1)/$(q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LK', now()) returning location_id" | head -1)" = "$LA/$LA" ] \
+  && ok "a new callback for a call at the closed location, or named there, is stored at the main location" || bad "callback at closed location"
+# a main change and a close of the old main in one transaction, while a callback with no location is being added: the
+# callback waits for them (the business row), then goes to the new main, never the closed old one
+BF=$(mkbiz 'Test Swap Salon'); FM=$(q "select id from public.locations where business_id = '$BF'")
+FX=$(q "insert into public.locations (business_id, name, status) values ('$BF', 'Harborside', 'active') returning id" | head -1)
+TMPD=$(mktemp -d)
+( PGAPPNAME=zsw1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BF' for update" \
+    -c "update public.locations set is_main = false where id = '$FM'" -c "update public.locations set is_main = true where id = '$FX'" \
+    -c "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$FM'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+CBX=$(q "insert into public.callbacks (business_id, due_at) values ('$BF', now()) returning location_id" | head -1)
+wait; rm -rf "$TMPD"
+[ "$UP" = yes ] && [ "$CBX" = "$FX" ] && ok "a callback added while the main changes and the old main closes waits, then is stored at the new main" || bad "callback during main change and close: $UP/$CBX (old main $FM, new $FX)"
 [ "$(q "select count(*) from public.location_close_moves where location_id = '$LK'")/$(q "select count(*) from public.audit_logs where action = 'location.close_prepared'")" = "2/2" ] && ok "each step is recorded and audited" || bad "records"
 
 # ---- a regulated business: drafts only (COM-5)
 B1=$(book "$BD" "$CD" Fits 0 "$DK"); B2=$(book "$BD" "$CD" Late 11 "$DK")
-R=$(as "${U}11" "select public.zella_location_close_move('$DK', '$DA', true, 'Lease ended')")
+R=$(as "${U}11" "select public.zella_location_close_move('$DK', '$DA', true, 'Lease ended', array['$B2']::uuid[])")
 echo "$R" | grep -q '"drafts": 2' && echo "$R" | grep -q '"messages_queued": 0' && ok "dental: the move and the cancellation become 2 drafts, 0 queued" || bad "regulated: $R"
 [ "$(q "select count(*) from public.followup_tasks where appointment_id in ('$B1','$B2') and status = 'pending' and kind in ('record_status_update','cancellation_confirmation')")" = 0 ] \
   && [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$B2' and outcome = 'draft_instead' and status = 'cancelled'")" = 1 ] \
@@ -116,4 +145,15 @@ q "insert into public.appointments (business_id, title, start_time, end_time, lo
 [ "$(as "${U}05" "select public.zella_location_close_preview('$CK', '$CM') ->> 'complete'")/$(as "${U}05" "select public.zella_location_close_move('$CK', '$CM', true, 'Lease ended')")" = "false/TOO_MANY_TO_PREVIEW" ] \
   && [ "$(q "select count(*) from public.appointments where business_id = '$BC' and status = 'cancelled'")" = 0 ] \
   && ok "over 500 bookings: the preview says it is incomplete and cancelling unseen bookings is refused" || bad "preview cap"
+R=$(as "${U}09" "select public.zella_location_close_move('$CK', '$CM', false, 'Owner asked by phone') ->> 'moved'" aal2)
+[ -n "$R" ] && [ "$R" -gt 0 ] && ok "a platform admin with businesses.manage moves them with a reason ($R moved)" || bad "platform move: $R"
+# a target with no hours set is open until local midnight, then checked again: a closed day after midnight refuses the move
+BE=$(mkbiz 'Test Open Late'); industry "$BE" beauty-salon
+EM=$(q "select id from public.locations where business_id = '$BE'"); EK=$(q "insert into public.locations (business_id, name, status) values ('$BE', 'Night', 'active') returning id" | head -1)
+q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('$BE', '2027-03-11', '2027-03-11', 'Closed day')" > /dev/null
+N1=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BE', 'Past midnight', timestamptz '2027-03-10 23:30-05', timestamptz '2027-03-11 00:30-05', '$EK') returning id" | head -1)
+F1=$(q "select coalesce(public.zella_location_fit('$N1', '$EM'), 'fits')"); q "delete from public.appointments where id = '$N1'" > /dev/null
+N2=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BE', 'To midnight', timestamptz '2027-03-10 23:00-05', timestamptz '2027-03-11 00:00-05', '$EK') returning id" | head -1)
+[ "$F1/$(q "select coalesce(public.zella_location_fit('$N2', '$EM'), 'fits')")" = "target_closed_then/fits" ] \
+  && ok "no hours set: 23:30 to 00:30 into a closed day doesn't fit; 23:00 to midnight fits" || bad "no hours past midnight: $F1"
 loc_done
