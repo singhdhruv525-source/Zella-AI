@@ -13,7 +13,8 @@
 --      still the losing business's. The number moves to the new business PAUSED: callers get that business's fallback
 --      (AP3) until someone links it to its receptionist and activates it. Nothing here calls a provider.
 --   5. zella_number_move_cancel(actor, move, reason): the person who prepared it, the owner or the partner, before it
---      completes. zella_number_moves(actor, limit): the list (businesses.view), numbers masked to the last 4 digits.
+--      completes (no actor: NOT_ALLOWED). zella_number_moves(actor, limit): the list (businesses.view), numbers masked to
+--      the last 4 digits, with can_decide, can_complete and can_cancel.
 -- Every step writes audit_logs on both businesses (telephony.number_move_*). No override of the 24 hour hold is built.
 -- Who can do what after it: telephony admins prepare; only the owner or the partner approve and complete.
 -- Every function here is new: absent or exactly this file's version, otherwise VERSION_MISMATCH. Safe to run twice.
@@ -28,8 +29,8 @@ declare
     "public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)": "de7d699899131b925a2e059fb3d79085",
     "public.zella_number_move_decide(uuid,uuid,boolean,text)": "f0b58a53785cc40253ac91bd7f623bea",
     "public.zella_number_move_complete(uuid,uuid)": "4ab99e2a8595d85c62a4e8b8200205d1",
-    "public.zella_number_move_cancel(uuid,uuid,text)": "ca36de5706cd5db9edd147aac3ee8430",
-    "public.zella_number_moves(uuid,integer)": "f20edd7a8b2c725b1fcfc9c3026bf5e3"
+    "public.zella_number_move_cancel(uuid,uuid,text)": "851e1ab7609fa0667be40da550e68b6e",
+    "public.zella_number_moves(uuid,integer)": "fc95c167e36a38cdbd6af19a047074c6"
   }';
 begin
   if to_regprocedure('public.zella_platform_is_approver(uuid)') is null or to_regclass('public.number_orders') is null then
@@ -144,6 +145,7 @@ create or replace function public.zella_number_move_cancel(p_actor uuid, p_id uu
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare m public.number_moves; v_reason text;
 begin
+  if p_actor is null then raise exception 'NOT_ALLOWED'; end if;   -- fails closed: with no actor the check below would be null
   select * into m from public.number_moves where id = p_id for update;
   if m.id is null then raise exception 'NOT_FOUND'; end if;
   if m.prepared_by <> p_actor and not public.zella_platform_is_approver(p_actor) then raise exception 'NOT_ALLOWED'; end if;
@@ -169,7 +171,8 @@ begin
       'decided_by_email', (select u.email from auth.users u where u.id = m.decided_by), 'decision_reason', m.decision_reason,
       'hold_until', m.hold_until, 'completed_at', m.completed_at, 'created_at', m.created_at,
       'can_decide', v_approver and m.status = 'prepared' and m.prepared_by <> p_actor,
-      'can_complete', v_approver and m.status = 'approved' and m.hold_until <= now()) order by m.created_at desc)
+      'can_complete', v_approver and m.status = 'approved' and m.hold_until <= now(),
+      'can_cancel', m.status in ('prepared', 'approved') and (m.prepared_by = p_actor or v_approver)) order by m.created_at desc)
     from (select * from public.number_moves order by created_at desc limit least(greatest(coalesce(p_limit, 50), 1), 200)) m
     join public.businesses fb on fb.id = m.from_business join public.businesses tb on tb.id = m.to_business), '[]'::jsonb);
 end $$;

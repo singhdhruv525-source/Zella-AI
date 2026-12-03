@@ -6,6 +6,7 @@
 import { LIVE_SWITCHES } from "../copy/liveSwitches.js";
 import { settingLabel } from "../copy/settingLabels.js";
 import { humanize } from "../copy/labels.js";
+import { decideOutcome, failureNote, listOrNull } from "../copy/secondPerson.js";
 import { formatCount, formatMonthDay } from "../lib/format.js";
 
 // ---------- views and addresses ----------
@@ -191,6 +192,14 @@ export function numberPanelActions(row, { manage }) {
     { key: "release", label: "Release", disabled: row?.status === "paused" ? "" : "Pause the number first, then release it." }];
 }
 
+// zella_number_move_cancel: the person who prepared it, the owner or the partner, while it is prepared or approved. A
+// stale approved move (the number changed hands) can then be cleared instead of blocking new moves (MOVE_OPEN).
+export function moveCanCancel(m, { approver = false, email = "" } = {}) {
+  if (m?.status !== "prepared" && m?.status !== "approved") return false;
+  if (typeof m.can_cancel === "boolean") return m.can_cancel;
+  return Boolean(approver) || (Boolean(email) && m.prepared_by_email === email);
+}
+
 // ---------- Receptionists ----------
 export function receptionistStatus(a, available = true) {
   if (!available || typeof a?.live !== "boolean") return { word: "Unknown", tone: "grey" };
@@ -240,6 +249,35 @@ export function switchGroups(d) {
   groups.push({ title: "Other", rows: d.switches.filter((s) => !used.has(s.key)).map(row) });
   return groups.filter((g) => g.rows.length);
 }
+// The count line over the switches: null when the answer has no switch list (shown as an error, never as 0 switches);
+// waiting is null when the answer has no request list.
+export function switchSummary(d) {
+  if (!d || !Array.isArray(d.switches)) return null;
+  const on = d.switches.filter((s) => s?.on === true).length;
+  return { listed: d.switches.length, on, off: d.switches.length - on,
+    waiting: Array.isArray(d.requests) ? d.requests.filter((r) => r?.status === "requested").length : null };
+}
+// The lists beside the switches, each as the server sent it or null when it is missing: a missing list is shown as
+// unavailable, never as "nobody asked", "nothing waiting" or "full service" (UX-1).
+export function switchLists(d) {
+  return { asks: listOrNull(d, "stop_asks"), messageOnly: listOrNull(d, "message_only"), requests: listOrNull(d, "requests") };
+}
+// What a decision on a waiting switch request did, from the server's answer (decideOutcome, one source for the words).
+// A first yes waits for the other approver; an answer this page doesn't know is never reported as done (NN-11).
+export function switchDecideWords(r, approve) {
+  if (!approve && r?.status === "rejected") return "Declined. Nothing was changed.";
+  return decideOutcome(r);
+}
+// What an ask to stop did: the server says when someone had already asked, and both are alerted again.
+export function askStopWords(r) {
+  return r?.repeated ? "Someone had already asked. Yours is recorded too, and the owner and the partner were alerted again. Nothing has stopped yet."
+    : "Sent to the owner and the partner. Nothing has stopped yet.";
+}
+// A failed cancel is an error, and says "Nothing was changed" only for a server refusal (failureNote, UX-10).
+export function cancelFailWords(e) {
+  return `${e?.message || "The request couldn't be canceled."} ${failureNote(e)}`;
+}
+
 // "Stop something": the first switch that is on and that this person can turn off or ask to stop.
 export function stopTarget(d) {
   if (!d?.can_turn_off && !d?.can_ask_stop) return null;
@@ -266,10 +304,12 @@ export function emergencyCounts(e) {
 
 export const VERDICTS = [["right", "Right"], ["wrong_fact", "Wrong fact"], ["should_take_message", "Should have taken a message"], ["other", "Other"]];
 const VERDICT_LINE = { right: "right", wrong_fact: "wrong fact", should_take_message: "should have taken a message", other: "other" };
+// A missing count is "Not available", never "0 of 0"; without verdict counts (call_samples) no detail line is made up.
 export function sampleTile(s) {
-  const total = Number(s?.total ?? 0), reviewed = Number(s?.reviewed ?? 0);
+  if (!isNum(s?.total)) return { value: null, bar: null, line: "" };
+  const total = s.total, reviewed = Number(s?.reviewed ?? 0);
   const parts = VERDICTS.map(([k]) => [k, s?.by_verdict?.[k]]).filter(([, v]) => v).map(([k, v]) => `${n(v)} ${VERDICT_LINE[k]}`);
-  return { value: `${n(reviewed)} of ${n(total)}`, bar: total ? reviewed / total : 0, line: parts.length ? parts.join(", ") : "No samples this week yet" };
+  return { value: `${n(reviewed)} of ${n(total)}`, bar: total ? reviewed / total : 0, line: !total ? "No samples this week yet" : parts.join(", ") };
 }
 export function gapBars(rows) {
   const list = Array.isArray(rows) ? rows : [];
@@ -290,6 +330,7 @@ export function callResult(row) {
   return { word: "In progress", tone: "grey" };
 }
 export const CALL_FILTERS = [["all", "All"], ["completed", "Answered"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
+export const periodWords = (days) => (days === 1 ? "last 24 hours" : `last ${n(days)} days`);
 export function callFilterArgs(key) {
   return {
     p_status: key === "completed" || key === "missed" ? key : null,
@@ -300,11 +341,26 @@ export function callFilterArgs(key) {
 
 // ---------- Platform AI changes (AA4) ----------
 const STEP_LABELS = ["Evaluation passes", "Owner or partner approves", "One pilot business", "5% for 48 h", "Approved again", "Every business"];
-const AT = { proposed: 1, approved_for_pilot: 2, pilot: 2, canary: 3, held: 3, awaiting_owner: 4, done: 6, completed: 6 };
+const AT = { proposed: 1, approved_for_pilot: 2, pilot: 2, canary: 3, held: 3, awaiting_owner: 4, approved_all: 6, done: 6, completed: 6 };
 export function rolloutSteps(r) {
   let at = AT[r?.status] ?? 0;
   if (r?.status === "proposed" && !r?.evaluation?.passed) at = 0;
   return STEP_LABELS.map((label, i) => ({ label, state: i < at ? "ok" : i === at ? (r?.status === "held" ? "bad" : "now") : "todo" }));
+}
+// Open until it is approved for every business, rejected or canceled (sql/zella_ai_rollouts.sql).
+const ROLLOUT_CLOSED = new Set(["approved_all", "rejected", "cancelled", "done", "completed"]);
+export const rolloutOpen = (r) => Boolean(r?.status) && !ROLLOUT_CLOSED.has(r.status);
+// The open platform AI changes, or null when the server's answer has no rollout list: shown as unavailable, never as
+// "No platform AI change is open" (UX-1).
+export function openRollouts(d) {
+  const list = listOrNull(d, "rollouts");
+  return list ? list.filter(rolloutOpen) : null;
+}
+// zella_ai_rollout_cancel: the proposer, the owner or the partner, while it is open. The server's can_cancel wins when sent.
+export function rolloutCanCancel(r, { approver = false, email = "" } = {}) {
+  if (!rolloutOpen(r)) return false;
+  if (typeof r.can_cancel === "boolean") return r.can_cancel;
+  return Boolean(approver) || (Boolean(email) && r.proposed_by_email === email);
 }
 export function rolloutApproval(r, runnerBuilt) {
   if (!r?.can_approve) return { show: false, enabled: false, why: "" };
@@ -321,8 +377,18 @@ const MONEY = (currency) => new Intl.NumberFormat("en-US", { style: "currency", 
 // { USD: 12140.8 } -> "$12,140.80". Empty when nothing is priced: never "$0.00" for unknown.
 export function moneyText(map) {
   if (!map || typeof map !== "object") return "";
-  const parts = Object.entries(map).filter(([, v]) => isNum(Number(v))).map(([c, v]) => { try { return MONEY(c).format(Number(v)); } catch { return `${v} ${c}`; } });
+  const parts = Object.entries(map).filter(([, v]) => v != null && v !== "" && isNum(Number(v))).map(([c, v]) => { try { return MONEY(c).format(Number(v)); } catch { return `${v} ${c}`; } });
   return parts.join(" and ");
+}
+// A minutes tile from one usage_summary read: a missing number is "Not available", never 0, and numbers kept from an
+// earlier read after a failed refresh say so (UX-1).
+const READ_GREY = { loading: "Loading", refused: "Not for your role", not_installed: "Not available yet" };
+export function usageTile(r) {
+  const v = r?.data?.voice;
+  if (!r?.data || !isNum(Number(v?.minutes)) || v?.minutes == null) return { value: null, grey: READ_GREY[r?.status] ?? "Not available", lines: [] };
+  const lines = [v.calls != null && isNum(Number(v.calls)) ? `${n(Number(v.calls))} calls answered by AI` : "Calls not available"];
+  if (r.status === "stale") lines.push(`Refresh failed. As of ${r.asOf || "an earlier read"}, may be out of date.`);
+  return { value: n(Number(v.minutes)), grey: undefined, lines };
 }
 const PROVIDER_KEYS = ["TELNYX_API_KEY", "VAPI_API_KEY"];
 export function keyRows(configuration) {
@@ -345,4 +411,16 @@ export function providerCards(overview, keys) {
   return [card("vapi", "Vapi", "Voice provider"), card("telnyx", "Telnyx", "Phone carrier"),
     { key: "speech", name: "Speech provider", role: "Speech provider", word: "Unknown", tone: "grey", detail: "Its name is set in settings. Zella Voice doesn't check it yet.", key_state: "No check exists yet" },
     { key: "model", name: "AI model provider", role: "AI model provider", word: "Unknown", tone: "grey", detail: "Its name is set in settings. Zella Voice doesn't check it yet.", key_state: "No check exists yet" }];
+}
+
+// ---------- reads (used by aiphone/useRead.js) ----------
+// No answer is a failure, never an empty success. A refusal never keeps the earlier answer on screen ("Not for your
+// role" wins). Any other failed refresh keeps the last good answer for the same filters, shown as stale.
+export function readSuccess(prev, { key, depsKey, data, now }) {
+  if (data == null) return readFailure(prev, { key, depsKey, error: "The server sent no answer. Nothing was changed.", refused: false, notInstalled: false });
+  return { key, depsKey, data, error: "", refused: false, notInstalled: false, okAt: now };
+}
+export function readFailure(prev, { key, depsKey, error, refused, notInstalled }) {
+  const keep = !refused && prev?.depsKey === depsKey;
+  return { key, depsKey, data: keep ? prev.data : null, error, refused, notInstalled, okAt: keep ? prev.okAt : null };
 }

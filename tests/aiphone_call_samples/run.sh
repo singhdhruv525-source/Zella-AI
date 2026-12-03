@@ -13,15 +13,13 @@ state() { q "select (select count(*) from pg_proc where proname in ('zella_mask_
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true" ] && ok "rolls back (keeps the table)" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
+nocron_cycle "$F" "$RB" && ok "applies and rolls back on a database without pg_cron (the job is skipped)" || bad "without pg_cron"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "6/true" ] && ok "applies again after the rollback" || bad "re-apply"
 W=$(q "select date_trunc('week', now() at time zone 'UTC')::date")
 CU=ca000000-0000-0000-0000-00000000cc01; K=ca000000-0000-0000-0000-00000000ca11
 q "insert into public.customers (id, business_id, first_name, last_name, phone) values ('$CU', '$A', 'Jordan', 'Pike', '+15125559911');
    insert into public.calls (business_id, direction, status, ai_handled, started_at)
      select '$A', 'inbound', 'completed', true, '$W'::date - interval '2 days' + g * interval '1 minute' from generate_series(1, 299) g;
-   insert into public.calls (id, business_id, customer_id, direction, status, ai_handled, started_at, transcript, summary) values
-     ('$K', '$A', '$CU', 'inbound', 'completed', true, '$W'::date - interval '3 days',
-      'Hi, this is Jordan Pike, call me on (512) 555-9911 or jordan@example.com about my booking.', 'Jordan Pike asked about a booking');
    insert into public.calls (business_id, direction, status, ai_handled, started_at)
      select '$B', 'inbound', 'completed', true, '$W'::date - interval '1 day' + g * interval '1 minute' from generate_series(1, 40) g;
    insert into public.calls (business_id, direction, status, ai_handled, started_at)
@@ -33,14 +31,19 @@ q "insert into public.customers (id, business_id, first_name, last_name, phone) 
    insert into public.calls (business_id, direction, status, ai_handled, started_at)
      select '$B', 'inbound', 'completed', true, '$W'::date + interval '1 hour' from generate_series(1, 30)" > /dev/null || bad "fixtures"
 [ "$(srv "select public.zella_call_samples_build('$W'::date + 1)")" = "NOT_A_MONDAY" ] && ok "a week starts on a Monday" || bad "monday"
-[ "$(srv "select public.zella_call_samples_build('$W')")" = "6" ] && ok "the build picks 6 calls" || bad "build: $(q "select count(*) from public.call_samples")"
+# the session runs in Los Angeles time: the week is still Monday to Monday in UTC, so the 30 calls just after it stay out
+[ "$(srv "set timezone = 'America/Los_Angeles'; select public.zella_call_samples_build('$W')")" = "6" ] && ok "the build picks 6 calls, whatever the session's time zone" || bad "build: $(q "select count(*) from public.call_samples")"
 v=$(q "select string_agg(b.name || ':' || n, ',' order by b.name) from (select business_id, count(*) n from public.call_samples group by business_id) x join public.businesses b on b.id = x.business_id")
 [ "$v" = "Birch Test Salon:1,Maple Test Salon:5" ] && ok "5 from the busy business (2% capped at 5), 1 from the small one (2% rounded up)" || bad "per business: $v"
 [ "$(q "select count(*) from public.call_samples where business_id in ('$C', '$S')")" = "0" ] && ok "never the dental business (sensitive industry) or one still in setup" || bad "excluded"
 [ "$(q "select count(*) from public.call_samples s join public.calls c on c.id = s.call_id where c.direction <> 'inbound' or not c.ai_handled or c.status <> 'completed' or c.started_at >= '$W'")" = "0" ] \
   && ok "only answered inbound calls the receptionist handled, in the week before" || bad "kinds"
 [ "$(srv "select public.zella_call_samples_build('$W')")" = "0" ] && ok "building the same week again adds nothing" || bad "twice"
-q "insert into public.call_samples (week_start, business_id, call_id) values ('$W', '$A', '$K') on conflict (call_id) do nothing" > /dev/null
+# the call with a transcript is added after the build, so the build can't have picked it already
+q "insert into public.calls (id, business_id, customer_id, direction, status, ai_handled, started_at, transcript, summary) values
+     ('$K', '$A', '$CU', 'inbound', 'completed', true, '$W'::date - interval '3 days',
+      'Hi, this is Jordan Pike, call me on (512) 555-9911 or jordan@example.com about my booking.', 'Jordan Pike asked about a booking');
+   insert into public.call_samples (week_start, business_id, call_id) values ('$W', '$A', '$K')" > /dev/null || bad "sample fixture"
 SK=$(q "select id from public.call_samples where call_id = '$K'")
 [ "$(srv "select public.zella_call_samples('${U}5', '$W')")" = "NOT_ALLOWED" ] && ok "a read only admin can't see the queue" || bad "queue read only"
 [ "$(srv "select public.zella_call_samples('${U}4', '$W')")" = "NOT_ALLOWED" ] && ok "support can't either" || bad "queue support"
@@ -57,8 +60,8 @@ q "update public.call_samples set business_id = '$C' where id = (select id from 
 [ "$(srv "select public.zella_call_sample_verdict('${U}5', '$SK', 'right', null)")" = "NOT_ALLOWED" ] && ok "a read only admin can't record a verdict" || bad "verdict read only"
 [ "$(srv "select public.zella_call_sample_verdict('${U}6', '$SK', 'great', null)")" = "INVALID_VERDICT" ] && ok "only the four verdicts" || bad "verdict invalid"
 [ "$(srv "select public.zella_call_sample_verdict('${U}6', '$SK', 'wrong_fact', null)")" = "NOTE_REQUIRED" ] && ok "a wrong fact needs a note" || bad "verdict note"
-[ "$(srv "select public.zella_call_sample_verdict('${U}6', '$SK', 'wrong_fact', 'Said we open at 8, we open at 9. Call (512) 555-9911') ->> 'status'")" = "reviewed" ] && ok "the reviewer records a wrong fact" || bad "verdict"
-[ "$(q "select note from public.call_samples where id = '$SK'")" = "Said we open at 8, we open at 9. Call [number ending 9911]" ] && ok "a number in the note is masked too" || bad "note masked"
+[ "$(srv "select public.zella_call_sample_verdict('${U}6', '$SK', 'wrong_fact', 'Told Jordan Pike we open at 8, we open at 9. Call (512) 555-9911') ->> 'status'")" = "reviewed" ] && ok "the reviewer records a wrong fact" || bad "verdict"
+[ "$(q "select note from public.call_samples where id = '$SK'")" = "Told [name] [name] we open at 8, we open at 9. Call [number ending 9911]" ] && ok "the customer's name and a number in the note are masked too" || bad "note masked: $(q "select note from public.call_samples where id = '$SK'")"
 [ "$(srv "select public.zella_call_sample_verdict('${U}6', '$SK', 'right', null)")" = "ALREADY_REVIEWED" ] && ok "a verdict is recorded once" || bad "verdict once"
 [ "$(q "select (meta ->> 'for') || '/' || business_id from public.platform_alerts where kind = 'call_sample_wrong_fact' and dedupe_key = '$SK'")" = "owner_and_partner/$A" ] && ok "a wrong fact alerts the owner and the partner" || bad "wrong fact alert"
 [ "$(srv "select public.zella_call_samples_summary('${U}6', '$W')")" = "APPROVER_REQUIRED" ] && ok "the reviewer can't read the owner's summary" || bad "summary reviewer"

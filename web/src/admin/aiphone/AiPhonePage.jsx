@@ -29,13 +29,14 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
   const reloaders = useRef(new Set());
   const register = useCallback((fn) => { reloaders.current.add(fn); return () => reloaders.current.delete(fn); }, []);
   const [intent, setIntent] = useState(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState({ text: "", tone: "ok" });
   const go = useCallback((next, { id = null, q = null, stop = false } = {}) => {
     setIntent({ view: next, id, q, stop, at: Date.now() });
     navigate(id ? `${viewPath(next)}/${id}` : viewPath(next));
   }, []);
   const refresh = () => { today.reload(); reloaders.current.forEach((fn) => fn()); };
-  const say = useCallback((text) => setToast(text), []);
+  // tone "error" for a failure: it is announced at once and looks different from a success (UX-1, UX-10)
+  const say = useCallback((text, tone = "ok") => setToast({ text, tone }), []);
   const viewer = today.data?.me ?? null;   // "owner", "partner" or null, from zella_platform_approver_kind
   const View = VIEW[view];
   const ctx = { me, viewer, today, go, register, say, onOpenBusiness, refreshToday: today.reload, intent: intent?.view === view ? intent : null, itemId };
@@ -57,8 +58,10 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
           <button type="button" className="ap-btn stop" onClick={() => go("switches", { stop: true })}>Stop something</button>
         </div>
       </div>
-      {toast && <div className="ap-toast" role="status" aria-live="polite">{toast} <button type="button" className="ap-link" onClick={() => setToast("")}>Dismiss</button></div>}
-      <View key={view} ctx={ctx} />
+      {toast.text && <div className={`ap-toast${toast.tone === "error" ? " err" : ""}`} role={toast.tone === "error" ? "alert" : "status"} aria-live={toast.tone === "error" ? "assertive" : "polite"}>
+        {toast.text} <button type="button" className="ap-link" onClick={() => setToast({ text: "", tone: "ok" })}>Dismiss</button></div>}
+      {/* a new item address (/ai-phone/calls/<id>) opens that item, even from the same view */}
+      <View key={`${view}:${itemId ?? ""}`} ctx={ctx} />
     </section>
   );
 }

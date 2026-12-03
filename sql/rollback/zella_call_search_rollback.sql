@@ -6,7 +6,7 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_aiphone_call_search(uuid,text,text,timestamp with time zone,timestamp with time zone,text,integer,integer)": "25c730cf5ae14e41037603fb48161d09"
+    "public.zella_aiphone_call_search(uuid,text,text,timestamp with time zone,timestamp with time zone,text,integer,integer)": "83e1b469371e4212326aff3180c7673b"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(mine) loop

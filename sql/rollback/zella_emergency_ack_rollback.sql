@@ -8,8 +8,8 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_emergency_ack_check()": "4512626912c88ab98e5af6c0c9731416",
-    "public.zella_aiphone_emergencies(uuid,integer)": "1150da40641a8e631b0c5fcc9eed6534"
+    "public.zella_emergency_ack_check()": "b09662f7a71a06afa2b88006c8d01a46",
+    "public.zella_aiphone_emergencies(uuid,integer)": "d8334f39c9c4faad43dbd9349fc72b37"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(mine) loop
@@ -20,8 +20,11 @@ begin
 end $$;
 
 do $$ begin
-  if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_emergency_ack_check') then
-    perform cron.unschedule('zella_emergency_ack_check');
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if exists (select 1 from cron.job where jobname = 'zella_emergency_ack_check') then
+      perform cron.unschedule('zella_emergency_ack_check');
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_aiphone_emergencies(uuid, integer);

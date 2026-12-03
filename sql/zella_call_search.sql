@@ -6,7 +6,8 @@
 --   characters) or the caller's last 4 digits; a window of at most 31 days (default the last 24 hours). Returns at
 --   most 100 calls a page, newest first: business, time, direction, status, failure reason, transfer status, length
 --   and the caller as the last 4 digits. Never a transcript, summary, recording, name or full number. Every search is
---   audited (calls.searched) with what was searched and how many calls matched.
+--   audited (calls.searched) with what was searched and how many calls matched. Calls are found by when they started,
+--   including a call recorded up to 30 days late.
 -- Who can do what after it: support and content admins search; others are refused. New function only: absent or
 -- exactly this file's version, otherwise VERSION_MISMATCH. Safe to run twice.
 -- Verify: tests/aiphone_call_search/run.sh. Rollback: sql/rollback/zella_call_search_rollback.sql.
@@ -16,7 +17,7 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_aiphone_call_search(uuid,text,text,timestamp with time zone,timestamp with time zone,text,integer,integer)": "25c730cf5ae14e41037603fb48161d09"
+    "public.zella_aiphone_call_search(uuid,text,text,timestamp with time zone,timestamp with time zone,text,integer,integer)": "83e1b469371e4212326aff3180c7673b"
   }';
 begin
   if to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_admin_reason(text)') is null then
@@ -47,7 +48,9 @@ begin
     select c.id, c.business_id, b.name, coalesce(c.started_at, c.created_at) at, c.direction, c.status, c.failure_reason, c.transfer_status,
            c.duration_seconds, case when c.direction = 'inbound' then c.from_number else c.to_number end caller
       from public.calls c join public.businesses b on b.id = c.business_id
-     where c.created_at >= v_from - interval '1 day' and c.created_at < v_to + interval '1 day'
+     -- created_at only narrows the scan to the calls index: a call is recorded when its first event arrives, and a late
+     -- status event may carry a start up to 30 days old (zella_voice_reliability.sql), so it can be recorded that much later
+     where c.created_at >= v_from - interval '1 day' and c.created_at < v_to + interval '31 days'
        and coalesce(c.started_at, c.created_at) >= v_from and coalesce(c.started_at, c.created_at) < v_to
        and (v_biz is null or b.name ilike '%' || replace(replace(replace(v_biz, '\', '\\'), '%', '\%'), '_', '\_') || '%')
        and (v_last4 is null or right(regexp_replace(coalesce(case when c.direction = 'inbound' then c.from_number else c.to_number end, ''), '\D', '', 'g'), 4) = v_last4))

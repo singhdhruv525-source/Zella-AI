@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_setup_test_calls.sql: removes the two functions and takes setup_test_calls_live off the switch
--- list. setup_test_calls and every row in it are kept, with the (id, business_id) index its key needs (a rollback never
--- deletes data; applying the file again uses them). Refuses (ROLLBACK_DRIFT) while the switch is on, while a request to
+-- list. setup_test_calls and every row in it are kept (a rollback never deletes data; applying the file again uses
+-- them). Refuses (ROLLBACK_DRIFT) while the switch is on, while a request to
 -- switch it on waits, or if a function differs from that file's version. Safe to run twice.
 begin;
 
@@ -8,8 +8,8 @@ do $$
 declare
   f record; v_busy boolean;
   mine constant jsonb := '{
-    "public.zella_setup_test_call_request(uuid,uuid,uuid,text)": "02ebaeebfb65dd85094c466ff9007a34",
-    "public.zella_setup_test_calls(uuid,uuid)": "7951d6da60d8e4514ebf67be3fd9b385"
+    "public.zella_setup_test_call_request(uuid,uuid,uuid,text)": "8e497e28883c02dc324c15e7c5ca45dd",
+    "public.zella_setup_test_calls(uuid,uuid)": "48e2510f5e7ad80fbe2fa6a8a4c09c9e"
   }';
 begin
   if exists (select 1 from public.platform_settings where key = 'setup_test_calls_live' and value = 'true'::jsonb) then

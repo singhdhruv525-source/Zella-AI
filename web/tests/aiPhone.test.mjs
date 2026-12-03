@@ -9,6 +9,8 @@ import {
   receptionistStatus, receptionistChips, switchGroups, stopTarget, emergencyAck, emergencyCounts, callResult, failureWords,
   rolloutSteps, rolloutApproval, moneyText, keyRows, providerCards, sampleTile, VERDICTS, gapBars, approverNote,
   numberPanelActions, CALL_FILTERS, callFilterArgs,
+  rolloutOpen, rolloutCanCancel, moveCanCancel, switchSummary, usageTile, periodWords, readSuccess, readFailure,
+  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts,
 } from "../src/admin/aiPhone.js";
 
 const NOW = Date.parse("2026-12-02T15:10:00Z");
@@ -325,4 +327,149 @@ test("a number's setup test call switch that couldn't be read says so with Try a
   assert.match(view, /tests\.data\?\.switch_on === false \? <span className="zp-muted">Setup test calls is off\./, "off only after a read that says off");
   assert.match(view, /Couldn&apos;t check the setup test calls switch\./);
   assert.match(view, /onClick=\{tests\.reload\}>Try again</);
+});
+
+// ---------- CodeRabbit review of PR #181 ----------
+test("a missing price is never formatted as money", () => {
+  assert.equal(moneyText({ USD: null }), "");
+  assert.equal(moneyText({ USD: undefined }), "");
+  assert.equal(moneyText({ USD: "" }), "");
+  assert.equal(moneyText({ USD: 0 }), "$0.00");
+  assert.equal(moneyText({ USD: "1.5" }), "$1.50");
+});
+
+test("a rollout approved for every business is finished: last step, not open, nothing to cancel (AA4)", () => {
+  assert.deepEqual(rolloutSteps({ status: "approved_all" }).map((s) => s.state), ["ok", "ok", "ok", "ok", "ok", "ok"]);
+  for (const s of ["approved_all", "rejected", "cancelled"]) assert.equal(rolloutOpen({ status: s }), false);
+  for (const s of ["proposed", "approved_for_pilot", "pilot", "canary", "held", "awaiting_owner"]) assert.equal(rolloutOpen({ status: s }), true);
+});
+
+test("Cancel shows for the proposer and for the owner or the partner in every open state", () => {
+  const r = { status: "canary", proposed_by_email: "admin@example.com", can_approve: false, can_widen: false, can_choose_pilot: false };
+  assert.equal(rolloutCanCancel(r, { approver: true, email: "owner@example.com" }), true);
+  assert.equal(rolloutCanCancel(r, { approver: false, email: "admin@example.com" }), true);
+  assert.equal(rolloutCanCancel(r, { approver: false, email: "other@example.com" }), false);
+  assert.equal(rolloutCanCancel({ ...r, status: "approved_all" }, { approver: true }), false);
+  assert.equal(rolloutCanCancel({ ...r, can_cancel: false }, { approver: true }), false);   // the server's own answer wins
+  assert.equal(rolloutCanCancel({ ...r, can_cancel: true }, { approver: false, email: "x@example.com" }), true);
+});
+
+test("an open number move can be canceled, so a stale approved move never blocks the number", () => {
+  const m = { status: "approved", prepared_by_email: "admin@example.com", can_complete: false };
+  assert.equal(moveCanCancel(m, { approver: true, email: "owner@example.com" }), true);
+  assert.equal(moveCanCancel(m, { approver: false, email: "admin@example.com" }), true);
+  assert.equal(moveCanCancel(m, { approver: false, email: "other@example.com" }), false);
+  assert.equal(moveCanCancel({ ...m, status: "completed" }, { approver: true }), false);
+  assert.equal(moveCanCancel({ ...m, can_cancel: false }, { approver: true }), false);
+});
+
+test("the sample tile never says no samples beside a nonzero count, and a missing count is not zero", () => {
+  assert.deepEqual(sampleTile({ total: 4, reviewed: 1 }), { value: "1 of 4", bar: 0.25, line: "" });
+  assert.equal(sampleTile({}).value, null);
+  assert.equal(sampleTile({ total: 0, reviewed: 0 }).line, "No samples this week yet");
+});
+
+test("a missing switch list is refused, never counted as zero", () => {
+  assert.equal(switchSummary(null), null);
+  assert.equal(switchSummary({}), null);
+  assert.equal(switchSummary({ switches: "x" }), null);
+  assert.deepEqual(switchSummary({ switches: [], requests: [] }), { listed: 0, on: 0, off: 0, waiting: 0 });
+  assert.deepEqual(switchSummary({ switches: [{ key: "sms_live", on: true }, { key: "email_live", on: false }] }), { listed: 2, on: 1, off: 1, waiting: null });
+  assert.deepEqual(switchSummary({ switches: [{ key: "sms_live", on: false }], requests: [{ status: "requested" }, { status: "applied" }] }), { listed: 1, on: 0, off: 1, waiting: 1 });
+});
+
+test("usage tiles say unavailable for a missing number and mark retained numbers as stale", () => {
+  assert.deepEqual(usageTile({ status: "ok", data: { voice: { minutes: 12, calls: 3 } } }), { value: "12", grey: undefined, lines: ["3 calls answered by AI"] });
+  assert.deepEqual(usageTile({ status: "ok", data: { voice: {} } }), { value: null, grey: "Not available", lines: [] });
+  assert.deepEqual(usageTile({ status: "ok", data: { voice: { minutes: 12 } } }), { value: "12", grey: undefined, lines: ["Calls not available"] });
+  assert.deepEqual(usageTile({ status: "loading", data: null }), { value: null, grey: "Loading", lines: [] });
+  assert.deepEqual(usageTile({ status: "refused", data: null }), { value: null, grey: "Not for your role", lines: [] });
+  assert.deepEqual(usageTile({ status: "stale", data: { voice: { minutes: 0, calls: 0 } }, asOf: "3:10 PM" }),
+    { value: "0", grey: undefined, lines: ["0 calls answered by AI", "Refresh failed. As of 3:10 PM, may be out of date."] });
+});
+
+test("call periods read as words: never \"last 1 days\"", () => {
+  assert.equal(periodWords(1), "last 24 hours");
+  assert.equal(periodWords(7), "last 7 days");
+  assert.equal(periodWords(30), "last 30 days");
+});
+
+test("a read keeps its states apart: no answer is a failure, a refusal drops what was shown, a failed refresh keeps it", () => {
+  const prev = { key: "a#0", depsKey: "a", data: { x: 1 }, error: "", refused: false, notInstalled: false, okAt: 5 };
+  const ok = readSuccess(prev, { key: "a#1", depsKey: "a", data: { x: 2 }, now: 9 });
+  assert.equal(ok.data.x, 2); assert.equal(ok.error, ""); assert.equal(ok.okAt, 9);
+  assert.deepEqual(readSuccess(prev, { key: "a#1", depsKey: "a", data: [], now: 9 }).data, []);
+  for (const missing of [null, undefined]) {
+    const s = readSuccess({ ...prev, depsKey: "b" }, { key: "a#1", depsKey: "a", data: missing, now: 9 });
+    assert.equal(s.data, null); assert.ok(s.error); assert.equal(s.refused, false);
+  }
+  const refused = readFailure(prev, { key: "a#1", depsKey: "a", error: "Not allowed", refused: true, notInstalled: false });
+  assert.equal(refused.data, null); assert.equal(refused.refused, true); assert.equal(refused.okAt, null);
+  const stale = readFailure(prev, { key: "a#1", depsKey: "a", error: "Network", refused: false, notInstalled: false });
+  assert.deepEqual(stale.data, { x: 1 }); assert.equal(stale.okAt, 5);
+  assert.equal(readFailure(prev, { key: "b#0", depsKey: "b", error: "Network", refused: false, notInstalled: false }).data, null);
+});
+
+// Ported from the old Live switches and AI models screens (review fixes of PR #176): a list the server didn't send is
+// unavailable, the decide answer comes from decideOutcome, an ask to stop says when it repeats, a failed cancel is honest.
+test("lists the server didn't send beside the switches are unavailable, never empty (UX-1)", () => {
+  assert.deepEqual(switchLists({ switches: [] }), { asks: null, messageOnly: null, requests: null });
+  assert.deepEqual(switchLists(null), { asks: null, messageOnly: null, requests: null });
+  assert.deepEqual(switchLists({ stop_asks: "x", message_only: {}, requests: 3 }), { asks: null, messageOnly: null, requests: null });
+  const sent = switchLists({ stop_asks: [], message_only: [{ business_id: "b1" }], requests: [] });
+  assert.deepEqual(sent.asks, []);
+  assert.equal(sent.messageOnly.length, 1);
+  assert.deepEqual(sent.requests, []);
+});
+
+test("an ask-only admin sees Ask to stop, and an asked switch shows Asked to stop instead (AA12)", () => {
+  const askOnly = { ...live, approver: false, approver_kind: null, can_turn_off: false, can_ask_stop: true };
+  const rows = switchGroups(askOnly).flatMap((x) => x.rows);
+  assert.equal(rows.find((r) => r.key === "calls_live").action.label, "Ask to stop");
+  assert.ok(rows.every((r) => r.action?.kind !== "off"));
+  const asked = switchGroups({ ...askOnly, stop_asks: [{ id: "a1", key: "calls_live", business_id: null }] }).flatMap((x) => x.rows);
+  assert.equal(asked.find((r) => r.key === "calls_live").action, null);
+  assert.equal(asked.find((r) => r.key === "calls_live").tag, "Asked to stop");
+  // an ask for one business doesn't mark the switch for everyone
+  const oneBiz = switchGroups({ ...askOnly, stop_asks: [{ id: "a2", key: "calls_live", business_id: "b1" }] }).flatMap((x) => x.rows);
+  assert.equal(oneBiz.find((r) => r.key === "calls_live").action.label, "Ask to stop");
+});
+
+test("a decision says what the server did: a first yes waits, an unknown answer is never called done (decideOutcome)", () => {
+  assert.equal(switchDecideWords({ status: "applied" }, true), "Approved and on.");
+  assert.equal(switchDecideWords({ status: "waiting", waiting_for: "partner" }, true), "Your yes is saved. It switches on once the partner says yes too.");
+  assert.equal(switchDecideWords({ status: "waiting", waiting_for: "owner" }, true), "Your yes is saved. It switches on once the owner says yes too.");
+  assert.equal(switchDecideWords({ status: "waiting" }, true), "Your yes is saved. It switches on once the other approver says yes too.");
+  assert.equal(switchDecideWords({ status: "expired" }, true), "That request had expired. Nothing was changed.");
+  assert.equal(switchDecideWords({ status: "rejected" }, false), "Declined. Nothing was changed.");
+  assert.equal(switchDecideWords(null, true), "Sent. Refresh the page to see where the request stands.");
+  assert.equal(switchDecideWords({ status: "something_new" }, false), "Sent. Refresh the page to see where the request stands.");
+  assert.doesNotMatch(switchDecideWords(undefined, true), /recorded|approved/i);
+});
+
+test("an ask to stop says when someone had already asked; nothing has stopped either way", () => {
+  assert.equal(askStopWords({ id: "a1" }), "Sent to the owner and the partner. Nothing has stopped yet.");
+  assert.match(askStopWords({ id: "a1", repeated: true }), /^Someone had already asked\. .*alerted again\. Nothing has stopped yet\.$/);
+  assert.match(askStopWords(null), /Nothing has stopped yet/);
+});
+
+test("a failed cancel says nothing changed only for a server refusal", () => {
+  assert.equal(cancelFailWords(Object.assign(new Error("Not allowed."), { status: 403 })), "Not allowed. Nothing was changed.");
+  assert.match(cancelFailWords(Object.assign(new Error("Network down."), { status: 0 })), /^Network down\. We couldn't confirm whether it was saved\./);
+  assert.doesNotMatch(cancelFailWords(new Error("Timed out.")), /Nothing was changed/);
+  assert.match(cancelFailWords(null), /^The request couldn't be canceled\. /);
+});
+
+test("platform AI changes the server didn't send are unavailable, never \"none open\" (UX-1)", () => {
+  assert.equal(openRollouts({}), null);
+  assert.equal(openRollouts(null), null);
+  assert.equal(openRollouts({ rollouts: "x" }), null);
+  assert.deepEqual(openRollouts({ rollouts: [] }), []);
+  assert.deepEqual(openRollouts({ rollouts: [{ id: 1, status: "proposed" }, { id: 2, status: "cancelled" }] }).map((r) => r.id), [1]);
+});
+
+test("the ported words keep the house style", () => {
+  for (const t of [askStopWords({}), askStopWords({ repeated: true }), switchDecideWords({ status: "rejected" }, false), cancelFailWords(null)]) {
+    assert.doesNotMatch(t, BANNED);
+  }
 });

@@ -37,7 +37,7 @@ declare
     "public.zella_ai_model_eval_record(text,text,boolean,integer,integer,text)": "d73b835c2040761348a41dba888b683c",
     "public.zella_ai_model_request(uuid,text,text,text)": "8f682fddee67c6da34162f84946ae4c9",
     "public.zella_ai_model_decide(uuid,uuid,boolean,text)": "3a129f0186c885b66ca074e8182ff1a9",
-    "public.zella_ai_model_cancel(uuid,uuid)": "8fd8f91f7e7acc71150d1598d79eecf6",
+    "public.zella_ai_model_cancel(uuid,uuid)": "dcb9fd71e2cd6824574ed012f04085ba",
     "public.zella_ai_model_overview(uuid)": "fc11b518769aef14092b8df3d36502e2"
   }';
 begin
@@ -226,7 +226,8 @@ declare r public.ai_model_change_requests;
 begin
   select * into r from public.ai_model_change_requests where id = p_id for update;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
-  if r.requested_by <> p_actor and public.zella_actor_role(p_actor) is distinct from 'zella_owner' then raise exception 'NOT_ALLOWED'; end if;
+  -- null safe: no actor (or an unknown one) is never the requester and never an owner, so it is refused
+  if r.requested_by is distinct from p_actor and public.zella_actor_role(p_actor) is distinct from 'zella_owner' then raise exception 'NOT_ALLOWED'; end if;
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   update public.ai_model_change_requests set status = 'cancelled', decided_by = p_actor, decided_at = now() where id = r.id;
   perform public.zella_actor_audit(p_actor, 'platform.ai_model_change_cancelled', 'ai_model_change_request', r.id, null, null,

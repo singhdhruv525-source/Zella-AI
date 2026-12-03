@@ -5,6 +5,7 @@
 // answer is never shown as if it were for the new ones.
 import { useCallback, useEffect, useState } from "react";
 import { friendlyError } from "../adminOps.jsx";
+import { readFailure, readSuccess } from "../aiPhone.js";
 
 const REFUSED = new Set(["NOT_ALLOWED", "NOT_PERMITTED", "APPROVER_REQUIRED", "OWNER_REQUIRED"]);
 export const isRefused = (e) => REFUSED.has(e?.code) || e?.status === 403;
@@ -18,8 +19,8 @@ export function useRead(loader, deps = []) {
   useEffect(() => {
     let live = true;
     loader().then(
-      (data) => { if (live) setSt({ key, depsKey, data: data ?? {}, error: "", refused: false, notInstalled: false, okAt: new Date() }); },
-      (e) => { if (live) setSt((s) => ({ key, depsKey, data: s.depsKey === depsKey ? s.data : null, error: friendlyError(e), refused: isRefused(e), notInstalled: isNotInstalled(e), okAt: s.depsKey === depsKey ? s.okAt : null })); },
+      (data) => { if (live) setSt((s) => readSuccess(s, { key, depsKey, data, now: new Date() })); },
+      (e) => { if (live) setSt((s) => readFailure(s, { key, depsKey, error: friendlyError(e), refused: isRefused(e), notInstalled: isNotInstalled(e) })); },
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

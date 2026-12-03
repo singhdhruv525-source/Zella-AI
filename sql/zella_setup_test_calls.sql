@@ -4,8 +4,10 @@
 -- only by the owner and the partner together (sql/zella_platform_approvers.sql).
 --   1. live_switch_catalog gets setup_test_calls_live, and platform_settings gets it as false. Nothing switches it on
 --      here; zella_live_switch_request_on and zella_live_switch_decide do, with both people.
---   2. setup_test_calls: one row per test call asked for. Each belongs to one business (business_id), and a Zella Voice
---      number it names must be that business's own (composite key with business_id, TEN-5).
+--   2. setup_test_calls: one row per test call asked for. Each belongs to one business (business_id) for good. A Zella
+--      Voice number it names must be that business's own when it is asked for (checked in 3); the row keeps the number
+--      called (destination) and own_zella_number, not a key to the number, so moving the number to another business
+--      later (sql/zella_number_moves.sql) is never blocked and never takes this business's history with it (TEN-1, TEN-5).
 --   3. zella_setup_test_call_request(actor, business, number, reason): an admin with businesses.manage, for a business
 --      still in setup (not active, paused, failed or cancelled), only to the business's own phone (businesses.phone,
 --      a valid US number) or one of its own Zella Voice numbers; never a number typed in. At most 5 a business in 24
@@ -24,8 +26,8 @@ do $$
 declare
   f record;
   mine constant jsonb := '{
-    "public.zella_setup_test_call_request(uuid,uuid,uuid,text)": "02ebaeebfb65dd85094c466ff9007a34",
-    "public.zella_setup_test_calls(uuid,uuid)": "7951d6da60d8e4514ebf67be3fd9b385"
+    "public.zella_setup_test_call_request(uuid,uuid,uuid,text)": "8e497e28883c02dc324c15e7c5ca45dd",
+    "public.zella_setup_test_calls(uuid,uuid)": "48e2510f5e7ad80fbe2fa6a8a4c09c9e"
   }';
 begin
   if to_regclass('public.live_switch_catalog') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
@@ -48,22 +50,18 @@ insert into public.live_switch_catalog (key, sort) values ('setup_test_calls_liv
 insert into public.platform_settings (key, value) values ('setup_test_calls_live', 'false'::jsonb) on conflict (key) do nothing;
 
 -- 2
-create unique index if not exists business_phone_numbers_id_business_key on public.business_phone_numbers (id, business_id);
 create table if not exists public.setup_test_calls (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses (id) on delete cascade,
-  phone_number_id uuid,
+  own_zella_number boolean not null default false,
   destination text not null check (destination ~ '^\+1[2-9][0-9]{9}$'),
   mode text not null check (mode in ('dry_run', 'requested')),
   reason text not null check (length(reason) between 3 and 300),
   requested_by uuid not null,
-  created_at timestamptz not null default now(),
-  constraint setup_test_calls_number_fk foreign key (phone_number_id, business_id)
-    references public.business_phone_numbers (id, business_id) on delete cascade
+  created_at timestamptz not null default now()
 );
 comment on table public.setup_test_calls is 'Zella Voice setup test calls asked for (AA6); nothing here places a call (sql/zella_setup_test_calls.sql)';
 create index if not exists setup_test_calls_business_idx on public.setup_test_calls (business_id, created_at desc);
-create index if not exists setup_test_calls_number_idx on public.setup_test_calls (phone_number_id) where phone_number_id is not null;
 alter table public.setup_test_calls enable row level security;
 revoke all on table public.setup_test_calls from public, anon, authenticated, service_role;
 grant select on table public.setup_test_calls to service_role;
@@ -91,8 +89,8 @@ begin
     raise exception 'TOO_MANY';
   end if;
   v_live := coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_live'), false);
-  insert into public.setup_test_calls (business_id, phone_number_id, destination, mode, reason, requested_by)
-  values (b.id, p_number, v_dest, case when v_live then 'requested' else 'dry_run' end, v_reason, p_actor) returning * into t;
+  insert into public.setup_test_calls (business_id, own_zella_number, destination, mode, reason, requested_by)
+  values (b.id, p_number is not null, v_dest, case when v_live then 'requested' else 'dry_run' end, v_reason, p_actor) returning * into t;
   perform public.zella_actor_audit(p_actor, 'telephony.setup_test_call_requested', 'setup_test_call', t.id, b.id, null,
     jsonb_build_object('mode', t.mode, 'to', '…' || right(v_dest, 4), 'own_number', p_number is not null, 'reason', v_reason));
   return jsonb_build_object('id', t.id, 'mode', t.mode, 'to', '…' || right(v_dest, 4), 'created_at', t.created_at);
@@ -105,7 +103,7 @@ begin
   return jsonb_build_object(
     'switch_on', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_live'), false),
     'calls', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'mode', t.mode, 'to', '…' || right(t.destination, 4),
-                         'own_zella_number', t.phone_number_id is not null, 'reason', t.reason, 'created_at', t.created_at,
+                         'own_zella_number', t.own_zella_number, 'reason', t.reason, 'created_at', t.created_at,
                          'requested_by_email', (select u.email from auth.users u where u.id = t.requested_by)) order by t.created_at desc)
                        from (select * from public.setup_test_calls where business_id = p_business order by created_at desc limit 50) t), '[]'::jsonb));
 end $$;

@@ -509,8 +509,14 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       if (id) {
         before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
         if (!before) throw new k.InputError("Number not found", 404);
+        // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
+        // partner, a 24 hour hold), never an edit here
+        if ((before as { business_id?: string }).business_id !== businessId) {
+          throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by the owner or the partner.", 409);
+        }
       }
-      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).select("id").single()
+      // the update also matches the business, so a move completed meanwhile is never undone by this edit
+      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).eq("business_id", businessId).select("id").single()
         : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
