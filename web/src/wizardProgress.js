@@ -68,6 +68,10 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
     const saved = savedKeys.has(step.key) || byServer;
     let done;
     if (step.key === "review") done = Boolean(saved);
+    // CRM has no ladder status: it is two saves (modules, then terminology) and only the terminology save records the
+    // crm marker. With markers it needs that marker too, so a partial save (modules only) is not done; an older draft
+    // (no markers, or a first marker that kept an older ladder than "started") keeps the earlier rule, its data.
+    else if (step.key === "crm") done = dataOk && (!recorded || Boolean(before && before !== "started") || savedKeys.has("crm") || Object.hasOwn(savedSteps, "crm"));
     else if (SAVED_AT[step.key]) done = Boolean(saved) && (mine.length === 0 || dataOk);
     else done = dataOk;
     out[step.key] = done ? "done" : step.optional ? "optional" : "todo";

@@ -129,3 +129,20 @@ test("a draft reopens at its first step not done only once the saved-plan check 
   const done = Object.fromEntries(WIZARD_STEPS.map((s) => [s.key, s.key === "review" ? "todo" : "done"]));
   assert.equal(resumeKey(WIZARD_STEPS, done), "review", "every step saved, the plan included: Review");
 });
+
+// review 6167018733 follow-up: the CRM step is two saves (modules, then terminology) and only the second records the
+// "crm" marker. A draft whose modules save went through but whose terminology save failed has modules enabled (its CRM
+// row passes) and no crm marker: reopened, CRM is not done. Older drafts with no markers keep the earlier rule.
+test("a partial CRM save (modules saved, terminology failed) reopens with CRM not done", () => {
+  const marked = { business: "t", owner: "t", operations: "t", receptionist: "t", automations: "t" };
+  const ok = { operations: { ok: true } };
+  assert.notEqual(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), marked).crm, "done", "no crm marker: not done");
+  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), { ...marked, crm: "t" }).crm, "done", "both saves: done");
+  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(["crm"]), marked).crm, "done", "saved in this session");
+  assert.notEqual(stepProgress(STEPS, rows({ ...ok, crm: { ok: false } }), "automation_setup", new Set(), { ...marked, crm: "t" }).crm, "done", "marker but no module");
+  // an older draft (no markers, or its first marker kept the older ladder) keeps the earlier rule: its saved data
+  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), {}).crm, "done");
+  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), { business: "t" }, "ai_setup").crm, "done");
+  // a draft begun in the journey order (baseline "started") needs the marker
+  assert.notEqual(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), marked, "started").crm, "done");
+});
