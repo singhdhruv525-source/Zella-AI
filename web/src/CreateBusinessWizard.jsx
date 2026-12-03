@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, hasUnsavedChanges, namedStep, resumeKey, sameStep, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, hasUnsavedChanges, namedStep, openingStep, resumeKey, sameStep, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -123,17 +123,19 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // A step named in the address (or by an Edit button) always opens that step, whichever read ends first: the load only
   // asks for it here, and it opens once the load is done and the step is listed, or once the Locations read has settled
   // and it can't be (then the resume step). Resume applies only when no step is named (reload below).
-  const wantStep = useRef(null);
+  // (while it waits, the step form is replaced by "Opening <step>…", so nothing typed meanwhile is thrown away)
+  const [wantStep, setWantStep] = useState(null);
+  const opening = openingStep(STEPS, wantStep, locationsKnown);
   useEffect(() => {
-    const want = wantStep.current;
+    const want = wantStep;
     if (!want || loading || !saved) return;
     const i = namedStep(STEPS, want, locationsKnown);
     if (i === null) return;
-    wantStep.current = null;
+    setWantStep(null);
     if (i >= 0) setStepAt({ index: i, steps: STEPS });
     else resumeTo(saved);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [STEPS, loading, locationsKnown, saved]);
+  }, [STEPS, loading, locationsKnown, saved, wantStep]);
 
   // the plan is saved by its own step (a billing admin's review and confirm); loaded again on the plan and review steps
   const planStepKey = STEPS[step]?.key;
@@ -192,7 +194,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // order, from what the server says was saved (setup_data.saved_steps). The Plan step's state comes from the saved
     // plan check, so a draft's step is chosen only once that check for this business has answered.
     if (jump) {
-      if (startStep) wantStep.current = startStep;   // opened by the named step effect above, never by resume
+      if (startStep) setWantStep(startStep);   // opened by the named step effect above, never by resume
       else await resumeTo(next, id);
     }
     return next;
@@ -681,7 +683,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           )}
           {error && <div id="wiz-error" ref={errorRef} tabIndex={-1} className="owner-form-error wiz-error" role="alert">{error}</div>}
 
-          <div className="wiz-body" key={step}>
+          {opening && <div className="owner-empty-state" role="status"><strong>Opening {opening}…</strong></div>}
+          {!opening && <div className="wiz-body" key={step}>
             {STEPS[step].key === "business" && (
               <BusinessStep value={setup.business} onChange={changeBusiness} industries={industries} isExisting={Boolean(businessId)} locked={locked} showErrors={showErrors} />
             )}
@@ -713,7 +716,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
-          </div>
+          </div>}
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
           {pending && (
@@ -721,7 +724,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
-          <div className="wiz-footer">
+          {!opening && <div className="wiz-footer">
             {error && <p className="wiz-footer-error">{error}</p>}
             {isLast && blockers.length > 0 && (
               <ul className="wiz-blockers" id="wiz-finish-why">
@@ -756,7 +759,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 )}
               </div>
             </div>
-          </div>
+          </div>}
         </div>
 
         <aside className={`wiz-live${previewOpen ? " is-open" : ""}`} aria-label="Live preview">

@@ -32,7 +32,7 @@ test("the shell reads the step from the address and the wizard opens at it", () 
   const wizard = src("CreateBusinessWizard.jsx");
   // the Edit button's (or the address's) step wins and opens once it is listed (namedStep); resume applies only when no
   // step is named; otherwise a draft reopens where its saved steps say (journey order, 1 Dec 2026)
-  assert.match(wizard, /if \(startStep\) wantStep\.current = startStep;[^\n]*\n\s+else await resumeTo\(next, id\);/);
+  assert.match(wizard, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
   assert.match(wizard, /const i = namedStep\(STEPS, want, locationsKnown\);/);
   assert.match(wizard, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}/);
   assert.match(wizard, /setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);

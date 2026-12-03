@@ -160,3 +160,13 @@ test("a step named in the address opens that step; it waits while the steps aren
   assert.equal(namedStep(without, "review", false), 1);
   assert.equal(namedStep(without, null, true), -1);
 });
+
+test("while a named step isn't listed yet, the wizard says it is opening that step, by its own label", async () => {
+  const { openingStep } = await import("./wizardProgress.js");
+  const without = [{ key: "addons" }, { key: "review" }];
+  const withLoc = [{ key: "addons" }, { key: "locations" }, { key: "review" }];
+  assert.equal(openingStep(without, "locations", false), "Locations", "waiting for the Locations read: Opening Locations…");
+  assert.equal(openingStep(withLoc, "locations", false), null, "listed: it opens, no waiting state");
+  assert.equal(openingStep(without, "locations", true), null, "the read settled and it can't show: the resume step opens instead");
+  assert.equal(openingStep(without, null, false), null, "no step named: no waiting state");
+});

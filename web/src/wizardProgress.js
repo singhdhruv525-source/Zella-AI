@@ -57,6 +57,13 @@ export function namedStep(steps, key, stepsKnown) {
   return stepsKnown || !key ? -1 : null;
 }
 
+// While a named step isn't listed and the steps may still change, the wizard says it is opening that step (by its
+// own label) instead of showing another step's form; null when there is nothing to wait for
+export function openingStep(steps, key, stepsKnown) {
+  if (!key || namedStep(steps, key, stepsKnown) !== null) return null;
+  return WIZARD_STEPS.find((s) => s.key === key)?.label ?? "that step";
+}
+
 export const RESUME_AT = {
   started: "business",
   business_info: "owner",
