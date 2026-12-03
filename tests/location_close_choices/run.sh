@@ -65,7 +65,7 @@ MM=$(q "select id from public.business_members where business_id = '$BA' and use
 q "insert into public.member_locations (business_id, member_id, location_id) values ('$BA', '$MM', '$LK')" > /dev/null   # the manager works only at Lakeside
 # cancelling is bound to the clashes the preview showed: a different or missing list cancels nothing (CLASHES_CHANGED)
 [ "$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', '{}'::uuid[])")/$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")/$(q "select status from public.appointments where id = '$A2'")" = "CLASHES_CHANGED/CLASHES_CHANGED/scheduled" ] \
-  && ok "cancelling with a clash list that isn't the current one, or none, is refused (CLASHES_CHANGED); nothing is cancelled" || bad "clash binding"
+  && ok "canceling with a clash list that isn't the current one, or none, is refused (CLASHES_CHANGED); nothing is canceled" || bad "clash binding"
 R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', array['$A2']::uuid[])")
 echo "$R" | grep -q '"cancelled": 1' && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
 echo "$R" | grep -q '"ready_to_close": false' && echo "$R" | grep -q '"members_only_here": 1' \
