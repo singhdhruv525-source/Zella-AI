@@ -96,7 +96,8 @@ test("history: newest first with who and when, current marked, earlier published
   ] });
   assert.deepEqual(rows.map((r) => [r.version, r.state, r.restore]), [["v12", "Draft", false], ["v11", "Current", false], ["v10", "Earlier", true]]);
   assert.equal(rows[1].line, "Published Dec 2, 2026 by owner@example.com. New businesses only.");
-  assert.equal(rows[2].line, "Published Nov 1, 2026. Everyone moved.");
+  // move_all records notices; it doesn't move anyone by itself (publishText says the same)
+  assert.equal(rows[2].line, "Published Nov 1, 2026. Price change notices recorded.");
 });
 
 test("refusals in words, a lost answer never claims either way", () => {
@@ -113,4 +114,31 @@ test("the editor uses the pricing versions actions and is owner only", () => {
   for (const a of ["pricing_history", "pricing_draft_create", "pricing_draft_save", "pricing_review", "pricing_publish", "pricing_restore", "pricing_draft_discard"]) {
     assert.match(s, new RegExp(`callOwnerFunction\\("${a}"`), a);
   }
+});
+
+// PR 177 review fixes
+import { keepStored } from "../src/admin/priceDraft.js";
+
+test("a blank where a value is stored is refused before save and review, so the screen never shows a blank the server kept", () => {
+  const base = draftBase(priceCatalog);
+  const d = structuredClone(base);
+  d.plan_core.monthly = ""; d.plan_custom.yearly = "";
+  // Core's price is stored, so a blank is refused; Custom has no yearly price stored, so blank stays blank
+  assert.deepEqual(draftErrors(d, base), ["Core price a month"]);
+  assert.deepEqual(draftErrors(d), []);
+  // once a value is saved, blanking it is refused too
+  const typed = structuredClone(base); typed.plan_custom.yearly = "24000";
+  const stored = keepStored(base, typed);
+  assert.equal(stored.plan_custom.yearly, "24000");
+  assert.equal(base.plan_custom.yearly, "");
+  assert.deepEqual(draftErrors(d, stored), ["Core price a month", "Custom price a year"]);
+});
+
+test("the price draft: no typing until it has opened, pending saves finish before review, Restore waits for no draft", () => {
+  const s = readFileSync(new URL("../src/admin/PriceDraft.jsx", import.meta.url), "utf8");
+  assert.match(s, /disabled=\{opening \|\| busy\}/);
+  assert.match(s, /await saving\.current/);
+  assert.match(s, /draftErrors\(draft, stored\)/);
+  assert.match(s, /<HistoryFold history=\{history\} canRestore=\{false\}/);
+  assert.match(s, /Discard or publish this draft first/);
 });

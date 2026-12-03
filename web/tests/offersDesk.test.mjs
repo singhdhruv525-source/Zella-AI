@@ -3,6 +3,8 @@
 // blank and a coupon code typed or generated; turning one code off; who used it; the honest payments-off line. Pure
 // rules in src/admin/offersDesk.js.
 //   cd web && node --test tests/offersDesk.test.mjs
+// The dates below are written for UTC; pin it so the test reads the same on every machine.
+process.env.TZ = "UTC";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
