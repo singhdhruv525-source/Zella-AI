@@ -51,7 +51,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       // the names held: open locations and pending paid requests, or null when either read failed. With no complete
       // list from before the save, a failure is never counted as saved: the form stays for a retry
       const names = async (l) => { const rq = await api.requests(businessId).catch(() => null); return l && rq ? [...(l.items ?? []).filter((x) => stateOf(x) !== "closed").map((x) => x.name), ...pendingNames(rq)] : null; };
-      const taken = await names(list);
+      const taken = await names(await load());   // a fresh baseline from the server, never the list on screen
       const r = await addLocations(forms, {
         add: (f) => api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
           f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim()),
@@ -68,7 +68,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       return true;
     };
     return () => { saveRef.current = null; };
-  }, [saveRef, forms, reason, businessId, load, list]);
+  }, [saveRef, forms, reason, businessId, load]);
 
   if (err && !al) return <div className="owner-form-error" role="alert">Locations didn't load. {err} <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>;
   if (!al || !list) return <p className="lc-muted" role="status">Loading locations…</p>;

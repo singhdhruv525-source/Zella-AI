@@ -444,3 +444,24 @@ test("the wizard's Locations step: only real integers turn it on; a number sent 
   assert.equal(locationsStepState({ feature_on: false }, { all_locations: 2 }), "on");
   assert.equal(locationsStepState({ feature_on: true, most: 3 }, { all_locations: 1 }), "on");
 });
+
+test("adding locations: a server refusal is always a refusal; only a lost answer is checked again", async () => {
+  const { addLocations } = await import("../src/business/locations.js");
+  const refuse = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+  // a stale baseline (Eastside was added after it was read) and the server says the name is taken: the form stays
+  const stale = await addLocations([{ name: "Eastside" }], { add: refuse("LOCATION_NAME_TAKEN"), read: async () => ["Main", "Eastside"], taken: ["Main"] });
+  assert.equal(stale.failed?.name, "Eastside");
+  assert.equal(stale.error.code, "LOCATION_NAME_TAKEN");
+  assert.equal(stale.done.length, 0);
+  // someone else created it at the same moment and the add was refused for any reason: the form stays
+  const race = await addLocations([{ name: "Eastside" }], { add: refuse("NOT_ALLOWED"), read: async () => ["Main", "Eastside"], taken: ["Main"] });
+  assert.equal(race.failed?.name, "Eastside");
+  assert.equal(race.done.length, 0);
+  // a lost answer (no server reply) with both reads complete: the name is new after the save, so it was saved
+  const lost = await addLocations([{ name: "Eastside" }], { add: refuse("network"), read: async () => ["Main", "Eastside"], taken: ["Main"] });
+  assert.equal(lost.failed, null);
+  assert.equal(lost.done[0].saved, true);
+  // the save reads a fresh baseline from the server first, never the list on screen
+  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /const taken = await names\(await load\(\)\);/);
+});

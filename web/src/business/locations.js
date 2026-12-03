@@ -494,7 +494,9 @@ export function savedByName(form, before, after) {
 // the names a paid extra location request holds while it waits for approval (zella_location_requests)
 export const pendingNames = (requests) => (Array.isArray(requests?.items) ? requests.items.filter((r) => r.status === "requested").map((r) => r.name) : []);
 
-// Adds each form in order (add), stopping at the first refusal. A failure is checked against the names held after it
+// Adds each form in order (add), stopping at the first failure. A server refusal (any stable code, LOCATION_NAME_TAKEN
+// included) is always a refusal: the form stays. Only a lost answer (network or timeout, no server reply) is checked
+// against the names held after it
 // (read: open locations and pending requests, or null when they can't be read): a form whose name only it can have
 // added counts as saved. taken: the names held before the save; each form added joins them, so a second form with the
 // same name is the server's real refusal, never counted as saved. taken null: the names before the save aren't fully
@@ -511,7 +513,8 @@ export async function addLocations(forms, { add, read, taken = [] }) {
       held.push(form.name);
     } catch (error) {
       const now = await read().catch(() => null);   // read again either way, so the screen shows what is saved now
-      const after = known ? now : null;
+      const lost = error?.code === "network" || error?.code === "timeout";
+      const after = known && lost ? now : null;
       if (savedByName(form, held, after)) { done.push({ form, saved: true }); held.push(form.name); continue; }
       return { done, failed: form, error };
     }
