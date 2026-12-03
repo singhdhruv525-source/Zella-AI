@@ -6,9 +6,9 @@ begin;
 do $$
 declare f record; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_fit(uuid,uuid)": "4aa4402e4106f8dbdb96186ab214a76e",
-    "public.zella_location_close_preview(uuid,uuid)": "7de8a3f9b3c2eb421a70b9a1cff1de7a",
-    "public.zella_location_close_move(uuid,uuid,boolean,text)": "172d1c4c39d0091e4a175eca72a3d21e"
+    "public.zella_location_fit(uuid,uuid)": "1282d1f5280c84bf9a5fb2e6a37ca812",
+    "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
+    "public.zella_location_close_move(uuid,uuid,boolean,text)": "1b2e6516ecdd21c762386d5dd6f13619"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
@@ -17,6 +17,7 @@ begin
     end if;
   end loop;
   if to_regclass('public.location_close_moves') is not null then
+    lock table public.location_close_moves in access exclusive mode;   -- held to commit: a move waits, then fails and rolls back whole
     execute 'select exists (select 1 from public.location_close_moves)' into v;
     if v then raise exception 'ROLLBACK_BLOCKED: bookings were moved or cancelled for a closing location'; end if;
   end if;

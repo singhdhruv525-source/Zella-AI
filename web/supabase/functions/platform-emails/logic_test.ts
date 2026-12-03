@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
-import { type Deps, type Json, notificationEmail, runOnce } from "./logic.ts";
+import { type Deps, type Json, locationEmail, notificationEmail, runOnce } from "./logic.ts";
 
 const note = (over: Json = {}): Json => ({
   notification_id: "n1", business_id: "b1", business_name: "Test Clinic", user_id: "u1", role: "owner", to: "owner@example.com",
@@ -93,5 +93,66 @@ Deno.test("links open the right page in the business app", async () => {
   for (const [key, path] of Object.entries(pages)) {
     const m = notificationEmail(note({ page_key: key || null, business_id: "0a1b2c3d-0000-4000-8000-000000000009" }), "https://app.example.com", null);
     assertMatch(m.html, new RegExp(`href="https://app\\.example\\.com${path.replace(/\//g, "\\/")}\\?business=0a1b2c3d-0000-4000-8000-000000000009"`), key);
+  }
+});
+
+// ---- location and number emails (sql/zella_location_emails.sql)
+const intent = (over: Json = {}): Json => ({
+  id: "i1", business_id: "b1", code: "P5", dedupe_key: "email:P5:loc1:1767225600",
+  data: { business: "Test Acme Salons", location: "Uptown", changedBy: "Jordan", resumeDate: "15 Jan 2027 at 9:00 AM, Chicago time" },
+  recipients: [{ key: "u1", user_id: "u1", email: "owner@example.com", role: "owner" }, { key: "u2", user_id: "u2", email: "admin@example.com", role: "admin" }], ...over,
+});
+function locWorld(intents: Json[]) {
+  const w = world();
+  const base = w.deps.rpc;
+  w.deps.rpc = (fn, args) => fn === "zella_location_email_claim" ? (w.calls.push({ fn, args }), Promise.resolve({ data: intents, error: null })) : base(fn, args);
+  return w;
+}
+
+Deno.test("a location email is written from the catalogue once per person, keyed per event and person, with the location's own date", async () => {
+  const w = locWorld([intent()]);
+  const st = await runOnce(w.deps);
+  assertEquals(st.locationQueued, 2);
+  const q = w.calls.filter((c) => c.fn === "zella_queue_platform_email");
+  assertEquals(q.map((c) => c.args.p_dedupe_key), ["email:P5:loc1:1767225600:u1", "email:P5:loc1:1767225600:u2"]);
+  assertEquals(q[0].args.p_subject, "Uptown is paused");
+  assertMatch(String(q[0].args.p_text), /15 Jan 2027 at 9:00 AM, Chicago time/);
+  assert(!/UTC|Z\b/.test(String(q[0].args.p_text)));
+  assertEquals(w.calls.find((c) => c.fn === "zella_location_email_done")!.args.p_status, "queued");
+});
+
+Deno.test("a missing fact holds the location email: no copy is queued for anyone", async () => {
+  const w = locWorld([intent({ code: "P4", data: { business: "Test Acme Salons", location: "Uptown", hours: "Mon 9:00 AM to 5:00 PM", firstCall: "Now" } })]);
+  const st = await runOnce(w.deps);
+  assertEquals([st.locationQueued, st.locationHeld], [0, 1]);
+  assertEquals(w.calls.filter((c) => c.fn === "zella_queue_platform_email").length, 0);
+  const done = w.calls.find((c) => c.fn === "zella_location_email_done")!;
+  assertEquals(done.args.p_status, "held");
+  assertMatch(String(done.args.p_error), /MISSING_FIELD:P4:phone/);
+});
+
+Deno.test("a fact stored as null holds the location email, never 'null' in the text", async () => {
+  const w = locWorld([intent({ code: "P4", data: { business: "Test Acme Salons", location: "Uptown", phone: null, hours: "Mon 9:00 AM to 5:00 PM", firstCall: "Now" } })]);
+  const st = await runOnce(w.deps);
+  assertEquals([st.locationQueued, st.locationHeld], [0, 1]);
+  assertEquals(w.calls.filter((c) => c.fn === "zella_queue_platform_email").length, 0);
+  assertMatch(String(w.calls.find((c) => c.fn === "zella_location_email_done")!.args.p_error), /MISSING_FIELD:P4:phone/);
+});
+
+Deno.test("every location email in the catalogue renders strictly from its own facts", () => {
+  const facts: Record<string, Json> = {
+    P1: { location: "Uptown", locationAddress: "5 Oak Ave", nextStep: "connect its number" }, P2: { location: "Uptown", price: "$39.00 a month" },
+    P3: { location: "Uptown" }, P4: { location: "Uptown", phone: "+15555550142", hours: "Mon 9:00 AM to 5:00 PM", firstCall: "Now" },
+    P5: { location: "Uptown", changedBy: "Jordan" }, P6: { location: "Uptown", time: "4 Jan 2027 at 9:00 AM, Chicago time" },
+    P7: { location: "Uptown", moved: 1, cancelled: 0 }, P8: { location: "Uptown", phone: "+15555550142", holdUntil: "1 Feb 2027 at 9:00 AM, Chicago time" },
+    P9: { phone: "+15555550142", outcome: "released" }, P10: { newMain: "Uptown", oldMain: "Main", changedBy: "Jordan", time: "today" },
+    P11: { location: "Uptown", phone: "+15555550155" }, P12: { location: "Uptown", phone: "+15555550142", time: "today" },
+    P13: { phone: "+15555550142", direction: "out", time: "today" }, P14: { phone: "+15555550142", time: "today" }, P15: { changedBy: "Jordan", locations: "Uptown" },
+    S7: { phone: "+15555550155" },
+  };
+  for (const [code, f] of Object.entries(facts)) {
+    const m = locationEmail({ code, data: { business: "Test Acme Salons", ...f } }, { role: "owner" }, "https://app.example.com", null);
+    assert(m.subject.length > 0 && !/!/.test(m.subject), code);
+    assertMatch(m.text, /Zella Voice/);
   }
 });

@@ -28,7 +28,29 @@ hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colou
 `web/src/styles/tokens.css` (email clients can't read CSS variables); a test checks they still match.
 
 
-## Every email (93)
+## Every email (108)
+
+### Locations and numbers
+
+Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATIONS.md`.
+
+| Code | Email | Sent when | Can be switched off |
+|---|---|---|---|
+| P1 | Location added | a new location is added and is setting up | No |
+| P2 | Extra location requested | a paid extra location is asked for | No |
+| P3 | Extra location not approved | a paid extra location request is declined | No |
+| P4 | Location is live | a location passes its go live checks and starts taking calls | No |
+| P5 | Location paused | a location is paused | No |
+| P6 | Location resumed | a paused location is resumed | No |
+| P7 | Location closed | a location is closed | No |
+| P8 | Held number needs a choice | 7 days before a closed location's number hold ends | No |
+| P9 | Held number decided | the owner keeps, moves or releases a closed location's number | No |
+| P10 | Main location changed | a different location becomes the main one | No |
+| P11 | New number ordered | a new number is ordered for a location | No |
+| P12 | Forwarding verified | the setup test call to a forwarded location number passes | No |
+| P13 | Number moved | a number moves to or from this business | No |
+| P14 | Number released | a number is released | No |
+| P15 | Your locations changed | where a team member works changes (sent only to that person) | No |
 
 ### Notifications
 

@@ -18,7 +18,7 @@ const TONES = { good: ["success", "successBg"], info: ["info", "infoBg"], brand:
 
 export const GROUPS = [
   ["notices", "Notifications"], ["setup", "Account and setup"], ["security", "Sign in and access"], ["summaries", "Summaries"], ["alerts", "Alerts"],
-  ["usage", "Texts and emails used"], ["service", "Service and privacy"],
+  ["usage", "Texts and emails used"], ["service", "Service and privacy"], ["locations", "Locations and numbers"],
   ["billing_a", "Billing: sign up and trial"], ["billing_b", "Billing: before each renewal"], ["billing_c", "Billing: invoices and payments"],
   ["billing_d", "Billing: failed payments"], ["billing_e", "Billing: plan changes and cancelling"], ["billing_f", "Billing: minutes, packs and auto reload"],
   ["billing_g", "Billing: refunds, credits and disputes"], ["billing_h", "Billing: settings changed"], ["billing_i", "Billing: statements"],
@@ -46,6 +46,10 @@ export const SAMPLE = {
   invoiced: "$163.40", paid: "$163.40", credits: "$0.00", balance: "$0.00",
   // two way events: which way it went
   mfaOn: true, billingAccessGranted: true, autoPayOn: false, accountPaused: true, disputeWon: true,
+  location: "Uptown", locationAddress: "5 Oak Ave, Chicago, IL", nextStep: "connect its number and make a test call",
+  price: "$39.00 a month", hours: "Mon to Fri 9:00 AM to 5:00 PM", firstCall: "4 Jan 2027 at 9:00 AM, Chicago time",
+  resumeDate: "15 Jan 2027", moved: 12, cancelled: 2, holdUntil: "1 Feb 2027", outcome: "kept", target: "Downtown",
+  newMain: "Downtown", oldMain: "Uptown", direction: "in", locations: "Uptown, Downtown",
   lines: [["Pro plan, 1 Nov to 30 Nov", "$149.00"], ["Pay as you go minutes (41 at $0.35)", "$14.35"], ["Credit for corrected calls", "$0.00"], ["Tax", "$0.05"]],
 };
 
@@ -88,6 +92,71 @@ export const EMAILS = [
   e("S7", "setup", "Phone number connected", "a phone number is connected or moved", M, (d) => ({
     tone: "info", subject: `${d.phone} is connected`, heading: "Your number is connected",
     intro: [`${d.phone} now rings through to Zella Voice. Make a test call to hear your AI receptionist.`], button: ["Phone settings", L(d, "/settings/phone")] })),
+
+  // ---- locations and numbers (sql/zella_location_emails.sql queues them; wording waits for the owner, COM-9:
+  // docs/admin/EMAIL_DRAFTS_LOCATIONS.md). Dates and times arrive already in the location's own time zone (AA21).
+  e("P1", "locations", "Location added", "a new location is added and is setting up", M, (d) => ({
+    tone: "info", subject: `${d.location} is added and setting up`, heading: "A new location is on its way",
+    intro: [`We added ${d.location} to ${d.business}. It isn't taking calls yet.`, `Next, ${d.nextStep}.`],
+    facts: [["Location", d.location], ["Address", d.locationAddress]], button: ["Open Locations", L(d, "/settings/locations")] })),
+  e("P2", "locations", "Extra location requested", "a paid extra location is asked for", M, (d) => ({
+    tone: "info", subject: `Your request for ${d.location} was sent`, heading: "Your request is in",
+    intro: [`You asked for ${d.location}, an extra location for ${d.business}. The Zella Voice team will review it and email you either way.`,
+      "Nothing is charged unless it is approved and goes live."],
+    facts: [["Location", d.location], ["Price", d.price]] })),
+  e("P3", "locations", "Extra location not approved", "a paid extra location request is declined", M, (d) => ({
+    tone: "info", subject: `About your request for ${d.location}`, heading: "We couldn't approve this one",
+    intro: [`We weren't able to approve ${d.location} as an extra location. Nothing was added and nothing will be charged.`,
+      "Reply to this email if you'd like to talk it through."] })),
+  e("P4", "locations", "Location is live", "a location passes its go live checks and starts taking calls", M, (d) => ({
+    tone: "good", subject: `${d.location} is now answering calls`, heading: `${d.location} is live`,
+    intro: [`From now on, calls to ${d.phone} are answered for ${d.location}.`],
+    facts: [["Number", d.phone], ["Hours", d.hours], ["First call it can take", d.firstCall]], button: ["See today's calls", L(d, "/calls")] })),
+  e("P5", "locations", "Location paused", "a location is paused", M, (d) => ({
+    tone: "heads", subject: `${d.location} is paused`, heading: `${d.location} is paused`,
+    intro: [`Calls to ${d.location} are still answered. Callers hear it is closed for now and can leave a message, and no new bookings are taken there.`,
+      "Bookings already made stay as they are."],
+    facts: [["Paused by", d.changedBy], ["Resumes", "resumeDate" in d ? d.resumeDate : "When you resume it"]] })),
+  e("P6", "locations", "Location resumed", "a paused location is resumed", M, (d) => ({
+    tone: "good", subject: `${d.location} is open again`, heading: `${d.location} is open again`,
+    intro: [`${d.location} is taking calls and bookings as usual again.`], facts: [["Resumed", d.time]] })),
+  e("P7", "locations", "Location closed", "a location is closed", M, (d) => ({
+    tone: "info", subject: `${d.location} is closed`, heading: "Location closed",
+    intro: [`${d.location} is closed. Its history stays in Zella Voice.`,
+      ...("phone" in d ? [`We're holding its number, ${d.phone}, until ${d.holdUntil}. Callers hear that this location has closed.`,
+        `On ${d.holdUntil}, choose whether to keep the number, move it to another location, or release it.`] : [])],
+    facts: [["Bookings moved", String(d.moved)], ["Bookings canceled", String(d.cancelled)], ...("phone" in d ? [["Number held until", d.holdUntil]] : [])],
+    button: ["Open Locations", L(d, "/settings/locations")] })),
+  e("P8", "locations", "Held number needs a choice", "7 days before a closed location's number hold ends", M, (d) => ({
+    tone: "heads", subject: `Choose what happens to ${d.phone} by ${d.holdUntil}`, heading: "A held number needs your choice",
+    intro: [`The number of ${d.location}, which is closed, is held until ${d.holdUntil}.`, "Choose whether to keep it, move it to another location, or release it."],
+    button: ["Choose now", L(d, "/settings/locations")] })),
+  e("P9", "locations", "Held number decided", "the owner keeps, moves or releases a closed location's number", M, (d) => ({
+    tone: "info", subject: `What happens to ${d.phone}`, heading: "Your choice is saved",
+    intro: [d.outcome === "kept" ? `${d.phone} stays with ${d.business} and now answers for ${d.target}.`
+      : d.outcome === "moved" ? `${d.phone} now answers for ${d.target}.`
+      : `${d.phone} will be released. We'll confirm when that is done.`] })),
+  e("P10", "locations", "Main location changed", "a different location becomes the main one", M, (d) => ({
+    tone: "info", subject: "Your main location changed", heading: "New main location",
+    intro: [`${d.newMain} is now the main location of ${d.business}. Before, it was ${d.oldMain}.`], facts: [["Changed by", d.changedBy], ["When", d.time]] })),
+  e("P11", "locations", "New number ordered", "a new number is ordered for a location", M, (d) => ({
+    tone: "info", subject: `A new number for ${d.location} is ordered`, heading: "Your number is on its way",
+    intro: [`We've asked for ${d.phone} for ${d.location}. Every number order is approved by Zella Voice first, and we'll email you when it's connected.`] })),
+  e("P12", "locations", "Forwarding verified", "the setup test call to a forwarded location number passes", M, (d) => ({
+    tone: "good", subject: `Forwarding for ${d.location} is verified`, heading: "Forwarding works",
+    intro: [`Our test call reached ${d.location}, so calls forwarded from ${d.phone} come through to Zella Voice.`], facts: [["Checked", d.time]] })),
+  e("P13", "locations", "Number moved", "a number moves to or from this business", M, (d) => ({
+    tone: "info", subject: d.direction === "in" ? `${d.phone} now belongs to ${d.business}` : `${d.phone} no longer belongs to ${d.business}`,
+    heading: "A number moved",
+    intro: [d.direction === "in" ? `${d.phone} is now one of ${d.business}'s numbers and answers for ${d.location}.`
+      : `${d.phone} is no longer one of ${d.business}'s numbers. Calls to it don't reach your AI receptionist any more.`],
+    facts: [["When", d.time]] })),
+  e("P14", "locations", "Number released", "a number is released", M, (d) => ({
+    tone: "info", subject: `${d.phone} was released`, heading: "Number released",
+    intro: [`${d.phone} is released and no longer belongs to ${d.business}.`], facts: [["When", d.time]] })),
+  e("P15", "locations", "Your locations changed", "where a team member works changes (sent only to that person)", M, (d) => ({
+    tone: "info", subject: "Where you work changed", heading: "Your locations changed",
+    intro: [`${d.changedBy} changed where you work at ${d.business}.`], facts: [["Your locations", d.locations]] })),
 
   // ---- sign in and access
   e("K1", "security", "New sign in", "someone signs in from a new device", M, (d) => ({

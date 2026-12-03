@@ -39,7 +39,14 @@
 -- Signed out callers: nothing. Tables: row security on, read policies for members, no client writes.
 -- Version guard (DB-3): every table this file needs must exist; every function this file creates must be absent or
 -- exactly this file's (md5 below); a locations table without this file's comment is refused. Safe to run twice.
--- Production note: on the large tables (calls, appointments) build the indexes concurrently in the approved window.
+-- Production note (staged apply, so the large tables are not blocked by index builds inside this transaction): in the
+-- approved window, outside any transaction, first run
+--   alter table public.calls add column if not exists location_id uuid;
+--   alter table public.appointments add column if not exists location_id uuid;
+--   create index concurrently if not exists calls_location_idx on public.calls (business_id, location_id);
+--   create index concurrently if not exists appointments_location_idx on public.appointments (business_id, location_id);
+-- then apply this file: its "if not exists" steps keep those indexes and build only the small ones. The rollback removes
+-- them too, back to the state before the staged steps (checked on an isolated copy).
 -- Verify: tests/locations/run.sh. Rollback: sql/rollback/zella_locations_rollback.sql (refuses once any business has a
 -- second location, a changed setting, a member limit or a row pointing at a location other than its main; DB-4).
 -- Needs the owner's approval before it is applied to production (NN-4).
@@ -49,18 +56,18 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
-    "public.zella_location_new_business_trg()": "abdf648d3032a6add138d6d94ef0363f",
+    "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
     "public.zella_location_fill_trg()": "508a984a8ef75d8fd72e16eb708caecc",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
-    "public.zella_location_business_value(uuid,text)": "b7d0624ee3875d856d514ca8526c6b6a",
-    "public.zella_location_setting_check(uuid,text,jsonb)": "b9b646b0a4cb1040da2674647ea6f836",
+    "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",
+    "public.zella_location_setting_check(uuid,text,jsonb)": "83a5e15143945dc2f5fdd52339fdaa11",
     "public.zella_location_effective(uuid,text)": "1fa3015027810ad70db62460d8f8d7aa",
-    "public.zella_locations_list(uuid,integer,integer)": "6ee68705e6b2d80b16a2015f10d69c74",
-    "public.zella_location_settings(uuid)": "966ec70c3511a078a6021c6f5775d6a2",
-    "public.zella_location_setting_set(uuid,text,jsonb,text)": "36c37275eecc76fe48644b7b7ec99960",
-    "public.zella_location_setting_reset(uuid,text,text)": "9ced17ae3bf0d6457c250e416a76996c",
-    "public.zella_member_locations_set(uuid,uuid[],text)": "6a2fdf0efdc734098fb4951b3bac5fd5",
+    "public.zella_locations_list(uuid,integer,integer)": "4613074682639ef96fce97f05a57d73e",
+    "public.zella_location_settings(uuid)": "30551b2bbee28ac17c766bb53cdee524",
+    "public.zella_location_setting_set(uuid,text,jsonb,text)": "920af8176004bfca7b0f169a3a25d1b6",
+    "public.zella_location_setting_reset(uuid,text,text)": "b58261b47ea1b383aa1cd7569fa9ddee",
+    "public.zella_member_locations_set(uuid,uuid[],text)": "cc54cbf2172370249fe144091d441053",
     "public.zella_member_locations(uuid)": "3ef0ab2e18114c106d50247ff2d92274",
     "public.zella_location_backfill(text,integer)": "d02885514fa2011c91279ef691524794"
   }';
@@ -135,6 +142,8 @@ revoke all on table public.location_settings from public, anon, authenticated;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'business_members_business_id_id_key' and conrelid = 'public.business_members'::regclass) then
     alter table public.business_members add constraint business_members_business_id_id_key unique (business_id, id);
+    -- marked, so the rollback removes the key only when this file added it (DB-4: a key that was there before stays)
+    comment on constraint business_members_business_id_id_key on public.business_members is 'Zella Voice: added by sql/zella_locations.sql';
   end if;
 end $$;
 create table if not exists public.member_locations (
@@ -155,7 +164,7 @@ revoke all on table public.member_locations from public, anon, authenticated;
 
 -- every business has its main location (REQ-LOC-01), named after the business (LO10)
 insert into public.locations (business_id, name, is_main, status)
-select b.id, left(btrim(b.name), 80), true, 'active' from public.businesses b
+select b.id, btrim(left(btrim(b.name), 80)), true, 'active' from public.businesses b
  where not exists (select 1 from public.locations l where l.business_id = b.id and l.is_main) and length(btrim(b.name)) > 0;
 insert into public.locations (business_id, name, is_main, status)
 select b.id, 'Main', true, 'active' from public.businesses b
@@ -171,7 +180,7 @@ create or replace function public.zella_location_new_business_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into public.locations (business_id, name, is_main, status)
-  values (new.id, coalesce(nullif(left(btrim(new.name), 80), ''), 'Main'), true, 'active')
+  values (new.id, coalesce(nullif(btrim(left(btrim(new.name), 80)), ''), 'Main'), true, 'active')
   on conflict do nothing;
   return null;
 end $$;
@@ -282,10 +291,12 @@ grant execute on function public.zella_location_visible(uuid) to authenticated;
 
 drop policy if exists locations_member_read on public.locations;
 create policy locations_member_read on public.locations for select to authenticated using (public.zella_location_visible(id));
+-- transfer numbers: owners and admins only, as zella_location_settings masks them for managers (section 27)
 drop policy if exists location_settings_manager_read on public.location_settings;
 create policy location_settings_manager_read on public.location_settings for select to authenticated
   using (public.zella_location_visible(location_id) and exists (select 1 from public.business_members m where m.business_id = location_settings.business_id
-         and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin', 'manager')));
+         and m.user_id = auth.uid() and m.status = 'active'
+         and (m.role in ('owner', 'admin') or (m.role = 'manager' and location_settings.setting_key <> 'transfers'))));
 drop policy if exists member_locations_read on public.member_locations;
 create policy member_locations_read on public.member_locations for select to authenticated
   using (exists (select 1 from public.business_members m where m.business_id = member_locations.business_id and m.user_id = auth.uid() and m.status = 'active'
@@ -306,7 +317,8 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object('weekday', h.weekday, 'opens', to_char(h.opens, 'HH24:MI'), 'closes', to_char(h.closes, 'HH24:MI'))
                                 order by h.weekday, h.opens), '[]'::jsonb) into v from public.business_hours h where h.business_id = p_business;
     when 'closures' then
-      select coalesce(jsonb_agg(jsonb_build_object('starts_on', c.starts_on, 'ends_on', c.ends_on, 'label', c.label) order by c.starts_on), '[]'::jsonb)
+      select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('starts_on', c.starts_on, 'ends_on', c.ends_on, 'label', c.label,
+                                                     'opens', to_char(c.opens, 'HH24:MI'), 'closes', to_char(c.closes, 'HH24:MI'))) order by c.starts_on), '[]'::jsonb)
         into v from public.business_closures c where c.business_id = p_business;
     when 'greeting' then select to_jsonb(g.greeting) into v from public.business_languages g where g.business_id = p_business;
     when 'transfers' then
@@ -355,8 +367,8 @@ begin
         end if;
         v_out := v_out || jsonb_build_array(jsonb_build_object('weekday', (e ->> 'weekday')::int, 'opens', e ->> 'opens', 'closes', e ->> 'closes'));
       end loop;
-      if exists (select 1 from jsonb_array_elements(v_out) a, jsonb_array_elements(v_out) b
-                  where a <> b and a ->> 'weekday' = b ->> 'weekday' and (a ->> 'opens')::time < (b ->> 'closes')::time and (b ->> 'opens')::time < (a ->> 'closes')::time) then
+      if exists (select 1 from jsonb_array_elements(v_out) with ordinality a(a, i), jsonb_array_elements(v_out) with ordinality b(b, j)
+                  where i <> j and a ->> 'weekday' = b ->> 'weekday' and (a ->> 'opens')::time < (b ->> 'closes')::time and (b ->> 'opens')::time < (a ->> 'closes')::time) then
         raise exception 'INVALID_SETTING' using detail = 'hours overlap';
       end if;
       return v_out;
@@ -437,15 +449,15 @@ begin
      where l.business_id = p_business and (a ->> 'kind' = 'platform' or public.zella_location_visible(l.id))
   )
   select (select count(*) from vis),
-         coalesce((select jsonb_agg(x.j order by x.closed, x.main desc, x.name) from (
-           select v.status = 'closed' as closed, v.is_main as main, lower(v.name) as name,
+         coalesce((select jsonb_agg(x.j order by x.closed, x.main desc, x.name, x.id) from (
+           select v.status = 'closed' as closed, v.is_main as main, lower(v.name) as name, v.id,
                   jsonb_build_object('id', v.id, 'name', v.name, 'is_main', v.is_main, 'status', v.status,
                     'time_zone', public.zella_location_effective(v.id, 'time_zone') #>> '{}',
                     'paused_until', v.paused_until, 'closed_at', v.closed_at, 'created_at', v.created_at,
                     'changed_settings', (select coalesce(jsonb_agg(s.setting_key order by s.setting_key), '[]') from public.location_settings s where s.location_id = v.id),
                     'numbers', (select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'e164', n.e164, 'status', n.status) order by n.created_at), '[]')
                                   from public.business_phone_numbers n where n.business_id = p_business and n.location_id = v.id)) as j
-             from vis v order by v.status = 'closed', v.is_main desc, lower(v.name) limit p_limit offset p_offset) x), '[]')
+             from vis v order by v.status = 'closed', v.is_main desc, lower(v.name), v.id limit p_limit offset p_offset) x), '[]')
     into v_total, v_items;
   return jsonb_build_object('business_id', p_business, 'total', v_total, 'all_locations', v_all, 'items', v_items,
                             'limit', p_limit, 'offset', p_offset);
@@ -460,7 +472,10 @@ begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(l.business_id, array['owner', 'admin', 'manager'], 'businesses.view', null);
-  if a ->> 'kind' = 'member' and not public.zella_location_visible(l.id) then raise exception 'NOT_ALLOWED'; end if;
+  if a ->> 'kind' = 'member' and not public.zella_location_visible(l.id) then
+    -- a member limited to other locations reads this one only as a platform admin (NOT_ALLOWED otherwise)
+    a := public.zella_location_actor(l.business_id, array[]::text[], 'businesses.view', null);
+  end if;
   v_mask := a ->> 'role' = 'manager';   -- transfer numbers: owners and admins only (section 27)
   foreach k in array array['time_zone', 'address', 'hours', 'closures', 'greeting', 'transfers', 'services', 'knowledge'] loop
     select s.value into v_over from public.location_settings s where s.location_id = l.id and s.setting_key = k;
@@ -487,6 +502,7 @@ begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
+  select * into l from public.locations where id = p_location for update;   -- one writer per location; a close waits or wins
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
   if p_key is null or p_key not in ('time_zone', 'address', 'hours', 'closures', 'greeting', 'transfers', 'services', 'knowledge') then raise exception 'BAD_SETTING'; end if;
   if p_value is null or jsonb_typeof(p_value) = 'null' then raise exception 'INVALID_SETTING'; end if;
@@ -512,6 +528,7 @@ begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
+  select * into l from public.locations where id = p_location for update;   -- one writer per location; a close waits or wins
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
   if p_key is null or p_key not in ('time_zone', 'address', 'hours', 'closures', 'greeting', 'transfers', 'services', 'knowledge') then raise exception 'BAD_SETTING'; end if;
   delete from public.location_settings s where s.location_id = l.id and s.setting_key = p_key returning s.value into v_old;
@@ -534,8 +551,13 @@ begin
   if m.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(m.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
   if m.role in ('owner', 'admin') then raise exception 'ROLE_SEES_ALL_LOCATIONS'; end if;
+  -- a missing location is refused, never read as "every location" (SEC-9); an empty list (or null) still means all
+  if exists (select 1 from unnest(coalesce(p_locations, '{}')) x where x is null) then raise exception 'BAD_INPUT'; end if;
   v_new := (select array_agg(distinct x order by x) from unnest(coalesce(p_locations, '{}')) x where x is not null);
   if cardinality(coalesce(v_new, '{}')) > 0 then
+    -- lock the chosen locations first (a close locks the row too): the status check then runs after a close commits,
+    -- or the close waits for this save and sees the limit; a limit never points at a closed location
+    perform 1 from public.locations l where l.id = any (v_new) and l.business_id = m.business_id order by l.id for share;
     if exists (select 1 from unnest(v_new) x where not exists (select 1 from public.locations l where l.id = x and l.business_id = m.business_id and l.status <> 'closed')) then
       raise exception 'LOCATION_NOT_IN_BUSINESS';
     end if;

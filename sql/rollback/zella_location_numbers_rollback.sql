@@ -6,19 +6,22 @@ begin;
 do $$
 declare f record; d text; a text; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_number_choose(uuid,text,text,text)": "90e4bc279a97d6118279488c18d4a635",
+    "public.zella_location_number_choose(uuid,text,text,text)": "42c29de40619505ae8ef4e87d484174e",
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
-    "public.zella_location_number_order(uuid,text,text,uuid)": "6d7a0a3be00f6bd369fefe4440227e97",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "9d0bb69d1384bcdba0c49fd95d911a02",
     "public.zella_location_chosen_number_trg()": "be23cadf5e9943a9f9d40d3b0bafaef9",
-    "public.zella_location_forward_verified_trg()": "6470f5c0c87bc45877eecb84b868588b"
+    "public.zella_location_forward_verified_trg()": "10dcf2d1e67aa5e5b42b60169eee4105"
   }';
 begin
+  if to_regclass('public.location_email_intents') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_emails.sql first'; end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_location_numbers.sql', f.sig;
     end if;
   end loop;
   if to_regclass('public.location_number_choices') is null then return; end if;
+  -- held to commit: no choice is saved and no trigger fires between the check and the drops
+  lock table public.business_phone_numbers, public.location_test_calls, public.location_number_choices in access exclusive mode;
   execute 'select exists (select 1 from public.location_number_choices)' into v;
   if v then raise exception 'ROLLBACK_BLOCKED: a location''s number choice is recorded'; end if;
   d := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
