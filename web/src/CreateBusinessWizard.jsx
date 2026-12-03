@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, hasUnsavedChanges, resumeKey, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, hasUnsavedChanges, resumeKey, sameStep, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -47,12 +47,17 @@ const docsReadyOf = (s) => !s.documentsAvailable
 export default function CreateBusinessWizard({ businessId: initialBusinessId, startStep = null, industries, industryError, onRetryIndustries, loadingIndustries, onClose }) {
   const [setup, setSetup] = useState(emptySetup);
   const [businessId, setBusinessId] = useState(initialBusinessId || null);
-  const [step, setStep] = useState(0);
+  const [stepAt, setStepAt] = useState({ index: 0, steps: null });   // an index, and the steps it was chosen in
   // Locations is a step only when the server says this business can have more than one (business/locations.js); the
   // steps are worked out here, so every index below is into the steps this wizard shows
   const [locationsOn, setLocationsOn] = useState(false);
   const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
   const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
+  // the step on screen, resolved in this render from the steps it was chosen in: when Locations comes or goes it stays
+  // the same step (or the one before a step that went) and never points past the end (sameStep, wizardProgress.js)
+  const step = stepAt.steps && stepAt.steps !== STEPS ? sameStep(stepAt.steps, stepAt.index, STEPS) : Math.min(stepAt.index, STEPS.length - 1);
+  const setStep = (index) => setStepAt({ index, steps: STEPS });
+  if (stepAt.steps && stepAt.steps !== STEPS) setStepAt({ index: step, steps: STEPS });
   const RESUME_STEP = useMemo(() => Object.fromEntries(Object.entries(RESUME_AT).map(([st, key]) => [st, STEP[key]])), [STEP]);
   const [addonsDirty, setAddonsDirty] = useState(false);
   const [locationsDirty, setLocationsDirty] = useState(false);
@@ -108,16 +113,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   const locked = ["testing", "ready", "active"].includes(setup.onboardingStatus);
   const top = useRef(null);
-  const shownSteps = useRef(STEPS);
   const wantLocations = useRef(startStep === "locations");   // opened at Locations: go there once it shows
-  useEffect(() => {   // the step on screen stays the same step when Locations appears
-    if (wantLocations.current && !loading && STEP.locations !== undefined) { wantLocations.current = false; shownSteps.current = STEPS; setStep(STEP.locations); return; }
-    if (shownSteps.current === STEPS) return;
-    const key = shownSteps.current[step]?.key;
-    shownSteps.current = STEPS;
-    const i = STEPS.findIndex((x) => x.key === key);
-    if (i >= 0 && i !== step) setStep(i);
-  }, [STEPS, STEP, step, loading]);
+  useEffect(() => {
+    if (wantLocations.current && !loading && STEP.locations !== undefined) { wantLocations.current = false; setStepAt({ index: STEP.locations, steps: STEPS }); }
+  }, [STEPS, STEP, loading]);
 
   // the plan is saved by its own step (a billing admin's review and confirm); loaded again on the plan and review steps
   const planStepKey = STEPS[step]?.key;
@@ -690,7 +689,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               ? <div className="owner-form-error" role="alert">The plan didn't load. Nothing was changed. {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
               : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
-            {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} />}
+            {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
           </div>
 

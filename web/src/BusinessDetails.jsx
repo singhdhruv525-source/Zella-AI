@@ -71,6 +71,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // the business's locations and allowance (database functions; read only, the server decides, NN-6)
   const locs = useLocations(businessId);
   const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
+  const [locNotice, setLocNotice] = useState("");   // the Locations list's confirmation, kept across the close flow
   const locId = onLocation ? locationId : ownLocation.id;
   const locAction = onLocation ? locationAction : ownLocation.action;
   const goLocation = onLocation ?? ((id, action = null) => setOwnLocation({ id, action }));
@@ -210,7 +211,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const term = (key) => terms.overrides?.[key] || terms.industry?.[key] || key;
   // BIZ-04: Activity only when this admin has audit.view now AND the server said so for this response (fails closed;
   // the server checks again on its own).
-  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && locs.status === "loading");
+  // while the server hasn't said (loading, or a first read that failed) the chosen Locations page stays, with its own
+  // loading or error state and Try again; only a successful read that says no hides it (UX-1)
+  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && (locs.status === "loading" || locs.status === "error"));
   const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
     && (t.slug !== "locations" || locationsShown));
   // the sections in the rail's order (keyboard moves through them as shown) and what each is missing
@@ -249,11 +252,12 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
     locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
+    locNotice, setLocNotice,
   };
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
   if (shown === "locations" && locId && locAction === "close") {
     return <LocationClose businessId={businessId} locs={locs} locationId={locId} term={term} canManage={canManage}
-      onBack={() => goLocation(locId)} onClosed={() => { goLocation(null); }} />;
+      onBack={() => goLocation(locId)} onClosed={(text) => { setLocNotice(text); goLocation(null); locs.reload(); }} />;
   }
 
   return (

@@ -5,6 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
+import { collectPages } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -19,7 +20,8 @@ export async function locRpc(name, args = {}) {
 
 export const api = {
   allowance: (b) => locRpc("zella_location_allowance", { p_business: b }),
-  list: (b) => locRpc("zella_locations_list", { p_business: b, p_limit: 50, p_offset: 0 }),
+  // every page (the server returns at most 100 a call); a missing answer is a failed read (collectPages, locations.js)
+  list: (b) => collectPages((limit, offset) => locRpc("zella_locations_list", { p_business: b, p_limit: limit, p_offset: offset })),
   settings: (l) => locRpc("zella_location_settings", { p_location: l }),
   goLive: (l) => locRpc("zella_location_go_live_state", { p_location: l }),
   holds: (b) => locRpc("zella_location_number_holds", { p_business: b }),
@@ -55,15 +57,22 @@ export const api = {
 export function useLocations(businessId) {
   const [s, setS] = useState({ status: "loading", allowance: null, list: null, holds: null, requests: null, at: null, failedAt: null, error: "" });
   const live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
+  // set again on every mount: StrictMode mounts, unmounts and mounts once more in development
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  // each load has a generation; only the newest may publish, so an older load that finishes late never replaces it
+  const gen = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++gen.current;
+    const current = () => live.current && mine === gen.current;
     try {
       const [allowance, list] = await Promise.all([api.allowance(businessId), api.list(businessId)]);
+      // a missing allowance is a failed read, never "ready" with nothing in it (UX-1)
+      if (!allowance || typeof allowance !== "object") throw Object.assign(new Error("BAD_RESPONSE"), { code: "BAD_RESPONSE" });
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
       const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
-      if (live.current) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
+      if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
     } catch (e) {
-      if (live.current) setS((x) => (x.list ? { ...x, status: "stale", failedAt: Date.now(), error: e.code } : { ...x, status: "error", error: e.code }));
+      if (current()) setS((x) => (x.list ? { ...x, status: "stale", failedAt: Date.now(), error: e.code } : { ...x, status: "error", error: e.code }));
     }
   }, [businessId]);
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
@@ -93,17 +102,29 @@ export function useLocationReads(ids, tick = 0) {
 }
 
 // The Locations pilot (LO14): only the pilot business can have more than one location, so the Businesses desk and the
-// platform Overview read its list once. Not on this server, not allowed or switched off: null (nothing shown).
+// platform Overview read its list. Not on this server, not allowed or switched off: pilot is null (nothing shown).
+// When the pilot exists but its list can't be read, error is set (UX-1): list stays null on a first failure (shown as
+// not available, never as no locations) or keeps the last good list on a failed refresh (shown as possibly out of
+// date). reload reads both again and settles when done.
 export function usePilotLocations() {
   const [s, setS] = useState(null);
-  useEffect(() => {
-    let on = true;
-    api.pilot().then(async (p) => {
-      if (!p?.business_id) return;
+  const gen = useRef(0);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const reload = useCallback(async () => {
+    const mine = ++gen.current;
+    const current = () => live.current && mine === gen.current;
+    let p;
+    // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
+    try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => (x ? { ...x, error: e?.code || "error" } : null)); return; }
+    if (!p?.business_id) { if (current()) setS(null); return; }
+    try {
       const list = await api.list(p.business_id);
-      if (on) setS({ pilot: p, list });
-    }).catch(() => {});
-    return () => { on = false; };
+      if (current()) setS({ pilot: p, list, error: "" });
+    } catch (e) {
+      if (current()) setS((x) => ({ pilot: p, list: x?.pilot?.business_id === p.business_id ? x.list : null, error: e?.code || "error" }));
+    }
   }, []);
-  return s;
+  useEffect(() => { const t = setTimeout(reload, 0); return () => clearTimeout(t); }, [reload]);
+  return { pilot: s?.pilot ?? null, list: s?.list ?? null, error: s?.error ?? "", reload };
 }

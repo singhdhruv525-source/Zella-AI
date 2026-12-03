@@ -89,7 +89,7 @@ export function addMode(al, canManage) {
 
 // Time zones: a word for the screens, a short form beside a time, and whether a location's zone differs from Main's
 const ZONES = [
-  [/^America\/(New_York|Detroit|Toronto|Indiana\/|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
+  [/^America\/(New_York|Detroit|Toronto|Indiana\/(?!Knox$|Tell_City$)|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
   [/^America\/(Chicago|Winnipeg|Menominee|North_Dakota\/|Indiana\/(Knox|Tell_City))|^US\/Central/, "Central time", "CT"],
   [/^America\/(Denver|Boise|Phoenix|Edmonton)|^US\/(Mountain|Arizona)/, "Mountain time", "MT"],
   [/^America\/(Los_Angeles|Vancouver)|^US\/Pacific/, "Pacific time", "PT"],
@@ -191,6 +191,24 @@ const WEEK = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "S
 export function weekRows(hours, abbr = "") {
   return WEEK.map(([d, day]) => { const t = hoursText(hours, d); return { weekday: d, day, text: t !== "Closed" && abbr ? `${t} ${abbr}` : t }; });
 }
+// the start (00:00) of a calendar date in a time zone, as a UTC instant (DB-10): what a "resume on" date means for a
+// location, whatever zone the browser or the database session is in. "YYYY-MM-DD" in, an ISO string out, else null.
+export function zoneMidnight(date, tz) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ""));
+  if (!m) return null;
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const offset = (at) => {   // the zone's offset from UTC at an instant, in ms
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz || "America/New_York", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
+  };
+  try {
+    let t = wall - offset(wall);
+    t = wall - offset(t);   // a second pass settles a daylight saving change between the two guesses
+    return new Date(t).toISOString();
+  } catch { return null; }
+}
 // the weekday now in a time zone (0 Sunday)
 export function weekdayIn(tz, now = Date.now()) {
   try {
@@ -205,6 +223,8 @@ export function todayHours(hours, tz, now = Date.now(), abbr = "") {
   return t === "Closed" ? "Closed today" : `Today ${t}${abbr ? ` ${abbr}` : ""}`;
 }
 
+// A reply that never came back: the server may have done it (UX-10). Never "Nothing was changed" for these.
+export const outcomeUnknown = (code) => /failed to fetch|network|timed out/i.test(String(code ?? ""));
 // The server's codes in words (DB-12, UX-10): what happened and that nothing changed
 const ERR = {
   NOT_ALLOWED: "Your admin role doesn't allow this, or the location is no longer there.",
@@ -244,10 +264,15 @@ const ERR = {
   NUMBER_ALREADY_ORDERED: "This location's new number is already ordered.",
   NO_NEW_NUMBER_CHOSEN: "Choose a new Zella Voice number for this location first.",
 };
+// A read that failed (nothing was asked to change, so nothing is said about saving)
+export function readErrorWords(code, terms = {}) {
+  return outcomeUnknown(code) ? "Couldn't reach the server. Check your connection and try again." : errorWords(code, terms);
+}
 export function errorWords(code, terms = {}) {
   const c = String(code ?? "").trim();
   if (!c) return "That didn't work. Nothing was changed.";
-  if (/failed to fetch|network|timed out/i.test(c)) return "Couldn't reach the server. Nothing was changed. Check your connection and try again.";
+  // the answer was lost, not refused: a change may have been saved before it, so never say nothing changed (UX-2)
+  if (outcomeUnknown(c)) return "Couldn't reach the server, so we can't confirm what happened. Refresh to check before trying again.";
   if (c === "FUTURE_BOOKINGS") return `It still has future ${terms.appointments ?? "appointments"}. Move or cancel them first. Nothing was changed.`;
   if (/could not find the function|PGRST202/i.test(c)) return "This needs the latest Zella Voice update. Nothing was changed.";
   if (ERR[c]) return `${ERR[c]} Nothing was changed.`;
@@ -272,7 +297,8 @@ export function termsOf(term) {
 export function deskLocations(list) {
   const items = open(list?.items);
   if (!list || items.length < 2) return null;
-  const notLive = items.filter((l) => stateOf(l) === "setup").length;
+  // setting up and paused locations aren't answering as live; both still count as locations
+  const notLive = items.filter((l) => stateOf(l) !== "live").length;   // a state this screen doesn't know isn't called live either
   return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
 }
 
@@ -288,16 +314,20 @@ export function overviewCard(pilot, list, now = Date.now()) {
 }
 
 // Pause: what happens, in the business's words (LO4, AA18). Counts the server doesn't send before pausing aren't shown.
-export function pauseLines(name, terms, al) {
+// extra: the location's is_extra from the server; undefined when it wasn't sent, so neither included nor paid is claimed
+export function pauseLines(name, terms, al, extra) {
   return {
     yes: [`Calls are still answered: callers hear ${name} is closed for now and can leave a message.`, `Future ${terms.appointments} stay, and their reminders still go out.`],
     no: [`No new ${terms.appointments} at ${name}.`],
-    counts: `${name} still counts as one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes.`,
+    counts: extra === true ? `${name} still counts as a paid extra location while it's paused.`
+      : extra === false ? `${name} still counts as one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes.`
+        : `${name} still counts toward the business's locations while it's paused.`,
   };
 }
 // Close: the bill line (LO5)
 export function closeBilling(l, name, al) {
-  if (l?.is_extra) return "The extra location charge stops at the end of this billing period.";
+  if (l?.is_extra === true) return "The extra location charge stops at the end of this billing period.";
+  if (l?.is_extra !== false) return `If ${name} is a paid extra location, its charge stops at the end of this billing period. If it's included, the bill doesn't change.`;
   return `${name} is one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes. The bill doesn't change.`;
 }
 
@@ -347,11 +377,18 @@ export function cardRows({ loc, goLive, goLiveError, card, cardError, mainTz }) 
 const clock = (iso, tz) => { try { return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz || "America/New_York" }); } catch { return ""; } };
 const dayIn = (iso, tz) => { try { return new Date(iso).toLocaleDateString("en-CA", { timeZone: tz || "America/New_York" }); } catch { return ""; } };
 
+// the day a paused location resumes, on the location's own clock (DB-10)
+export function resumeDay(iso, tz) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  try { return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz || "America/New_York" }); } catch { return ""; }
+}
+
 // open now (zella_location_open_at): open or closed on the location's clock, today's closing or the next opening
 export function openNowView(o, abbr = "") {
   if (!o) return null;
   const z = abbr ? ` ${abbr}` : "";
-  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${new Date(o.next_open).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Paused, answering as closed for now", open: false };
+  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${resumeDay(o.next_open, o.time_zone)}` : "Paused, answering as closed for now", open: false };
   if (o.reason === "closed") return { value: "Closed", note: "This location is closed", open: false };
   if (o.reason === "no_hours_set") return { value: "Open", note: "No hours set, so it counts as open", open: true };
   if (o.open) return { value: "Open", note: o.closes_at ? `Open now, closes ${clock(o.closes_at, o.time_zone)}${z}` : "Open now", open: true };
@@ -437,4 +474,47 @@ export function closeTiles(preview, staff, numbers) {
   return { future: b ? b.length : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
     callbacks: preview ? Number(preview.open_callbacks) || 0 : null,
     peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
+}
+
+// Close, step 2: what zella_location_close_move did, from its own counts (never the preview's)
+export function moveResultWords(r, { toName, terms = {} }) {
+  const n = (k) => (r?.[k] !== null && r?.[k] !== undefined && Number.isFinite(Number(r[k])) ? Number(r[k]) : null);
+  const moved = n("moved"), cancelled = n("cancelled"), left = n("left"), cb = n("callbacks_moved"), drafts = n("drafts");
+  if (moved === null) return `The move to ${toName} is done. Its counts didn't come back, so the list below is refreshed.`;
+  const appt = moved === 1 ? (terms.appointment ?? "appointment") : (terms.appointments ?? "appointments");
+  const parts = [`${moved} ${appt} moved to ${toName}${cancelled ? `, ${cancelled} canceled` : ""}.`];
+  if (left) parts.push(`${left} left in place.`);
+  if (cb) parts.push(`${plural(cb, "open callback", "open callbacks")} moved.`);
+  if (drafts) parts.push(`${drafts === 1 ? "1 message is a draft" : `${drafts} messages are drafts`} for a person to approve.`);
+  return parts.join(" ");
+}
+
+// zella_location_add_with_number's answer: added or sent for approval, and nothing else counts as done
+export function addResultOf(r) {
+  const res = r?.result;
+  if (res !== "added" && res !== "requested") return { ok: false, requested: false };
+  return { ok: true, requested: res === "requested", number: r?.number && typeof r.number === "object" ? r.number : undefined };
+}
+
+// Add location's slot bar: each open location's own billing (is_extra), never its place in the list
+export function slotNote(l, priceText) {
+  if (l?.is_extra === true) return `Paid, ${priceText} a month`;
+  if (l?.is_extra === false) return "Included";
+  return "In use";
+}
+
+// Every page of zella_locations_list (the server returns at most 100 a call), so no open location is left out. A missing
+// or malformed page is a failed read, never an empty list (UX-1). fetchPage(limit, offset) returns one page.
+export async function collectPages(fetchPage, page = 100, most = 10000) {
+  const items = [];
+  let first = null;
+  for (let offset = 0; offset < most; offset += page) {
+    const r = await fetchPage(page, offset);
+    if (!r || typeof r !== "object" || !Array.isArray(r.items)) throw Object.assign(new Error("BAD_RESPONSE"), { code: "BAD_RESPONSE" });
+    first ??= r;
+    items.push(...r.items);
+    const total = Number(r.total);
+    if (!r.items.length || !Number.isFinite(total) || items.length >= total) break;
+  }
+  return { ...first, items, limit: items.length, offset: 0 };
 }

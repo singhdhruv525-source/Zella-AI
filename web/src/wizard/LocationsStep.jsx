@@ -12,7 +12,9 @@ import "../business/locations.css";
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const blank = (tz) => ({ name: "", line1: "", city: "", state: "", zone: tz ?? "America/New_York", num: "new", fwd: "", open: true });
 
-export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) {
+// saving: the wizard is saving this step; every field and Add or Remove waits until it finishes, so nothing typed
+// meanwhile is cleared without being saved
+export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, saving = false }) {
   const [al, setAl] = useState(null);
   const [list, setList] = useState(null);
   const [err, setErr] = useState("");
@@ -57,6 +59,8 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) 
 
   if (err && !al) return <div className="owner-form-error" role="alert">Locations didn't load. {err} <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>;
   if (!al || !list) return <p className="lc-muted" role="status">Loading locations…</p>;
+  // a refresh that failed after an earlier load: the earlier list stays, marked as possibly out of date (UX-1)
+  const staleNote = err ? <p className="lc-warnline" role="alert">Couldn't refresh the locations, so this list may be out of date. {err} <button type="button" className="lc-link" onClick={load}>Try again</button></p> : null;
   const av = allowanceView(al);
   const price = moneyText(al.extra_price_cents, al.currency ?? "USD").replace(/\.00$/, "");
   const total = items.length + forms.length;
@@ -69,6 +73,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) 
     <div className="lc-stack">
       <section className="lc-fcard" aria-labelledby="lc-wiz-h">
         <h2 id="lc-wiz-h">Locations</h2>
+        {staleNote}
         <p className="lc-p">{av.plan} includes {al.included} location{al.included === 1 ? "" : "s"}. Add the others now, or later from the business page.</p>
         {items.map((l) => (
           <div key={l.id} className="lc-wform is-saved">
@@ -79,30 +84,30 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo }) 
         ))}
         {forms.map((f, i) => (
           <div key={i} className="lc-wform">
-            <div className="lc-wform-h"><b>{f.name.trim() || "New location"}</b><button type="button" className="lc-link" onClick={() => setForms((x) => x.filter((_, j) => j !== i))}>Remove</button></div>
+            <div className="lc-wform-h"><b>{f.name.trim() || "New location"}</b><button type="button" className="lc-link" disabled={saving} onClick={() => setForms((x) => x.filter((_, j) => j !== i))}>Remove</button></div>
             <div className="lc-fgrid is-two">
-              <label className="lc-field"><span>Name</span><input value={f.name} maxLength={80} onChange={(e) => set(i, "name", e.target.value)} /></label>
-              <label className="lc-field"><span>Address</span><input value={f.line1} maxLength={200} onChange={(e) => set(i, "line1", e.target.value)} placeholder="Street and number" /></label>
-              <label className="lc-field"><span>City</span><input value={f.city} maxLength={200} onChange={(e) => set(i, "city", e.target.value)} /></label>
+              <label className="lc-field"><span>Name</span><input disabled={saving} value={f.name} maxLength={80} onChange={(e) => set(i, "name", e.target.value)} /></label>
+              <label className="lc-field"><span>Address</span><input disabled={saving} value={f.line1} maxLength={200} onChange={(e) => set(i, "line1", e.target.value)} placeholder="Street and number" /></label>
+              <label className="lc-field"><span>City</span><input disabled={saving} value={f.city} maxLength={200} onChange={(e) => set(i, "city", e.target.value)} /></label>
               <label className="lc-field"><span>Time zone</span>
-                <select value={f.zone} onChange={(e) => set(i, "zone", e.target.value)}>{[...new Set([mainTz, ...ZONES])].map((z) => <option key={z} value={z}>{zoneWord(z)} ({z.split("/").pop().replace(/_/g, " ")})</option>)}</select>
+                <select disabled={saving} value={f.zone} onChange={(e) => set(i, "zone", e.target.value)}>{[...new Set([mainTz, ...ZONES])].map((z) => <option key={z} value={z}>{zoneWord(z)} ({z.split("/").pop().replace(/_/g, " ")})</option>)}</select>
                 <small>{zoneDiffers(f.zone, mainTz) ? "Different time zone from Main: times show their zone" : "Same time zone as Main"}</small></label>
             </div>
             <fieldset className="lc-choice is-row"><legend className="lc-legend">Number</legend>
-              <label className="lc-check"><input type="radio" name={`wn${i}`} checked={f.num === "new"} onChange={() => set(i, "num", "new")} /> New Zella Voice number</label>
-              <label className="lc-check"><input type="radio" name={`wn${i}`} checked={f.num === "forward"} onChange={() => set(i, "num", "forward")} /> Forward its own</label>
-              {f.num === "forward" && <input className="lc-select" aria-label={`Location ${i + 2}, its number`} inputMode="tel" placeholder="(555) 555 0190" value={f.fwd} onChange={(e) => set(i, "fwd", e.target.value)} />}
+              <label className="lc-check"><input disabled={saving} type="radio" name={`wn${i}`} checked={f.num === "new"} onChange={() => set(i, "num", "new")} /> New Zella Voice number</label>
+              <label className="lc-check"><input disabled={saving} type="radio" name={`wn${i}`} checked={f.num === "forward"} onChange={() => set(i, "num", "forward")} /> Forward its own</label>
+              {f.num === "forward" && <input disabled={saving} className="lc-select" aria-label={`Location ${i + 2}, its number`} inputMode="tel" placeholder="(555) 555 0190" value={f.fwd} onChange={(e) => set(i, "fwd", e.target.value)} />}
             </fieldset>
             <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owner or partner for approval.` : ""}</p>
           </div>
         ))}
         {slots.map((s) => (
-          <button key={s.key} type="button" className="lc-slot" onClick={() => setForms((x) => [...x, blank(mainTz)])}>
+          <button key={s.key} type="button" className="lc-slot" disabled={saving} onClick={() => setForms((x) => [...x, blank(mainTz)])}>
             <b>{s.title}</b><span className={`lc-tag ${s.tag === "Included" ? "is-changed" : "is-plain-mute"}`}>{s.tag}</span><span className="lc-muted">Add</span>
           </button>
         ))}
         {forms.length > 0 && (
-          <label className="lc-field"><span>What the business asked for</span><textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Who asked, and how" />
+          <label className="lc-field"><span>What the business asked for</span><textarea disabled={saving} rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Who asked, and how" />
             <small>Kept in the business's history. At least 3 characters.</small></label>
         )}
       </section>

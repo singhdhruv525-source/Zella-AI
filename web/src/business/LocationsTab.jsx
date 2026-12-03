@@ -3,7 +3,7 @@
 // the small dialogs from Manage. Every number and state comes from the database functions in locationsApi.js; the
 // screens never decide (NN-6, ARC-2). What the server doesn't send yet shows as "Not available yet", never 0 (UX-1).
 // Words: locations.js (pure, tested in web/tests/locations.test.mjs).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { callOwnerFunction } from "../wizard/api";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
@@ -14,7 +14,7 @@ import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
-  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, termsOf, cardRows, holdLine, 
+  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, readErrorWords, resumeDay, termsOf, cardRows, holdLine,
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
 } from "./locations.js";
 import "./locations.css";
@@ -101,7 +101,8 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
   const cardsById = Object.fromEntries(open.map((l) => [l.id, reads[l.id]?.card]).filter(([, c]) => c));
   const shown = sortCards(open, cardsById);
   const allRead = open.every((l) => reads[l.id]);
-  const cardFailed = open.some((l) => reads[l.id]?.cardError);
+  // a card that failed, or came back empty, leaves the totals unknown: never a 0 that leaves a location out (UX-1)
+  const cardFailed = open.some((l) => reads[l.id] && (reads[l.id].cardError || !reads[l.id].card));
   const openNow = Object.values(cardsById).filter((c) => c.status === "active" && c.open_now?.open).length;
   const waits = Object.values(cardsById).map((c) => waitingView(c.waiting)).filter(Boolean);
   const waitTotal = waits.reduce((n, w) => n + w.total, 0), overdue = waits.reduce((n, w) => n + w.overdue, 0);
@@ -191,7 +192,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
             const hs = (locs.holds?.items ?? []).filter((h) => h.location_id === c.id);
             return (
               <div key={c.id} className="lc-li">
-                <div><b>{c.name}</b>
+                <div><button type="button" className="lc-link" onClick={() => onOpen(c.id)}><b>{c.name}</b></button>
                   <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}.{" "}
                     {hs.length ? hs.map(holdLine).join(" ") : locs.holds ? "No number held." : "Number holds couldn't load."}</small></div>
               </div>
@@ -202,21 +203,21 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
       {adding && <AddLocationPopup businessId={businessId} b={b} al={al} main={main} open={open} reads={reads} terms={terms}
         onClose={() => setAdding(false)} onDone={() => locs.reload()} />}
       {cancelReq && <LocConfirm title={`Cancel the request for ${cancelReq.name}?`} lines={["Nothing was added or charged for it. Canceling ends the request."]} button="Cancel request"
-        terms={terms} onClose={() => setCancelReq(null)} onRun={(r) => api.cancelRequest(cancelReq.id, r)}
+        terms={terms} onClose={() => setCancelReq(null)} onRun={(r) => api.cancelRequest(cancelReq.id, r)} onUnknown={locs.reload}
         onDone={() => { setCancelReq(null); setNotice(`Request for ${cancelReq.name} canceled. Nothing was added or charged.`); locs.reload(); }} />}
-      {holdOpen && <HoldDialog h={holdOpen} open={open} terms={terms} onClose={() => setHoldOpen(null)}
+      {holdOpen && <HoldDialog h={holdOpen} open={open} terms={terms} onClose={() => setHoldOpen(null)} onUnknown={locs.reload}
         onDone={(t) => { setHoldOpen(null); setNotice(t); locs.reload(); }} />}
     </div>
   );
 }
 
-function HoldDialog({ h, open, terms, onClose, onDone }) {
+function HoldDialog({ h, open, terms, onClose, onDone, onUnknown }) {
   const [choice, setChoice] = useState("keep");
   const [target, setTarget] = useState(open.find((l) => !l.is_main)?.id ?? "");
   const words = { keep: "kept as an extra number on the main location", move: "moved", release: "marked to be released" };
   return (
     <LocConfirm title={`${formatPhone(h.e164)}: keep, move or release?`} lines={["The 30 days are over. Only the business's owner chooses: say who asked, in the reason."]}
-      button="Save the choice" terms={terms} onClose={onClose} ready={choice !== "move" || Boolean(target)}
+      button="Save the choice" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={choice !== "move" || Boolean(target)}
       onRun={(r) => api.decideNumber(h.id, choice, choice === "move" ? target : null, r)}
       onDone={() => onDone(`${formatPhone(h.e164)} ${words[choice]}.`)}>
       <fieldset className="lc-plain">
@@ -238,7 +239,7 @@ function HoldDialog({ h, open, terms, onClose, onDone }) {
 // Setting editors: greeting, transfers and location knowledge (zella_location_setting_set); "Use the business's
 // setting" (zella_location_setting_reset). The server checks every value (SEC-13).
 // ---------------------------------------------------------------------------------------------------------------------
-function SettingDialog({ l, kind, value, terms, onClose, onDone }) {
+function SettingDialog({ l, kind, value, terms, onClose, onDone, onUnknown }) {
   const [greeting, setGreeting] = useState(typeof value === "string" ? value : "");
   const [t, setT] = useState({ transfer_number: value?.transfer_number ?? "", fallback_number: value?.fallback_number ?? "" });
   const [qa, setQa] = useState(Array.isArray(value) && value.length ? value : [{ question: "", answer: "" }]);
@@ -247,7 +248,7 @@ function SettingDialog({ l, kind, value, terms, onClose, onDone }) {
     : kind === "transfers" ? Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.replace(/[^\d+]/g, "")]).filter(([, v]) => v))
       : qa.filter((x) => x.question.trim() || x.answer.trim()).map((x) => ({ question: x.question.trim(), answer: x.answer.trim() }));
   return (
-    <LocConfirm title={title} button="Save for this location" terms={terms} onClose={onClose}
+    <LocConfirm title={title} button="Save for this location" terms={terms} onClose={onClose} onUnknown={onUnknown}
       onRun={(r) => api.setSetting(l.id, kind, payload(), r)} onDone={() => onDone(`${title.replace(/ at .*/, "")} saved for ${l.name}. It now says Changed here.`)}>
       {kind === "greeting" && <Field label="What callers hear first" icon="chat"><textarea rows={3} maxLength={300} value={greeting} onChange={(e) => setGreeting(e.target.value)} /></Field>}
       {kind === "transfers" && <>
@@ -310,7 +311,9 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   let next = null;
   if (st === "setup" && gl && !gl.main) {
     // the number step follows the location's number choice (zella_location_numbers.sql); the others, the step itself
-    const v = gl.next === "number" && (numberChoice || !num)
+    // only the choice states numberNext has words for; an assigned or verified number that isn't active yet goes to
+    // nextStepView ("isn't active yet"), never "has no number yet"
+    const v = gl.next === "number" && (["forward_unverified", "waiting_for_order", "ordered"].includes(numberChoice) || (!numberChoice && !num))
       ? numberNext(numberChoice, { name: l.name, number: num?.e164, testCallsOn: gl.testCallsOn })
       : nextStepView(read.goLive, { name: l.name, number: num?.e164, numberActive: num?.status === "active", testCallsOn: gl.testCallsOn });
     const act = { phone: () => onTab("phone"), transfers: () => setDialog({ kind: "transfers" }), greeting: () => setDialog({ kind: "greeting" }),
@@ -319,7 +322,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live", "order", "choose"].includes(v.action)));
     next = <div className="lc-next"><div><h3>{v.title}</h3><p>{v.body}</p></div>{showBtn && <button type="button" className="owner-primary-button" onClick={act}>{v.button}</button>}</div>;
   } else if (st === "paused") {
-    next = <div className="lc-next"><div><h3>Paused{l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</h3>
+    next = <div className="lc-next"><div><h3>Paused{resumeDay(l.paused_until, l.time_zone) ? ` until ${resumeDay(l.paused_until, l.time_zone)}` : ""}</h3>
       <p>Callers hear {l.name} is closed for now and can leave a message. No new {terms.appointments}.</p></div>
       {canManage && <button type="button" className="owner-primary-button" onClick={() => setDialog({ kind: "resume" })}>Resume {l.name}</button>}</div>;
   } else if (st === "live") {
@@ -418,38 +421,48 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
           {waitV.total === 0 && st === "setup" && <p className="lc-muted">Callbacks and calls that need a person show here once {l.name} is live.</p>}
         </> : <p className="lc-muted">{cardBad ? "Couldn't load what's waiting. Nothing has changed." : "Loading"}</p>}
         <div><button type="button" className="lc-link" onClick={() => onTab("calls")}>See them in Calls</button></div></section>
-      <History l={l} abbr={abbr} />
+      <History l={l} abbr={abbr} gen={`${locs.at}:${tick}`} />
 
-      {dialog?.kind === "pause" && <PausePopup l={l} b={b} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === "rename" && <RenameDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === "resume" && <LocConfirm title={`Resume ${l.name}?`} lines={[`${l.name} starts taking ${terms.appointments} again.`]} button={`Resume ${l.name}`} terms={terms}
+      {dialog?.kind === "pause" && <PausePopup l={l} b={b} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
+      {dialog?.kind === "rename" && <RenameDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
+      {dialog?.kind === "resume" && <LocConfirm title={`Resume ${l.name}?`} lines={[`${l.name} starts taking ${terms.appointments} again.`]} button={`Resume ${l.name}`} terms={terms} onUnknown={refresh}
         onClose={() => setDialog(null)} onRun={(r) => api.resume(l.id, r)} onDone={() => done(`${l.name} resumed. It's taking ${terms.appointments} again.`)} />}
-      {dialog?.kind === "main" && <LocConfirm title={`Make ${l.name} the main location?`} lines={["Main is the location the business is named after. Only the label moves; nothing else changes."]} button="Make main" terms={terms}
+      {dialog?.kind === "main" && <LocConfirm title={`Make ${l.name} the main location?`} lines={["Main is the location the business is named after. Only the label moves; nothing else changes."]} button="Make main" terms={terms} onUnknown={refresh}
         onClose={() => setDialog(null)} onRun={(r) => api.makeMain(l.id, r)} onDone={() => done(`${l.name} is now the main location.`)} />}
-      {dialog?.kind === "test_call" && <LocConfirm title={`Request a test call to ${l.name}?`} lines={[`The request is recorded. A test call goes only to ${num ? formatPhone(num.e164) : "its own number"}, and every test call is logged.`]} button="Request a test call" terms={terms}
+      {dialog?.kind === "test_call" && <LocConfirm title={`Request a test call to ${l.name}?`} lines={[`The request is recorded. A test call goes only to ${num ? formatPhone(num.e164) : "its own number"}, and every test call is logged.`]} button="Request a test call" terms={terms} onUnknown={refresh}
         onClose={() => setDialog(null)} onRun={(r) => api.testCall(l.id, r)} onDone={() => done("Test call requested. Its result shows here once it's recorded.")} />}
-      {dialog?.kind === "go_live" && <LocConfirm title={`Put ${l.name} live?`} lines={[`Every go live check is done. ${l.name} starts answering as itself.`]} button="Go live" terms={terms}
+      {dialog?.kind === "go_live" && <LocConfirm title={`Put ${l.name} live?`} lines={[`Every go live check is done. ${l.name} starts answering as itself.`]} button="Go live" terms={terms} onUnknown={refresh}
         onClose={() => setDialog(null)} onRun={(r) => api.goLiveNow(l.id, r)} onDone={() => done(`${l.name} is live.`)} />}
-      {dialog?.kind === "reset" && <LocConfirm title="Use the business's setting?" lines={[`${l.name} goes back to the business's setting. What was changed here is removed.`]} button="Use the business's setting" terms={terms}
+      {dialog?.kind === "reset" && <LocConfirm title="Use the business's setting?" lines={[`${l.name} goes back to the business's setting. What was changed here is removed.`]} button="Use the business's setting" terms={terms} onUnknown={refresh}
         onClose={() => setDialog(null)} onRun={(r) => api.resetSetting(l.id, dialog.key, r)} onDone={() => done(`${l.name} uses the business's setting again.`)} />}
-      {dialog?.kind === "staff" && <StaffDialog l={l} businessId={b.id} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === "choose" && <ChooseNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === "order" && <OrderNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
-      {["greeting", "transfers", "knowledge"].includes(dialog?.kind) && <SettingDialog l={l} kind={dialog.kind} value={setting(dialog.kind)?.value} terms={terms} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === "staff" && <StaffDialog l={l} businessId={b.id} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
+      {dialog?.kind === "choose" && <ChooseNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
+      {dialog?.kind === "order" && <OrderNumberDialog l={l} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
+      {["greeting", "transfers", "knowledge"].includes(dialog?.kind) && <SettingDialog l={l} kind={dialog.kind} value={setting(dialog.kind)?.value} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
     </div>
   );
 }
 
-// A location's history of changes (zella_location_history): folded, 10 at a time, newest first
-function History({ l, abbr }) {
-  const [state, setState] = useState({ items: [], next: null, status: "idle", error: "" });
+// A location's history of changes (zella_location_history): folded, 10 at a time, newest first. gen changes with every
+// refresh of the location (a saved change, Refresh): what was read before is dropped, and read again from the first page
+// when the fold is open, or when it next opens.
+function History({ l, abbr, gen }) {
+  const [state, setState] = useState({ items: [], next: null, status: "idle", error: "", gen });
+  const fold = useRef(null);
+  const asked = useRef(0);
   const load = (before) => {
+    const mine = ++asked.current;
     setState((x) => ({ ...x, status: "loading" }));
-    api.history(l.id, before).then((r) => setState((x) => ({ items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: r?.next_before ?? null, status: "ready", error: "" })),
-      (e) => setState((x) => ({ ...x, status: "error", error: errorWords(e.code) })));
+    api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => ({ ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: r?.next_before ?? null, status: "ready", error: "" })); },
+      (e) => { if (mine === asked.current) setState((x) => ({ ...x, status: "error", error: readErrorWords(e.code) })); });
   };
+  if (state.gen !== gen) setState({ items: [], next: null, status: "idle", error: "", gen });
+  useEffect(() => {
+    if (state.status === "idle" && fold.current?.open) load(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.status, gen]);
   return (
-    <details className="lc-fold" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
+    <details ref={fold} className="lc-fold" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
       <summary>History of changes</summary>
       <div className="lc-list">
         {state.status === "loading" && !state.items.length && <p className="lc-muted" role="status">Loading the history</p>}
@@ -465,18 +478,32 @@ function History({ l, abbr }) {
 // "Change who works here": each bookable staff member works at every location, or only here (zella_staff_locations_set;
 // no rows = every location). The server has no read of each person's current links yet, so a person left on "Keep as
 // it is" is not changed.
-function StaffDialog({ l, businessId, terms, onClose, onDone }) {
+function StaffDialog({ l, businessId, terms, onClose, onDone, onUnknown }) {
   const [staff, setStaff] = useState(null);
   const [err, setErr] = useState("");
   const [pick, setPick] = useState({});
   useEffect(() => {
-    callOwnerFunction("setup_load", { businessId }).then((r) => setStaff(r?.team ?? r?.setup?.team ?? []), (e) => setErr(errorWords(e?.message)));
+    // a missing team list is unavailable, never "no staff" (UX-1)
+    callOwnerFunction("setup_load", { businessId }).then((r) => {
+      const team = Array.isArray(r?.team) ? r.team : Array.isArray(r?.setup?.team) ? r.setup.team : null;
+      if (team) setStaff(team); else setErr("The team list wasn't in the answer. Nothing was changed. Close this and try again.");
+    }, (e) => setErr(readErrorWords(e?.message)));
   }, [businessId]);
   const changed = Object.entries(pick).filter(([, v]) => v !== "keep");
   return (
-    <LocConfirm title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} ready={changed.length > 0}
-      onRun={async (r) => { for (const [id, v] of changed) await api.staffSet(id, v === "here" ? [l.id] : [], r); return changed.length; }}
-      onDone={(n) => onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`)}>
+    <LocConfirm title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={changed.length > 0}
+      onRun={async (r) => {
+        // one save per person: if one fails, the ones before it are saved, so say so and refresh (never "nothing changed")
+        let saved = 0;
+        try { for (const [id, v] of changed) { await api.staffSet(id, v === "here" ? [l.id] : [], r); saved++; } }
+        catch (e) {
+          if (!saved) throw e;
+          onDone(`Saved where ${saved} of ${changed.length} people work, then this stopped: ${errorWords(e.code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved. Open Change who works here again for them.`);
+          return null;
+        }
+        return changed.length;
+      }}
+      onDone={(n) => { if (n !== null) onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`); }}>
       <p className="zp-muted">Someone who works at every location can be booked at any of them, never at two at once.</p>
       {err && <Alert tone="d" title="The team couldn't load">{err}</Alert>}
       {!staff && !err && <p className="lc-muted" role="status">Loading the team</p>}
@@ -492,11 +519,11 @@ function StaffDialog({ l, businessId, terms, onClose, onDone }) {
 }
 
 // choose how a location gets its number (zella_location_number_choose)
-function ChooseNumberDialog({ l, terms, onClose, onDone }) {
+function ChooseNumberDialog({ l, terms, onClose, onDone, onUnknown }) {
   const [mode, setMode] = useState("new");
   const [fwd, setFwd] = useState("");
   return (
-    <LocConfirm title={`How ${l.name} gets its number`} button="Save the choice" terms={terms} onClose={onClose} ready={mode === "new" || Boolean(fwd.trim())}
+    <LocConfirm title={`How ${l.name} gets its number`} button="Save the choice" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={mode === "new" || Boolean(fwd.trim())}
       onRun={(r) => api.numberChoose(l.id, mode, mode === "forward" ? fwd.trim() : null, r)}
       onDone={() => onDone(mode === "new" ? `${l.name} gets a new Zella Voice number. It's waiting to be ordered.` : `${l.name} forwards its own number. A setup test call verifies it.`)}>
       <fieldset className="lc-plain">
@@ -514,22 +541,22 @@ function ChooseNumberDialog({ l, terms, onClose, onDone }) {
 }
 
 // order the chosen new number (zella_location_number_order; telephony.manage, approved by the owner on Number orders)
-function OrderNumberDialog({ l, terms, onClose, onDone }) {
+function OrderNumberDialog({ l, terms, onClose, onDone, onUnknown }) {
   const [number, setNumber] = useState("");
   const [key] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null));
   return (
     <LocConfirm title={`Order ${l.name}'s new number`} lines={["The order waits for the Zella Voice owner's approval. Nothing is bought until then."]} button="Send the order" terms={terms}
-      onClose={onClose} ready={Boolean(number.trim()) && Boolean(key)} onRun={(r) => api.numberOrder(l.id, number.trim(), r, key)}
+      onClose={onClose} onUnknown={onUnknown} ready={Boolean(number.trim()) && Boolean(key)} onRun={(r) => api.numberOrder(l.id, number.trim(), r, key)}
       onDone={() => onDone(`Order sent for ${formatPhone(number.trim())}. It lands at ${l.name} once it's approved and added.`)}>
       <Field label="The number to order" icon="call" hint="A US number, chosen from the provider's available numbers."><input inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 555 0190" /></Field>
     </LocConfirm>
   );
 }
 
-function RenameDialog({ l, terms, onClose, onDone }) {
+function RenameDialog({ l, terms, onClose, onDone, onUnknown }) {
   const [name, setName] = useState(l.name);
   return (
-    <LocConfirm title={`Rename ${l.name}`} button="Rename" terms={terms} onClose={onClose} ready={name.trim().length > 0 && name.trim() !== l.name}
+    <LocConfirm title={`Rename ${l.name}`} button="Rename" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={name.trim().length > 0 && name.trim() !== l.name}
       onRun={(r) => api.rename(l.id, name.trim(), r)} onDone={() => onDone(`${l.name} renamed to ${name.trim()}.`)}>
       <Field label="New name" icon="store"><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
       <p className="zp-muted">Where the name is used: the team's screens, and a greeting or message written with it.</p>
@@ -538,8 +565,12 @@ function RenameDialog({ l, terms, onClose, onDone }) {
 }
 
 // The section: the list, or one location from the address (/businesses/<id>/locations/<locationId>)
-export default function LocationsTab({ businessId, b, term, canManage, locations: locs, locationId, onLocation, setTab, onCloseFlow }) {
-  const [notice, setNotice] = useState("");
+// locNotice and setLocNotice: the page's confirmation line, held by the business page so a close's confirmation shows
+// on this list after the close flow (else held here)
+export default function LocationsTab({ businessId, b, term, canManage, locations: locs, locationId, onLocation, setTab, onCloseFlow, locNotice, setLocNotice }) {
+  const [ownNotice, setOwnNotice] = useState("");
+  const notice = setLocNotice ? locNotice : ownNotice;
+  const setNotice = setLocNotice ?? setOwnNotice;
   const terms = termsOf(term);
   const l = locationId ? (locs.list?.items ?? []).find((x) => x.id === locationId) : null;
   if (locationId && l) {

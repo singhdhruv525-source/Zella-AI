@@ -10,19 +10,20 @@ import { Icon } from "../BusinessUI";
 import { moneyText } from "../lib/money.js";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
-import { errorWords, hoursText, pauseLines, planName, weekdayIn, zoneAbbr, zoneDiffers, zoneWord } from "./locations.js";
+import { addResultOf, errorWords, hoursText, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
 
 // A change with a reason (the server requires it and audits it): ReasonConfirm, with the server's refusal in words.
-export function LocConfirm({ title, icon = "task_alt", lines = [], button, danger = false, ready = true, onRun, onDone, onClose, terms, children = null }) {
+// onUnknown: called when the reply was lost, so the screen reads again instead of showing what may no longer be true.
+export function LocConfirm({ title, icon = "task_alt", lines = [], button, danger = false, ready = true, onRun, onDone, onClose, onUnknown, terms, children = null }) {
   return (
     <ReasonConfirm title={title} icon={icon} tint={danger ? "danger" : "biz"} danger={danger} confirmLabel={button} ready={ready} onClose={onClose}
       what={lines.length ? lines.map((t) => (Array.isArray(t) ? t : ["info", t])) : null}
       onConfirm={async (reason) => {
         let result;
-        try { result = await onRun(reason); } catch (e) { throw new Error(errorWords(e.code, terms)); }
+        try { result = await onRun(reason); } catch (e) { if (outcomeUnknown(e?.code)) onUnknown?.(); throw new Error(errorWords(e?.code, terms)); }
         onDone(result);
       }}>
       {children}
@@ -33,21 +34,22 @@ export function LocConfirm({ title, icon = "task_alt", lines = [], button, dange
 const bizEyebrow = (b, al) => <><span>{b.name}</span>{al?.tier && <span className="zp-chip">{planName(al.tier)}</span>}{b.city && <span>{b.city}</span>}</>;
 
 // Pause (LO4, AA18): a narrow panel with what happens, until when, and the reason
-export function PausePopup({ l, b, al, terms, onClose, onDone }) {
+export function PausePopup({ l, b, al, terms, onClose, onDone, onUnknown }) {
   const [until, setUntil] = useState("open");
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const lines = pauseLines(l.name, terms, al);
+  const lines = pauseLines(l.name, terms, al, l.is_extra);
   async function run() {
     if (reason.trim().length < 3) { setErr("Add a reason. Nothing was changed."); return; }
-    if (until === "date" && !date) { setErr("Choose the date it resumes. Nothing was changed."); return; }
+    if (until === "date" && !zoneMidnight(date, l.time_zone)) { setErr("Choose the date it resumes. Nothing was changed."); return; }
     setBusy(true); setErr("");
     try {
-      const r = await api.pause(l.id, until === "date" ? `${date}T00:00:00` : null, reason.trim());
+      // the chosen date's midnight in the location's own zone, sent with its offset (never read in the server's zone)
+      const r = await api.pause(l.id, until === "date" ? zoneMidnight(date, l.time_zone) : null, reason.trim());
       onDone(`${l.name} paused. Callers hear it's closed for now and can leave a message.${Number.isFinite(r?.future_bookings) ? ` ${r.future_bookings} future ${terms.appointments} stay.` : ""}`);
-    } catch (e) { setErr(errorWords(e.code, terms)); setBusy(false); }
+    } catch (e) { if (outcomeUnknown(e.code)) onUnknown?.(); setErr(errorWords(e.code, terms)); setBusy(false); }
   }
   return (
     <Popup size="narrow" tint="biz" icon="storefront" eyebrow={bizEyebrow(b, al)} title={`Pause ${l.name}`} sub={<Tag tone="on">Live now</Tag>}
@@ -99,7 +101,10 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   const dirty = !sent && Boolean(f.name || f.line1 || f.city || f.reason || f.fwd);
   const copyFrom = open.filter((l) => !l.is_main && (l.changed_settings ?? []).length);
   const source = open.find((l) => l.id === f.copy) ?? main;
-  const srcSettings = reads?.[source?.id]?.settings?.settings ?? reads?.[main?.id]?.settings?.settings ?? null;
+  // only the chosen source's own settings: never another location's in their place (UX-1)
+  const srcRead = reads?.[source?.id];
+  const srcSettings = srcRead?.settings?.settings ?? null;
+  const srcState = srcSettings ? "ready" : srcRead && (srcRead.settingsError || srcRead.settings) ? "unavailable" : "loading";
   const srcValue = (k) => srcSettings?.find((s) => s.key === k)?.value;
   const differs = zoneDiffers(f.zone, mainTz);
   const abbr = differs ? zoneAbbr(f.zone) : "";
@@ -111,9 +116,12 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     setBusy(true); setErr({ text: "", field: "" });
     try {
       const r = await api.addWithNumber(businessId, name, f.zone, address, f.copy || null, f.num, f.num === "forward" ? f.fwd.trim() : null, f.reason.trim());
-      setSent({ requested: r?.result === "requested", number: r?.number, at: new Date() });
-      onDone();
+      const out = addResultOf(r);
+      onDone();   // read the list again either way: it shows what the server holds now
+      if (!out.ok) { setErr({ text: "The server's answer couldn't be confirmed, so it may have been added or sent. The Locations list is refreshed: check it before trying again.", field: "" }); return; }
+      setSent({ requested: out.requested, number: out.number, at: new Date() });
     } catch (e) {
+      if (outcomeUnknown(e.code)) onDone();
       const t = errorWords(e.code, terms);
       setErr({ text: t, field: e.code === "LOCATION_NAME_TAKEN" || e.code === "NAME_REQUIRED" ? "name" : "" });
     } finally { setBusy(false); }
@@ -145,12 +153,14 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
         </div>
         <dl className="lc-rows">
           {f.line1.trim() && f.city.trim() && <div className="lc-row"><dt>Address</dt><dd>{f.line1.trim()}, {f.city.trim()}</dd></div>}
-          <div className="lc-row"><dt>Today</dt><dd>{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : "The business's hours"}</dd></div>
+          <div className="lc-row"><dt>Today</dt><dd>{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : srcState === "loading" ? "Loading" : srcState === "unavailable" ? "Couldn't load the hours" : "The business's hours"}</dd></div>
           <div className="lc-row"><dt>Go live</dt><dd><span className="lc-gob" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} className={k === 0 ? "is-next" : ""} />)}</span>0 of 10 done, next: number</dd></div>
         </dl>
       </article>
       <div className="zp-cap"><Icon name="graphic_eq" />How a call will sound</div>
       {!name ? <p className="lc-bubble is-ph">Add a name and you'll see how the receptionist answers.</p>
+        : srcState === "loading" ? <p className="zp-muted" role="status">Loading the greeting</p>
+        : srcState === "unavailable" ? <p className="zp-muted">{source?.name ? `${source.name}'s` : "The"} greeting couldn't load, so it can't be shown here.</p>
         : srcValue("greeting") ? <><p className="lc-bubble">"{srcValue("greeting")}"</p><p className="zp-muted">{f.copy ? `${source.name}'s greeting, copied.` : "The business's greeting, the same until it's changed here."}</p></>
           : <p className="zp-muted">The business has no greeting yet.</p>}
     </>
@@ -222,7 +232,6 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   );
   else {
     const used = Number(al?.used) || 0, inc = Number(al?.included) || 0;
-    const names = open.map((l) => l.name);
     body = (
       <div className="zp-fg">
         {err.text && err.field !== "reason" && <Alert tone="d" title="Not sent">{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
@@ -233,7 +242,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           <Mini label="Number" value={f.num === "new" ? "New Zella Voice number" : formatPhone(f.fwd.trim()) || "Its own, forwarded"} />
         </Minis></div>
         <Slots label={`${plan} includes ${inc} locations, ${used} used. ${Nm} ${paid ? "is a paid extra location" : "is included"}.`}
-          items={[...names.map((n, k) => ({ name: n, note: k < inc ? "Included" : `Paid, ${price(al)} a month` })),
+          items={[...open.map((l) => ({ name: l.name, note: slotNote(l, price(al)) })),
             ...Array.from({ length: Math.max(0, inc - used - 1) }, () => ({ name: "Free", note: "Included", icon: "add" })),
             { name: Nm, note: paid ? `Paid, ${price(al)} a month` : "Included", icon: "location_on", paid }]} />
         <div className="lc-rv">

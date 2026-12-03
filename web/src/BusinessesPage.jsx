@@ -141,7 +141,9 @@ const useWide = () => useSyncExternalStore(onWideChange, wideNow, () => false);
 export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup }) {
   // a business with 2 or more locations (only the Locations pilot can have them, LO14) says so on its row and preview
   const pilotLocs = usePilotLocations();
-  const locsOf = (id) => (pilotLocs?.pilot.business_id === id ? pilotLocs : null);
+  const locsOf = (id) => (pilotLocs.pilot?.business_id === id ? pilotLocs : null);
+  // the pilot's list couldn't be read: its row says so instead of hiding its locations (UX-1)
+  const deskLocs = (id) => deskLocations(locsOf(id)?.list) ?? (locsOf(id)?.error ? { count: null, notLive: 0, countText: "locations not available" } : null);
   const { list, loading, error, loadedAt, filters, setFilters, clearFilters, setPage, pageable, reload } = state;
   const wide = useWide();
   const [chosenId, setChosenId] = useState(null);
@@ -280,7 +282,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
             <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading businesses…</strong><p>This takes a moment.</p></div>
           ) : list.rows.length ? (
             <ul className="sp-blist" role="list" ref={listBox} onKeyDown={move}>
-              {list.rows.map((b) => <DeskRow key={b.id} b={b} loc={deskLocations(locsOf(b.id)?.list)} chosen={wide && b.id === shownId} onChoose={() => choose(b)} />)}
+              {list.rows.map((b) => <DeskRow key={b.id} b={b} loc={deskLocs(b.id)} chosen={wide && b.id === shownId} onChoose={() => choose(b)} />)}
             </ul>
           ) : (
             <div className="owner-empty-state">
@@ -312,7 +314,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
 
         {wide && (shown ? (
           <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup}
-            locations={deskLocations(locsOf(shown.id)?.list) ? locsOf(shown.id).list : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
+            locations={deskLocations(locsOf(shown.id)?.list) ? locsOf(shown.id).list : null}
+            locationsError={locsOf(shown.id) && !locsOf(shown.id).list && locsOf(shown.id).error ? locsOf(shown.id).reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
         ) : loadedAt && list.rows.length > 0 && (
           <section className="sp-preview sp-preview-empty" aria-label="Business preview">
             <p className="sp-preview-msg">Choose a business to see its journey, next step and latest activity.</p>

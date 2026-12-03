@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   STATE_WORD, stateOf, sortForAction, showLocations, railHint, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr,
   zoneDiffers, settingChip, goLiveView, nextStepView, textingWord, timeText, hoursText, weekRows, todayHours,
-  errorWords, notLiveTooLong, termsOf, deskLocations, overviewCard, pauseLines, closeBilling, holdLine, cardRows,
+  errorWords, zoneMidnight, notLiveTooLong, termsOf, deskLocations, overviewCard, pauseLines, closeBilling, holdLine, cardRows,
 } from "../src/business/locations.js";
 
 const loc = (o) => ({ id: o.id ?? o.name, name: o.name, is_main: false, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [], ...o });
@@ -173,6 +173,22 @@ test("refusals in plain words, always saying nothing changed (UX-10, DB-12)", ()
   assert.match(errorWords("network"), /Couldn't reach the server/);
 });
 
+test("a lost answer is never described as nothing changed (UX-2, NN-11)", () => {
+  // the change may have been saved before the answer was lost: say it can't be confirmed and to refresh first
+  assert.doesNotMatch(errorWords("network"), /Nothing was changed/);
+  assert.match(errorWords("network"), /can't confirm/);
+  assert.match(errorWords("network"), /Refresh/);
+  assert.doesNotMatch(errorWords("Failed to fetch"), /Nothing was changed/);
+});
+
+test("Central Indiana zones read as Central time, the rest of Indiana as Eastern", () => {
+  assert.equal(zoneWord("America/Indiana/Knox"), "Central time");
+  assert.equal(zoneWord("America/Indiana/Tell_City"), "Central time");
+  assert.equal(zoneWord("America/Indiana/Indianapolis"), "Eastern time");
+  assert.equal(zoneDiffers("America/Indiana/Knox", "America/New_York"), true);
+  assert.equal(zoneDiffers("America/Indiana/Indianapolis", "America/New_York"), false);
+});
+
 test("not live too long means 7 days (D3)", () => {
   const now = Date.UTC(2026, 11, 2, 15, 0);
   const day = 86400000;
@@ -196,6 +212,11 @@ test("desk row and preview words only for a business with 2 or more", () => {
   assert.equal(deskLocations(null), null);
 });
 
+test("a paused location counts as not live on the desk, and still counts as a location", () => {
+  const list = { all_locations: 2, items: [loc({ name: "Main", is_main: true }), loc({ name: "Old", status: "paused" })] };
+  assert.deepEqual(deskLocations(list), { count: 2, notLive: 1, countText: "2 locations", statusText: "Live, 1 location not live" });
+});
+
 test("platform Overview card from the pilot business's list", () => {
   const now = Date.UTC(2026, 11, 2, 15, 0);
   const list = { all_locations: 4, items: [loc({ name: "Main", is_main: true }), loc({ name: "B" }),
@@ -211,9 +232,13 @@ test("platform Overview card from the pilot business's list", () => {
 
 test("pause, close billing and number hold lines", () => {
   const t = { appointments: "appointments" };
-  assert.deepEqual(pauseLines("Bayview", t, { tier: "apex", included: 3 }), {
+  assert.deepEqual(pauseLines("Bayview", t, { tier: "apex", included: 3 }, false), {
     yes: ["Calls are still answered: callers hear Bayview is closed for now and can leave a message.", "Future appointments stay, and their reminders still go out."],
     no: ["No new appointments at Bayview."], counts: "Bayview still counts as one of the 3 locations Apex includes." });
+  // a paid extra location is never called included; when the server doesn't say which it is, neither is claimed
+  assert.equal(pauseLines("Bayview", t, { tier: "apex", included: 3 }, true).counts, "Bayview still counts as a paid extra location while it's paused.");
+  assert.equal(pauseLines("Bayview", t, { tier: "apex", included: 3 }).counts, "Bayview still counts toward the business's locations while it's paused.");
+  assert.equal(closeBilling({}, "Bayview", { tier: "apex", included: 3 }), "If Bayview is a paid extra location, its charge stops at the end of this billing period. If it's included, the bill doesn't change.");
   assert.equal(closeBilling({ is_extra: false }, "Bayview", { tier: "apex", included: 3 }), "Bayview is one of the 3 locations Apex includes. The bill doesn't change.");
   assert.equal(closeBilling({ is_extra: true }, "Bayview", { tier: "apex", included: 3 }), "The extra location charge stops at the end of this billing period.");
   assert.equal(holdLine({ status: "held", e164: "+15555550177", held_until: "2026-12-20T15:00:00Z" }), "Number (555) 555 0177 held until Dec 20, then the owner chooses to keep, move or release it.");
@@ -300,4 +325,71 @@ test("why a booking can't move, and the close flow's tiles", () => {
   const t = closeTiles({ bookings: [{ fits: true }, { fits: false }], open_callbacks: 3 }, { staff_only_here: 2, members_only_here: 1 }, 1);
   assert.deepEqual(t, { future: 2, fits: 1, clashes: 1, callbacks: 3, peopleOnly: 3, numbers: 1 });
   assert.deepEqual(closeTiles(null, null, 1), { future: null, fits: null, clashes: null, callbacks: null, peopleOnly: null, numbers: 1 });
+});
+
+test("a pause date resumes at midnight in the location's own time zone, whatever the browser's zone", () => {
+  assert.equal(zoneMidnight("2026-12-20", "America/Chicago"), "2026-12-20T06:00:00.000Z");
+  assert.equal(zoneMidnight("2026-07-04", "America/New_York"), "2026-07-04T04:00:00.000Z", "daylight saving time");
+  assert.equal(zoneMidnight("2026-12-20", "Pacific/Honolulu"), "2026-12-20T10:00:00.000Z");
+  assert.equal(zoneMidnight("2026-03-08", "America/New_York"), "2026-03-08T05:00:00.000Z", "the day clocks change, before 2 AM");
+  assert.equal(zoneMidnight("", "America/Chicago"), null);
+  assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
+});
+
+// PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
+import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages } from "../src/business/locations.js";
+
+test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
+  for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
+  assert.equal(outcomeUnknown("NOT_ALLOWED"), false);
+  assert.equal(readErrorWords("network"), "Couldn't reach the server. Check your connection and try again.");
+  assert.equal(readErrorWords("NOT_ALLOWED"), errorWords("NOT_ALLOWED"));
+});
+
+test("a paused location's resume day is on the location's own clock", () => {
+  // 05:00 UTC on Dec 4 is midnight Dec 4 in New York and still Dec 3 in Los Angeles
+  assert.equal(resumeDay("2026-12-04T05:00:00Z", "America/New_York"), "Dec 4");
+  assert.equal(resumeDay("2026-12-04T05:00:00Z", "America/Los_Angeles"), "Dec 3");
+  assert.equal(openNowView({ open: false, reason: "paused", next_open: "2026-12-04T05:00:00Z", time_zone: "America/New_York" }, "").note, "Paused, resumes Dec 4");
+  assert.equal(resumeDay("not a date", "America/New_York"), "");
+});
+
+test("the move result comes from the server's counts, not the preview", () => {
+  const t = { appointments: "appointments" };
+  assert.equal(moveResultWords({ moved: 3, cancelled: 1, left: 0, callbacks_moved: 2, drafts: 0 }, { toName: "Bayview", terms: t }),
+    "3 appointments moved to Bayview, 1 canceled. 2 open callbacks moved.");
+  assert.equal(moveResultWords({ moved: 1, cancelled: 0, left: 2, callbacks_moved: 0, drafts: 1 }, { toName: "Bayview", terms: t }),
+    "1 appointment moved to Bayview. 2 left in place. 1 message is a draft for a person to approve.");
+  assert.equal(moveResultWords(null, { toName: "Bayview", terms: t }), "The move to Bayview is done. Its counts didn't come back, so the list below is refreshed.");
+});
+
+test("Add location reports added or sent only when the server says so", () => {
+  assert.deepEqual(addResultOf({ result: "added", number: { status: "waiting_for_order" } }), { ok: true, requested: false, number: { status: "waiting_for_order" } });
+  assert.deepEqual(addResultOf({ result: "requested" }), { ok: true, requested: true, number: undefined });
+  assert.equal(addResultOf(null).ok, false);
+  assert.equal(addResultOf({ result: "something" }).ok, false);
+});
+
+test("the receipt's slots use each location's own billing, never its place in the list", () => {
+  assert.equal(slotNote({ is_extra: true }, "$49"), "Paid, $49 a month");
+  assert.equal(slotNote({ is_extra: false }, "$49"), "Included");
+  assert.equal(slotNote({}, "$49"), "In use");
+});
+
+test("a location in a state the screens don't know isn't counted as live on the desk", () => {
+  const list = { items: [loc({ name: "Main", is_main: true }), loc({ name: "P", status: "paused" }), loc({ name: "X", status: "odd" }), loc({ name: "Gone", status: "closed" })] };
+  assert.deepEqual(deskLocations(list), { count: 3, notLive: 2, countText: "3 locations", statusText: "Live, 2 locations not live" });
+});
+
+test("the list reads every page, and a missing answer is a failed read, never an empty list", async () => {
+  const all = Array.from({ length: 230 }, (_, k) => ({ id: `l${k}` }));
+  const calls = [];
+  const page = async (limit, offset) => { calls.push([limit, offset]); return { business_id: "b", total: all.length, all_locations: all.length, items: all.slice(offset, offset + limit) }; };
+  const r = await collectPages(page);
+  assert.equal(r.items.length, 230);
+  assert.equal(r.total, 230);
+  assert.deepEqual(calls, [[100, 0], [100, 100], [100, 200]]);
+  await assert.rejects(collectPages(async () => null), { code: "BAD_RESPONSE" });
+  await assert.rejects(collectPages(async () => ({ total: 0 })), { code: "BAD_RESPONSE" });
+  assert.deepEqual((await collectPages(async () => ({ total: 0, items: [] }))).items, []);
 });
