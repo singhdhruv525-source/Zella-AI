@@ -174,8 +174,8 @@ for i in $(seq -w 2 20); do r=$(logq "$A" "+155577701$i" '+15555550101' "postlif
 r=$(logq "$A" '+15557770150' '+15555550101' "postlift:test-21" queued '{}')
 [ "$(j "->> 'status'")" = held ] && [ "$(q "select count(*) from public.sms_range_holds where range_prefix = '+1555777' and status = 'held'")" = 1 ] \
   && ok "texts in the same minute as the lift count: the 21st after the lift is held again" || bad "post-lift burst: $r"
-q "insert into public.sms_range_counters (range_prefix, bucket, texts) values ('+1555444', date_trunc('minute', now() - interval '10 minutes'), 20)" > /dev/null
-r=$(logq "$A" '+15554440001' '+15555550101' "window:test-1" queued '{}'); [ "$(j "->> 'status'")" = held ] && ok "the oldest minute of the window counts in full" || bad "window floor: $r"
+# one statement string is one transaction, so now() is the same for the old bucket and the dispatch
+r=$(q "insert into public.sms_range_counters (range_prefix, bucket, texts) values ('+1555444', date_trunc('minute', now() - interval '10 minutes'), 20); select public.zella_log_outbound_sms('$A', null, '+15554440001', '+15555550101', 'Hi', 'window:test-1', 'queued', '{}'::jsonb)" | tail -1); [ "$(j "->> 'status'")" = held ] && ok "the oldest minute of the window counts in full" || bad "window floor: $r"
 # the same new text from two workers at once is counted once, never a hold for a text that was not new
 "${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', null, '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
 r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', null, '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
