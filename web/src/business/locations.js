@@ -34,6 +34,14 @@ export function showLocations(allowance, list) {
   return allowance.feature_on === true && (allowance.most === null || Number(allowance.most) > 1);
 }
 
+// The setup wizard's Locations step: "on" when it applies, "off" only when a valid allowance and list say it doesn't,
+// "unavailable" when either read failed or answered without its facts (shown with Try again, never as "doesn't apply")
+export function locationsStepState(allowance, list) {
+  if (showLocations(allowance, list)) return "on";
+  const validAllowance = allowance && typeof allowance === "object" && typeof allowance.feature_on === "boolean";
+  return validAllowance && list && typeof list === "object" ? "off" : "unavailable";
+}
+
 // The rail's hint beside Locations: a warning when one is not live, a quiet "1 of 3" when the plan allows more, none
 // when all are live or nothing was read.
 export function railHint(allowance, items) {
@@ -294,6 +302,14 @@ export function deskLocations(list) {
   // setting up and paused locations aren't answering as live; both still count as locations
   const notLive = items.filter((l) => ["setup", "paused"].includes(stateOf(l))).length;
   return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
+}
+
+// The Businesses desk preview's locations, from the pilot read (usePilotLocations): ready, stale (a list kept after a
+// refresh that failed, shown as possibly out of date, UX-1), error (no list could be read) or null (nothing to show)
+export function previewLocations(s) {
+  const list = deskLocations(s?.list) ? s.list : null;
+  if (list) return { list, state: s.error ? "stale" : "ready" };
+  return { list: null, state: s?.error && !s?.list ? "error" : null };
 }
 
 // The platform Overview's Locations card. Only the pilot business (LO14) can have more than one location, so the card

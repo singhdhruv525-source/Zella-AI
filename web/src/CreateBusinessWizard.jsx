@@ -28,7 +28,7 @@ import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
 import AddonsStep from "./wizard/AddonsStep";
 import LocationsStep from "./wizard/LocationsStep";
 import { api as locationsApi } from "./business/locationsApi";
-import { showLocations } from "./business/locations.js";
+import { locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
@@ -104,14 +104,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
 
   // whether this business can have more than one location: the server's allowance and list (read only; a failed or
-  // missing read leaves the step out, never a guess, and says so with Try again: never shown as a one location answer)
+  // missing read, or one answered without its facts, leaves the step out, never a guess, and says so with Try again:
+  // never shown as a one location answer; only a valid answer that it doesn't apply hides it quietly)
   const [locationsReadFailed, setLocationsReadFailed] = useState(false);
   const [locationsTry, setLocationsTry] = useState(0);
   useEffect(() => {
     if (!businessId) { setLocationsOn(false); setLocationsReadFailed(false); return undefined; }
     let on = true;
     Promise.all([locationsApi.allowance(businessId), locationsApi.list(businessId).catch(() => null)])
-      .then(([a, l]) => { if (on) { setLocationsOn(showLocations(a, l)); setLocationsReadFailed(false); } },
+      .then(([a, l]) => { if (on) { const st = locationsStepState(a, l); setLocationsOn(st === "on"); setLocationsReadFailed(st === "unavailable"); } },
         () => { if (on) { setLocationsOn(false); setLocationsReadFailed(true); } });
     return () => { on = false; };
   }, [businessId, planStatus?.version, locationsTry]);

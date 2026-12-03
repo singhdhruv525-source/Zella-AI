@@ -362,3 +362,27 @@ test("after the move, the words are the server's counts, not the preview's", asy
   assert.equal(closeMoveWords({ moved: 0, cancelled: 0, left: 0, callbacks_moved: 1, messages_queued: 0, drafts: 0 }, "Main", terms), "1 callback moved to Main.");
   assert.equal(closeMoveWords(null, "Main", terms), "Saved. Read the list again to see what moved.");
 });
+
+test("the desk preview's locations: a list kept after a failed refresh is marked out of date, never shown as current", async () => {
+  const { previewLocations } = await import("../src/business/locations.js");
+  const two = { items: [{ id: "a", name: "Main", is_main: true, status: "active" }, { id: "b", name: "Uptown", status: "active" }] };
+  assert.deepEqual(previewLocations({ list: two, error: "" }), { list: two, state: "ready" });
+  assert.deepEqual(previewLocations({ list: two, error: "network" }), { list: two, state: "stale" }, "the retained list says it may be out of date");
+  assert.deepEqual(previewLocations({ list: null, error: "network" }), { list: null, state: "error" });
+  assert.deepEqual(previewLocations({ list: { items: [two.items[0]] }, error: "" }), { list: null, state: null }, "one location: nothing to show");
+  assert.deepEqual(previewLocations(null), { list: null, state: null });
+  const page = (await import("node:fs")).readFileSync(new URL("../src/admin/spaces/BusinessPreview.jsx", import.meta.url), "utf8");
+  assert.match(page, /locationsState === "stale"/, "the preview shows the out of date warning with Try again");
+});
+
+test("the wizard's Locations step: hidden only when a valid answer says it doesn't apply, else unavailable", async () => {
+  const { locationsStepState } = await import("../src/business/locations.js");
+  const one = { all_locations: 1 };
+  assert.equal(locationsStepState({ feature_on: true, most: 1 }, one), "off", "Core, answered: no step");
+  assert.equal(locationsStepState({ feature_on: true, most: 3 }, one), "on");
+  assert.equal(locationsStepState(null, one), "unavailable", "the allowance read answered null");
+  assert.equal(locationsStepState({}, one), "unavailable", "an allowance without its switch is not an answer");
+  assert.equal(locationsStepState({ feature_on: true, most: 1 }, null), "unavailable", "the list read failed");
+  assert.equal(locationsStepState({ feature_on: true, most: null }, null), "on", "the allowance alone says it applies");
+  assert.equal(locationsStepState(null, { all_locations: 2 }), "on", "two already: always shown");
+});

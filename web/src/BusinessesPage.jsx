@@ -20,6 +20,7 @@ import {
 } from "./businessList";
 import "./BusinessesPage.css";
 import { usePilotLocations } from "./business/locationsApi";
+import { previewLocations } from "./business/locations.js";
 import { deskLocations } from "./business/locations.js";
 import { navigate } from "./router";
 
@@ -326,8 +327,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
 
         {wide && (shown ? (
           <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup}
-            locations={deskLocations(locsOf(shown.id)?.list) ? locsOf(shown.id).list : null}
-            locationsError={locsOf(shown.id) && !locsOf(shown.id).list && locsOf(shown.id).error ? locsOf(shown.id).reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
+            locations={previewLocations(locsOf(shown.id)).list} locationsState={previewLocations(locsOf(shown.id)).state}
+            locationsError={previewLocations(locsOf(shown.id)).state ? pilotLocs.reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
         ) : loadedAt && list.rows.length > 0 && (
           <section className="sp-preview sp-preview-empty" aria-label="Business preview">
             <p className="sp-preview-msg">Choose a business to see its journey, next step and latest activity.</p>
