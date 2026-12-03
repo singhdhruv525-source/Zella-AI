@@ -1603,6 +1603,9 @@ purchase and never rolls over (P9, D-42); only the plan's own minutes roll over 
   business's first paid plan invoice (`DISCOUNT_LOCKED`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
   are settings in `billing_discount_policy` (expiry, approval per offer, yearly offers, forever offers, a per-admin
   daily limit), changed only by the owner and audited.
+  The edge's `admins_list` reads `zella_admin_approver_status` with the service key after its own `security.view` check
+  (`owner-provision-business/approvers.ts`) and returns each admin's `approver`; when the read fails or isn't installed
+  it fails closed: `approver` is left out and the screen shows it as unknown, never "not an approver".
 - **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
   version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
   price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount.
