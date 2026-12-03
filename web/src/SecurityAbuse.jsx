@@ -9,6 +9,7 @@ import { friendlyError } from "./admin/adminOps";
 import { Popup, Saving } from "./ui/Popup";
 import { Alert, Box, Field, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem, What } from "./ui/PopupParts";
 import { tagTone } from "./ui/popupLogic.js";
+import { navigate } from "./router";
 
 // Admin > Security & Abuse. Spam and abuse across every business: totals, where it's coming from, which businesses
 // have protection on, the platform defaults new businesses start with, and platform-wide block rules.
@@ -531,7 +532,6 @@ function Automation({ info, canSave, onSaved }) {
   const [error, setError] = useState("");
   const [limit, setLimit] = useState(info?.ai_monthly_limit ?? 200);
   const [confirmAi, setConfirmAi] = useState(false);
-  const [confirmLive, setConfirmLive] = useState(false);
   const [reason, setReason] = useState("");
   if (!info?.available) {
     return <section className="owner-panel sa-panel"><p className="op-muted" title="Needs the current sql/zella_spam_protection.sql, applied after a backup">The spam automation queue isn't switched on for Zella Voice yet.</p></section>;
@@ -542,7 +542,6 @@ function Automation({ info, canSave, onSaved }) {
     try {
       await callOwnerFunction("spam_admin_automation_save", { automation: patch, reason: reason.trim() });
       setConfirmAi(false);
-      setConfirmLive(false);
       setReason("");
       onSaved(message);
     } catch (err) {
@@ -551,7 +550,7 @@ function Automation({ info, canSave, onSaved }) {
       setBusy(false);
     }
   }
-  const closeConfirm = () => { setConfirmLive(false); setConfirmAi(false); setError(""); setReason(""); };
+  const closeConfirm = () => { setConfirmAi(false); setError(""); setReason(""); };
   const q = info.queue ?? {};
   return (
     <section className="owner-panel sa-panel">
@@ -565,7 +564,14 @@ function Automation({ info, canSave, onSaved }) {
         <li>
           <span className="sa-stack"><strong>Spam Response workflow</strong><small className="op-muted">{info.live ? "On: medium and high incidents are queued for it" : "Off: everything is handled in the database, as before"}</small></span>
           <Pill tone={info.live ? "success" : "neutral"}>{info.live ? "On" : "Off"}</Pill>
-          {canSave && <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => (info.live ? save({ live: false }, "Spam Response switched off.") : setConfirmLive(true))}>{info.live ? "Switch off" : "Switch on"}</button>}
+          {/* Turning it on is asked for and approved by a second person in AI and phone > Switches (owner decision,
+              PR #182; sql/zella_live_switches.sql); spam_admin_automation_save refuses it here too. Off stays here. */}
+          {canSave && (info.live
+            ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => save({ live: false }, "Spam Response switched off.")}>Switch off</button>
+            : <span className="sa-stack">
+                <a href="/ai-phone/switches" className="owner-secondary-button" onClick={(e) => { e.preventDefault(); navigate("/ai-phone/switches"); }}>Ask to switch on</a>
+                <small className="op-muted">Turning this on needs a second person&apos;s approval. Ask for it in AI and phone &gt; Switches.</small>
+              </span>)}
         </li>
         <li>
           <span className="sa-stack"><strong>AI second opinion</strong><small className="op-muted">{info.ai_live ? `On (${info.ai_model ?? "default model"}), for businesses that opt in` : "Off"}. Only medium risk texts and emails, details removed first; never blocks anyone.</small></span>
@@ -594,21 +600,6 @@ function Automation({ info, canSave, onSaved }) {
         </label>
       )}
       {!canSave && <p className="op-muted">Your role can view this but not change it.</p>}
-      {confirmLive && (
-        <Popup size="dialog" tint="calm" icon="warning" title="Switch on live spam alerts?" label="Switch on the Spam Response workflow" busy={busy} dirty={Boolean(reason.trim())} onClose={closeConfirm}
-          eyebrow={<Tag tone="w">Needs a reason</Tag>}
-          footer={<>
-            <button type="button" className="zp-btn ghost" data-safe onClick={closeConfirm} disabled={busy}>Go back</button>
-            <span className="zp-sp" />
-            <button type="button" className="zp-btn" disabled={busy || reason.trim().length < 3} onClick={() => save({ live: true }, "Spam Response switched on. Live alerts will now be sent.")}>{busy ? <Saving /> : "Switch on live alerts"}</button>
-          </>}>
-          <What items={[["campaign", "From now on, medium and high incidents for every business are queued for the Spam Response workflow, which sends real alerts to the businesses' teams"], ["fact_check", "Make sure the workflow is published and tested first"], ["toggle_off", "You can switch it off again at any time"], ["admin_panel_settings", "Only a Zella Voice owner or a platform admin with full access can switch it on"]]} />
-          {error && <Alert tone="d" title="Not switched on">{error}</Alert>}
-          <Field label="Reason" icon="chat" hint="Kept in the audit log.">
-            <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} />
-          </Field>
-        </Popup>
-      )}
       {confirmAi && (
         <Popup size="dialog" tint="calm" icon="psychology" title="Switch on AI second opinion?" label="Switch on AI second opinion" busy={busy} dirty={Boolean(reason.trim())} onClose={closeConfirm}
           eyebrow={<Tag tone="w">Needs a reason</Tag>}

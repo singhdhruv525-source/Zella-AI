@@ -185,8 +185,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [step]);
 
-  async function reload(id, jump) {
+  // current: whether this load is still the newest; an older answer that arrives last changes nothing (null).
+  async function reload(id, jump, current = () => true) {
     const data = await callOwnerFunction("setup_load", { businessId: id });
+    if (!current()) return null;
     const next = fromServer(data, industries);
     setSetup(next);
     setSaved(next);
@@ -213,7 +215,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const id = ++loadRequest.current;
     setLoadError("");
     setLoading(true);
-    reload(initialBusinessId, true)
+    reload(initialBusinessId, true, () => id === loadRequest.current)
       .catch((err) => id === loadRequest.current && setLoadError(friendlyError(err)))
       .finally(() => id === loadRequest.current && setLoading(false));
   }
@@ -457,7 +459,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     } catch (err) {
       focusError.current = true;
       setSaveFailed(true);
-      setError(saveProblem(friendlyError(err), { partly: wrote.current }));
+      setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !err?.status }));
     } finally {
       busy.current = false;
       setSaving(false);

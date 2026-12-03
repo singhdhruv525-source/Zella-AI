@@ -225,6 +225,18 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Each setup save is one database transaction (owner decision, 3 Dec 2026, PR #167):** the wizard's nine saves are
+  `zella_setup_save_*` functions (`sql/zella_setup_saves.sql`, built, not applied): data, saved-step marker and audit row
+  commit together or not at all; the edge's partial-save path (`step_not_recorded`) is gone. The live sync runs after the
+  commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
+  database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
+  `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+  **Deploy order:** apply the prerequisites named in the migration's header if any is missing (it refuses otherwise:
+  `zella_admin_mfa.sql`, `zella_business_creation_key.sql`, `zella_replace_business_hours.sql`, `zella_setup_enforcement.sql`
+  then `zella_admin_languages.sql`, `zella_cartesia_voices.sql`, `zella_report_schedules.sql`, `zella_usage_enforcement.sql`;
+  whether each is in production was not checked here), then `sql/zella_setup_saves.sql`, then deploy
+  `owner-provision-business`. Rollback: deploy the previous `owner-provision-business` first, then
+  `sql/rollback/zella_setup_saves_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
@@ -706,6 +718,10 @@ most often needed:
   with `NEEDS_PASSING_EVAL`, and no regression monitor calls `zella_ai_rollout_report` yet. A regression reported
   after the 48 hours (while waiting for the owner) still holds it. Not applied to the database, not deployed; the
   hourly job `zella_ai_rollouts_tick` is created switched off.
+- **One pop-up for the whole admin (owner decision MA3, 2 Dec 2026, the approved pop-up mock-up):** every admin
+  pop-up is `Popup` (`web/src/ui/Popup.jsx`), and every confirm is `ConfirmPopup` with presets that keep each old
+  dialog's rules; only the look changed (NN-6). The business CRM keeps its own pop-ups. Built on `claude/popup-system`
+  (PR #182); architecture REQ-ADM-22, design system "Pop-ups". Recorded here 3 Dec 2026.
 
 Waiting on the owner:
 

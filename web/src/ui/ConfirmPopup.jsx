@@ -5,7 +5,7 @@
 // each one's rules exactly as they were (what is required, when the button waits, what an error says, whether it
 // closes): only the look changed (NN-6). The server checks the reason and the word again.
 import { useEffect, useId, useRef, useState } from "react";
-import { Popup, FootNote, Saving } from "./Popup";
+import { CloseButton, Popup, FootNote, Saving } from "./Popup";
 import { Alert, Field, IconRow, IconRows, Tag, TypedConfirm, What } from "./PopupParts";
 import { reasonShort, typedState } from "./popupLogic.js";
 import { needsFreshCode } from "../adminAccess";
@@ -18,7 +18,7 @@ const plainError = (e) => e?.message ?? String(e);
 //   reason: null, or { label, hint, placeholder, min, max, rows (1 is a one line box), required, tooShort }
 //   check: "disable" (the action waits until everything is filled in) or "message" (it says what is missing)
 //   dirty: the page's own fields inside the confirm hold unsaved input (with the reason and the word, it opens the
-//     unsaved guard on Escape and Close)
+//     unsaved guard on Escape, Close and Cancel). The page's own fields wait while it saves and come back on a failure.
 //   onConfirm({ reason, word }) does the change. Its answer then decides: `after(result)` may return
 //     { stay: true, message } to stay open (showing the message when there is one), or { done: true } when the page
 //     closes the pop-up itself; anything else closes it (UX-2: only after the server confirmed).
@@ -71,7 +71,7 @@ export function ConfirmPopup({
     <Popup size={size} tint={isDanger ? "danger" : tint ?? "calm"} danger={isDanger} icon={icon} eyebrow={eyebrow} title={title} sub={sub}
       busy={busy} dirty={Boolean(dirty || text.trim() || typed.trim())} onClose={onClose}
       footer={<>
-        <button type="button" className="zp-btn ghost" data-safe onClick={onClose} disabled={busy}>{cancelLabel}</button>
+        <CloseButton disabled={busy}>{cancelLabel}</CloseButton>
         <span className="zp-sp" />
         {check === "disable" && !busy && !filled && <FootNote>{short ? "Add a reason to continue." : !wordOk ? `Type ${word} to continue.` : !codeOk ? "Enter the 6 digit code." : ""}</FootNote>}
         <button type="submit" form={formId} className={isDanger ? "zp-btn danger" : "zp-btn"} disabled={busy || (check === "disable" && !filled)}>
@@ -80,7 +80,7 @@ export function ConfirmPopup({
       </>}>
       <form id={formId} className="zp-fg" onSubmit={(e) => { e.preventDefault(); go(); }}>
         {what && <What items={what} danger={isDanger} />}
-        {children}
+        {children && <fieldset className="zp-fields" disabled={busy}>{children}</fieldset>}
         {word && <TypedConfirm word={word} value={typed} onChange={setTyped} verb={wordVerb} caseless={caseless} disabled={busy} />}
         {reason && (
           <Field label={reason.label ?? "Reason"} icon="chat" hint={reason.hint === undefined ? "Kept in the audit log." : reason.hint}>

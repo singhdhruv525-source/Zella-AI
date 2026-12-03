@@ -14,7 +14,7 @@ import { Chips, NotBuilt, ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Popup } from "../../ui/Popup";
 import { Alert, BeforeAfter, Box, Field, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem, What } from "../../ui/PopupParts";
-import { tagTone } from "../../ui/popupLogic.js";
+import { isDirty, tagTone } from "../../ui/popupLogic.js";
 
 const PAGE = 25;
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
@@ -181,7 +181,8 @@ function NumberDialog({ dialog, onClose, done }) {
   const [to, setTo] = useState("");
   const [consent, setConsent] = useState({ note: "", at: "" });
   const [vapi, setVapi] = useState("");
-  const [assign, setAssign] = useState({ e164: "", businessId: row.business_id ?? "", vapi: "", label: "" });
+  const [assignStart] = useState(() => ({ e164: "", businessId: row.business_id ?? "", vapi: "", label: "" }));
+  const [assign, setAssign] = useState(assignStart);
   if (dialog.kind === "pause" || dialog.kind === "resume") {
     const pause = dialog.kind === "pause";
     return (
@@ -209,7 +210,7 @@ function NumberDialog({ dialog, onClose, done }) {
   }
   if (dialog.kind === "link") {
     return (
-      <GuardConfirm tint="core" icon="link" title={`Link ${phone} to voice`} confirmLabel="Link" onClose={onClose} eyebrow={<span>{row.business_name}</span>}
+      <GuardConfirm tint="core" icon="link" title={`Link ${phone} to voice`} confirmLabel="Link" onClose={onClose} dirty={isDirty({ vapi: "" }, { vapi })} eyebrow={<span>{row.business_name}</span>}
         onConfirm={async ({ reason }) => {
           if (!vapi.trim()) throw new Error("Enter the voice provider's id for this number.");
           await callOwnerFunction("number_assign", { id: row.id, businessId: row.business_id, e164: row.e164, vapiPhoneNumberId: vapi.trim(), label: row.label ?? "", reason });
@@ -221,7 +222,7 @@ function NumberDialog({ dialog, onClose, done }) {
   }
   if (dialog.kind === "assign") {
     return (
-      <GuardConfirm tint="core" icon="add_call" title="Assign a number to a business" confirmLabel="Assign" onClose={onClose}
+      <GuardConfirm tint="core" icon="add_call" title="Assign a number to a business" confirmLabel="Assign" onClose={onClose} dirty={isDirty(assignStart, assign)}
         what={[["sim_card", "A number Zella Voice already has with the carrier"], ["storefront", "Each business and location has its own number"]]}
         onConfirm={async ({ reason }) => {
           const e164 = assign.e164.replace(/[\s()-]/g, "");
@@ -249,7 +250,7 @@ function NumberDialog({ dialog, onClose, done }) {
     );
   }
   return (
-    <GuardConfirm tint="core" icon="swap_horiz" title={`Prepare a move for ${phone}`} confirmLabel="Prepare the move" onClose={onClose} size="dialog560"
+    <GuardConfirm tint="core" icon="swap_horiz" title={`Prepare a move for ${phone}`} confirmLabel="Prepare the move" onClose={onClose} size="dialog560" dirty={isDirty({ to: "", note: "", at: "" }, { to, ...consent })}
       what={[["storefront", `From ${row.business_name}`], ["how_to_reg", "The owner or the partner approves, after the business's consent"], ["schedule", "Then a 24 hour hold before it can be completed"]]}
       onConfirm={async ({ reason }) => {
         if (!to) throw new Error("Choose the business it moves to.");

@@ -189,3 +189,16 @@ test("a guarded change says Nothing was changed only for a server refusal, and f
   assert.match(confirm, /if \(askingCode && !busy\) codeRef\.current\?\.focus\(\);/);
   assert.match(confirm, /<input ref=\{codeRef\} value=\{code\}/);
 });
+
+// review 6176095590: the page's own fields inside a confirm wait while it saves (a price changed during the wait would
+// be lost when the confirm closes), and come back when the request fails. Cancel or Go back closes the way Escape
+// does, so a typed reason opens the unsaved guard first.
+test("a confirm's own fields wait while saving, and its Cancel goes through the unsaved guard", async () => {
+  const { readFileSync } = await import("node:fs");
+  const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(confirm, /\{children && <fieldset className="zp-fields" disabled=\{busy\}>\{children\}<\/fieldset>\}/);
+  assert.match(confirm, /<CloseButton disabled=\{busy\}>\{cancelLabel\}<\/CloseButton>/);
+  assert.doesNotMatch(confirm, /onClick=\{onClose\} disabled=\{busy\}>\{cancelLabel\}/, "Cancel never closes past the guard");
+  const css = readFileSync(new URL("../src/ui/popup.css", import.meta.url), "utf8");
+  assert.match(css, /\.zp-fields \{ display: grid; gap: 14px; \}/, "the fieldset keeps the form's spacing");
+});

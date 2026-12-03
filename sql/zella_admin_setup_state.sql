@@ -37,7 +37,8 @@
 --     Refusals (DB-12): NOT_ALLOWED, MFA_REQUIRED, NOT_FOUND.
 -- Who: signed in platform admins with businesses.view (the permission of setup_load) and a two step sign in
 -- (zella_admin_require, zella_mfa_satisfied; SEC-5, SEC-9). Not callable signed out. Business members never get it.
--- Needs zella_business_readiness (sql/zella_readiness.sql), zella_admin_require and zella_mfa_satisfied. Nothing
+-- Needs zella_business_readiness (sql/zella_readiness.sql), zella_admin_require and zella_mfa_satisfied as
+-- sql/zella_admin_mfa.sql defines it (admins always need a verified second step; checked below). Nothing
 -- existing is replaced; setup_load keeps working (DB-6). The function must be absent or exactly this file's version,
 -- otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Speed: every lookup is one business's rows through an existing index (business_id); tests/admin_setup_state/run.sh
@@ -54,6 +55,11 @@ begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
      or to_regprocedure('public.zella_business_readiness(uuid)') is null then
     raise exception 'VERSION_MISMATCH: zella_admin_require, zella_mfa_satisfied or zella_business_readiness is missing';
+  end if;
+  -- the two step sign in helper must be sql/zella_admin_mfa.sql's: every active platform admin needs a session verified
+  -- with a code. The older one (sql/zella_mfa_enforcement.sql) lets an admin with no authenticator through at aal1.
+  if position('platform_admins' in (select prosrc from pg_proc where oid = 'public.zella_mfa_satisfied()'::regprocedure)) = 0 then
+    raise exception 'VERSION_MISMATCH: zella_mfa_satisfied does not require a verified second step for admins (needs sql/zella_admin_mfa.sql)';
   end if;
   if to_regclass('public.business_verification_documents') is null or to_regclass('public.provisioning_steps') is null
      or to_regclass('public.business_plans') is null or to_regclass('public.spam_settings') is null

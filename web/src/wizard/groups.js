@@ -60,7 +60,9 @@ export function agreedRows(rows, progress) {
   return rows.map((row) => {
     const allOk = rows.filter((r) => r.key === row.key).every((r) => r.ok);
     const unsaved = Boolean(progress) && allOk && progress[row.key] !== "done";
-    const state = row.ok && !unsaved ? "done" : row.failed ? "failed" : row.required ? "notyet" : "optional";
+    // with progress, Optional only for a step the rail calls optional; a required step not saved yet is Not yet
+    const pending = progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : row.required ? "notyet" : "optional";
+    const state = row.ok && !unsaved ? "done" : row.failed ? "failed" : pending;
     return { ...row, state, word: ROW_WORD[state] };
   });
 }
@@ -78,8 +80,11 @@ export function finishBlockers({ ownerEmail, docsReady, dirty, planStatus }) {
 }
 
 // A save that didn't go through says whether anything was saved (UX-10). checked: stopped by the screen's own check
-// before anything was sent; partly: some of the step's writes went through before one failed.
-export function saveProblem(text, { checked = false, partly = false } = {}) {
+// before anything was sent; partly: some of the step's writes went through before one failed; unconfirmed: the server's
+// answer never came back, so whether the last write went through isn't known (never called "Not saved").
+export function saveProblem(text, { checked = false, partly = false, unconfirmed = false } = {}) {
   if (checked) return `${text} Nothing was saved.`;
-  return `${partly ? "Only part of this step was saved." : "Not saved."} Your changes are still here. ${text}`;
+  const head = partly && unconfirmed ? "Part of this step was saved, and the rest isn't confirmed."
+    : partly ? "Only part of this step was saved." : unconfirmed ? "Save not confirmed." : "Not saved.";
+  return `${head} Your changes are still here. ${text}`;
 }

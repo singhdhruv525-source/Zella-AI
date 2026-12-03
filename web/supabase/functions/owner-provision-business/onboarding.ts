@@ -7,7 +7,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 // Only used inside handlers, so the two modules importing each other is safe (platform.ts imports this one too).
-import { DOCUMENT_CHECKS, DOCUMENT_ERRORS, DOCUMENT_REASON_MAX } from "./platform.ts";
+import { DOCUMENT_CHECKS, DOCUMENT_ERRORS, DOCUMENT_NOT_INSTALLED, DOCUMENT_REASON_MAX } from "./platform.ts";
 
 type Json = Record<string, unknown>;
 
@@ -20,7 +20,8 @@ export type OnboardingKit = {
   getBusiness: (admin: SupabaseClient, businessId: string) => Promise<Json>;
   getReceptionist: (admin: SupabaseClient, businessId: string) => Promise<{ agent: Json; config: Json | null }>;
   advance: (admin: SupabaseClient, businessId: string, status: string) => Promise<void>;
-  mergeSetupData: (admin: SupabaseClient, businessId: string, key: string, value: unknown) => Promise<void>;
+  // a setup save: its database function, as the admin, in one transaction (setup_saves.ts, sql/zella_setup_saves.sql)
+  save: (action: string, args: Json) => Promise<Json>;
   InputError: new (message: string, status?: number) => Error;
   EMAIL_RE: RegExp;
   UUID_RE: RegExp;
@@ -77,7 +78,6 @@ export function cleanHours(input: Json, kit: OnboardingKit) {
 const DOCUMENT_COLUMNS = "id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at";
 const shownDocument = (row: Json) => Object.fromEntries(DOCUMENT_COLUMNS.split(", ").map((k) => [k, row[k] ?? null]));
 const REVIEW_STATUSES = ["pending_review", "verified", "rejected"] as const;
-const REASON_MIN = 10;   // zella_admin_document_decide's REASON_REQUIRED: 10 to 500 characters
 
 // caller: the admin's own client (index.ts callerClient), for database functions that check the admin themselves.
 export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: OnboardingKit, caller?: SupabaseClient) {
@@ -85,9 +85,6 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
 
   const saveOperations = async () => {
     const businessId = requireId(fields.businessId);
-    const business = await kit.getBusiness(admin, businessId);
-    // the receptionist is checked first: a business without one is refused before anything is written
-    const { agent, config } = await kit.getReceptionist(admin, businessId);
     if (!fields.operations || typeof fields.operations !== "object" || Array.isArray(fields.operations)) throw new InputError("Enter operations");
     const input = obj(fields.operations);
     const { rows, kb: hoursKb } = cleanHours(obj(input.hours), kit);
@@ -121,46 +118,23 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     const about = text(input.about, 3000);
     const area = details.find((d) => d.key === "service_area" || d.key === "areas_covered");
 
-    // 1. Opening hours: the table the open/closed check, after-hours replies and bookings read.
-    // In one transaction (sql/zella_replace_business_hours.sql), so a failed insert can't leave no hours.
-    const { error: hoursError } = await admin.rpc("zella_replace_business_hours", { p_business_id: businessId, p_hours: rows });
-    if (hoursError?.code === "PGRST202") {
-      // the database update isn't applied yet: the previous delete-then-insert, as before
-      const { error: delError } = await admin.from("business_hours").delete().eq("business_id", businessId);
-      if (delError) throw delError;
-      if (rows.length) {
-        const { error } = await admin.from("business_hours").insert(rows.map((r) => ({ ...r, business_id: businessId })));
-        if (error) throw error;
-      }
-    } else if (hoursError) throw hoursError;
-
-    // 2. The business record and its setup answers.
-    const { error: bizError } = await admin.from("businesses")
-      .update({ description: about || null, updated_at: new Date().toISOString() }).eq("id", businessId);
-    if (bizError) throw bizError;
-    await kit.mergeSetupData(admin, businessId, "operations", { details, booking: bookingRules, appointments: bookingRules !== null });
-
-    // 3. What the AI receptionist knows: merged, so the receptionist step's own answers stay.
-    const knowledge = {
-      ...obj(config?.knowledge_base),
-      about, hours: hoursKb, services,
-      service_area: area ? String(area.value) : "",
-      business_details: details.map((d) => ({ label: d.label, value: typeof d.value === "boolean" ? (d.value ? "Yes" : "No") : String(d.value) })),
-    };
-    const appointmentRules = { ...obj(config?.appointment_rules), ...(bookingRules ?? {}), takes_bookings: bookingRules !== null };
-    const values = { knowledge_base: knowledge, appointment_rules: appointmentRules, updated_at: new Date().toISOString() };
-    const { error: cfgError } = config
-      ? await admin.from("ai_agent_configs").update(values).eq("id", config.id as string)
-      : await admin.from("ai_agent_configs").insert({ agent_id: agent.id, business_context: { business_name: business.name, industry_id: business.industry_id, timezone: business.timezone }, ...values });
-    if (cfgError) throw cfgError;
-
-    await kit.advance(admin, businessId, "industry_setup");
-    return { businessId, hours: rows.length, services: services.length, details: details.length };
+    // hours, the business's description, its setup answers and what the receptionist knows (merged, so the receptionist
+    // step's own answers stay): one database transaction, which refuses a business without a receptionist first
+    return await kit.save("setup_save_operations", { p_business_id: businessId, p_input: {
+      hours: rows,
+      setup: { details, booking: bookingRules, appointments: bookingRules !== null },
+      about,
+      knowledge: {
+        about, hours: hoursKb, services,
+        service_area: area ? String(area.value) : "",
+        business_details: details.map((d) => ({ label: d.label, value: typeof d.value === "boolean" ? (d.value ? "Yes" : "No") : String(d.value) })),
+      },
+      booking: bookingRules,
+    } });
   };
 
   const saveTeam = async () => {
     const businessId = requireId(fields.businessId);
-    await kit.getBusiness(admin, businessId);
     if (!Array.isArray(fields.team) || fields.team.length > 50) throw new InputError("Enter a team list of at most 50 members");
     const input = fields.team.map((item) => {
       const s = obj(item);
@@ -169,44 +143,9 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       return { id: text(s.id, 64), name: text(s.name, 120), title: text(s.title, 80), phone: kit.optionalPhone(s.phone, "team member phone"), email };
     }).filter((s) => s.name);
 
-    // New team members work the business's opening hours until their own are set in the CRM.
-    const { data: hourRows, error: hoursError } = await admin.from("business_hours").select("weekday, opens, closes").eq("business_id", businessId);
-    if (hoursError) throw hoursError;
-    const working: Json = {};
-    for (const [weekday, day] of DAYS.entries()) {
-      const h = (hourRows ?? []).filter((r) => r.weekday === weekday).sort((a, b) => String(a.opens).localeCompare(String(b.opens)));
-      working[day] = h.length
-        ? { on: true, start: String(h[0].opens).slice(0, 5), end: String(h[h.length - 1].closes).slice(0, 5) }
-        : { on: false };
-    }
-
-    const { data: current, error: currentError } = await admin.from("staff_members").select("id").eq("business_id", businessId).eq("is_active", true);
-    if (currentError) throw currentError;
-    const known = new Set((current ?? []).map((r) => r.id));
-    const kept = new Set<string>();
-    const now = new Date().toISOString();
-    let added = 0;
-    for (const [n, s] of input.entries()) {
-      const row = { name: s.name, title: s.title || null, phone: s.phone || null, email: s.email || null, sort_order: n, updated_at: now };
-      if (s.id && known.has(s.id)) {
-        kept.add(s.id);
-        const { error } = await admin.from("staff_members").update(row).eq("id", s.id).eq("business_id", businessId);
-        if (error) throw error;
-      } else {
-        const { error } = await admin.from("staff_members").insert({
-          ...row, business_id: businessId, is_active: true, color: STAFF_COLORS[n % STAFF_COLORS.length], working_hours: hourRows?.length ? working : {},
-        });
-        if (error) throw error;
-        added += 1;
-      }
-    }
-    // Removed in the wizard: switched off, never deleted, so past bookings keep their name.
-    const removed = [...known].filter((id) => !kept.has(id));
-    if (removed.length) {
-      const { error } = await admin.from("staff_members").update({ is_active: false, updated_at: now }).in("id", removed).eq("business_id", businessId);
-      if (error) throw error;
-    }
-    return { businessId, team: input.length, added, removed: removed.length };
+    // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
+    // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).
+    return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: input, colors: STAFF_COLORS, days: DAYS } });
   };
 
   const kindOf = (v: unknown) => {
@@ -271,11 +210,12 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     return { businessId, document: data };
   };
 
-  const documentRow = async (columns = "id, business_id, kind, file_path, status") => {
+  // missing: what a document that no longer exists throws (the review answers DOCUMENT_ERRORS' coded NOT_FOUND)
+  const documentRow = async (columns = "id, business_id, kind, file_path, status", missing = () => new InputError("Document not found", 404)) => {
     const id = requireId(fields.documentId, "document");
     const { data, error } = await admin.from("business_verification_documents").select(columns).eq("id", id).maybeSingle();
     if (error) throw error;
-    if (!data) throw new InputError("Document not found", 404);
+    if (!data) throw missing();
     return data as unknown as Json;
   };
 
@@ -319,7 +259,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       checks[k] = v;
     }
 
-    const doc = await documentRow(`business_id, ${DOCUMENT_COLUMNS}`);
+    const doc = await documentRow(`business_id, ${DOCUMENT_COLUMNS}`, () => refusal("NOT_FOUND"));
     if (expected === null && doc.status === "replaced") throw refusal("REPLACED");
     const seen = expected ?? String(doc.status);
     const businessId = doc.business_id;
@@ -336,33 +276,20 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
         document: { ...shown, status: d.status, review_note: d.review_note ?? null, review_checks: d.review_checks ?? null, reviewed_at: d.reviewed_at ?? null },
       };
     }
-    if (error.code !== "PGRST202") throw documentError(error);
-
-    // Before sql/zella_admin_documents.sql is applied: the same rules here, a write only while the status is still the
-    // one seen, and the edge's audit row as before. Removed once the database function is everywhere (DB-6 contract).
-    if (status === "verified" && !DOCUMENT_CHECKS.every((k) => checks[k] === true)) throw refusal("CHECKS_INCOMPLETE");
-    if (status === "rejected" && note.length < REASON_MIN) throw refusal("REASON_REQUIRED");
-    if (doc.status === "replaced") throw refusal("REPLACED");
-    if (doc.status !== seen) throw refusal("STALE");
-    if (seen === status) throw refusal("NO_CHANGE");
-    const now = new Date().toISOString();
-    const { data: after, error: writeError } = await admin.from("business_verification_documents")
-      .update({ status, review_note: status === "rejected" ? note : null, reviewed_by: userId, reviewed_at: now, updated_at: now })
-      .eq("id", doc.id as string).eq("status", seen).select(DOCUMENT_COLUMNS).maybeSingle();
-    if (writeError) throw writeError;
-    if (!after) throw refusal("STALE");
-    return { businessId, before: seen, document: shownDocument(after as unknown as Json) };
+    // Without sql/zella_admin_documents.sql nothing is decided: the edge never writes a decision itself, so the status,
+    // reviewer, checklist and audit row are written only together, in that function's one transaction. A decision whose
+    // audit failed rolled back with it, so sending the same request again is safe (owner decision on PR #167).
+    if (error.code === "PGRST202") throw Object.assign(new InputError(DOCUMENT_NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
+    throw documentError(error);
   };
 
   // Spam protection chosen during setup: one row per business in spam_settings (the same row the CRM's Spam
   // protection settings edit). Values are clamped to the database's own limits; unknown keys are ignored.
   const saveSpam = async () => {
     const businessId = requireId(fields.businessId);
-    await kit.getBusiness(admin, businessId);
     const input = obj(fields.spam);
     const int = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-    const row = {
-      business_id: businessId,
+    const settings = {
       enabled: bool(input.enabled, true),
       call_screening: input.call_screening === "screen" ? "screen" : "flag",
       ai_spam_handling: input.ai_spam_handling === "take_message" ? "take_message" : "end_politely",
@@ -376,16 +303,8 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       booking_daily_limit: int(input.booking_daily_limit, 1, 20, 3),
       auto_restrict: bool(input.auto_restrict, true),
       notify_high_risk: bool(input.notify_high_risk, true),
-      updated_at: new Date().toISOString(),
-      updated_by: userId,
     };
-    const { error } = await admin.from("spam_settings").upsert(row, { onConflict: "business_id" });
-    if (error) {
-      if (missingTable(error)) return { businessId, saved: false, reason: "not_set_up" };
-      throw error;
-    }
-    const { business_id: _b, updated_at: _u, updated_by: _ub, ...settings } = row;
-    return { businessId, saved: true, settings };
+    return await kit.save("setup_save_spam", { p_business_id: businessId, p_input: settings });
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {
@@ -398,15 +317,13 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     document_review: documentReview,
   };
 
-  // Audit entries, from each action's result. File contents and paths are never logged.
+  // Audit entries, from each action's result. File contents and paths are never logged. The setup saves write their
+  // own in their database transaction (sql/zella_setup_saves.sql).
   const audited: Record<string, (r: Json) => Json> = {
-    setup_save_operations: (r) => ({ action: "business.operations_updated", business_id: r.businessId, entity_type: "business", entity_id: r.businessId, new_data: { hours: r.hours, services: r.services, details: r.details } }),
-    setup_save_team: (r) => ({ action: "business.team_updated", business_id: r.businessId, entity_type: "staff_member", new_data: { team: r.team, added: r.added, removed: r.removed } }),
     setup_document_confirm: (r) => ({ action: "business.document_uploaded", business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, new_data: { kind: obj(r.document).kind, file_name: obj(r.document).file_name } }),
-    setup_save_spam: (r) => (r.saved ? { action: "spam.settings_updated", business_id: r.businessId, entity_type: "business", entity_id: r.businessId, new_data: r.settings } : null) as Json,
     document_view: (r) => ({ action: "business.document_viewed", business_id: r.businessId, entity_type: "verification_document", entity_id: r.documentId, new_data: { kind: r.kind } }),
-    // decided by zella_admin_document_decide: the database wrote the audit row with the decision (no second row here)
-    document_review: (r) => (r.guarded ? null : { action: "business.document_" + obj(r.document).status, business_id: r.businessId, entity_type: "verification_document", entity_id: obj(r.document).id, old_data: { status: r.before }, new_data: { status: obj(r.document).status, note: obj(r.document).review_note } }) as Json,
+    // decided only by zella_admin_document_decide: the database wrote the audit row with the decision (never a second row here)
+    document_review: () => null as unknown as Json,
   };
 
   return { handlers, audited };

@@ -865,6 +865,7 @@
 .wiz-upload:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .wiz-doc-reject { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 50px; }
 .wiz-doc-reject input { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); font: inherit; }
+.wiz-doc-reject-hint { flex-basis: 100%; margin: 0; }
 
 /* ---------- Hours & services ---------- */
 .wiz-hours-row.closed { opacity: 0.6; }
@@ -986,6 +987,11 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
   .wiz-live:not(.is-open) .wiz-live-body { display: none; }
   .wiz :is(button, input, select, .owner-secondary-button, .owner-primary-button, .wiz-check, .wiz-choice) { min-height: 44px; }
   .wiz input[type="checkbox"], .wiz input[type="radio"] { min-height: 0; }
+  /* a switch: the 44 px button is the hit area; the 22 px track is drawn inside it and the knob sits in its middle */
+  .wiz .wiz-toggle, .wiz .wiz-toggle.on { min-height: 44px; height: 44px; width: 44px; background: transparent; }
+  .wiz .wiz-toggle::before { content: ""; position: absolute; left: 3px; right: 3px; height: 22px; top: 50%; transform: translateY(-50%); border-radius: var(--radius-full); background: var(--border-strong); transition: background 0.15s ease; }
+  .wiz .wiz-toggle.on::before { background: var(--color-primary); }
+  .wiz .wiz-toggle span { top: calc(50% - 8px); left: 6px; }
 }
 html.pn-phone .wiz-footer { bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }
 html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
