@@ -386,3 +386,29 @@ test("the wizard's Locations step: hidden only when a valid answer says it doesn
   assert.equal(locationsStepState({ feature_on: true, most: null }, null), "on", "the allowance alone says it applies");
   assert.equal(locationsStepState(null, { all_locations: 2 }), "on", "two already: always shown");
 });
+
+test("adding locations: two forms with one name, the second is a real refusal, never counted as saved", async () => {
+  const { addLocations } = await import("../src/business/locations.js");
+  const forms = [{ name: "Westside" }, { name: "westside" }];
+  let n = 0;
+  const add = async () => { n += 1; if (n === 2) throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "added" }; };
+  const r = await addLocations(forms, { add, read: async () => ["Main", "Westside"], taken: ["Main"] });
+  assert.equal(r.done.length, 1);
+  assert.equal(r.failed, forms[1], "the second form stays, with its refusal");
+  assert.equal(r.error.code, "LOCATION_NAME_TAKEN");
+});
+
+test("adding locations: a paid request saved but its answer lost is found in the pending requests", async () => {
+  const { addLocations, pendingNames } = await import("../src/business/locations.js");
+  assert.deepEqual(pendingNames({ items: [{ name: "Eastside", status: "requested" }, { name: "Old", status: "rejected" }, { name: "Late", status: "expired" }] }), ["Eastside"]);
+  assert.deepEqual(pendingNames(null), []);
+  const forms = [{ name: "Eastside" }, { name: "Northside" }];
+  let n = 0;
+  const add = async () => { n += 1; if (n === 1) throw Object.assign(new Error("network"), { code: "network" }); return { result: "added" }; };
+  const r = await addLocations(forms, { add, read: async () => ["Main", ...pendingNames({ items: [{ name: "Eastside", status: "requested" }] })], taken: ["Main"] });
+  assert.equal(r.failed, null, "the lost answer was a saved request, so the save goes on");
+  assert.deepEqual(r.done.map((d) => [d.form.name, d.saved === true]), [["Eastside", true], ["Northside", false]]);
+  // nothing readable after the loss: not known to be saved, so it stays for a retry
+  const r2 = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error("network"), { code: "network" }); }, read: async () => null, taken: ["Main"] });
+  assert.equal(r2.failed.name, "Eastside");
+});

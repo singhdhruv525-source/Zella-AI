@@ -476,14 +476,39 @@ export function closeTiles(preview, staff, numbers) {
 }
 
 // A save whose answer never came back (a lost response): the form's location is saved when its name, compared without
-// case as the server does, is in the list read after the save and was not in the one before it. A name already taken
-// before the save is a real refusal, and no list read means not known to be saved.
-const nameKey = (x) => String(x ?? "").trim().toLowerCase();
+// case as the server does, is held after the save (an open location or a pending paid request) and was not held before
+// it. A name already held before (by another location, a request, or an earlier form of this save) is a real refusal,
+// and no read after means not known to be saved. before and after: names, or rows with a name.
+const nameKey = (x) => String((x && typeof x === "object" ? x.name : x) ?? "").trim().toLowerCase();
 export function savedByName(form, before, after) {
   if (!Array.isArray(after)) return false;
   const n = nameKey(form?.name);
-  if (!n || (before ?? []).some((l) => nameKey(l.name) === n)) return false;
-  return after.some((l) => nameKey(l.name) === n);
+  if (!n || (before ?? []).some((l) => nameKey(l) === n)) return false;
+  return after.some((l) => nameKey(l) === n);
+}
+
+// the names a paid extra location request holds while it waits for approval (zella_location_requests)
+export const pendingNames = (requests) => (Array.isArray(requests?.items) ? requests.items.filter((r) => r.status === "requested").map((r) => r.name) : []);
+
+// Adds each form in order (add), stopping at the first refusal. A failure is checked against the names held after it
+// (read: open locations and pending requests, or null when they can't be read): a form whose name only it can have
+// added counts as saved. taken: the names held before the save; each form added joins them, so a second form with the
+// same name is the server's real refusal, never counted as saved. Returns { done: [{ form, result, saved }], failed, error }.
+export async function addLocations(forms, { add, read, taken = [] }) {
+  const held = [...taken];
+  const done = [];
+  for (const form of forms) {
+    try {
+      const result = await add(form);
+      done.push({ form, result });
+      held.push(form.name);
+    } catch (error) {
+      const after = await read().catch(() => null);
+      if (savedByName(form, held, after)) { done.push({ form, saved: true }); held.push(form.name); continue; }
+      return { done, failed: form, error };
+    }
+  }
+  return { done, failed: null, error: null };
 }
 
 // the close flow's move, in words from what zella_location_close_move says it did (never the preview's counts, UX-2)

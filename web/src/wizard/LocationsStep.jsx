@@ -5,7 +5,7 @@
 // is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../business/locationsApi";
-import { allowanceView, errorWords, planName, savedByName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
+import { addLocations, allowanceView, errorWords, pendingNames, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
 import { moneyText } from "../lib/money.js";
 import "../business/locations.css";
 
@@ -48,21 +48,21 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       const noFwd = forms.findIndex((f) => f.num === "forward" && !f.fwd.trim());
       if (noFwd >= 0) throw new Error(`Location ${noFwd + 2} forwards its own number: add that number. Nothing was changed for it.`);
       if (reason.trim().length < 3) throw new Error("Add what the business asked for. Nothing was changed.");
-      const done = [];
-      const before = list?.items ?? [];
-      for (const f of forms) {
-        try {
-          const r = await api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
-            f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim());
-          done.push(`${f.name.trim()} ${r?.result === "requested" ? "sent for approval" : "added"}`);
-        } catch (e) {
-          // the answer may be lost after the server saved it: read the list again, and a form whose location is now in
-          // it was saved (by name, without case, as the server compares), so it is never sent again as a false conflict
-          const after = await load();
-          if (savedByName(f, before, after?.items)) { done.push(`${f.name.trim()} saved`); continue; }
-          setForms((x) => x.slice(done.length));
-          throw new Error(`${done.length ? `${done.join(", ")}. ` : ""}${f.name.trim()}: ${errorWords(e.code)}`);
-        }
+      // the names held before the save: open locations and pending paid requests (a request read that is refused
+      // leaves requests out, so a lost request answer is then not known to be saved and stays for a retry)
+      const names = async (l) => { const rq = await api.requests(businessId).catch(() => null); return l ? [...(l.items ?? []).filter((x) => stateOf(x) !== "closed").map((x) => x.name), ...pendingNames(rq)] : null; };
+      const taken = (await names(list)) ?? [];
+      const r = await addLocations(forms, {
+        add: (f) => api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
+          f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim()),
+        // the answer may be lost after the server saved it: read again, and a form only it could have saved counts
+        read: async () => names(await load()),
+        taken,
+      });
+      const said = r.done.map((d) => `${d.form.name.trim()} ${d.saved ? "saved" : d.result?.result === "requested" ? "sent for approval" : "added"}`);
+      if (r.failed) {
+        setForms((x) => x.slice(r.done.length));
+        throw new Error(`${said.length ? `${said.join(", ")}. ` : ""}${r.failed.name.trim()}: ${errorWords(r.error?.code)}`);
       }
       setForms([]); setReason(""); load();
       return true;
