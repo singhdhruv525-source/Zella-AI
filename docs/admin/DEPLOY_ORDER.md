@@ -41,6 +41,10 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 
 1. Apply `sql/zella_admin_access_safety.sql`. From then on the server can't grant the owner role, Super admin
    without a reason, an approver, or a matrix change by writing the tables directly.
+   Until step 4 is deployed, the edge function in production still writes `platform_admins` directly, and its invite
+   form starts at Super admin with no reason: after step 1 that write is refused (`REASON_REQUIRED`), while the
+   invitation email for a new account has already gone out. So no admin is invited, reactivated or given a new role
+   between step 1 and step 4. Any invitation sent in that window is sent again after step 4, so its admin row exists.
 2. Apply `sql/zella_live_switches.sql` (needs step 1). The spam automation page can no longer switch its alerts on
    alone; that becomes a request on Live switches.
 2a. Apply `sql/zella_platform_approvers.sql` (needs step 2). From then on only the owner or the partner approve and
@@ -53,6 +57,8 @@ Each step needs its own approval. None of them turns a switch on or changes a se
    closed ("needs a database update") if step 1 isn't applied; the Live switches and AI model panels say the same
    before steps 2 and 3.
 5. Deploy the web app.
+6. Check the audit log for admin invitations or role changes made between step 1 and step 4. Send each such invitation
+   again from Users and access, and check the admin appears with the intended role.
 
 ## Rollback
 

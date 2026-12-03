@@ -23,7 +23,7 @@ declare
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["b54a0308a77b17b6a4d128848d348c3f", "6d6a6c7e973d8d19da9d7d426d376df4"],
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "6d6a6c7e973d8d19da9d7d426d376df4"],
     "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
     "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
     "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]

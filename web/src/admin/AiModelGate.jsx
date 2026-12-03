@@ -3,7 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, Field, LoadState, Pill, useAsync, when } from "../settings/SettingsKit";
 import { settingLabel } from "../copy/settingLabels";
-import { evalState } from "../copy/secondPerson";
+import { evalState, failureNote } from "../copy/secondPerson";
 import GuardDialog from "./GuardDialog";
 import RequestList from "./RequestList";
 
@@ -17,12 +17,16 @@ export default function AiModelGate() {
   const state = useAsync(() => callOwnerFunction("ai_models"), []);
   const [choice, setChoice] = useState({});
   const [dialog, setDialog] = useState(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState({ text: "", tone: "success" });
+  const [cancelling, setCancelling] = useState(false);
   const [add, setAdd] = useState({ key: "voice_llm_model", value: "" });
-  const done = (text) => { setNotice(text); state.reload(); };
+  const done = (text) => { setNotice({ text, tone: "success" }); state.reload(); };
   const cancel = async (r) => {
+    if (cancelling) return;   // one cancel at a time; the buttons are disabled meanwhile
+    setCancelling(true);
     try { await callOwnerFunction("ai_model_cancel", { id: r.id }); done("Request cancelled. Nothing was changed."); }
-    catch (e) { setNotice(`${e.message} Nothing was changed.`); }
+    catch (e) { setNotice({ text: `${e.message} ${failureNote(e)}`, tone: "error" }); }
+    finally { setCancelling(false); }
   };
 
   return (
@@ -36,7 +40,7 @@ export default function AiModelGate() {
       return (
         <>
           <Card title="AI models" sub="Each model comes from the allowed list and changes only after a passing evaluation and a Zella Voice owner's approval. A change reaches every business at once.">
-            <Banner tone="success">{notice}</Banner>
+            <Banner tone={notice.tone}>{notice.text}</Banner>
             {!d.can_request && <Banner tone="warn">Your admin role can see these but not ask to change them.</Banner>}
             <ul className="sp-switches">
               {d.settings.map((s) => {
@@ -67,7 +71,7 @@ export default function AiModelGate() {
           </Card>
 
           <Card title="Waiting for a second person" sub="A change applies only when its value has a recorded passing evaluation and an owner who didn't ask approves it. Requests expire after 7 days.">
-            <RequestList rows={rows} approver={d.owner} describe={(r) => `${settingLabel(r.key)}: ${shown(r.previous)} to ${r.value}`} empty="Nothing is waiting."
+            <RequestList rows={rows} approver={d.owner} busy={cancelling} describe={(r) => `${settingLabel(r.key)}: ${shown(r.previous)} to ${r.value}`} empty="Nothing is waiting."
               onDecide={(r, approve) => setDialog({ kind: "decide", r, approve })} onCancel={cancel} />
           </Card>
 
