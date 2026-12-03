@@ -7,10 +7,10 @@
 --      read_only when sql/zella_billing_read_only.sql (claude/business-manage-backend) is applied and its stage has
 --      begun, canceled, suspended (by Zella Voice: payment_dispute, payment_overdue or policy, with the date); the payment stage only (MA5): an open dispute never changes it, it has its own fields), days unpaid
 --      and stage dates (unpaid since, pauses on, paused since), the owed total, the plan and its discount, every line
---      with its end date, the card (brand, last 4, expiry), whether Stripe's price matches the plan, and the extras
+--      with its end date, the card (brand and last 4 only, NN-9), whether Stripe's price matches the plan, and the extras
 --      split into open and closed, each paged.
 --   2. Stripe's next bill preview, cached with its time: billing_next_bill_previews (one row per business, server only),
---      zella_admin_billing_next_bill(business) (the read: "none" with a reason while payments are off, with no Stripe
+--      zella_admin_billing_next_bill(business) (the read, with lines_truncated when Stripe said more lines exist: "none" with a reason while payments are off, with no Stripe
 --      subscription or before the first fetch), zella_admin_billing_next_bill_target(business) (what the billing-api
 --      action next_bill_preview may ask Stripe, behind payments_live, ARC-8) and zella_billing_next_bill_store (server
 --      only, binding checked: our customer, our subscription). No money moves; it is a provider read.
@@ -21,20 +21,21 @@
 --   4. zella_admin_disputes(business, limit): the dispute list for one business or all, with the respond-by date on the
 --      business's clock and the days left (a new overload; the existing one stays).
 --   5. zella_admin_billing_timeline(business, limit, offset): billing events and billing audit rows, newest first, each
---      with the ROLE that acted (B4), never a name; paged.
---   6. zella_billing_overview: the same read (renamed zella_billing_overview_v1, body unchanged, either known version),
+--      with the ROLE that acted (B4), never a name (the role recorded at the time when the row kept one, else the
+--      person's role now); newest first with a stable tie-break (source, row id), paged.
+--   6. zella_billing_overview: the same read (renamed zella_billing_overview_v1, body unchanged, either known version;
+--      each starting version has its own renamed md5, so reapply and rollback accept both),
 --      plus each pack's purchase and expiry, the rollover carried in with its cap, and the spend above the plan this
 --      period against the spend cap.
---   7. zella_admin_card_reminder(business, reason): sends the existing "update your card" email (B2 with a card, B3
---      without), at most once a day per business on its own clock (the intent key), audited
---      (billing.card_reminder_sent); returns whether it was sent now and when the last one went. Billing admins
---      (billing.manage) and the owner or the partner.
+--   7. zella_admin_card_reminder(business, reason): queues the existing "update your card" email (B2 with a card, B3
+--      without) as a billing email intent, at most once a day per business on its own clock (an intent the outbox
+--      held does not count, so a further one may be queued), audited (billing.card_reminder_queued); returns whether
+--      one was queued now and when the last one was queued. It never says "sent": delivery happens later in the
+--      platform outbox (NN-11, UX-2). Billing admins (billing.manage) and the owner or the partner.
 --   8. zella_owner_billing_costs(business, periods): cost and margin per billing period, from the usage ledger
 --      (usage_charges) at the unit costs the owner set, against what was paid in that period after the discount; the
 --      owner and the partner only (O3). A unit cost not set is named, never guessed.
---   Also: the card expiry (month and year, as Stripe sent them; no card number, NN-9) is kept with the brand and last 4
---   (zella_stripe_on_customer_subscription_updated wraps the earlier handler, renamed zella_stripe_subscription_updated_v1)
---   and zella_billing_card (replaced, archived) returns it.
+--   The card stays brand and last 4 only (NN-9): no expiry is kept or returned; zella_billing_card is not changed.
 -- Dependencies: sql/zella_billing_admin_reads.sql, sql/zella_email_documents.sql (built, not applied).
 -- Version guard (DB-3): replaced and renamed functions must be the versions written against or this file's; new ones
 -- absent or this file's. Safe to run twice (DB-2). Verify: tests/billing_tab_reads/run.sh, _shared/billingPreview_test.ts.
@@ -45,25 +46,24 @@ begin;
 do $$
 declare s text; d text; v_args text; v_new text;
   known constant jsonb := '{
-    "public.zella_admin_business_billing(uuid)": ["194614ee9eacc2f3c4a429e4054efc33", "gone"],
-    "public.zella_billing_card(uuid)": ["1ebed3586c6d3a65bdb8f558210bee02", "e630e97c5f3901ca6f862477f6007d5f"]
+    "public.zella_admin_business_billing(uuid)": ["194614ee9eacc2f3c4a429e4054efc33", "gone"]
   }';
+  -- name: [renamed to, [starting md5s], [renamed md5s, paired with the starting ones], md5 of this file's wrapper]
   renamed constant jsonb := '{
-    "zella_admin_billing_payments(uuid,text,integer,integer)": ["zella_admin_billing_payments_v1", ["6f43237155f9ee505f7086afdbd350ba"], "0e696dcdc031470bb4a16e350598626e", "2469323b4367c5e1881befebf75e9e4e"],
-    "zella_billing_overview(uuid)": ["zella_billing_overview_v1", ["60ff47ecb6c23b6bd7b82f0009096b34", "60ace1d47f5cf0701d64447deef81b87"], "0e78b95288b7580650f14fc542509f9f", "a6c2afce919ccd54ecd678ba663e287e"],
-    "zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["zella_stripe_subscription_updated_v1", ["2fb9b5068310359f6e63b2188a26b961"], "4429c64cf95c31009a50a2dd0d408875", "a3f530b482b5837872132ac84acc32b0"]
+    "zella_admin_billing_payments(uuid,text,integer,integer)": ["zella_admin_billing_payments_v1", ["8d84e708e05ad339b6226648ea62381d"], ["b16144c37af754bc37242069611bd1d6"], "2469323b4367c5e1881befebf75e9e4e"],
+    "zella_billing_overview(uuid)": ["zella_billing_overview_v1", ["60ff47ecb6c23b6bd7b82f0009096b34", "60ace1d47f5cf0701d64447deef81b87"], ["0e78b95288b7580650f14fc542509f9f", "dc9219c92f0ca789f53315f0b3733035"], "a6c2afce919ccd54ecd678ba663e287e"]
   }';
   owned constant jsonb := '{
-    "public.zella_admin_billing_next_bill(uuid)": "e660b0f6b1134159ac417153b85b2d25",
+    "public.zella_admin_billing_next_bill(uuid)": "720b1d8462fe7a345ae84404c15e6d01",
     "public.zella_admin_billing_next_bill_target(uuid)": "7aa1654f035323435ff4f2b9f4dd6a1d",
-    "public.zella_admin_billing_timeline(uuid,integer,integer)": "a5c8b8c152e19b777a928d9da03cd871",
+    "public.zella_admin_billing_timeline(uuid,integer,integer)": "54f7e0605f9da24f8261ffe75fd0b08b",
     "public.zella_admin_business_billing(uuid,integer,integer)": "b1fc38b8eff42497e5aecc79610b43e1",
-    "public.zella_admin_card_reminder(uuid,text)": "42ae98f8cf05c939e8a3e8cee8fd6895",
+    "public.zella_admin_card_reminder(uuid,text)": "898476befca3ae72920e9f8efeb1a63c",
     "public.zella_admin_disputes(uuid,integer)": "af34aa041bbd95e8fcf0cc3a2179f7c6",
     "public.zella_admin_document_link(uuid,text)": "2d3d11549d998fe662a1a1523b8e2ef9",
-    "public.zella_admin_extras_page(uuid,boolean,integer,integer,uuid,boolean)": "1e254463a942939f775a651cb9340b63",
+    "public.zella_admin_extras_page(uuid,boolean,integer,integer,uuid,boolean)": "1ef0868a1ef8b213722e7ab2722ba8bd",
     "public.zella_billing_actor_role(uuid,uuid)": "36204062b31908aa0d102b6c41ecdb18",
-    "public.zella_billing_next_bill_store(uuid,jsonb)": "d39503dab4f90e1e7a3a831b7e8e34a0",
+    "public.zella_billing_next_bill_store(uuid,jsonb)": "3da4256e1af14c6edd7cb628790233c8",
     "public.zella_owner_billing_costs(uuid,integer)": "1f9b2ed240118e19ffc39f3e02386305"
   }';
 begin
@@ -87,7 +87,7 @@ begin
     if to_regprocedure(v_new) is null then
       if not (renamed -> s -> 1) ? md5(pg_get_functiondef(('public.' || s)::regprocedure)) then raise exception 'VERSION_MISMATCH: public.% is not a version this file was written for', s; end if;
       execute format('alter function public.%s rename to %I', s, renamed -> s ->> 0);
-    elsif md5(pg_get_functiondef(v_new::regprocedure)) <> renamed -> s ->> 2 then
+    elsif not (renamed -> s -> 2) ? md5(pg_get_functiondef(v_new::regprocedure)) then
       raise exception 'VERSION_MISMATCH: % is not the version this file makes', v_new;
     elsif to_regprocedure('public.' || s) is not null and md5(pg_get_functiondef(('public.' || s)::regprocedure)) <> renamed -> s ->> 3 then
       raise exception 'VERSION_MISMATCH: public.% is not the version this file makes', s;
@@ -100,39 +100,6 @@ begin
   end loop;
 end $$;
 drop function if exists public.zella_admin_business_billing(uuid);
-
--- ---------------------------------------------------------------------------------------------------------------
--- The card: brand, last 4 and expiry (month and year), as Stripe sent them (NN-9: never the number)
--- ---------------------------------------------------------------------------------------------------------------
-create or replace function public.zella_stripe_on_customer_subscription_updated(e public.billing_events, o jsonb) returns text
-language plpgsql security definer set search_path = public as $$
-declare v text;
-begin
-  v := public.zella_stripe_subscription_updated_v1(e, o);
-  if v = 'applied' and jsonb_typeof(o -> 'default_payment_method') = 'object' then
-    update public.subscriptions set metadata = (metadata - 'card_exp_month' - 'card_exp_year') || jsonb_strip_nulls(jsonb_build_object(
-             'card_exp_month', case when o #>> '{default_payment_method,card,exp_month}' ~ '^(1[0-2]|[1-9])$' then (o #>> '{default_payment_method,card,exp_month}')::int end,
-             'card_exp_year', case when o #>> '{default_payment_method,card,exp_year}' ~ '^20[0-9]{2}$' then (o #>> '{default_payment_method,card,exp_year}')::int end))
-     where business_id = (public.zella_stripe_link(o ->> 'id', 'subscription')).business_id and provider = 'stripe' and external_subscription_id = o ->> 'id';
-  end if;
-  return v;
-end $$;
-
-create or replace function public.zella_billing_card(p_business_id uuid) returns jsonb
-language sql stable security definer set search_path = public as $$
-  select case when s.metadata ->> 'card_last4' ~ '^[0-9]{4}$' then
-      jsonb_build_object('has_card', true, 'last4', s.metadata ->> 'card_last4', 'brand', b.brand, 'words', b.brand || ' ending ' || (s.metadata ->> 'card_last4'))
-      || case when s.metadata ? 'card_exp_month' and s.metadata ? 'card_exp_year' then jsonb_build_object(
-           'exp_month', (s.metadata ->> 'card_exp_month')::int, 'exp_year', (s.metadata ->> 'card_exp_year')::int,
-           'expires', lpad(s.metadata ->> 'card_exp_month', 2, '0') || '/' || (s.metadata ->> 'card_exp_year'),
-           'expired', make_date((s.metadata ->> 'card_exp_year')::int, (s.metadata ->> 'card_exp_month')::int, 1) + interval '1 month' <= now(),
-           'expires_this_month', date_trunc('month', now()) = make_date((s.metadata ->> 'card_exp_year')::int, (s.metadata ->> 'card_exp_month')::int, 1))
-         else '{}'::jsonb end
-    else jsonb_build_object('has_card', false, 'words', 'No card on file') end
-    from (select 1) one left join public.subscriptions s on s.business_id = p_business_id and s.provider = 'stripe'
-    left join lateral (select case lower(s.metadata ->> 'card_brand') when 'amex' then 'American Express' when 'mastercard' then 'Mastercard'
-                                    when 'visa' then 'Visa' when 'discover' then 'Discover' else 'Card' end brand) b on true;
-$$;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 1. One business's billing
@@ -206,18 +173,18 @@ returns jsonb language sql stable security definer set search_path = public as $
              'state', case q.status when 'requested' then case when q.expires_at > now() then 'requested' else 'expired' end
                                     when 'rejected' then 'declined' when 'expired' then 'expired' when 'cancelled' then 'cancelled' else 'added' end,
              'reason_code', null, 'price_minor', q.price_cents, 'requested_as', q.requested_as, 'requested_at', q.created_at,
-             'can_decide', p_approver and q.status = 'requested' and q.expires_at > now() and q.requested_by <> p_me) j, q.created_at at
+             'can_decide', p_approver and q.status = 'requested' and q.expires_at > now() and q.requested_by <> p_me) j, q.created_at at, 1 src, q.id::text rid
       from public.location_requests q
      where q.business_id = p_business_id and not exists (select 1 from public.billing_extra_lines x where x.request_id = q.id)
     union all
     select jsonb_build_object('kind', x.kind, 'request_id', x.request_id, 'line_id', x.id, 'what', public.zella_extra_line_label(x),
              'state', public.zella_extra_line_state(x), 'reason_code', x.failure_code, 'price_minor', x.price_cents,
              'amount_today_minor', x.preview_total_minor, 'pay_by', x.pay_by, 'ends_at', x.ends_at, 'requested_as', x.requested_as, 'requested_at', x.created_at,
-             'can_decide', p_approver and x.status = 'requested' and x.requested_by <> p_me), x.created_at
+             'can_decide', p_approver and x.status = 'requested' and x.requested_by <> p_me), x.created_at, 2, x.id::text
       from public.billing_extra_lines x where x.business_id = p_business_id),
   f as (select * from r where (j ->> 'state' in ('requested', 'waiting_for_confirm', 'waiting_for_payment', 'failed')) = p_open)
   select jsonb_build_object('total', (select count(*) from f), 'limit', p_limit, 'offset', p_offset,
-    'items', coalesce((select jsonb_agg(p.j order by p.at desc) from (select * from f order by at desc limit p_limit offset p_offset) p), '[]'::jsonb));
+    'items', coalesce((select jsonb_agg(p.j order by p.at desc, p.src, p.rid) from (select * from f order by at desc, src, rid limit p_limit offset p_offset) p), '[]'::jsonb));
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -231,7 +198,8 @@ create table if not exists public.billing_next_bill_previews (
   currency text not null default 'usd' check (currency = 'usd'),
   period_start timestamptz,
   period_end timestamptz,
-  lines jsonb not null default '[]'::jsonb check (jsonb_typeof(lines) = 'array')
+  lines jsonb not null default '[]'::jsonb check (jsonb_typeof(lines) = 'array'),
+  lines_truncated boolean not null default false   -- Stripe said lines.has_more: the list is only its first page
 );
 comment on table public.billing_next_bill_previews is 'Zella Voice: Stripe''s preview of each business''s next bill, cached with its time (sql/zella_billing_tab_reads.sql)';
 alter table public.billing_next_bill_previews enable row level security;
@@ -251,7 +219,8 @@ begin
   select * into p from public.billing_next_bill_previews where business_id = p_business_id;
   if p.business_id is null then return jsonb_build_object('preview', 'none', 'reason', 'not_fetched'); end if;
   return jsonb_build_object('preview', 'ready', 'fetched_at', p.fetched_at, 'stale', p.fetched_at < now() - interval '15 minutes',
-    'total_minor', p.total_minor, 'amount_due_minor', p.amount_due_minor, 'currency', p.currency, 'period_start', p.period_start, 'period_end', p.period_end, 'lines', p.lines);
+    'total_minor', p.total_minor, 'amount_due_minor', p.amount_due_minor, 'currency', p.currency, 'period_start', p.period_start, 'period_end', p.period_end, 'lines', p.lines,
+    'lines_truncated', p.lines_truncated);
 end $$;
 
 -- what the billing-api action may ask Stripe for (the reader's own check first, behind payments_live, ARC-8)
@@ -276,13 +245,14 @@ begin
      or lower(coalesce(p_preview ->> 'currency', '')) <> 'usd' then
     raise exception 'BINDING: the preview is not for this business';
   end if;
-  insert into public.billing_next_bill_previews (business_id, fetched_at, total_minor, amount_due_minor, period_start, period_end, lines)
+  insert into public.billing_next_bill_previews (business_id, fetched_at, total_minor, amount_due_minor, period_start, period_end, lines, lines_truncated)
   values (p_business_id, now(), (p_preview ->> 'total')::bigint, coalesce((p_preview ->> 'amount_due')::bigint, (p_preview ->> 'total')::bigint),
           to_timestamp(nullif(p_preview ->> 'period_start', '')::double precision), to_timestamp(nullif(p_preview ->> 'period_end', '')::double precision),
           coalesce((select jsonb_agg(jsonb_build_object('description', left(l ->> 'description', 200), 'amount_minor', (l ->> 'amount')::bigint))
-                      from jsonb_array_elements(coalesce(p_preview #> '{lines,data}', '[]'::jsonb)) l), '[]'::jsonb))
+                      from jsonb_array_elements(coalesce(p_preview #> '{lines,data}', '[]'::jsonb)) l), '[]'::jsonb),
+          coalesce(p_preview #>> '{lines,has_more}' = 'true', false))
   on conflict (business_id) do update set fetched_at = excluded.fetched_at, total_minor = excluded.total_minor, amount_due_minor = excluded.amount_due_minor,
-    period_start = excluded.period_start, period_end = excluded.period_end, lines = excluded.lines;
+    period_start = excluded.period_start, period_end = excluded.period_end, lines = excluded.lines, lines_truncated = excluded.lines_truncated;
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -360,14 +330,18 @@ declare v_limit integer := greatest(1, least(coalesce(p_limit, 30), 100)); v_off
 begin
   if not public.zella_admin_billing_reader() then raise exception 'NOT_ALLOWED'; end if;
   return (with ev as (
-      select e.event_created_at as at, jsonb_build_object('source', 'stripe', 'what', e.type, 'outcome', e.status, 'by', 'Stripe', 'at', e.event_created_at) j
+      select e.event_created_at as at, 1 src, e.id::text rid, jsonb_build_object('source', 'stripe', 'what', e.type, 'outcome', e.status, 'by', 'Stripe', 'at', e.event_created_at) j
         from public.billing_events e where e.business_id = p_business_id and e.pipeline = 'stripe_v2'
       union all
-      select a.created_at, jsonb_build_object('source', 'audit', 'what', a.action, 'entity', a.entity_type, 'by', public.zella_billing_actor_role(a.user_id, p_business_id), 'at', a.created_at)
+      -- the role recorded when the action happened (the card reminder keeps it in new_data.by); older rows and actions
+      -- that record none fall back to the person's role now
+      select a.created_at, 2, a.id::text, jsonb_build_object('source', 'audit', 'what', a.action, 'entity', a.entity_type,
+               'by', case when a.action = 'billing.card_reminder_queued' and nullif(a.new_data ->> 'by', '') is not null then a.new_data ->> 'by'
+                          else public.zella_billing_actor_role(a.user_id, p_business_id) end, 'at', a.created_at)
         from public.audit_logs a
        where a.business_id = p_business_id and (a.action like 'billing.%' or a.action like 'location.extra%'))
     select jsonb_build_object('total', (select count(*) from ev), 'limit', v_limit, 'offset', v_offset,
-      'items', coalesce((select jsonb_agg(p.j order by p.at desc) from (select * from ev order by at desc limit v_limit offset v_offset) p), '[]'::jsonb)));
+      'items', coalesce((select jsonb_agg(p.j order by p.at desc, p.src, p.rid) from (select * from ev order by at desc, src, rid limit v_limit offset v_offset) p), '[]'::jsonb)));
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -398,11 +372,12 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 7. The card reminder: the existing "update your card" email, at most once a day per business
+-- 7. The card reminder: the existing "update your card" email, queued at most once a day per business (never "sent":
+--    the platform outbox delivers it later, NN-11)
 -- ---------------------------------------------------------------------------------------------------------------
 create or replace function public.zella_admin_card_reminder(p_business_id uuid, p_reason text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.subscriptions; c jsonb; v_code text; v_day text; v_id uuid; v_last timestamptz; v_tz text;
+declare s public.subscriptions; c jsonb; v_code text; v_day text; v_id uuid; v_last timestamptz; v_tz text; v_n integer;
 begin
   if auth.uid() is null or not public.zella_mfa_satisfied()
      or not (public.zella_admin_can('billing.manage') or public.zella_platform_is_approver(auth.uid())) then raise exception 'NOT_ALLOWED'; end if;
@@ -413,18 +388,24 @@ begin
   c := public.zella_billing_card(p_business_id);
   v_code := case when (c ->> 'has_card')::boolean then 'B2' else 'B3' end;
   v_day := to_char(now() at time zone v_tz, 'YYYYMMDD');
-  if not exists (select 1 from public.billing_email_intents where business_id = p_business_id and dedupe_key ~ ('^email:B[23]:card_reminder:' || p_business_id || ':' || v_day || '$')) then
-    v_id := public.zella_billing_email(p_business_id, v_code, 'card_reminder:' || p_business_id, v_day,
+  -- today's intents (the first is keyed by the day, a further one after a held intent by the day and a count); one the
+  -- outbox held (it failed) does not count, so a further reminder may be queued that day
+  select count(*) into v_n from public.billing_email_intents
+   where business_id = p_business_id and dedupe_key ~ ('^email:B[23]:card_reminder:' || p_business_id || ':' || v_day || '(-[0-9]+)?$');
+  if not exists (select 1 from public.billing_email_intents where business_id = p_business_id and status <> 'held'
+                    and dedupe_key ~ ('^email:B[23]:card_reminder:' || p_business_id || ':' || v_day || '(-[0-9]+)?$')) then
+    v_id := public.zella_billing_email(p_business_id, v_code, 'card_reminder:' || p_business_id, v_day || case when v_n > 0 then '-' || (v_n + 1) else '' end,
       jsonb_strip_nulls(jsonb_build_object('renewDate', public.zella_business_time_text(p_business_id, s.current_period_end, false))));
   end if;
   if v_id is not null then
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-    values (p_business_id, auth.uid(), 'billing.card_reminder_sent', 'subscription', s.id,
-            jsonb_build_object('email', v_code, 'reason', nullif(left(btrim(coalesce(p_reason, '')), 300), ''), 'by', public.zella_billing_actor_role(auth.uid(), p_business_id)));
+    values (p_business_id, auth.uid(), 'billing.card_reminder_queued', 'subscription', s.id,
+            jsonb_build_object('email', v_code, 'intent_id', v_id, 'reason', nullif(left(btrim(coalesce(p_reason, '')), 300), ''), 'by', public.zella_billing_actor_role(auth.uid(), p_business_id)));
   end if;
-  select max(created_at) into v_last from public.billing_email_intents where business_id = p_business_id and dedupe_key like 'email:B_:card_reminder:%';
-  return jsonb_build_object('sent', v_id is not null, 'email', v_code, 'last_sent_at', v_last,
-    'last_sent_text', public.zella_business_time_text(p_business_id, v_last, true),
+  select max(created_at) into v_last from public.billing_email_intents
+   where business_id = p_business_id and status <> 'held' and dedupe_key like 'email:B_:card_reminder:%';
+  return jsonb_build_object('queued', v_id is not null, 'email', v_code, 'last_queued_at', v_last,
+    'last_queued_text', public.zella_business_time_text(p_business_id, v_last, true),
     'next_allowed_on', to_char((now() at time zone v_tz)::date + 1, 'YYYY-MM-DD'));
 end $$;
 
@@ -459,7 +440,7 @@ end $$;
 
 do $$ declare f text; begin
   foreach f in array array['zella_admin_extras_page(uuid,boolean,integer,integer,uuid,boolean)', 'zella_billing_actor_role(uuid,uuid)',
-    'zella_billing_next_bill_store(uuid,jsonb)', 'zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'] loop
+    'zella_billing_next_bill_store(uuid,jsonb)'] loop
     execute format('revoke execute on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

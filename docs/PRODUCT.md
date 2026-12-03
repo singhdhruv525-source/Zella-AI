@@ -513,6 +513,20 @@ move too. What each section shows and what an admin can do there:
 - **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
   (`billing.view`). Change plan needs both `billing.manage` and `businesses.manage` (it opens the setup wizard's Plan & pricing step). The proposed Stripe plan guard allows it only once the server confirms
   the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+  **The Billing tab redesign (mock-up MA5)** has its server reads built, not applied (`sql/zella_billing_tab_reads.sql`);
+  the screen itself is not built yet. For billing admins with a two step sign in, the owner and the partner (never
+  support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and when service
+  pauses, Read only once that stage is applied, Paused, Canceled or Suspended by Zella Voice with its reason and date;
+  an open dispute shows on its own, never as the standing), the amount owed, the plan with its discount and whether
+  Stripe's price matches it, every line with its end date, the card as brand and last 4 only (never its expiry, NN-9),
+  paid extras split into open and closed and paged, the payments with owed and in dispute totals and each invoice's
+  documents (a fresh document link is audited, and says when no link could be made), disputes with the respond-by date
+  on the business's clock, and a timeline of billing events that names the role that acted, never a person. Stripe's
+  next bill preview is cached for 15 minutes, never asked while payments are off, and marked partial when Stripe sent
+  only part of its lines. Packs, rollover and spend above the plan come from the overview. **Send card reminder**
+  (`billing.manage`, the owner or the partner) queues the existing "update your card" email at most once a day on the
+  business's clock and says "queued", never "sent"; one the outbox held does not count. Cost and margin per period are
+  for the owner and the partner only.
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice

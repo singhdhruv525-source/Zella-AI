@@ -78,6 +78,11 @@ pay() { as "$1" "select public.zella_admin_billing_payments($2" aal2; }
   && [ "$(as "${U}12" "select public.zella_admin_billing_payments('$BA', null, 10000, 0) ->> 'limit'" aal2)" = 200 ] && ok "paginated: 3 a page, the last page has 1; at most 200 a page (SCL-1)" || bad "pages"
 [ "$(as "${U}12" "select (public.zella_admin_billing_payments('$BA', null, 50, 0) -> 'items' @? '\$[*] ? (@.business_id == \"$BB\")')::text" aal2)" = false ] && ok "one business's list never shows another's" || bad "cross list"
 [ "$(pay "${U}12" "null, 'paid', 50, 0) ->> 'total'")" = 2 ] && ok "all businesses together, for a billing admin" || bad "all"
+q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, billing_reason, number, total_minor, amount_due_minor, amount_paid_minor, lines, livemode, stripe_created_at)
+   select '$BC', 'in_tie_' || n, 'renewal', 'open', 'subscription_cycle', 'ZV T' || n, 100, 100, 0, '[]', false, '2026-11-01 12:00Z' from generate_series(1, 5) n" > /dev/null
+PP=""; for o in 0 1 2 3 4; do PP="$PP,$(as "${U}12" "select public.zella_admin_billing_payments('$BC', 'open', 1, $o) -> 'items' -> 0 ->> 'id'" aal2)"; done
+[ "$PP" = ",$(as "${U}12" "select string_agg(i ->> 'id', ',' order by n) from jsonb_array_elements(public.zella_admin_billing_payments('$BC', 'open', 50, 0) -> 'items') with ordinality t(i, n)" aal2)" ] \
+  && [ "$(echo "$PP" | tr ',' '\n' | sed '/^$/d' | sort -u | wc -l)" = 5 ] && ok "payments with the same time page in one fixed order: every one once, none repeated" || bad "payment ties $PP"
 [ "$(pay "${U}12" "'$BA', 'bogus', 50, 0)")" = INVALID_INPUT ] && ok "an unknown state is refused" || bad "bogus"
 [ "$(pay "${U}08" "'$BA', null, 50, 0)")" = NOT_ALLOWED ] && [ "$(pay "${U}01" "'$BA', null, 50, 0)")" = NOT_ALLOWED ] && ok "no billing.view, or a business member: refused" || bad "payments who"
 
@@ -86,5 +91,7 @@ pay() { as "$1" "select public.zella_admin_billing_payments($2" aal2; }
 [ "$(as "${U}06" "select public.zella_owner_billing_card('$BB') ->> 'words'" aal2)/$(as "${U}06" "select (public.zella_owner_billing_card('$BB') ? 'last4')::text" aal2)" = "No card on file/false" ] && ok "no card: \"No card on file\", nothing made up" || bad "no card"
 [ "$(as "${U}02" "select public.zella_owner_billing_card('$BA')" aal2)" = NOT_ALLOWED ] && [ "$(as "${U}06" "select public.zella_owner_billing_card('$BA')" aal2)" = NOT_ALLOWED ] \
   && ok "a business admin or another business's owner can't read it" || bad "card who"
-[ -n "$(as "${U}12" "select public.zella_extra_line_state(x) from public.billing_extra_lines x limit 1" aal2 | grep -i 'permission denied')" ] && ok "the helpers are server only" || bad "helpers"
+[ -n "$(as "${U}12" "select public.zella_extra_line_state(null::public.billing_extra_lines)" aal2 | grep -i 'permission denied for function zella_extra_line_state')" ] \
+  && [ -n "$(as "${U}12" "select public.zella_admin_billing_reader()" aal2 | grep -i 'permission denied for function zella_admin_billing_reader')" ] \
+  && ok "the helpers are server only (the function itself is refused, not a table)" || bad "helpers"
 loc_done
