@@ -17,7 +17,10 @@
 --      (billing.manage, the permission of the setup's plan step, and a two step sign in; any percent 0 to 100 in basis
 --      points; audit row with before and after in the same transaction) and zella_plan_effective_prices: the plan fee
 --      after the discount, the setup fee (never discounted) and the currency. One rounding rule: integer cents, half
---      up (DB-11). Usage, packs and add-ons are never discounted.
+--      up (DB-11). Usage, packs and add-ons are never discounted. business_plan_discount_receipts keeps the key of a
+--      save that changed nothing, so its retry answers the same and never undoes a newer change.
+--      Publishing a later catalog version: insert it, then move is_current in the same transaction (the only change
+--      the catalog's immutability trigger allows).
 --   4. Reads (billing.view and a two step sign in): zella_admin_pricing_catalog() and zella_admin_plan_pricing(business).
 -- Sources (cited per value below): PRC = Pricing v11, ADI/ADC = Add-ons v3 (internal / customer copies), page numbers as
 -- printed; OWNER = docs/admin/OWNER_DECISIONS.md "Pricing (2 Dec 2026)", which overrides the documents.
@@ -58,10 +61,10 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_plan_fee_after_discount(bigint,integer)": "843ffa2041263b41560db8d2c457b8f1",
     "public.zella_plan_effective_prices(uuid)": "555895d605d0ee92703c67cc632bc324",
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": "5bd8fd46b8c234f4a867bae0ae99d43d",
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": "675d44f78c6504a6e002f93ff7b0fe23",
     "public.zella_admin_plan_pricing(uuid)": "dd85ce133461e92282e8c607f978d22d",
     "public.zella_admin_pricing_catalog()": "afb1efea1c57a4b65b3a0be096c5f236",
-    "public.zella_pricing_immutable_trg()": "2b79218d73e7d4f23605b73336b7a5b6"
+    "public.zella_pricing_immutable_trg()": "b3d38bce56cfdb3d4ef25a8cc6f68783"
   }';
   v_old_packs constant text := 'emails_10000:2500,emails_25000:5900,emails_50000:11500,minutes_100:2900,minutes_1000:26900,minutes_250:8900,minutes_500:14900,texts_1000:3400,texts_2500:8000,texts_500:1800,texts_5000:15000';
   v_new_packs constant text := 'emails_10000:1000,emails_25000:2200,emails_50000:4000,minutes_100:3000,minutes_1000:25000,minutes_250:7000,minutes_500:13000,texts_1000:3400,texts_2500:8000,texts_500:1800,texts_5000:15000';
@@ -253,14 +256,28 @@ create table if not exists public.business_plan_discounts (
   entered_at timestamptz not null default now(),
   idempotency_key text not null check (length(idempotency_key) between 8 and 100),
   unique (business_id, idempotency_key),
+  unique (business_id, id),
   unique (seq)
 );
 create index if not exists business_plan_discounts_business_idx on public.business_plan_discounts (business_id, seq desc);
 
+-- A save that changed nothing ("unchanged") still holds its key here, so a late retry of it answers the same and never
+-- undoes a newer change (BE-4). No discount history is written for it. Same business only (TEN-5).
+create table if not exists public.business_plan_discount_receipts (
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  idempotency_key text not null check (length(idempotency_key) between 8 and 100),
+  percent_bp integer not null check (percent_bp between 0 and 10000),
+  discount_id uuid,                                                     -- the discount in force then; null: none yet
+  created_at timestamptz not null default now(),
+  primary key (business_id, idempotency_key),
+  foreign key (business_id, discount_id) references public.business_plan_discounts (business_id, id) on delete cascade
+);
+create index if not exists business_plan_discount_receipts_discount_idx on public.business_plan_discount_receipts (business_id, discount_id);
+
 do $$ declare t text; begin
   foreach t in array array['pricing_catalog_versions', 'pricing_plans', 'pricing_plan_limits', 'pricing_addons', 'pricing_addon_plans',
                            'pricing_overage', 'pricing_automation_packs', 'pricing_automation_pack_plans', 'pricing_automations',
-                           'business_plan_discounts'] loop
+                           'business_plan_discounts', 'business_plan_discount_receipts'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
     execute format('grant all on public.%I to service_role', t);
@@ -271,6 +288,11 @@ end $$;
 create or replace function public.zella_pricing_immutable_trg() returns trigger
 language plpgsql set search_path = public as $$
 begin
+  -- the one change allowed: which catalog version is current, so a later migration publishes a new version by moving
+  -- the flag in one transaction; a version's own values and every price row stay as written
+  if tg_op = 'UPDATE' and tg_table_name = 'pricing_catalog_versions' and (to_jsonb(new) - 'is_current') = (to_jsonb(old) - 'is_current') then
+    return new;
+  end if;
   raise exception 'IMMUTABLE: % rows are never changed', tg_table_name;
 end $$;
 do $$ declare t text; begin
@@ -282,6 +304,8 @@ do $$ declare t text; begin
   -- a discount is history too: a new percent is a new row (a business's deletion still cascades)
   drop trigger if exists zella_pricing_immutable on public.business_plan_discounts;
   create trigger zella_pricing_immutable before update on public.business_plan_discounts for each row execute function public.zella_pricing_immutable_trg();
+  drop trigger if exists zella_pricing_immutable on public.business_plan_discount_receipts;
+  create trigger zella_pricing_immutable before update on public.business_plan_discount_receipts for each row execute function public.zella_pricing_immutable_trg();
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -537,6 +561,7 @@ end $$;
 create or replace function public.zella_admin_plan_discount_set(p_business_id uuid, p_percent_bp integer, p_idempotency_key text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_uid uuid; prev public.business_plan_discounts; dup public.business_plan_discounts; v_new public.business_plan_discounts;
+  rec public.business_plan_discount_receipts;
 begin
   v_uid := public.zella_admin_require('billing.manage');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -550,8 +575,17 @@ begin
     return jsonb_build_object('result', 'duplicate', 'discount_id', dup.id, 'percent_bp', dup.percent_bp,
                               'prices', public.zella_plan_effective_prices(p_business_id));
   end if;
+  -- a retry of a save that changed nothing answers the same, even after a newer change
+  select * into rec from public.business_plan_discount_receipts where business_id = p_business_id and idempotency_key = p_idempotency_key;
+  if rec.business_id is not null then
+    if rec.percent_bp <> p_percent_bp then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
+    return jsonb_build_object('result', 'unchanged', 'discount_id', rec.discount_id, 'percent_bp', rec.percent_bp,
+                              'prices', public.zella_plan_effective_prices(p_business_id));
+  end if;
   select * into prev from public.business_plan_discounts where business_id = p_business_id order by seq desc limit 1;
   if coalesce(prev.percent_bp, 0) = p_percent_bp and (prev.id is not null or p_percent_bp = 0) then
+    insert into public.business_plan_discount_receipts (business_id, idempotency_key, percent_bp, discount_id)
+    values (p_business_id, p_idempotency_key, p_percent_bp, prev.id);
     return jsonb_build_object('result', 'unchanged', 'discount_id', prev.id, 'percent_bp', p_percent_bp,
                               'prices', public.zella_plan_effective_prices(p_business_id));
   end if;

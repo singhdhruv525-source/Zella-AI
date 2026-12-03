@@ -89,7 +89,12 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
   and a two step sign in. Any percent (P3; the documents' "over 10% needs the founder" is overridden). Writes the row and
   `audit_logs` `billing.plan_discount_set` with `old_data` (the previous percent, who, when) and `new_data` in the same
   transaction. Same key and percent: `duplicate`; same key, other percent: `IDEMPOTENCY_CONFLICT`; same percent as now:
-  `unchanged` (nothing written).
+  `unchanged` (no discount row or audit row; its key is kept in `business_plan_discount_receipts`, so a late retry of
+  it answers `unchanged` again and never undoes a newer change, and the same key with another percent is
+  `IDEMPOTENCY_CONFLICT`).
+- Publishing a later catalog version: a migration inserts it and moves `is_current` in the same transaction; that flag
+  is the only change the catalog's immutability trigger allows. The rollback locks the discount tables before its
+  checks, so a discount entered while it runs blocks it instead of being dropped.
 - `zella_plan_effective_prices(business)` (server only) and `zella_admin_plan_pricing(business)` (billing.view + MFA):
   the newest saved plan's fee after the discount, the setup fee (never discounted) and the currency.
   **One rounding rule:** `(list × (10000 − bp) + 5000) / 10000` in integers: whole cents, half up.
@@ -109,7 +114,7 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
 | Rollover (P7: minutes only, monthly and yearly, cap 20% of the plan's minutes: Core 40, Nova 120, Apex 350) | **Yes**: `zella_billing_open_period` and `zella_billing_rollover_reconcile` (`zella_billing_allowances.sql`, live) carry up to 20% of the plan's unused minutes, used first, expiring after one month, never texts or emails; a cancellation loses it. The one gap, a downgrade keeping the higher plan's cap, is fixed by `sql/zella_rollover_minutes_cap.sql` (built, not applied; `tests/rollover_minutes/run.sh`). Packs (P9): they last 90 days from purchase and never roll over, so the carry never passes the plan's cap; built in `sql/zella_pack_90_days.sql` (built, not applied; after the cap file; `tests/pack_90_days/run.sh`). Before it, packs end with their month and 20% of an unused minutes pack rolls over | done once both files are applied |
 | Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000) | **Not built yet** (`zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
 | Users, phone numbers | Yes, from the business's saved plan (`zella_entitlement_allows`; closed by `zella_plan_limits_closed.sql`) | unchanged |
-| Minutes, texts, emails | Metered and gated behind the `usage_enforcement` switches (off) | unchanged |
+| Minutes, texts, emails | Metered and gated behind the `usage_enforcement` switches: `messages` on since 29 Nov 2026 (owner's approval), `calls` off (`docs/MEMORY.md` §4, `docs/SCHEMA_STATUS.md`); this file changes neither | unchanged |
 
 No voice-path enforcement was built here. Each row above needs its own change, tests and owner approval.
 

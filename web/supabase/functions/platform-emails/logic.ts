@@ -44,6 +44,13 @@ export function notificationEmail(n: Json, appUrl: string | null, supportEmail: 
   return renderEmail("N1", data as never, { strict: true });
 }
 
+// A failure as a fixed code: our own codes (MISSING_FIELD:M18:date) as they are, anything else (a provider's or the
+// network's text, which can carry an address) as SEND_FAILED.
+function fixedCode(e: unknown): string {
+  const m = e instanceof Error ? e.message : "";
+  return m.length <= 60 && /^[A-Z][A-Z0-9_]*(:[A-Za-z0-9_]+)*$/.test(m) ? m : "SEND_FAILED";
+}
+
 export async function runOnce(d: Deps): Promise<Stats> {
   const st: Stats = { notifications: 0, queued: 0, queueFailed: 0, intentsQueued: 0, intentsHeld: 0, intentsFailed: 0, sent: 0, sendFailed: 0, skippedSend: null };
 
@@ -87,10 +94,12 @@ export async function runOnce(d: Deps): Promise<Stats> {
   // 1c. the data deletion notice (M18, owner decision AA29): queued by the purge itself just before the business is
   // deleted, so it can't wait in the business's own outbox. Sent straight to the owner from its own small queue
   // (zella_purge_notice_claim; nothing is handed out while email_live is off), and the database erases the address as
-  // soon as the notice is finished, sent or given up (zella_purge_notice_finish).
+  // soon as the notice is finished, sent or given up (zella_purge_notice_finish). Without a provider key or a sender
+  // nothing is claimed: a claim would spend a try, and five would give the notice up unsent. The error kept is a fixed
+  // code (HTTP_422, SEND_FAILED, a render code), never the provider's text, which can carry the address being erased.
   try {
-    const pn = await d.rpc("zella_purge_notice_claim", { p_limit: 20 });
-    for (const n of pn.error ? [] : arr(pn.data)) {
+    const pn = d.canSend && d.from ? await d.rpc("zella_purge_notice_claim", { p_limit: 20 }) : null;
+    for (const n of pn && !pn.error ? arr(pn.data) : []) {
       let r: { ok: boolean; status: number; id?: string; error?: string };
       try {
         const data: Json = { ...(n.data && typeof n.data === "object" ? n.data as Json : {}), role: "owner", recipientEmail: str(n.to_email) };
@@ -98,10 +107,10 @@ export async function runOnce(d: Deps): Promise<Stats> {
         if (d.supportEmail) data.supportEmail = d.supportEmail;
         if (d.legalAddress) data.legalAddress = d.legalAddress;
         const m = renderEmail("M18", data as never, { strict: true });
-        if (!d.canSend || !d.from) r = { ok: false, status: 0, error: !d.canSend ? "no provider key" : "no sender address" };
-        else r = await d.send({ from: d.from, to: [str(n.to_email)], subject: m.subject, html: m.html, text: m.text }, `purge:${str(n.id)}`);
-      } catch (e) { r = { ok: false, status: 0, error: (e instanceof Error ? e.message : "render failed").slice(0, 200) }; }
-      await d.rpc("zella_purge_notice_finish", { p_id: n.id, p_claim_token: n.claim_token, p_ok: r.ok, p_provider_id: r.id ?? null, p_error: r.ok ? null : (r.error ?? `HTTP ${r.status}`) });
+        const s = await d.send({ from: d.from!, to: [str(n.to_email)], subject: m.subject, html: m.html, text: m.text }, `purge:${str(n.id)}`);
+        r = s.ok ? s : { ok: false, status: s.status, error: s.status ? `HTTP_${s.status}` : "SEND_FAILED" };
+      } catch (e) { r = { ok: false, status: 0, error: fixedCode(e) }; }
+      await d.rpc("zella_purge_notice_finish", { p_id: n.id, p_claim_token: n.claim_token, p_ok: r.ok, p_provider_id: r.id ?? null, p_error: r.ok ? null : (r.error ?? "SEND_FAILED") });
       if (r.ok) st.purgeSent = (st.purgeSent ?? 0) + 1; else st.purgeFailed = (st.purgeFailed ?? 0) + 1;
     }
   } catch { st.purgeFailed = (st.purgeFailed ?? 0) + 1; }

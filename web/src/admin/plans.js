@@ -6,6 +6,7 @@
 
 import { planFacts } from "../businessPlans.js";
 import { moneyText } from "../lib/money.js";
+import { TIERS, tierLabel } from "../lib/tiers.js";
 
 export { moneyText };
 
@@ -45,7 +46,6 @@ export function planStatus(row) {
   return planWord(row.subscription.status);
 }
 
-const TIER = { base: "Base", pro: "Pro" };
 // a business that isn't running is still shown, with its state in words
 const BUSINESS_STATE = { suspended: "Business suspended", cancelled: "Business canceled" };
 
@@ -82,7 +82,7 @@ export function planRows(answer) {
     const version = !p ? "" : p.nextPeriod && Number.isInteger(p.inForceVersion)
       ? `Version ${p.version}, from the next billing date (version ${p.inForceVersion} now)` : `Version ${p.version}`;
     return {
-      id: b.businessId, businessId: b.businessId, name: b.businessName, plan: p ? TIER[p.tier] ?? words(p.tier) : "No plan saved", version,
+      id: b.businessId, businessId: b.businessId, name: b.businessName, plan: p ? tierLabel(p.tier) || "No plan" : "No plan saved", version,
       price: p ? priceWords({ minor: p.priceCents, currency: p.currency || "USD", interval: p.billingInterval, setupMinor: p.setupFeeCents }) : "",
       // each business has its own plan, so "1 business on it" would say nothing
       businesses: "", status: planStatus(b), state: BUSINESS_STATE[b.businessState] ?? "", row: b,
@@ -92,8 +92,8 @@ export function planRows(answer) {
 
 // Chips with the server's counts (plans_page totals, for the search before any filter); today's list has none.
 export const PLAN_CHIPS = Object.freeze([
-  ["all", "All", (t) => t.businesses], ["no_plan", "No plan", (t) => t.without_plan], ["base", "Base", (t) => t.by_tier?.base],
-  ["pro", "Pro", (t) => t.by_tier?.pro], ["trial", "Trial", (t) => t.subscriptions_by_status?.trial],
+  ["all", "All", (t) => t.businesses], ["no_plan", "No plan", (t) => t.without_plan],
+  ...TIERS.map(([key, label]) => [key, label, (t) => t.by_tier?.[key]]), ["trial", "Trial", (t) => t.subscriptions_by_status?.trial],
   ["past_due", "Past due", (t) => t.subscriptions_by_status?.past_due], ["grace_period", "Grace period", (t) => t.subscriptions_by_status?.grace_period],
 ]);
 export function planChips(totals) {
@@ -103,7 +103,7 @@ export function planChips(totals) {
 // what each chip asks plans_page for
 export function planChipFilter(key) {
   if (key === "no_plan") return { plan: "none" };
-  if (key === "base" || key === "pro") return { tier: key };
+  if (TIERS.some(([k]) => k === key)) return { tier: key };
   if (["trial", "past_due", "grace_period"].includes(key)) return { subscription: key };
   return {};
 }
@@ -178,12 +178,66 @@ export function offerCountsFrom(totals) {
   return t;
 }
 
-export function offerCountText(offers) {
-  const all = offers?.length ?? 0;
-  if (!all) return "No offers yet";
-  const waiting = (offers ?? []).filter((o) => o.status === "pending_approval").length;
-  return `${count(all)} ${all === 1 ? "offer" : "offers"}${waiting ? `, ${count(waiting)} waiting for approval` : ""}`;
+// Offers page by page (offers_page gives 100 at a time), one view of `maxPages` pages from `view` (0: offers 1 to
+// 1,000, 1: 1,001 to 2,000...): null when the server hasn't got offers_page yet. The answer's `total` and `from` say
+// where this view sits, so the page can move to the next view and say which offers it shows.
+export const OFFER_PAGE_SIZE = 100;
+export const OFFER_PAGES_MAX = 10;
+export async function readAllOffers(fetchPage, { size = OFFER_PAGE_SIZE, maxPages = OFFER_PAGES_MAX, view = 0 } = {}) {
+  const start = Math.max(0, Math.floor(Number(view) || 0)) * maxPages;
+  const first = readOffersPage(await fetchPage(start, size));
+  if (!first) return null;
+  // a page past the end comes back as the last page: the view starts there
+  const at = Number.isSafeInteger(Number(first.page)) ? Number(first.page) : start;
+  const byId = new Map(first.offers.map((o) => [o.id, o]));
+  const total = Number(first.total);
+  for (let page = at + 1; page < start + maxPages && Number.isSafeInteger(total) && at * size + byId.size < total; page += 1) {
+    const next = readOffersPage(await fetchPage(page, size));
+    // a page past the end comes back as the last page: stop there
+    if (!next) throw new Error("Offers didn't load. Try again.");
+    if (Number(next.page) !== page || !next.offers.length) break;
+    for (const o of next.offers) if (!byId.has(o.id)) byId.set(o.id, o);
+  }
+  return { ...first, offers: [...byId.values()], from: at * size, viewSize: size * maxPages };
 }
+
+// Previous and Next for the offers views: which views exist around this one, from the server's total.
+export function offerViews({ total, from, viewSize } = {}) {
+  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(from) || !(viewSize > 0) || total <= viewSize) return null;
+  const view = Math.floor(from / viewSize);
+  return { view, previous: view > 0 ? view - 1 : null, next: (view + 1) * viewSize < total ? view + 1 : null };
+}
+
+// The page head's count. With `total` above the offers loaded, it says the list is partial (never a smaller number
+// as if it were all of them); `waiting` is the server's count of offers waiting for approval when it has one.
+export function offerCountText(offers, { total, waiting, from = 0 } = {}) {
+  const loaded = offers?.length ?? 0;
+  const all = Number.isSafeInteger(total) && total > loaded ? total : loaded;
+  if (!all) return "No offers yet";
+  const wait = Number.isSafeInteger(waiting) ? waiting : (offers ?? []).filter((o) => o.status === "pending_approval").length;
+  const head = all <= loaded ? `${count(all)} ${all === 1 ? "offer" : "offers"}`
+    : from > 0 ? `Showing offers ${count(from + 1)} to ${count(from + loaded)} of ${count(all)}`
+      : `Showing the first ${count(loaded)} of ${count(all)} offers`;
+  return `${head}${wait ? `, ${count(wait)} waiting for approval` : ""}`;
+}
+
+// The offer settings (zella_offer_rules_list). An answer without its rules, schedule state or owner flag is an
+// error, never "no settings" or "the schedule is off" (UX-1); `rules: []` is the genuine empty state.
+export function readOfferRules(answer) {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.rules) || typeof answer.scheduler_on !== "boolean"
+    || typeof answer.is_owner !== "boolean") throw new Error("Offer settings didn't load. Try again.");
+  return answer;
+}
+
+// Payments on, off or not known, from the server's switch (zella_offer_capabilities): only true or false counts, and
+// only from a read that worked: after a failed refresh the last answer may be old, so it is not known (UX-1).
+// An offer applied to a business, in words. The payments part follows the payments state when it is shown, never the
+// state at the time of the apply: after a failed refresh it says nothing about payments (UX-1, NN-11).
+export const APPLIED = "Applied and recorded.";
+export function appliedText(payments) {
+  return APPLIED + ({ on: " It waits for the business's next payment.", off: " Payments aren't connected, so nothing is charged yet." }[payments] ?? "");
+}
+export const paymentsState = (billing, { stale = false } = {}) => (stale ? "unknown" : billing === true ? "on" : billing === false ? "off" : "unknown");
 
 // Arrow keys through a row of chips (role radio): the next index, wrapping, or null for a key that isn't a move.
 export function chipMove(at, n, key) {
@@ -193,6 +247,11 @@ export function chipMove(at, n, key) {
 
 // What a list shows (UX-1): a first load that failed is an error, never an empty list; a refresh that failed keeps the
 // last list with a warning.
+// The rows a paged desk shows: only an answer to the read it asked for (`key`). Rows of an earlier page, search or
+// chip never show under a new one, not even as a stale list.
+export function keyedAnswer(answer, key) {
+  return answer && answer.key === key ? answer : null;
+}
 export function deskState({ rows, error, loading }) {
   if (!Array.isArray(rows)) return error && !loading ? "error" : "loading";
   if (error) return "stale";

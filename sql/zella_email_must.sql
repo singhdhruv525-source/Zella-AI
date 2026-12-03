@@ -49,30 +49,30 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "5a9946a4974ae200a65871512d2deffd"],
+    "public.zella_billing_email_claim(integer)": ["258d9683aca3e7fcbc93b390997ab65b", "8705c191863c611c4ac57c44e7d7044d"],
     "public.zella_billing_usage_email_trg()": ["e7b79085e5a2c83f7079b4b31757cc0e", "db3070b256f56b76628f714a52f79b95"],
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
   owned constant jsonb := '{
     "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "f9d61af903511d6b1ba281d578fde579",
-    "public.zella_email_call_route_trg()": "5cb83c8a959429aa7e34c5782f09b03b",
+    "public.zella_email_call_route_trg()": "109088e00f5ee79a96f92d1eba7e9214",
     "public.zella_email_default_voice()": "1e39de956c94c595c33eae826584301a",
-    "public.zella_email_default_voice_trg()": "3f0e29da09023e8b8c6eddf401633c8e",
-    "public.zella_email_export_trg()": "3e01eac5c667eea5ba55faee67e16306",
-    "public.zella_email_failed(uuid,text)": "4b9f74e48b964acb32c70521abc36b76",
-    "public.zella_email_invitation_trg()": "04cc67452adf92f976edfe42973891ed",
+    "public.zella_email_default_voice_trg()": "7d94a29cd7f5bdc441a77c13bb04236f",
+    "public.zella_email_export_trg()": "5adfddb0f99bc84787294f3e2acc15d2",
+    "public.zella_email_failed(uuid,text)": "aaf2be8ae5ee650766ba380a3bfd5d1a",
+    "public.zella_email_invitation_trg()": "78f3fd8fa2bcab490a2c287dc0a73e6f",
     "public.zella_email_language_words(text,text[])": "0ca6f8094ddd96d0c9ab781bf20f5643",
-    "public.zella_email_languages_trg()": "222b7dd23e60aca76b91a70793b410d5",
-    "public.zella_email_message_only_trg()": "24ed8794b37b7ab5582846aa611c65ca",
+    "public.zella_email_languages_trg()": "7e9333ec383952727aab024bc6944c60",
+    "public.zella_email_message_only_trg()": "4b6fc4b408c41045500f986abdcebdd9",
     "public.zella_email_number_words(text)": "5497ab89c4f02f7bb38d71870f61678d",
     "public.zella_email_people(uuid,text[],uuid)": "f9585a8782e2d3c79a52c91cc8171369",
     "public.zella_email_person(uuid,uuid)": "1389000654134a53a974a1b178cb5c86",
-    "public.zella_email_privacy_due_sweep()": "469e266291143283a360e026eda1b2f9",
-    "public.zella_email_reserve_trg()": "bd01d23d89e03cb710a0015f69ac8c37",
-    "public.zella_email_role_trg()": "2936046ef8d0384ae9ae9de1081d6467",
-    "public.zella_email_suspension_trg()": "077fa02fef926757a980842c30f6c541",
+    "public.zella_email_privacy_due_sweep()": "9a1b28ba0c8783e17ce834c3166e86e3",
+    "public.zella_email_reserve_trg()": "72780db58b69622db6d67c1eaaa01103",
+    "public.zella_email_role_trg()": "6dee1617ab1a9aaf24ad2062c7f80f31",
+    "public.zella_email_suspension_trg()": "b3850e20d65ec7b418300c8a44551d41",
     "public.zella_email_voice_name(text)": "68c0c678f54bf78cfcbc02e20c45f5e7",
-    "public.zella_email_voice_trg()": "2ecb47143e7ba2f78032fcde354e80d5"
+    "public.zella_email_voice_trg()": "fa29fa89bb7bd4b9c1691087907916ce"
   }';
 begin
   if to_regclass('public.business_message_only') is null or to_regprocedure('public.zella_business_time_text(uuid,timestamp with time zone,boolean)') is null
@@ -148,11 +148,13 @@ begin
   return v;
 end $$;
 
--- the email never fails its event: a failure is a platform alert a person sees (AUT-4)
+-- the email never fails its event: a failure is a platform alert a person sees (AUT-4). Each caller's own exception
+-- handler passes the code and its SQLSTATE ("M2: error 23505"): SQLERRM exists only inside that handler, and its text
+-- can carry personal data.
 create or replace function public.zella_email_failed(p_business uuid, p_code text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  perform public.zella_platform_alert('business_email_failed', 'A business email could not be queued', p_code || ': ' || left(sqlerrm, 180), 'warning', p_business, 'business_email');
+  perform public.zella_platform_alert('business_email_failed', 'A business email could not be queued', left(p_code, 200), 'warning', p_business, 'business_email');
 exception when others then null;
 end $$;
 
@@ -173,7 +175,7 @@ begin
         jsonb_build_object('since', public.zella_business_time_text(b, old.set_at, true), 'time', public.zella_business_time_text(b, now(), true)),
         public.zella_email_people(b, array['owner', 'admin']));
     end if;
-  exception when others then perform public.zella_email_failed(b, case tg_op when 'INSERT' then 'M2' else 'M3' end);
+  exception when others then perform public.zella_email_failed(b, case tg_op when 'INSERT' then 'M2' else 'M3' end || ': error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -197,7 +199,7 @@ begin
       perform public.zella_business_email(new.id, 'M5', new.id || ':' || extract(epoch from old.suspended_at)::bigint,
         jsonb_build_object('time', public.zella_business_time_text(new.id, now(), true)), public.zella_email_people(new.id, array['owner']));
     end if;
-  exception when others then perform public.zella_email_failed(new.id, 'M4');
+  exception when others then perform public.zella_email_failed(new.id, 'M4: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -221,7 +223,7 @@ begin
         'person', coalesce(v_name, 'A new team member'), 'newRole', new.role, 'changedBy', public.zella_email_person(new.business_id, auth.uid()),
         'time', public.zella_business_time_text(new.business_id, now(), true)), public.zella_email_people(new.business_id, array['owner'], new.user_id));
     end if;
-  exception when others then perform public.zella_email_failed(new.business_id, 'M15');
+  exception when others then perform public.zella_email_failed(new.business_id, 'M15: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -238,7 +240,7 @@ begin
         'time', public.zella_business_time_text(new.business_id, new.started_at, true), 'changedBy', public.zella_email_person(new.business_id, new.requested_by),
         'scope', 'Every record of the business, as files you can download for 7 days'), public.zella_email_people(new.business_id, array['owner']));
     end if;
-  exception when others then perform public.zella_email_failed(new.business_id, 'M16');
+  exception when others then perform public.zella_email_failed(new.business_id, 'M16: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -259,7 +261,7 @@ begin
         'resource', new.resource, 'used', to_char(v_used, 'FM999,999,990'), 'included', to_char(v_incl, 'FM999,999,990'),
         'renewDate', public.zella_business_time_text(new.business_id, v_end, false)), public.zella_email_people(new.business_id, array['owner']));
     end if;
-  exception when others then perform public.zella_email_failed(new.business_id, 'M21');
+  exception when others then perform public.zella_email_failed(new.business_id, 'M21: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -291,7 +293,7 @@ begin
           'changedBy', 'Zella Voice', 'time', public.zella_business_time_text(new.business_id, now(), true)), public.zella_email_people(new.business_id, array['owner']));
       end if;
     end if;
-  exception when others then perform public.zella_email_failed(new.business_id, 'M24');
+  exception when others then perform public.zella_email_failed(new.business_id, 'M24: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -322,7 +324,7 @@ begin
       perform public.zella_business_email(b, 'M24', b || ':voice:' || txid_current(), jsonb_build_object('setting', 'Voice', 'before', v_was, 'after', v_now,
         'changedBy', public.zella_email_person(b, auth.uid()), 'time', public.zella_business_time_text(b, now(), true)), public.zella_email_people(b, array['owner']));
     end if;
-  exception when others then perform public.zella_email_failed(b, 'M24');
+  exception when others then perform public.zella_email_failed(b, 'M24: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -341,7 +343,7 @@ begin
     begin
       perform public.zella_business_email(r.id, 'M24', r.id || ':voice:' || txid_current(), jsonb_build_object('setting', 'Voice', 'before', v_was, 'after', v_now,
         'changedBy', 'Zella Voice', 'time', public.zella_business_time_text(r.id, now(), true)), public.zella_email_people(r.id, array['owner']));
-    exception when others then perform public.zella_email_failed(r.id, 'M24');
+    exception when others then perform public.zella_email_failed(r.id, 'M24: error ' || sqlstate);
     end;
   end loop;
   return null;
@@ -366,7 +368,7 @@ begin
           'changedBy', public.zella_email_person(v_biz, auth.uid()), 'time', public.zella_business_time_text(v_biz, now(), true)), public.zella_email_people(v_biz, array['owner']));
       end if;
     end loop;
-  exception when others then perform public.zella_email_failed(v_biz, 'M25');
+  exception when others then perform public.zella_email_failed(v_biz, 'M25: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -382,7 +384,7 @@ begin
       perform public.zella_business_email(new.business_id, 'M27', new.id::text, jsonb_build_object('expiredOn',
         public.zella_business_time_text(new.business_id, coalesce(new.expires_at, now()), true)), jsonb_build_array(jsonb_build_object('invitation_id', new.id)));
     end if;
-  exception when others then perform public.zella_email_failed(new.business_id, 'M27');
+  exception when others then perform public.zella_email_failed(new.business_id, 'M27: error ' || sqlstate);
   end;
   return null;
 end $$;
@@ -395,9 +397,13 @@ create or replace function public.zella_email_privacy_due_sweep() returns intege
 language plpgsql security definer set search_path = public as $$
 declare r record; n integer := 0; v_stage text;
 begin
-  for r in select q.* from public.data_rights_requests q
-            where q.status = 'open' and q.created_at <= now() - interval '21 days' order by q.created_at limit 500 loop
-    v_stage := case when r.due_at < now() then 'overdue' when r.created_at <= now() - interval '28 days' then '28' else '21' end;
+  -- the batch limit counts only requests not yet told about their current stage, so the oldest 500 never hold back the rest
+  for r in select q.*, st.stage from public.data_rights_requests q
+             cross join lateral (select case when q.due_at < now() then 'overdue' when q.created_at <= now() - interval '28 days' then '28' else '21' end as stage) st
+            where q.status = 'open' and q.created_at <= now() - interval '21 days'
+              and not exists (select 1 from public.billing_email_intents i where i.dedupe_key = 'email:M17:' || q.id || ':' || st.stage)
+            order by q.created_at limit 500 loop
+    v_stage := r.stage;
     if public.zella_business_email(r.business_id, 'M17', r.id || ':' || v_stage, jsonb_build_object('stage', v_stage,
          'requestKind', case r.kind when 'export' then 'A request to see their data' when 'correct' then 'A request to correct their data'
                                     when 'stop_use' then 'A request to stop using their data' else 'A request to delete their data' end,
@@ -409,8 +415,11 @@ begin
   return n;
 end $$;
 do $$ begin
-  if exists (select 1 from pg_namespace where nspname = 'cron') and not exists (select 1 from cron.job where jobname = 'zella_email_privacy_due_sweep') then
-    perform cron.schedule('zella_email_privacy_due_sweep', '23 * * * *', 'select public.zella_email_privacy_due_sweep()');
+  -- cron.job is read only once it is known to exist (a query naming a missing table fails before AND is evaluated)
+  if to_regclass('cron.job') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_email_privacy_due_sweep') then
+      perform cron.schedule('zella_email_privacy_due_sweep', '23 * * * *', 'select public.zella_email_privacy_due_sweep()');
+    end if;
   end if;
 end $$;
 
@@ -509,7 +518,9 @@ begin
           from jsonb_array_elements(i.people) p join public.business_invitations v on v.id = (p ->> 'invitation_id')::uuid and v.business_id = i.business_id
          where coalesce(v.email, '') <> '') x), '[]'::jsonb)
     end,
-    case when i.people is null then true end;
+    -- billing intents are mandatory as before, except the usage notices: the catalogue decides those (U1 and U3 at 80%
+    -- follow the owner's email settings, U2 and U4 at 100% are always sent)
+    case when i.people is null and i.code !~ '^U[1-4]$' then true end;
 end $$;
 revoke execute on function public.zella_billing_email_claim(integer) from public, anon, authenticated;
 grant execute on function public.zella_billing_email_claim(integer) to service_role;

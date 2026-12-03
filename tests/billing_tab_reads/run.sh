@@ -211,7 +211,7 @@ if git -C "$REPO" cat-file blob "$RO_BLOB" > "$RO" 2>/dev/null; then
     && ok "4 days unpaid: Read only, with the date it began" || bad "ro day 4 $(rd "${U}12" "$BA" "-> 'standing'")"
   q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
 else bad "prerequisite missing: the pinned read only stage file (git blob $RO_BLOB from claude/business-manage-backend)"; fi
-[ "$(rollback_err $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
 # ---- 11. the other starting version of zella_billing_overview (after sql/zella_pack_90_days.sql): applies, applies
 # again, rolls back exactly and twice, applies again (DB-2, DB-4)
 md() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }

@@ -21,8 +21,34 @@ apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
+[ "$(q "select count(*) from public.live_switch_catalog where key = 'setup_test_calls_enabled'")/$(q "select count(*) from public.platform_settings where key = 'setup_test_calls_enabled'")" = 0/0 ] \
+  && ok "the rollback removes the switch's catalog row and its setting" || bad "catalog row left after rollback"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+OLD=$(q "insert into public.live_switch_requests (switch_key, reason, requested_by, created_at, expires_at) values ('setup_test_calls_enabled', 'Old ask', '${U}07', now() - interval '5 days', now() - interval '3 days') returning id" | head -1)
+q "update public.live_switch_requests set expires_at = now() + interval '1 day' where id = '$OLD'" > /dev/null
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while a request to turn test calls on can still be approved" || bad "open request: $(rollback_err $M)"
+q "update public.live_switch_requests set expires_at = now() - interval '3 days' where id = '$OLD'" > /dev/null
+rollback $M && apply $M && ok "an expired request (still stored as requested) doesn't block the rollback" || bad "expired request: $(rollback_err $M)"
+q "delete from public.live_switch_requests where id = '$OLD'" > /dev/null
+# a request to turn test calls on that arrives while the rollback runs can't be stored after the switch is gone:
+# session 0 holds the requests table so the rollback queues first; the request then arrives and must wait for the rollback
+TMPD=$(mktemp -d)
+seen() { q "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$1' and ${2:-wait_event_type = 'Lock'}"; }
+( PGAPPNAME=zhold "${P[@]}" -c "begin" -c "lock table public.live_switch_requests in share mode" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(seen zhold "query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+[ "$UP" = yes ] && ( PGAPPNAME=zrb "${P[@]}" -f "$REPO/sql/rollback/${M}_rollback.sql" > "$TMPD/rb" 2>&1 ) &
+RB=no; for i in $(seq 50); do [ "$(seen zrb)" = 1 ] && { RB=yes; break; }; sleep 0.1; done
+[ "$RB" = yes ] && ( PGAPPNAME=zreq "${P[@]}" -c "set role service_role" \
+    -c "select public.zella_live_switch_request_on('${U}07', 'setup_test_calls_enabled', null, 'Turn on test calls')" > "$TMPD/req" 2>&1 ) &
+RQ=no; for i in $(seq 50); do [ "$(seen zreq)" = 1 ] && { RQ=yes; break; }; sleep 0.1; done
+wait
+[ "$RB/$RQ" = yes/yes ] && ! grep -q ERROR "$TMPD/rb" && grep -q UNKNOWN_SWITCH "$TMPD/req" \
+  && [ "$(q "select count(*) from public.live_switch_requests where switch_key = 'setup_test_calls_enabled' and status = 'requested'")" = 0 ] \
+  && ok "a request that arrives during the rollback waits, then finds the switch gone (UNKNOWN_SWITCH): no request is left to turn it back on" \
+  || bad "request during rollback: rollback waited $RB, request waited $RQ; $(grep -m1 ERROR "$TMPD/rb"); $(grep -m1 -E 'ERROR|^[0-9a-f-]{36}$' "$TMPD/req")"
+q "delete from public.live_switch_requests where switch_key = 'setup_test_calls_enabled'" > /dev/null; rm -rf "$TMPD"
+apply $M || bad "re-apply after the request race: $(apply_err $M)"
 [ "$(q "select value from public.platform_settings where key = 'setup_test_calls_enabled'")/$(q "select count(*) from public.live_switch_catalog where key = 'setup_test_calls_enabled'")" = "false/1" ] \
   && ok "the Setup test calls switch exists in the live switch catalog and starts off (AA6, ARC-8)" || bad "switch"
 
@@ -80,10 +106,14 @@ q "insert into public.business_phone_numbers (business_id, e164, status, locatio
 as "${U}02" "select public.zella_location_setting_set('$LHB', 'knowledge', '[{\"question\":\"Where is it?\",\"answer\":\"At the harbor.\"}]')" > /dev/null
 TC2=$(as "${U}09" "select public.zella_location_test_call_request('$LHB', 'Setup check') ->> 'test_call_id'" aal2); srv "select public.zella_location_test_call_result('$TC2', true)" > /dev/null
 as "${U}01" "select public.zella_location_signoff('$LHB')" > /dev/null
+q "delete from public.platform_role_permissions where role = 'platform_operations' and permission = 'businesses.view'" > /dev/null
+[ "$(as "${U}09" "select public.zella_location_go_live('$LHB', 'Owner asked by phone')" aal2)/$(q "select status from public.locations where id = '$LHB'")" = "NOT_ALLOWED/setting_up" ] \
+  && ok "a platform admin with businesses.manage but not businesses.view can't take it live" || bad "manage only"
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'businesses.view')" > /dev/null
 as "${U}01" "select public.zella_location_go_live('$LHB')" > /dev/null
 [ "$(q "select price_cents_per_month || '|' || (ends_at is null) from public.location_extra_periods where location_id = '$LHB'")" = "3900|true" ] && ok "a paid extra going live starts its days at \$39 a month, not charged (LO5)" || bad "extra days"
 srv "select public.zella_live_switch_off('${U}07', 'setup_test_calls_enabled', null, 'OFF', 'Setup done')" > /dev/null
 [ "$(as "${U}09" "select public.zella_location_test_call_request('$LHB', 'x y z')" aal2)" = SETUP_TEST_CALLS_OFF ] && ok "the owner switches test calls off again; requests stop at once" || bad "off again"
 [ "$(q "select count(*) from pg_class where relname in ('location_go_live_checks','location_test_calls') and relrowsecurity")" = 2 ] && ok "row security on both new tables" || bad "rls"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once test calls or sign-offs are recorded (DB-4)" || bad "rollback not blocked"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once test calls or sign-offs are recorded (DB-4)" || bad "rollback not blocked"
 loc_done

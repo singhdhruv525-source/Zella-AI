@@ -13,10 +13,10 @@ declare
     "public.zella_admin_access_guard()": "a65b10b660c494d59ee9fc6ffc834ecb",
     "public.zella_role_permissions_guard()": "1b6cfbc127b29fea1f732e3d8a64ece6",
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": "97ecd4a86bba3e36992d08098f7d8e04",
-    "public.zella_access_request(uuid,text,uuid,text,text[],text)": "084d515c0ff7702fd29eeef7052522c0",
+    "public.zella_access_request(uuid,text,uuid,text,text[],text)": "0399c5934496373a09f3c3557582c077",
     "public.zella_access_decide(uuid,uuid,boolean,text)": "b3d7d677a5b5018dcf6e9399d29caade",
-    "public.zella_access_cancel(uuid,uuid)": "cc880c49a06545f2c1dd0b386c70d16b",
-    "public.zella_access_requests(uuid)": "243d344c36937c521d05ea7f26c4ec9b"
+    "public.zella_access_cancel(uuid,uuid)": "0d9a183ff690938e2ef1fc8edc9208e5",
+    "public.zella_access_requests(uuid)": "0a96038ccb5755f10e31f805aa0a3adc"
   }';
 begin
   lock table public.platform_admins in share row exclusive mode;

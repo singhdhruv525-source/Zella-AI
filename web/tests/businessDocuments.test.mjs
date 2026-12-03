@@ -61,6 +61,15 @@ test("dates are the stored words on the business's clock; no customer data; valu
   assert.match(noApp, /Zella&nbsp;Voice<\/span>/);
 });
 
+test("a closed location lists each held number with its own date, one line per number", () => {
+  const holds = [{ phone: "(312) 555 0101", holdUntil: "Jan 10, 2027" }, { phone: "(312) 555 0177", holdUntil: "Jan 30, 2027" }];
+  const html = renderDocument({ ...DOCS.location_change, facts: { ...DOCS.location_change.facts, phone: holds[0].phone, holdUntil: holds[0].holdUntil, holds } });
+  for (const h of holds) assert.match(html, new RegExp(`<tr><td>${h.phone.replace(/[()]/g, "\\$&")}<small>Held at no charge</small></td><td>Released ${h.holdUntil} unless you keep it</td>`));
+  assert.match(html, /2 numbers held until the dates below/);
+  // a document made before the list existed still shows its one number
+  assert.match(renderDocument(DOCS.location_change), /<tr><td>\(312\) 555 0177<small>Held at no charge<\/small><\/td><td>Released Jan 30, 2027 unless you keep it<\/td>/);
+});
+
 test("the legal name always, the postal address once set (AA30)", () => {
   assert.match(renderDocument(DOCS.receipt), /<div>Zella&nbsp;Voice LLC<\/div>/);
   assert.match(renderDocument(DOCS.receipt, { legalAddress: "1 Example Street" }), /<div>Zella&nbsp;Voice LLC, 1 Example Street<\/div>/);

@@ -554,9 +554,14 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       next.spam_ai_monthly_limit = n;
     }
     if (!Object.keys(next).length) throw new InputError("Nothing to change");
-    const now = new Date().toISOString();
-    const { error: upError } = await admin.from("platform_settings").upsert(Object.entries(next).map(([key, value]) => ({ key, value, updated_at: now })), { onConflict: "key" });
-    if (upError) throw upError;
+    // A switch already in the state asked for is not written: the database guard refuses any write of true to a live
+    // switch, even one that is on already, and that would undo the rest of this save too.
+    for (const key of ["spam_workflow_live", "spam_ai_live"]) if (key in next && next[key] === before[key]) delete next[key];
+    if (Object.keys(next).length) {
+      const now = new Date().toISOString();
+      const { error: upError } = await admin.from("platform_settings").upsert(Object.entries(next).map(([key, value]) => ({ key, value, updated_at: now })), { onConflict: "key" });
+      if (upError) throw upError;
+    }
     return { before, after: next, reason: reason || null };
   };
 
