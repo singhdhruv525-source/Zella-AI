@@ -35,10 +35,11 @@ async function lostSave(b, requestsFail) {
   if (!(await p.$('input[type="password"]'))) await p.click('button[type="submit"]');
   await p.fill('input[type="password"]', "Test-pass-1"); await p.click('button[type="submit"]'); await p.waitForTimeout(3000);
   check("development build runs in StrictMode", await p.evaluate(() => Boolean(document.querySelector("script[src*='@vite/client']"))));
-  await p.goto(`${APP}/businesses/${BIZ}/setup/locations`); await p.locator('nav[aria-label="Setup steps"]').waitFor(); await p.waitForTimeout(2500);
-  // the address opens Locations once the step shows; if the wizard settled on another step first, open it from the steps
-  if (!(await p.locator("#lc-wiz-h").count())) await p.locator('nav[aria-label="Setup steps"] button', { hasText: "Locations" }).click();
-  await p.locator("#lc-wiz-h").waitFor(); await p.waitForTimeout(1000);
+  // the address names Locations: the wizard opens it (and stays on it), never its resume step, whichever read ends first
+  await p.goto(`${APP}/businesses/${BIZ}/setup/locations`); await p.locator('nav[aria-label="Setup steps"]').waitFor(); await p.waitForTimeout(3000);
+  const opened = await p.locator('nav[aria-label="Setup steps"] [aria-current="step"]').textContent().catch(() => "");
+  check(`${requestsFail ? "second" : "first"} load: the address opens the Locations step`, /Locations/.test(opened) && (await p.locator("#lc-wiz-h").count()) === 1, opened.trim());
+  await p.locator("#lc-wiz-h").waitFor({ timeout: 3000 });
   await p.locator(".lc-slot").first().click();
   const form = p.locator(".lc-wform:not(.is-saved)").last();
   await form.locator("input").nth(0).fill("Eastside");

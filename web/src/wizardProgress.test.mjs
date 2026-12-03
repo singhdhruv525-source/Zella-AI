@@ -149,3 +149,14 @@ test("a step asked for before the steps changed is found again by its key", asyn
   assert.equal(stepIndexOf(withLoc, asked, 0), 2, "Review, not Locations at Review's old index");
   assert.equal(stepIndexOf(without, "locations", 1), 1, "a step that went away: the fallback");
 });
+
+test("a step named in the address opens that step; it waits while the steps aren't known, never falls to resume", async () => {
+  const { namedStep } = await import("./wizardProgress.js");
+  const without = [{ key: "addons" }, { key: "review" }];
+  const withLoc = [{ key: "addons" }, { key: "locations" }, { key: "review" }];
+  assert.equal(namedStep(withLoc, "locations", false), 1, "listed: open it, even before the Locations read settles");
+  assert.equal(namedStep(without, "locations", false), null, "not listed yet and the Locations read hasn't settled: wait");
+  assert.equal(namedStep(without, "locations", true), -1, "the read settled and it doesn't apply: it can't open");
+  assert.equal(namedStep(without, "review", false), 1);
+  assert.equal(namedStep(without, null, true), -1);
+});

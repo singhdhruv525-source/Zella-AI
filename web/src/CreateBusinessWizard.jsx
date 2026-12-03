@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, hasUnsavedChanges, resumeKey, sameStep, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, hasUnsavedChanges, namedStep, resumeKey, sameStep, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -108,21 +108,32 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // never shown as a one location answer; only a valid answer that it doesn't apply hides it quietly)
   const [locationsReadFailed, setLocationsReadFailed] = useState(false);
   const [locationsTry, setLocationsTry] = useState(0);
+  const [locationsKnown, setLocationsKnown] = useState(false);   // the first Locations read has settled, either way
   useEffect(() => {
-    if (!businessId) { setLocationsOn(false); setLocationsReadFailed(false); return undefined; }
+    if (!businessId) { setLocationsOn(false); setLocationsReadFailed(false); setLocationsKnown(true); return undefined; }
     let on = true;
     Promise.all([locationsApi.allowance(businessId), locationsApi.list(businessId).catch(() => null)])
-      .then(([a, l]) => { if (on) { const st = locationsStepState(a, l); setLocationsOn(st === "on"); setLocationsReadFailed(st === "unavailable"); } },
-        () => { if (on) { setLocationsOn(false); setLocationsReadFailed(true); } });
+      .then(([a, l]) => { if (on) { const st = locationsStepState(a, l); setLocationsOn(st === "on"); setLocationsReadFailed(st === "unavailable"); setLocationsKnown(true); } },
+        () => { if (on) { setLocationsOn(false); setLocationsReadFailed(true); setLocationsKnown(true); } });
     return () => { on = false; };
   }, [businessId, planStatus?.version, locationsTry]);
 
   const locked = ["testing", "ready", "active"].includes(setup.onboardingStatus);
   const top = useRef(null);
-  const wantLocations = useRef(startStep === "locations");   // opened at Locations: go there once it shows
+  // A step named in the address (or by an Edit button) always opens that step, whichever read ends first: the load only
+  // asks for it here, and it opens once the load is done and the step is listed, or once the Locations read has settled
+  // and it can't be (then the resume step). Resume applies only when no step is named (reload below).
+  const wantStep = useRef(null);
   useEffect(() => {
-    if (wantLocations.current && !loading && STEP.locations !== undefined) { wantLocations.current = false; setStepAt({ index: STEP.locations, steps: STEPS }); }
-  }, [STEPS, STEP, loading]);
+    const want = wantStep.current;
+    if (!want || loading || !saved) return;
+    const i = namedStep(STEPS, want, locationsKnown);
+    if (i === null) return;
+    wantStep.current = null;
+    if (i >= 0) setStepAt({ index: i, steps: STEPS });
+    else resumeTo(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [STEPS, loading, locationsKnown, saved]);
 
   // the plan is saved by its own step (a billing admin's review and confirm); loaded again on the plan and review steps
   const planStepKey = STEPS[step]?.key;
@@ -181,16 +192,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // order, from what the server says was saved (setup_data.saved_steps). The Plan step's state comes from the saved
     // plan check, so a draft's step is chosen only once that check for this business has answered.
     if (jump) {
-      if (STEP[startStep] !== undefined) setStep(STEP[startStep]);
-      else if (["testing", "ready", "active"].includes(next.onboardingStatus)) setStep(RESUME_STEP[next.onboardingStatus] ?? 0);
-      else {
-        const pid = ++planRequest.current;
-        const plan = await planCheck(id);
-        if (pid === planRequest.current) setPlanStatus(plan);
-        setStep(STEP[resumeKey(STEPS, progressOf(next, plan))] ?? 0);
-      }
+      if (startStep) wantStep.current = startStep;   // opened by the named step effect above, never by resume
+      else await resumeTo(next, id);
     }
     return next;
+  }
+  async function resumeTo(next, id = businessId) {
+    if (["testing", "ready", "active"].includes(next.onboardingStatus)) { setStep(RESUME_STEP[next.onboardingStatus] ?? 0); return; }
+    const pid = ++planRequest.current;
+    const plan = await planCheck(id);
+    if (pid === planRequest.current) setPlanStatus(plan);
+    setStep(STEP[resumeKey(STEPS, progressOf(next, plan))] ?? 0);
   }
 
   const loadRequest = useRef(0);   // only the newest load may update the screen

@@ -48,6 +48,15 @@ export function sameStep(from, index, to) {
 // question about unsaved changes is open); a step that went away gives the fallback
 export const stepIndexOf = (steps, key, fallback) => { const i = steps.findIndex((s) => s.key === key); return i >= 0 ? i : fallback; };
 
+// A step named in the address (or by an Edit button): its index in the steps shown; null while it isn't listed and the
+// steps may still change (the Locations read hasn't settled), so the wizard waits instead of opening another step; -1
+// once the steps are known and it isn't one of them
+export function namedStep(steps, key, stepsKnown) {
+  const i = key ? steps.findIndex((s) => s.key === key) : -1;
+  if (i >= 0) return i;
+  return stepsKnown || !key ? -1 : null;
+}
+
 export const RESUME_AT = {
   started: "business",
   business_info: "owner",

@@ -303,7 +303,8 @@ test("saved steps come from the server, and a draft reopens at the first step no
   assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom\)/);
   assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
   // an Edit button's step first, a finished setup at Review, else the first step not done (after the plan check answers)
-  assert.match(wiz, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);\n\s+else if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\);\n[\s\S]{0,200}setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
+  assert.match(wiz, /if \(startStep\) wantStep\.current = startStep;[^\n]*\n\s+else await resumeTo\(next, id\);/);
+  assert.match(wiz, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}\n[\s\S]{0,200}setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
 
@@ -323,7 +324,7 @@ test("a reopened draft picks its resume step only after the plan check for that 
   assert.match(w, /const planCheck = \(id\) => supabase\.rpc\("zella_setup_plan_saved", \{ p_business_id: id \}\)/);
   assert.equal((w.match(/zella_setup_plan_saved/g) ?? []).length, 1, "one plan check, used by both");
   const reload = w.slice(w.indexOf("async function reload(id, jump)"), w.indexOf("const loadRequest"));
-  assert.match(reload, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);/);
+  assert.match(reload, /if \(startStep\) wantStep\.current = startStep;/);
   const wait = reload.indexOf("const plan = await planCheck(id);");
   assert.ok(wait > 0, "waits for the plan check");
   assert.ok(wait < reload.indexOf("progressOf(next, plan)"), "chooses the step from the answered check");
