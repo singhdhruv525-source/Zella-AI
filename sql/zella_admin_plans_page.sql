@@ -33,7 +33,8 @@
 --         duration, duration_months, timezone, starts_at, ends_at, code, channels, needs_approval, max_redemptions,
 --         max_per_business, version, redemptions { pending, confirmed, failed, reversed, cancelled, lapsed, total },
 --         businesses (with any redemption), businesses_holding (pending or confirmed), discount_confirmed
---         { amount_minor, currency }, created_at, updated_at, last_changed_at, last_changed_by null | { id, email }
+--         { amount_minor, currency } (amount_minor null when a confirmed redemption has no worked out amount),
+--         created_at, updated_at, last_changed_at, last_changed_by null | { id, email }
 --         (the newest admin change, never a business's claim). Active first, then waiting for approval, scheduled,
 --         paused, draft, expired, archived; newest change first within each.
 --       Never internal notes, eligibility rules or redemption keys.
@@ -51,7 +52,7 @@ begin;
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_plans_page(jsonb)": "2a8cb5af336f389d61503bc0f665905b",
-  "public.zella_admin_offers_page(jsonb)": "4b3a6afd0a57a111027c317e9924ddfb"
+  "public.zella_admin_offers_page(jsonb)": "b45907a3b1ed4eaf4937c131e554315f"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null then
@@ -265,7 +266,10 @@ begin
              count(*) filter (where x.status = 'cancelled') as cancelled, count(*) filter (where x.status = 'lapsed') as lapsed,
              count(*) as total, count(distinct x.business_id) as businesses,
              count(distinct x.business_id) filter (where x.status in ('pending','confirmed')) as holding,
-             coalesce(sum(x.discount_cents) filter (where x.status = 'confirmed'), 0) as discount
+             -- a confirmed redemption whose amount was never worked out makes the total unknown (null), never a
+             -- partial sum; no confirmed redemption is 0
+             case when bool_or(x.status = 'confirmed' and x.discount_cents is null) then null
+                  else coalesce(sum(x.discount_cents) filter (where x.status = 'confirmed'), 0) end as discount
         from public.offer_redemptions x where x.offer_id = o.id) rd;
 
   return jsonb_build_object('status', v_status, 'type', v_type, 'page', v_page, 'size', v_size, 'total', v_total, 'totals', v_totals, 'rows', v_rows);

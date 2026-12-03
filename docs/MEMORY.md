@@ -118,6 +118,18 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Plan limits and the Plans and offers page (1 Dec 2026), built, not applied or deployed:** `sql/zella_plan_limits_closed.sql`
+  reads seats, phone numbers and languages from each business's own saved plan with or without a subscription; a shared
+  plan applies only through a subscription to a business without a plan of its own; no plan and no subscription keeps
+  no plan-based limit (`BIL-8`) and English and Spanish. `sql/zella_admin_plans_page.sql` adds the page's reads
+  (`plans_page`, `offers_page`). Offers: a Zella Voice owner creates, approves and changes them; `billing.manage` may
+  pause, end and archive. Open for the owner: approving both migrations, and whether a plan becomes required once
+  plans are rolled out, and whether shared plans are kept (limits only) or retired (`docs/admin/PLANS_BACKEND_MAP.md` §6).
+- **Pricing v11 and the plan discount (owner decisions Pricing 2 Dec 2026, P1 to P9), built, not applied or deployed:**
+  `sql/zella_pricing_v11.sql` stores the v11 catalog and add-ons v3 as immutable platform tables, adds the tiers core,
+  nova, apex and custom beside base and pro (DB-6), and the plan-fee discount (`business_plan_discounts`, audited).
+  The Plans page shows the price list; the setup's plan step enters the discount. Open for the owner: approving the
+  migration (after `sql/zella_admin_plans_page.sql`), and the limits not enforced yet (`docs/admin/PRICING_BUILD.md`).
 - **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
   Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
   Privacy Policy, Data Processing Addendum, Messaging Terms, Order Form, Trust and Security Overview, team and partner
