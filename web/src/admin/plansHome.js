@@ -75,8 +75,9 @@ export function decideText(answer, card) {
     if (s === "declined") return `Declined. ${card.business} has no new Custom price.`;
     return "";
   }
-  // approved is not applied: the discount comes off only when a plan invoice names it (NN-11)
-  if (s === "approved") return `Approved. The ${card.percent} discount on ${card.business}'s plan fee is pending. It comes off only once a plan invoice names it.`;
+  // approved is recorded, not charged: neither a setup discount nor an offer reaches a Stripe charge yet
+  // (docs/admin/OFFERS_BACKEND_MAP.md section 5), so one message for both says so (NN-11)
+  if (s === "approved") return `Approved. The ${card.percent} discount on ${card.business}'s plan fee is recorded but is not currently taken off Stripe charges.`;
   if (s === "declined") return `Declined. ${card.business}'s plan fee stays at list price.`;
   return "";
 }
@@ -177,23 +178,33 @@ export function planBusinessRows(rows) {
 
 // ---- Approvers (owner only): who can approve, from admins_list; an admin without an approver field says so
 
+const NOT_SHOWN = "Not shown by this server";
+const STALE = "Not known: the list didn't refresh";
+
+// the list as it was before a change whose refresh failed: approver status may have changed, so it is not shown
+export function staleApprovers(list) {
+  return list && typeof list === "object" ? { ...list, stale: true } : list;
+}
+
 export function approverRows(list) {
+  const stale = list?.stale === true;
   return (list?.admins ?? []).filter((a) => a.is_active !== false).map((a) => {
     const owner = a.role === "zella_owner";
     const known = typeof a.approver === "boolean";
     return {
-      id: a.user_id, email: a.email || "An admin", you: a.isYou === true,
-      state: owner ? "Approves as an owner" : !known ? "Not shown by this server" : a.approver ? "Approver" : "Not an approver",
-      // unknown is never offered as grant or revoke: admin permissions fail closed
-      action: owner || !known ? null : a.approver ? "revoke" : "grant",
+      id: a.user_id, email: a.email || "An admin", you: a.isYou === true, owner,
+      state: owner ? "Approves as an owner" : stale ? STALE : !known ? NOT_SHOWN : a.approver ? "Approver" : "Not an approver",
+      // unknown or stale is never offered as grant or revoke: admin permissions fail closed
+      action: owner || stale || !known ? null : a.approver ? "revoke" : "grant",
     };
   });
 }
 
-// how many admins besides owners can approve; null when any admin's status is unknown (never counted as zero)
+// how many people besides you can approve your request: other active owners (zella_can_approve: an owner approves as
+// an owner) and granted admins; null when any admin's status is unknown or stale (never counted as zero)
 export function approverCount(rows) {
-  if (!Array.isArray(rows) || rows.some((r) => r.state === "Not shown by this server")) return null;
-  return rows.filter((r) => r.state === "Approver").length;
+  if (!Array.isArray(rows) || rows.some((r) => r.state === NOT_SHOWN || r.state === STALE)) return null;
+  return rows.filter((r) => !r.you && (r.owner || r.state === "Approver")).length;
 }
 
 export function grantText(answer, email) {

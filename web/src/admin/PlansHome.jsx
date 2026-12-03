@@ -12,7 +12,7 @@ import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
 import {
   approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
-  readApprovalsPage, readPlanBusinesses, waitingCards,
+  readApprovalsPage, readPlanBusinesses, staleApprovers, waitingCards,
 } from "./plansHome.js";
 
 // a read that may not be on this server yet: null then, never an error
@@ -144,7 +144,7 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
         <div><b>Plan fee only</b>Never the setup fee, usage, packs or add ons.</div>
         <div><b>Prices are locked</b>Core, Nova and Apex follow the price list. Custom is priced per business, never below its starting price, and waits for an approver.</div>
       </div>
-      {isOwner && <Approvers list={admins} onChanged={() => callOwnerFunction("admins_list").then(setAdmins).catch(() => {})} />}
+      {isOwner && <Approvers list={admins} onChanged={() => callOwnerFunction("admins_list").then(setAdmins).catch(() => setAdmins((a) => staleApprovers(a)))} />}
     </div>
   );
 }
@@ -246,9 +246,15 @@ function Approvers({ list, onChanged }) {
   const count = rows ? approverCount(rows) : null;   // null: some admin's status isn't known
   return (
     <details className="po-fold">
-      <summary>Approvers{count !== null && rows.some((r) => r.state === "Approver" || r.state === "Not an approver") ? ` (${count} besides owners)` : ""}</summary>
+      <summary>Approvers{count !== null ? ` (${count} besides you)` : ""}</summary>
       <p className="po-muted po-m0">Approvers decide discounts above 10% and Custom prices. Nobody approves their own request. {count === 0 && rows?.some((r) => r.state === "Not an approver") ? "No other admin can approve yet, so your own requests wait. Make one an approver here." : ""}</p>
       {msg && <p role="status">{msg}</p>}
+      {list?.stale && (
+        <div className="ic-warning" role="alert">
+          <span>The list of admins didn't refresh after the change, so who can approve isn't shown.</span>
+          <button type="button" className="owner-secondary-button" onClick={onChanged} disabled={busy}>Try again</button>
+        </div>
+      )}
       {!rows ? <p className="po-muted">The list of admins didn't load.</p> : (
         <div className="po-rows">
           {rows.map((r) => (

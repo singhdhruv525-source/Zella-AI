@@ -195,3 +195,24 @@ export function draftRefusal(e) {
   if (typeof e?.status === "number" && e.status < 500) return `${raw.trim().replace(/\.$/, "") || "That didn't go through"}. Nothing was changed.`;
   return "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
 }
+
+// Saves as the owner types: each edit is counted, and a save's answer is shown only when no edit came after it began,
+// so an earlier save finishing late never says "Saved in the draft." over a newer edit (such as a blanked field) that
+// wasn't saved (UX-1, UX-2). `onSaved` runs only once the server confirmed the save. Returns the status to show, or
+// null when a newer edit owns the status.
+export function draftSaveSequence() {
+  let edits = 0;
+  return {
+    edited() { edits += 1; },
+    async run(send, onSaved) {
+      const at = edits;
+      try {
+        await send();
+        onSaved?.();
+        return at === edits ? { text: "Saved in the draft.", bad: false } : null;
+      } catch (e) {
+        return at === edits ? { text: `Not saved. ${draftRefusal(e)}`, bad: true } : null;
+      }
+    },
+  };
+}

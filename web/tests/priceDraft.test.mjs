@@ -142,3 +142,34 @@ test("the price draft: no typing until it has opened, pending saves finish befor
   assert.match(s, /<HistoryFold history=\{history\} canRestore=\{false\}/);
   assert.match(s, /Discard or publish this draft first/);
 });
+
+import { draftSaveSequence } from "../src/admin/priceDraft.js";
+
+test("an earlier save that finishes after a newer edit never says the draft is saved", async () => {
+  const seq = draftSaveSequence();
+  let release;
+  const slow = seq.run(() => new Promise((r) => { release = r; }));
+  // a stored field is cleared while that save is still on its way
+  seq.edited();
+  release();
+  assert.equal(await slow, null);
+  // with no newer edit, the save's own answer is shown
+  assert.deepEqual(await seq.run(async () => {}), { text: "Saved in the draft.", bad: false });
+  let fail;
+  const lost = seq.run(() => new Promise((_, no) => { fail = no; }));
+  seq.edited();
+  fail(Object.assign(new Error("NOT_DRAFT"), { status: 409 }));
+  assert.equal(await lost, null);
+  const refused = await seq.run(async () => { throw Object.assign(new Error("Bad"), { status: 400 }); });
+  assert.equal(refused.bad, true);
+  assert.match(refused.text, /^Not saved\. /);
+  // stored is updated only by a save the server confirmed
+  let kept = 0;
+  await seq.run(async () => {}, () => { kept += 1; });
+  await seq.run(async () => { throw new Error("x"); }, () => { kept += 1; });
+  assert.equal(kept, 1);
+  const s = src("admin/PriceDraft.jsx");
+  assert.match(s, /useState\(draftSaveSequence\)/);
+  assert.match(s, /saves\.edited\(\)/);
+  assert.match(s, /if \(said\) setStatus\(said\)/);
+});

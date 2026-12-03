@@ -64,7 +64,12 @@ test("Approve and Decline show only where the server allows: never on my own req
 
 test("a decision is described only from the server's answer, in the past tense (UX-2)", () => {
   const card = waitingCards({ rows: [discount()] })[0];
-  assert.equal(decideText({ status: "approved" }, card), "Approved. The 15% discount on Bright Smile Dental's plan fee is pending. It comes off only once a plan invoice names it.");
+  // neither a setup discount nor an offer reaches a Stripe charge yet (docs/admin/OFFERS_BACKEND_MAP.md section 5), so
+  // the one message for both says so, and never names an invoice
+  assert.equal(decideText({ status: "approved" }, card), "Approved. The 15% discount on Bright Smile Dental's plan fee is recorded but is not currently taken off Stripe charges.");
+  const offer = waitingCards({ rows: [discount({ detail: { source: "offer", percent_bp: 2000, currency: "USD" } })] })[0];
+  assert.equal(decideText({ status: "approved" }, offer), "Approved. The 20% discount on Bright Smile Dental's plan fee is recorded but is not currently taken off Stripe charges.");
+  assert.doesNotMatch(decideText({ status: "approved" }, offer) + decideText({ status: "approved" }, card), /invoice|pending/);
   assert.equal(decideText({ status: "declined" }, card), "Declined. Bright Smile Dental's plan fee stays at list price.");
   const cc = waitingCards({ rows: [custom()] })[0];
   assert.equal(decideText({ status: "approved", version: 2 }, cc), "Approved. Harbor Law Group's Custom price is saved as plan version 2.");
@@ -167,7 +172,8 @@ import { approverCount, nextWaiting, readPlanBusinesses } from "../src/admin/pla
 
 test("approvers: the count is unknown while any admin's status is unknown, never zero", () => {
   const known = approverRows({ admins: [{ user_id: "u1", role: "zella_owner" }, { user_id: "u2", role: "billing", approver: true }, { user_id: "u3", role: "billing", approver: false }] });
-  assert.equal(approverCount(known), 1);
+  // another active owner approves as an owner, so it counts; you never count for your own request
+  assert.equal(approverCount(known), 2);
   const some = approverRows({ admins: [{ user_id: "u2", role: "billing", approver: false }, { user_id: "u3", role: "billing" }] });
   assert.equal(approverCount(some), null);
   assert.equal(approverCount(null), null);
@@ -206,4 +212,40 @@ test("waiting for you: the next card is found by request id, skipped and decided
   // the reason is cleared when the confirmation's target changes, and row actions wait while one runs
   assert.match(h, /setNote\(""\)[^\n]*setAsk\(\{ row: r/);
   assert.match(h, /disabled=\{busy\}>\{r\.action === "grant"/);
+});
+
+test("approvers: another owner counts as an approver for your request; you and inactive owners don't", () => {
+  const rows = approverRows({ admins: [
+    { user_id: "u1", role: "zella_owner", isYou: true },
+    { user_id: "u2", role: "zella_owner" },
+    { user_id: "u3", role: "zella_owner", is_active: false },
+    { user_id: "u4", role: "billing", approver: false },
+  ] });
+  assert.equal(approverCount(rows), 1);
+  const alone = approverRows({ admins: [{ user_id: "u1", role: "zella_owner", isYou: true }, { user_id: "u4", role: "billing", approver: false }] });
+  assert.equal(approverCount(alone), 0);
+  // the owner's own request waits for that other owner, so it never says nobody can approve it
+  const mine = waitingCards({ rows: [discount({ mine: true, can_decide: false })] }, { isOwner: true, approvers: approverCount(rows) })[0];
+  assert.notEqual(mine.note, APPROVERS_MISSING);
+  const none = waitingCards({ rows: [discount({ mine: true, can_decide: false })] }, { isOwner: true, approvers: approverCount(alone) })[0];
+  assert.equal(none.note, APPROVERS_MISSING);
+});
+
+import { staleApprovers } from "../src/admin/plansHome.js";
+
+test("approvers: when the list doesn't refresh after a change, status is shown as not known and nothing is offered", () => {
+  const list = { admins: [
+    { user_id: "u1", email: "owner@example.com", role: "zella_owner", isYou: true },
+    { user_id: "u2", email: "dana@example.com", role: "billing", approver: true },
+    { user_id: "u3", email: "sam@example.com", role: "billing", approver: false },
+  ] };
+  const rows = approverRows(staleApprovers(list));
+  assert.equal(rows[0].state, "Approves as an owner");
+  assert.deepEqual(rows.slice(1).map((r) => [r.state, r.action]), [["Not known: the list didn't refresh", null], ["Not known: the list didn't refresh", null]]);
+  assert.equal(approverCount(rows), null);
+  assert.equal(staleApprovers(null), null);
+  const h = src("admin/PlansHome.jsx");
+  // a refresh that fails after a grant or revoke marks the list stale, never keeps the old status
+  assert.match(h, /callOwnerFunction\("admins_list"\)\.then\(setAdmins\)\.catch\(\(\) => setAdmins\(\(a\) => staleApprovers\(a\)\)\)/);
+  assert.match(h, /list\?\.stale/);
 });

@@ -25,20 +25,28 @@ snapshot() { local out; out=$(q "select md5(string_agg(x, '|' order by x)) from 
     union all select p.oid::regprocedure::text || coalesce(array_to_string(p.proacl, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select relname || coalesce(array_to_string(relacl, ','), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
     union all select tgname || tgrelid::regclass::text from pg_trigger where not tgisinternal
-    union all select polname || polrelid::regclass::text from pg_policy) s")
-  # a failed query never yields a fingerprint, so two failures can't compare equal as an exact restoration
-  [[ $? -eq 0 && $out =~ ^[0-9a-f]{32}$ ]] && echo "$out" || echo "SNAPSHOT_FAILED_$RANDOM$RANDOM"; }
+    union all select polname || polrelid::regclass::text from pg_policy) s") || return 1
+  # a failed query or anything but an md5 prints nothing and returns nonzero: never a marker that could compare equal
+  [[ $out =~ ^[0-9a-f]{32}$ ]] || return 1
+  echo "$out"; }
+# a failed snapshot prints nothing and returns nonzero, so every comparison checks that status first
+same() { local now; [[ ${1:-} =~ ^[0-9a-f]{32}$ ]] || return 1; now=$(snapshot) || return 1; [ "$now" = "$1" ]; }
+GOOD=$(snapshot) || GOOD=""
+OUT=$(P=("${P[@]}"); P[${#P[@]}-1]="zella_no_such_db_$$"; snapshot 2>/dev/null); RC=$?
+NOSAME=$(P=("${P[@]}"); P[${#P[@]}-1]="zella_no_such_db_$$"; same "$GOOD" 2>/dev/null && echo same || echo differ)
+[ "$RC" != 0 ] && [ -z "$OUT" ] && [ "$NOSAME" = differ ] && same "$GOOD" \
+  && ok "a failed snapshot returns nonzero with no fingerprint, and a comparison with it never matches" || bad "snapshot failure: rc=$RC out=$OUT same=$NOSAME"
 tables() { q "select count(*) from pg_tables where schemaname = 'public' and tablename in ('business_addons', 'business_addon_requests')"; }
 
 # ---- apply, again, roll back, again, apply again; the rollback restores everything exactly (DB-2, DB-4)
-BEFORE=$(snapshot)
+BEFORE=$(snapshot) || { bad "snapshot before apply"; echo "$fails failed"; exit 1; }
 [ "$(tables)" = 0 ] || bad "a clean database to start with"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(tables)" = 2 ] && ok "applies (two tables)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-AFTER=$(snapshot)
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(tables)" = 0 ] && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly: tables, functions, triggers, policy, grants" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+AFTER=$(snapshot) || { bad "snapshot after apply"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && same "$AFTER" && ok "applies again with no change (safe to run twice)" || bad "second apply"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(tables)" = 0 ] && same "$BEFORE" && ok "rollback restores everything exactly: tables, functions, triggers, policy, grants" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && same "$BEFORE" && ok "rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && same "$AFTER" && ok "applies again after the rollback, to the same state" || bad "re-apply"
 [[ "$AFTER" =~ ^[0-9a-f]{32}$ ]] && [[ "$BEFORE" =~ ^[0-9a-f]{32}$ ]] \
   && ok "every fingerprint is a real md5, so the exact-restoration checks compare real state" || bad "snapshot: $BEFORE / $AFTER"
 # an add-on saved in another session while the rollback runs waits for it, and then blocks it: never dropped
@@ -439,8 +447,8 @@ as 1 "select public.zella_admin_discount_decide('$AID', 'decline', 'Too much')" 
   && ok "a declined 20% never shows; the approved 15% still applies" || bad "declined: $(quote "$BG2" | jq -c '[.discount, .plan_fee]')"
 
 # ---- the rollback refuses while customer data exists, and changes nothing; drift is refused
-NOW=$(snapshot)
-[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED)" = 1 ] && [ "$(snapshot)" = "$NOW" ] && ok "rollback refuses (ROLLBACK_BLOCKED) while businesses have add-ons; nothing changed" || bad "rollback with data"
+NOW=$(snapshot) || bad "snapshot before the blocked rollback"
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED)" = 1 ] && same "$NOW" && ok "rollback refuses (ROLLBACK_BLOCKED) while businesses have add-ons; nothing changed" || bad "rollback with data"
 q "create or replace function public.zella_business_addons_lines(p_business_id uuid) returns jsonb language sql as \$\$ select '[]'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"

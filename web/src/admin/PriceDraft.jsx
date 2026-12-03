@@ -9,7 +9,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { addLeaveGuard } from "../router";
 import { AreaTop } from "./PlansHome";
-import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftErrors, draftPayload, draftRefusal, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
+import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftErrors, draftPayload, draftRefusal, draftSaveSequence, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
 
 const tierOf = (code) => code.replace(/^plan_/, "");
 const nextVersion = (v) => { const m = /^v(\d+)$/.exec(String(v ?? "")); return m ? `v${Number(m[1]) + 1}` : ""; };
@@ -31,6 +31,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   const [history, setHistory] = useState(undefined);
   const touched = useRef(new Set());
   const saveTimer = useRef(null);
+  const [saves] = useState(draftSaveSequence);   // counts edits, so a late save's answer can't overwrite a newer edit's status
   const label = version || nextVersion(catalog?.catalog_version) || "the next version";
 
   // open: an existing draft continues; otherwise a new one is made
@@ -77,21 +78,21 @@ export default function PriceDraft({ catalog, counts, onClose }) {
     if (draftErrors(next, stored).length) { setStatus({ text: "Not saved yet: fix the values marked first.", bad: true }); return; }
     setStatus({ text: "Saving…", bad: false });
     const run = (async () => {
-      try {
-        await callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, next, touched.current) });
-        setStored((st) => keepStored(st, next));
-        setStatus({ text: "Saved in the draft.", bad: false });
-      } catch (e) {
-        setStatus({ text: `Not saved. ${draftRefusal(e)}`, bad: true });
-      }
+      // a newer edit while this save is on its way owns the status, so a late answer can't say "Saved" over it
+      const said = await saves.run(
+        () => callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, next, touched.current) }),
+        () => setStored((st) => keepStored(st, next)),
+      );
+      if (said) setStatus(said);
     })();
     saving.current = run;
     await run;
     if (saving.current === run) saving.current = null;
-  }, [version, base, stored]);
+  }, [version, base, stored, saves]);
 
   const edit = (code, key, value) => {
     touched.current.add(code);
+    saves.edited();
     setDraft((d) => {
       const next = { ...d, [code]: { ...d[code], [key]: value } };
       clearTimeout(saveTimer.current);
