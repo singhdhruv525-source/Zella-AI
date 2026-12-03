@@ -81,7 +81,10 @@ export function useLocations(businessId) {
     }
   }, [businessId]);
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
-  return { ...s, reload: load };
+  // Add location's gate after an unknown outcome (addGate), kept with the page's read so closing and opening the panel
+  // again keeps it until the list has been checked
+  const [addCheck, setAddCheck] = useState(null);
+  return { ...s, reload: load, addCheck, setAddCheck };
 }
 
 // Per location reads for the cards and the detail: go-live state and settings, each with its own failure (a card whose
@@ -132,5 +135,5 @@ export function usePilotLocations() {
     }
   }, []);
   useEffect(() => { const t = setTimeout(reload, 0); return () => clearTimeout(t); }, [reload]);
-  return { pilot: s?.pilot ?? null, list: s?.list ?? null, at: s?.at ?? null, error: s?.error ?? "", pilotFailed: s?.pilotFailed === true, reload };
+  return { pilot: s?.pilot ?? null, list: s?.list ?? null, at: s?.at ?? null, error: s?.error ?? "", pilotFailed: s?.pilotFailed === true, unavailable: s?.unavailable ?? "", reload };
 }

@@ -13,11 +13,19 @@ export default function LocationsOverview({ s, onOpenBusiness }) {
   const v = overviewView(s, mountedAt);
   const c = v.card;
   const retry = <button type="button" className="lc-link" onClick={() => s.reload()}>Try again</button>;
-  if (v.kind === "pilot_error" || v.kind === "list_error") {
+  if (v.kind === "unavailable") {
     return (
       <section className="lc-scard" aria-labelledby="lc-ov-title">
         <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2></div>
-        <p className="lc-errline" role="status">{v.kind === "pilot_error" ? "The Locations pilot couldn't be checked." : "The Locations pilot's list couldn't be loaded."} {retry}</p>
+        <p className="lc-muted">{v.text}</p>
+      </section>
+    );
+  }
+  if (v.kind === "pilot_error" || v.kind === "list_error" || v.kind === "refresh_error") {
+    return (
+      <section className="lc-scard" aria-labelledby="lc-ov-title">
+        <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2></div>
+        <p className="lc-errline" role="status">{v.kind === "pilot_error" ? "The Locations pilot couldn't be checked." : v.kind === "refresh_error" ? "Couldn't refresh the Locations pilot's list." : "The Locations pilot's list couldn't be loaded."} {retry}</p>
       </section>
     );
   }

@@ -14,7 +14,7 @@ import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
-  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor, partialStopWords, outcomeUnknown, numberRoute,
+  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor, partialStopWords, outcomeUnknown, numberRoute, requestsNotice,
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
 } from "./locations.js";
 import "./locations.css";
@@ -146,6 +146,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
     <div className="lc-stack">
       {notice && <div className="lc-toast" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
       {head}
+      {canManage && requestsNotice(locs.requests) && <div className="lc-warnline" role="status">{requestsNotice(locs.requests)} <button type="button" className="lc-link" onClick={locs.reload}>Try again</button></div>}
       {locs.status === "stale" && (
         <div className="lc-warnline" role="status">Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}. <button type="button" className="lc-link" onClick={locs.reload}>Try again</button></div>
       )}
@@ -202,7 +203,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
         </div>
       </details>
       {adding && <AddLocationPopup businessId={businessId} b={b} al={al} main={main} open={open} reads={reads} terms={terms}
-        onClose={() => setAdding(false)} onDone={() => locs.reload()} />}
+        onClose={() => setAdding(false)} onDone={() => locs.reload()} check={locs.addCheck ?? null} setCheck={locs.setAddCheck} />}
       {cancelReq && <LocConfirm title={`Cancel the request for ${cancelReq.name}?`} lines={["Nothing was added or charged for it. Canceling ends the request."]} button="Cancel request"
         terms={terms} onClose={() => setCancelReq(null)} onRun={(r) => api.cancelRequest(cancelReq.id, r)} onUnknown={locs.reload}
         onDone={() => { setCancelReq(null); setNotice(`Request for ${cancelReq.name} canceled. Nothing was added or charged.`); locs.reload(); }} />}

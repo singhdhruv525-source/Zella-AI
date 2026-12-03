@@ -10,7 +10,7 @@ import { Icon } from "../BusinessUI";
 import { moneyText } from "../lib/money.js";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
-import { addGate, addGuardText, addResultOf, addUnknownWords, errorWords, failTitle, hoursText, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
+import { addGate, addGuardText, addResultOf, locConfirmError, locConfirmTitle, addUnknownWords, errorWords, failTitle, hoursText, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
@@ -19,11 +19,11 @@ const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").re
 // onUnknown: called when the reply was lost, so the screen reads again instead of showing what may no longer be true.
 export function LocConfirm({ title, icon = "task_alt", lines = [], button, danger = false, ready = true, onRun, onDone, onClose, onUnknown, terms, children = null }) {
   return (
-    <ReasonConfirm title={title} icon={icon} tint={danger ? "danger" : "biz"} danger={danger} confirmLabel={button} ready={ready} onClose={onClose}
+    <ReasonConfirm title={title} icon={icon} tint={danger ? "danger" : "biz"} danger={danger} confirmLabel={button} ready={ready} onClose={onClose} errorTitle={locConfirmTitle}
       what={lines.length ? lines.map((t) => (Array.isArray(t) ? t : ["info", t])) : null}
       onConfirm={async (reason) => {
         let result;
-        try { result = await onRun(reason); } catch (e) { if (outcomeUnknown(e?.code)) onUnknown?.(); throw new Error(errorWords(e?.code, terms)); }
+        try { result = await onRun(reason); } catch (e) { if (outcomeUnknown(e?.code)) onUnknown?.(); throw locConfirmError(e, terms); }   // a lost reply: Not confirmed
         onDone(result);
       }}>
       {children}
@@ -86,7 +86,9 @@ const TITLES = [["Name and place", "Where callers will find it."], ["Settings", 
 // Add a location (LO1, LO2, LO5, AA1, AA3; Direction A): the steps on the left, the card it will become and how a
 // call will sound on the right, as you type. The cost and whether it is included or paid are the server's allowance;
 // the add itself is zella_location_add_with_number, which decides included, paid request or refused.
-export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, onClose, onDone }) {
+// check and setCheck: the gate after an unknown outcome (addGate), held by the page (useLocations) so closing and
+// opening this panel again never makes Add available before the list was checked
+export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, onClose, onDone, check = null, setCheck = () => {} }) {
   const mainTz = main?.time_zone ?? b.timezone ?? "America/New_York";
   const [i, setI] = useState(0);
   const [f, setF] = useState({ name: "", line1: "", city: "", state: "", postal: "", zone: mainTz, copy: "", num: "new", fwd: "", reason: "" });
@@ -113,7 +115,6 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   const address = { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, postal_code: f.postal.trim() || undefined, country: "US" };
 
   // after an unknown outcome: the list is read again, and Add waits until that read is checked (addGate)
-  const [check, setCheck] = useState(null);
   const gate = addGate(check);
   async function recheck() {
     setCheck("checking");

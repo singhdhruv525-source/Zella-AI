@@ -337,7 +337,7 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
 });
 
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
-import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView, readChecked, addGate, addGuardText } from "../src/business/locations.js";
+import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView, readChecked, addGate, addGuardText, locConfirmError, locConfirmTitle, requestsNotice } from "../src/business/locations.js";
 
 test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
   for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
@@ -502,8 +502,8 @@ test("a first pilot read that fails shows an error, not 'no pilot'", () => {
   const failed = pilotAfterPilotFail(null, "network");
   assert.equal(failed.pilotFailed, true);
   assert.equal(overviewView(failed).kind, "pilot_error");
-  // a refusal that means there is no pilot here hides the card
-  assert.equal(pilotAfterPilotFail(null, "NOT_ALLOWED"), null);
+  // a refusal is shown as unavailable with no data (item 14), never hidden as "no pilot"
+  assert.equal(overviewView(pilotAfterPilotFail(null, "NOT_ALLOWED")).kind, "unavailable");
   assert.equal(overviewView(null).kind, "hidden");
   // after a good read, a failure keeps the card, marked out of date
   const good = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true }), loc({ name: "B" })] }, at: Date.now(), error: "" };
@@ -534,4 +534,59 @@ test("the close flow is keyed by its location, so a preview or clash choice from
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/BusinessDetails.jsx", import.meta.url), "utf8");
   assert.match(src, /<LocationClose key=\{locId\} [^>]*locationId=\{locId\}/);
+});
+
+test("a lost reply in a Locations confirm pop-up is titled Not confirmed; a refusal keeps Not done", async () => {
+  assert.equal(locConfirmTitle(locConfirmError({ code: "network" })), "Not confirmed");
+  assert.equal(locConfirmTitle(locConfirmError({ code: "NOT_ALLOWED" })), "Not done");
+  assert.match(locConfirmError({ code: "NOT_ALLOWED" }).message, /Nothing was changed/);
+  assert.equal(locConfirmError({ code: "x", words: "Saved for 1 of 2." }).message, "Saved for 1 of 2.");
+  // the shared pop-up keeps "Not done" for every other caller: the title is an opt in
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(src, /errorTitle = null/);
+  assert.match(src, /errorTitle\?\.\(e\) \?\? "Not done"/);
+});
+
+test("a list page with a missing, null or non-numeric total is a failed read", async () => {
+  for (const total of [undefined, null, "", "many", -1]) {
+    await assert.rejects(collectPages(async () => ({ total, items: [{ id: "a" }] })), { code: "LIST_INCOMPLETE" }, String(total));
+  }
+  assert.equal((await collectPages(async () => ({ total: "1", items: [{ id: "a" }] }))).items.length, 1);
+});
+
+test("team save: a lost reply is never counted as a confirmed save", () => {
+  const unknownOnly = teamGate({ tick: 1, readTick: 1, failed: true, savedSome: false, unknown: true });
+  assert.doesNotMatch(unknownOnly.note, /Some changes were saved/);
+  assert.match(unknownOnly.note, /The last change may have been saved/);
+  assert.match(teamGate({ tick: 1, readTick: 1, failed: true, savedSome: true, unknown: true }).note, /Some changes were saved, and the last one may have been too/);
+  assert.match(teamGate({ tick: 1, readTick: 1, failed: true, savedSome: true }).note, /Some changes were saved\.$/);
+});
+
+test("Overview: a refused or missing pilot read is shown as unavailable with no data; a small list keeps its refresh error", () => {
+  const denied = pilotAfterPilotFail(null, "NOT_ALLOWED");
+  assert.equal(denied.pilot, null);
+  assert.equal(denied.list, null);
+  assert.deepEqual(overviewView(denied), { kind: "unavailable", text: "Your admin role can't see the Locations pilot." });
+  assert.equal(overviewView(pilotAfterPilotFail(null, "PGRST202")).text, "The Locations pilot needs the latest Zella Voice update.");
+  // after a refusal, another failure is still shown as an error, not as the earlier refusal's data
+  assert.equal(overviewView(pilotAfterPilotFail(denied, "network")).kind, "pilot_error");
+  // the last good list had 1 location and a refresh failed: an error with Try again, never a silent nothing
+  const small = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true })] }, at: Date.now(), error: "network" };
+  assert.equal(overviewView(small).kind, "refresh_error");
+  assert.equal(overviewView({ ...small, error: "" }).kind, "hidden");
+});
+
+test("Add location's gate lives with the page, not the panel, and a failed requests read is said on the list", async () => {
+  const { readFileSync } = await import("node:fs");
+  const pop = readFileSync(new URL("../src/business/LocationPopups.jsx", import.meta.url), "utf8");
+  const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
+  const apiSrc = readFileSync(new URL("../src/business/locationsApi.js", import.meta.url), "utf8");
+  // the panel takes its gate from props (reopening it can't reset it) and the page's read holds it
+  assert.doesNotMatch(pop, /const \[check, setCheck\] = useState/);
+  assert.match(pop, /check = null, setCheck = /);
+  assert.match(tab, /check=\{locs\.addCheck \?\? null\} setCheck=\{locs\.setAddCheck\}/);
+  assert.match(apiSrc, /addCheck, setAddCheck/);
+  assert.match(requestsNotice(null), /couldn't load/);
+  assert.equal(requestsNotice({ items: [] }), "");
 });

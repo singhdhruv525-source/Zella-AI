@@ -517,8 +517,10 @@ export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
     if (!r || typeof r !== "object" || !Array.isArray(r.items)) throw fail("BAD_RESPONSE");
     first ??= r;
     items.push(...r.items);
-    const total = Number(r.total);
-    if (!Number.isFinite(total) || items.length >= total) break;
+    // a missing, null or non-numeric total can't say the list is complete: a failed read, never a short success
+    const total = r.total === null || r.total === undefined || r.total === "" ? NaN : Number(r.total);
+    if (!Number.isFinite(total) || total < 0) throw fail("LIST_INCOMPLETE");
+    if (items.length >= total) break;
     if (!r.items.length) throw fail("LIST_INCOMPLETE");
   }
   return { ...first, items, limit: items.length, offset: 0 };
@@ -548,9 +550,13 @@ export const previewKey = ({ locationId, to, pick = 0, said = "", rev = 0 }) => 
 
 // The close flow's team save: Save waits until the team has been read again after the last save, and a failed read
 // after some were saved says the list may be out of date, never that nothing changed
-export function teamGate({ tick, readTick, failed, savedSome }) {
+export function teamGate({ tick, readTick, failed, savedSome, unknown = false }) {
   if (readTick !== tick) return { canSave: false, note: "Reading the team again", tone: "status" };
-  if (failed && savedSome) return { canSave: false, note: "The team couldn't be read again, so this list may be out of date. Some changes were saved.", tone: "error" };
+  if (failed && (savedSome || unknown)) {
+    const what = savedSome && unknown ? "Some changes were saved, and the last one may have been too."
+      : savedSome ? "Some changes were saved." : "The last change may have been saved.";
+    return { canSave: false, note: `The team couldn't be read again, so this list may be out of date. ${what}`, tone: "error" };
+  }
   if (failed) return { canSave: false, note: "Team members couldn't load. Nothing has changed.", tone: "error" };
   return { canSave: true, note: "", tone: "" };
 }
@@ -575,17 +581,22 @@ export const numberRoute = (choice, hasNumber) => (NUMBER_NEXT.has(choice) || (!
 // "no pilot" (UX-1). A failure after a good read keeps it, marked as possibly out of date.
 const NO_PILOT = new Set(["NOT_ALLOWED", "PGRST202"]);
 export function pilotAfterPilotFail(prev, code) {
-  if (NO_PILOT.has(code)) return null;
-  return prev ? { ...prev, error: code || "error" } : { pilot: null, list: null, at: null, error: code || "error", pilotFailed: true };
+  // a refusal, or a server without the function: shown as unavailable, with no data (access stays fail closed)
+  if (NO_PILOT.has(code)) return { pilot: null, list: null, at: null, error: "", unavailable: code };
+  return prev && !prev.unavailable ? { ...prev, error: code || "error" } : { pilot: null, list: null, at: null, error: code || "error", pilotFailed: true };
 }
 // The Overview card from that read. now: the time of the last good snapshot (moves on with every Refresh or Try again),
 // so a location that passes 7 days not live shows as overdue after a refresh; mountedAt only before the first one.
 export function overviewView(s, mountedAt = Date.now()) {
   if (!s) return { kind: "hidden" };
+  if (s.unavailable) return { kind: "unavailable", text: s.unavailable === "NOT_ALLOWED" ? "Your admin role can't see the Locations pilot." : "The Locations pilot needs the latest Zella Voice update." };
   if (s.pilotFailed && !s.pilot) return { kind: "pilot_error" };
   if (s.pilot && s.error && !s.list) return { kind: "list_error" };
   const card = s.pilot && s.list ? overviewCard(s.pilot, s.list, s.at ?? mountedAt) : null;
-  return card ? { kind: "card", card, stale: Boolean(s.error) } : { kind: "hidden" };
+  if (card) return { kind: "card", card, stale: Boolean(s.error) };
+  // the last good list had fewer than 2 open locations and a refresh failed: say so, never a silent card-less page
+  if (s.pilot && s.list && s.error) return { kind: "refresh_error" };
+  return { kind: "hidden" };
 }
 
 // useLocations().reload(): checked only when the list and the paid location requests were both read, so a paid add
@@ -603,3 +614,17 @@ export function addGate(check) {
 export const addGuardText = (unknown) => (unknown
   ? "What you entered here will be lost. It may already have been added or sent: check the Locations list."
   : "What you entered here will be lost. Nothing was sent.");
+
+// LocConfirm's error: a lost reply is titled "Not confirmed" on the shared confirm pop-up (errorTitle), a refusal keeps
+// "Not done"
+export function locConfirmError(e, terms = {}) {
+  const err = new Error(e?.words ?? errorWords(e?.code, terms));
+  err.unknown = outcomeUnknown(e?.code);
+  return err;
+}
+export const locConfirmTitle = (e) => (e?.unknown ? "Not confirmed" : "Not done");
+
+// The paid location requests read (zella_location_requests): null when it failed or was refused, so the list says
+// requests waiting for approval can't be shown, never nothing (UX-1)
+export const requestsNotice = (requests) => (requests === null || requests === undefined
+  ? "Paid location requests couldn't load, so any waiting for approval aren't shown here." : "");

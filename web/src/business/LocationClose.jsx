@@ -34,7 +34,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   // latest read failed (a failed read again keeps the last list, marked by teamGate as possibly out of date)
   const [mem, setMem] = useState({ list: undefined, tick: -1, failed: false });
   const members = mem.list;
-  const [savedSome, setSavedSome] = useState(false);
+  const [savedSome, setSavedSome] = useState(false);   // a save the server confirmed
+  const [unknownSome, setUnknownSome] = useState(false);   // a save whose reply was lost: it may or may not be saved
   const [moveTo, setMoveTo] = useState({});
   const [newMain, setNewMain] = useState("");
   const [typed, setTyped] = useState("");
@@ -51,7 +52,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       () => on && setMem((x) => ({ list: x.list ?? null, tick: t, failed: true })));
     return () => { on = false; };
   }, [businessId, said, memTick, rev]);
-  const gate = teamGate({ tick: memTick, readTick: mem.tick, failed: mem.failed, savedSome });
+  const gate = teamGate({ tick: memTick, readTick: mem.tick, failed: mem.failed, savedSome, unknown: unknownSome });
   // where bookings and callbacks move: another live location of the same business
   const liveOthers = others.filter((o) => stateOf(o) === "live");
   const [target, setTarget] = useState("");
@@ -119,7 +120,11 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     } catch (e) {
       setErr(saved ? `${partialStopWords(saved, onlyHere.length, e.code, terms, "team members", "work")} Save stays off until the team is read again.` : errorWords(e.code, terms));
       // some saved, or a lost reply: read the team again; Save waits for that read (teamGate)
-      if (saved || outcomeUnknown(e.code)) { setSavedSome(true); setMemTick((t) => t + 1); locs.reload(); }
+      if (saved || outcomeUnknown(e.code)) {
+        if (saved) setSavedSome(true);
+        if (outcomeUnknown(e.code)) setUnknownSome(true);
+        setMemTick((t) => t + 1); locs.reload();
+      }
     } finally { setBusy(false); }
   }
   const told = regulated ? `Each message to the ${terms.customers} is a draft a person approves before anything is sent.`
