@@ -17,13 +17,13 @@ import NumberPicker from "./NumberPicker";
 const newKey = () => `addons-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 const fromQuote = (q) => Object.fromEntries([...(q?.monthly_addons ?? []), ...(q?.one_off_packs ?? [])].filter((l) => !l.included_in_plan).map((l) => [l.code, l.quantity]));
 
-export function Stepper({ name, value, max, room, onChange }) {
+export function Stepper({ name, value, max, room, onChange, disabled = false }) {
   const more = room === null ? max === null || value < max : room > 0;
   return (
     <span className="po-step">
-      <button type="button" aria-label={`One fewer ${name}`} disabled={value <= 0} onClick={() => onChange(value - 1)}>-</button>
+      <button type="button" aria-label={`One fewer ${name}`} disabled={disabled || value <= 0} onClick={() => onChange(value - 1)}>-</button>
       <output aria-label={`${name}, quantity`}>{value}</output>
-      <button type="button" aria-label={`One more ${name}`} disabled={!more} onClick={() => onChange(value + 1)}>+</button>
+      <button type="button" aria-label={`One more ${name}`} disabled={disabled || !more} onClick={() => onChange(value + 1)}>+</button>
       {max !== null && <small>up to {max}</small>}
     </span>
   );
@@ -117,6 +117,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
   const names = useMemo(() => Object.fromEntries((catalog?.addons ?? []).map((a) => [a.code, a.name])), [catalog]);
   const setQ = (code, q) => { setMsg({ text: "", bad: false }); setSel((s) => ({ ...s, [code]: Math.max(0, q) })); };
 
+  // while a save is on its way every control is disabled, so the saved answer can't replace a newer edit
   async function save() {
     if (busy) return;
     const need = numbersNeeded(fromQuote(saved), sel);
@@ -161,11 +162,11 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
                 <div className={`po-aitem${i.pickable ? "" : " is-off"}`}>
                   <span><b>{i.name}</b><span className="po-pr">{i.pickable ? i.price : i.note ?? ""}</span></span>
                   {!i.pickable ? <span className={`po-pill${/^Included/.test(i.state) ? " is-inc" : ""}`}>{i.state}</span>
-                    : i.stepper ? <Stepper name={i.name} value={q} max={i.max} room={stepLimit(catalog, tier, sel, i.code)} onChange={(n) => setQ(i.code, n)} />
-                      : <button type="button" className="po-add" aria-pressed={q > 0} disabled={q === 0 && stepLimit(catalog, tier, sel, i.code) === 0}
+                    : i.stepper ? <Stepper name={i.name} value={q} max={i.max} room={stepLimit(catalog, tier, sel, i.code)} onChange={(n) => setQ(i.code, n)} disabled={busy} />
+                      : <button type="button" className="po-add" aria-pressed={q > 0} disabled={busy || (q === 0 && stepLimit(catalog, tier, sel, i.code) === 0)}
                         aria-label={`${q ? "Remove" : "Add"} ${i.name}`} onClick={() => setQ(i.code, q ? 0 : 1)}>{q ? "Added" : "Add"}</button>}
                 </div>
-                {i.code === "extra_phone_number" && <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={(n) => { setNumbers(n); setMsg({ text: "", bad: false }); }} />}
+                {i.code === "extra_phone_number" && <NumberPicker need={need} chosen={numbers.slice(0, need)} disabled={busy} onChange={(n) => { setNumbers(n); setMsg({ text: "", bad: false }); }} />}
                 </Fragment>
               );
             })}

@@ -64,7 +64,7 @@ test("Approve and Decline show only where the server allows: never on my own req
 
 test("a decision is described only from the server's answer, in the past tense (UX-2)", () => {
   const card = waitingCards({ rows: [discount()] })[0];
-  assert.equal(decideText({ status: "approved" }, card), "Approved. 15% comes off Bright Smile Dental's plan fee. Payments are off, so nothing is charged yet.");
+  assert.equal(decideText({ status: "approved" }, card), "Approved. The 15% discount on Bright Smile Dental's plan fee is pending. It comes off only once a plan invoice names it.");
   assert.equal(decideText({ status: "declined" }, card), "Declined. Bright Smile Dental's plan fee stays at list price.");
   const cc = waitingCards({ rows: [custom()] })[0];
   assert.equal(decideText({ status: "approved", version: 2 }, cc), "Approved. Harbor Law Group's Custom price is saved as plan version 2.");
@@ -145,7 +145,8 @@ test("Approvers: owners approve as owners, granted admins are listed, others can
   assert.equal(rows[2].state, "Not an approver");
   assert.equal(rows[2].action, "grant");
   assert.equal(rows[3].state, "Not shown by this server");
-  assert.equal(rows[3].action, "grant");
+  // unknown is never offered as a grant (admin permissions fail closed)
+  assert.equal(rows[3].action, null);
   assert.equal(grantText({ result: "saved", approver: true }, "dana@example.com"), "dana@example.com can now approve.");
   assert.equal(grantText({ result: "saved", approver: false }, "dana@example.com"), "dana@example.com can no longer approve.");
   assert.equal(grantText({ result: "unchanged", approver: true }, "dana@example.com"), "Nothing changed: dana@example.com could already approve.");
@@ -153,8 +154,56 @@ test("Approvers: owners approve as owners, granted admins are listed, others can
 
 test("the home reads the approvers' queue and decides with the two decide actions", () => {
   const s = src("admin/PlansHome.jsx");
-  assert.match(s, /maybe\("approvals_page", \{ page: 0, size: 25 \}\)/);
+  // the first page is page 0; later pages are reached with Next page
+  assert.match(s, /maybe\("approvals_page", \{ page: qPage, size: 25 \}\)/);
+  assert.match(s, /const \[qPage, setQPage\] = useState\(0\)/);
   assert.match(s, /callOwnerFunction\(item\.type === "custom_plan" \? "custom_plan_decide" : "discount_decide"/);
   assert.match(s, /callOwnerFunction\("approver_grant"/);
   assert.doesNotMatch(s, /estimate|margin/);
+});
+
+// PR 177 review fixes
+import { approverCount, nextWaiting, readPlanBusinesses } from "../src/admin/plansHome.js";
+
+test("approvers: the count is unknown while any admin's status is unknown, never zero", () => {
+  const known = approverRows({ admins: [{ user_id: "u1", role: "zella_owner" }, { user_id: "u2", role: "billing", approver: true }, { user_id: "u3", role: "billing", approver: false }] });
+  assert.equal(approverCount(known), 1);
+  const some = approverRows({ admins: [{ user_id: "u2", role: "billing", approver: false }, { user_id: "u3", role: "billing" }] });
+  assert.equal(approverCount(some), null);
+  assert.equal(approverCount(null), null);
+  const h = src("admin/PlansHome.jsx");
+  assert.match(h, /approverCount\(/);
+});
+
+test("a yearly fee says a year", () => {
+  const rows = planBusinessRows([{ business_id: "b1", business_name: "Nova Yearly", pricing: { amount_minor: 499000, currency: "USD", billing_interval: "yearly" } },
+    { business_id: "b2", business_name: "Nova Monthly", pricing: { amount_minor: 49900, currency: "USD", billing_interval: "monthly" } }]);
+  assert.equal(rows[0].fee, "$4,990.00 a year");
+  assert.equal(rows[1].fee, "$499.00 a month");
+});
+
+test("the plan's businesses: an answer without a rows list is an error; pages go past 25", () => {
+  assert.throws(() => readPlanBusinesses({ total: 3 }), /didn't load/);
+  assert.throws(() => readPlanBusinesses(null), /didn't load/);
+  assert.deepEqual(readPlanBusinesses({ rows: [], total: 0, page: 0, size: 25 }), { rows: [], total: 0, page: 0, size: 25 });
+  const h = src("admin/PlansHome.jsx");
+  assert.match(h, /readPlanBusinesses\(/);
+  assert.match(h, /maybe\("plans_page", \{ view: "business", page: bizPage, size: 25, tier \}\)/);
+});
+
+test("waiting for you: the next card is found by request id, skipped and decided ones are passed", () => {
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.deepEqual(nextWaiting(items, []), { item: items[0], index: 0 });
+  assert.deepEqual(nextWaiting(items, ["a"]), { item: items[1], index: 1 });
+  assert.deepEqual(nextWaiting(items, ["a", "b", "c"]), { item: null, index: -1 });
+  const h = src("admin/PlansHome.jsx");
+  // the queue is read on its own, so a refused pricing read doesn't hide it; and it pages
+  assert.match(h, /Promise\.allSettled/);
+  assert.match(h, /maybe\("approvals_page", \{ page: qPage, size: 25 \}\)/);
+  // a decision refreshes the queue; a refusal offers Refresh
+  assert.match(h, /onDecided\(\);\s*\} catch/);
+  assert.match(h, /Next page/);
+  // the reason is cleared when the confirmation's target changes, and row actions wait while one runs
+  assert.match(h, /setNote\(""\)[^\n]*setAsk\(\{ row: r/);
+  assert.match(h, /disabled=\{busy\}>\{r\.action === "grant"/);
 });

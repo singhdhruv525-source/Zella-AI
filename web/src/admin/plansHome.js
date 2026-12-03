@@ -34,6 +34,13 @@ function discountBig(d) {
   return "Discount";
 }
 
+// the first card not passed (skipped with Next, or just decided), found by request id, never by an index into rows
+// that a refresh may have changed
+export function nextWaiting(items, passed = []) {
+  const index = (items ?? []).findIndex((i) => !passed.includes(i.id));
+  return { item: index < 0 ? null : items[index], index };
+}
+
 // One card per waiting request. `ctx.isOwner` and `ctx.approvers` (other approvers known) let the owner's own request
 // say what it needs; Approve and Decline only where the server said can_decide, never on "mine".
 export function waitingCards(page, ctx = {}) {
@@ -68,7 +75,8 @@ export function decideText(answer, card) {
     if (s === "declined") return `Declined. ${card.business} has no new Custom price.`;
     return "";
   }
-  if (s === "approved") return `Approved. ${card.percent} comes off ${card.business}'s plan fee. Payments are off, so nothing is charged yet.`;
+  // approved is not applied: the discount comes off only when a plan invoice names it (NN-11)
+  if (s === "approved") return `Approved. The ${card.percent} discount on ${card.business}'s plan fee is pending. It comes off only once a plan invoice names it.`;
   if (s === "declined") return `Declined. ${card.business}'s plan fee stays at list price.`;
   return "";
 }
@@ -142,6 +150,12 @@ export function planDetailNav(catalog, tier) {
 
 const initialsOf = (s) => String(s ?? "").split(/\s+/).filter((w) => /^[A-Z]/.test(w)).map((w) => w[0]).slice(0, 2).join("") || "?";
 
+// plans_page (business view) for one plan: an answer without a rows list is an error, never "no business" (UX-1)
+export function readPlanBusinesses(answer) {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.rows)) throw new Error("The businesses didn't load. Try again.");
+  return answer;
+}
+
 // plans_page rows (business view) with their `pricing`: the fee after the discount in force; a waiting discount shows
 // the list price (NN-11), never the discounted fee
 export function planBusinessRows(rows) {
@@ -151,7 +165,7 @@ export function planBusinessRows(rows) {
     const base = { id: r.business_id, name, initials: initialsOf(name) };
     if (!p) return { ...base, fee: "Price not shown", discount: "Discount not shown", tag: "" };
     const cur = p.currency || p.list_price?.currency || "USD";
-    const fee = Number.isSafeInteger(p.amount_minor) ? `${moneyText(p.amount_minor, cur)} a month` : "Price not shown";
+    const fee = Number.isSafeInteger(p.amount_minor) ? `${moneyText(p.amount_minor, cur)} ${p.billing_interval === "yearly" ? "a year" : "a month"}` : "Price not shown";
     const parts = [];
     if (p.setup_discount?.percent_bp > 0) parts.push(bpText(p.setup_discount.percent_bp));
     if (p.pending_setup_discount?.percent_bp > 0) parts.push(`${bpText(p.pending_setup_discount.percent_bp)} waiting, list price until approved`);
@@ -170,9 +184,16 @@ export function approverRows(list) {
     return {
       id: a.user_id, email: a.email || "An admin", you: a.isYou === true,
       state: owner ? "Approves as an owner" : !known ? "Not shown by this server" : a.approver ? "Approver" : "Not an approver",
-      action: owner ? null : a.approver === true ? "revoke" : "grant",
+      // unknown is never offered as grant or revoke: admin permissions fail closed
+      action: owner || !known ? null : a.approver ? "revoke" : "grant",
     };
   });
+}
+
+// how many admins besides owners can approve; null when any admin's status is unknown (never counted as zero)
+export function approverCount(rows) {
+  if (!Array.isArray(rows) || rows.some((r) => r.state === "Not shown by this server")) return null;
+  return rows.filter((r) => r.state === "Approver").length;
 }
 
 export function grantText(answer, email) {

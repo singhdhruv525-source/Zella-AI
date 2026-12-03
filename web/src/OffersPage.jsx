@@ -16,7 +16,7 @@ import { statValueClass } from "./admin/adminOps";
 import { isUnknownAction } from "./businessList.js";
 import { AreaTop } from "./admin/PlansHome";
 import { NewOffer, OfferCards, OfferTop, PaymentsNote } from "./admin/OffersDesk";
-import { offerFromDetail, offerValue, stateAction } from "./admin/offersDesk.js";
+import { copyStart, offerFromDetail, offerValue, stateAction } from "./admin/offersDesk.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
 import { blankOffer, offerReady, offerCountsFrom, offerViews, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
@@ -243,17 +243,37 @@ export default function OffersPage({ onOpenBusiness }) {
   const [byIdTry, setByIdTry] = useState(0);
   const isListed = Boolean(listed);
   useEffect(() => {
-    if (!openId || isListed || !list) return undefined;
+    // zella_offer_detail reads by id on its own, so a failed or loading list doesn't stop it
+    if (!openId || isListed) return undefined;
     let live = true;
     const done = (row, err) => live && setById({ id: openId, attempt: byIdTry, row, error: row ? "" : err });
     rpc("zella_offer_detail", { p_id: openId }).then((d) => done(offerFromDetail(d), "This offer didn't load.")).catch((err) => done(null, friendly(err)));
     return () => { live = false; };
-  }, [openId, isListed, list, byIdTry]);
+  }, [openId, isListed, byIdTry]);
   // only the answer for this offer and this attempt; anything else is still loading
   const fromId = !listed && byId?.id === openId && byId.attempt === byIdTry ? byId : null;
   const shown = listed ?? (fromId?.row ? { id: openId, name: fromId.row.name, offer: fromId.row } : null);
   const noticeRef = useRef(null);
-  const back = () => { setOpenId(null); };
+  // keyboard focus: the offer's heading when it opens; on Back the card it was opened from, else the Offers heading
+  const detailHead = useRef(null);
+  const offersHead = useRef(null);
+  const focusTo = useRef(null);   // "detail", or the id of the card to return to
+  useEffect(() => {
+    const f = focusTo.current;
+    if (!f) return;
+    if (f === "detail") { if (!detailHead.current || (!shown && !fromId?.error)) return; detailHead.current.focus(); }
+    else {
+      const card = [...document.querySelectorAll("[data-offer-open]")].find((el) => el.getAttribute("data-offer-open") === f);
+      const to = card ?? offersHead.current;
+      if (!to) return;
+      to.focus();
+    }
+    focusTo.current = null;
+  });
+  const openOffer = (id) => { focusTo.current = "detail"; setOpenId(id); window.scrollTo?.(0, 0); };
+  const back = () => { focusTo.current = openId; setOpenId(null); };
+  // a hero action (OfferTop) also refreshes the lower detail, which keeps its own form state
+  const [detailTick, setDetailTick] = useState(0);
   const tabKeys = (e) => {
     const to = chipMove(TABS.indexOf(tab), TABS.length, e.key === "ArrowUp" || e.key === "ArrowDown" ? "" : e.key);
     if (to === null) return;
@@ -291,17 +311,22 @@ export default function OffersPage({ onOpenBusiness }) {
         ))}
       </div>
 
-      {tab === "Offers" && (
-        newOffer && isOwner ? (
+      {/* a new offer stays mounted while another tab shows, so what was typed is there on return; leaving the page
+          still asks first (addLeaveGuard in NewOffer) */}
+      {newOffer && isOwner && (
+        <div hidden={tab !== "Offers"}>
           <NewOffer taken={codes} start={newOffer.start} onCancel={() => setEditing(null)}
             onCreated={async (id, msg) => { setEditing(null); say(msg); await load(); setOpenId(id); }} />
-        ) : shown ? (
+        </div>
+      )}
+      {tab === "Offers" && (
+        newOffer && isOwner ? null : shown ? (
           <div className="po-stack">
-            <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()}>
+            <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()} headingRef={detailHead}>
               <button type="button" className="po-link" onClick={back}>Back to all offers</button>
             </AreaTop>
             <OfferTop key={shown.id} row={shown.offer} me={list?.me ?? userId} isOwner={isOwner} canManage={canManageBilling} payments={payments}
-              onChanged={load} onCopy={(o) => { setOpenId(null); setEditing({ start: { name: `${o.name} (copy)`, coupon: Boolean(o.code) } }); }} />
+              onChanged={() => { load(); setDetailTick((n) => n + 1); }} onCopy={(o) => { setOpenId(null); setEditing({ start: copyStart(o) }); }} />
             <OfferDetail
               key={`d-${shown.id}`}
               offerId={shown.id}
@@ -310,6 +335,7 @@ export default function OffersPage({ onOpenBusiness }) {
               canManageBilling={canManageBilling}
               lookups={lookups}
               onBack={null}
+              refresh={detailTick}
               heroAction={stateAction(shown.offer, { isOwner, canManage: canManageBilling })?.action ?? ""}
               onEdit={(id) => setEditing({ id })}
               onChanged={load}
@@ -318,7 +344,7 @@ export default function OffersPage({ onOpenBusiness }) {
           </div>
         ) : openId ? (
           <div className="po-stack">
-            <AreaTop title="Offer">
+            <AreaTop title="Offer" headingRef={detailHead}>
               <button type="button" className="po-link" onClick={back}>Back to all offers</button>
             </AreaTop>
             {fromId?.error ? (
@@ -331,7 +357,7 @@ export default function OffersPage({ onOpenBusiness }) {
           </div>
         ) : (
           <div className="po-stack">
-            <AreaTop title="Offers" sub="Promotions for many businesses. One discount a year each.">
+            <AreaTop title="Offers" sub="Promotions for many businesses. One discount a year each." headingRef={offersHead}>
               {isOwner && (
                 <button type="button" className="owner-primary-button" onClick={() => setEditing({})}><Icon name="add" size="sm" />New offer</button>
               )}
@@ -355,7 +381,7 @@ export default function OffersPage({ onOpenBusiness }) {
                   <strong>No offers yet</strong>
                   <p>An offer is a promotion for many businesses: money off the plan fee, claimed in the dashboard or with a code.</p>
                 </div>
-              ) : <OfferCards offers={all} onOpen={(id) => { setOpenId(id); window.scrollTo?.(0, 0); }} />}
+              ) : <OfferCards offers={all} onOpen={openOffer} />}
             {views && (
               <div className="sp-desk-foot">
                 <span>{offerCountText(all, { total: list.total, from: list.from, waiting: 0 })}</span>
@@ -370,7 +396,7 @@ export default function OffersPage({ onOpenBusiness }) {
       )}
 
       {tab === "Automation rules" && <RulesTab onChanged={load} />}
-      {tab === "Monitoring" && <MonitorTab onOpenOffer={(id) => { setTab("Offers"); setOpenId(id); }} />}
+      {tab === "Monitoring" && <MonitorTab onOpenOffer={(id) => { setTab("Offers"); openOffer(id); }} />}
       {tab === "Reports" && <ReportsTab payments={payments} />}
 
       {editing?.id && isOwner && (
@@ -707,7 +733,7 @@ const REDEMPTION = {
 
 // The chosen offer, in the desk's right column (or on its own with Back on a phone). Every action is the server's
 // (zella_offer_transition, zella_offer_apply_admin, zella_offer_set_redemption) and shows only to a Zella Voice owner.
-function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroAction = null, onBack, onEdit, onChanged, onOpenBusiness }) {
+function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroAction = null, refresh = 0, onBack, onEdit, onChanged, onOpenBusiness }) {
   const mayChange = isOwner;
   // pause, end and archive stay open to every billing.manage admin; the rest is a Zella Voice owner's
   const mayRun = mayChange || canManageBilling;
@@ -737,7 +763,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       setReadError(friendly(err));
     }
   }, [offerId]);
-  useEffect(() => { load(); }, [load]);
+  // `refresh` changes after an action in the hero above, so this detail reads the new state too
+  useEffect(() => { load(); }, [load, refresh]);
 
   async function act(action, extraNote) {
     setBusy(true);

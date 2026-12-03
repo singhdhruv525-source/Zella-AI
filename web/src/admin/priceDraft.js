@@ -66,12 +66,18 @@ function serverValue(f, text) {
 }
 const valueText = (f, v) => (v === null || v === undefined ? "Blank" : v === "unlimited" ? "Unlimited" : f.money ? moneyText(v, "USD").replace(/\.00$/, "") : count(v));
 
-export function draftErrors(draft) {
+// `stored`: the values the server holds (the price list, the reopened draft, then each save). A blank where a value is
+// stored is refused before save and review: the save would leave the stored value, and the screen would show a blank
+// the server never stored. A blank where nothing is stored stays blank.
+export function draftErrors(draft, stored = null) {
   const bad = [];
   for (const [code, values] of Object.entries(draft ?? {})) {
     for (const f of DRAFT_FIELDS) {
       const t = String(values[f.key] ?? "").trim();
-      if (t === "") continue;
+      if (t === "") {
+        if (String(stored?.[code]?.[f.key] ?? "").trim() !== "") bad.push(`${planName(code)} ${f.label.toLowerCase()}`);
+        continue;
+      }
       const v = serverValue(f, t);
       if (v === null || v === undefined) bad.push(`${planName(code)} ${f.label.toLowerCase()}`);
     }
@@ -86,6 +92,18 @@ export function draftDiff(base, draft) {
       const o = serverValue(f, base[code][f.key]), n = serverValue(f, draft?.[code]?.[f.key]);
       if (n === undefined || o === n) continue;
       out.push({ code, plan: planName(code), key: f.key, label: f.label, from: valueText(f, o), to: valueText(f, n) });
+    }
+  }
+  return out;
+}
+
+// what the server holds after a save: every value that was sent (not blank) replaces the one stored before
+export function keepStored(stored, saved) {
+  const out = structuredClone(stored ?? {});
+  for (const [code, values] of Object.entries(saved ?? {})) {
+    for (const f of DRAFT_FIELDS) {
+      const t = String(values?.[f.key] ?? "").trim();
+      if (t !== "" && out[code]) out[code][f.key] = values[f.key];
     }
   }
   return out;
@@ -155,7 +173,7 @@ export function historyRows(h) {
     const who = v.published_by?.email ?? v.created_by?.email;
     const when = v.published_at ?? v.created_at;
     const verb = v.status === "draft" ? "Started" : v.status === "scheduled" ? "Scheduled" : "Published";
-    const scope = v.status === "draft" ? "" : v.scope === "move_all" ? " Everyone moved." : v.scope === "new_only" ? " New businesses only." : "";
+    const scope = v.status === "draft" ? "" : v.scope === "move_all" ? " Price change notices recorded." : v.scope === "new_only" ? " New businesses only." : "";
     return { version: v.version, state, line: `${verb} ${day(when)}${who && v.status !== "draft" ? ` by ${who}` : ""}.${scope}`, restore: state === "Earlier" };
   });
 }

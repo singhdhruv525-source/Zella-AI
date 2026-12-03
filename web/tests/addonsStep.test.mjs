@@ -3,11 +3,13 @@
 // the live total is the server's draft quote (business_addons_quote); the discount applies to the plan fee only. Pure
 // rules in src/wizard/addonsRules.js.
 //   cd web && node --test tests/addonsStep.test.mjs
+// The dates below are written for UTC; pin it so the test reads the same on every machine.
+process.env.TZ = "UTC";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { priceCatalog } from "./fixtures/priceCatalog.mjs";
-import { addonGroups, addonRefusal, changeLines, numbersNeeded, noticeLines, quoteView, saveText, selectionList, stepLimit, withNumbers } from "../src/wizard/addonsRules.js";
+import { addonGroups, addonRefusal, cardChanges, changeLines, numbersNeeded, noticeLines, quoteView, saveText, searchRows, selectionList, stepLimit, withNumbers } from "../src/wizard/addonsRules.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const item = (groups, code) => groups.flatMap((g) => g.items).find((i) => i.code === code);
@@ -146,4 +148,56 @@ test("the quote's notices in words, above the totals, as records only", () => {
     "Something new.",
   ]);
   assert.deepEqual(quoteView({ notices: [{ kind: "pack_waiting_for_period", code: "minutes_250", detail: {} }] }, names).notices, ["250 minutes waits for the business's first billing period before it's given."]);
+});
+
+test("a scheduled reduction can be cancelled: the card sends the quantity it has now", () => {
+  const lines = [{ code: "extra_user", quantity: 4, stop_at: "2027-01-01T05:00:00Z", quantity_after_stop: 1 }, { code: "call_intelligence", quantity: 1 }];
+  // the same quantity as now is still left out when nothing is scheduled, or when the admin didn't ask to keep it
+  assert.deepEqual(cardChanges(lines, { extra_user: 4, call_intelligence: 1 }, []), []);
+  assert.deepEqual(cardChanges(lines, {}, ["extra_user"]), [{ code: "extra_user", quantity: 4 }]);
+  // keeping a line with nothing scheduled sends nothing
+  assert.deepEqual(cardChanges(lines, {}, ["call_intelligence"]), []);
+  // a new quantity wins over keeping
+  assert.deepEqual(cardChanges(lines, { extra_user: 2 }, ["extra_user"]), [{ code: "extra_user", quantity: 2 }]);
+  const said = changeLines({ changes: [{ code: "extra_user", from: 4, to: 4, effective: "now", cancelled_stop_at: "2027-01-01T05:00:00Z" }] }, { extra_user: "Extra user" });
+  assert.deepEqual(said, ["Extra user: the change set for Jan 1, 2027 is cancelled. It stays at 4."]);
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /Cancel scheduled change/);
+  assert.match(c, /cardChanges\(/);
+});
+
+test("a discount waiting for approval shows the amount before it, and the lower amount as pending", () => {
+  const v = quoteView(quote({ discount: { percent_bp: 1500, status: "waiting_for_approval" } }));
+  assert.equal(v.pending, true);
+  assert.equal(v.before, "$554.00");
+  assert.equal(quoteView(quote()).pending, false);
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /v\.pending/);
+  assert.match(c, /pending approval/);
+  assert.match(c, /v\.waiting/);
+});
+
+test("nothing can be edited while an add ons save is on its way", () => {
+  const step = src("wizard/AddonsStep.jsx");
+  assert.match(step, /export function Stepper\(\{[^}]*disabled/);
+  assert.match(step, /<Stepper[^\n]*disabled=\{busy\}/);
+  assert.match(step, /className="po-add"[^\n]*disabled=\{busy \|\|/);
+  assert.match(step, /<NumberPicker[^\n]*disabled=\{busy\}/);
+  const card = src("admin/BusinessAddons.jsx");
+  assert.match(card, /<Stepper[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<NumberPicker[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<input value=\{reason\}[^\n]*disabled=\{busy\}/);
+  const pick = src("wizard/NumberPicker.jsx");
+  assert.match(pick, /export default function NumberPicker\(\{[^}]*disabled/);
+});
+
+test("a number search without a rows list is an error, never 'no numbers found'", () => {
+  assert.deepEqual(searchRows({ rows: [] }), []);
+  assert.deepEqual(searchRows({ rows: [{ e164: "+15555550100" }] }), [{ e164: "+15555550100" }]);
+  assert.equal(searchRows({}), null);
+  assert.equal(searchRows({ rows: "x" }), null);
+  assert.equal(searchRows(null), null);
+  const pick = src("wizard/NumberPicker.jsx");
+  assert.match(pick, /searchRows\(r\)/);
+  assert.doesNotMatch(pick, /Array\.isArray\(r\?\.rows\) \? r\.rows : \[\]/);
 });

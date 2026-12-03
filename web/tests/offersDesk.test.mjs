@@ -3,6 +3,8 @@
 // blank and a coupon code typed or generated; turning one code off; who used it; the honest payments-off line. Pure
 // rules in src/admin/offersDesk.js.
 //   cd web && node --test tests/offersDesk.test.mjs
+// The dates below are written for UTC; pin it so the test reads the same on every machine.
+process.env.TZ = "UTC";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -52,7 +54,7 @@ test("the claims bar: a share of the total limit, or no total limit, with thousa
 
 test("one action per state, only to who may do it", () => {
   const owner = { isOwner: true, canManage: true };
-  assert.deepEqual(stateAction(o({ status: "draft" }), owner), { action: "submit", label: "Submit" });
+  assert.deepEqual(stateAction(o({ status: "draft" }), owner), { action: "submit", label: "Submit", confirm: true });
   assert.deepEqual(stateAction(o({ status: "active" }), owner), { action: "pause", label: "Pause offer", confirm: true });
   assert.deepEqual(stateAction(o({ status: "active" }), { isOwner: false, canManage: true }), { action: "pause", label: "Pause offer", confirm: true });
   assert.deepEqual(stateAction(o({ status: "scheduled" }), owner), { action: "pause", label: "Pause offer", confirm: true });
@@ -75,7 +77,7 @@ test("a new offer starts with every amount blank and nothing chosen (BIZ-7)", ()
 test("codes: 4 to 20 letters, numbers or hyphens, any case, checked against codes in use (A6)", () => {
   assert.deepEqual(codeCheck("ab", []), { ok: false, code: "AB", msg: "Use 4 to 20 letters, numbers or hyphens." });
   assert.deepEqual(codeCheck(" thanks20 ", ["THANKS20"]), { ok: false, code: "THANKS20", msg: "THANKS20 is already used by another offer. Try another." });
-  assert.deepEqual(codeCheck("spring-26", ["THANKS20"]), { ok: true, code: "SPRING-26", msg: "SPRING-26 is free to use. Create checks it again." });
+  assert.equal(codeCheck("spring-26", ["THANKS20"]).ok, true);
 });
 
 test("a generated code is 10 characters without 0, O, 1, I or L, and never one in use", () => {
@@ -125,7 +127,7 @@ test("who used it: business, how, when and an honest charge line while payments 
   ] });
   assert.deepEqual(rows.map((r) => [r.name, r.how, r.when, r.state]), [
     ["Blue Fern Salon", "Entered the code", "Nov 20, 2026", "Recorded, not taken off any charge"],
-    ["Glow Studio", "Given by Zella Voice", "Nov 18, 2026", "Recorded, not taken off any charge"],
+    ["Glow Studio", "Given by Zella Voice", "Nov 18, 2026", "$49.90 taken off a charge"],
   ]);
   const on = usedRows({ payments: "on", rows: [{ redemption_id: "r2", business_name: "Glow Studio", status: "confirmed", source: "dashboard", claimed_at: "2026-11-18T15:00:00Z", charged: true, discount_charged: { amount_minor: 4990, currency: "USD" } }] });
   assert.equal(on[0].state, "$49.90 taken off a charge");
@@ -185,4 +187,87 @@ test("offers past 1,000: Previous and Next under the cards", () => {
   const o = src("OffersPage.jsx");
   assert.match(o, /<OfferCards offers=\{all\}[^\n]*\n\s*\{views && \(/);
   assert.match(o, /onClick=\{\(\) => setView\(views\.previous\)\}>Previous</);
+});
+
+// PR 177 review fixes
+import { claimsPage, codeEnabled, confirmText, copyStart } from "../src/admin/offersDesk.js";
+
+test("Submit asks first, with its own words; each confirmation says what its own action does", () => {
+  assert.deepEqual(stateAction({ status: "draft" }, { isOwner: true }), { action: "submit", label: "Submit", confirm: true });
+  assert.equal(confirmText("submit", { needs_approval_now: true }), "The terms are then locked and a Zella Voice owner has to approve it.");
+  assert.equal(confirmText("submit", { needs_approval_now: false }), "The terms are then locked. It goes live at its start time.");
+  assert.match(confirmText("submit", {}), /^The terms are then locked\. If it needs approval/);
+  assert.doesNotMatch(confirmText("submit", {}), /approves the offer/);
+  assert.match(confirmText("approve"), /approves the offer/);
+  assert.match(confirmText("pause"), /New claims stop/);
+  const d = src("admin/OffersDesk.jsx");
+  // the confirmation runs the action captured when it opened, and closes if the offer's action changed since
+  assert.match(d, /ask\?\.action === action\?\.action/);
+  assert.match(d, /run\(open\)/);
+  assert.match(d, /confirmText\(open\.action, row\)/);
+});
+
+test("a code check covers only the offers on this page; Create checks every offer", () => {
+  assert.deepEqual(codeCheck("spring-26", ["THANKS20"]), { ok: true, code: "SPRING-26", msg: "No offer on this page uses SPRING-26. Create checks every offer." });
+});
+
+test("a claim's history keeps its charge evidence whatever payments are now", () => {
+  const rows = usedRows({ payments: "off", rows: [
+    { redemption_id: "r2", business_name: "Glow Studio", source: "admin", claimed_at: "2026-11-18T15:00:00Z", charged: true, discount_charged: { amount_minor: 4990, currency: "USD" } },
+    { redemption_id: "r3", business_name: "Oak Dental", source: "code", claimed_at: "2026-11-18T15:00:00Z", charged: true, discount_charged: { amount_minor: "x", currency: "USD" } },
+  ] });
+  assert.equal(rows[0].state, "$49.90 taken off a charge");
+  assert.equal(rows[1].state, "Recorded, not taken off any charge");
+});
+
+test("a coupon code's state is the server's: on, off, or unknown when it didn't say", () => {
+  assert.equal(codeEnabled({ code_enabled: true }), true);
+  assert.equal(codeEnabled({ code_enabled: false }), false);
+  assert.equal(codeEnabled({}), null);
+  assert.equal(codeEnabled({ code_disabled_at: null }), null);
+  const d = src("admin/OffersDesk.jsx");
+  assert.match(d, /useState\(codeEnabled\(row\)\)/);
+  assert.match(d, /on === null/);
+  assert.doesNotMatch(d, /row\.code_enabled !== false/);
+});
+
+test("who used it: a claims answer without a rows list or a total is an error, never zero", () => {
+  assert.equal(claimsPage({}), null);
+  assert.equal(claimsPage({ rows: [] }), null);
+  assert.equal(claimsPage({ rows: "x", total: 0 }), null);
+  assert.equal(claimsPage(null), null);
+  assert.deepEqual(claimsPage({ rows: [], total: 0 }), { rows: [], total: 0 });
+  assert.match(src("admin/OffersDesk.jsx"), /claimsPage\(a\)/);
+});
+
+test("Copy as new carries the terms, never the old code or dates", () => {
+  const s = copyStart({ name: "Spring", code: "SPRING26", discount_kind: "fixed", amount_off_cents: 4990, duration: "repeating", duration_months: 3,
+    eligibility: { match: "all", rules: [{ field: "business_size", values: ["small"] }] }, max_per_business: 1, max_redemptions: 500,
+    starts_at: "2026-03-01T05:00:00Z", ends_at: "2026-04-01T05:00:00Z", timezone: "America/Chicago" });
+  assert.deepEqual(s, { name: "Spring (copy)", coupon: true, kind: "fixed", amount: "49.90", months: "3", who: "small", per: "1", total: "500", timezone: "America/Chicago" });
+  const p = copyStart({ name: "Ten", discount_kind: "percent", percent_off_bp: 1250, duration: "once", eligibility: { match: "all", rules: [] }, max_per_business: 2, max_redemptions: null });
+  assert.deepEqual(p, { name: "Ten (copy)", coupon: false, kind: "percent", amount: "12.5", months: "1", who: "everyone", per: "2", total: "" });
+  // what the form can't hold starts blank, so nothing is chosen for the owner
+  const f = copyStart({ name: "Odd", discount_kind: "percent", percent_off_bp: 500, duration: "forever", eligibility: { match: "any", rules: [{ field: "x", values: ["y"] }] } });
+  assert.deepEqual(f, { name: "Odd (copy)", coupon: false, kind: "percent", amount: "5", months: "", who: "", per: "", total: "" });
+  assert.match(src("OffersPage.jsx"), /copyStart\(o\)/);
+});
+
+test("Offers page: a draft survives a tab change; the detail follows a hero action; focus moves on open and back", () => {
+  const o = src("OffersPage.jsx");
+  // the new offer form stays mounted (hidden) on other tabs, so what was typed is still there on return
+  assert.match(o, /<div hidden=\{tab !== "Offers"\}>\s*<NewOffer/);
+  assert.match(o, /newOffer && isOwner \? null/);
+  // a hero action refreshes the lower detail too, without remounting it
+  assert.match(o, /refresh=\{detailTick\}/);
+  assert.match(o, /useEffect\(\(\) => \{ load\(\); \}, \[load, refresh\]\)/);
+  assert.match(o, /onChanged=\{\(\) => \{ load\(\); setDetailTick\(/);
+  // focus: the detail heading on open, the card (or the Offers heading) on Back
+  assert.match(o, /headingRef=\{detailHead\}/);
+  assert.match(o, /headingRef=\{offersHead\}/);
+  assert.match(o, /data-offer-open/);
+  assert.match(src("admin/OffersDesk.jsx"), /data-offer-open=\{o\.id\}/);
+  assert.match(src("admin/PlansHome.jsx"), /export function AreaTop\(\{ title, sub, children, headingRef \}\)/);
+  // an offer opened by id is read by id even when the list failed
+  assert.match(o, /if \(!openId \|\| isListed\) return undefined;/);
 });

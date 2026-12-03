@@ -74,3 +74,19 @@ export function discountKey(held, bp, make) {
   if (held && held.bp === bp) return held;
   return { key: make(), bp };
 }
+
+// zella_admin_plan_save's answer in words. `saved` is true only when a plan version is in force: a Custom price is a
+// request (pending_approval, no version) until an approver approves it, and an unknown answer is never called saved.
+export function planSaveResult(data) {
+  const v = Number.isSafeInteger(data?.version) ? data.version : null;
+  const waiting = { saved: false, text: "Sent for approval. This Custom price isn't in force until an approver approves it, so the owner can't be invited yet." };
+  if (data?.result === "pending_approval") return waiting;
+  if (data?.result === "duplicate" && data.request_id) {
+    if (data.status === "approved") return { saved: true, text: "This Custom price was already approved." };
+    if (data.status === "pending") return waiting;
+    return { saved: false, text: "This Custom price request was already sent. Reload to see where it stands." };
+  }
+  if (data?.result === "duplicate" && v !== null) return { saved: true, text: `Version ${v} was already saved.` };
+  if (v !== null) return { saved: true, text: `Saved as version ${v}. The owner can now be invited.` };
+  return { saved: false, text: "We couldn't confirm the save. Reload and check before trying again." };
+}
