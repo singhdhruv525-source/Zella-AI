@@ -6,9 +6,11 @@
 --   business_hours: the check closes > opens becomes closes <> opens (business_hours_not_empty). A closing time
 --     earlier than the opening time means the next morning; 23:59 means midnight (the 24/7 rows "00:00 to 23:59").
 --   zella_open_ranges(business, from_day, to_day)   the instants the business is open, for the hours that START on
---     those local days, as one tstzmultirange: weekly rows, overnight rows into the next day, a closure day's special
---     hours instead of its own rows (closed all day: none). A closure closes that day's own opening; the night before
---     still runs past midnight into it. Adjacent ranges join, so 24/7 is one range. Every day in the window is read.
+--     those local days, as one tstzmultirange: weekly rows, overnight rows into the next day, less every closure day
+--     from its midnight to the next ("Closed all day" is closed all that date, so the night before stops at midnight),
+--     then each closure day's special hours (several on one day all apply: the latest opening to the earliest
+--     closing; any closed-all-day closure wins). Adjacent ranges join, so 24/7 is one range. Every day in the window is
+--     read.
 --   zella_wall_instants(wall range, zone)   the instants whose wall-clock time in that zone falls in the range, split
 --     at the zone's offset change: 00:00 to 03:00 on 7 Nov 2027 in New York is four hours (both 01:00s), and 22:00 to
 --     01:15 that night is open until the first 01:15, closed, then open again from 01:00 to the second 01:15.
@@ -17,14 +19,16 @@
 --   zella_available_slots      with business hours: a slot is offered when the open ranges hold it whole, across
 --                              midnight too; staff working hours and the 09:00 to 17:00 default are unchanged
 --   zella_business_open        open, closed or holiday from the open ranges (the night before included); next_open is
---                              the start of the next range
+--                              the start of the next range. A signed-in caller must be a member of the business or an
+--                              active Zella Voice admin (NOT_ALLOWED; server calls have no session and pass)
 --   zella_save_business_hours  takes overnight rows; same opening and closing time stays CLOSES_BEFORE_OPENS; overlaps
 --                              are found across midnight and across Saturday into Sunday (HOURS_OVERLAP)
 -- Daylight saving: slots stay on the UTC grid, so a wall time that doesn't exist (02:30 on 14 Mar 2027) is never
 -- offered, and a picked one is read forward (03:30 EDT); the repeated 01:30 on 7 Nov 2027 is the second one (standard
 -- time), as Postgres reads it and web/src/businessTime.js now does too. A slot is checked against the open instants in
 -- elapsed time, so a slot across the repeated hour is offered exactly when every minute of it is inside the hours, and
--- next_open is the first open instant after the asked one, in UTC order.
+-- next_open is the first open instant after the asked one, in UTC order. The offset change is found to the microsecond,
+-- so hours that start or end at it (01:00 to 02:00 on 7 Nov 2027) join exactly there.
 -- Who: no grant changes; zella_open_ranges and zella_wall_instants are server only (SEC-7). Needs sql/zella_ai_dates.sql. Safe to run twice.
 -- Verify: insert a 18:00-02:00 row for a test business on an isolated copy; zella_available_slots offers 23:30.
 -- Needs the owner's approval before it is applied to production (NN-4). Merge note: the locations branch refuses
@@ -42,7 +46,7 @@ declare s text;
     ],
     "public.zella_business_open(uuid,timestamp with time zone)": [
         "315f4d58428610d47172b1492feb9954",
-        "944902b226a421eef42ffa5053ceccc1"
+        "db6cb365cdd7b386349725e44fea497a"
     ],
     "public.zella_save_business_hours(uuid,jsonb)": [
         "b97c330a3ab6985e5b0107ead23eca3b",
@@ -50,8 +54,8 @@ declare s text;
     ]
 }';
   added constant jsonb := '{
-    "public.zella_wall_instants(tsrange,text)": "af4ea0605ce88493cef40e83c728ed7f",
-    "public.zella_open_ranges(uuid,date,date)": "c4651fb4f79fe19adeea72a211e93163"
+    "public.zella_wall_instants(tsrange,text)": "14d43f26b5fda7ec23aef8e7835f62c6",
+    "public.zella_open_ranges(uuid,date,date)": "1f4264803af88259aee90164dce5d41c"
 }';
 begin
   if to_regprocedure('public.zella_offset_instant(text)') is null then
@@ -91,7 +95,7 @@ begin
   if o1 = o2 then
     return tstzmultirange(tstzrange((lower(p_wall) - o1) at time zone 'UTC', (upper(p_wall) - o1) at time zone 'UTC'));
   end if;
-  while hi - lo > interval '1 second' loop   -- hi becomes the first instant on the new offset
+  while hi - lo > interval '1 microsecond' loop   -- hi becomes exactly the first instant on the new offset
     m := lo + (hi - lo) / 2;
     if (m at time zone p_tz) - (m at time zone 'UTC') = o1 then lo := m; else hi := m; end if;
   end loop;
@@ -102,26 +106,31 @@ end $$;
 -- ---- the instants the business is open, for the hours that start on these local days (F6)
 create or replace function public.zella_open_ranges(p_business uuid, p_from date, p_to date) returns tstzmultirange
 language sql stable security definer set search_path = public as $$
-  with days as (select g::date d from generate_series(p_from, p_to, interval '1 day') g),
+  with zone as (select (select coalesce(b.timezone, 'America/New_York') from public.businesses b where b.id = p_business) z),
+  -- a closure day: closed all day when any closure of it is, else the special hours of every closure of it together
+  -- (the latest opening to the earliest closing; none left is closed). The day after the window too, so the night
+  -- before a closed day stops at its midnight.
   closed as (
-    select d.d, c.opens, c.closes
-      from days d
-      cross join lateral (select c.opens, c.closes from public.business_closures c
-                           where c.business_id = p_business and d.d between c.starts_on and c.ends_on
-                           order by (c.opens is null) desc limit 1) c),
+    select d.d, bool_or(c.opens is null or c.closes is null) full_day, max(c.opens) opens, min(c.closes) closes
+      from (select g::date d from generate_series(p_from, p_to + 1, interval '1 day') g) d
+      join public.business_closures c on c.business_id = p_business and d.d between c.starts_on and c.ends_on
+     group by d.d),
   rows as (
     select d.d, h.opens o, h.closes cl
-      from days d join public.business_hours h on h.business_id = p_business and h.weekday = extract(dow from d.d)::smallint
-     where not exists (select 1 from closed x where x.d = d.d)
-    union all
-    select d, opens, closes from closed where opens is not null and closes is not null and opens <> closes)
-  select coalesce(range_agg(i), '{}'::tstzmultirange)
-    from rows r
-   cross join lateral unnest(public.zella_wall_instants(tsrange(r.d + r.o,
-           case when r.cl >= time '23:59' then (r.d + 1)::timestamp     -- 23:59 is midnight (the 24/7 rows)
-                when r.cl <= r.o then (r.d + 1) + r.cl                  -- past midnight: the next morning
-                else r.d + r.cl end),
-         (select coalesce(b.timezone, 'America/New_York') from public.businesses b where b.id = p_business))) i;
+      from (select g::date d from generate_series(p_from, p_to, interval '1 day') g) d
+      join public.business_hours h on h.business_id = p_business and h.weekday = extract(dow from d.d)::smallint
+     where not exists (select 1 from closed x where x.d = d.d)),
+  special as (
+    select d, opens o, closes cl from closed where d <= p_to and not full_day and opens < closes)
+  -- the weekly hours (overnight rows into the next morning), less every closure day from midnight to midnight, then
+  -- each closure day's special hours
+  select (coalesce((select range_agg(i) from rows r cross join zone cross join lateral unnest(public.zella_wall_instants(tsrange(r.d + r.o,
+             case when r.cl >= time '23:59' then (r.d + 1)::timestamp     -- 23:59 is midnight (the 24/7 rows)
+                  when r.cl <= r.o then (r.d + 1) + r.cl                  -- past midnight: the next morning
+                  else r.d + r.cl end), zone.z)) i), '{}'::tstzmultirange)
+          - coalesce((select range_agg(i) from closed x cross join zone cross join lateral unnest(public.zella_wall_instants(tsrange(x.d::timestamp, (x.d + 1)::timestamp), zone.z)) i), '{}'::tstzmultirange))
+       + coalesce((select range_agg(i) from special sp cross join zone cross join lateral unnest(public.zella_wall_instants(tsrange(sp.d + sp.o,
+             case when sp.cl >= time '23:59' then (sp.d + 1)::timestamp else sp.d + sp.cl end), zone.z)) i), '{}'::tstzmultirange);
 $$;
 
 -- ---- replaced: public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)
@@ -241,6 +250,11 @@ AS $function$
 declare
   v_tz text; v_local timestamp; v_day date; v_clo record; v_open tstzmultirange; v_next timestamptz;
 begin
+  -- server calls only today (execute is granted to service_role), but a signed-in caller must be a member of this
+  -- business, or an active Zella Voice admin inside an audited admin function, before anything is read (TEN-3, SEC-5)
+  if auth.uid() is not null and not public.zella_is_member(p_business_id) and public.zella_admin_role() is null then
+    raise exception 'NOT_ALLOWED';
+  end if;
   select coalesce(timezone, 'America/New_York') into v_tz from public.businesses where id = p_business_id;
   if v_tz is null then return jsonb_build_object('open', true, 'reason', 'no_hours_set'); end if;
   v_local := p_at at time zone v_tz; v_day := v_local::date;

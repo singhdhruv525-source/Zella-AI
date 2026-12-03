@@ -4,7 +4,8 @@
 --   zella_milestone_save, zella_milestone_done   "(due 15 Mar 2027)" -> "(due Mar 15, 2027)" (a calendar date, no zone)
 --   zella_check_business_moments                 "more than on any day since 14 December" -> "since Dec 14, 2026"
 --   zella_stripe_dispute_record                  "Respond by March 20" (UTC) -> "Respond by Mar 20, 2027 at 7:59 PM,
---                                                Los Angeles time" (the business's clock, zella_when_words)
+--                                                Los Angeles time (UTC-07:00)" (the business's clock, zella_when_words,
+--                                                and its offset, so a time in the repeated hour names one instant)
 -- Internal keys (dedupe keys, YYYY-MM-DD stamps) are not text a person reads and stay as they are.
 -- Replaced (each must be exactly the version of production plus the earlier date files, or this file's; else
 -- VERSION_MISMATCH and nothing changes, DB-3). Who: no grant changes. Needs sql/zella_ai_dates.sql. Safe to run twice.
@@ -29,7 +30,7 @@ declare s text;
     ],
     "public.zella_stripe_dispute_record(billing_events,jsonb)": [
         "76437d76896444c4f72afe8a05966ea9",
-        "7f5f98af305748baf3593cd90eef019a"
+        "cc9d9a92323e10167f041f872992e7e0"
     ]
 }';
   added constant jsonb := '{
@@ -221,7 +222,10 @@ begin
     if s.id is not null and s.status not in ('cancelled', 'expired', 'suspended_dispute') then
       update public.subscriptions set metadata = metadata || jsonb_build_object('saved_status', s.status), status = 'suspended_dispute', updated_at = now() where id = s.id;
     end if;
-    perform public.zella_platform_alert('payment_disputed', 'A payment is disputed (chargeback)', 'Respond by ' || coalesce(public.zella_when_words(d.respond_by, public.zella_subject_time_zone(p.business_id, null)), 'the date in Stripe'),
+    perform public.zella_platform_alert('payment_disputed', 'A payment is disputed (chargeback)', 'Respond by ' || coalesce(public.zella_when_words(d.respond_by, public.zella_subject_time_zone(p.business_id, null))
+                                          || ' (UTC' || (select case when x.off < interval '0' then '-' || to_char(-x.off, 'HH24:MI') else '+' || to_char(x.off, 'HH24:MI') end
+                                                         from (select (d.respond_by at time zone z.tz) - (d.respond_by at time zone 'UTC') off
+                                                                 from (select public.zella_subject_time_zone(p.business_id, null) tz) z) x) || ')', 'the date in Stripe'),
                                         'urgent', p.business_id, 'dispute:' || d.stripe_dispute_id);
     insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
     values (p.business_id, 'billing.dispute_opened', 'billing_dispute', d.id, jsonb_build_object('amount_minor', d.amount_minor, 'reason', d.reason));

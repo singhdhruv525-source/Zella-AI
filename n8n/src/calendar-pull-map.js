@@ -27,10 +27,15 @@ if (marker) {
   } catch { return fail(name + '_bad_pagination', false); }
 }
 // The day an all-day event's midnight belongs to, from its UTC time: Tokyo's 15 Mar 2027 is 14 Mar 15:00 UTC. An IANA
-// zone gives the day exactly. A Windows zone name ("Tokyo Standard Time") can't be read here, so the UTC time of day
-// decides: a midnight from UTC-12 to UTC+14 falls between 10:00 UTC the day before and 12:00 UTC the same day, so
-// before 10:00 is the same day, after 12:00 the next; between them only the zones west of UTC-10 keep the same day.
-function allDayDate(utc, zone) {
+// zone gives the day exactly. A Windows zone name ("Tokyo Standard Time") or a custom zone
+// ("tzone://Microsoft/Custom") can't be read here, so the UTC time of day decides: a midnight from UTC-12 to UTC+14
+// falls between 10:00 UTC the day before and 12:00 UTC the same day, so before 10:00 is the same day, after 12:00 the
+// next. From 10:00 to 12:00 it is the same day for the zones west of UTC-10 and the next for those east of UTC+12: the
+// Windows names of those zones are known; for any other, the start takes the earlier day and the end the later one, so
+// the event's real day is always blocked (one more day may be).
+const WEST = /hawai|aleutian|dateline|utc-1[0-2]\b/i;
+const EAST = /new zealand|chatham|fiji|kamchatka|russia time zone 11|tonga|samoa|line islands|norfolk|utc\+1[2-4]\b/i;
+function allDayDate(utc, zone, isEnd) {
   const t = Date.parse(String(utc).slice(0, 19) + 'Z');
   if (!Number.isFinite(t)) return null;
   if (typeof zone === 'string' && zone) {
@@ -40,8 +45,8 @@ function allDayDate(utc, zone) {
     } catch {}
   }
   const tod = ((t % 86400000) + 86400000) % 86400000, H = 3600000;
-  const west = /hawai|aleutian|dateline|utc-1[0-2]/i.test(String(zone || ''));
-  const next = tod > 12 * H || (tod >= 10 * H && !west);
+  const known = String(zone || '');
+  const next = tod > 12 * H ? true : tod < 10 * H ? false : WEST.test(known) ? false : EAST.test(known) ? true : !!isEnd;
   return new Date(t - tod + (next ? 86400000 : 0)).toISOString().slice(0, 10);
 }
 const events = [];
@@ -55,7 +60,7 @@ for (const e of list) {
     // days: the database turns them into the business's own midnights (F4), never UTC ones. Graph moves an all-day
     // event's midnights from the zone it was made in to UTC, so its days are read back in that zone first.
     if (e.isAllDay) {
-      const start = allDayDate(e.start.dateTime, e.originalStartTimeZone), end = allDayDate(e.end.dateTime, e.originalEndTimeZone || e.originalStartTimeZone);
+      const start = allDayDate(e.start.dateTime, e.originalStartTimeZone, false), end = allDayDate(e.end.dateTime, e.originalEndTimeZone || e.originalStartTimeZone, true);
       if (start && end) events.push({ id: e.id, start, end, all_day: true });
     }
     else events.push({ id: e.id, start: e.start.dateTime.slice(0, 19) + 'Z', end: e.end.dateTime.slice(0, 19) + 'Z', all_day: false });
@@ -68,31 +73,42 @@ for (const e of list) {
 }
 const complete = [...state.pages, ...events];
 if (next) return { json: { next_url: next, access_token: tb.access_token, pages: complete, seen: [...state.seen, next], events: null, error: null } };
-// The replacement RPC accepts 500 entries. Merge intervals conservatively when over capacity:
-// joining gaps may block extra time, but never drops a busy interval.
+// The replacement RPC accepts 500 entries. Over that, intervals are merged: first exactly, then, only if still over,
+// conservatively (joining gaps may block extra time, but never drops a busy interval).
 let blocks = complete;
-if (blocks.length > 500) {
-  // an all-day event's days, widened to cover them in any zone (UTC+14 to UTC-12): joining may block extra time,
-  // never less than the business's own day
-  const DAY_EARLY = 14 * 3600000, DAY_LATE = 12 * 3600000;
-  blocks = blocks.map((e) => (e.all_day
-    ? { ...e, s: Date.parse(e.start.slice(0, 10) + 'T00:00:00Z') - DAY_EARLY, t: Date.parse(e.end.slice(0, 10) + 'T00:00:00Z') + DAY_LATE }
-    : { ...e, s: Date.parse(e.start), t: Date.parse(e.end) }));
-  if (blocks.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
-  blocks.sort((a, b) => a.s - b.s);
+// Merge sorted [s, t] intervals that touch or overlap.
+const mergeAll = (list) => {
   const merged = [];
-  for (const e of blocks) {
+  for (const e of [...list].sort((a, b) => a.s - b.s)) {
     const last = merged[merged.length - 1];
     if (last && e.s <= last.t) last.t = Math.max(last.t, e.t);
     else merged.push({ s: e.s, t: e.t });
   }
-  const joins = new Set(merged.slice(1).map((e, i) => ({ i, gap: e.s - merged[i].t }))
-    .sort((a, b) => a.gap - b.gap).slice(0, Math.max(0, merged.length - 500)).map((e) => e.i));
-  const compact = [];
-  for (let i = 0; i < merged.length; i++) {
-    if (i && joins.has(i - 1)) compact[compact.length - 1].t = merged[i].t;
-    else compact.push({ ...merged[i] });
+  return merged;
+};
+const asUnion = (list) => list.map((e, i) => ({ id: 'zella-busy-union-' + i, start: new Date(e.s).toISOString(), end: new Date(e.t).toISOString(), all_day: false }));
+if (blocks.length > 500) {
+  const timed = blocks.filter((e) => !e.all_day).map((e) => ({ s: Date.parse(e.start), t: Date.parse(e.end) }));
+  if (timed.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
+  const days = blocks.filter((e) => e.all_day);
+  const timedMerged = mergeAll(timed);
+  // the timed events merged exactly, and the all-day events as their days (the business's own midnights), when that fits
+  if (timedMerged.length + days.length <= 500) blocks = [...days, ...asUnion(timedMerged)];
+  else {
+    // else conservatively: an all-day event's days, widened to cover them in any zone (UTC+14 to UTC-12), and the
+    // smallest gaps joined; joining may block extra time, never less than the business's own day
+    const DAY_EARLY = 14 * 3600000, DAY_LATE = 12 * 3600000;
+    const wide = days.map((e) => ({ s: Date.parse(e.start.slice(0, 10) + 'T00:00:00Z') - DAY_EARLY, t: Date.parse(e.end.slice(0, 10) + 'T00:00:00Z') + DAY_LATE }));
+    if (wide.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
+    const merged = mergeAll([...wide, ...timed]);
+    const joins = new Set(merged.slice(1).map((e, i) => ({ i, gap: e.s - merged[i].t }))
+      .sort((a, b) => a.gap - b.gap).slice(0, Math.max(0, merged.length - 500)).map((e) => e.i));
+    const compact = [];
+    for (let i = 0; i < merged.length; i++) {
+      if (i && joins.has(i - 1)) compact[compact.length - 1].t = merged[i].t;
+      else compact.push({ ...merged[i] });
+    }
+    blocks = asUnion(compact);
   }
-  blocks = compact.map((e, i) => ({ id: 'zella-busy-union-' + i, start: new Date(e.s).toISOString(), end: new Date(e.t).toISOString(), all_day: false }));
 }
 return { json: { events: { p_connection_id: plan.connection_id, p_events: blocks }, error: null } };

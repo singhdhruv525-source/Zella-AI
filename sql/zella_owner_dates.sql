@@ -14,7 +14,13 @@
 --                               found more than one possible match" (NN-12)
 --   zella_add_lead_note         "Dec 1, 2026 at 9:05 PM, Los Angeles time, Kim: ..." (was "2026-12-02 05:05 UTC, ...")
 --   zella_report_build, zella_post_team_summaries, zella_table_board   a local day ends at the next local midnight
---   zella_order_lookup_report   grouped by the business's own date
+--   zella_order_lookup_report   grouped by the business's own date (its zone read once per call); the window is the
+--                               last p_days times 24 hours, so a session zone with daylight saving no longer moves it
+--                               (production's UTC sessions already count it so; calendar days are an owner choice)
+--   zella_post_team_summaries   each business's zone through zella_subject_time_zone, so one stored zone Postgres
+--                               doesn't know falls back instead of stopping every business's summary
+--   zella_table_board           the reservations list ends at the next local midnight; a table's state still looks 30
+--                               minutes ahead across it (a 12:10 AM booking reads Reserved at 11:50 PM)
 -- Every zone through zella_subject_time_zone (the one lookup). Notes already stamped keep their text (DB-5).
 -- Who: no grant changes. Needs sql/zella_ai_dates.sql. Safe to run twice. Verify: zella_report_build on 7 Nov 2027
 -- counts a 23:30 visit. Needs the owner's approval before it is applied to production (NN-4).
@@ -42,15 +48,15 @@ declare s text;
     ],
     "public.zella_post_team_summaries()": [
         "4cf5f193c0f98f306e06656f3383e652",
-        "61ab4754b40797492dffa57e7e286a2a"
+        "bd7caec0580347a594bf56df05743e11"
     ],
     "public.zella_table_board(uuid,timestamp with time zone)": [
         "98ec8c26e251f06aba16b3484a3a0610",
-        "b14b13ffccd1748d255d50c36ba4890f"
+        "40946857c17b4b6f1a9fe101a909519f"
     ],
     "public.zella_order_lookup_report(uuid,integer)": [
         "880e3e75b6ae9c54810ab2441e22ca1e",
-        "f8d03bc14c350b5bae1659500ddcd389"
+        "1d372489fc0ba40c9657249ac90b089e"
     ]
 }';
   added constant jsonb := '{
@@ -224,7 +230,7 @@ AS $function$
 declare m record; v_hour integer := coalesce(nullif(public.zella_setting('team_summary_hour', '8'::jsonb) #>> '{}', '')::integer, 8);
         v_start timestamptz; v_end timestamptz; a integer; c integer; e integer; v_first timestamptz; v_n integer := 0; v_body text;
 begin
-  for m in select bm.business_id, bm.user_id, coalesce(b.timezone, 'America/New_York') tz from public.business_members bm
+  for m in select bm.business_id, bm.user_id, public.zella_subject_time_zone(bm.business_id, null) tz from public.business_members bm
             join public.businesses b on b.id = bm.business_id and b.suspended_at is null and b.cancelled_at is null
            where bm.status = 'active' and bm.role in ('owner', 'admin', 'manager', 'staff') and (bm.away_until is null or bm.away_until < now()) loop
     continue when extract(hour from (now() at time zone m.tz))::integer <> v_hour;
@@ -252,16 +258,17 @@ CREATE OR REPLACE FUNCTION public.zella_table_board(p_business_id uuid, p_at tim
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_tz text; v_day_start timestamptz; v_day_end timestamptz; v_tables jsonb; v_res jsonb; v_wait jsonb;
+declare v_tz text; v_day_start timestamptz; v_day_end timestamptz; v_live_end timestamptz; v_tables jsonb; v_res jsonb; v_wait jsonb;
 begin
   if not exists (select 1 from business_members m where m.business_id = p_business_id and m.user_id = auth.uid() and m.status = 'active') then raise exception 'NOT_ALLOWED'; end if;
   select coalesce(nullif(timezone, ''), 'America/New_York') into v_tz from businesses where id = p_business_id;
   v_day_start := ((p_at at time zone v_tz)::date)::timestamp at time zone v_tz;
   v_day_end := ((p_at at time zone v_tz)::date + 1)::timestamp at time zone v_tz;   -- the next local midnight (F18)
+  v_live_end := greatest(v_day_end, p_at + interval '30 minutes');   -- a table's state looks 30 minutes ahead, past midnight too
   with res as (
     select a.*, nullif(trim(concat_ws(' ', c.first_name, c.last_name)), '') guest, c.phone guest_phone
       from appointments a left join customers c on c.id = a.customer_id
-     where a.business_id = p_business_id and a.start_time < v_day_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')
+     where a.business_id = p_business_id and a.start_time < v_live_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')
   ),
   t as (
     select x.*,
@@ -317,13 +324,15 @@ CREATE OR REPLACE FUNCTION public.zella_order_lookup_report(p_business_id uuid, 
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+declare v_tz text;
 begin
   if auth.role() <> 'service_role' and not exists (select 1 from public.business_members m where m.business_id = p_business_id
        and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin')) then
     raise exception 'NOT_ALLOWED';
   end if;
+  v_tz := public.zella_subject_time_zone(p_business_id, null);   -- once per call
   return coalesce((select jsonb_agg(d order by d ->> 'day' desc) from (
-    select jsonb_build_object('day', (created_at at time zone public.zella_subject_time_zone(p_business_id, null))::date,   -- the business's date (F19)
+    select jsonb_build_object('day', (created_at at time zone v_tz)::date,   -- the business's date (F19)
       'given_two_factor', count(*) filter (where result_status = 'found_two_factor'),
       'given_one_factor', count(*) filter (where result_status in ('found_one_factor', 'found_caller_id', 'found_email')),
       'given_recipient', count(*) filter (where result_status = 'found_recipient'),
@@ -332,8 +341,8 @@ begin
       'stopped_by_limit', count(*) filter (where result_status = 'limited'),
       'store_problem', count(*) filter (where result_status in ('store_error', 'store_unauthorized'))) d
       from public.ai_tool_calls where business_id = p_business_id and tool = 'lookup_order'
-       and created_at > now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 366))
-     group by (created_at at time zone public.zella_subject_time_zone(p_business_id, null))::date) x), '[]'::jsonb);
+       and created_at > now() - make_interval(hours => 24 * least(greatest(coalesce(p_days, 30), 1), 366))   -- elapsed hours: no session zone
+     group by (created_at at time zone v_tz)::date) x), '[]'::jsonb);
 end $function$;
 
 

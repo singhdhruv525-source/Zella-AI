@@ -29,7 +29,7 @@ import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
-import { setScreenZone, setViewerZone } from "./lib/time";
+import { applyProfileZone, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
 import { STAGE_OPTIONS } from "./businessList";
@@ -166,8 +166,12 @@ export default function OwnerDashboard({ onSignOut }) {
   useEffect(() => {
     if (!authorized) return undefined;
     let live = true;
+    // an earlier account's zone (module state survives signing out) is dropped: the device's until this profile loads,
+    // and a zone saved while the request is out is newer than its answer (display only, nothing stored changes)
     setScreenZone(null);
-    supabase.rpc("zella_my_profile").then(({ data }) => { if (live && data) setViewerZone(data.display_timezone); });
+    setViewerZone(null);
+    const asked = viewerRevision();
+    supabase.rpc("zella_my_profile").then(({ data }) => { if (live && data) applyProfileZone(asked, data.display_timezone); });
     return () => { live = false; };
   }, [authorized]);
 

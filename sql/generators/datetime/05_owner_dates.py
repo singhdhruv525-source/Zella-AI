@@ -16,7 +16,13 @@ HEADER = r"""
 --                               found more than one possible match" (NN-12)
 --   zella_add_lead_note         "Dec 1, 2026 at 9:05 PM, Los Angeles time, Kim: ..." (was "2026-12-02 05:05 UTC, ...")
 --   zella_report_build, zella_post_team_summaries, zella_table_board   a local day ends at the next local midnight
---   zella_order_lookup_report   grouped by the business's own date
+--   zella_order_lookup_report   grouped by the business's own date (its zone read once per call); the window is the
+--                               last p_days times 24 hours, so a session zone with daylight saving no longer moves it
+--                               (production's UTC sessions already count it so; calendar days are an owner choice)
+--   zella_post_team_summaries   each business's zone through zella_subject_time_zone, so one stored zone Postgres
+--                               doesn't know falls back instead of stopping every business's summary
+--   zella_table_board           the reservations list ends at the next local midnight; a table's state still looks 30
+--                               minutes ahead across it (a 12:10 AM booking reads Reserved at 11:50 PM)
 -- Every zone through zella_subject_time_zone (the one lookup). Notes already stamped keep their text (DB-5).
 -- Who: no grant changes. Needs sql/zella_ai_dates.sql. Safe to run twice. Verify: zella_report_build on 7 Nov 2027
 -- counts a 23:30 visit. Needs the owner's approval before it is applied to production (NN-4).
@@ -43,18 +49,33 @@ REPLACED = [
          "and a.start_time >= v_day_start and a.start_time < (date_trunc('day', p_now at time zone v_tz) + interval '1 day') at time zone v_tz   -- the next local midnight (F18)"),
     ]),
     ('public.zella_post_team_summaries()', [
+        # a stored zone Postgres doesn't know (from before the zone check) falls back like everywhere else, instead of
+        # stopping every business's summary in the run
+        ("  for m in select bm.business_id, bm.user_id, coalesce(b.timezone, 'America/New_York') tz from public.business_members bm",
+         "  for m in select bm.business_id, bm.user_id, public.zella_subject_time_zone(bm.business_id, null) tz from public.business_members bm"),
         ("    v_end := v_start + interval '1 day';",
          "    v_end := (date_trunc('day', now() at time zone m.tz) + interval '1 day') at time zone m.tz;   -- the next local midnight: 23 or 25 hours (F18)"),
     ]),
     ('public.zella_table_board(uuid,timestamp with time zone)', [
+        ("declare v_tz text; v_day_start timestamptz; v_day_end timestamptz;",
+         "declare v_tz text; v_day_start timestamptz; v_day_end timestamptz; v_live_end timestamptz;"),
         ("  v_day_end := v_day_start + interval '1 day';",
-         "  v_day_end := ((p_at at time zone v_tz)::date + 1)::timestamp at time zone v_tz;   -- the next local midnight (F18)"),
+         "  v_day_end := ((p_at at time zone v_tz)::date + 1)::timestamp at time zone v_tz;   -- the next local midnight (F18)\n"
+         "  v_live_end := greatest(v_day_end, p_at + interval '30 minutes');   -- a table's state looks 30 minutes ahead, past midnight too"),
+        ("     where a.business_id = p_business_id and a.start_time < v_day_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')\n  ),",
+         "     where a.business_id = p_business_id and a.start_time < v_live_end and a.end_time > v_day_start and a.status in ('scheduled', 'confirmed', 'completed', 'no_show')\n  ),"),
     ]),
     ('public.zella_order_lookup_report(uuid,integer)', [
+        ("AS $function$\nbegin\n", "AS $function$\ndeclare v_tz text;\nbegin\n"),
+        ("    raise exception 'NOT_ALLOWED';\n  end if;\n",
+         "    raise exception 'NOT_ALLOWED';\n  end if;\n  v_tz := public.zella_subject_time_zone(p_business_id, null);   -- once per call\n"),
         ("    select jsonb_build_object('day', created_at::date,",
-         "    select jsonb_build_object('day', (created_at at time zone public.zella_subject_time_zone(p_business_id, null))::date,   -- the business's date (F19)"),
+         "    select jsonb_build_object('day', (created_at at time zone v_tz)::date,   -- the business's date (F19)"),
+        # the last p_days times 24 hours, as production's UTC sessions count it, whatever the session's zone
+        ("       and created_at > now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 366))",
+         "       and created_at > now() - make_interval(hours => 24 * least(greatest(coalesce(p_days, 30), 1), 366))   -- elapsed hours: no session zone"),
         ("     group by created_at::date) x)",
-         "     group by (created_at at time zone public.zella_subject_time_zone(p_business_id, null))::date) x)"),
+         "     group by (created_at at time zone v_tz)::date) x)"),
     ]),
 ]
 ROLLBACK_HEADER = r"""

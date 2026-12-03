@@ -34,7 +34,7 @@ declare s text;
     ],
     "public.zella_ai_booking(text,uuid,text,jsonb)": [
         "3241f334d1adcdbad549a465e3c57e6e",
-        "1dc1ce8c15c4698fee1c9097d039aa63"
+        "067d813794dc0d538f54742ce2f8daaf"
     ],
     "public.zella_ai_manage_booking(text,uuid,text,jsonb)": [
         "4e44bde81572948e1df7dc516f1c8e14",
@@ -152,11 +152,13 @@ begin
     end if;
     if p_action = 'availability' and v_party > public.zella_max_party_ai(v_biz) then
       -- no slots to copy, so start is the asked day's time with that day's offset (F5); a day the clock changes on
-      -- has no single offset, so a message instead
+      -- has no single offset, so a message instead: the offset differs between this midnight and the next, or this
+      -- midnight doesn't exist (Santiago springs forward from 00:00 to 01:00, so both samples read the new offset)
       begin v_day := nullif(v_args ->> 'date', '')::date; exception when others then v_day := null; end;
       v_day := greatest(coalesce(v_day, (now() at time zone v_tz)::date), (now() at time zone v_tz)::date);
       v_off := ((v_day::timestamp at time zone v_tz) at time zone v_tz) - ((v_day::timestamp at time zone v_tz) at time zone 'UTC');
-      if v_off is distinct from ((((v_day + 1)::timestamp at time zone v_tz) at time zone v_tz) - (((v_day + 1)::timestamp at time zone v_tz) at time zone 'UTC')) then
+      if v_off is distinct from ((((v_day + 1)::timestamp at time zone v_tz) at time zone v_tz) - (((v_day + 1)::timestamp at time zone v_tz) at time zone 'UTC'))
+         or (v_day::timestamp at time zone v_tz) at time zone v_tz <> v_day::timestamp then
         return jsonb_build_object('ok', true, 'status', 'large_party', 'slots', '[]'::jsonb, 'say',
           'Parties of more than ' || public.zella_max_party_ai(v_biz) || ' are arranged by the team. The clock changes on ' || public.zella_local_words(v_day::timestamp, v_tz, false)
           || ', so take a message with the preferred time, the name and a phone number for the team instead of booking. Do not say it is booked.');

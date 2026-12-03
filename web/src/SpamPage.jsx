@@ -6,7 +6,8 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { Empty, Notice, PageHead, friendly, loadPeople, orThrow } from "./BusinessShared";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
-import { daysBackStart } from "./lib/time";
+import { daysBackStart, zoneMidnight } from "./lib/time";
+import { useZoneDay } from "./lib/useZoneDay";
 import { formatMonthDay } from "./lib/format";
 import { useRoster } from "./BusinessLeads";
 import { timeAgoLabel } from "./businessTime";
@@ -37,8 +38,9 @@ export default function SpamPage({ workspace, onNotice, onOpenPerson }) {
   const [overview, setOverview] = useState({ loading: true });
   const [setup, setSetup] = useState(null);
   const [setupError, setSetupError] = useState("");
-  // "today" and "the last N days" start at the business's midnight, whoever is looking (F15)
-  const from = useMemo(() => daysBackStart(range, workspace.timezone), [range, workspace.timezone]);
+  // "today" and "the last N days" start at the business's midnight, whoever is looking (F15), and move on at the next one
+  const today = useZoneDay(workspace.timezone);
+  const from = useMemo(() => daysBackStart(range, workspace.timezone, zoneMidnight(today, workspace.timezone)), [range, workspace.timezone, today]);
 
   const loadOverview = useCallback(async () => {
     setOverview((o) => ({ ...o, loading: true }));

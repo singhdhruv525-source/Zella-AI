@@ -86,7 +86,7 @@ export default function AuditLogs({ onOpenBusiness }) {
   const request = useRef(0);
   const load = useCallback(async (before) => {
     const id = ++request.current;
-    const forKey = JSON.stringify([auditQuery(filters), zone()]);
+    const forKey = key;   // these filters and this zone (rebuilt when either changes)
     setLoading(true);
     setError("");
     try {
@@ -108,7 +108,7 @@ export default function AuditLogs({ onOpenBusiness }) {
     } finally {
       if (id === request.current) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, key]);   // key holds the zone: its day bounds are rebuilt when the profile's zone loads or changes
 
   useEffect(() => {
     load(null);

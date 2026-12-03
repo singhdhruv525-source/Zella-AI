@@ -9,7 +9,7 @@ declare s text;
     "public.zella_milestone_save(uuid,uuid,text,date,text,uuid,text)": "37ade4e67006e984d387d157235f0f72",
     "public.zella_milestone_done(uuid,boolean,date)": "3305b5ceec651630416ccdaf2b996917",
     "public.zella_check_business_moments(timestamp with time zone)": "0132af980dcbffe1113dba0e491b4ea3",
-    "public.zella_stripe_dispute_record(billing_events,jsonb)": "7f5f98af305748baf3593cd90eef019a"
+    "public.zella_stripe_dispute_record(billing_events,jsonb)": "cc9d9a92323e10167f041f872992e7e0"
 }';
   added constant jsonb := '{
 

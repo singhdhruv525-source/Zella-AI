@@ -143,19 +143,24 @@ export function Maintenance({ me }) {
   return <LoadState state={state}>{(d) => <MaintenanceForm initial={d.maintenance} allowed={allowed} reload={state.reload} />}</LoadState>;
 }
 
-// datetime-local fields on the viewer's own clock (their profile's zone, else the device's; AA23), named in the hint
-const localInput = (v) => toZoneInput(v, viewerZone());
-const fromLocal = (v) => (v ? fromZoneInput(v, viewerZone()) : null);
-const yourClock = () => `In your time zone, ${zoneName(viewerZone())}.`;
+// datetime-local fields on the viewer's own clock (their profile's zone, else the device's; AA23), named in the hint.
+// Each editor keeps the zone its fields were filled in (viewerZone() when it opened), so a profile zone that loads
+// later never moves what is saved away from what the fields show.
+const localInput = (v, zone) => toZoneInput(v, zone);
+const fromLocal = (v, zone) => (v ? fromZoneInput(v, zone) : null);
+const yourClock = (zone) => `In your time zone, ${zoneName(zone)}.`;
 
 function MaintenanceForm({ initial, allowed, reload }) {
-  const [draft, setDraft] = useState({ message: initial.message ?? "", starts: localInput(initial.starts_at), ends: localInput(initial.ends_at) });
+  const [draft, setDraft] = useState(() => {
+    const zone = viewerZone();
+    return { zone, message: initial.message ?? "", starts: localInput(initial.starts_at, zone), ends: localInput(initial.ends_at, zone) };
+  });
   const [confirm, setConfirm] = useState(null);
   const active = Boolean(initial.active) && (!initial.ends_at || new Date(initial.ends_at) > new Date());
   const now = active && (!initial.starts_at || new Date(initial.starts_at) <= new Date());
   const save = (on) => async (reason) => {
-    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocal(draft.starts),
-      endsAt: fromLocal(draft.ends), reason });
+    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocal(draft.starts, draft.zone),
+      endsAt: fromLocal(draft.ends, draft.zone), reason });
     reload();
   };
   return (
@@ -169,8 +174,8 @@ function MaintenanceForm({ initial, allowed, reload }) {
         <fieldset disabled={!allowed} style={{ border: 0, padding: 0, margin: 0 }}>
           <div className="zs-grid">
             <Field label="Message people will see" full><textarea rows={2} maxLength={300} value={draft.message} onChange={(e) => setDraft({ ...draft, message: e.target.value })} placeholder="Zella Voice will be unavailable from 10 PM to 11 PM ET for an upgrade." /></Field>
-            <Field label="Starts" hint={`Empty: now. ${yourClock()}`}><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
-            <Field label="Ends" hint={`Empty: until you turn it off. ${yourClock()}`}><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
+            <Field label="Starts" hint={`Empty: now. ${yourClock(draft.zone)}`}><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
+            <Field label="Ends" hint={`Empty: until you turn it off. ${yourClock(draft.zone)}`}><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
           </div>
         </fieldset>
         {allowed && (
@@ -762,7 +767,7 @@ export function VoiceCosts({ me }) {
   return (
     <>
       <Card title="Pricing inputs" sub="Each change is a new version from its effective date; earlier calls keep the price that applied then."
-        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setAdd({ provider: "vapi", unitCost: "", currency: "USD", incrementSeconds: 60, effectiveFrom: "", note: "" })}>Add a price</button>}>
+        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setAdd({ zone: viewerZone(), provider: "vapi", unitCost: "", currency: "USD", incrementSeconds: 60, effectiveFrom: "", note: "" })}>Add a price</button>}>
         <LoadState state={state}>{(d) => (
           <Table rows={d.rows} empty="No prices entered. Voice costs can't be estimated until you add the providers' per minute prices." columns={[
             ["Provider", (r) => words(r.provider)], ["Per minute", (r) => money(r.unit_cost, r.currency)], ["Billed per", (r) => `${r.billing_increment_seconds} s`],
@@ -771,14 +776,15 @@ export function VoiceCosts({ me }) {
         )}</LoadState>
       </Card>
       {add && <Confirm title="Add a price" confirmLabel="Add" onClose={() => setAdd(null)} onConfirm={async () => {
-        await call("voice_pricing_add", { ...add, effectiveFrom: fromLocal(add.effectiveFrom) }); state.reload();
+        const { zone, ...rest } = add;
+        await call("voice_pricing_add", { ...rest, effectiveFrom: fromLocal(rest.effectiveFrom, zone) }); state.reload();
       }}>
         <div className="zs-grid">
           <Field label="Provider"><select value={add.provider} onChange={(e) => setAdd({ ...add, provider: e.target.value })}>{["vapi", "telnyx", "twilio", "llm", "other"].map((p) => <option key={p} value={p}>{words(p)}</option>)}</select></Field>
           <Field label="Price per minute"><input inputMode="decimal" value={add.unitCost} onChange={(e) => setAdd({ ...add, unitCost: e.target.value })} placeholder="0.05" /></Field>
           <Field label="Currency"><select value={add.currency} onChange={(e) => setAdd({ ...add, currency: e.target.value })}>{["USD", "CAD", "GBP", "EUR", "AUD"].map((c) => <option key={c}>{c}</option>)}</select></Field>
           <Field label="Billed in steps of (seconds)"><input inputMode="numeric" value={add.incrementSeconds} onChange={(e) => setAdd({ ...add, incrementSeconds: e.target.value })} /></Field>
-          <Field label="Effective from" hint={`Empty: now. ${yourClock()}`}><input type="datetime-local" value={add.effectiveFrom} onChange={(e) => setAdd({ ...add, effectiveFrom: e.target.value })} /></Field>
+          <Field label="Effective from" hint={`Empty: now. ${yourClock(add.zone)}`}><input type="datetime-local" value={add.effectiveFrom} onChange={(e) => setAdd({ ...add, effectiveFrom: e.target.value })} /></Field>
           <Field label="Note"><input value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} placeholder="From the provider's pricing page" /></Field>
         </div>
       </Confirm>}
@@ -1215,12 +1221,12 @@ export function LegalDocuments({ me }) {
   return (
     <>
       <Card title="Documents" sub="Draft and edit here. Publishing needs a review step; businesses are never marked as having accepted anything automatically."
-        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ kind: "terms", version: "1.0", title: "Terms of Service", body: "", requiresAcceptance: true, effectiveAt: "" })}>New draft</button>}>
+        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ zone: viewerZone(), kind: "terms", version: "1.0", title: "Terms of Service", body: "", requiresAcceptance: true, effectiveAt: "" })}>New draft</button>}>
         <LoadState state={state}>{(d) => (
           <Table rows={d.docs} empty="No documents yet." columns={[["Document", (x) => LEGAL_LABELS[x.kind]], ["Version", (x) => x.version], ["Title", (x) => x.title],
             ["Status", (x) => <Pill tone={x.status === "published" ? "success" : x.status === "in_review" ? "warning" : ""}>{words(x.status)}</Pill>], ["Effective", (x) => when(x.effective_at)],
             ["Acceptances", (x) => (x.requires_acceptance ? x.acceptances : "Not required")],
-            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => setEdit({ id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at) })}>Edit</button>]]} />
+            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => { const zone = viewerZone(); setEdit({ zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone) }); }}>Edit</button>]]} />
         )}</LoadState>
       </Card>
       {edit && <LegalEditor edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
@@ -1237,7 +1243,7 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <Field label="Document"><select value={v.kind} onChange={(e) => form.setValues({ ...v, kind: e.target.value, title: LEGAL_LABELS[e.target.value] })} disabled={Boolean(edit.id)}>{Object.entries(LEGAL_LABELS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         <Field label="Version"><input value={v.version} onChange={form.set("version")} disabled={Boolean(edit.id)} /></Field>
         <Field label="Title"><input value={v.title} onChange={form.set("title")} /></Field>
-        <Field label="Effective date" hint={yourClock()}><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
+        <Field label="Effective date" hint={yourClock(edit.zone)}><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
         <label className="zs-check full"><input type="checkbox" checked={v.requiresAcceptance} onChange={form.set("requiresAcceptance")} /><span>Business owners must accept this version</span></label>
         <Field label="Text" full><textarea rows={14} value={v.body} onChange={form.set("body")} /></Field>
       </div>
@@ -1245,7 +1251,8 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <span className="zs-savebar-state">{form.status.error && <span className="zs-error-text">{form.status.error}</span>}</span>
         <button type="button" className="zs-btn" onClick={() => { form.cancel(); onClose(); }}>Cancel</button>
         <button type="button" className="zs-btn primary" disabled={form.busy} onClick={() => form.save(async (x) => {
-          await call("legal_save", { ...x, effectiveAt: fromLocal(x.effectiveAt) });
+          const { zone, ...rest } = x;
+          await call("legal_save", { ...rest, effectiveAt: fromLocal(rest.effectiveAt, zone) });
           onSaved();
         })}>{form.busy ? "Saving…" : "Save draft"}</button>
       </div>

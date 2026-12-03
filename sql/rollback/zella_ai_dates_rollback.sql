@@ -15,7 +15,7 @@ do $$
 declare s text;
   replaced constant jsonb := '{
     "public.zella_brain_prompt(uuid)": "6aac0e92976d52543935ef60d43b52fe",
-    "public.zella_ai_booking(text,uuid,text,jsonb)": "1dc1ce8c15c4698fee1c9097d039aa63",
+    "public.zella_ai_booking(text,uuid,text,jsonb)": "067d813794dc0d538f54742ce2f8daaf",
     "public.zella_ai_manage_booking(text,uuid,text,jsonb)": "995a3e78d1ab4e1fa88f2cd1566d5f94"
 }';
   added constant jsonb := '{

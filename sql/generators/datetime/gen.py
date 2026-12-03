@@ -5,12 +5,13 @@ Each migration replaces whole functions, exactly as the version guard expects (D
 function bodies are read from an ISOLATED database that holds production's state plus the pending time zone migrations
 (sql/zella_customer_timezone, zella_reminder_times, zella_usage_month, zella_contact_window, zella_business_clock) and
 the earlier files of this list; each edit is an exact text replacement that must match once. The md5 of every function
-before and after is measured by applying the new bodies to a throwaway copy, so the guard and the rollback carry real
-values. Isolated server only (QA-1).
+before and after is measured by applying the new bodies to a throwaway copy (zdt_gen_tmp_<pid>_<random>, one per run,
+dropped when the measuring ends, also on failure), so the guard and the rollback carry real values. Isolated server
+only (QA-1). Test: python3 tests/datetime/gen_test.py (no database).
 
   python3 sql/generators/datetime/gen.py <base database>     writes sql/<name>.sql and sql/rollback/<name>_rollback.sql
 """
-import importlib.util, os, re, subprocess, sys
+import importlib.util, os, re, secrets, subprocess, sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 HOST, PORT = '/var/lib/postgresql/zella-sec', '55433'
@@ -36,12 +37,20 @@ def md5(db, sig):
     return psql(db, f"select md5(pg_get_functiondef(to_regprocedure('{sig}')))").strip()
 
 
+SCRATCH = 'zdt_gen_tmp'
+
+
 def recreate(src, dst):
     if src == dst:
         raise SystemExit(f'{src} is both the base and the scratch copy; pick another base database')
     psql('postgres', f"select pg_terminate_backend(pid) from pg_stat_activity where datname in ('{src}', '{dst}') and pid <> pg_backend_pid()")
     psql('postgres', f'drop database if exists "{dst}"')
     psql('postgres', f'create database "{dst}" template "{src}"')
+
+
+def drop_scratch(name):
+    psql('postgres', f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}' and pid <> pg_backend_pid()", check=False)
+    psql('postgres', f'drop database if exists "{name}"', check=False)
 
 
 def edit(text, edits, sig):
@@ -61,15 +70,19 @@ def body(d):
 
 def build(spec, base):
     name = spec.NAME
-    tmp = 'zdt_gen_tmp'
+    # this run's own throwaway copy (two runs on the same server never measure each other's), dropped however it ends
+    tmp = f'{SCRATCH}_{os.getpid()}_{secrets.token_hex(4)}'
     befores = {s: fdef(base, s) for s, _ in spec.REPLACED}
     afters = {s: edit(befores[s], e, s) for s, e in spec.REPLACED}
-    # measure: apply to a throwaway copy without the guard
-    recreate(base, tmp)
-    psql(tmp, 'begin; ' + spec.ADDED + '\n' + '\n'.join(body(afters[s]) for s, _ in spec.REPLACED) + '\n' + spec.AFTER + '\ncommit;')
-    before_md5 = {s: md5(base, s) for s, _ in spec.REPLACED}
-    after_md5 = {s: md5(tmp, s) for s, _ in spec.REPLACED}
-    added_md5 = {s: md5(tmp, s) for s in spec.ADDED_SIGS}
+    # measure: apply to the throwaway copy without the guard
+    try:
+        recreate(base, tmp)
+        psql(tmp, 'begin; ' + spec.ADDED + '\n' + '\n'.join(body(afters[s]) for s, _ in spec.REPLACED) + '\n' + spec.AFTER + '\ncommit;')
+        before_md5 = {s: md5(base, s) for s, _ in spec.REPLACED}
+        after_md5 = {s: md5(tmp, s) for s, _ in spec.REPLACED}
+        added_md5 = {s: md5(tmp, s) for s in spec.ADDED_SIGS}
+    finally:
+        drop_scratch(tmp)
     for s in before_md5:
         if before_md5[s] == after_md5[s]:
             raise SystemExit(f'{s}: the edit changed nothing')
@@ -137,7 +150,6 @@ end $$;
     open(os.path.join(REPO, 'sql', 'rollback', name + '_rollback.sql'), 'w').write('\n'.join(rparts))
     # advance the base: the real file, with its guard
     psql(base, file=os.path.join(REPO, 'sql', name + '.sql'))
-    psql('postgres', f'drop database if exists "{tmp}"')
     print(f'{name}: {len(spec.REPLACED)} replaced, {len(spec.ADDED_SIGS)} added')
 
 
@@ -155,8 +167,8 @@ if __name__ == '__main__':
     base = sys.argv[1]
     if not re.match(r'^z[a-z0-9_]{1,40}$', base) or base.startswith('zella_ui'):
         raise SystemExit('a test database name (z..., lower case) only')
-    if base == 'zdt_gen_tmp':
-        raise SystemExit('zdt_gen_tmp is the scratch copy; pick another base database')
+    if base.startswith(SCRATCH):
+        raise SystemExit(f'{SCRATCH}_... names are the scratch copies; pick another base database')
     here = os.path.dirname(os.path.abspath(__file__))
     only = sys.argv[2:]
     for f in sorted(os.listdir(here)):

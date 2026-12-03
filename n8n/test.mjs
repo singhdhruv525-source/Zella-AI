@@ -758,6 +758,17 @@ test('calendar: an all-day event is sent as its days, never as UTC midnights; th
   const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
   assert.ok(blocks.some((b) => Date.parse(b.start) <= Date.parse('2027-03-14T10:00:00Z') && Date.parse(b.end) >= Date.parse('2027-03-16T12:00:00Z')), 'Honolulu and Kiritimati days covered');
 });
+test('calendar: over 500 events, an all-day event keeps its exact days when the timed events merge small enough', () => {
+  // 600 overlapping hour-long events (each starts 5 minutes after the last) merge into one interval: 1 all-day + 1 fits
+  const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i,
+    start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000 + 3600000).toISOString() } }))];
+  const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
+  assert.deepEqual(blocks.filter((b) => b.all_day), [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }], 'the business\'s own day, not a widened one');
+  assert.deepEqual(blocks.filter((b) => !b.all_day).map((b) => [b.start, b.end]), [['2027-04-01T00:00:00.000Z', new Date(Date.UTC(2027, 3, 1) + 599 * 300000 + 3600000).toISOString()]]);
+  // a bad timed event still fails the import, as before
+  const bad = [...many, { id: 'bad', start: { dateTime: 'not a time' }, end: { dateTime: '2027-04-02T00:00:00Z' } }];
+  assert.equal(cpMap(cpPlan(CPC), { statusCode: 200, body: { items: bad } }).error.p_error, 'google_bad_event_time');
+});
 test('calendar: a failed refresh keeps the old busy times and reports a short reason; lost access is fatal', () => {
   const p = cpPlan(CPC);
   const a = cpMap(p, { statusCode: 500, body: {} }); assert.equal(a.events, null); assert.equal(a.error.p_error, 'google_500'); assert.equal(a.error.p_fatal, false);
@@ -844,6 +855,35 @@ test('outlook: an all-day event keeps its own days, read back from the zone it w
   ]).map((e) => [e.id, e.start, e.end]), [
     ['tokyo', '2027-03-15', '2027-03-16'], ['tokyo-win', '2027-03-15', '2027-03-16'], ['ny-win', '2027-03-15', '2027-03-16'],
     ['honolulu-win', '2027-03-15', '2027-03-16'], ['auckland-win', '2027-03-15', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
+  ]);
+});
+test('outlook: an all-day event whose zone can\'t be read covers both days its UTC time could mean, never only the eastern one', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000' }, end: { dateTime: end + '.0000000' } });
+  assert.deepEqual(map([
+    // a custom zone at UTC-10: 15 Mar is 10:00 UTC on the 15th to 10:00 UTC on the 16th (UTC+14 would read the 16th)
+    ev('custom-west', '2027-03-15T10:00:00', '2027-03-16T10:00:00', 'tzone://Microsoft/Custom'),
+    // a custom zone at UTC+13: 15 Mar is 11:00 UTC on the 14th to 11:00 UTC on the 15th
+    ev('custom-east', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'tzone://Microsoft/Custom'),
+    ev('no-zone', '2027-03-15T12:00:00', '2027-03-16T12:00:00', undefined),
+    // outside 10:00 to 12:00 UTC a midnight belongs to one day only, so an unknown zone still reads it exactly
+    ev('custom-ny', '2027-03-15T04:00:00', '2027-03-16T04:00:00', 'tzone://Microsoft/Custom'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['custom-west', '2027-03-15', '2027-03-17'], ['custom-east', '2027-03-14', '2027-03-16'], ['no-zone', '2027-03-15', '2027-03-17'],
+    ['custom-ny', '2027-03-15', '2027-03-16'],
+  ]);
+  // the Windows names of the zones in that window are known: read exactly
+  assert.deepEqual(map([
+    ev('samoa-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'Samoa Standard Time'),
+    ev('fiji-win', '2027-03-14T12:00:00', '2027-03-15T12:00:00', 'Fiji Standard Time'),
+    ev('kiribati-win', '2027-03-14T10:00:00', '2027-03-15T10:00:00', 'Line Islands Standard Time'),
+    ev('dateline-win', '2027-03-15T12:00:00', '2027-03-16T12:00:00', 'Dateline Standard Time'),
+    ev('utc-11-win', '2027-03-15T11:00:00', '2027-03-16T11:00:00', 'UTC-11'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['samoa-win', '2027-03-15', '2027-03-16'], ['fiji-win', '2027-03-15', '2027-03-16'], ['kiribati-win', '2027-03-15', '2027-03-16'],
+    ['dateline-win', '2027-03-15', '2027-03-16'], ['utc-11-win', '2027-03-15', '2027-03-16'],
   ]);
 });
 test('outlook: the workflow sends Microsoft items to Microsoft\'s token box and Google\'s to Google\'s', () => {

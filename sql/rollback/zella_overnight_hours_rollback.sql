@@ -15,12 +15,12 @@ do $$
 declare s text;
   replaced constant jsonb := '{
     "public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)": "f81b99a3ebb23e30e28f793204eebaf9",
-    "public.zella_business_open(uuid,timestamp with time zone)": "944902b226a421eef42ffa5053ceccc1",
+    "public.zella_business_open(uuid,timestamp with time zone)": "db6cb365cdd7b386349725e44fea497a",
     "public.zella_save_business_hours(uuid,jsonb)": "63f9a7910e57a68f24add0aff2546963"
 }';
   added constant jsonb := '{
-    "public.zella_wall_instants(tsrange,text)": "af4ea0605ce88493cef40e83c728ed7f",
-    "public.zella_open_ranges(uuid,date,date)": "c4651fb4f79fe19adeea72a211e93163"
+    "public.zella_wall_instants(tsrange,text)": "14d43f26b5fda7ec23aef8e7835f62c6",
+    "public.zella_open_ranges(uuid,date,date)": "1f4264803af88259aee90164dce5d41c"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

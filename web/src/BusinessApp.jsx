@@ -1,5 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
-import { formatInstant, setScreenZone, setViewerZone } from "./lib/time";
+import { applyProfileZone, formatInstant, setScreenZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
@@ -174,9 +174,11 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   useEffect(() => {
     if (navPreview) return undefined;
     let live = true;
+    // a zone saved while this request is out (Settings > Your time zone) is newer: the answer doesn't replace it
+    const asked = viewerRevision();
     supabase.rpc("zella_my_profile").then(({ data }) => {
       if (live && data) setMyName([data.first_name, data.last_name].filter(Boolean).join(" "));
-      if (live && data) setViewerZone(data.display_timezone);   // display only: "your time" beside business times (AA23)
+      if (live && data) applyProfileZone(asked, data.display_timezone);   // display only: "your time" beside business times (AA23)
     });
     return () => { live = false; };
   }, [navPreview]);

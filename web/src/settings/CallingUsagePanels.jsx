@@ -116,7 +116,7 @@ export function AdminCallingUsage() {
   const [retry, setRetry] = useState(null);
   const [notice, setNotice] = useState("");
   const state = useAsync(() => (r.range ? rpc("zella_admin_call_usage", { p_business_id: biz || null, ...r.range, p_limit: PAGE, p_offset: page * PAGE }) : Promise.resolve(null)),
-    [biz, r.from, r.to, page]);
+    [biz, r.from, r.to, page, zone]);   // the day bounds are in zone: a new zone is a new request
   const businesses = Object.values(Object.fromEntries((state.data?.records ?? []).concat(state.data?.issues ?? []).filter((x) => x.business_id).map((x) => [x.business_id, { id: x.business_id, name: x.business }])));
   return (
     <>

@@ -5,7 +5,7 @@ import { changeAdminPassword, finishMfaEnrollment, mfaStatus, removeMfaFactor, s
 import { Banner, Card, Confirm, Facts, Field, LoadState, SaveBar, Table, useAsync, useForm, when } from "./SettingsKit";
 import { friendly } from "../BusinessShared";
 import { TimeZoneSelect } from "../formFields";
-import { deviceZone, setViewerZone, zoneName } from "../lib/time";
+import { deviceZone, savedZoneFrom, setViewerZone, zoneName } from "../lib/time";
 
 // Personal settings shared by admins and business users: they only ever touch
 // the signed-in person's own account.
@@ -113,7 +113,14 @@ function YourTimeZone({ zone }) {
       setState({ busy: false, text: "", error: missing ? "Choosing your own time zone needs the latest Zella Voice update. Nothing was saved; this device's time zone is used." : error.message?.includes("BAD_TIMEZONE") ? "That time zone isn't one we know. Nothing was saved." : friendly(error) });
       return;
     }
-    const z = data?.display_timezone ?? "";
+    // only an answer that says what was saved is reported as saved; anything else keeps the zone as it was
+    const result = savedZoneFrom(data);
+    if (!result.ok) {
+      setValue(saved);
+      setState({ busy: false, text: "", error: "We couldn't confirm the save. Your time zone is unchanged here; reload to see what is stored." });
+      return;
+    }
+    const z = result.zone;
     setSaved(z); setValue(z); setViewerZone(z || null);
     setState({ busy: false, text: z ? `Saved. Your time is shown in ${zoneName(z)}.` : `Saved. Your time follows this device (${zoneName(device)}).`, error: "" });
   }

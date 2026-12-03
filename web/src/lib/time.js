@@ -37,8 +37,26 @@ const listeners = new Set();
 const changed = () => { version++; for (const fn of [...listeners]) fn(); };
 export function subscribeZones(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export const zoneVersion = () => version;
-// The person's own display zone (profiles.display_timezone, AA23); null or unknown follows the device.
-export function setViewerZone(zone) { const next = isZone(zone) ? zone : null; if (next !== viewer) { viewer = next; changed(); } }
+// The person's own display zone (profiles.display_timezone, AA23); null or unknown follows the device. Every call
+// counts as a change of preference (viewerRevision), even to the same zone.
+let viewerRev = 0;
+export function setViewerZone(zone) { viewerRev++; const next = isZone(zone) ? zone : null; if (next !== viewer) { viewer = next; changed(); } }
+export const viewerRevision = () => viewerRev;
+// A profile answer applies only when nothing set the zone since its request started (asked = viewerRevision() then):
+// a slow answer never replaces a zone the person saved meanwhile. Returns whether it applied.
+export function applyProfileZone(asked, zone) {
+  if (asked !== viewerRev) return false;
+  setViewerZone(zone);
+  return true;
+}
+// What zella_save_my_display_timezone says was saved: { ok: true, zone } ("" follows the device), or { ok: false } when
+// the answer doesn't say (nothing to report as saved).
+export function savedZoneFrom(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data) || !("display_timezone" in data)) return { ok: false };
+  const z = data.display_timezone;
+  if (z === null) return { ok: true, zone: "" };
+  return typeof z === "string" ? { ok: true, zone: z } : { ok: false };
+}
 export const viewerZone = () => viewer || deviceZone();
 export const viewerZoneIsChosen = () => !!viewer;
 // The zone settings and similar screens show while a business is open; null when none (the platform admin).
@@ -119,6 +137,12 @@ export function zoneMidnight(day, zone) {
   // a midnight the clocks skip (Santiago, 7 Sep 2025): the second correction lands on the day before, so the first
   // instant of the day is the first correction
   return new Date(zoneDay(second, zone) === day ? second : first);
+}
+
+// Milliseconds from now until the next midnight on a zone's clock (23 and 25 hour days exact).
+export function msUntilZoneMidnight(zone, now = new Date()) {
+  const t = toDate(now) ?? new Date();
+  return zoneMidnight(addDays(zoneDay(t, zone), 1), zone).getTime() - t.getTime();
 }
 
 // "YYYY-MM-DD" of a moment on a zone's clock.
