@@ -506,7 +506,11 @@ flowchart TD
   st -- yes --> cap{Frequency cap and<br/>one check-in per visit OK?}
   cap -- no --> sk
   cap -- yes --> qh{Inside its contact-hours<br/>window COM-3, or a reply?}
-  qh -- no --> later[Move to next window]
+  qh -- no --> rm{Appointment reminder?}
+  rm -- no --> later[Move to next window]
+  rm -- yes --> early{Allowed time left<br/>before the visit?}
+  early -- yes --> earlier[Move earlier,<br/>never later]
+  early -- no --> skr[Skip with reason<br/>no_time_before_visit AA22]
   qh -- yes --> ch{Channel valid<br/>with consent?}
   ch -- no --> fbk{Other channel valid<br/>with consent?}
   fbk -- no --> sk
