@@ -217,3 +217,23 @@ test("overlapping saves never land out of order: one at a time, the latest value
   // review waits for the queue to be idle before its own save and read
   assert.match(s, /await saves\.idle\(\);\s*await callOwnerFunction\("pricing_draft_save"/);
 });
+
+test("a queued save made stale by a newer edit is dropped, and never says Saved while a field is blank", async () => {
+  const server = fakeServer(), ui = screen();
+  const q = draftSaveQueue({ onStatus: ui.onStatus, onSaved: ui.onSaved });
+  // the editor counts each edit before it asks for a save
+  q.edited(); const first = q.save("600", server.send); await tick();
+  q.edited(); q.save("700", server.send);
+  // the field is cleared: a blank is never sent, the editor shows "Not saved yet"
+  q.edited(); ui.status = { text: "Not saved yet: fix the values marked first.", bad: true };
+  server.sent[0].land(); await tick(); await tick();
+  assert.deepEqual(server.sent.map((r) => r.values), ["600"], "the stale 700 is not sent");
+  await first; await q.idle();
+  assert.deepEqual(ui.status, { text: "Not saved yet: fix the values marked first.", bad: true });
+  // a queued save with no newer edit is still sent, and its answer shown
+  q.edited(); q.save("800", server.send); await tick();
+  q.edited(); const latest = q.save("900", server.send);
+  server.sent[1].land(); await tick(); server.sent[2].land(); await latest;
+  assert.deepEqual(server.sent.map((r) => r.values), ["600", "800", "900"]);
+  assert.deepEqual(ui.status, { text: "Saved in the draft.", bad: false });
+});

@@ -197,8 +197,9 @@ export function draftRefusal(e) {
 }
 
 // Saves as the owner types, one request at a time: a save asked for while another is on its way waits, and when that
-// one lands only the latest values are sent, so an older save can never land after a newer one. Each edit is counted,
-// and a save's answer is shown only when no edit came after it began and no newer save is waiting, so an earlier save
+// one lands only the latest values are sent, so an older save can never land after a newer one. Each edit is counted;
+// a save keeps the count from when it was queued, a queued save that an edit has since made stale is dropped, and a
+// save's answer is shown only when no edit came after it was queued and no newer save is waiting, so an earlier save
 // finishing late never says "Saved in the draft." over a newer edit (such as a blanked field) that wasn't saved
 // (UX-1, UX-2). `onSaved` runs only once the server confirmed a save. `idle()` settles when nothing is on its way or
 // waiting; review waits for it.
@@ -207,9 +208,11 @@ export function draftSaveQueue({ onStatus, onSaved }) {
   async function drain() {
     try {
       while (next) {
-        const { values, send } = next;
+        // the edit count is the one from when the save was queued: an edit since then makes it stale, so it is
+        // dropped (that edit's own save, or its "Not saved yet", stands instead)
+        const { values, send, at } = next;
         next = null;
-        const at = edits;
+        if (at !== edits) continue;
         try {
           await send(values);
           onSaved?.(values);
@@ -225,7 +228,7 @@ export function draftSaveQueue({ onStatus, onSaved }) {
   return {
     edited() { edits += 1; },
     save(values, send) {
-      next = { values, send };
+      next = { values, send, at: edits };
       if (!running) running = drain();
       return running;
     },
