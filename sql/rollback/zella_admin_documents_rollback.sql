@@ -1,7 +1,8 @@
 -- Undoes sql/zella_admin_documents.sql: drops its two functions, its index and the review_checks check, only if both
 -- functions are exactly that file's version (otherwise ROLLBACK_DRIFT and nothing changes). The column review_checks is
 -- dropped only while it holds nothing; once a decision has stored a checklist it is kept, with its values, and a notice
--- says so (DB-4: a rollback never deletes data). Documents, statuses, reasons and audit rows are never touched.
+-- says so (DB-4: a rollback never deletes data). It locks the table first, so a decision can't commit between that
+-- check and the drop. Documents, statuses, reasons and audit rows are never touched.
 -- Safe to run twice. The Verification screen then reads through the edge actions documents_queue and document_review
 -- again.
 begin;
@@ -11,6 +12,8 @@ declare s text; known constant jsonb := '{
   "public.zella_admin_document_decide(uuid,text,text,jsonb,text)": "996f7dd1e4adf81b19446003d5b67a3a"
 }';
 begin
+  -- first, so no decision can store a checklist between the check below and the drop of its column
+  lock table public.business_verification_documents in access exclusive mode;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> known ->> s then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
