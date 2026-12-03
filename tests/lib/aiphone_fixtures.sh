@@ -16,6 +16,11 @@ fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { ech
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1; }
 finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
+# applies a file and then its rollback with the cron schema out of sight, as on a database without pg_cron (the
+# schema is put back whatever happens)
+nocron_cycle() { local rc=0; q "alter schema cron rename to zella_cron_hidden" > /dev/null || return 1
+  "${P[@]}" -f "$1" > /dev/null 2>&1 && "${P[@]}" -f "$2" > /dev/null 2>&1 || rc=1
+  q "alter schema zella_cron_hidden rename to cron" > /dev/null; return $rc; }
 for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_ai_model_gate "$@"; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL needs $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
 done

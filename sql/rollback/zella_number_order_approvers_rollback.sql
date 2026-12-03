@@ -17,7 +17,7 @@ declare
     "public.zella_number_order_finish(uuid,uuid,text,text,text,text,text)": ["2f70695a5cb57a24e454d0c19fbc99ed", "6b247b8a912c44e7ae4191c3750cb215"],
     "public.zella_number_order_resolve(uuid,uuid,text,text,text,text)": ["06f3385235c28d535a1bcf5b26d8a379", "48e89ab77ee79521866d80a1379cb8ab"],
     "public.zella_number_order_cancel(uuid,uuid,text)": ["2e3996e7bc6f13664d73e5a476c1abc9", "b5a21f78a6e6ccc6c9d7f8235cc9d9a2"],
-    "public.zella_number_orders_list(uuid,integer)": ["2bfd73dc45d808eb281915eef75bf426", "3cc246deb6e01938ca0d71e32d22e454"]
+    "public.zella_number_orders_list(uuid,integer)": ["2bfd73dc45d808eb281915eef75bf426", "c25a1977dc4dad1a8457a033e24baa96"]
   }';
 begin
   if exists (select 1 from public.number_orders o left join public.platform_admins pa on pa.user_id = o.decided_by
@@ -40,8 +40,11 @@ begin
 end $$;
 
 do $$ begin
-  if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_number_orders_remind') then
-    perform cron.unschedule('zella_number_orders_remind');
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if exists (select 1 from cron.job where jobname = 'zella_number_orders_remind') then
+      perform cron.unschedule('zella_number_orders_remind');
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_number_orders_remind();

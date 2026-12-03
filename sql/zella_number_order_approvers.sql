@@ -12,7 +12,7 @@
 --      (number_order_waiting, meta.for owner_and_partner) and is audited (telephony.number_order_reminded). It never
 --      changes an order's status. At most 100 orders a run.
 --   3. zella_number_orders_list adds can_decide (the owner or the partner, on an order they didn't ask for),
---      waiting_hours and reminded_at.
+--      can_resolve (the owner or the partner, on an order that needs a check), waiting_hours and reminded_at.
 --   4. The pg_cron job zella_number_orders_remind, hourly, created switched OFF (the owner switches it on with
 --      cron.alter_job); a re-run never switches it back off.
 -- The five changed functions get only the marked replacements; each is archived first and must be production's
@@ -33,7 +33,7 @@ declare
     "public.zella_number_order_finish(uuid,uuid,text,text,text,text,text)": ["2f70695a5cb57a24e454d0c19fbc99ed", "6b247b8a912c44e7ae4191c3750cb215"],
     "public.zella_number_order_resolve(uuid,uuid,text,text,text,text)": ["06f3385235c28d535a1bcf5b26d8a379", "48e89ab77ee79521866d80a1379cb8ab"],
     "public.zella_number_order_cancel(uuid,uuid,text)": ["2e3996e7bc6f13664d73e5a476c1abc9", "b5a21f78a6e6ccc6c9d7f8235cc9d9a2"],
-    "public.zella_number_orders_list(uuid,integer)": ["2bfd73dc45d808eb281915eef75bf426", "3cc246deb6e01938ca0d71e32d22e454"]
+    "public.zella_number_orders_list(uuid,integer)": ["2bfd73dc45d808eb281915eef75bf426", "c25a1977dc4dad1a8457a033e24baa96"]
   }';
 begin
   if to_regclass('public.number_orders') is null or to_regprocedure('public.zella_platform_is_approver(uuid)') is null
@@ -116,6 +116,7 @@ begin
       'provider_number_id', o.provider_number_id, 'vapi_phone_number_id', o.vapi_phone_number_id, 'error', o.error,
       'created_at', o.created_at, 'updated_at', o.updated_at,
       'can_decide', v_approver and o.status = 'requested' and o.requested_by <> p_actor,
+      'can_resolve', v_approver and o.status = 'needs_check',
       'waiting_hours', case when o.status = 'requested' then floor(extract(epoch from now() - o.created_at) / 3600)::int end,
       'reminded_at', o.reminded_at) order by o.created_at desc)
     from (select * from public.number_orders order by created_at desc limit least(greatest(coalesce(p_limit, 50), 1), 200)) o
@@ -129,12 +130,15 @@ grant execute on function public.zella_number_orders_remind() to service_role;
 
 -- 4
 do $$ declare v_id bigint; begin
-  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_number_orders_remind') then
-    v_id := cron.schedule('zella_number_orders_remind', '17 * * * *', 'select public.zella_number_orders_remind()');
-    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-      perform cron.alter_job(job_id := v_id, active := false);
-    else
-      update cron.job set active = false where jobid = v_id;
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_number_orders_remind') then
+      v_id := cron.schedule('zella_number_orders_remind', '17 * * * *', 'select public.zella_number_orders_remind()');
+      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+        perform cron.alter_job(job_id := v_id, active := false);
+      else
+        update cron.job set active = false where jobid = v_id;
+      end if;
     end if;
   end if;
 end $$;

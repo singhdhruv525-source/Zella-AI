@@ -23,6 +23,7 @@ orig=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "true/6" ] && ok "applies again (idempotent)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "false/0" ] && [ "$(fp)" = "$orig" ] && ok "rollback restores the six functions exactly" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$orig" ] && ok "rollback runs twice" || bad "second rollback"
+nocron_cycle "$F" "$RB" && ok "applies and rolls back on a database without pg_cron (the job is skipped)" || bad "without pg_cron"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "true/6" ] && ok "applies again after the rollback" || bad "re-apply"
 
 O1=$(req "${U}3" purchase "+15125550302")
@@ -62,12 +63,16 @@ v=$(srv "select string_agg((o ->> 'can_decide'), ',') from jsonb_array_elements(
 w=$(srv "select string_agg((o ->> 'can_decide'), ',') from jsonb_array_elements(public.zella_number_orders_list('${U}3', 50)) o where o ->> 'id' = '$O4'")
 [ "$v/$w" = "true/false" ] && ok "the list lets the partner decide, not the requester" || bad "list: $v/$w"
 [ "$(srv "select o ->> 'waiting_hours' from jsonb_array_elements(public.zella_number_orders_list('${U}5', 50)) o where o ->> 'id' = '$O4'")" = "49" ] && ok "and shows how long it waited" || bad "waiting hours"
+O6=$(req "${U}3" purchase "+15125550307"); q "update public.number_orders set status = 'needs_check', decided_by = '${U}1' where id = '$O6'" > /dev/null
+cr() { srv "select o ->> 'can_resolve' from jsonb_array_elements(public.zella_number_orders_list('$1', 50)) o where o ->> 'id' = '$2'"; }
+[ "$(cr "${U}2" "$O6")/$(cr "${U}1" "$O6")/$(cr "${U}3" "$O6")/$(cr "${U}2" "$O4")" = "true/true/false/false" ] \
+  && ok "the list says who may resolve: the owner or the partner, only an order that needs a check" || bad "can_resolve"
 if [ "$(q "select to_regnamespace('cron') is not null")" = "t" ]; then
   [ "$(q "select active from cron.job where jobname = 'zella_number_orders_remind'")" = "f" ] && ok "the hourly reminder job exists, switched off" || bad "cron"
 fi
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_number_orders_remind()', 'execute')::text || has_function_privilege('service_role', 'public.zella_number_orders_remind()', 'execute')::text")" = "falsetrue" ] \
   && ok "only the server runs the reminder" || bad "grants"
-q "update public.number_orders set status = 'cancelled' where status in ('requested')" > /dev/null
+q "update public.number_orders set status = 'cancelled' where status in ('requested', 'needs_check')" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "false/0" ] && [ "$(fp)" = "$orig" ] && [ "$(q "select count(*) from public.number_orders where reminded_at is not null")" = "1" ] \
   && ok "rollback restores the functions exactly and keeps reminded_at" || bad "final rollback: $(state)"
 finish

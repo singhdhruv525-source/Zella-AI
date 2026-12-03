@@ -13,6 +13,7 @@ state() { q "select (select count(*) from pg_proc where proname like 'zella_ai_r
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true" ] && ok "rolls back (keeps the table)" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
+nocron_cycle "$F" "$RB" && ok "applies and rolls back on a database without pg_cron (the job is skipped)" || bad "without pg_cron"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "9/true" ] && ok "applies again after the rollback" || bad "re-apply"
 q "insert into public.ai_model_choices (setting_key, value, reason) values ('voice_llm_model', 'test-model-b', 'Test value'), ('call_intel_model', 'test-model-c', 'Test value') on conflict do nothing" > /dev/null
 before=$(q "select coalesce(md5(string_agg(key || value::text, ',' order by key)), '') from public.platform_settings")
@@ -55,8 +56,31 @@ appr "${U}2" "$R2" > /dev/null; srv "select public.zella_ai_rollout_pilot('${U}3
   && ok "only the server calls them" || bad "grants"
 v=$(srv "select (j ->> 'evaluation_runner') || '/' || jsonb_array_length(j -> 'rollouts') from public.zella_ai_rollouts('${U}5') j")
 [ "$v" = "false/2" ] && ok "the list says there is no evaluation runner" || bad "list: $v"
+# a regression reported late, after the tick moved it to the owner, still holds it before the second approval
+q "insert into public.ai_model_choices (setting_key, value, reason) values ('voice_llm_model', 'test-model-d', 'Test value') on conflict do nothing" > /dev/null
+R3=$(prop "${U}3" voice_llm_model test-model-d)
+srv "select public.zella_ai_model_eval_record('voice_llm_model', 'test-model-d', true, 224, 0, null)" > /dev/null
+appr "${U}2" "$R3" > /dev/null; srv "select public.zella_ai_rollout_pilot('${U}3', '$R3', '$A')" > /dev/null; srv "select public.zella_ai_rollout_widen('${U}3', '$R3')" > /dev/null
+q "update public.ai_change_rollouts set canary_until = now() - interval '1 minute' where id = '$R3'" > /dev/null; srv "select public.zella_ai_rollouts_tick()" > /dev/null
+[ "$(q "select status from public.ai_change_rollouts where id = '$R3'")" = "awaiting_owner" ] && ok "a third change finishes its 48 hours and waits for the owner" || bad "R3 waiting"
+[ "$(srv "select public.zella_ai_rollout_report('$R3', true, 'Late report: booking cases failed')")" = "held" ] && ok "a regression reported after the 48 hours still holds it" || bad "late hold"
+[ "$(q "select severity from public.platform_alerts where kind = 'ai_rollout_held' and dedupe_key = '$R3'")/$(q "select count(*) from public.audit_logs where action = 'ai.rollout_held' and entity_id = '$R3'")" = "urgent/1" ] \
+  && ok "with an urgent alert and an audit record" || bad "late hold alert"
+[ "$(appr "${U}1" "$R3")" = "NOT_WAITING_FOR_APPROVAL" ] && ok "so the owner can't approve it for every business" || bad "approve held"
+# open rollouts are always listed, however many closed ones are newer
+q "insert into public.ai_change_rollouts (setting_key, value, reason, status, proposed_by, created_at)
+   select 'voice_llm_model', 'test-model-b', 'Old test change', 'cancelled', '${U}3', now() + g * interval '1 second' from generate_series(1, 50) g" > /dev/null
+v=$(srv "select jsonb_array_length(j -> 'rollouts') || '/' || (j -> 'rollouts' -> 0 ->> 'status') || '/' || (j -> 'rollouts' -> 1 ->> 'status') || '/' || (j -> 'rollouts' -> 2 ->> 'status')
+         || '/' || (select count(*) from jsonb_array_elements(j -> 'rollouts') x where x ->> 'id' in ('$R2', '$R3')) from public.zella_ai_rollouts('${U}5') j")
+[ "$v" = "52/held/held/cancelled/2" ] && ok "both held rollouts are listed first, then the latest 50 closed ones" || bad "open listed: $v"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with an open rollout" || ok "rollback refuses while a rollout is open"
 [ "$(srv "select public.zella_ai_rollout_cancel('${U}5', '$R2', 'Not mine')")" = "NOT_ALLOWED" ] && ok "someone else can't cancel it" || bad "cancel other"
+[ "$(srv "select public.zella_ai_rollout_cancel(null, '$R2', 'No actor')")" = "NOT_ALLOWED" ] && ok "with no actor nobody can cancel it (fails closed)" || bad "cancel null actor"
+cc() { srv "select r ->> 'can_cancel' from jsonb_array_elements(public.zella_ai_rollouts('$1') -> 'rollouts') r where r ->> 'id' = '$2'"; }
+closed() { srv "select bool_or((r ->> 'can_cancel')::boolean)::text from jsonb_array_elements(public.zella_ai_rollouts('${U}2') -> 'rollouts') r where r ->> 'status' in ('cancelled', 'approved_all', 'rejected')"; }
+[ "$(cc "${U}3" "$R2")/$(cc "${U}2" "$R2")/$(cc "${U}5" "$R2")/$(closed)" = "true/true/false/false" ] \
+  && ok "the list says who may cancel: the proposer and the partner on an open rollout, not a read only admin, nobody on a closed one" || bad "can_cancel: $(cc "${U}3" "$R2")/$(cc "${U}2" "$R2")/$(cc "${U}5" "$R2")/$(closed)"
 [ "$(srv "select public.zella_ai_rollout_cancel('${U}3', '$R2', 'Regression') ->> 'status'")" = "cancelled" ] && ok "the proposer cancels it" || bad "cancel"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true" ] && [ "$(q "select count(*) from public.ai_change_rollouts")" = "2" ] && ok "rollback keeps both rollouts" || bad "final rollback"
+srv "select public.zella_ai_rollout_cancel('${U}1', '$R3', 'Regression after the 48 hours')" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true" ] && [ "$(q "select count(*) from public.ai_change_rollouts")" = "53" ] && ok "rollback keeps all 53 rollouts" || bad "final rollback"
 finish
