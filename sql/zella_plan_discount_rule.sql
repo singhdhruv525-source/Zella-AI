@@ -72,7 +72,7 @@ declare s text;
     'public.zella_admin_effective_plan_price(uuid)', 'public.zella_admin_discount_decide(uuid,text,text)',
     'public.zella_admin_discount_policy()', 'public.zella_admin_discount_policy_save(jsonb)',
     'public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)', 'public.zella_can_approve(uuid)',
-    'public.zella_admin_approver_grant(uuid,boolean,text)'];
+    'public.zella_admin_approver_grant(uuid,boolean,text)', 'public.zella_admin_approver_status()'];
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.business_plan_discounts') is null
      or to_regprocedure('public.zella_plan_fee_after_discount(bigint,integer)') is null
@@ -261,6 +261,20 @@ language sql stable security definer set search_path = public as $$
   select p_user is not null and exists (select 1 from public.platform_admins pa where pa.user_id = p_user and pa.is_active
     and (pa.role = 'zella_owner' or exists (select 1 from public.platform_admin_grants g where g.user_id = p_user
                                               and g.grant_key = 'approvals.decide' and g.revoked_at is null)));
+$$;
+
+-- R1: every platform admin's approver status by the same rule as zella_can_approve, for the admins list (the edge reads
+-- it with the service key after its own security.view check): approver true with via "owner" or "grant", else false.
+-- Server only (SEC-7).
+create or replace function public.zella_admin_approver_status() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('admins', coalesce(jsonb_agg(jsonb_build_object(
+      'user_id', pa.user_id,
+      'approver', public.zella_can_approve(pa.user_id),
+      'via', case when not public.zella_can_approve(pa.user_id) then null when pa.role = 'zella_owner' then 'owner' else 'grant' end,
+      'granted_at', (select max(g.granted_at) from public.platform_admin_grants g where g.user_id = pa.user_id
+                        and g.grant_key = 'approvals.decide' and g.revoked_at is null)) order by pa.created_at, pa.user_id), '[]'::jsonb))
+    from public.platform_admins pa;
 $$;
 
 -- R1: a Zella Voice owner grants or revokes approvals.decide for another admin (two step sign in, audited before and
@@ -693,6 +707,8 @@ revoke all on function public.zella_admin_effective_plan_price(uuid) from public
 revoke all on function public.zella_admin_discount_decide(uuid, text, text) from public, anon;
 revoke all on function public.zella_can_approve(uuid) from public, anon, authenticated;
 revoke all on function public.zella_admin_approver_grant(uuid, boolean, text) from public, anon;
+revoke all on function public.zella_admin_approver_status() from public, anon, authenticated;
+grant execute on function public.zella_admin_approver_status() to service_role;
 grant execute on function public.zella_admin_approver_grant(uuid, boolean, text) to authenticated, service_role;
 revoke all on function public.zella_admin_discount_policy() from public, anon;
 revoke all on function public.zella_admin_discount_policy_save(jsonb) from public, anon;

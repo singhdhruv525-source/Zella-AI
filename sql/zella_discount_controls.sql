@@ -52,12 +52,22 @@ do $$
 declare s text;
   changed constant jsonb := '{
     "public.zella_offers_tick(text)": ["477d173392027c5111f69d1e6dc71373", "b201020bb3cf8ae10964b90e300993dd"],
-    "public.zella_offer_find_code(text)": ["711c0fdcb8a49a8ddf48af01697e6fff", "ee776a4e6d7a561d389e3353b6ddb45b"]
+    "public.zella_offer_find_code(text)": ["711c0fdcb8a49a8ddf48af01697e6fff", "ee776a4e6d7a561d389e3353b6ddb45b"],
+    "public.zella_offers_list()": ["46a5ad3933bef3859bc238f0b5368079", "d4fb810a83779d2917b654b5f08da37a"],
+    "public.zella_offer_detail(uuid)": ["66c4f126eaee775fe7d80083e0a1c476", "2e9619d6c01fe625b90943baa5a0cde7"]
   }';
-  owned constant text[] := array['public.zella_offer_hold_may_lapse(uuid,timestamp with time zone)', 'public.zella_offer_terms_audit_trg()',
-    'public.zella_offer_code_new()', 'public.zella_admin_offer_code_generate(uuid)', 'public.zella_admin_offer_code_switch(uuid,boolean,text)',
-    'public.zella_admin_offer_claims_page(jsonb)', 'public.zella_admin_discount_report()',
-    'public.zella_admin_plan_change_preview(uuid,text,text)', 'public.zella_admin_business_billing_view(uuid)'];
+  -- every function this file makes: absent, or exactly this file's version (a re-run never overwrites a newer one)
+  owned constant jsonb := '{
+    "public.zella_offer_hold_may_lapse(uuid,timestamp with time zone)": "685ffa0facd1a016b9ad4cc45d04723b",
+    "public.zella_offer_terms_audit_trg()": "4dcd901921411cfe47ec5f79e269ce12",
+    "public.zella_offer_code_new()": "77c565d880dc1bda639b9496cad4b8b5",
+    "public.zella_admin_offer_code_generate(uuid)": "012c948284dcc957f4f8f561d2d0d80d",
+    "public.zella_admin_offer_code_switch(uuid,boolean,text)": "7c2d805946b481e9fe9baf3dd30a5f38",
+    "public.zella_admin_offer_claims_page(jsonb)": "d18bbd2cd0ec27ab169133c5f75e4121",
+    "public.zella_admin_discount_report()": "ce67aae8b3d15d9c173382c8433d7f68",
+    "public.zella_admin_plan_change_preview(uuid,text,text)": "0234e2f7e5b239ff39e50cc7af907a57",
+    "public.zella_admin_business_billing_view(uuid)": "888081c69b08b295bfb4417888d21b16"
+  }';
 begin
   if to_regprocedure('public.zella_discount_approvals_sweep()') is null or to_regprocedure('public.zella_business_pricing_flags(text)') is null
      or to_regprocedure('public.zella_plan_evaluate_internal(jsonb)') is null or to_regclass('public.zella_function_archive') is null then
@@ -68,10 +78,15 @@ begin
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
     end if;
   end loop;
-  if exists (select 1 from unnest(owned) f where to_regprocedure(f) is not null)
+  if exists (select 1 from jsonb_object_keys(owned) f where to_regprocedure(f) is not null)
      and not exists (select 1 from public.zella_function_archive where migration = 'zella_discount_controls') then
     raise exception 'VERSION_MISMATCH: a function this file makes already exists';
   end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: % is not the version this file makes', s;
+    end if;
+  end loop;
 end $$;
 
 -- a code can be turned off without ending its offer (section 3)
@@ -89,6 +104,18 @@ language sql stable security definer set search_path = public as $$
     select 1 from public.payments p where p.business_id = p_business_id and p.status in ('succeeded', 'refunded') and p.paid_at > p_claimed_at
        and p.metadata ->> 'billing_reason' in ('subscription_create', 'subscription_cycle', 'subscription_update'));
 $$;
+
+-- the offer reads say whether the code works (code_enabled: no turned-off time), so a turned-off code never shows as on
+do $$ begin
+  perform pg_temp.zella_discount_controls_swap('public.zella_offers_list()', '46a5ad3933bef3859bc238f0b5368079',
+    E'''max_redemptions'', o.max_redemptions, ''needs_approval'', o.needs_approval, ''updated_at'', o.updated_at,\n',
+    E'''max_redemptions'', o.max_redemptions, ''needs_approval'', o.needs_approval, ''updated_at'', o.updated_at,\n'
+    || E'        ''code_enabled'', o.code_disabled_at is null,   /* zella_discount_controls */\n');
+  perform pg_temp.zella_discount_controls_swap('public.zella_offer_detail(uuid)', '66c4f126eaee775fe7d80083e0a1c476',
+    E'      ''needs_approval_now'', public.zella_offer_needs_approval(o)),\n',
+    E'      ''needs_approval_now'', public.zella_offer_needs_approval(o),\n'
+    || E'      ''code_enabled'', o.code_disabled_at is null),   /* zella_discount_controls */\n');
+end $$;
 
 do $$ begin
   perform pg_temp.zella_discount_controls_swap('public.zella_offers_tick(text)', '477d173392027c5111f69d1e6dc71373',
@@ -381,7 +408,9 @@ do $$
 declare s text;
   changed constant jsonb := '{
     "public.zella_offers_tick(text)": "b201020bb3cf8ae10964b90e300993dd",
-    "public.zella_offer_find_code(text)": "ee776a4e6d7a561d389e3353b6ddb45b"
+    "public.zella_offer_find_code(text)": "ee776a4e6d7a561d389e3353b6ddb45b",
+    "public.zella_offers_list()": "d4fb810a83779d2917b654b5f08da37a",
+    "public.zella_offer_detail(uuid)": "2e9619d6c01fe625b90943baa5a0cde7"
   }';
 begin
   for s in select jsonb_object_keys(changed) loop

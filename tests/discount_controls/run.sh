@@ -88,11 +88,14 @@ echo "$CODE" | grep -qE '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$' && ok "a generated 
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'no')")" = NOTE_REQUIRED ] && ok "turning a code off needs a reason" || bad "note"
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'Fake: shared on a forum') ->> 'code_enabled'")" = false ] && ok "a billing admin turns a leaked code off" || bad "disable"
 [ "$(q "select status from public.offers where id = '$OF'")" = active ] && ok "the offer itself stays active" || bad "offer ended"
+CE() { as 5 "select (public.zella_offer_detail('$OF') #>> '{offer,code_enabled}') || ':' || (select o ->> 'code_enabled' from jsonb_array_elements(public.zella_offers_list() -> 'offers') o where o ->> 'id' = '$OF')"; }
+[ "$(CE)" = "false:false" ] && ok "the offer list and the offer detail both say the code is off (code_enabled false)" || bad "code_enabled off: $(CE)"
 [ "$(claim "$BB" spring10 b1 reason)" = not_found ] && ok "the code turned off answers 'not valid', like an unknown code" || bad "disabled code claim"
 [ "$(q "select count(*) from public.audit_logs where action = 'offer.code_disabled' and entity_id = '$OF'")" = 1 ] && ok "turning it off is audited" || bad "disable audit"
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', true, null)")" = OWNER_ONLY ] && ok "only the owner turns it back on" || bad "billing enable"
 as 1 "select public.zella_admin_offer_code_switch('$OF', true, null)" > /dev/null
 [ "$(claim "$BB" sPrInG10 b2)" = true ] && ok "back on, the code still matches ignoring case" || bad "case"
+[ "$(CE)" = "true:true" ] && ok "back on, both reads say code_enabled true" || bad "code_enabled on: $(CE)"
 for i in $(seq 1 10); do as 4 "select public.zella_offer_check_code('$BB', 'WRONG$i')" > /dev/null; done
 [ "$(as 4 "select public.zella_offer_check_code('$BB', 'SPRING10') ->> 'reason'")" = too_many_attempts ] && ok "still 10 wrong tries an hour" || bad "tries"
 PG=$(as 5 "select public.zella_admin_offer_claims_page('{\"offer_id\": \"$OF\"}')")
@@ -143,6 +146,14 @@ assert r['claims'][0]['status']=='pending' and 'Payments are off' in r['claims']
 [ "$(as 4 "select public.zella_admin_business_billing_view('$BB')")" = NOT_ALLOWED ] && ok "a business's own owner can't use support's read" || bad "member support"
 [ "$(AAL=aal1 as 6 "select public.zella_admin_business_billing_view('$BB')")" = MFA_REQUIRED ] && ok "support needs a two step sign in" || bad "support mfa"
 
+# ---- the version guard checks every function this file makes: a changed one is refused before any write (DB-3)
+KEEP=$(mktemp); q "select pg_get_functiondef('public.zella_admin_offer_code_switch(uuid,boolean,text)'::regprocedure) || ';'" > "$KEEP"
+q "create or replace function public.zella_admin_offer_code_switch(p_offer_id uuid, p_enabled boolean, p_note text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+G1=$(snap)
+out=$("${P[@]}" -f "$F" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(snap)" = "$G1" ] && [[ "$G1" =~ ^[0-9a-f]{32}$ ]] \
+  && ok "a re-run refuses a changed zella_admin_offer_code_switch (VERSION_MISMATCH) and changes nothing" || bad "owned guard: $(echo "$out" | grep -m1 ERROR)"
+out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(snap)" = "$G1" ] && ok "the rollback refuses it too (ROLLBACK_DRIFT)" || bad "owned rollback guard: $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -f "$KEEP" > /dev/null && rm -f "$KEEP"   # this file's own definition again, for the checks below
 # ---- the rollback keeps a turned-off code's record
 as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'Fake: leaked again')" > /dev/null
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses while a code is turned off" || bad "rollback with data: $out"

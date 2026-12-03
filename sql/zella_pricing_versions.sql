@@ -246,6 +246,9 @@ create or replace function public.zella_admin_pricing_draft_save(p_version text,
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := public.zella_pricing_owner(); pc text; f text; k text; pl jsonb; old_p public.pricing_plans; b jsonb := '{}'; a jsonb := '{}'; n int := 0;
 begin
+  -- the version row is locked before its status is read and stays locked to the end: a publish waits for this save, and
+  -- a save that waits for a publish then sees it published (NOT_DRAFT) and writes nothing
+  perform 1 from public.pricing_catalog_versions where version = p_version for update;
   if (select status from public.pricing_catalog_versions where version = p_version) is distinct from 'draft' then
     if not exists (select 1 from public.pricing_catalog_versions where version = p_version) then raise exception 'NOT_FOUND'; end if;
     raise exception 'NOT_DRAFT';

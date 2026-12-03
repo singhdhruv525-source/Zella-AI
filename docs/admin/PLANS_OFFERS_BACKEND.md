@@ -96,6 +96,9 @@ this object as `effective`, and its own `discount` is the one in force.
   `problems` (strings, for draft, waiting, scheduled and paused offers) and
   `charges: { not_applied, applied, confirmed_unverified, waiting_for_approval }`. Show `not_applied` as "Recorded, not
   taken off any charge"; `confirmed_unverified` are claims confirmed before the payment fix (by any payment).
+- rpc `zella_offers_list` (each offer) and `zella_offer_detail` (`offer`) gain `code_enabled: boolean` (true while no
+  one turned the code off; `zella_discount_controls`). Before that file the field is missing: show the code's state as
+  unknown, never as on.
 
 ### `discount_report` (billing.view)
 
@@ -162,18 +165,18 @@ superseded_at, notices: { scheduled, cancelled } }] }`, newest first.
 | Action | Who (database) | Fields | Answer |
 |---|---|---|---|
 | `plan_discount_save` | billing.manage | as before | adds `approval: { id, status: pending \| approved } \| null`; "saved" with `pending` means "waiting for the owner" |
-| `discount_decide` | approver, not the requester (R1) | `approvalId`, `decision: approve \| decline`, `note?` (≤ 500) | `{ id, status, business_id, prices }` |
-| `custom_plan_decide` | approver, not the requester (R1) | `requestId`, `decision`, `note?` | `{ id, status, business_id, plan_id, version }` |
-| `approver_grant` | owner (edge: admins.manage) | `userId` (an active admin, not an owner), `approver: boolean`, `note?` | `{ result: saved \| unchanged, user_id, approver }` |
+| `discount_decide` | approver, not the requester (R1) | `approvalId`, `decision: approve \| decline`, `note?` (≤ 500) | `{ id, status, business_id, prices }`; approving a setup discount after the business's first paid plan invoice: `DISCOUNT_LOCKED` (a decline still works) |
+| `custom_plan_decide` | approver, not the requester (R1) | `requestId`, `decision`, `note?` | `{ id, status, business_id, plan_id, version }`; takes the business's plan lock before the request row, as a save does |
+| `approver_grant` | owner (edge: admins.manage) | `userId` (an active admin, not an owner), `approver: boolean`, `note?` | `{ result: saved \| unchanged, user_id, approver }`. The current status of every admin comes from `zella_admin_approver_status()` (server only, the same rule as the decisions: `{ admins: [{ user_id, approver, via: owner \| grant \| null, granted_at }] }`), for the admins list to read after its own check; while it isn't installed the status is unknown, never "not an approver" |
 | `discount_policy_save` | owner | any of `offerWithSetupDiscount`, `setupCountsOnePerYear`, `offerApprovalAtOffer`, `foreverOffersAllowed` (booleans), `approvalAboveBp` (0–10000), `approvalExpireDays` (1–90), `adminDailyDiscountLimit` (0–1000), `yearlyOfferRule` | `{ result: saved \| unchanged, ...policy }` |
 | `offer_code_generate` | owner, draft offer | `offerId` | `{ offer_id, code }` (10 characters, no 0, O, 1, I, L) |
 | `offer_code_switch` | off: billing.manage (with `note`, 5–500); on: owner | `offerId`, `enabled`, `note?` | `{ result: saved \| unchanged, code_enabled }` |
 | `pricing_draft_create` | owner | `note?` | `{ version, based_on, status: "draft" }` |
-| `pricing_draft_save` | owner | `version`, `plans: { plan_core: { monthly_price_cents?, yearly_price_cents?, setup_fee_cents?, limits?: { minutes: 250, users: "unlimited" } } }` | `{ version, changed }` |
+| `pricing_draft_save` | owner | `version`, `plans: { plan_core: { monthly_price_cents?, yearly_price_cents?, setup_fee_cents?, limits?: { minutes: 250, users: "unlimited" } } }` | `{ version, changed }`; locks the version row first, so a save racing a publish waits and then answers `NOT_DRAFT` |
 | `pricing_draft_discard` | owner | `version` | `{ version, discarded: true }` |
 | `pricing_publish` | owner | `version`, `scope?: new_only (default) \| move_all`, `scheduledFor?` (ISO, 5 minutes to 1 year ahead), `confirm` (the version typed again) | now: `{ version, replaced, scope, notices, status: "published" }`; scheduled: `{ version, status: "scheduled", scheduled_for, scope }` |
 | `pricing_restore` | owner | `version` (an earlier one), `confirm` | `{ version, replaced, scope, notices, restored_from, notices_cancelled, status }` |
-| rpc `zella_admin_plan_save` (PlanStep) | billing.manage | as before; Core, Nova, Apex need only tier, interval, languages, trial | adds `catalog_version`; `estimate` only for the owner; Custom: `pending_approval` with `request_id` |
+| rpc `zella_admin_plan_save` (PlanStep) | billing.manage | as before; Core, Nova, Apex need only tier, interval, languages, trial | adds `catalog_version`; `estimate` only for the owner; Custom: `pending_approval` with `request_id` (no plan version yet: not "saved"). A retry with the same key and the same request answers `duplicate` even after a new price list is current; a different request with that key is `IDEMPOTENCY_CONFLICT` |
 
 `move_all` writes a price change notice per business whose locked price differs (effective after the 12 month hold and
 at least 30 days later). Records only: no plan changes and nothing is sent yet (that job and the emails are later,
@@ -220,6 +223,6 @@ approver, a kill switch for all discounts.
 
 ## 6. Tests
 
-`tests/<name>/run.sh` on an isolated database (never production): `offer_payment_confirm` (20), `plan_discount_rule`
-(73), `plan_catalog_lock` (39), `plans_offers_reads` (28), `discount_controls` (40), `pricing_versions` (39); edge
+`tests/<name>/run.sh` on an isolated database (never production): `offer_payment_confirm` (22), `plan_discount_rule`
+(78), `plan_catalog_lock` (46), `plans_offers_reads` (29), `discount_controls` (44), `pricing_versions` (40); edge
 `owner-provision-business/discount_rules_test.ts` (9).

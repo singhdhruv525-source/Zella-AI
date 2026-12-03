@@ -118,6 +118,17 @@ as 1 "select public.zella_admin_pricing_draft_create(null)" > /dev/null
   && [ "$(q "select count(*) from public.audit_logs where action = 'pricing.draft_discarded'")" = 1 ] && ok "a draft can be discarded (audited)" || bad "discard"
 [ "$(as 4 "select public.zella_admin_pricing_history()")" = NOT_ALLOWED ] && ok "a business owner can't read the price list history" || bad "member"
 
+# a draft save racing a publish waits for it (the version row lock) and then refuses: never a fee written into a
+# published version
+VR=$(as 1 "select public.zella_admin_pricing_draft_create(null) ->> 'version'")
+( "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated; select public.zella_admin_pricing_publish('$VR', 'new_only', null, '$VR'); select pg_sleep(2); commit;" > /dev/null 2>&1 ) & BG=$!
+q "select pg_sleep(0.5)" > /dev/null
+RS=$(as 1 "select public.zella_admin_pricing_draft_save('$VR', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 1}}}')"); wait $BG
+[ -n "$VR" ] && [ "$RS" = NOT_DRAFT ] && [ "$(q "select status from public.pricing_catalog_versions where version = '$VR'")" = published ] \
+  && [ "$(q "select monthly_price_cents from public.pricing_plans where catalog_version = '$VR' and plan_code = 'plan_core'")" != 1 ] \
+  && ok "a draft save that waits for a publish refuses (NOT_DRAFT); the published price stays as published" || bad "draft save race: $VR $RS"
+
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses once versions or notices exist" || bad "rollback with data: $out"
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

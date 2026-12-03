@@ -85,6 +85,11 @@ AP=$(appr "$BB")
 [ "$(as 1 "select public.zella_admin_approver_grant('${U}7', true, 'Fake: finance lead') ->> 'result'")" = saved ] \
   && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_granted' and entity_id = '${U}7' and user_id = '${U}1' and old_data ->> 'approver' = 'false'")" = 1 ] \
   && ok "R1: the owner grants an admin the right to approve, audited before and after" || bad "grant"
+APS() { q "select string_agg(x ->> 'user_id' || '=' || (x ->> 'approver') || ':' || coalesce(x ->> 'via', '-'), ',' order by x ->> 'user_id')
+           from jsonb_array_elements(public.zella_admin_approver_status() -> 'admins') x"; }
+[ "$(APS)" = "${U}1=true:owner,${U}3=false:-,${U}5=false:-,${U}6=false:-,${U}7=true:grant" ] \
+  && ok "R1: the approver status per admin comes from the rule the decisions use (owner, or a grant)" || bad "approver status: $(APS)"
+[ "$(as 1 "select public.zella_admin_approver_status()")" = permission ] && ok "the approver status read is server only (the edge's admins list reads it)" || bad "status grant"
 [ "$(set_disc 1 "$BC" 2000 c1)" = saved ] && [ "$(eff "$BC" amount_minor)" = 49900 ] && ok "20% entered by the owner waits too: the owner doesn't approve their own request" || bad "owner entry: $(eff "$BC" amount_minor)"
 APC=$(appr "$BC")
 [ "$(as 1 "select public.zella_admin_discount_decide('$APC', 'approve', null)")" = SECOND_PERSON_REQUIRED ] && ok "R1: the owner can't approve the owner's own request (SECOND_PERSON_REQUIRED)" || bad "owner self approve"
@@ -98,6 +103,7 @@ as 1 "select public.zella_admin_approver_grant('${U}7', false, null)" > /dev/nul
 BAR=$(mk 'Test Disc Revoked'); plan "$BAR"; set_disc 3 "$BAR" 1500 ar1 > /dev/null
 [ "$(as 7 "select public.zella_admin_discount_decide('$(appr "$BAR")', 'approve', null)")" = APPROVER_ONLY ] \
   && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_revoked' and entity_id = '${U}7'")" = 1 ] && ok "R1: once revoked (audited), the admin can't approve" || bad "revoke"
+[ "$(APS | tr ',' '\n' | grep "^${U}7=")" = "${U}7=false:-" ] && ok "R1: after the revoke the status says not an approver" || bad "status after revoke: $(APS)"
 # a newer entry withdraws a waiting one
 set_disc 3 "$BE" 3000 e1 > /dev/null; set_disc 3 "$BE" 500 e2 > /dev/null
 [ "$(q "select string_agg(status, ',') from public.discount_approvals where business_id = '$BE'")" = withdrawn ] && [ "$(eff "$BE" amount_minor)" = 47405 ] \

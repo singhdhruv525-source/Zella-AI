@@ -38,6 +38,7 @@ end $$;
 drop function if exists public.zella_admin_discount_policy_save(jsonb);
 drop function if exists public.zella_admin_discount_policy();
 drop function if exists public.zella_admin_discount_decide(uuid, text, text);
+drop function if exists public.zella_admin_approver_status();
 drop function if exists public.zella_admin_effective_plan_price(uuid);
 drop function if exists public.zella_plan_effective_price(uuid);
 drop function if exists public.zella_discount_approval_request(uuid, text, uuid, uuid, integer, bigint, text, uuid);
