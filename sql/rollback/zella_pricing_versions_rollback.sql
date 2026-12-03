@@ -8,7 +8,7 @@ begin;
 do $$
 declare s text; d text; v_has boolean := false;
   known constant jsonb := '{
-    "public.zella_pricing_immutable_trg()": ["2b79218d73e7d4f23605b73336b7a5b6", "36761562f15321a3eeda9d9d570b2cae"],
+    "public.zella_pricing_immutable_trg()": ["b3d38bce56cfdb3d4ef25a8cc6f68783", "36761562f15321a3eeda9d9d570b2cae"],
     "public.zella_offers_tick(text)": ["b201020bb3cf8ae10964b90e300993dd", "4d46fdda4548d70e1445c7d0b5e3c46b"]
   }';
 begin

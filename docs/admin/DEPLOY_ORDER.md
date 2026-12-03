@@ -63,8 +63,9 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
 Before step 6, check that the web app's plan step sends only `core`, `nova`, `apex` or `custom` (step 6 retires `base`
 and `pro` for new plan versions) and reads `result: "pending_approval"` for Custom.
 
-Before step 5, the owner grants `approvals.decide` to at least one other admin (step 5's `approver_grant`), or every
-request the owner makes waits: nobody approves their own request (R1).
+Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount above 10% or claims an
+offer that needs approval, the owner grants `approvals.decide` to at least one other admin, or every request the owner
+makes waits: nobody approves their own request (R1).
 
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
