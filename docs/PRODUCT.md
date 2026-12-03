@@ -452,6 +452,15 @@ Platform roles use named permissions (`businesses.view/manage`, `telephony.manag
 platform alerts live. The Growth page (prospects and demos, REQ-ADM-18) and its `growth.manage` permission come
 later, not before launch (owner, 16 Nov 2026).
 
+**Who approves (owner decisions AA1, AA2, AA12 to AA14, 2 Dec 2026):** only the Zella Voice owner and the owner's
+partner approve. The partner is one active platform admin who is not an owner, named or cleared only by the owner with
+a reason. Switching a live switch on, or returning a business to full service, needs both of them: one asks and the
+other approves, and when another admin asks, both approve. A yes counts only while the person still holds the role they
+gave it in (a partner replaced or named again says yes again). Switching off is the owner or the partner alone; other
+admins ask to stop, which raises an urgent alert for both. **Built, not applied** (`sql/zella_platform_approvers.sql`
+and the server actions in `owner-provision-business`); the admin screens for naming the partner and asking to stop are
+not built yet.
+
 **Weekly platform report** (Settings, Reports, Reporting configuration; `reports.view`, which the
 Zella Voice owner and super admins have; a restricted role only when the owner grants it): one summary of the whole
 platform for each week, Monday to Sunday in UTC: new businesses, live businesses, calls, missed calls, texts sent and
