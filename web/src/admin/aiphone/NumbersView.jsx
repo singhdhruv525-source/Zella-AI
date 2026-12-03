@@ -8,7 +8,7 @@ import { can, rpc, since } from "../adminOps.jsx";
 import ProviderOrders, { OrderDialog } from "../ProviderOrders";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { formatPhone } from "../voiceView.js";
-import { moveCanCancel, numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
+import { moveCanCancel, moveDialogWords, numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, NotBuilt, ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
@@ -269,6 +269,7 @@ function OrdersAndMoves({ ctx }) {
   const moves = useRead(() => callOwnerFunction("number_moves_list", { limit: 50 }), []);
   useRegister(ctx.register, moves.reload);
   const [dialog, setDialog] = useState(null);
+  const moveWords = moveDialogWords(dialog);
   const done = (t) => { ctx.say(t); moves.reload(); ctx.refreshToday(); };
   const who = { approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" };
   return (
@@ -299,8 +300,8 @@ function OrdersAndMoves({ ctx }) {
         </ReadState>
       </div>
       {dialog && (
-        <GuardConfirm tint="core" icon="swap_horiz" title={dialog.complete ? "Complete the move" : dialog.approve ? "Approve the move" : "Decline the move"} tone={dialog.approve === false ? "danger" : ""}
-          reasonRequired={!dialog.complete} confirmLabel={dialog.complete ? "Complete" : dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)}
+        <GuardConfirm tint="core" icon="swap_horiz" title={moveWords.title} tone={moveWords.danger ? "danger" : ""}
+          reasonRequired={moveWords.reason} confirmLabel={moveWords.confirmLabel} cancelLabel={moveWords.cancelLabel} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             if (dialog.cancel) { await callOwnerFunction("number_move_cancel", { id: dialog.m.id, reason }); done("Move canceled. The number stays where it is."); return; }
             if (dialog.complete) { await callOwnerFunction("number_move_complete", { id: dialog.m.id }); done("Moved. The number is paused at the new business until it is set up there."); return; }

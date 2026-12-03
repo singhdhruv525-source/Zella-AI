@@ -20,7 +20,9 @@ export const SAVED_STEP: Record<string, string> = {
   setup_save_integrations: "integrations",
   setup_save_spam: "integrations",
   setup_save_automations: "automations",
-  setup_save_modules: "crm",
+  // The CRM step is two saves, modules then terminology (CreateBusinessWizard.jsx). Only the second records "crm", so a
+  // modules save whose terminology save then fails never reads as a saved step; setup_save_modules records none (the
+  // business page's own modules save is not a wizard step either).
   setup_save_terminology: "crm",
 };
 

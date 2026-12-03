@@ -18,7 +18,7 @@ import VerificationQueue from "../VerificationQueue";
 import MissingDocuments from "../MissingDocuments";
 import IndustryBadge from "./spaces/IndustryBadge.jsx";
 import { identityOf } from "./spaces/identity.js";
-import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
+import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, listOutdated, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
 
 const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
 const STATUS = { pending_review: ["warning", "Waiting for review"], verified: ["success", "Verified"], rejected: ["danger", "Rejected"] };
@@ -233,7 +233,7 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
       await onDecided(`${decision === "verify" ? "Verified" : "Rejected"}: ${kindLabel(doc.kind)} for ${doc.business_name}.`);
     } catch (e) {
       const words = decideError(e);
-      if (["STALE", "REPLACED", "NOT_FOUND"].includes(e?.code)) await onDecided(words);
+      if (listOutdated(e)) await onDecided(words);
       else if (outcomeUnknown(e)) { setRejecting(false); await onUnsure(words); }
       else setProblem(words);
     } finally { inFlight.current = false; setBusy(false); }

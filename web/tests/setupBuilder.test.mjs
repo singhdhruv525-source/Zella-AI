@@ -293,7 +293,8 @@ test("saved steps come from the server, and a draft reopens at the first step no
   const wiz = src("CreateBusinessWizard.jsx");
   assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom\)/);
   assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
-  assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
+  // an Edit button's step first, a finished setup at Review, else the first step not done (after the plan check answers)
+  assert.match(wiz, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);\n\s+else if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\);\n[\s\S]{0,200}setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
 
@@ -303,4 +304,19 @@ test("the preview's next step is the step the wizard opens at, not the status la
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Live", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
     /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeKey\(STEPS, progress\)\]\]\?\.label\)/);
+});
+
+// review 6167018733: a saved draft reopens at its first step not done, and the Plan step's state comes from the saved
+// plan check. The resume step is chosen only after that check for this business has answered (the first render's
+// planStatus is still null, which would count Plan as to do). An Edit button's step (startStep) still wins first.
+test("a reopened draft picks its resume step only after the plan check for that business answers", () => {
+  const w = src("CreateBusinessWizard.jsx");
+  assert.match(w, /const planCheck = \(id\) => supabase\.rpc\("zella_setup_plan_saved", \{ p_business_id: id \}\)/);
+  assert.equal((w.match(/zella_setup_plan_saved/g) ?? []).length, 1, "one plan check, used by both");
+  const reload = w.slice(w.indexOf("async function reload(id, jump)"), w.indexOf("const loadRequest"));
+  assert.match(reload, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);/);
+  const wait = reload.indexOf("const plan = await planCheck(id);");
+  assert.ok(wait > 0, "waits for the plan check");
+  assert.ok(wait < reload.indexOf("progressOf(next, plan)"), "chooses the step from the answered check");
+  assert.match(w, /function progressOf\(s, plan = planStatus\) \{/);
 });

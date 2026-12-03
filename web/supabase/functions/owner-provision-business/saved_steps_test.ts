@@ -12,9 +12,19 @@ Deno.test("every setup save maps to its own wizard step", () => {
   assertEquals(SAVED_STEP, {
     setup_save_business: "business", setup_save_owner: "owner", setup_save_operations: "operations",
     setup_save_team: "team", setup_save_receptionist: "receptionist", setup_save_integrations: "integrations",
-    setup_save_spam: "integrations", setup_save_automations: "automations", setup_save_modules: "crm",
-    setup_save_terminology: "crm",
+    setup_save_spam: "integrations", setup_save_automations: "automations", setup_save_terminology: "crm",
   });
+});
+
+// review 6167018733: the wizard's CRM step is two saves, modules then terminology. Only the second records "crm", so a
+// modules save whose terminology save then fails never shows CRM as saved on reopen (the business page's own modules
+// save, advance: false, records no wizard step either).
+Deno.test("a modules save alone records no CRM step; the terminology save after it does", async () => {
+  const mods = fakeAdmin({ setup_data: {}, updated_at: "t0" });
+  assertEquals(await recordSavedStep(mods.admin as never, "setup_save_modules", { businessId: A }, { businessId: A }, AT), false);
+  assertEquals(mods.writes, []);
+  const terms = fakeAdmin({ setup_data: {}, updated_at: "t0" });
+  assertEquals(await recordSavedStep(terms.admin as never, "setup_save_terminology", { businessId: A }, { businessId: A }, AT), true);
 });
 
 Deno.test("the step is merged in; every other key and step stays", () => {

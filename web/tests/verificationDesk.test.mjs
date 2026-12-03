@@ -170,3 +170,16 @@ test("a decision that ends after the admin changed the list reloads the list now
   assert.match(d, /const decided = async \(message\) => \{ say\(message\); setChosenId\(null\); await loadRef\.current\(\); \};/);
   assert.match(d, /const unsure = async \(message\) => \{ say\(message\); await loadRef\.current\(\); \};/);
 });
+
+// review 6167018733: a refusal that means the open document is out of date (another admin decided it, a newer copy
+// replaced it, it was deleted) reloads the list and closes the dialog, in the older Verification queue too, so a retry
+// never sends the same stale expectedStatus again. A refusal the admin can correct keeps the dialog and its reason.
+import { listOutdated } from "../src/admin/verification.js";
+test("STALE, REPLACED and NOT_FOUND reload the list and close the dialog in both review screens", () => {
+  for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.equal(listOutdated({ code }), true, code);
+  for (const code of ["NO_CHANGE", "CHECKS_INCOMPLETE", "REASON_REQUIRED", "NOT_ALLOWED", "MFA_REQUIRED", "INVALID_INPUT", undefined]) assert.equal(listOutdated({ code }), false, String(code));
+  assert.equal(listOutdated(null), false);
+  const q = src("VerificationQueue.jsx");
+  assert.match(q, /if \(listOutdated\(err\)\) \{\n\s+const words = decideError\(err\);\n\s+setReason\(""\); returnFocus\.current = heading\.current; closeDialog\(\);\n\s+await load\(\);\n\s+setError\(\(cur\) => \(cur \? `\$\{words\} \$\{cur\}` : words\)\);/);
+  assert.match(src("admin/VerificationDesk.jsx"), /if \(listOutdated\(e\)\) await onDecided\(words\);/);
+});

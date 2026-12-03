@@ -89,15 +89,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // the plan is saved by its own step (a billing admin's review and confirm); loaded again on the plan and review steps
   const planStepKey = STEPS[step]?.key;
   const planRequest = useRef(0);   // only the newest saved-plan check may update the screen
+  // whether a plan is saved for a business, as the plan status the steps read; never rejects
+  const planCheck = (id) => supabase.rpc("zella_setup_plan_saved", { p_business_id: id }).then(
+    ({ data, error: e }) => (e || !data ? { state: "error", saved: false, error: e ? friendlyError(e) : "no answer" } : { state: "ok", saved: Boolean(data.saved), version: data.version }),
+    (err) => ({ state: "error", saved: false, error: friendlyError(err) }));
   const reloadPlan = () => {
     if (!businessId) return;
     const id = ++planRequest.current;
     setPlanStatus((cur) => ({ ...(cur ?? {}), state: "loading" }));
-    supabase.rpc("zella_setup_plan_saved", { p_business_id: businessId }).then(({ data, error: e }) => {
-      if (id !== planRequest.current) return;
-      if (e || !data) setPlanStatus({ state: "error", saved: false, error: e ? friendlyError(e) : "no answer" });
-      else setPlanStatus({ state: "ok", saved: Boolean(data.saved), version: data.version });
-    }, (err) => { if (id === planRequest.current) setPlanStatus({ state: "error", saved: false, error: friendlyError(err) }); });
+    planCheck(businessId).then((plan) => { if (id === planRequest.current) setPlanStatus(plan); });
     if (planStepKey === "plan") {
       setPlanError("");
       loadPlanInfo(businessId).then(
@@ -149,8 +149,18 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setSetup(next);
     setSaved(next);
     // An Edit button's step wins; a finished setup opens at Review; a draft at its first step not done, in the journey
-    // order, from what the server says was saved (setup_data.saved_steps).
-    if (jump) setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeKey(STEPS, progressOf(next))]) ?? 0);
+    // order, from what the server says was saved (setup_data.saved_steps). The Plan step's state comes from the saved
+    // plan check, so a draft's step is chosen only once that check for this business has answered.
+    if (jump) {
+      if (STEP[startStep] !== undefined) setStep(STEP[startStep]);
+      else if (["testing", "ready", "active"].includes(next.onboardingStatus)) setStep(RESUME_STEP[next.onboardingStatus] ?? 0);
+      else {
+        const pid = ++planRequest.current;
+        const plan = await planCheck(id);
+        if (pid === planRequest.current) setPlanStatus(plan);
+        setStep(STEP[resumeKey(STEPS, progressOf(next, plan))] ?? 0);
+      }
+    }
     return next;
   }
 
@@ -201,9 +211,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const config = onboardingFor(industry?.slug);
   const docsReady = docsReadyOf(setup);
   // Each step's state from saved data (wizardProgress.js stepProgress): the rail, Review and where a draft reopens.
-  function progressOf(s) {
+  function progressOf(s, plan = planStatus) {
     const cfg = onboardingFor(industries.find((i) => i.id === s.business.industryId)?.slug);
-    return stepProgress(STEPS, reviewRows({ ...s, planStatus }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps, s.savedStepsFrom);
+    return stepProgress(STEPS, reviewRows({ ...s, planStatus: plan }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps, s.savedStepsFrom);
   }
 
   function validate() {
