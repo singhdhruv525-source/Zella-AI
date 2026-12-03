@@ -31,13 +31,13 @@ fns() { q "select count(*) from pg_proc where proname like 'zella\_setup\_save\_
 ALL_FNS=16   # nine saves, live sync, three rules, the three helpers (_authorize, _done, _mark)
 
 # ---- the actor fallback (sql/zella_setup_actor.sql): apply twice, roll back twice, apply; it comes first (a prerequisite)
-ACTOR_FNS="'zella_request_actor','zella_audit_privileged','zella_set_report_schedule','zella_knowledge_version_log','zella_knowledge_guard'"
+ACTOR_FNS="'zella_request_actor','zella_audit_privileged','zella_set_report_schedule','zella_knowledge_version_log','zella_knowledge_guard','zella_setup_language_apply'"
 adefs() { q "select md5(string_agg(pg_get_functiondef(p.oid), '|' order by p.proname)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($ACTOR_FNS)"; }
 ORIG=$(adefs)
 "${P[@]}" -f "$FA" > /dev/null && [ "$(q "select count(*) from pg_proc where proname = 'zella_request_actor'")" = 1 ] && ok "actor fallback applies" || { bad "actor apply: $("${P[@]}" -f "$FA" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER_A=$(adefs)
 "${P[@]}" -f "$FA" > /dev/null && [ "$(adefs)" = "$AFTER_A" ] && ok "actor fallback applies again" || bad "actor second apply"
-"${P[@]}" -f "$RBA" > /dev/null && [ "$(adefs)" = "$ORIG" ] && ok "actor rollback restores the four functions exactly and drops the helper" || bad "actor rollback"
+"${P[@]}" -f "$RBA" > /dev/null && [ "$(adefs)" = "$ORIG" ] && ok "actor rollback restores the five functions exactly and drops the helper" || bad "actor rollback"
 "${P[@]}" -f "$RBA" > /dev/null && [ "$(adefs)" = "$ORIG" ] && ok "actor rollback runs twice" || bad "actor second rollback"
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'VERSION_MISMATCH: a prerequisite')" -ge 1 ] && [ "$(fns)" = 0 ] && ok "the saves refuse to apply without the actor fallback" || bad "saves without actor fallback: $(fns)"
 "${P[@]}" -f "$FA" > /dev/null && [ "$(adefs)" = "$AFTER_A" ] && ok "actor fallback applies again after its rollback" || bad "actor re-apply"
@@ -264,6 +264,10 @@ PRIV=$(q "select count(*) || '/' || string_agg(distinct coalesce(user_id::text, 
 [ "${PRIV%%/*}" -ge 1 ] 2>/dev/null && [ "${PRIV#*/}" = "${U}1" ] \
   && ok "the privileged change audit rows written inside the saves name the admin ($PRIV)" || bad "privileged audit actor: $PRIV"
 [ "$(q "select coalesce(user_id::text, 'none') from public.audit_logs where business_id = '$BA' and action = 'terminology.updated' order by created_at desc limit 1")" = "${U}1" ] && ok "each save's own audit row names the admin" || bad "save audit actor"
+LANG=$(echo "${IN[receptionist]}" | sed 's/"language":null,"greeting":null/"language":"en-US+es-US","greeting":"Thanks for calling Alpha Dental. You are speaking with the Zella Voice AI receptionist."/')
+R5=$(srv "select public.zella_setup_save_receptionist('${U}1', '$BA', $LANG, $CTX) is not null")
+[ "$(q "select count(*) || '/' || string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'receptionist.languages_changed' and created_at > '$T0'")" = "1/${U}1" ] \
+  && ok "a language change made by the receptionist save is audited with the admin's name" || bad "languages_changed actor: $R5 / $(q "select count(*) || '/' || string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'receptionist.languages_changed' and created_at > '$T0'")"
 
 # ---- the server's input is still checked (F3): the switch is a real boolean; actions carry only a type
 AUT_STR=$(echo "${IN[automations]}" | sed 's/"start_on_save":false/"start_on_save":"true"/')

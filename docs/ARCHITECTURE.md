@@ -1900,7 +1900,7 @@ nothing saved. The audit row says what was saved (read back from the rows), and 
 stored marked as client reported. The request's claims are never changed: the functions a save calls see the server,
 as when the edge function called them itself. For the inner audit writers the save sets the transaction local setting
 `zella.actor` (cleared before it returns); `sql/zella_setup_actor.sql` makes `zella_audit_privileged`,
-`zella_set_report_schedule` and the knowledge version and item writers fall back to it (`zella_request_actor()`) when
+`zella_set_report_schedule`, `zella_setup_language_apply` and the knowledge version and item writers fall back to it (`zella_request_actor()`) when
 there is no signed in user. The automation definitions are built in the edge and the switch
 `ZELLA_AUTOMATIONS_START_ON_SAVE` is passed in; the save checks them (a real true or false; each action only a type) and
 `zella_setup_automation_status` decides each status (BIZ-07). A creation key whose business is still a draft returns it

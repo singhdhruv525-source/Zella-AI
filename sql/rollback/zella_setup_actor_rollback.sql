@@ -1,4 +1,4 @@
--- Undoes sql/zella_setup_actor.sql: puts the four functions back exactly as they were and drops zella_request_actor.
+-- Undoes sql/zella_setup_actor.sql: puts the five functions back exactly as they were and drops zella_request_actor.
 -- Refuses (ROLLBACK_DRIFT) if a function isn't the migration's version (or already the original), changing nothing.
 -- Roll back sql/zella_setup_saves.sql first (its saves need zella_request_actor). Safe to run twice.
 begin;
@@ -6,7 +6,7 @@ begin;
 do $$
 declare k record; v text;
 begin
-  for k in select * from (values ('public.zella_audit_privileged()', '93bd66862ff786ba2eaabacd140cfb6b', '8f2909322446a24d4880c17a0bab98b9'), ('public.zella_set_report_schedule(uuid,text,jsonb)', '4906a3dbe92efb074828881db02f4841', '43a4babf6d6ba8c9648f38b7e530d59d'), ('public.zella_knowledge_version_log()', '5f0b61b142cef58aef60221c46e3bd04', '113af52946f5fd1b95c7bcb1e09d80b3'), ('public.zella_knowledge_guard()', 'e02314fb8882a951c154f16f57fb9396', 'c14d02095780cb04f150f165fbed9405')) x(sig, after_md5, before_md5) loop
+  for k in select * from (values ('public.zella_audit_privileged()', '93bd66862ff786ba2eaabacd140cfb6b', '8f2909322446a24d4880c17a0bab98b9'), ('public.zella_set_report_schedule(uuid,text,jsonb)', '4906a3dbe92efb074828881db02f4841', '43a4babf6d6ba8c9648f38b7e530d59d'), ('public.zella_knowledge_version_log()', '5f0b61b142cef58aef60221c46e3bd04', '113af52946f5fd1b95c7bcb1e09d80b3'), ('public.zella_knowledge_guard()', 'e02314fb8882a951c154f16f57fb9396', 'c14d02095780cb04f150f165fbed9405'), ('public.zella_setup_language_apply(uuid,text,text)', '9f651a862f1dddb07030c9f039a58138', '3ff63339ea34147dcbe4eb1ba775f8ac')) x(sig, after_md5, before_md5) loop
     if to_regprocedure(k.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing; nothing was changed', k.sig; end if;
     v := md5(pg_get_functiondef(to_regprocedure(k.sig)));
     if v <> k.after_md5 and v <> k.before_md5 then raise exception 'ROLLBACK_DRIFT: % changed since; nothing was changed', k.sig; end if;
@@ -141,6 +141,46 @@ begin
   return new;
 end $function$;
 
+
+CREATE OR REPLACE FUNCTION public.zella_setup_language_apply(p_business_id uuid, p_language text, p_greeting text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_primary text; v_extras text[] := '{}'; v_greeting text; v_old public.business_languages;
+begin
+  -- the wizard's choices: en-US, es-US, en-US+es-US (catalog codes: en-US, es)
+  case coalesce(p_language, 'en-US')
+    when 'en-US' then v_primary := 'en-US';
+    when 'es-US' then v_primary := 'es';
+    when 'en-US+es-US' then v_primary := 'en-US'; v_extras := array['es'];
+    else return jsonb_build_object('ok', false, 'reason', 'UNKNOWN_LANGUAGE');
+  end case;
+  -- zella_admin_languages: the plan decides, as in zella_business_language_save (owner-provision-business checks the
+  -- admin's businesses.manage before it calls this server only function)
+  if public.zella_language_plan_refusal(p_business_id, v_primary, v_extras) is not null then
+    return jsonb_build_object('ok', false, 'reason', 'PLAN_LANGUAGES', 'plan', public.zella_language_plan_info(p_business_id));
+  end if;
+  v_greeting := nullif(trim(regexp_replace(coalesce(p_greeting, ''), '\s+', ' ', 'g')), '');
+  if v_greeting is not null and (length(v_greeting) not between 5 and 200 or v_greeting ~ '(https?://|www\.|[<>\[\]`]|\{(?!name\}))') then
+    return jsonb_build_object('ok', false, 'reason', 'GREETING_TEXT');
+  end if;
+  select * into v_old from business_languages where business_id = p_business_id for update;
+  if v_old.business_id is not null and v_old.primary_language = v_primary and v_old.extra_languages = v_extras
+     and v_old.greeting is not distinct from v_greeting then
+    return jsonb_build_object('ok', true, 'primary', v_primary, 'extras', to_jsonb(v_extras), 'changed', false);
+  end if;
+  insert into business_languages (business_id, primary_language, extra_languages, greeting, updated_by, updated_at)
+  values (p_business_id, v_primary, v_extras, v_greeting, null, now())
+  on conflict (business_id) do update set primary_language = excluded.primary_language, extra_languages = excluded.extra_languages,
+    greeting = excluded.greeting, updated_by = null, updated_at = now();
+  insert into audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (p_business_id, null, 'receptionist.languages_changed', 'business', p_business_id,
+          case when v_old.business_id is not null then jsonb_build_object('primary', v_old.primary_language, 'extras', to_jsonb(v_old.extra_languages), 'greeting', v_old.greeting) end,
+          jsonb_build_object('primary', v_primary, 'extras', to_jsonb(v_extras), 'greeting', v_greeting, 'by_platform_admin', true, 'source', 'setup_wizard'));
+  return jsonb_build_object('ok', true, 'primary', v_primary, 'extras', to_jsonb(v_extras), 'changed', true);
+end $function$;
 
 drop function if exists public.zella_request_actor();
 
