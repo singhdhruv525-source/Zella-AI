@@ -8,6 +8,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zella_price}
+# the same guard as the builder, in this shell too: it clears libpq overrides (PGHOSTADDR...) so every psql below
+# reaches the server it checked
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
@@ -18,15 +21,17 @@ F="$REPO/sql/zella_pricing_v11.sql"; RB="$REPO/sql/rollback/zella_pricing_v11_ro
 # Everything the migration touches, so a rollback can be compared with the state before it: the structure fingerprint,
 # the exact text of the two changed functions, the business_plans constraints, the pack prices, grants on functions.
 FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
-snapshot() { q "select md5(string_agg(x, '|' order by x)) from (
+# a failed query never compares equal to anything: it prints a value no other call prints
+snapshot() { local out; out=$(q "select md5(string_agg(x, '|' order by x)) from (
     select grp || hash || items as x from ($FP) f
     union all select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select conname || pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.business_plans'::regclass
     union all select code || ':' || price_cents || ':' || active from public.billing_pack_catalog
     union all select p.oid::regprocedure::text || coalesce(array_to_string(p.proacl, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select relname || coalesce(array_to_string(relacl, ','), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
-    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2>&1 | tail -1; }
-tables() { q "select count(*) from pg_tables where schemaname = 'public' and (tablename like 'pricing\\_%' or tablename = 'business_plan_discounts')"; }
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" 2>/dev/null)
+  if [[ "$out" =~ ^[0-9a-f]{32}$ ]]; then echo "$out"; else echo "SNAPSHOT_FAILED_${RANDOM}_${RANDOM}_$(date +%s%N)"; fi; }
+tables() { q "select count(*) from pg_tables where schemaname = 'public' and (tablename like 'pricing\\_%' or tablename in ('business_plan_discounts', 'business_plan_discount_receipts'))"; }
 
 # old tiers exist before the change (test data only): they must keep working after it
 U=c7000000-0000-0000-0000-00000000000
@@ -45,8 +50,9 @@ oldplan "$BOLD1" base 9900; oldplan "$BOLD2" pro 19900
 
 # ---- apply, again, roll back, again, apply again; the rollback restores everything exactly (DB-2, DB-4)
 BEFORE=$(snapshot)
+[[ "$BEFORE" =~ ^[0-9a-f]{32}$ ]] && ok "the structure snapshot reads (a failed read never counts as a match)" || bad "snapshot: $BEFORE"
 [ "$(tables)" = 0 ] || bad "a clean database to start with: $(tables)"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(tables)" = 10 ] && ok "applies (ten tables)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(tables)" = 11 ] && ok "applies (eleven tables)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(snapshot)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply"
 [ "$(q "select count(*) from public.audit_logs where action = 'pricing.catalog_published'")" = 1 ] && ok "the publication is audited once, not on the second run" || bad "publish audit rows"
@@ -56,13 +62,22 @@ AFTER=$(snapshot)
 [ "$(q "select count(*) from public.audit_logs where action = 'pricing.catalog_withdrawn'")" = 1 ] && ok "the withdrawal is audited once; no audit row is removed" || bad "withdraw audit rows"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 
+# a discount entered in another session while the rollback runs waits for it, and then blocks it: never dropped
+( "${P[@]}" -c "begin; insert into public.business_plan_discounts (business_id, percent_bp, entered_by, idempotency_key) values ('$BOLD1', 500, '${U}6', 'race-discount-1');
+  select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
+q "select pg_sleep(1)" > /dev/null
+RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED); wait $BG
+[ "$RACE" = 1 ] && [ "$(tables)" = 11 ] && [ "$(q "select count(*) from public.business_plan_discounts where idempotency_key = 'race-discount-1'")" = 1 ] \
+  && ok "a discount committed while the rollback runs blocks it (table lock); the discount is kept" || bad "rollback race: blocked=$RACE tables=$(tables)"
+q "delete from public.business_plan_discounts where idempotency_key = 'race-discount-1'" > /dev/null
+
 SD=$(q "select string_agg(p.proname || ':' || p.prosecdef || ':' || coalesce(array_to_string(p.proconfig, ','), '-'), ';' order by p.proname) from pg_proc p
         where proname in ('zella_admin_plan_discount_set','zella_admin_plan_pricing','zella_admin_pricing_catalog','zella_plan_effective_prices')")
 [ "$SD" = "zella_admin_plan_discount_set:true:search_path=public;zella_admin_plan_pricing:true:search_path=public;zella_admin_pricing_catalog:true:search_path=public;zella_plan_effective_prices:true:search_path=public" ] \
   && ok "every privileged function is security definer with a pinned search_path (SEC-5)" || bad "definer: $SD"
-RLS=$(q "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and (relname like 'pricing\\_%' or relname = 'business_plan_discounts') and relkind = 'r' and relrowsecurity")
-GR=$(q "select count(*) from information_schema.role_table_grants where table_schema = 'public' and (table_name like 'pricing\\_%' or table_name = 'business_plan_discounts') and grantee in ('anon','authenticated','PUBLIC')")
-[ "$RLS/$GR" = "10/0" ] && ok "row security on all ten tables, no table grant to signed in or signed out users (TEN-2, SEC-8)" || bad "rls/grants: $RLS/$GR"
+RLS=$(q "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and (relname like 'pricing\\_%' or relname in ('business_plan_discounts', 'business_plan_discount_receipts')) and relkind = 'r' and relrowsecurity")
+GR=$(q "select count(*) from information_schema.role_table_grants where table_schema = 'public' and (table_name like 'pricing\\_%' or table_name in ('business_plan_discounts', 'business_plan_discount_receipts')) and grantee in ('anon','authenticated','PUBLIC')")
+[ "$RLS/$GR" = "11/0" ] && ok "row security on all eleven tables, no table grant to signed in or signed out users (TEN-2, SEC-8)" || bad "rls/grants: $RLS/$GR"
 PRIV=$(q "select string_agg(r || '=' || has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon','authenticated']) r,
   unnest(array['public.zella_plan_effective_prices(uuid)','public.zella_plan_fee_after_discount(bigint,integer)','public.zella_admin_pricing_catalog()','public.zella_admin_plan_pricing(uuid)','public.zella_admin_plan_discount_set(uuid,integer,text)']) f")
 [ "$PRIV" = "anon=false,anon=false,anon=false,anon=false,anon=false,authenticated=true,authenticated=true,authenticated=true,authenticated=false,authenticated=false" ] \
@@ -150,6 +165,15 @@ INC=$(q "select string_agg(k.pack_code || ':' || (select string_agg(left(i.inclu
 for t in pricing_plans pricing_plan_limits pricing_addons pricing_addon_plans pricing_overage pricing_automations; do
   [ "$(q "update public.$t set catalog_version = catalog_version" 2>&1 | grep -c IMMUTABLE)" = 1 ] && [ "$(q "delete from public.$t" 2>&1 | grep -c IMMUTABLE)" = 1 ] || { bad "$t can be edited"; continue; }
 done && ok "catalog rows can't be edited or deleted, even by the server (a change is a new catalog version)"
+# publishing a later version: insert it and move the current flag in one transaction (rolled back here); a version's
+# own values still can't change
+[ "$(q "begin; insert into public.pricing_catalog_versions (version) values ('v12'); update public.pricing_catalog_versions set is_current = (version = 'v12');
+       select string_agg(version, ',') from public.pricing_catalog_versions where is_current; rollback;")" = v12 ] \
+  && [ "$(q "select version from public.pricing_catalog_versions where is_current")" = v11 ] \
+  && [ "$(q "update public.pricing_catalog_versions set published_at = now()" 2>&1 | grep -c IMMUTABLE)" = 1 ] \
+  && [ "$(q "update public.pricing_catalog_versions set version = 'v99', is_current = false" 2>&1 | grep -c IMMUTABLE)" = 1 ] \
+  && [ "$(q "delete from public.pricing_catalog_versions" 2>&1 | grep -c IMMUTABLE)" = 1 ] \
+  && ok "a new catalog version can become current in one transaction; nothing else about a version can change" || bad "catalog publication path"
 [ "$(q "select count(*) from public.pricing_addons where name ~* '(cost|margin|vendor|profit)'")" = 0 ] && ok "no cost, margin or vendor word in the catalog" || bad "internal words"
 
 # ---- people. as <user digit> <sql> [aal]: runs as that signed in person; prints the first line, or the error code
@@ -210,6 +234,15 @@ AUD=$(q "select string_agg(coalesce(old_data ->> 'percent_bp', '-') || '>' || (n
 [ "$(q "select count(*) from public.business_plan_discounts d join public.audit_logs a on a.entity_id = d.id and a.business_id = d.business_id where d.entered_by = a.user_id")" = 4 ] && ok "each discount row names who entered it, matching its audit row" || bad "entered_by"
 [ "$(fee "$BN" discount,entered_by,email)/$(fee "$BN" discount,percent_bp)" = "billing@price.test/1000" ] && ok "the pricing read shows who entered the discount" || bad "entered by read"
 [ "$(q "update public.business_plan_discounts set percent_bp = 0" 2>&1 | grep -c IMMUTABLE)" = 1 ] && ok "a discount row is never edited (a change is a new row)" || bad "discount editable"
+# a save that changed nothing keeps its key: a late retry after a newer change answers the same and never undoes it
+NBX=$(q "select count(*) from public.business_plan_discounts where business_id = '$BX'")
+[ "$(DS "$BX" 1500 disc-none-same | jq -r .result)" = unchanged ] && [ "$(DS "$BX" 2500 disc-none-2500 | jq -r .result)" = saved ] \
+  && [ "$(DS "$BX" 1500 disc-none-same | jq -r '[.result, .percent_bp] | join("/")')" = unchanged/1500 ] && [ "$(fee "$BX" discount,percent_bp)" = 2500 ] \
+  && [ "$(DS "$BX" 3000 disc-none-same)" = IDEMPOTENCY_CONFLICT ] && [ "$(q "select count(*) from public.business_plan_discounts where business_id = '$BX'")" = $((NBX + 1)) ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'billing.plan_discount_set' and business_id = '$BX'")" = $((NBX + 1)) ] \
+  && ok "an unchanged save holds its key: its retry after a newer change answers unchanged and leaves 25% in force; another percent on it is refused" \
+  || bad "unchanged receipt: $(DS "$BX" 1500 disc-none-same) now $(fee "$BX" discount,percent_bp)"
+[ "$(q "update public.business_plan_discount_receipts set percent_bp = 0" 2>&1 | grep -c IMMUTABLE)" = 1 ] && ok "a receipt is never edited" || bad "receipt editable"
 
 # ---- who may enter and read (TEN-7)
 [ "$(DS "$BN" 500 disc-role-0001 5)" = NOT_ALLOWED ] && ok "billing.view alone can't enter a discount" || bad "reader wrote"
@@ -225,6 +258,12 @@ AUD=$(q "select string_agg(coalesce(old_data ->> 'percent_bp', '-') || '>' || (n
 # ---- the rollback refuses while customer data uses the new parts, and changes nothing
 NOW=$(snapshot)
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED)" = 1 ] && [ "$(snapshot)" = "$NOW" ] && ok "rollback refuses (ROLLBACK_BLOCKED) while a business is on a new tier or has a discount; nothing changed" || bad "rollback with data"
+# a discount alone blocks it too: with no plan on a new tier left (test rows only), the discount guard is what refuses
+q "delete from public.business_plans where tier not in ('base', 'pro')" > /dev/null
+ND=$(q "select count(*) from public.business_plan_discounts"); NOW=$(snapshot)
+[ "$(q "select count(*) from public.business_plans where tier not in ('base', 'pro')")" = 0 ] && [ "$ND" -gt 0 ] \
+  && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_BLOCKED: a plan discount')" = 1 ] && [ "$(snapshot)" = "$NOW" ] && [ "$(q "select count(*) from public.business_plan_discounts")" = "$ND" ] \
+  && ok "rollback refuses on a discount alone (no new tier plan); every discount row is kept" || bad "discount only rollback"
 
 # ---- drift
 q "create or replace function public.zella_admin_pricing_catalog() returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
