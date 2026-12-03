@@ -542,7 +542,8 @@ flowchart LR
 ```
 
 A location uses the business's setting unless that setting is changed for the location; a change at one location
-never changes another location (owner, 2 Dec 2026, `ARC-6`).
+never changes another location (owner, 2 Dec 2026, `ARC-6`). The number is the exception: it is never inherited,
+every location has its own dedicated Zella Voice number (`COM-11`, D-07, REQ-LC-10).
 
 A business customizes permitted defaults without ever changing another business's settings or the shared template.
 
@@ -2126,7 +2127,7 @@ Knowledge, Automations, Reports, Team, Settings.
 |---|---|---|
 | D-01 | Lead calls are made by the **AI**. If the person asks for a human, the call is transferred to the owner or the people each business chooses. | §13.3, REQ-VOX-06 |
 | D-02 | Lead calls: first call about **1 minute** after an eligible lead arrives (or the next opening). Attempts per sequence **come from the plan** (2 until plans exist), about **2–3 h** apart. **One contextual message** after each unsuccessful attempt. Then **Unreachable** plus a staff task; never deleted; reopenable. | §13.3–13.7 |
-| D-03 | **Contact hours (REQ-MSG-07):** calls in business hours (24/7: 08:00–21:00); replies and customer-caused messages immediately; post-call follow-ups in the calling window; reminders 07:00–21:00, moved earlier; other service messages and marketing 09:00–19:00. **Time zone:** the recipient's when known, else the business's. | §9.3 |
+| D-03 | **Contact hours (REQ-MSG-07):** calls in business hours (24/7: 08:00–21:00); replies and customer-caused messages immediately; post-call follow-ups in the calling window; reminders 07:00–21:00, moved earlier; other service messages and marketing 09:00–19:00. **Time zone (changed 2 Dec 2026, §23.1e):** every window is on the business's (or location's) clock; when the recipient's zone is known, the 07:00 to 21:00 night check applies there too, except to replies and customer-caused messages (AA25). Before 2 Dec this was the recipient's zone when known, else the business's. | §9.3, §23.1e |
 | D-23 | **Frequency (REQ-MSG-08):** quantities come from the business's **plan**, within a platform contact ceiling the plan cannot raise. Until plans exist: 2 attempts per sequence (one message after each), one unprompted message per day, one check-in per visit. Replies never capped. | §9.3, REQ-BIL-08 |
 | D-06 | **Businesses are created by the Zella Voice team for now**; self-service signup is a later phase. No demo data in production. | §10.3 |
 | D-21 | Brand: always **Zella Voice** in full, everywhere (rulebook `BRD-1`). | all |
@@ -2249,9 +2250,9 @@ Knowledge, Automations, Reports, Team, Settings.
 | Who "the owner" is | "Me and my partner can do everything": the owner and the owner's partner may each give any approval reserved for the owner. Only the two of them approve a live switch, a number order, a discount above 10% or anything that costs money; other platform admins ask and do daily work | Rulebook "Who the owner is" |
 | Turning a switch on and off | On needs both the owner and the partner: one asks, the other approves; when another admin asks, both approve. Off: the owner or the partner ("only you two"); other admins ask, which alerts both | Rulebook Part 3, REQ-ADM-16 |
 | Moving a number between businesses | Any admin prepares it; the owner or the partner approves, with the business's consent and a 24 hour hold | Rulebook "Who the owner is" |
-| Contact hours clock | "The automation will act according to that specific business time zone": every message window is on the business's (or location's) clock; when the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there, and calls also meet US calling-time rules | `COM-3`, `DB-10` |
-| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); one that can't land in its window before the visit is skipped with its reason, never sent at night | `COM-15` |
-| Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it | `ARC-6`, §6.11, REQ-LOC-09 |
+| Contact hours clock | "The automation will act according to that specific business time zone": every message window is on the business's (or location's) clock; when the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there, and calls also meet US calling-time rules. Replies and messages caused by the customer's own action go at once, at any hour, without the night check (AA25). Work with no allowed time at all is skipped with the reason `no_allowed_time` and one staff task (AA26). Decisions AA20, AA21, AA25 and AA26, written up in §9.6 on `claude/timezone-automations` (#190) | `COM-3`, `DB-10`, D-03 |
+| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); a reminder moves earlier, never later; one that can't land in its window before the visit is skipped with the reason `no_time_before_visit` (`AUT-4`), never sent at night, and the confirmation stands. Decision AA22, written up on `claude/timezone-automations` (#190) | `COM-3`, `COM-15` |
+| Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it. Its phone number is never inherited: each location has its own dedicated Zella Voice number (`COM-11`) | `ARC-6`, §6.11, REQ-LOC-09 |
 
 ### 23.3 Rulebook alignment
 
@@ -2344,7 +2345,7 @@ flowchart TB
 | REQ-LOC-06 | Members can be limited to chosen locations (`member_locations`). Owners and admins see all. Reports can be filtered by location. |
 | REQ-LOC-07 | Contact hours use the location's opening hours and time zone. |
 | REQ-LOC-08 | The number of locations is a plan dimension. |
-| REQ-LOC-09 | A location's settings come from the business unless changed for that location (§6.11). Screens say "Same as the business" or "Changed here"; changing one location never changes another. |
+| REQ-LOC-09 | A location's settings come from the business unless changed for that location (§6.11). Screens say "Same as the business" or "Changed here"; changing one location never changes another. The phone number is not inherited: each location needs its own dedicated Zella Voice number (`COM-11`, REQ-LC-10). |
 
 ## 27. Role and permission matrix (business roles)
 

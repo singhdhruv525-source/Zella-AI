@@ -218,7 +218,16 @@ most often needed:
   costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
   asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
-  business's setting unless changed for it (`ARC-6`, REQ-LOC-09).
+  business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
+  has its own dedicated Zella Voice number (`COM-11`).
+- **Contact hours clock (owner, 2 Dec 2026: "The automation will act according to that specific business time
+  zone", decisions AA20, AA21, AA25, AA26):** every message window is on the business's (or location's) clock; when
+  the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there. Replies and messages caused by
+  the customer's own action go at once, at any hour (AA25). Work with no allowed time is skipped as `no_allowed_time`
+  with one staff task (AA26). `COM-3`, `DB-10`, Architecture D-03 and §23.1e.
+- **Late bookings (owner, 2 Dec 2026, decision AA22):** a reminder moves earlier, never later; one with no allowed
+  time left before the visit is skipped with the reason `no_time_before_visit` and the confirmation stands
+  (`COM-3`, `COM-15`, Architecture §23.1e).
 
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are

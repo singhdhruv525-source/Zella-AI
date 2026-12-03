@@ -123,7 +123,7 @@ flowchart TD
   Q3 -- no --> Q4{Can it be undone<br/>in one step?}
   Q4 -- no --> ASK
   Q4 -- yes --> GO([Do it, test it,<br/>report exactly])
-  ASK --> AP{Owner approves<br/>this exact action?}
+  ASK --> AP{Owner or partner approves<br/>this exact action?<br/>Switch on: one asks,<br/>the other approves}
   AP -- no --> STOP([Don't do it])
   AP -- yes --> BK[Back up] --> DO[Do exactly that] --> VF[Verify and record] --> GO2([Report with evidence])
 ```
@@ -202,7 +202,7 @@ Trust increases left to right. A rule that lives anywhere left of layer 3 is a d
 
   Each work item is a row with a status, a due time, an attempt counter and a claim timeout. A claim that times out before `sending` returns the item to `pending`; an item stuck in `sending` is never retried blind, it becomes `unknown`. Workers claim with `SKIP LOCKED`, act, and report. The database owns retries, back-off and dead letters. When a provider's result is lost, the item is `unknown` and is **reconciled with the provider before any retry**; a database key alone never proves the provider did not act.
 - `ARC-5` **Time-based work is scheduled by the database**, never by a workflow tool's own timer. Workers are woken only when work is due.
-- `ARC-6` **Configuration over code.** Industries, capabilities, message policies, record types, templates and terminology are data with a clear precedence: platform → industry → business → location → record. A location uses the business's setting unless that setting is changed for the location (§6.11, §26).
+- `ARC-6` **Configuration over code.** Industries, capabilities, message policies, record types, templates and terminology are data with a clear precedence: platform → industry → business → location → record. A location uses the business's setting unless that setting is changed for the location (§6.11, §26). A location's phone number is never inherited: every location has its own dedicated Zella Voice number (`COM-11`).
 - `ARC-7` **One implementation per concern.** One parser per provider, one place for each label, one function for each rule. Copies drift; drift becomes bugs.
 - `ARC-8` **Every integration is behind a switch** that defaults to off and records a dry run when off.
 - `ARC-9` **Design for the provider being down.** Every external call has a timeout, a safe failure answer, a retry policy owned by the database, and a visible failure state.
@@ -520,14 +520,14 @@ flowchart TD
 
 - `COM-1` **Consent first.** Every message is checked at send time against consent, opt-out, do-not-contact, channel validity and the business's status.
 - `COM-2` **Service vs marketing:** service messages (confirmations, reminders, replies, status updates) need a relationship; marketing (win-back, cross-sell, promotions) needs explicit opt-in and an unsubscribe in every message.
-- `COM-3` **Contact hours**, on the business's own clock (the location's when it has one), owner, 2 Dec 2026. On top, when the recipient's time zone is known, nothing reaches them before 07:00 or after 21:00 in their zone; it moves to the next allowed time:
+- `COM-3` **Contact hours**, on the business's own clock (the location's when it has one), owner, 2 Dec 2026 (decisions AA20 and AA21). On top, when the recipient's time zone is known, nothing reaches them before 07:00 or after 21:00 in their zone (the night check); it moves to the next allowed time. Two exceptions: replies and messages caused by the customer's own action skip the night check, and appointment reminders never move later (both below):
   - **Calls** (callbacks, lead calls): only in the business's opening hours. Businesses open 24/7 use 08:00–21:00 unless they set a narrower window.
-  - **Replies and messages caused by the customer's own action** (answers to their texts, missed-call text, booking confirmations): immediately.
+  - **Replies and messages caused by the customer's own action** (answers to their texts, missed-call text, booking confirmations): immediately, at any hour; the night check does not apply to them (decision AA25, 2 Dec 2026). A customer who texts at 22:00 in their own time zone gets the reply at once.
   - **Follow-up messages after a call attempt:** in the same window as calls.
-  - **Appointment reminders:** 07:00–21:00, moved **earlier** when needed, never past the appointment.
+  - **Appointment reminders:** 07:00–21:00, moved **earlier** when needed, never later and never past the appointment. A reminder with no allowed time left before the visit ends as skipped with the reason `no_time_before_visit` (decision AA22, 2 Dec 2026; `AUT-4`); the booking confirmation stands.
   - **Other service messages:** 09:00–19:00. Waitlist offers go immediately when the freed slot is within 24 h.
   - **Marketing:** 09:00–19:00.
-  - Messages outside their window move to the next allowed time; they are never dropped. Calling hours must also satisfy US calling-time rules for the called person's local time (counsel confirms scope).
+  - Other messages and calls outside their window move to the next allowed time; they are never dropped. When no allowed time exists (the business's hours never meet the recipient's 07:00 to 21:00), the item ends as skipped with the reason `no_allowed_time` and one staff task to contact the customer by hand (decision AA26, 2 Dec 2026; `AUT-4`). Calling hours must also satisfy US calling-time rules for the called person's local time (counsel confirms scope).
 - `COM-4` **Frequency limits: two layers.**
   - **Plan limits:** the business's plan sets its quantities (minutes, calls, callbacks, call attempts per sequence, messages, AI usage).
   - **Platform contact ceiling:** the owner sets the most any single customer can be contacted (attempts per sequence, unprompted messages per day, check-ins per visit). **No plan can raise it.** The effective limit is the lower of the two.
@@ -543,7 +543,7 @@ flowchart TD
 - `COM-12` **Two-way AI messaging (§14.3).** The AI may reply to customer texts and emails where consent and the business's rules allow. STOP and opt-out wording are handled before any AI processing. Exactly one reply per inbound message; reply loops are capped. Complex, sensitive or uncertain conversations, and all in regulated industries, go to staff. When staff take over, the AI stays silent until a person hands control back. A booking change is described as done only after the booking backend confirms it.
 - `COM-13` **Missed calls (§12).** Classify every inbound call exactly once. For a genuine missed call: one immediate missed-call text (consent permitting); verify before calling back (voicemail resolved it? staff already called? spam?); callback attempts within the plan's limit; stop on reply, booking, opt-out or staff closing. Withheld numbers get no automated callback: staff are notified. Medium-risk spam goes to a review queue; spam never starts outbound contact.
 - `COM-14` **Lead calls (§13).** Every lead passes consent, eligibility, duplicate and opt-out checks before any call; the source alone never authorises a call. The AI calls about 1 minute after an eligible lead arrives (or at the next opening), with attempts per the plan, a contextual message after each unsuccessful attempt, a short non-sensitive voicemail where permitted, then **Unreachable** plus a staff task. A lead is never deleted for being unreachable. "Answered" never means "contacted".
-- `COM-15` **Reminders (§14).** Reminder times follow the notice period (more than 48 h: 24 h and 2 h before; 1–48 h: one reminder; same day: 1 h before; under 1 h: none), inside 07:00–21:00, moved earlier if needed. Rescheduling recalculates; cancelling cancels; never a duplicate.
+- `COM-15` **Reminders (§14).** Reminder times follow the notice period (more than 48 h: 24 h and 2 h before; 1–48 h: one reminder; same day: 1 h before; under 1 h: none), inside 07:00–21:00, moved earlier if needed, never later; one with no allowed time before the visit is skipped with the reason `no_time_before_visit` (`COM-3`, decision AA22). Rescheduling recalculates; cancelling cancels; never a duplicate.
 
 ---
 
