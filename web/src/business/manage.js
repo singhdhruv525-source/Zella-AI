@@ -9,12 +9,54 @@ import { formatDateTime } from "../ownerFormat.js";
 export const NOT_AVAILABLE_YET = "Not available on this server yet.";
 export const NEEDS_UPDATE = "This needs the latest Zella Voice update.";
 
+// The fields each read must carry before it counts as an answer: a partial one ({} or []) is an error, never "No
+// closed days planned" or "No subscription yet" (UX-1). A real empty list (rows: []) is a real answer.
+const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const SHAPES = {
+  closures_list: (a) => Array.isArray(a.rows) && typeof a.total === "number",
+  billing_state: (a) => "subscription" in a && Array.isArray(a.next),
+  business_limits: (a) => isObject(a.numbers) && isObject(a.seats),
+};
+
 // A read's answer: { available: false } until the database update is applied; anything unreadable is an error, never
 // an empty list.
-export function readManage(answer) {
-  if (!answer || typeof answer !== "object") return { kind: "error" };
+export function readManage(answer, action) {
+  if (!isObject(answer)) return { kind: "error" };
   if (answer.available === false) return { kind: "update" };
+  if (SHAPES[action] && !SHAPES[action](answer)) return { kind: "error" };
   return { kind: "ready", data: answer };
+}
+
+// A read that failed. A lost answer keeps the last rows (shown with a warning) only when they answer the same read and
+// page; rows of another page are never shown under this page's number.
+export function readFailed(prev, { key, base }, e) {
+  if (prev?.data && prev.base === base && e.kind === "failed") return { key, base, kind: "ready", data: prev.data, stale: e.text };
+  return { key, base, kind: e.kind === "failed" ? "error" : e.kind === "stale" ? "refused" : e.kind, data: null, text: e.text };
+}
+
+// The page to show after removing one closed day: the same page, or the last page that still has rows.
+export function pageAfterRemove(page, total, size) {
+  const last = Math.max(0, Math.ceil(Math.max(0, total - 1) / size) - 1);
+  return Math.min(page, last);
+}
+
+// The saved plan versions for Change plan: a missing list didn't load; an empty one is a real "none saved".
+export function planVersions(info) {
+  if (info?.denied) return { kind: "refused", rows: [] };
+  if (!Array.isArray(info?.versions)) return { kind: "error", rows: [], text: "The answer couldn't be read." };
+  return { kind: "ready", rows: info.versions };
+}
+
+// number_search's answer: rows null with words when it can't be read; an empty list is "no numbers found".
+export function searchRows(answer) {
+  if (!Array.isArray(answer?.rows)) return { rows: null, text: "The search answer couldn't be read. Try again." };
+  return { rows: answer.rows, text: answer.rows.length ? "" : "No numbers found for that area code. Try another." };
+}
+
+// Only the latest lookup's answer counts: each edit or new lookup takes a new token, and an older answer is dropped.
+export function lookupGate() {
+  let n = 0;
+  return { next: () => ++n, current: (t) => t === n, cancel: () => { n += 1; } };
 }
 
 // What a failed call means. kind: unavailable (an older server), update (database update not applied), stale (reload),
@@ -79,6 +121,9 @@ export function lastActiveOwner(members, member) {
 // member_invite's answer. The email is only ever handed to the email service; nothing here knows it arrived (BIZ-5).
 export function inviteOutcome(answer) {
   const email = answer?.invitation?.email ?? "this address";
+  if (answer?.email?.sent && answer.email.finalized === false) {
+    return { tone: "warning", text: `The email to ${email} was handed to the email service, but the invitation couldn't be updated. Reload the page and check its status below before sending it again.` };
+  }
   if (answer?.email?.sent) {
     return {
       tone: "ok",

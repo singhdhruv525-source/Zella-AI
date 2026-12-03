@@ -165,6 +165,17 @@ Deno.test("member_invite: an email that didn't go out is said as not sent, with 
     email: { sent: false, status: 502, error: "The invitation email could not be sent. Please try again.", code: null } });
 });
 
+Deno.test("member_invite: an email that went out stays sent when the invitation couldn't be updated", async () => {
+  const c = caller({ data: { id: INV, email: "new@example.test", role: "staff", status: "pending" } });
+  const r = await run("member_invite", { businessId: BIZ, email: "new@example.test", role: "staff", reason: "Owner asked" }, c.client,
+    async () => ({ status: 500, body: { error: "The email was sent but the invitation couldn't be updated. Reload and check the invitation.", emailSent: true, existingAccount: false } })) as Record<string, unknown>;
+  assertEquals(r.email, { sent: true, existingAccount: false, finalized: false, status: 500,
+    error: "The email was sent but the invitation couldn't be updated. Reload and check the invitation.", code: null });
+  const ok = await run("member_invite", { businessId: BIZ, email: "new@example.test", role: "staff", reason: "Owner asked" }, c.client,
+    async () => ({ status: 200, body: { sent: true, existingAccount: false } })) as Record<string, unknown>;
+  assertEquals(ok.email, { sent: true, existingAccount: false });
+});
+
 Deno.test("member_invite: without the app address nothing is written or sent", async () => {
   const c = caller({ data: { id: INV } });
   let sent = 0;

@@ -75,6 +75,19 @@ Deno.test("finalize throwing records a safe failure and says so", async () => {
   assertEquals(calls.at(-1), "fail:finalize: timeout");
 });
 
+Deno.test("the answer says whether the email went out, apart from whether the invitation was updated", async () => {
+  // after the email: emailSent true, whether finalize throws or refuses
+  const thrown = await sendInvitation(fake({ finalize: async () => { throw new Error("timeout"); } }).deps, OWNER, "i1");
+  assertEquals([thrown.status, thrown.body.emailSent, thrown.body.existingAccount], [500, true, false]);
+  const closed = await sendInvitation(fake({ finalize: async () => "CLOSED" }).deps, OWNER, "i1");
+  assertEquals([closed.status, closed.body.code, closed.body.emailSent], [409, "CLOSED", true]);
+  // before or during the email: no emailSent
+  const down = await sendInvitation(fake({ inviteNewUser: async () => { throw new Error("SMTP down"); } }).deps, OWNER, "i1");
+  assertEquals([down.status, down.body.emailSent], [502, undefined]);
+  const refused = await sendInvitation(fake({ mfaSatisfied: async () => false }).deps, OWNER, "i1");
+  assertEquals(refused.body.emailSent, undefined);
+});
+
 Deno.test("refusals before any email", async () => {
   const cases: [Partial<Deps>, Partial<Invitation>, string, number][] = [
     [{}, {}, "u-stranger", 403],

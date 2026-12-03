@@ -31,6 +31,9 @@ export type Result = { status: number; body: Record<string, unknown> };
 // one email per invitation a minute and 5 an hour, and 30 an hour per business. A counter that can't be checked refuses.
 export const SEND_LIMITS = [["invitation", 1, 60], ["invitation", 5, 3600], ["business", 30, 3600]] as const;
 const err = (status: number, error: string, code?: string): Result => ({ status, body: code ? { error, code } : { error } });
+// A refusal after the email went out: emailSent says it was sent, apart from whether the invitation was updated, so a
+// caller never reports a sent email as not sent (BIZ-5). Refusals before or during the send carry no emailSent.
+const afterEmail = (r: Result, existingAccount: boolean): Result => ({ ...r, body: { ...r.body, emailSent: true, existingAccount } });
 
 const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   CLOSED: [409, "This invitation was cancelled or accepted meanwhile, so it wasn't changed."],
@@ -108,11 +111,11 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   } catch (e) {
     // the email went out but the invitation couldn't be marked; recording "failed" is safe (it never reopens)
     await deps.fail(invitation.id, "finalize: " + (e instanceof Error ? e.message : String(e))).catch(() => "");
-    return err(500, "The email was sent but the invitation couldn't be updated. Reload and check the invitation.");
+    return afterEmail(err(500, "The email was sent but the invitation couldn't be updated. Reload and check the invitation."), existingAccount);
   }
   if (outcome !== "sent") {
     const [status, message] = FINALIZE_MESSAGES[outcome] ?? [409, "The invitation could not be updated. Reload and try again."];
-    return err(status, message, outcome);
+    return afterEmail(err(status, message, outcome), existingAccount);
   }
   return { status: 200, body: { sent: true, existingAccount } };
 }

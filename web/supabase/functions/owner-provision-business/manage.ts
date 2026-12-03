@@ -160,9 +160,14 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
       }) as Json;
       // The invitation exists from here. The email goes through the one staff-invite path; its outcome is said as it is.
       const sent = await opts.sendInvitation(String(invitation.id));
+      // Delivery and finalization are told apart: an email that went out stays sent even when the invitation couldn't
+      // be updated afterwards (finalized: false, with the reason).
+      const failure = { status: sent.status, error: String(sent.body.error ?? "The invitation email could not be sent."), code: typeof sent.body.code === "string" ? sent.body.code : null };
       const email_ = sent.status === 200
         ? { sent: true, existingAccount: Boolean(sent.body.existingAccount) }
-        : { sent: false, status: sent.status, error: String(sent.body.error ?? "The invitation email could not be sent."), code: typeof sent.body.code === "string" ? sent.body.code : null };
+        : sent.body.emailSent === true
+          ? { sent: true, existingAccount: Boolean(sent.body.existingAccount), finalized: false, ...failure }
+          : { sent: false, ...failure };
       return { invitation, email: email_ };
     },
 

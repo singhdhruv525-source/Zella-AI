@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   NOT_AVAILABLE_YET, billingAccess, closureDays, closureHours, closureReady, inviteOutcome, lastActiveOwner, limitLine,
   changeWords, manageError, nextSteps, planChangeOutcome, readManage, readOnlyFact, requestOutcome, roleChoices, roleWord, statusWord,
+  lookupGate, pageAfterRemove, planVersions, readFailed, searchRows,
 } from "../src/business/manage.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -212,4 +213,71 @@ test("A3: the read-only stage reads as a step and a fact, in words", () => {
   assert.equal(readOnlyFact({ read_only: { active: true, since: "2026-12-04T15:00:00Z" } }).startsWith("Read only since "), true);
   assert.equal(readOnlyFact({ read_only: { active: false } }), "No");
   assert.equal(readOnlyFact({}), null);
+});
+
+// review fixes (PR #169): a missing or partial answer is never an empty list or "no subscription" (UX-1)
+test("each read's answer is checked for its fields; a real empty list stays a real empty list", () => {
+  for (const bad of [{}, [], { rows: "x", total: 0 }, { total: 0 }, { rows: [] }]) assert.equal(readManage(bad, "closures_list").kind, "error", JSON.stringify(bad));
+  assert.equal(readManage({ rows: [], total: 0, size: 50, page: 0 }, "closures_list").kind, "ready");
+  for (const bad of [{}, [], { subscription: null }, { next: [] }]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
+  assert.equal(readManage({ subscription: null, plan: null, next: [] }, "billing_state").kind, "ready");
+  for (const bad of [{}, [], { numbers: {} }, { numbers: null, seats: {} }]) assert.equal(readManage(bad, "business_limits").kind, "error", JSON.stringify(bad));
+  assert.equal(readManage({ numbers: { used: 0 }, seats: { used: 1 } }, "business_limits").kind, "ready");
+  assert.equal(readManage({ available: false }, "billing_state").kind, "update");
+  assert.equal(readManage([]).kind, "error");
+});
+
+test("saved plan versions: a missing list is an error, an empty list is ready and empty", () => {
+  assert.deepEqual(planVersions({ versions: [] }), { kind: "ready", rows: [] });
+  assert.equal(planVersions({ versions: [{ id: "v2", version: 2 }] }).rows.length, 1);
+  assert.equal(planVersions({ denied: true }).kind, "refused");
+  for (const bad of [null, undefined, {}, { versions: null }, { versions: {} }]) assert.equal(planVersions(bad).kind, "error", String(bad));
+});
+
+test("a number search without a rows list is an error, never no numbers found", () => {
+  assert.equal(searchRows({}).rows, null);
+  assert.match(searchRows({}).text, /couldn't be read/);
+  assert.equal(searchRows(null).rows, null);
+  assert.deepEqual(searchRows({ rows: [] }), { rows: [], text: "No numbers found for that area code. Try another." });
+  assert.deepEqual(searchRows({ rows: [{ e164: "+15555550100" }] }), { rows: [{ e164: "+15555550100" }], text: "" });
+});
+
+test("removing the last closed day on a later page goes back to the last page that still has rows", () => {
+  assert.equal(pageAfterRemove(2, 101, 50), 1);   // 100 left: pages 0 and 1
+  assert.equal(pageAfterRemove(1, 51, 50), 0);
+  assert.equal(pageAfterRemove(1, 60, 50), 1);
+  assert.equal(pageAfterRemove(0, 1, 50), 0);
+  assert.equal(pageAfterRemove(3, 0, 50), 0);
+});
+
+test("a failed page request keeps the last rows only when they are of the same page", () => {
+  const prev = { key: "closures_list|b|0|0", base: "closures_list|b|0", kind: "ready", data: { rows: [1] } };
+  const lost = { kind: "failed", text: "This didn't load." };
+  const same = readFailed(prev, { key: "closures_list|b|0|1", base: "closures_list|b|0" }, lost);
+  assert.equal(same.kind, "ready"); assert.deepEqual(same.data, { rows: [1] }); assert.equal(same.stale, "This didn't load.");
+  const other = readFailed(prev, { key: "closures_list|b|1|0", base: "closures_list|b|1" }, lost);
+  assert.equal(other.kind, "error"); assert.equal(other.data, null);
+  assert.equal(readFailed(prev, { key: "k", base: "closures_list|b|0" }, { kind: "refused", text: "No." }).kind, "refused");
+  const hook = src("business/useManageRead.js");
+  assert.match(hook, /got\.base === base/);   // a different page loads, never shows another page's rows as refreshing
+});
+
+test("a number lookup answer is used only when the field hasn't changed since it was asked", () => {
+  const gate = lookupGate();
+  const a = gate.next();
+  gate.next();                  // the field was edited: A's answer is old
+  assert.equal(gate.current(a), false);
+  const b = gate.next();
+  assert.equal(gate.current(b), true);
+  gate.cancel();
+  assert.equal(gate.current(b), false);
+  assert.match(src("business/NumbersManage.jsx"), /gate\.current\.current\(asked\)/);
+});
+
+test("an email that went out but left the invitation un-updated says both, never 'email not sent'", () => {
+  const o = inviteOutcome({ invitation: { email: "person@example.com" },
+    email: { sent: true, finalized: false, status: 500, error: "The email was sent but the invitation couldn't be updated. Reload and check the invitation." } });
+  assert.equal(o.tone, "warning");
+  assert.match(o.text, /^The email to person@example\.com was handed to the email service, but the invitation couldn't be updated\./);
+  assert.doesNotMatch(o.text, /email not sent/);
 });

@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { billingAccess, changeWords, newKey, nextSteps, planChangeOutcome, readOnlyFact, statusTone, statusWord } from "./manage";
+import { billingAccess, changeWords, newKey, nextSteps, planChangeOutcome, planVersions, readOnlyFact, statusTone, statusWord } from "./manage";
 import { Card, Facts } from "./shared";
 
 const PER = { monthly: "a month", yearly: "a year", annual: "a year" };
@@ -24,7 +24,7 @@ function PlanChangeDialog({ businessId, current, paymentsLive, onClose, onDone }
   useEffect(() => {
     let live = true;
     loadPlanInfo(businessId).then(
-      (info) => { if (live) setVersions(info?.denied ? { kind: "refused", rows: [] } : { kind: "ready", rows: info?.versions ?? [] }); },
+      (info) => { if (live) setVersions(planVersions(info)); },
       (err) => { if (live) setVersions({ kind: "error", rows: [], text: err?.message ?? "" }); },
     );
     return () => { live = false; };

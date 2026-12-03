@@ -6,7 +6,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { calendarDay, changeWords, closureDays, closureHours, closureReady } from "./manage";
+import { calendarDay, changeWords, closureDays, closureHours, closureReady, pageAfterRemove } from "./manage";
 import { Card } from "./shared";
 
 const EMPTY = { startsOn: "", endsOn: "", label: "", special: false, opens: "10:00", closes: "14:00", reason: "" };
@@ -104,7 +104,11 @@ export default function ClosedDaysCard({ businessId, canManage }) {
           body={`${dialog.label || "Closed"}, ${closureDays(dialog)}. The AI receptionist goes back to the usual hours on these days.`}
           reason={{ min: 5, max: 300, label: "The business's request" }} sayError={changeWords}
           onRun={(reason) => callOwnerFunction("closure_remove", { businessId, closureId: dialog.id, reason })}
-          onDone={() => done({ tone: "ok", text: `Removed ${dialog.label || "the closed day"}, ${closureDays(dialog)}.` })}
+          onDone={() => {
+            // the server doesn't move back a page: go to the last page that still has rows before the reload
+            setPage(pageAfterRemove(page, d?.total ?? 0, size));
+            done({ tone: "ok", text: `Removed ${dialog.label || "the closed day"}, ${closureDays(dialog)}.` });
+          }}
           onClose={() => setDialog(null)} />
       )}
     </Card>

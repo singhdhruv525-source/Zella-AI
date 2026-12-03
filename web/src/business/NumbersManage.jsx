@@ -1,7 +1,7 @@
 // Phone tab: numbers on the plan (business_limits), asking for a new number through the order flow
 // (number_order_request: a request a Zella Voice owner who didn't ask decides on, never a purchase; NN-3), and moving a
 // number from another business, its own flow with a transfer reason (number_assign; docs/admin/MANAGE_BACKEND.md §1).
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Pill } from "../OwnerOverview";
 import { rpc } from "../admin/adminOps";
@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format";
 import ActionDialog from "./ActionDialog";
 import { ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { changeWords, limitLine, newKey, requestOutcome } from "./manage";
+import { changeWords, limitLine, lookupGate, newKey, requestOutcome, searchRows } from "./manage";
 import { Card } from "./shared";
 
 const clean = (v) => v.replace(/[\s().-]/g, "");
@@ -25,7 +25,7 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
     setE164("");
     try {
       const r = await callOwnerFunction("number_search", { areaCode: area });
-      setSearch({ busy: false, rows: r.rows ?? [], text: r.rows?.length ? "" : "No numbers found for that area code. Try another." });
+      setSearch({ busy: false, ...searchRows(r) });
     } catch (err) {
       setSearch({ busy: false, rows: null, text: changeWords(err).replace(" Nothing was changed.", "") });
     }
@@ -65,17 +65,23 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
 function MoveNumberDialog({ businessId, businessName, onClose, onDone }) {
   const [number, setNumber] = useState("");
   const [look, setLook] = useState({ busy: false, row: null, text: "" });
+  const gate = useRef(null);
+  gate.current ??= lookupGate();   // only the latest lookup counts: an edit drops any answer still on its way
   const found = look.row && look.row.business_id !== businessId ? look.row : null;
   async function find() {
     const e164 = clean(number);
+    const asked = gate.current.next();
     setLook({ busy: true, row: null, text: "" });
     if (!/^\+[1-9]\d{7,14}$/.test(e164)) return setLook({ busy: false, row: null, text: "Enter the number with its country code, like +15551234567." });
     try {
       const r = await rpc("zella_admin_numbers", { p_q: e164, p_status: null, p_business: null, p_limit: 5, p_offset: 0 });
-      const row = (r?.rows ?? []).find((x) => x.e164 === e164) ?? null;
+      if (!gate.current.current(asked)) return;
+      if (!Array.isArray(r?.rows)) return setLook({ busy: false, row: null, text: "The number couldn't be looked up. The answer couldn't be read. Try again." });
+      const row = r.rows.find((x) => x.e164 === e164) ?? null;
       setLook({ busy: false, row, text: !row ? "This number isn't in Zella Voice. Use Add a number to ask for it instead."
         : row.business_id === businessId ? "This business already has this number." : "" });
     } catch (err) {
+      if (!gate.current.current(asked)) return;
       setLook({ busy: false, row: null, text: `The number couldn't be looked up. ${err?.message ?? ""}`.trim() });
     }
   }
@@ -92,7 +98,7 @@ function MoveNumberDialog({ businessId, businessName, onClose, onDone }) {
       <div className="bd-form">
         <label className="owner-field"><span>Number, with its country code</span>
           <span className="bd-inline">
-            <input value={number} onChange={(e) => { setNumber(e.target.value); setLook({ busy: false, row: null, text: "" }); }} inputMode="tel" maxLength={20} />
+            <input value={number} onChange={(e) => { setNumber(e.target.value); gate.current.cancel(); setLook({ busy: false, row: null, text: "" }); }} inputMode="tel" maxLength={20} />
             <button type="button" className="owner-secondary-button" onClick={find} disabled={look.busy || !number.trim()}>{look.busy ? "Looking…" : "Find"}</button>
           </span>
         </label>
