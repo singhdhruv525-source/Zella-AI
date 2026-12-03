@@ -173,13 +173,14 @@ without them.
 ## The fix
 
 `sql/zella_mfa_policy_gap.sql`: one transaction; version guard (helper md5, every existing `zella_mfa_required` is the
-known pattern, every listed table exists with row security on, else `VERSION_MISMATCH` and nothing changes); then for
+known pattern, a policy with no predicate included, every listed table exists with row security on, else
+`VERSION_MISMATCH` and nothing changes); then for
 each of the 60 tables without the policy, the same `create policy` as `zella_mfa_enforcement`, plus a comment
 `zella_mfa_policy_gap: …` that marks it as this file's. Idempotent.
 
 Rollback `sql/rollback/zella_mfa_policy_gap_rollback.sql` (run with `sql/rollback/run.sh`): drops
 `zella_mfa_required` only on the 60 tables and only where it carries this file's comment and still has its form;
-refuses on a changed helper (`VERSION_MISMATCH`) or a changed policy (`DRIFT`). Tested to restore `pg_policies`
-exactly.
+refuses on a changed helper (`VERSION_MISMATCH`) or a changed policy (`DRIFT`), including one with no predicate and a
+marked policy on a backup table. Tested to restore `pg_policies` exactly.
 
-Tests: `tests/mfa_policy_gap/run.sh` (44 checks: 34 without backup tables, 10 with fake ones).
+Tests: `tests/mfa_policy_gap/run.sh` (47 checks: 36 without backup tables, 11 with fake ones).

@@ -101,6 +101,11 @@ q "alter policy zella_mfa_required on public.customers to authenticated, anon" >
 out=$("${P[@]}" -f "$MIG" 2>&1)
 [[ "$out" == *VERSION_MISMATCH* ]] && ok "an existing zella_mfa_required policy that isn't the known pattern stops the file (VERSION_MISMATCH)" || bad "pattern guard: $(echo "$out" | grep -m1 ERROR)"
 q "alter policy zella_mfa_required on public.customers to authenticated" > /dev/null
+# a zella_mfa_required policy with no predicate (a restrictive policy that restricts nothing) is not the known pattern
+q "create policy zella_mfa_required on public.vapi_refusals as restrictive for all to authenticated" > /dev/null
+out=$("${P[@]}" -f "$MIG" 2>&1)
+[[ "$out" == *VERSION_MISMATCH* ]] && ok "a zella_mfa_required policy with no predicate stops the file (VERSION_MISMATCH), it isn't skipped as covered" || bad "null pattern guard: $(echo "$out" | grep -m1 ERROR)"
+q "drop policy zella_mfa_required on public.vapi_refusals" > /dev/null
 [ "$(policies)" = "$POL_BEFORE" ] && [ "$(q "select md5(pg_get_functiondef('public.zella_mfa_satisfied()'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_pre_request()'::regprocedure))")" = "$HELPER" ] \
   && ok "fixture restored exactly after the guard checks" || { bad "fixture not restored"; exit 1; }
 
@@ -183,6 +188,13 @@ P2=$(policies); out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(policies)" = "$P2" ] && ok "the rollback refuses a changed zella_mfa_satisfied (VERSION_MISMATCH) and changes nothing" || bad "rollback guard: $(echo "$out" | grep -m1 ERROR)"
 printf '%s\n' "$DEF" | "${P[@]}" -f - > /dev/null
 [ "$(policies)" = "$POL_AFTER" ] && [ -z "$(missing)" ] && ok "reapplied state equals the first apply" || bad "reapply"
+# the rollback refuses (DRIFT) a marked policy that lost its predicate, instead of dropping it
+MARK="comment on policy zella_mfa_required on public.vapi_refusals is 'zella_mfa_policy_gap: two step sign in rule (sql/zella_mfa_enforcement.sql), added by sql/zella_mfa_policy_gap.sql'"
+q "drop policy zella_mfa_required on public.vapi_refusals; create policy zella_mfa_required on public.vapi_refusals as restrictive for all to authenticated; $MARK" > /dev/null
+P2=$(policies); out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *DRIFT* ]] && [ "$(policies)" = "$P2" ] && ok "the rollback refuses a marked policy with no predicate (DRIFT) and changes nothing" || bad "rollback null drift: $(echo "$out" | grep -m1 ERROR)"
+q "drop policy zella_mfa_required on public.vapi_refusals; create policy zella_mfa_required on public.vapi_refusals as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied())); $MARK" > /dev/null
+[ "$(policies)" = "$POL_AFTER" ] || { bad "fixture not restored after the rollback drift check"; exit 1; }
 
 # ---------- production's backup tables (owner decision S1): optional, protected, restored exactly ----------
 # backup_20261104_presets, _records and _types exist only in production. Fakes here: presets with row security OFF,
@@ -220,6 +232,12 @@ r=$(as "$E" aal2 "select count(*) from public.backup_20261104_presets"); r2=$(as
 r=$(q "select string_agg(format('%s rls=%s grants=%s', tbl, rls_was_on, coalesce(array_length(prior_grants, 1), 0)), ' ' order by tbl) from public.zella_mfa_policy_gap_prior")
 [ "$r" = "backup_20261104_presets rls=f grants=4 backup_20261104_records rls=t grants=0" ] && ok "the previous state is recorded for the rollback ($r)" || bad "recorded: $r"
 S1=$(state); apply && [ "$(state)" = "$S1" ] && ok "backups: applies again and changes nothing (the recorded previous state isn't overwritten)" || bad "backup second apply"
+# a marked backup policy changed after the file ran: the rollback refuses (DRIFT) instead of dropping it
+q "alter policy zella_mfa_required on public.backup_20261104_presets using (false) with check (false)" > /dev/null
+S2=$(state); out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *DRIFT* ]] && [ "$(state)" = "$S2" ] && ok "backups: the rollback refuses a changed marked backup policy (DRIFT) and changes nothing" || bad "backup drift: $(echo "$out" | grep -m1 ERROR)"
+q "alter policy zella_mfa_required on public.backup_20261104_presets using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))" > /dev/null
+[ "$(state)" = "$S1" ] || { bad "backup fixture not restored after the drift check"; exit 1; }
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback restores row security, table and column grants and policies exactly, and removes its record table" || bad "backup rollback: $(diff <(echo "$S0") <(state) | head -6)"
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback runs twice" || bad "backup second rollback"
 r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets"); [ "$r" = "1" ] && ok "backups: after rollback the previous access is back exactly (aal1 reads again)" || bad "backup after rollback: $r"

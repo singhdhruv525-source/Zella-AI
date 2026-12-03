@@ -41,10 +41,11 @@ begin
       join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass and d.objsubid = 0
      where p.schemaname = 'public' and p.policyname = 'zella_mfa_required' and p.tablename = any (targets)
        and d.description like 'zella_mfa_policy_gap:%';
+  -- "is not true": a marked policy with no predicate (NULL) is drift too
   select string_agg(tablename, ', ') into bad from zt_mfa_gap_ours
-   where not (permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}'
-              and replace(qual, 'public.', '') = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)'
-              and with_check is not distinct from qual);
+   where (permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}'
+          and replace(qual, 'public.', '') = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)'
+          and with_check is not distinct from qual) is not true;
   if bad is not null then
     raise exception 'DRIFT: zella_mfa_required on % changed after sql/zella_mfa_policy_gap.sql; roll back by hand', bad;
   end if;
@@ -74,6 +75,17 @@ begin
   if obj_description('public.zella_mfa_policy_gap_prior'::regclass, 'pg_class') is distinct from
      'zella_mfa_policy_gap: previous state of the backup tables, for sql/rollback/zella_mfa_policy_gap_rollback.sql' then
     raise exception 'DRIFT: public.zella_mfa_policy_gap_prior is not this file''s record table; roll back by hand';
+  end if;
+  -- every marked backup policy must still be the exact form the file created, before anything is dropped
+  select string_agg(p.tablename, ', ') into bad from pg_policies p
+    join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
+    join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass and d.objsubid = 0
+   where p.schemaname = 'public' and p.policyname = 'zella_mfa_required' and p.tablename = any (backups) and d.description like 'zella_mfa_policy_gap:%'
+     and (p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL' and p.roles = '{authenticated}'
+          and replace(p.qual, 'public.', '') = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)'
+          and p.with_check is not distinct from p.qual) is not true;
+  if bad is not null then
+    raise exception 'DRIFT: zella_mfa_required on % changed after sql/zella_mfa_policy_gap.sql; roll back by hand', bad;
   end if;
   for r in select * from public.zella_mfa_policy_gap_prior where tbl = any (backups) order by tbl loop
     continue when to_regclass(format('public.%I', r.tbl)) is null;

@@ -57,12 +57,13 @@ begin
      or md5(pg_get_functiondef('public.zella_mfa_satisfied()'::regprocedure)) <> '2a448f1e76356f4cf38478127cc83ce3' then
     raise exception 'VERSION_MISMATCH: public.zella_mfa_satisfied() is not the version this file was written for (sql/zella_admin_mfa.sql)';
   end if;
-  -- version guard: every existing zella_mfa_required policy is the known pattern (two spellings of the same check)
+  -- version guard: every existing zella_mfa_required policy is the known pattern (two spellings of the same check);
+  -- "is not true" so a policy with no predicate (NULL) counts as not the pattern
   select string_agg(p.tablename, ', ') into bad from pg_policies p
    where p.schemaname = 'public' and p.policyname = 'zella_mfa_required'
-     and not (p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL' and p.roles = '{authenticated}'
-              and replace(p.qual, 'public.', '') in ('( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)', 'zella_mfa_satisfied()')
-              and p.with_check is not distinct from p.qual);
+     and (p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL' and p.roles = '{authenticated}'
+          and replace(p.qual, 'public.', '') in ('( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)', 'zella_mfa_satisfied()')
+          and p.with_check is not distinct from p.qual) is not true;
   if bad is not null then
     raise exception 'VERSION_MISMATCH: zella_mfa_required on % is not the known pattern', bad;
   end if;
