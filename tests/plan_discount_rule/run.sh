@@ -65,7 +65,7 @@ appr() { q "select id from public.discount_approvals where business_id = '$1' an
 [ "$(as 3 "select public.zella_admin_plan_pricing('$BB') #>> '{discount}'")" = "" ] && ok "P3's own read doesn't show the waiting discount as in force" || bad "plan_pricing shows the pending discount"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_approval_requested' and business_id = '$BB' and new_data ->> 'status' = 'pending'")" = 1 ] \
   && ok "the request is audited" || bad "request audit"
-[ "$(q "select count(*) from public.platform_alerts where business_id = '$BB' and kind = 'discount_approval_needed'" 2>/dev/null || echo 1)" -ge 1 ] && ok "the owner is alerted" || bad "alert"
+[ "$(q "select count(*) from public.platform_alerts where business_id = '$BB' and kind = 'discount_approval_needed'")" -ge 1 ] && ok "the owner is alerted" || bad "alert"
 AP=$(appr "$BB")
 [ "$(as 3 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = APPROVER_ONLY ] && ok "a plain admin can't approve (APPROVER_ONLY)" || bad "billing admin approved"
 [ "$(as 4 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = NOT_ALLOWED ] && ok "a business owner can't approve" || bad "member approved"
@@ -153,6 +153,17 @@ q "insert into public.payments (business_id, amount, amount_minor, currency, sta
 q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
    values ('$BE', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_test_plan_e', now(), '{\"billing_reason\": \"subscription_create\", \"bound\": true}')" > /dev/null
 [ "$(set_disc 3 "$BE" 700 e4)" = DISCOUNT_LOCKED ] && ok "after the first paid plan invoice the setup discount can't change (DISCOUNT_LOCKED)" || bad "lock"
+# a setup discount waiting for approval when the first plan invoice is paid at list price can't be approved after it
+BL=$(mk 'Test Disc Lima'); plan "$BL"
+[ "$(set_disc 3 "$BL" 1500 l1)" = saved ] || bad "lock setup"
+AL=$(appr "$BL")
+q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+   values ('$BL', 499, 49900, 'usd', 'succeeded', 'stripe', 'pi_test_plan_l', now(), '{\"billing_reason\": \"subscription_create\", \"bound\": true}')" > /dev/null
+[ -n "$AL" ] && [ "$(as 1 "select public.zella_admin_discount_decide('$AL', 'approve', 'Agreed before the invoice')")" = DISCOUNT_LOCKED ] \
+  && [ "$(q "select status from public.discount_approvals where id = '$AL'")" = pending ] && [ "$(eff "$BL" amount_minor)" = 49900 ] \
+  && ok "approving a setup discount after the first paid plan invoice: DISCOUNT_LOCKED; the price stays the list price" || bad "approve after lock: $AL"
+[ "$(as 1 "select public.zella_admin_discount_decide('$AL', 'decline', 'Invoice already paid') ->> 'status'")" = declined ] \
+  && ok "declining it still works" || bad "decline after lock"
 
 # ---- who can read; cross-business
 [ "$(as 5 "select public.zella_admin_effective_plan_price('$BA') ->> 'amount_minor'")" = 44910 ] && ok "billing.view reads the effective price" || bad "reader"

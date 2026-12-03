@@ -11,7 +11,7 @@ begin
     delete from public.zella_function_archive where migration = 'zella_offer_payment_confirm';
     return;
   end if;
-  if v_md5 <> '66d121c466e1307e0cc157d3df68f919' then
+  if v_md5 <> 'fd58d2ee4b0af82932d6149cd41398f2' then
     raise exception 'ROLLBACK_DRIFT: zella_offer_on_payment is not the version zella_offer_payment_confirm.sql made';
   end if;
   select definition into d from public.zella_function_archive

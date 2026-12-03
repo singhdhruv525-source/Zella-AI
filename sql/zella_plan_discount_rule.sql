@@ -569,7 +569,8 @@ end $$;
 -- O2 and R1: an approver (a Zella Voice owner or an admin granted approvals.decide) approves or declines a waiting
 -- discount, never their own request (SECOND_PERSON_REQUIRED). Two step sign in; the decision and its audit row (before
 -- and after) are one transaction. A declined offer claim is cancelled (it no longer counts toward one a year).
--- Codes: NOT_ALLOWED, APPROVER_ONLY, MFA_REQUIRED, INVALID_INPUT, NOT_FOUND, NOT_PENDING, SECOND_PERSON_REQUIRED.
+-- Codes: NOT_ALLOWED, APPROVER_ONLY, MFA_REQUIRED, INVALID_INPUT, NOT_FOUND, NOT_PENDING, SECOND_PERSON_REQUIRED,
+-- DISCOUNT_LOCKED (approving a setup discount after the first paid plan invoice; a decline still works).
 create or replace function public.zella_admin_discount_decide(p_id uuid, p_decision text, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid; a public.discount_approvals; v_to text; r public.offer_redemptions;
@@ -588,6 +589,8 @@ begin
   if a.requested_by = v_uid or (a.redemption_id is not null and (select claimed_by from public.offer_redemptions where id = a.redemption_id) = v_uid) then
     raise exception 'SECOND_PERSON_REQUIRED';
   end if;
+  -- P3: the setup discount is locked after the first paid plan invoice, so one waiting then can only be declined
+  if v_to = 'approved' and a.source = 'setup' and public.zella_plan_invoice_paid(a.business_id) then raise exception 'DISCOUNT_LOCKED'; end if;
   update public.discount_approvals set status = v_to, decided_by = v_uid, decided_at = now(), note = nullif(btrim(p_note), '')
    where id = a.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)

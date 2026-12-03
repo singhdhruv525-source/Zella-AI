@@ -81,8 +81,8 @@ counsel and the owner (COM-2, NN-3).
   `discount_approvals`; no Stripe coupon, promotion code or discounted price is created.
 - Live today, `zella_offer_on_payment` records a claim as "confirmed" with a discount worked out from the shared plan's
   dollar price when any payment succeeds, so a report could say a discount was given that no charge carried (NN-11).
-  OPC fixes it: only a plan invoice whose payment metadata names the claim (`offer_redemption_id`) and the amount taken
-  off (`discount_minor` > 0) confirms that claim. Nothing writes those yet, so claims stay pending.
+  OPC fixes it: only a plan invoice whose payment metadata names its Stripe invoice (`stripe_invoice`), the claim
+  (`offer_redemption_id`) and the amount taken off (`discount_minor` > 0) confirms that claim. Nothing writes those yet, so claims stay pending.
 - What connecting them would take (owner approval, its own switch, ARC-8, VEN-1):
   1. One adapter that, for a business's plan invoice, asks `zella_plan_effective_price` and puts the discount on the
      Stripe subscription: a Stripe coupon per discount (percent, or amount in cents, duration once / repeating /
