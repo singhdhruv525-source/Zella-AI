@@ -146,7 +146,7 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
       {open && (
         <div className="bd-confirm" role="group" aria-labelledby="po-act-title">
           <h3 id="po-act-title">{open.label}?</h3>
-          <p>{confirmText(open.action)}</p>
+          <p>{confirmText(open.action, row)}</p>
           <div className="ic-actions">
             <button type="button" className="owner-secondary-button" onClick={() => setAsk(null)} disabled={busy}>Go back</button>
             <button type="button" className="owner-secondary-button" onClick={() => run(open)} disabled={busy}>{busy ? "Working…" : `Yes, ${open.label.toLowerCase()}`}</button>

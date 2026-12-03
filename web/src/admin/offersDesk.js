@@ -90,11 +90,15 @@ export function stateAction(o, { isOwner = false, canManage = false, ownSubmissi
 
 // what a confirmation says, for the action it will run (never another action's words)
 const CONFIRM = {
-  submit: "Submitting locks its terms. Once it's approved it's scheduled for its start time, or goes live if that has passed.",
   approve: "This approves the offer. It goes live at its start time.",
   pause: "New claims stop until it's resumed. Businesses that already claimed keep their terms.",
 };
-export const confirmText = (action) => CONFIRM[action] ?? "";
+export function confirmText(action, o = {}) {
+  if (action !== "submit") return CONFIRM[action] ?? "";
+  if (o?.needs_approval_now === true) return "The terms are then locked and a Zella Voice owner has to approve it.";
+  if (o?.needs_approval_now === false) return "The terms are then locked. It goes live at its start time.";
+  return "The terms are then locked. If it needs approval, a Zella Voice owner has to approve it; otherwise it goes live at its start time.";
+}
 
 // a coupon code's state from the server: true, false, or null when the server didn't say (shown as unknown, UX-1)
 export const codeEnabled = (o) => (typeof o?.code_enabled === "boolean" ? o.code_enabled : null);

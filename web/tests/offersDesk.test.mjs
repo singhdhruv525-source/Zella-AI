@@ -194,16 +194,17 @@ import { claimsPage, codeEnabled, confirmText, copyStart } from "../src/admin/of
 
 test("Submit asks first, with its own words; each confirmation says what its own action does", () => {
   assert.deepEqual(stateAction({ status: "draft" }, { isOwner: true }), { action: "submit", label: "Submit", confirm: true });
-  assert.match(confirmText("submit"), /locks its terms/);
-  assert.match(confirmText("submit"), /scheduled/);
-  assert.doesNotMatch(confirmText("submit"), /approves/);
+  assert.equal(confirmText("submit", { needs_approval_now: true }), "The terms are then locked and a Zella Voice owner has to approve it.");
+  assert.equal(confirmText("submit", { needs_approval_now: false }), "The terms are then locked. It goes live at its start time.");
+  assert.match(confirmText("submit", {}), /^The terms are then locked\. If it needs approval/);
+  assert.doesNotMatch(confirmText("submit", {}), /approves the offer/);
   assert.match(confirmText("approve"), /approves the offer/);
   assert.match(confirmText("pause"), /New claims stop/);
   const d = src("admin/OffersDesk.jsx");
   // the confirmation runs the action captured when it opened, and closes if the offer's action changed since
   assert.match(d, /ask\?\.action === action\?\.action/);
   assert.match(d, /run\(open\)/);
-  assert.match(d, /confirmText\(open\.action\)/);
+  assert.match(d, /confirmText\(open\.action, row\)/);
 });
 
 test("a code check covers only the offers on this page; Create checks every offer", () => {
