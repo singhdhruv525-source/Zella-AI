@@ -3,14 +3,21 @@
 // zella_locations_list): how many are live, and which are still not live after 7 days, oldest first.
 // s: the page's usePilotLocations() read, so the page's Refresh reloads it too. A list that couldn't be read shows as
 // not available with Try again; a failed refresh keeps the last list, marked as possibly out of date (UX-1).
-import { useState } from "react";
 import { overviewCard } from "./locations.js";
 import "./locations.css";
 
 export default function LocationsOverview({ s, onOpenBusiness }) {
-  const [now] = useState(() => Date.now());
-  const c = s?.pilot && s.list ? overviewCard(s.pilot, s.list, now) : null;
+  // the clock is the time of the last good read, so a location that passes 7 days counts after a Refresh
+  const c = s?.pilot && s.list ? overviewCard(s.pilot, s.list, s.at) : null;
   const retry = <button type="button" className="lc-link" onClick={() => s.reload()}>Try again</button>;
+  if (s?.unknown) {
+    return (
+      <section className="lc-scard" aria-labelledby="lc-ov-title">
+        <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2></div>
+        <p className="lc-errline" role="status">Couldn't check the Locations pilot, so its locations aren't shown. {retry}</p>
+      </section>
+    );
+  }
   if (s?.pilot && s.error && !s.list) {
     return (
       <section className="lc-scard" aria-labelledby="lc-ov-title">

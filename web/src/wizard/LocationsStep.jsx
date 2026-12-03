@@ -3,9 +3,9 @@
 // steps set up the main location; this step only adds others. Optional: a business can go live with its main location
 // and add the rest from its page. Save and continue adds each new one with zella_location_add, which decides whether it
 // is included, a paid request for the owner or partner to approve, or refused (AA1, AA3, LO1); nothing here decides.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../business/locationsApi";
-import { allowanceView, errorWords, planName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
+import { allowanceView, errorWords, planName, savedByName, stateOf, zoneDiffers, zoneWord } from "../business/locations.js";
 import { moneyText } from "../lib/money.js";
 import "../business/locations.css";
 
@@ -20,8 +20,17 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
   const [err, setErr] = useState("");
   const [forms, setForms] = useState([]);
   const [reason, setReason] = useState("");
+  // each read has a generation: only the newest may publish, so an older read that answers late never replaces a newer
+  // list (and none publishes after the step is gone). Resolves with the list it read, or null.
+  const gen = useRef(0);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; gen.current += 1; }; }, []);
   const load = useCallback(() => {
-    Promise.all([api.allowance(businessId), api.list(businessId)]).then(([a, l]) => { setErr(""); setAl(a); setList(l); }, (e) => setErr(errorWords(e.code)));
+    const mine = ++gen.current;
+    const current = () => live.current && mine === gen.current;
+    return Promise.all([api.allowance(businessId), api.list(businessId)]).then(
+      ([a, l]) => { if (current()) { setErr(""); setAl(a); setList(l); } return l; },
+      (e) => { if (current()) setErr(errorWords(e.code)); return null; });
   }, [businessId]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { onDirty?.(forms.length > 0); }, [forms, onDirty]);
@@ -40,14 +49,18 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       if (noFwd >= 0) throw new Error(`Location ${noFwd + 2} forwards its own number: add that number. Nothing was changed for it.`);
       if (reason.trim().length < 3) throw new Error("Add what the business asked for. Nothing was changed.");
       const done = [];
+      const before = list?.items ?? [];
       for (const f of forms) {
         try {
           const r = await api.addWithNumber(businessId, f.name.trim(), f.zone, { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, country: "US" }, null,
             f.num, f.num === "forward" ? f.fwd.trim() : null, reason.trim());
           done.push(`${f.name.trim()} ${r?.result === "requested" ? "sent for approval" : "added"}`);
         } catch (e) {
+          // the answer may be lost after the server saved it: read the list again, and a form whose location is now in
+          // it was saved (by name, without case, as the server compares), so it is never sent again as a false conflict
+          const after = await load();
+          if (savedByName(f, before, after?.items)) { done.push(`${f.name.trim()} saved`); continue; }
           setForms((x) => x.slice(done.length));
-          load();
           throw new Error(`${done.length ? `${done.join(", ")}. ` : ""}${f.name.trim()}: ${errorWords(e.code)}`);
         }
       }
@@ -55,7 +68,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
       return true;
     };
     return () => { saveRef.current = null; };
-  }, [saveRef, forms, reason, businessId, load]);
+  }, [saveRef, forms, reason, businessId, load, list]);
 
   if (err && !al) return <div className="owner-form-error" role="alert">Locations didn't load. {err} <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>;
   if (!al || !list) return <p className="lc-muted" role="status">Loading locations…</p>;

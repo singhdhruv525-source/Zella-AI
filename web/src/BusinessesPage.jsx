@@ -143,7 +143,12 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const pilotLocs = usePilotLocations();
   const locsOf = (id) => (pilotLocs.pilot?.business_id === id ? pilotLocs : null);
   // the pilot's list couldn't be read: its row says so instead of hiding its locations (UX-1)
-  const deskLocs = (id) => deskLocations(locsOf(id)?.list) ?? (locsOf(id)?.error ? { count: null, notLive: 0, countText: "locations not available" } : null);
+  // a refresh that failed keeps the last list, said to be possibly out of date
+  const deskLocs = (id) => {
+    const s = locsOf(id), d = deskLocations(s?.list);
+    if (d) return s.error ? { ...d, countText: `${d.countText} (may be out of date)` } : d;
+    return s?.error ? { count: null, notLive: 0, countText: "locations not available" } : null;
+  };
   const { list, loading, error, loadedAt, filters, setFilters, clearFilters, setPage, pageable, reload } = state;
   const wide = useWide();
   const [chosenId, setChosenId] = useState(null);
@@ -154,7 +159,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const stats = list?.stats;
   const filtering = hasFilters(search, filters);   // what is typed or chosen now
   const filtered = list ? list.filtered : filtering;   // what the rows on screen were asked for
-  const refresh = () => reload({ fresh: true });
+  const refresh = () => { reload({ fresh: true }); pilotLocs.reload(); };
   const clearAll = () => { clearFilters(); onSearch(""); };
   const summary = listSummary(stats);
   // nothing is chosen until the admin chooses: the preview's read records a view of the business (BIZ-22), so it never
@@ -212,6 +217,13 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         <div className="ic-warning op-gap" role="status" data-load="stale">
           <span>The latest refresh failed ({error}). Showing businesses from {clock(loadedAt)}; they may be out of date.</span>
           <div><button type="button" className="owner-secondary-button op-small" onClick={refresh} disabled={loading}>{loading ? "Trying again…" : "Try again"}</button></div>
+        </div>
+      )}
+
+      {pilotLocs.unknown && (
+        <div className="ic-warning op-gap" role="status" data-load="locations-unknown">
+          <span>Couldn't check which business has more than one location, so location counts aren't shown.</span>
+          <div><button type="button" className="owner-secondary-button op-small" onClick={() => pilotLocs.reload()}>Try again</button></div>
         </div>
       )}
 

@@ -204,7 +204,7 @@ html[data-zella-theme="glass"] .zt-row::before, html[data-zella-theme="glass"] .
   .zt.is-compact .zt-band:not(:has(.zt-back)) .zt-title { grid-column: 2; }
   .zt.is-compact .zt-band:not(:has(.zt-back)) .zt-acts { grid-column: 3; }
   /* compact, the name gives way (ellipsis), never the actions */
-  .zt.is-compact .zt-act { min-width: auto; flex: none; }
+  .zt.is-compact .zt-act { min-width: 0; }
   .zt.is-compact .zt-act :is(.owner-secondary-button, .owner-primary-button) { white-space: nowrap; padding-inline: 12px; }
   .zt-tabs .zt-group-name { display: none; }
   .zt-group + .zt-group { margin-left: 4px; padding-left: 4px; }

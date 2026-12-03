@@ -331,3 +331,34 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
   assert.equal(zoneMidnight("", "America/Chicago"), null);
   assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
 });
+
+test("a paused location's resume date is the location's own date, whatever the browser's zone", async () => {
+  const { openNowView } = await import("../src/business/locations.js");
+  const was = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";   // a browser west of the location
+  try {
+    // Chicago resumes at midnight on December 20: 06:00 UTC, still December 19 in Los Angeles
+    assert.equal(openNowView({ reason: "paused", next_open: "2026-12-20T06:00:00Z", time_zone: "America/Chicago" }).note, "Paused, resumes Dec 20");
+  } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+});
+
+test("a save whose answer was lost: a form whose location now shows in the list is saved, never sent again", async () => {
+  const { savedByName } = await import("../src/business/locations.js");
+  const before = [{ id: "m", name: "Main" }];
+  const after = [{ id: "m", name: "Main" }, { id: "w", name: "Westside" }];
+  assert.equal(savedByName({ name: " westside " }, before, after), true, "the server compares names without case");
+  assert.equal(savedByName({ name: "Eastside" }, before, after), false);
+  assert.equal(savedByName({ name: "main" }, before, after), false, "a name that was already taken before the save is a real refusal");
+  assert.equal(savedByName({ name: "Westside" }, before, null), false, "no list read: not known to be saved");
+});
+
+test("after the move, the words are the server's counts, not the preview's", async () => {
+  const { closeMoveWords } = await import("../src/business/locations.js");
+  const terms = { appointments: "appointments", appointment: "appointment", customers: "clients" };
+  assert.equal(closeMoveWords({ moved: 3, cancelled: 1, left: 0, callbacks_moved: 2, messages_queued: 4, drafts: 0 }, "Main", terms),
+    "3 appointments moved to Main, 1 canceled, 2 callbacks moved.");
+  assert.equal(closeMoveWords({ moved: 1, cancelled: 0, left: 2, callbacks_moved: 0, messages_queued: 0, drafts: 1 }, "Main", terms),
+    "1 appointment moved to Main. 2 still at this location: they clash, so closing is refused until they're moved or canceled. The messages are drafts for a person to approve.");
+  assert.equal(closeMoveWords({ moved: 0, cancelled: 0, left: 0, callbacks_moved: 1, messages_queued: 0, drafts: 0 }, "Main", terms), "1 callback moved to Main.");
+  assert.equal(closeMoveWords(null, "Main", terms), "Saved. Read the list again to see what moved.");
+});

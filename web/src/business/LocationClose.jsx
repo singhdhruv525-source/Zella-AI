@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
-import { clashWord, closeBilling, closeTiles, errorWords, stateOf, termsOf } from "./locations.js";
+import { clashWord, closeBilling, closeMoveWords, closeTiles, errorWords, stateOf, termsOf } from "./locations.js";
 import "./locations.css";
 
 // the reason the server requires and audits, in the pop-up system's field
@@ -48,10 +48,15 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   // each preview is kept with the destination (and save) it was read for: until the read for the destination now chosen
   // has answered, the preview is loading, so no move or cancel can go out against clashes the admin didn't see
   const [pv, setPv] = useState({ key: "", value: undefined });
-  const pvKey = `${to}|${said}`;
+  const [pvTry, setPvTry] = useState(0);   // Try again after a preview that couldn't load
+  const pvKey = `${to}|${said}|${pvTry}`;
   const preview = pv.key === pvKey ? pv.value : undefined;   // undefined: loading; null: couldn't load
   const [card, setCard] = useState(undefined);
-  const [cancelClashes, setCancelClashes] = useState(false);
+  // the choice to cancel the clashes belongs to the one preview it was made on: a preview read again (another
+  // destination, after a save, Try again) starts unticked, so it is never carried to clashes not shown when it was ticked
+  const [cancelOn, setCancelOn] = useState(null);
+  const cancelClashes = Boolean(preview) && cancelOn === preview;
+  const setCancelClashes = (v) => setCancelOn(v ? preview : null);
   const [moveReason, setMoveReason] = useState("");
   useEffect(() => {
     let on = true;
@@ -66,9 +71,10 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     return <section className="owner-page"><div className="lc-errline" role="alert">{locs.status === "loading" ? "Loading the location…" : "This location isn't open, or you can't see it. Nothing was changed."} <button type="button" className="lc-link" onClick={onBack}>Back</button></div></section>;
   }
   const word = l.name;
+  // text: words for the toast, or a function of what the server answered
   async function act(fn, text) {
     setBusy(true); setErr("");
-    try { await fn(); setSaid(text); await locs.reload(); } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
+    try { const r = await fn(); setSaid(typeof text === "function" ? text(r) : text); await locs.reload(); } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
   }
   async function closeIt() {
     if (typed.trim() !== l.name || reason.trim().length < 3) { setErr(`Type ${l.name} exactly and add a reason. Nothing was changed.`); return; }
@@ -87,7 +93,9 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const clashes = bookings.filter((x) => !x.fits);
   const regulated = preview?.regulated === true;
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: l.time_zone || "America/New_York" });
-  const moveItems = (text) => { if (preview) act(() => api.closeMove(l.id, to, cancelClashes, moveReason.trim()), text); };
+  // the toast says what the server moved and canceled, never the preview's counts; cancel is sent only from the
+  // appointments step, where the clashes it cancels are on screen
+  const moveItems = (cancel) => { if (preview) act(() => api.closeMove(l.id, to, cancel === true && cancelClashes, moveReason.trim()), (r) => closeMoveWords(r, toName, terms)); };
   // one save per team member: if one fails, the ones before it are already saved, so say so and read the team again
   async function saveMembers() {
     setBusy(true); setErr("");
@@ -125,12 +133,14 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   </>;
   const destSelect = (
     <label className="lc-field"><span>Move them to</span>
-      <select value={to} disabled={busy} onChange={(e) => { setTarget(e.target.value); setCancelClashes(false); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+      <select value={to} disabled={busy} onChange={(e) => { setTarget(e.target.value); setCancelOn(null); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
       <small>Same time, same staff where they also work there. Only a live location of this business.</small></label>
   );
   // after a change of destination the choice stays on screen while that destination's preview loads
   if (n === 2) body = preview === undefined ? <>{pv.value?.bookings?.length > 0 && destSelect}<p className="lc-muted" role="status">{pv.value ? `Checking what fits at ${toName}` : `Loading the ${terms.appointments}`}</p></>
-    : preview === null ? <div className="lc-errline" role="alert">{to ? `The ${terms.appointments} couldn't load. Nothing has changed.` : `No other live location to move them to. Nothing has changed.`}</div>
+    : preview === null ? (to ? <>{destSelect}<div className="lc-errline" role="alert">The {terms.appointments} at {toName} couldn't load, so nothing can move yet. Nothing has changed.{" "}
+      <button type="button" className="lc-link" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</button></div></>
+      : <div className="lc-errline" role="alert">No other live location to move them to. Nothing has changed.</div>)
     : !bookings.length ? <p className="lc-muted">No future {terms.appointments} at {word}. Nothing to move.</p> : <>
     <p className="lc-p">{bookings.length} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
     {destSelect}
@@ -142,7 +152,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     {regulated && <div className="lc-field"><span>Drafts for you to approve</span><p className="lc-note">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></div>}
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
     <div><button type="button" className="owner-secondary-button" disabled={busy || !preview || moveReason.trim().length < 3}
-      onClick={() => moveItems(`${tiles.fits} ${terms.appointments} moved to ${toName}${cancelClashes && clashes.length ? `, ${clashes.length} canceled` : ""}.${regulated ? " The messages are drafts for a person to approve." : ""}`)}>
+      onClick={() => moveItems(true)}>
       {cancelClashes && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</button></div>
   </>;
   if (n === 3) body = <>
@@ -173,12 +183,12 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       <p className="lc-muted">Their {terms.appointments} move with step 2. Change where they work on another location's page: Change who works here.</p></div>}
     <div className="lc-scard"><div className="lc-scard-h"><h3>{preview ? `${tiles.callbacks} open callback${tiles.callbacks === 1 ? "" : "s"}` : "Open callbacks"}</h3></div>
       {preview === undefined && <p className="lc-muted" role="status">Loading</p>}
-      {preview === null && <p className="lc-muted">Couldn't load. Nothing has changed.</p>}
+      {preview === null && <p className="lc-muted">Couldn't load. Nothing has changed.{to && <> <button type="button" className="lc-link" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</button></>}</p>}
       {preview && tiles.callbacks === 0 && <p className="lc-muted">None.</p>}
       {preview && tiles.callbacks > 0 && <>
         <p>They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
         {!bookings.length && <><Reason value={moveReason} onChange={setMoveReason} />
-          <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(`${tiles.callbacks} callbacks moved to ${toName}.`)}>Move them to {toName}</button></div></>}
+          <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(false)}>Move them to {toName}</button></div></>}
       </>}</div>
   </>;
   if (n === 5) body = <>

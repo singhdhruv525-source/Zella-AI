@@ -47,7 +47,11 @@ const numberWords = (num, goLive) => {
   return mode || (num ? (num.status === "active" ? "Number active" : "Number not active yet") : "");
 };
 
-function LocationCard({ l, read, mainTz, several, onOpen }) {
+// a plain click opens the location in the page; a click with a modifier key, a middle click or the browser's own link
+// actions (copy, open in a new tab) use its real address
+const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+function LocationCard({ businessId, l, read, mainTz, several, onOpen }) {
   const st = stateOf(l);
   const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), card: read?.card, cardError: Boolean(read?.cardError), mainTz });
   const num = l.numbers?.[0];
@@ -59,7 +63,7 @@ function LocationCard({ l, read, mainTz, several, onOpen }) {
           <span className="lc-chips"><StateTag state={st} />{several && l.is_main && <span className="lc-tag is-plain">Main</span>}</span>
           {zoneDiffers(l.time_zone, mainTz) && <span className="lc-tag is-plain">{zoneWord(l.time_zone)}</span>}
         </div>
-        <a className="lc-card-open" href={`#${l.id}`} onClick={(e) => { e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
+        <a className="lc-card-open" href={`/businesses/${businessId}/locations/${l.id}`} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
         <div className="lc-card-num">
           {num ? <><b>{formatPhone(num.e164)}</b> <span>{mode}</span></> : <span>{mode || "No number yet"}</span>}
         </div>
@@ -180,7 +184,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
         </div>
       ))}
       <div className="lc-grid">
-        {shown.map((l) => <LocationCard key={l.id} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
+        {shown.map((l) => <LocationCard key={l.id} businessId={businessId} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
       </div>
       {open.length === 0 && <p className="lc-muted">No open locations. A business always has one; if none shows, try again.</p>}
       <details className="lc-fold">
@@ -271,9 +275,10 @@ function SettingDialog({ l, kind, value, terms, onClose, onDone }) {
 // One location
 // ---------------------------------------------------------------------------------------------------------------------
 export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, onCloseFlow, notice, setNotice }) {
-  const [now] = useState(() => Date.now());
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0);   // when this page last asked for a read again (a Refresh, a save)
   const reads = useLocationReads([l.id], `${locs.at}:${tick}`);
+  // the clock is the latest read's time, so today's weekday and the calls today follow midnight after a Refresh
+  const now = Math.max(Number(locs.at) || 0, tick) || undefined;
   const read = reads[l.id];
   const [dialog, setDialog] = useState(null);
   const items = locs.list?.items ?? [];
@@ -296,7 +301,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const callsV = callsView(card?.calls_today, now);
   const cardBad = Boolean(read?.cardError);
   const canEdit = canManage && read?.settings?.can_edit === true && st !== "closed";
-  const refresh = () => { setTick((x) => x + 1); locs.reload(); };
+  const refresh = () => { setTick(Date.now()); locs.reload(); };
   const done = (text) => { setDialog(null); setNotice(text); refresh(); };
 
   const manage = canManage && st !== "closed" ? [

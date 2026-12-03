@@ -104,7 +104,11 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   const srcRead = reads?.[source?.id];
   const srcSettings = srcRead?.settings?.settings ?? null;
   const srcState = srcSettings ? "ready" : srcRead && (srcRead.settingsError || srcRead.settings) ? "unavailable" : "loading";
-  const srcValue = (k) => srcSettings?.find((s) => s.key === k)?.value;
+  // "The business's settings" is read through Main, whose values are the business's only where Main hasn't changed
+  // them: a setting Main changed is Main's own, so the business's can't be shown here (never Main's in its place)
+  const srcItem = (k) => srcSettings?.find((s) => s.key === k);
+  const mainOwn = (k) => !f.copy && srcItem(k)?.state === "changed_here";
+  const srcValue = (k) => (mainOwn(k) ? undefined : srcItem(k)?.value);
   const differs = zoneDiffers(f.zone, mainTz);
   const abbr = differs ? zoneAbbr(f.zone) : "";
   const todayText = Array.isArray(srcValue("hours")) ? hoursText(srcValue("hours"), weekdayIn(f.zone)) : "";
@@ -149,7 +153,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
         </div>
         <dl className="lc-rows">
           {f.line1.trim() && f.city.trim() && <div className="lc-row"><dt>Address</dt><dd>{f.line1.trim()}, {f.city.trim()}</dd></div>}
-          <div className="lc-row"><dt>Today</dt><dd>{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : srcState === "loading" ? "Loading" : srcState === "unavailable" ? "Couldn't load the hours" : "The business's hours"}</dd></div>
+          <div className="lc-row"><dt>Today</dt><dd>{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : srcState === "loading" ? "Loading" : srcState === "unavailable" ? "Couldn't load the hours" : mainOwn("hours") ? "The business's hours, not shown here" : "The business's hours"}</dd></div>
           <div className="lc-row"><dt>Go live</dt><dd><span className="lc-gob" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} className={k === 0 ? "is-next" : ""} />)}</span>0 of 10 done, next: number</dd></div>
         </dl>
       </article>
@@ -157,6 +161,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
       {!name ? <p className="lc-bubble is-ph">Add a name and you'll see how the receptionist answers.</p>
         : srcState === "loading" ? <p className="zp-muted" role="status">Loading the greeting</p>
         : srcState === "unavailable" ? <p className="zp-muted">{source?.name ? `${source.name}'s` : "The"} greeting couldn't load, so it can't be shown here.</p>
+        : mainOwn("greeting") ? <p className="zp-muted">It uses the business's greeting. {main?.name ?? "Main"} has its own, so the business's can't be shown here.</p>
         : srcValue("greeting") ? <><p className="lc-bubble">"{srcValue("greeting")}"</p><p className="zp-muted">{f.copy ? `${source.name}'s greeting, copied.` : "The business's greeting, the same until it's changed here."}</p></>
           : <p className="zp-muted">The business has no greeting yet.</p>}
     </>

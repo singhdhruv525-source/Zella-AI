@@ -44,6 +44,10 @@ export function sameStep(from, index, to) {
 // only where both orders agree. communications_setup is ambiguous: in the journey order it means Phone was saved (next:
 // AI receptionist); in the older order everything through Phone was (next: Automations). It names the earlier one,
 // "receptionist", so nothing is skipped. Any other status reopens at the first step.
+// a step chosen in one list of steps, found again by its key in the list shown now (Locations can come or go while a
+// question about unsaved changes is open); a step that went away gives the fallback
+export const stepIndexOf = (steps, key, fallback) => { const i = steps.findIndex((s) => s.key === key); return i >= 0 ? i : fallback; };
+
 export const RESUME_AT = {
   started: "business",
   business_info: "owner",

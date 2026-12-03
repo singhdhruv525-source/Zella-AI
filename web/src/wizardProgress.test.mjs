@@ -140,3 +140,12 @@ test("an older draft keeps what its ladder said was saved when its first saved-s
   assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, null).receptionist, "todo");
   assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, "nonsense").receptionist, "todo");
 });
+
+test("a step asked for before the steps changed is found again by its key", async () => {
+  const { stepIndexOf } = await import("./wizardProgress.js");
+  const without = [{ key: "addons" }, { key: "review" }];
+  const withLoc = [{ key: "addons" }, { key: "locations" }, { key: "review" }];
+  const asked = without[1].key;   // Review, chosen while Locations was still loading
+  assert.equal(stepIndexOf(withLoc, asked, 0), 2, "Review, not Locations at Review's old index");
+  assert.equal(stepIndexOf(without, "locations", 1), 1, "a step that went away: the fallback");
+});

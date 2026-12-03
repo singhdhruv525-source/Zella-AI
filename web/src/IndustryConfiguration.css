@@ -144,4 +144,8 @@
   overflow-y: auto; box-shadow: var(--zella-shadow-pop); text-align: left; color: var(--text-primary); }
 .ic-picker-panel li button { min-height: 44px; }
 .ic-picker-panel li span { font-size: var(--zella-text-xs); }
-@media (max-width: 767px) { .ic-picker-panel { right: auto; left: 0; } }
+/* phones: the panel hangs from the whole header (full or compact), inside the screen, not from the button's column */
+@media (max-width: 767px) {
+  .ic-picker, .zt-acts:has(.ic-picker), .zt-act:has(.ic-picker) { position: static; }
+  .ic-picker-panel { left: 12px; right: 12px; width: auto; top: calc(100% + 6px); }
+}

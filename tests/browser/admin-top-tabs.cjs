@@ -126,7 +126,11 @@ const views = [];   // [file, path-or-fn] for screenshots
     await p.locator("#bd-tab-billing").click(); await p.locator(".bt-hero").first().waitFor().catch(() => {}); await p.waitForTimeout(1500);
     const heroText = (await p.locator(".bt-hero").first().textContent().catch(() => "")) || "";
     const bad = ["Payment failed", "Read only", "Paused", "Suspended"].find((w) => heroText.includes(w)) ?? "";
-    check("business page: the Billing badge agrees with the Billing tab's standing", badge === bad, `badge "${badge}", tab standing "${bad || (heroText.match(/Paid up|New business|Canceled|Waiting for the first payment|Status not known/) ?? ["?"])[0]}"`);
+    // the tab must have shown a standing it knows: a hero that never loaded (or no standing in it) fails here, so the
+    // badge is never "agreed" with an empty tab; a healthy standing may still rightly have no badge
+    const good = (heroText.match(/Paid up|New business|Canceled|Waiting for the first payment/) ?? [""])[0];
+    check("business page: the Billing tab loaded a standing", Boolean(bad || good), heroText ? heroText.slice(0, 80) : "no Billing hero");
+    check("business page: the Billing badge agrees with the Billing tab's standing", Boolean(bad || good) && badge === bad, `badge "${badge}", tab standing "${bad || good || "?"}"`);
     await p.locator("#bd-tab-overview").click(); await p.waitForTimeout(800);
     await go(p, `/businesses/${SUSPENDED}`, "#bd-tab-billing .zt-badge");
     check("business page: a suspended business shows Suspended on Billing in the danger tone",

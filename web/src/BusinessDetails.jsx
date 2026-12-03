@@ -210,7 +210,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const term = (key) => terms.overrides?.[key] || terms.industry?.[key] || key;
   // BIZ-04: Activity only when this admin has audit.view now AND the server said so for this response (fails closed;
   // the server checks again on its own).
-  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && locs.status === "loading");
+  // open on Locations while it is not known whether it applies (loading, or a first read that failed: shown with Try
+  // again); only a read that answers removes it
+  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && ["loading", "error"].includes(locs.status));
   const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
     && (t.slug !== "locations" || locationsShown));
   // what each section is missing (shown beside its tab)

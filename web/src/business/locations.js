@@ -371,7 +371,7 @@ const dayIn = (iso, tz) => { try { return new Date(iso).toLocaleDateString("en-C
 export function openNowView(o, abbr = "") {
   if (!o) return null;
   const z = abbr ? ` ${abbr}` : "";
-  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${new Date(o.next_open).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Paused, answering as closed for now", open: false };
+  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${new Date(o.next_open).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: o.time_zone || "America/New_York" })}` : "Paused, answering as closed for now", open: false };
   if (o.reason === "closed") return { value: "Closed", note: "This location is closed", open: false };
   if (o.reason === "no_hours_set") return { value: "Open", note: "No hours set, so it counts as open", open: true };
   if (o.open) return { value: "Open", note: o.closes_at ? `Open now, closes ${clock(o.closes_at, o.time_zone)}${z}` : "Open now", open: true };
@@ -457,4 +457,31 @@ export function closeTiles(preview, staff, numbers) {
   return { future: b ? b.length : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
     callbacks: preview ? Number(preview.open_callbacks) || 0 : null,
     peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
+}
+
+// A save whose answer never came back (a lost response): the form's location is saved when its name, compared without
+// case as the server does, is in the list read after the save and was not in the one before it. A name already taken
+// before the save is a real refusal, and no list read means not known to be saved.
+const nameKey = (x) => String(x ?? "").trim().toLowerCase();
+export function savedByName(form, before, after) {
+  if (!Array.isArray(after)) return false;
+  const n = nameKey(form?.name);
+  if (!n || (before ?? []).some((l) => nameKey(l.name) === n)) return false;
+  return after.some((l) => nameKey(l.name) === n);
+}
+
+// the close flow's move, in words from what zella_location_close_move says it did (never the preview's counts, UX-2)
+export function closeMoveWords(r, toName, terms) {
+  if (!r) return "Saved. Read the list again to see what moved.";
+  const n = (k) => Number(r[k]) || 0;
+  const one = terms.appointment ?? terms.appointments.replace(/s$/, "");
+  const moved = n("moved"), cancelled = n("cancelled"), left = n("left"), cb = n("callbacks_moved");
+  const parts = [];
+  if (moved || cancelled || !cb) parts.push(`${moved} ${moved === 1 ? one : terms.appointments} moved to ${toName}`);
+  if (cancelled) parts.push(`${cancelled} canceled`);
+  if (cb) parts.push(`${cb} callback${cb === 1 ? "" : "s"} moved${parts.length ? "" : ` to ${toName}`}`);
+  let text = `${parts.join(", ")}.`;
+  if (left) text += ` ${left} still at this location: they clash, so closing is refused until they're moved or canceled.`;
+  if (n("drafts")) text += " The messages are drafts for a person to approve.";
+  return text;
 }

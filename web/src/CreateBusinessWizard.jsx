@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, hasUnsavedChanges, resumeKey, sameStep, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, hasUnsavedChanges, resumeKey, sameStep, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -78,7 +78,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // and the step checkmarks and the Review step are worked out from it.
   const [saved, setSaved] = useState(() => (initialBusinessId ? null : emptySetup()));
   const [savedKeys, setSavedKeys] = useState(() => new Set());
-  const [pending, setPending] = useState(null); // { to: stepIndex | "close" } while asking about unsaved changes
+  const [pending, setPending] = useState(null); // { to: step key | "close", at: its index then } while asking about unsaved changes
   // When the server last confirmed a save in this session (UX-2): the header says "Saved 3 minutes ago" only after one.
   const [savedAt, setSavedAt] = useState(null);
   const [now, setNow] = useState(() => Date.now());
@@ -104,14 +104,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
 
   // whether this business can have more than one location: the server's allowance and list (read only; a failed or
-  // missing read leaves the step out, never a guess)
+  // missing read leaves the step out, never a guess, and says so with Try again: never shown as a one location answer)
+  const [locationsReadFailed, setLocationsReadFailed] = useState(false);
+  const [locationsTry, setLocationsTry] = useState(0);
   useEffect(() => {
-    if (!businessId) { setLocationsOn(false); return undefined; }
+    if (!businessId) { setLocationsOn(false); setLocationsReadFailed(false); return undefined; }
     let on = true;
     Promise.all([locationsApi.allowance(businessId), locationsApi.list(businessId).catch(() => null)])
-      .then(([a, l]) => on && setLocationsOn(showLocations(a, l)), () => on && setLocationsOn(false));
+      .then(([a, l]) => { if (on) { setLocationsOn(showLocations(a, l)); setLocationsReadFailed(false); } },
+        () => { if (on) { setLocationsOn(false); setLocationsReadFailed(true); } });
     return () => { on = false; };
-  }, [businessId, planStatus?.version]);
+  }, [businessId, planStatus?.version, locationsTry]);
 
   const locked = ["testing", "ready", "active"].includes(setup.onboardingStatus);
   const top = useRef(null);
@@ -466,14 +469,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   // Moving to another step or closing with unsaved changes asks first: save, discard or stay.
   const leaveTo = (to) => (to === "close" ? onClose(Boolean(businessId)) : goTo(to));
+  // a step asked for while the unsaved changes question is open is kept by its key: if Locations comes or goes
+  // meanwhile, leaving still opens the step that was asked for (stepIndexOf, wizardProgress.js)
+  const pendingIndex = (p) => (p.to === "close" ? "close" : stepIndexOf(STEPS, p.to, Math.min(p.at, STEPS.length - 1)));
   const request = (to) => {
     if (to === step || saving) return;
     if (to !== "close" && to > 0 && !businessId) return;
-    if (dirty) setPending({ to });
+    if (dirty) setPending(to === "close" ? { to } : { to: STEPS[to]?.key, at: to });
     else leaveTo(to);
   };
   const discardAndLeave = () => {
-    const to = pending.to;
+    const to = pendingIndex(pending);
     setPending(null);
     setSetup(saved);
     setError("");
@@ -481,7 +487,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     leaveTo(to);
   };
   const saveAndLeave = () => {
-    const to = pending.to;
+    const to = pendingIndex(pending);
     setPending(null);
     // A new business gets its id from the first save; "close" then goes back to the list.
     run(() => leaveTo(to));
@@ -611,6 +617,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           groups: groups.map((g) => ({ key: g.name, label: g.name, items: g.items })), onPick: (item) => request(item.index),
         }}
       />
+
+      {locationsReadFailed && <div className="owner-form-error" role="alert">
+        Couldn't check whether this business can have more than one location, so the Locations step isn't shown. Nothing was changed.{" "}
+        <button type="button" className="owner-secondary-button" onClick={() => setLocationsTry((t) => t + 1)}>Try again</button>
+      </div>}
 
       {industryError && <div className="owner-form-error" role="alert">
         {industryError} <button type="button" className="owner-secondary-button" onClick={onRetryIndustries} disabled={loadingIndustries}>{loadingIndustries ? "Trying again…" : "Try again"}</button>
