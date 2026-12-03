@@ -172,3 +172,12 @@ Deno.test("document_review: retrying after a failure sends the same guarded requ
   assertEquals(failed.calls, ok.calls, "the retry asks the database exactly as the first try did");
   assertEquals((result.document as Record<string, unknown>).status, "rejected");
 });
+
+Deno.test("document_review: a document that no longer exists is refused with its stable code (DB-12, #182 thread 4789707140)", async () => {
+  const c = caller({});
+  const err = await assertRejects(() => review(serverKey(null).client, { documentId: DOC, status: "verified", expectedStatus: "pending_review", checks: ALL }, c.client).handlers.document_review(), InputError);
+  assertEquals((err as unknown as { code: string }).code, "NOT_FOUND");
+  assertEquals((err as unknown as { status: number }).status, 404);
+  assertEquals(c.calls, [], "nothing is asked of the database");
+});
+

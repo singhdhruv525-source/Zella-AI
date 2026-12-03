@@ -15,7 +15,8 @@
 --   Live businesses are not changed, even on the old default: changing a live assistant needs the owner's approval of
 --   that change (NN-3). Their number is printed as a notice so the owner can decide.
 -- Audit: one row per industry (industry.greeting_rebranded) and per draft business (receptionist.greeting_rebranded),
--- with the old and new text and exactly which rows changed (the receptionist config ids and the updated_at each was left with, whether the language row
+-- stamped with its write time (clock_timestamp), with the old and new text and exactly which rows changed (the
+-- industry default's, each receptionist config's and the language row's updated_at as this left them, whether the language row
 -- changed), so the rollback restores only those (DB-13, DB-4). Draft businesses are locked while they are changed, so
 -- an activation that commits meanwhile waits and a business that went live is not changed.
 -- Safe to run twice: a second run finds nothing still on the old text.
@@ -77,15 +78,17 @@ with changed as (
      set terminology = jsonb_set(c.terminology, '{voice,greeting}', to_jsonb(m.new_text)), updated_at = now()
     from public.industries i, zella_greeting_brand_map m
    where i.id = c.industry_id and m.slug = i.slug and c.terminology #>> '{voice,greeting}' = m.old_text
-  returning c.industry_id, m.old_text, m.new_text)
-insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  returning c.industry_id, c.updated_at, m.old_text, m.new_text)
+-- created_at is the write time (clock_timestamp), not the transaction start, so audit order follows the order of the
+-- writes even against a rollback that commits while this runs; updated_at is what the rollback checks the row against
+insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, created_at)
 select null, null, 'industry.greeting_rebranded', 'industry', industry_id, jsonb_build_object('greeting', old_text),
-       jsonb_build_object('greeting', new_text, 'source', 'sql/zella_greeting_brand.sql')
+       jsonb_build_object('greeting', new_text, 'updated_at', updated_at, 'source', 'sql/zella_greeting_brand.sql'), clock_timestamp()
   from changed;
 
 -- 2. draft businesses still on their own industry's old default
 do $$
-declare r record; v_cfg uuid[]; v_cfg_at jsonb; v_lang int; v_live int;
+declare r record; v_cfg uuid[]; v_cfg_at jsonb; v_lang int; v_lang_at timestamptz; v_live int;
 begin
   for r in
     select b.id as business_id, m.old_text, m.new_text
@@ -110,15 +113,18 @@ begin
       returning c.id, c.updated_at)
     select coalesce(array_agg(id order by id), '{}'), coalesce(jsonb_object_agg(id, updated_at), '{}')
       into v_cfg, v_cfg_at from changed;
-    update public.business_languages set greeting = r.new_text, updated_at = now()
-     where business_id = r.business_id and greeting = r.old_text;
-    get diagnostics v_lang = row_count;
-    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    with lang as (
+      update public.business_languages set greeting = r.new_text, updated_at = now()
+       where business_id = r.business_id and greeting = r.old_text
+      returning updated_at)
+    select count(*), max(updated_at) into v_lang, v_lang_at from lang;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, created_at)
     values (r.business_id, null, 'receptionist.greeting_rebranded', 'business', r.business_id,
             jsonb_build_object('greeting', r.old_text),
             jsonb_build_object('greeting', r.new_text, 'receptionist', cardinality(v_cfg) > 0, 'config_ids', to_jsonb(v_cfg),
                                'config_updated_at', v_cfg_at,
-                               'language', v_lang > 0, 'source', 'sql/zella_greeting_brand.sql'));
+                               'language', v_lang > 0, 'language_updated_at', v_lang_at, 'source', 'sql/zella_greeting_brand.sql'),
+            clock_timestamp());
   end loop;
 
   select count(distinct b.id) into v_live

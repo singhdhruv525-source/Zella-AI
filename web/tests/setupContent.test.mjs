@@ -66,7 +66,7 @@ test("errors say what happened, whether anything was saved and what to do next (
   assert.match(wiz, /"The plan has unsaved changes\. Select Review changes to save them, or discard them\."/);
 
   assert.doesNotMatch(src("wizard/api.js"), /"That didn't work\. Check your connection and try again\."/, "says nothing about what was saved");
-  assert.match(src("wizard/api.js"), /const fallback = "That didn't work\. Reload the page to see what was saved, then try again\.";/);
+  assert.match(src("wizard/api.js"), /const fallback = "That didn't work, and it isn't clear whether anything was saved\. Try again on this page without reloading it\.";/);
 
   const owner = src("wizard/OwnerStep.jsx");
   assert.match(owner, /"This file type can't be uploaded\. Nothing was saved\. Upload a PDF, JPG, PNG, WEBP or HEIC file\."/);

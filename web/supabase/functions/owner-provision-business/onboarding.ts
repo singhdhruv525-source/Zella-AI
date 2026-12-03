@@ -270,11 +270,12 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     return { businessId, document: data };
   };
 
-  const documentRow = async (columns = "id, business_id, kind, file_path, status") => {
+  // missing: what a document that no longer exists throws (the review answers DOCUMENT_ERRORS' coded NOT_FOUND)
+  const documentRow = async (columns = "id, business_id, kind, file_path, status", missing = () => new InputError("Document not found", 404)) => {
     const id = requireId(fields.documentId, "document");
     const { data, error } = await admin.from("business_verification_documents").select(columns).eq("id", id).maybeSingle();
     if (error) throw error;
-    if (!data) throw new InputError("Document not found", 404);
+    if (!data) throw missing();
     return data as unknown as Json;
   };
 
@@ -318,7 +319,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       checks[k] = v;
     }
 
-    const doc = await documentRow(`business_id, ${DOCUMENT_COLUMNS}`);
+    const doc = await documentRow(`business_id, ${DOCUMENT_COLUMNS}`, () => refusal("NOT_FOUND"));
     if (expected === null && doc.status === "replaced") throw refusal("REPLACED");
     const seen = expected ?? String(doc.status);
     const businessId = doc.business_id;

@@ -137,6 +137,16 @@ test("a failed save says whether anything was saved", () => {
     "Only part of this step was saved. Your changes are still here. That didn't work.");
 });
 
+test("a save whose answer never came back says it isn't confirmed, never Not saved (#182 thread 4789706259)", () => {
+  const lost = "That didn't work, and it isn't clear whether anything was saved. Try again on this page without reloading it.";
+  assert.equal(saveProblem(lost, { unconfirmed: true }), `Save not confirmed. Your changes are still here. ${lost}`);
+  assert.equal(saveProblem(lost, { partly: true, unconfirmed: true }),
+    `Part of this step was saved, and the rest isn't confirmed. Your changes are still here. ${lost}`);
+  assert.equal(saveProblem("Enter the business name.", { checked: true, unconfirmed: true }), "Enter the business name. Nothing was saved.");
+  const wiz = src("CreateBusinessWizard.jsx");
+  assert.match(wiz, /unconfirmed: !err\?\.status/, "no HTTP answer from the server: the outcome is unknown");
+});
+
 // ---------------------------------------------------------------- header
 test("the title names the business once it is saved", () => {
   assert.equal(setupTitle("", false), "Create a business");
@@ -213,7 +223,7 @@ test("the go-live count comes from the review rows, and says Not checked yet bef
 test("the status pill reads the real onboarding status", () => {
   assert.deepEqual(previewStatus("owner_setup", false), { label: "Not saved yet", tone: "neutral" });
   assert.deepEqual(previewStatus("owner_setup", true), { label: "Draft, next step: Phone and integrations", tone: "warning" });
-  assert.deepEqual(previewStatus("active", true), { label: "Live", tone: "success" });
+  assert.deepEqual(previewStatus("active", true), { label: "Workspace active", tone: "success" }, "Live is only for a recorded go live");
 });
 
 // ---------------------------------------------------------------- the screen
@@ -323,7 +333,7 @@ test("saved steps come from the server, and a draft reopens at the first step no
 test("the preview's next step is the step the wizard opens at, not the status ladder's guess", () => {
   assert.deepEqual(previewStatus("owner_setup", true, "Owner & verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
   // a finished setup keeps its own words
-  assert.deepEqual(previewStatus("active", true, "Review"), { label: "Live", tone: "success" });
+  assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
     /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeKey\(STEPS, progress\)\]\]\?\.label\)/);
 });
@@ -342,6 +352,6 @@ test("a loaded draft picks its step only after the saved-plan check answers, and
 
 test("a step the server couldn't mark as saved is a failed save that says part went through, never Saved", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current \|\| err\?\.code === "step_not_recorded" \}\)\);/);
+  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current \|\| err\?\.code === "step_not_recorded", unconfirmed: !err\?\.status \}\)\);/);
   assert.equal(saveProblem("Save again to finish.", { partly: true }), "Only part of this step was saved. Your changes are still here. Save again to finish.");
 });

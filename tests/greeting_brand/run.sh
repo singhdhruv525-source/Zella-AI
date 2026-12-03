@@ -67,6 +67,11 @@ FIXED=$(q "select count(*) from public.industry_configurations where terminology
 AUD=$(q "select count(*) filter (where action = 'industry.greeting_rebranded') || '/' || count(*) filter (where action = 'receptionist.greeting_rebranded' and business_id = '$BA') from public.audit_logs")
 [ "$AUD" = "27/1" ] && ok "audited: one row per industry and per draft changed, before and after" || bad "audit: $AUD"
 
+[ "$(q "select count(distinct created_at) from public.audit_logs where action = 'industry.greeting_rebranded'")" = 27 ] \
+  && ok "each audit row carries its own write time (clock_timestamp), not the transaction start, so audit order follows the locks" || bad "audit times: $(q "select count(distinct created_at) from public.audit_logs where action = 'industry.greeting_rebranded'")"
+[ "$(q "select bool_and((a.new_data ->> 'updated_at')::timestamptz = c.updated_at) from public.audit_logs a join public.industry_configurations c on c.industry_id = a.entity_id where a.action = 'industry.greeting_rebranded'")" = t ] \
+  && [ "$(q "select (new_data ->> 'language_updated_at')::timestamptz = l.updated_at from public.audit_logs a, public.business_languages l where a.action = 'receptionist.greeting_rebranded' and a.business_id = '$BA' and l.business_id = '$BA'")" = t ] \
+  && ok "the audit rows record each industry default's and language row's updated_at as the migration wrote it" || bad "updated_at not recorded for industries or languages"
 AFTER=$(snap); ROWS=$(q "select count(*) from public.audit_logs")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && [ "$(q "select count(*) from public.audit_logs")" = "$ROWS" ] && ok "running it twice changes and records nothing" || bad "second run"
 
@@ -130,6 +135,17 @@ q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{g
 RBOUT=$("${P[@]}" -f "$RB" 2>&1); RBRC=$?
 [ $RBRC = 0 ] && [ "$(bg "$BW")|$(lg "$BW")" = "$NEW_DENTAL|$OLD_DENTAL" ] && grep -q "$BW" <<< "$RBOUT" \
   && ok "the rollback leaves a receptionist greeting the draft saved since, even with the same text, names it, and restores the language row" || bad "saved same text: $(bg "$BW") / $(lg "$BW") rc=$RBRC"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
+# an operator writes the same new text to an industry default after the migration (its updated_at moves): that write is
+# theirs, so the rollback leaves it and names it, and still restores every other industry
+q "update public.industry_configurations c set terminology = jsonb_set(c.terminology, '{voice,greeting}', to_jsonb($(lit "$NEW_DENTAL")::text)), updated_at = clock_timestamp()
+   from public.industries i where i.id = c.industry_id and i.slug = 'dental'" > /dev/null
+RBOUT=$("${P[@]}" -f "$RB" 2>&1); RBRC=$?
+[ $RBRC = 0 ] && [ "$(ig dental)" = "$NEW_DENTAL" ] && [ "$(ig legal)" = "Thank you for contacting our office. I'm Zella, your virtual legal receptionist. How can I assist you today?" ] && grep -q "dental" <<< "$RBOUT" \
+  && ok "the rollback leaves an industry default an operator wrote since, even with the same text, names it, and restores the others" || bad "industry written since: $(ig dental) rc=$RBRC"
+q "update public.industry_configurations c set terminology = jsonb_set(c.terminology, '{voice,greeting}', to_jsonb($(lit "$OLD_DENTAL")::text))
+   from public.industries i where i.id = c.industry_id and i.slug = 'dental'" > /dev/null   # back to the old default for the checks below
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
 # a draft going live while the migration runs: the migration waits for the activation and then leaves it (NN-3)

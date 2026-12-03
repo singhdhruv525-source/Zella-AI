@@ -90,7 +90,7 @@ The panel beside the form that shows how the business will look and sound. Nothi
 | Screen reader name for a group | Business: done. Owner: needs you. (group name, then its state) |
 | Save button while saving | Saving… |
 | After the save returns | Saved |
-| Save that failed | Not saved. Try again. |
+| Save that failed | Not saved. Try again. (Save not confirmed, when the answer never came back) |
 | Unsaved changes on screen | Unsaved changes. Save them before you leave this group, or they're lost. |
 | Test call waiting | Waiting for the call… |
 | Test call recorded as answered | Passed |
@@ -122,7 +122,8 @@ Every error says what happened, whether anything was saved and what to do next (
 
 | When | Words |
 |---|---|
-| A save failed | That didn't work. Reload the page to see what was saved, then try again. |
+| A save failed | Not saved. Your changes are still here. (then the reason the server gave) |
+| A save whose answer never came back | Save not confirmed. Your changes are still here. That didn't work, and it isn't clear whether anything was saved. Try again on this page without reloading it. (a reload starts a new creation key, so a retried first save could no longer find the business the first try made) |
 | The duplicate check didn't run | Zella Voice couldn't check whether this business already exists. Nothing was saved. Check the businesses list yourself before you create it, or try again later. |
 | A possible duplicate | This business may already be on Zella Voice. Nothing was saved. Check the businesses list before you create another one. If this is a different business, select Create anyway. |
 | The plan didn't load | The plan didn't load. Nothing was changed. Try again. |
