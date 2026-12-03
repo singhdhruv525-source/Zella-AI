@@ -26,7 +26,7 @@ do $$
 declare f record; d text;
   owned constant jsonb := '{
     "public.zella_book_anyway_trg()": "989fddc335723ec900422140d2f2f226",
-    "public.zella_book_anyway_record()": "2be2e88d2b9a536432bdb50c8642a9e9",
+    "public.zella_book_anyway_record()": "c09b493ea28db8732f2475d4468eb3a7",
     "public.zella_book_anyway_set(uuid,boolean,text)": "d0b5a22608d0ed175b114aee75ab81fb",
     "public.zella_book_anyway_uses(uuid,integer)": "6e50b73c275df862c6882ab7c8903949"
   }';
@@ -36,10 +36,10 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_location_reservations.sql first';
   end if;
   d := pg_get_functiondef('public.zella_reservation_sync()'::regprocedure);
-  if md5(d) not in ('0de38221fd3304e48e7980bf42bfd184', '3e396025ac85f812ac1e17879f09d2cf') then
+  if md5(d) not in ('9492cb62782b0f2dc0cfb4b142d5ecc2', 'b1b4c59382c31ecd1908e0d22c3f9653') then
     raise exception 'VERSION_MISMATCH: zella_reservation_sync is not a version this file was written for';
   end if;
-  if md5(d) = '0de38221fd3304e48e7980bf42bfd184' then
+  if md5(d) = '9492cb62782b0f2dc0cfb4b142d5ecc2' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_location_book_anyway', 'public.zella_reservation_sync()', d, md5(d)) on conflict (migration, signature) do nothing;
   end if;
@@ -105,6 +105,12 @@ begin
   perform set_config('zella.book_anyway_ids', replace(current_setting('zella.book_anyway_ids', true), new.id::text || ',', ''), true);
   -- the guard appends a note on each override; once the note is at its 500 character cap the text stays the same, so a
   -- moved booking with a full note is still a new use
+  -- only an override the conflict guard accepted: the booking holds time in the future, the guard consumed the flag
+  -- (it removes it when it accepts) and the person can edit this business; a cancelled booking records nothing
+  if not public.zella_appointment_holds_time(new.status, new.booking_state, new.hold_expires_at) or new.end_time <= now()
+     or coalesce(new.metadata ? 'allow_overlap', false) or not public.zella_can_edit(new.business_id) then
+    return null;
+  end if;
   if auth.uid() is null or new.conflict_note is null
      or (tg_op = 'UPDATE' and new.conflict_note is not distinct from old.conflict_note
          and not (length(new.conflict_note) >= 500 and (new.start_time, new.end_time, new.staff_id) is distinct from (old.start_time, old.end_time, old.staff_id))) then

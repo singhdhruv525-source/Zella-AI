@@ -9,7 +9,7 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_reservation_sync()": "0de38221fd3304e48e7980bf42bfd184",
+    "public.zella_reservation_sync()": "9492cb62782b0f2dc0cfb4b142d5ecc2",
     "public.zella_reservation_conflicts(uuid)": "6abef45cc528b4eab3f7bf37abfa650b"
   }';
 begin

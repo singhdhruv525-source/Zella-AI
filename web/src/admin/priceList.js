@@ -148,7 +148,7 @@ function limitValue(c, p, key, unit) {
   if (unit === "money") return `${moneyText(v, "USD").replace(/\.00$/, "")} a month`;
   if (unit === "percent") return `${v}%`;
   // owner decision P7, as corrected: rollover is minutes only, on monthly and yearly plans (the catalog's
-  // rollover_applies_to still says "yearly"; the owner's rule is shown until the backend's data matches it)
+  // rollover_applies_to is "monthly_and_yearly", tests/pricing_v11/run.sh)
   if (unit === "rollover") return `Up to ${v}% of unused minutes carries into the next month`;
   if (unit === "up to") return `Up to ${count(v)}`;
   if (unit === "days") return v === 365 ? "1 year" : v === 0 ? "None" : `${count(v)} ${v === 1 ? "day" : "days"}`;

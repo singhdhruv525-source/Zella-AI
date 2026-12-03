@@ -2,9 +2,11 @@
 --   1. An industry the migration changed (its latest industry.greeting_rebranded audit row, not undone since) gets its
 --      old text back, only while it still holds the new text. An industry that already had the new text before the
 --      migration (the Hotels seed) was never changed by it and is left alone.
---   2. A business the migration changed (its latest receptionist.greeting_rebranded audit row, not undone since) gets
---      the old text back in exactly the rows that audit row names (its receptionist config ids, its language row if
---      changed), only where the greeting is still the new text: a greeting changed since, a greeting the migration
+--   2. A business the migration changed (its latest receptionist.greeting_rebranded audit row, not undone since) that
+--      is still a draft (locked, then checked by the migration's own test; one live since is left and named in a
+--      notice, NN-3) gets the old text back in exactly the rows its rebrand audit rows since the last undo name (every
+--      one of them, so a later apply that changed only the language row does not hide a receptionist config an earlier
+--      apply changed), only where the greeting is still the new text: a greeting changed since, a greeting the migration
 --      did not change and a configuration created since are left alone. The language row is keyed by business only,
 --      so it is restored only while its updated_at is still the audit row's time (the migration wrote both in one
 --      transaction); a language row written since, even one recreated by zella_config_migration_restore with the new
@@ -70,28 +72,54 @@ select null, null, 'industry.greeting_rebrand_undone', 'industry', industry_id, 
   from changed;
 
 do $$
-declare r record;
+declare r record; ev record; v_status text; v_active boolean; v_cancelled timestamptz; v_since timestamptz; v_lang boolean;
 begin
   for r in
-    select distinct on (a.business_id) a.business_id, a.action, a.created_at, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text,
-           array(select jsonb_array_elements_text(coalesce(a.new_data -> 'config_ids', '[]'))::uuid) as config_ids,
-           coalesce((a.new_data ->> 'language')::boolean, false) as language
+    select distinct on (a.business_id) a.business_id, a.action, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text
       from public.audit_logs a
      where a.action in ('receptionist.greeting_rebranded', 'receptionist.greeting_rebrand_undone') and a.business_id is not null
      order by a.business_id, a.created_at desc, (a.action = 'receptionist.greeting_rebrand_undone') desc
   loop
     continue when r.action <> 'receptionist.greeting_rebranded'
               or not exists (select 1 from zella_greeting_brand_map m where m.old_text = r.old_text and m.new_text = r.new_text);
-    update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(r.old_text)), updated_at = now()
-      from public.ai_agents ag
-     where ag.id = c.agent_id and ag.business_id = r.business_id and c.id = any(r.config_ids) and c.voice_config ->> 'greeting' = r.new_text;
-    -- business_languages is keyed by business only, so a row replaced since (zella_config_migration_restore deletes it
-    -- and inserts a snapshot copy, or setup writes it again) could hold the new text too. The migration's own write
-    -- set updated_at = now() in the transaction that wrote this audit row, so only a row still carrying that time is
-    -- the one it changed (a restored copy of that row keeps it); any other row is left and named in a notice.
-    update public.business_languages set greeting = r.old_text, updated_at = now()
-     where r.language and business_id = r.business_id and greeting = r.new_text and updated_at = r.created_at;
-    if r.language and exists (select 1 from public.business_languages where business_id = r.business_id and greeting = r.new_text) then
+    -- The audit proves the migration changed this draft; it does not allow changing a live assistant (NN-3). Lock the
+    -- business first (an activation that commits meanwhile waits, then this reads the committed row) and restore only
+    -- while it is still a draft, by the migration's own test. A business live since is left and named in a notice.
+    select b.onboarding_status, b.is_active, b.cancelled_at into v_status, v_active, v_cancelled
+      from public.businesses b where b.id = r.business_id for update;
+    if not found then continue; end if;
+    if not (v_status in ('started','business_info','owner_setup','industry_setup','ai_setup','communications_setup','automation_setup')
+            and not coalesce(v_active, false) and v_cancelled is null) then
+      raise notice 'business %: finished or live since the migration; its greetings were left as they are (needs the owner''s approval)', r.business_id;
+      continue;
+    end if;
+    -- Every rebrand of this business since its last undo, not only the latest: a later apply that changed only the
+    -- language row records no config ids, and must not hide a receptionist config an earlier apply changed.
+    select max(created_at) into v_since from public.audit_logs
+     where action = 'receptionist.greeting_rebrand_undone' and business_id = r.business_id;
+    v_lang := false;
+    for ev in
+      select l.created_at, l.old_data ->> 'greeting' as old_text, l.new_data ->> 'greeting' as new_text,
+             array(select jsonb_array_elements_text(coalesce(l.new_data -> 'config_ids', '[]'))::uuid) as config_ids,
+             coalesce((l.new_data ->> 'language')::boolean, false) as language
+        from public.audit_logs l
+       where l.action = 'receptionist.greeting_rebranded' and l.business_id = r.business_id
+         and l.created_at > coalesce(v_since, '-infinity'::timestamptz)
+         and exists (select 1 from zella_greeting_brand_map m where m.old_text = l.old_data ->> 'greeting' and m.new_text = l.new_data ->> 'greeting')
+       order by l.created_at
+    loop
+      update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(ev.old_text)), updated_at = now()
+        from public.ai_agents ag
+       where ag.id = c.agent_id and ag.business_id = r.business_id and c.id = any(ev.config_ids) and c.voice_config ->> 'greeting' = ev.new_text;
+      -- business_languages is keyed by business only, so a row replaced since (zella_config_migration_restore deletes it
+      -- and inserts a snapshot copy, or setup writes it again) could hold the new text too. The migration's own write
+      -- set updated_at = now() in the transaction that wrote this audit row, so only a row still carrying that time is
+      -- the one it changed (a restored copy of that row keeps it); any other row is left and named in a notice.
+      update public.business_languages set greeting = ev.old_text, updated_at = now()
+       where ev.language and business_id = r.business_id and greeting = ev.new_text and updated_at = ev.created_at;
+      v_lang := v_lang or ev.language;
+    end loop;
+    if v_lang and exists (select 1 from public.business_languages where business_id = r.business_id and greeting = r.new_text) then
       raise notice 'business %: its language row holds the new greeting but was written after the migration; left as it is', r.business_id;
     end if;
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)

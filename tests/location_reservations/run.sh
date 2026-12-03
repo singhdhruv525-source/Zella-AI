@@ -45,9 +45,14 @@ apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback
         select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true) is null; set local role authenticated;
         select (public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'); rollback;" 2>&1 | grep -v '^$' | tail -1)" = 0 ] \
   && ok "a kept overlap whose tentative hold has expired is no longer counted" || bad "expired hold counted"
-R=$(q "update public.appointments set location_id = location_id where id = '$O2'" 2>&1)
-[ -z "$R" ] && [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")" = t ] \
-  && ok "a location-only change to the kept overlap still saves, and the overlap stays marked (same time and staff)" || bad "kept overlap location change: $R"
+# mixed flags: the kept overlap's staff member is allowed; a room added to it later (same time) is not
+q "update public.appointments set resource_ids = array['$RA']::uuid[] where id = '$O2'" > /dev/null
+LA2=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Second', 'active') returning id" | head -1)
+flags() { q "select string_agg(case when staff_id is not null then 'staff' else 'room' end || '=' || overlap_allowed, ',' order by staff_id is null) from public.resource_reservations where appointment_id = '$O2'"; }
+F0=$(flags)
+R=$(q "update public.appointments set location_id = '$LA2' where id = '$O2'" 2>&1)
+[ -z "$R" ] && [ "$F0" = "staff=true,room=false" ] && [ "$(flags)" = "staff=true,room=false" ] && [ "$(q "select count(*) from public.resource_reservations where appointment_id = '$O2' and location_id = '$LA2'")" = 2 ] \
+  && ok "moving the kept overlap to another location saves; each holder keeps its own mark (staff kept, the room still exclusive)" || bad "kept overlap move: $R; before $F0, after $(flags)"
 [ "$(as "${U}06" "select public.zella_reservation_conflicts('$BA')")" = NOT_ALLOWED ] && ok "another business can't read that count" || bad "cross conflicts"
 q "update public.appointments set status = 'cancelled' where id in ('$O1', '$O2')" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where appointment_id in ('$O1', '$O2')")" = 0 ] && ok "cancelling a booking releases its reservations" || bad "cancel release"
@@ -89,7 +94,10 @@ race() { # a b wait|nowait: two sessions write; the first holds its transaction 
   local a=$1 b=$2 want=${3:-wait} i p2
   RACE_OVERLAP=no
   ( PGAPPNAME=zrace1 "${P[@]}" -c "begin" -c "$a" -c "select pg_sleep(8)" -c "commit" > "$TMPD/r1" 2>&1 ) &
-  for i in $(seq 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && break; sleep 0.1; done
+  local up=no
+  for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && { up=yes; break; }; sleep 0.1; done
+  # a barrier: session 2 starts only once session 1 has written and holds its transaction; otherwise the race isn't run (and fails)
+  if [ "$up" != yes ]; then RACE_SEEN="session 1 never reached its open transaction"; echo "RACE_NOT_RUN" > "$TMPD/r2"; wait; return; fi
   ( PGAPPNAME=zrace2 "${P[@]}" -c "begin" -c "$b" -c "commit" > "$TMPD/r2" 2>&1 ) & p2=$!
   for i in $(seq 70); do
     if [ "$want" = wait ]; then

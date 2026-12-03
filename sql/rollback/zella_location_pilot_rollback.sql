@@ -22,6 +22,9 @@ begin
   end loop;
   -- held to commit: the two setting rows and new switch requests, so no pilot is named or switched on between these checks
   -- and the deletes
+  -- first the switch catalog, which a request to turn a switch on reads before it writes: a request already past that
+  -- read finishes first (and then blocks this rollback); a later one waits and finds the switch gone (UNKNOWN_SWITCH)
+  lock table public.live_switch_catalog in access exclusive mode;
   perform 1 from public.platform_settings where key in ('locations_pilot_enabled', 'locations_pilot_business') for update;
   if to_regclass('public.live_switch_requests') is not null then lock table public.live_switch_requests in share row exclusive mode; end if;
   if exists (select 1 from public.platform_settings where (key = 'locations_pilot_enabled' and value = 'true'::jsonb)

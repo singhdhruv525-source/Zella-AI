@@ -46,7 +46,7 @@ declare f record;
     "public.zella_location_limits(uuid,text,integer)": "918ee0fafde7d593714eae3518d19efe",
     "public.zella_location_allowance(uuid)": "16309d15281aaa6f7fa88c9c0ff5696e",
     "public.zella_location_create(uuid,text,text,jsonb,uuid,uuid,boolean)": "419bdefc1972aa2ab48a037dc3cf8bc7",
-    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "bd5e49d8fb81610ace4423f729ac95a9",
+    "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "1ad31e887dc67d1c68e13a5103d83a42",
     "public.zella_location_request_decide(uuid,boolean,text)": "0ea8dc6dc92c25fe69a033aa8e37eedd",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
     "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
@@ -227,6 +227,10 @@ begin
   update public.location_requests set status = 'expired' where business_id = p_business and status = 'requested' and expires_at <= now();
   if not public.zella_location_pilot_on(p_business) then raise exception 'LOCATIONS_NOT_ENABLED'; end if;
   al := public.zella_location_allowance(p_business);
+  -- a name held by a pending paid request is taken for both kinds of add
+  if exists (select 1 from public.location_requests where business_id = p_business and status = 'requested' and lower(name) = lower(v_name)) then
+    raise exception 'LOCATION_NAME_TAKEN';
+  end if;
   if al ->> 'next' = 'included' then
     v_id := public.zella_location_create(p_business, v_name, p_time_zone, p_address, p_copy_from, auth.uid(), false);
     perform public.zella_actor_audit(auth.uid(), 'location.added', 'location', v_id, p_business, null,

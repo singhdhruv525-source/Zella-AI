@@ -1622,9 +1622,11 @@ Contract and map: `docs/admin/ADDONS_BACKEND.md`.
 | Extra user | $15 per month (Core up to 3, Nova up to 10; Apex and Custom include users without limit) |
 | HIPAA add-on | priced per business (**open**, D-49); offered only once the agreements in §17.11 are in place |
 
-Pack prices are one price on every plan (Custom: in the contract) and last 90 days. Core may buy at most 2 minute packs
-a month. Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
-business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts`; it never
+Pack prices are one price on every plan (Custom: in the contract) and last 90 days. The catalog limits Core to 2 minute
+packs a month; that is catalog policy only, not enforced yet (the pack grant and purchase paths have no monthly limit,
+`docs/admin/PRICING_BUILD.md`). Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
+business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts` (with `business_plan_discount_receipts` keeping the key of a save that changed nothing, so
+a retry never undoes a newer change); it never
 applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
 purchase and never rolls over (P9, D-42); only the plan's own minutes roll over (REQ-BIL-19).
 

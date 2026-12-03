@@ -23,6 +23,9 @@ begin
   end loop;
   -- held to commit: the switch row, new switch requests and both record tables, so nothing is turned on, asked for or
   -- recorded between these checks and the drops (a test call request in flight waits, then fails)
+  -- first the switch catalog, which a request to turn a switch on reads before it writes: a request already past that
+  -- read finishes first (and then blocks this rollback); a later one waits and finds the switch gone (UNKNOWN_SWITCH)
+  lock table public.live_switch_catalog in access exclusive mode;
   perform 1 from public.platform_settings where key = 'setup_test_calls_enabled' for update;
   if to_regclass('public.live_switch_requests') is not null then lock table public.live_switch_requests in share row exclusive mode; end if;
   if to_regclass('public.location_test_calls') is not null then
