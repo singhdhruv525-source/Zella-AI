@@ -19,7 +19,7 @@ import MissingDocuments from "../MissingDocuments";
 import IndustryBadge from "./spaces/IndustryBadge.jsx";
 import { identityOf } from "./spaces/identity.js";
 import { useMedia } from "./spaces/media.js";
-import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, outcomeUnknown, previewKind } from "./verification.js";
+import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
 
 const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
 const STATUS = { pending_review: ["warning", "Waiting for review"], verified: ["success", "Verified"], rejected: ["danger", "Rejected"] };
@@ -31,7 +31,9 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   const wide = useMedia("(min-width: 900px)");
   const [status, setStatus] = useState("pending_review");
   const [page, setPage] = useState(0);
-  const [answer, setAnswer] = useState(null);
+  // opened from a business's page with ?business=<id>: only that business, until Show all (BIZ-31)
+  const [business, setBusiness] = useState(() => new URLSearchParams(window.location.search).get("business"));
+  const [reply, setAnswer] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [chosenId, setChosenId] = useState(null);
@@ -47,9 +49,10 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
     const mine = ++request.current;
     setLoading(true);
     try {
-      const a = await callOwnerFunction("documents_page", { status: status === "missing" ? "pending_review" : status, page, size: SIZE });
+      const a = await callOwnerFunction("documents_page", { status: status === "missing" ? "pending_review" : status, page, size: SIZE, ...(business ? { businessId: business } : {}) });
       if (mine !== request.current) return;
-      setAnswer(a); setError("");
+      setAnswer(a);
+      setError(sameBusiness(a, business) ? "" : "This list couldn't be limited to one business. Use Show all.");
     } catch (e) {
       if (mine !== request.current) return;
       // an older server doesn't know documents_page: it gets the earlier screen, not an error
@@ -58,14 +61,19 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
     } finally {
       if (mine === request.current) setLoading(false);
     }
-  }, [status, page]);
+  }, [status, page, business]);
   useEffect(() => { load(); }, [load]);
+  // a decision that ends after the admin chose another list reloads the list chosen now, never the one it started on
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
   // focus after the screen changes (I4): back to the row the admin left, or to what a decision did
   useEffect(() => {
     if (focusRow.current && !chosenId) { const id = focusRow.current; focusRow.current = null; rowRefs.current.get(id)?.focus(); }
     if (focusNotice.current && notice) { focusNotice.current = false; noticeRef.current?.focus(); }
   });
 
+  // an answer for another business (or for every business while one was asked for) is never shown as this one
+  const answer = sameBusiness(reply, business) ? reply : null;
   if (answer && answer.available === false) return <VerificationQueue onOpenBusiness={onOpenBusiness} onOpenSetup={onOpenSetup} />;
 
   // rows from the previous list can't be opened while the next one loads (M1)
@@ -80,9 +88,13 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   const choose = (id) => { setChosenId(id); setNotice(""); };
   const back = () => { focusRow.current = chosenId; setChosenId(null); };
   const say = (message) => { focusNotice.current = true; setNotice(message); };
-  const decided = async (message) => { say(message); setChosenId(null); await load(); };
+  const decided = async (message) => { say(message); setChosenId(null); await loadRef.current(); };
   // the answer was lost: say so, reload, and keep the document open so its status shows (I5)
-  const unsure = async (message) => { say(message); await load(); };
+  const unsure = async (message) => { say(message); await loadRef.current(); };
+  const showAll = () => {
+    setBusiness(null); setPage(0); setChosenId(null); setNotice("");
+    window.history.replaceState(null, "", window.location.pathname);
+  };
   const refresh = () => { setRefreshKey((k) => k + 1); load(); };
   const pick = (key) => { setStatus(key); setPage(0); setChosenId(null); setNotice(""); };
   const chipKeys = (e) => {
@@ -114,6 +126,14 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
           </button>
         ))}
       </div>
+      {/* the one business filter, with Show all, on every list and also when the list failed, so it can always be cleared */}
+      {business && (
+        <div className="ic-notice op-gap" role="status">
+          <span>{status === "missing" ? "The counts are for one business. Missing documents lists every business."
+            : answer && rows.length ? `Showing one business: ${rows[0].business_name}.` : "Showing one business."}</span>{" "}
+          <button type="button" className="owner-secondary-button op-small" onClick={showAll}>Show all</button>
+        </div>
+      )}
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
       {error && <div className="owner-form-error op-gap" role="alert">{state === "stale" ? "The list couldn't be refreshed. It shows what was there before." : "Documents didn't load."} {error} <button type="button" className="op-link" onClick={load}>Try again</button></div>}
 
