@@ -2603,6 +2603,10 @@ editors for hours, closed days, services and address; a read of each staff membe
 works here" offers "Keep as it is" for each person).
 Its pop-ups use the shared pop-up system (`web/src/ui/Popup.jsx`, owner decision MA3): Add location is a wide Popup,
 Pause a narrow one, every other change a ReasonConfirm; the Close flow stays a full page built from the same parts.
+Since the 3 Dec 2026 review the Close flow sends the ids of the clashes it showed with a move that cancels them
+(`p_clashes`; `CLASHES_CHANGED` reads the preview again with nothing chosen), offers the destination for callbacks when
+there are no appointments, disables every change for an admin without `businesses.manage`, and treats a close whose
+reply was lost as done once the list reads the location as closed. Arizona (America/Phoenix) is its own zone word.
 
 Open gap in the server (reported 2 Dec 2026): the go-live texting step reads `texting_registrations`, which no file
 creates, so it is always "not recorded" and to do. No location can pass every check, so `zella_location_go_live`

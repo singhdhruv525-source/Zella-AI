@@ -3,13 +3,13 @@
 // and why the others clash; zella_location_close_move moves what fits and the open callbacks, and cancels the clashes
 // only when chosen (customers told through queued messages, or drafts a person approves in a regulated industry, COM-5).
 // The database still refuses the close while the location is main or anything is left (zella_location_close).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
-import { afterTeamSave, clashWord, closeBilling, closeTiles, errorWords, moveResultWords, outcomeUnknown, partialStopWords, previewKey, stateOf, teamGate, termsOf } from "./locations.js";
+import { afterTeamSave, clashIds, clashWord, closeBilling, closeTiles, closedAfterUnknown, errorWords, moveResultWords, outcomeUnknown, partialStopWords, previewKey, stateOf, teamGate, termsOf } from "./locations.js";
 import "./locations.css";
 
 // the reason the server requires and audits, in the pop-up system's field
@@ -45,6 +45,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const [said, setSaid] = useState("");
   const [memTick, setMemTick] = useState(0);   // read the team again after a save that stopped part way
   const [rev, setRev] = useState(0);   // moves on after every change, or one whose reply was lost: every read here is taken again
+  const [closeTried, setCloseTried] = useState(false);   // a close whose reply was lost: the next list read says whether it went through
   useEffect(() => {
     let on = true;
     const t = memTick;
@@ -77,6 +78,14 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     return () => { on = false; };
   }, [locationId, to, pick, said, rev, pvKey]);
   useEffect(() => { let on = true; api.card(locationId).then((c) => on && setCard(c), () => on && setCard(null)); return () => { on = false; }; }, [locationId, said, rev]);
+  // a close whose reply was lost, then read as closed: it went through, so say so instead of offering Close again
+  const doneRef = useRef(false);
+  useEffect(() => {
+    if (!doneRef.current && closedAfterUnknown(closeTried, l)) {
+      doneRef.current = true;
+      onClosed(`${l.name} closed. Its history stays under Closed locations. The first reply was lost, so this was read again.`);
+    }
+  }, [closeTried, l, onClosed]);
   const onlyHere = useMemo(() => (members ?? []).filter((m) => Array.isArray(m.locations) && m.locations.length === 1 && m.locations[0] === locationId), [members, locationId]);
   const steps = STEPS.map((s, i) => (i === 1 ? terms.appointments[0].toUpperCase() + terms.appointments.slice(1) : s));
 
@@ -88,7 +97,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     setBusy(true); setErr("");
     // text: the words to show, or a function of the server's answer (its own counts)
     try { const r = await fn(); setSaid(typeof text === "function" ? text(r) : text); setRev((x) => x + 1); await locs.reload(); }
-    catch (e) { setErr(errorWords(e.code, terms)); if (outcomeUnknown(e.code)) { setRev((x) => x + 1); locs.reload(); } }   // a lost reply: read again
+    // a lost reply, or clashes that changed since the preview: read again (a new preview starts with nothing chosen)
+    catch (e) { setErr(errorWords(e.code, terms)); if (outcomeUnknown(e.code) || e.code === "CLASHES_CHANGED") { setRev((x) => x + 1); locs.reload(); } }
     finally { setBusy(false); }
   }
   async function closeIt() {
@@ -97,7 +107,10 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     try {
       const r = await api.close(l.id, typed.trim(), reason.trim());
       onClosed(`${l.name} closed. Its history stays under Closed locations.${r?.numbers_held ? " Its number is held for 30 days." : ""}`);
-    } catch (e) { setErr(errorWords(e.code, terms)); if (outcomeUnknown(e.code)) { setRev((x) => x + 1); locs.reload(); } } finally { setBusy(false); }
+    } catch (e) {
+      setErr(errorWords(e.code, terms));
+      if (outcomeUnknown(e.code)) { setCloseTried(true); setRev((x) => x + 1); locs.reload(); }   // read again: closedAfterUnknown(closeTried, l)
+    } finally { setBusy(false); }
   }
   const blocked1 = l.is_main || open.length === 1;
   const billing = closeBilling(l, l.name, locs.allowance);
@@ -109,7 +122,11 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const regulated = preview?.regulated === true;
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: l.time_zone || "America/New_York" });
   // the confirmation counts what zella_location_close_move says it did, never the preview read before it
-  const moveItems = () => { if (preview) act(() => api.closeMove(l.id, to, cancelClashes, moveReason.trim()), (r) => moveResultWords(r, { toName, terms })); };
+  // cancelling sends the clashes shown here; if they changed, nothing moves and the preview is read again (CLASHES_CHANGED)
+  const moveItems = async () => {
+    if (!preview) return;
+    await act(() => api.closeMove(l.id, to, cancelClashes, moveReason.trim(), clashIds(preview, cancelClashes)), (r) => moveResultWords(r, { toName, terms }));
+  };
   // one save per team member: if one fails, the ones before it are already saved, so say so and read the team again
   async function saveMembers() {
     setBusy(true); setErr("");
@@ -144,7 +161,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
         <select value={newMain} onChange={(e) => setNewMain(e.target.value)}><option value="">Choose a location</option>
           {others.filter((o) => stateOf(o) === "live").map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       {newMain && <><Reason value={reason} onChange={setReason} />
-        <div><button type="button" className="owner-secondary-button" disabled={busy || reason.trim().length < 3}
+        <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || reason.trim().length < 3}
           onClick={() => act(() => api.makeMain(newMain, reason.trim()), `${others.find((o) => o.id === newMain)?.name} is now the main location.`)}>Make it main</button></div></>}
     </>}
     {open.length === 1 && <div className="lc-errline">A business always has one location. To stop the business, use Manage on the business.</div>}
@@ -167,7 +184,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       {!cancelClashes && <p className="lc-muted">Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</p>}</div>}
     {regulated && <div className="lc-field"><span>Drafts for you to approve</span><p className="lc-note">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></div>}
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
-    <div><button type="button" className="owner-secondary-button" disabled={busy || !preview || moveReason.trim().length < 3}
+    <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || !preview || moveReason.trim().length < 3}
       onClick={moveItems}>
       {cancelClashes && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</button></div>
   </>;
@@ -193,7 +210,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
         </div>
       ))}
       {onlyHere.length > 0 && <><Reason value={reason} onChange={setReason} />
-        <div><button type="button" className="owner-secondary-button" disabled={busy || !gate.canSave || reason.trim().length < 3}
+        <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || !gate.canSave || reason.trim().length < 3}
           onClick={saveMembers}>Save where they work</button></div></>}
     </div>
     {card?.staff && Number(card.staff.staff_only_here) > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{card.staff.staff_only_here} staff work only at {word}</h3></div>
@@ -204,8 +221,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       {preview && tiles.callbacks === 0 && <p className="lc-muted">None.</p>}
       {preview && tiles.callbacks > 0 && <>
         <p>They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
-        {!bookings.length && <><Reason value={moveReason} onChange={setMoveReason} />
-          <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3} onClick={moveItems}>Move them to {toName}</button></div></>}
+        {!bookings.length && <>{destSelect}<Reason value={moveReason} onChange={setMoveReason} />
+          <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || moveReason.trim().length < 3} onClick={moveItems}>Move them to {toName}</button></div></>}
       </>}</div>
   </>;
   if (n === 5) body = <>

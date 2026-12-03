@@ -360,7 +360,7 @@ test("the move result comes from the server's counts, not the preview", () => {
     "3 appointments moved to Bayview, 1 canceled. 2 open callbacks moved.");
   assert.equal(moveResultWords({ moved: 1, cancelled: 0, left: 2, callbacks_moved: 0, drafts: 1 }, { toName: "Bayview", terms: t }),
     "1 appointment moved to Bayview. 2 left in place. 1 message is a draft for a person to approve.");
-  assert.equal(moveResultWords(null, { toName: "Bayview", terms: t }), "The move to Bayview is done. Its counts didn't come back, so the list below is refreshed.");
+  assert.equal(moveResultWords(null, { toName: "Bayview", terms: t }), "The move to Bayview isn't confirmed. Its result didn't come back, so the list below is read again.");
 });
 
 test("Add location reports added or sent only when the server says so", () => {
@@ -667,4 +667,53 @@ test("a requests answer without an items list is unread: Add stays off and the l
   assert.equal(itemsOrNull({}), null);
   assert.deepEqual(itemsOrNull({ items: [] }), { items: [] });
   assert.match(requestsNotice({}), /couldn't load/);
+});
+
+// review 6176171196 (PR #184) and the PR #188 review: the 3 Dec 2026 fixes
+import { clashIds, holdTarget, closedAfterUnknown } from "../src/business/locations.js";
+import { readFileSync } from "node:fs";
+const srcOf = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("Arizona keeps its own time: Phoenix differs from Denver during daylight time", () => {
+  assert.equal(zoneDiffers("America/Phoenix", "America/Denver"), true);
+  assert.equal(zoneDiffers("US/Arizona", "America/Phoenix"), false);
+  assert.equal(zoneWord("America/Phoenix"), "Arizona time");
+  assert.equal(zoneAbbr("America/Phoenix"), "MST");
+  assert.equal(zoneWord("America/Denver"), "Mountain time");
+});
+
+test("the move binds to the clashes the preview showed: their ids, only when cancelling", () => {
+  const pv = { bookings: [{ appointment_id: "a1", fits: true }, { appointment_id: "a2", fits: false }, { appointment_id: "a3", fits: false }] };
+  assert.deepEqual(clashIds(pv, true), ["a2", "a3"]);
+  assert.equal(clashIds(pv, false), null);
+  assert.equal(clashIds(null, true), null);
+  assert.match(srcOf("business/locationsApi.js"), /closeMove: \(l, target, cancelClashes, reason, clashes\) => locRpc\("zella_location_close_move", \{[^}]*p_clashes: clashes/);
+  assert.match(srcOf("business/LocationClose.jsx"), /api\.closeMove\(l\.id, to, cancelClashes, moveReason\.trim\(\), clashIds\(preview, cancelClashes\)\)/);
+  assert.match(errorWords("CLASHES_CHANGED"), /changed since the preview/);
+});
+
+test("new refusals have words: staff only here, a number another business has", () => {
+  assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
+  assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
+  assert.equal(holdLine({ status: "number_left", e164: "+15555550177" }), "Number (555) 555 0177 moved to another business.");
+  assert.match(moveResultWords({ moved: 0, cancelled: 0, left: 0, callbacks_moved: 0, drafts: 0, staff_only_here: 1 }, { toName: "Bayview", terms: {} }), /1 staff member works only here/);
+});
+
+test("the number hold's Move to starts on an option the select lists", () => {
+  assert.equal(holdTarget([{ id: "m", is_main: true }, { id: "b", is_main: false }]), "b");
+  assert.equal(holdTarget([{ id: "m", is_main: true }]), "m");
+  assert.equal(holdTarget([]), "");
+  assert.match(srcOf("business/LocationsTab.jsx"), /useState\(holdTarget\(open\)\)/);
+});
+
+test("close screen: actions follow canManage, callbacks alone still choose a destination, a lost close reply is checked", () => {
+  const s = srcOf("business/LocationClose.jsx");
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| reason\.trim\(\)\.length < 3\}\s*onClick=\{\(\) => act\(\(\) => api\.makeMain/);
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| !preview \|\| moveReason\.trim\(\)\.length < 3\}/);
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| !gate\.canSave/);
+  assert.match(s, /!bookings\.length && <>\{destSelect\}/);
+  assert.equal(closedAfterUnknown(true, { status: "closed" }), true);
+  assert.equal(closedAfterUnknown(true, { status: "active" }), false);
+  assert.equal(closedAfterUnknown(false, { status: "closed" }), false);
+  assert.match(s, /closedAfterUnknown\(closeTried, l\)/);
 });

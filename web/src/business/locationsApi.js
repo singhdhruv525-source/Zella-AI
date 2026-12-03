@@ -47,7 +47,8 @@ export const api = {
   history: (l, cursor) => locRpc("zella_location_history", historyArgs(l, cursor)),
   staffSet: (s, ids, reason) => locRpc("zella_staff_locations_set", { p_staff: s, p_locations: ids, p_reason: reason }),
   closePreview: (l, target) => locRpc("zella_location_close_preview", { p_location: l, p_target: target }),
-  closeMove: (l, target, cancelClashes, reason) => locRpc("zella_location_close_move", { p_location: l, p_target: target, p_cancel_clashes: cancelClashes, p_reason: reason }),
+  // clashes: the ids of the clashes the preview showed, sent when cancelling them (the server cancels none if they changed)
+  closeMove: (l, target, cancelClashes, reason, clashes) => locRpc("zella_location_close_move", { p_location: l, p_target: target, p_cancel_clashes: cancelClashes, p_reason: reason, p_clashes: clashes }),
   addWithNumber: (b, name, tz, address, copyFrom, mode, forward, reason) => locRpc("zella_location_add_with_number", { p_business: b, p_name: name, p_time_zone: tz, p_address: address, p_copy_from: copyFrom, p_number_mode: mode, p_forward_number: forward, p_reason: reason }),
   numberChoose: (l, mode, forward, reason) => locRpc("zella_location_number_choose", { p_location: l, p_mode: mode, p_forward_number: forward, p_reason: reason }),
   numberOrder: (l, number, reason, key) => locRpc("zella_location_number_order", { p_location: l, p_number: number, p_reason: reason, p_key: key }),

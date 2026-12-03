@@ -91,7 +91,9 @@ export function addMode(al, canManage) {
 const ZONES = [
   [/^America\/(New_York|Detroit|Toronto|Indiana\/(?!Knox$|Tell_City$)|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
   [/^America\/(Chicago|Winnipeg|Menominee|North_Dakota\/|Indiana\/(Knox|Tell_City))|^US\/Central/, "Central time", "CT"],
-  [/^America\/(Denver|Boise|Phoenix|Edmonton)|^US\/(Mountain|Arizona)/, "Mountain time", "MT"],
+  // Arizona keeps standard time all year, so it differs from Denver from March to November
+  [/^America\/Phoenix|^US\/Arizona/, "Arizona time", "MST"],
+  [/^America\/(Denver|Boise|Edmonton)|^US\/Mountain/, "Mountain time", "MT"],
   [/^America\/(Los_Angeles|Vancouver)|^US\/Pacific/, "Pacific time", "PT"],
   [/^America\/(Anchorage|Juneau|Sitka|Nome)|^US\/Alaska/, "Alaska time", "AKT"],
   [/^Pacific\/Honolulu|^US\/Hawaii/, "Hawaii time", "HT"],
@@ -244,6 +246,9 @@ const ERR = {
   CONFIRM_NAME_MISMATCH: "The name you typed doesn't match.",
   MAIN_LOCATION: "This is the main location. Make another location main first.",
   OPEN_CALLBACKS: "It still has open callbacks. Move or close them first.",
+  STAFF_ONLY_HERE: "Some staff work only here. Give them another location on its page first.",
+  CLASHES_CHANGED: "The bookings that can't move changed since the preview. Check them again before canceling.",
+  NUMBER_NOT_IN_BUSINESS: "This number no longer belongs to this business.",
   MEMBERS_ONLY_HERE: "Some team members work only here. Give them another location or end their access first.",
   HOLD_NOT_OVER: "The 30 days aren't over yet.",
   ALREADY_DECIDED: "This number was already decided.",
@@ -341,6 +346,7 @@ export function holdLine(h) {
     case "kept": return `${n} kept as an extra number.`;
     case "moved": return `${n} moved to another location.`;
     case "release_asked": return `${n}: release asked for.`;
+    case "number_left": return `${n} moved to another business.`;
     default: return n;
   }
 }
@@ -480,14 +486,30 @@ export function closeTiles(preview, staff, numbers) {
 export function moveResultWords(r, { toName, terms = {} }) {
   const n = (k) => (r?.[k] !== null && r?.[k] !== undefined && Number.isFinite(Number(r[k])) ? Number(r[k]) : null);
   const moved = n("moved"), cancelled = n("cancelled"), left = n("left"), cb = n("callbacks_moved"), drafts = n("drafts");
-  if (moved === null) return `The move to ${toName} is done. Its counts didn't come back, so the list below is refreshed.`;
+  // no counts back: the move can't be called done (UX-2, the same as locConfirmTitle's "Not confirmed")
+  if (moved === null) return `The move to ${toName} isn't confirmed. Its result didn't come back, so the list below is read again.`;
   const appt = moved === 1 ? (terms.appointment ?? "appointment") : (terms.appointments ?? "appointments");
   const parts = [`${moved} ${appt} moved to ${toName}${cancelled ? `, ${cancelled} canceled` : ""}.`];
   if (left) parts.push(`${left} left in place.`);
   if (cb) parts.push(`${plural(cb, "open callback", "open callbacks")} moved.`);
   if (drafts) parts.push(`${drafts === 1 ? "1 message is a draft" : `${drafts} messages are drafts`} for a person to approve.`);
+  const staff = n("staff_only_here");
+  if (staff) parts.push(`${staff === 1 ? "1 staff member works only here" : `${staff} staff members work only here`}: give them another location before closing.`);
   return parts.join(" ");
 }
+
+// The clashes the admin saw on the preview, sent with a move that cancels them (the server cancels nothing if they
+// changed, CLASHES_CHANGED); null when not cancelling
+export function clashIds(preview, cancelling) {
+  if (!cancelling || !Array.isArray(preview?.bookings)) return null;
+  return preview.bookings.filter((b) => b && !b.fits).map((b) => b.appointment_id);
+}
+
+// The number hold's Move to: the first open location that isn't main, else the first one the select lists
+export const holdTarget = (open) => (open ?? []).find((l) => !l.is_main)?.id ?? (open ?? [])[0]?.id ?? "";
+
+// A close whose reply was lost, read again: the location now closed means the close went through
+export const closedAfterUnknown = (tried, l) => Boolean(tried) && l?.status === "closed";
 
 // zella_location_add_with_number's answer: added or sent for approval, and nothing else counts as done
 export function addResultOf(r) {

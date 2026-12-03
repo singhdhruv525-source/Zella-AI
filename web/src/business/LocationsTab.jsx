@@ -16,6 +16,7 @@ import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
   goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor, partialStopWords, outcomeUnknown, numberRoute, requestsNotice,
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
+  holdTarget,
 } from "./locations.js";
 import "./locations.css";
 
@@ -215,7 +216,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
 
 function HoldDialog({ h, open, terms, onClose, onDone, onUnknown }) {
   const [choice, setChoice] = useState("keep");
-  const [target, setTarget] = useState(open.find((l) => !l.is_main)?.id ?? "");
+  const [target, setTarget] = useState(holdTarget(open));
   const words = { keep: "kept as an extra number on the main location", move: "moved", release: "marked to be released" };
   return (
     <LocConfirm title={`${formatPhone(h.e164)}: keep, move or release?`} lines={["The 30 days are over. Only the business's owner chooses: say who asked, in the reason."]}
