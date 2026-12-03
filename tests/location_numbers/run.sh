@@ -50,5 +50,42 @@ q "insert into public.business_phone_numbers (business_id, e164, status) values 
 [ "$(q "select l.is_main from public.business_phone_numbers n join public.locations l on l.id = n.location_id where n.e164 = '+15555550158'")" = t ] && ok "any other new number still goes to the main location" || bad "other number"
 [ "$(as "${U}06" "select public.zella_location_number_choose('$LLK', 'new')")" = NOT_ALLOWED ] && ok "another business can't touch Lakeside's number" || bad "cross 2"
 [ "$(q "select count(*) from public.audit_logs where action in ('location.number_chosen','location.number_ordered')")" = 3 ] && ok "choices and orders are audited" || bad "audit"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a choice is recorded (DB-4)" || bad "rollback not blocked"
+
+# ---- one location per number, dead orders, closed locations, the test call proves the forwarding it was asked for
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550171', 'active')" > /dev/null   # Main's number
+[ "$(as "${U}01" "select public.zella_location_number_choose('$LUP', 'forward', '+15555550171')")" = NUMBER_IN_USE ] && ok "Main's own number can't be chosen as another location's forwarding" || bad "main number"
+[ "$(q "select indexdef ~ 'UNIQUE' from pg_indexes where indexname = 'location_number_choices_e164_key'")" = t ] && ok "the database keeps one location per number (unique), for two saves at once" || bad "unique e164"
+LPI=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Pier', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LPI', 'new')" > /dev/null
+O2=$(as "${U}09" "select public.zella_location_number_order('$LPI', '+15555550172', 'Pier number', gen_random_uuid()) ->> 'number_order_id'" aal2)
+srv "select public.zella_number_order_decide('${U}07', '$O2', false, 'Not that number')" > /dev/null
+O3=$(as "${U}09" "select public.zella_location_number_order('$LPI', '+15555550173', 'Pier number again', gen_random_uuid()) ->> 'number_order_id'" aal2)
+[ -n "$(echo "$O3" | grep -E '^[0-9a-f-]{36}$')" ] && [ "$O3" != "$O2" ] && ok "after the desk rejects an order, the location's number can be ordered again (not stuck)" || bad "reorder: $O3"
+q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$LPI'" > /dev/null
+srv "select public.zella_number_order_decide('${U}07', '$O3', false, 'Closed')" > /dev/null
+[ "$(as "${U}09" "select public.zella_location_number_order('$LPI', '+15555550174', 'Pier', gen_random_uuid())" aal2)" = LOCATION_CLOSED ] && ok "a closed location can't have a number ordered" || bad "closed order"
+as "${U}01" "select public.zella_location_number_choose('$LUP', 'forward', '+15555550143')" > /dev/null
+TC3=$(q "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) select '$BA', '$LUP', id, 'Setup check', '${U}09' from public.business_phone_numbers where e164 = '+15555550190' returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LUP', 'forward', '+15555550144')" > /dev/null   # changed while the test is open
+srv "select public.zella_location_test_call_result('$TC3', true)" > /dev/null
+[ "$(q "select status from public.location_number_choices where location_id = '$LUP'")" = forward_unverified ] && ok "a test call asked before the forwarding changed doesn't verify the new forwarding" || bad "stale test"
+TC4=$(q "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) select '$BA', '$LUP', id, 'Setup check', '${U}09' from public.business_phone_numbers where e164 = '+15555550190' returning id" | head -1)
+srv "select public.zella_location_test_call_result('$TC4', true)" > /dev/null
+[ "$(q "select status from public.location_number_choices where location_id = '$LUP'")" = forward_verified ] && ok "a test call of the forwarding as it is verifies it" || bad "fresh test"
+# a forwarding change still in flight when the test call is asked for: the request waits for it, then records that revision
+TMPD=$(mktemp -d)
+( PGAPPNAME=zch1 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}01','role','authenticated','aal','aal1')::text, true)" \
+    -c "set local role authenticated" -c "select public.zella_location_number_choose('$LUP', 'forward', '+15555550145')" -c "reset role" -c "select pg_sleep(4)" -c "commit" > "$TMPD/c1" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zch1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+[ "$UP" = yes ] && ( PGAPPNAME=zch2 "${P[@]}" -c "insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) select '$BA', '$LUP', id, 'Setup check', '${U}09' from public.business_phone_numbers where e164 = '+15555550190' returning id" > "$TMPD/c2" 2>&1 ) &
+WAITED=no; for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zch2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done
+wait
+TC5=$(grep -m1 -oE '^[0-9a-f-]{36}$' "$TMPD/c2")
+[ "$WAITED" = yes ] && [ -n "$TC5" ] && [ "$(q "select t.choice_revision = c.revision from public.location_test_calls t join public.location_number_choices c on c.location_id = t.location_id where t.id = '$TC5'")" = t ] \
+  && ok "a test call asked while the forwarding is being changed waits for the change and records its revision" || bad "revision order: waited $WAITED; $(head -2 "$TMPD/c2"); $(grep -m1 ERROR "$TMPD/c1")"
+srv "select public.zella_location_test_call_result('$TC5', true)" > /dev/null
+[ "$(q "select status || '/' || e164 from public.location_number_choices where location_id = '$LUP'")" = "forward_verified/+15555550145" ] \
+  && ok "its passing result verifies exactly that forwarding" || bad "revision verify: $(q "select status || '/' || e164 from public.location_number_choices where location_id = '$LUP'")"
+rm -rf "$TMPD"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a choice is recorded (DB-4)" || bad "rollback not blocked"
 loc_done

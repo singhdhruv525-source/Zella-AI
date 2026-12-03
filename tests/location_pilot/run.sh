@@ -25,6 +25,14 @@ apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback
 srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
 [ "$(as "${U}07" "select public.zella_location_pilot_set('$BA', 'Pilot')" aal2)" = PILOT_TOO_EARLY ] && ok "no pilot before the migration has run 14 days (LO14)" || bad "too early"
 q "update public.locations set created_at = created_at - interval '15 days' where is_main" > /dev/null
+# the wait counts from the migration, not from whichever location is main today: a newer location made main everywhere doesn't restart it
+[ "$(q "begin;
+     insert into public.locations (business_id, name, status) select id, 'Newer main', 'active' from public.businesses;
+     update public.locations set is_main = false where is_main and name <> 'Newer main';
+     update public.locations set is_main = true where name = 'Newer main';
+     select coalesce(public.zella_location_pilot_problem('$BA', true), 'none') || '/' || (select count(*) from public.locations where is_main and created_at > now() - interval '1 day');
+     rollback;" | tail -1)" = "none/$(q "select count(*) from public.businesses")" ] \
+  && ok "making a newer location main doesn't restart the 14 days (the wait counts from the migration)" || bad "newer main restarts the wait"
 [ "$(as "${U}07" "select public.zella_location_pilot_set('$BD', 'Pilot')" aal2)" = PILOT_REGULATED ] && ok "a dental business can't be the pilot (AA11)" || bad "regulated"
 [ "$(as "${U}07" "select public.zella_location_pilot_set('$BN', 'Pilot')" aal2)" = PILOT_NOT_APEX ] && ok "a Nova business can't be the pilot (LO14: Apex)" || bad "not apex"
 [ "$(as "${U}07" "select public.zella_location_pilot_set('$BI', 'Pilot')" aal2)" = PILOT_INDUSTRY_UNKNOWN ] && ok "a business with no industry can't be the pilot (fails closed)" || bad "no industry"
@@ -46,10 +54,13 @@ srv "select public.zella_live_switch_decide('${U}10', '$ID', true, 'ON', 'Partne
 industry "$BA" healthcare
 [ "$(q "select public.zella_location_pilot_on('$BA')")" = f ] && ok "if the pilot's industry becomes regulated, it is off at once (fails closed)" || bad "industry change"
 industry "$BA" beauty-salon
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while the pilot is on" || bad "rollback not blocked"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while the pilot is on" || bad "rollback not blocked"
 srv "select public.zella_live_switch_off('${U}10', 'locations_pilot_enabled', null, 'OFF', 'Pause the pilot')" > /dev/null
 [ "$(q "select public.zella_location_pilot_on('$BA')")" = f ] && ok "the partner alone switches it off (AA12)" || bad "off"
 as "${U}07" "select public.zella_location_pilot_set(null, 'Pilot over')" aal2 > /dev/null
 [ "$(q "select count(*) from public.audit_logs where action = 'location.pilot_cleared'")" = 1 ] && ok "clearing the pilot is audited" || bad "clear"
-rollback $M && [ "$(q "select count(*) from public.platform_settings where key like 'locations_pilot%'")" = 0 ] && ok "rollback works once it is off and cleared" || bad "rollback: $(rollback_err $M)"
+OLD=$(q "insert into public.live_switch_requests (switch_key, reason, requested_by, expires_at) values ('locations_pilot_enabled', 'Start again', '${U}07', now() + interval '1 day') returning id" | head -1)
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while a request to turn the pilot on can still be approved" || bad "open request: $(rollback_err $M)"
+q "update public.live_switch_requests set created_at = now() - interval '5 days', expires_at = now() - interval '3 days' where id = '$OLD'" > /dev/null
+rollback $M && [ "$(q "select count(*) from public.platform_settings where key like 'locations_pilot%'")" = 0 ] && ok "rollback works once it is off and cleared (an expired request doesn't block it)" || bad "rollback: $(rollback_err $M)"
 loc_done

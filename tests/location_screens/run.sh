@@ -29,6 +29,11 @@ as "${U}01" "select public.zella_location_setting_set('$LCH', 'closures', '[{\"s
   && ok "the branch's own closed day closes only the branch" || bad "own closed day"
 q "insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('$BA', '2027-01-06', '2027-01-06', 'Short day', '09:00', '12:00')" > /dev/null
 [ "$(oa "$LCH" '2027-01-06 16:00Z' open)/$(oa "$LCH" '2027-01-06 19:00Z' open)" = "true/false" ] && ok "a business short day (9 to 12) applies at every location on its own clock" || bad "short day"
+as "${U}01" "select public.zella_location_setting_set('$LNY', 'closures', '[{\"starts_on\":\"2027-01-06\",\"ends_on\":\"2027-01-06\",\"label\":\"Stocktake\"}]')" > /dev/null
+[ "$(oa "$LNY" '2027-01-06 15:00Z' open)/$(oa "$LNY" '2027-01-06 15:00Z' label)" = "false/Stocktake" ] && ok "a location's own whole closed day wins over a business short day" || bad "own day over short day: $(oa "$LNY" '2027-01-06 15:00Z' open)"
+as "${U}01" "select public.zella_location_setting_reset('$LNY', 'closures')" > /dev/null
+q "insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('$BA', '2027-01-12', '2027-01-12', 'Late start', '12:00', '17:00')" > /dev/null
+[ "$(oa "$LNY" '2027-01-11 23:00Z' next_open)" = "2027-01-12T17:00:00+00:00" ] && ok "the next opening uses a coming short day's own hours (noon, not 9:00)" || bad "next open short day: $(oa "$LNY" '2027-01-11 23:00Z' next_open)"
 q "update public.locations set status = 'paused', paused_at = now(), pause_reason = 'Repairs' where id = '$LCH'" > /dev/null
 [ "$(oa "$LCH" '2027-01-04 18:00Z' reason)" = paused ] && ok "a paused location is closed now" || bad "paused"
 q "update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LCH'" > /dev/null
@@ -59,8 +64,24 @@ st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"
 [ "$(q "select count(*) from public.audit_logs where action = 'location.staff_links_changed'")" = 1 ] && ok "linking is audited" || bad "link audit"
 
 # ---- calls today vs the same weekday last week
-q "insert into public.calls (business_id, direction, location_id, created_at) values ('$BA', 'inbound', '$LCH', now() - interval '1 minute'),
-   ('$BA', 'inbound', '$LCH', now() - interval '7 days' - interval '1 minute'), ('$BA', 'inbound', '$LCH', now() - interval '7 days' - interval '2 minutes')" > /dev/null
+# kept inside Chicago's day whenever the suite runs (just after midnight there too); one call a minute before Chicago's
+# midnight belongs to yesterday and must not count (the day starts at local midnight, whatever the session's clock)
+CHI="(date_trunc('day', now() at time zone 'America/Chicago') at time zone 'America/Chicago')"
+# last week's calls are worked out on Chicago's clock first (a week back, a minute or two earlier, never before that
+# day's midnight), then turned into UTC: the same steps as the card's window, so they stay inside it across a clock change
+WK() { echo "(greatest(($1 at time zone 'America/Chicago') - interval '7 days' - interval '$2 minutes', (($1 at time zone 'America/Chicago')::date - 7)::timestamp) at time zone 'America/Chicago')"; }
+q "set timezone = 'UTC'; insert into public.calls (business_id, direction, location_id, created_at) values ('$BA', 'inbound', '$LCH', greatest(now() - interval '1 minute', $CHI)),
+   ('$BA', 'inbound', '$LCH', $(WK 'now()' 1)),
+   ('$BA', 'inbound', '$LCH', $(WK 'now()' 2)),
+   ('$BA', 'inbound', '$LCH', $CHI - interval '1 minute')" > /dev/null
+# the same steps at fixed moments: just after midnight, and the weeks of both 2027 clock changes (window as the card has it)
+[ "$(q "select count(*) from (values (timestamptz '2027-03-21 00:00:30-05'), (timestamptz '2027-03-14 03:00:30-05'), (timestamptz '2027-03-14 00:00:30-06'),
+       (timestamptz '2027-11-14 00:00:30-06'), (timestamptz '2027-11-07 01:30:00-06'), (timestamptz '2027-06-02 12:00:00-05')) t(at),
+       lateral (select $(WK 't.at' 1) f1, $(WK 't.at' 2) f2,
+                       ((t.at at time zone 'America/Chicago')::date - 7)::timestamp at time zone 'America/Chicago' w0,
+                       ((t.at at time zone 'America/Chicago') - interval '7 days') at time zone 'America/Chicago' w1) x
+     where x.f1 >= x.w0 and x.f1 < x.w1 and x.f2 >= x.w0 and x.f2 < x.w1")" = 6 ] \
+  && ok "last week's fixtures land inside the card's window just after midnight and across both clock changes (6 of 6)" || bad "fixture window"
 c() { as "${U}01" "select public.zella_location_card('$LCH') -> 'calls_today' ->> '$1'"; }
 [ "$(c today)/$(c same_day_last_week)/$(c time_zone)" = "2/2/America/Chicago" ] && ok "calls today in Chicago's day (2, with the escalated one) against 2 on the same weekday last week, up to the same time" || bad "calls $(c today)/$(c same_day_last_week)"
 
@@ -78,8 +99,23 @@ H=$(as "${U}01" "select public.zella_location_history('$LCH', 2)")
 echo "$H" | grep -q '"action": "location.setting_changed"' && ok "the history lists the location's changes (who, when, what)" || bad "history $H"
 NB=$(as "${U}01" "select public.zella_location_history('$LCH', 1) ->> 'next_before'")
 [ -n "$NB" ] && [ "$(as "${U}01" "select jsonb_array_length(public.zella_location_history('$LCH', 10, '$NB') -> 'items')")" -ge 1 ] && ok "and pages back in time" || bad "history paging"
+# three rows at the same moment: paging one at a time with the cursor reaches every row once
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data, created_at)
+   select '$BA', '${U}01', 'location.test_tie', 'location', '$LCH', '{}'::jsonb, '2026-06-01 12:00Z' from generate_series(1, 3)" > /dev/null
+ALL=$(as "${U}01" "select jsonb_array_length(public.zella_location_history('$LCH', 100) -> 'items')")
+n=0; cur="null, null"
+for i in $(seq 1 60); do
+  pg=$(as "${U}01" "select public.zella_location_history('$LCH', 1, $cur)")
+  [ "$(echo "$pg" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)["items"]))')" = 1 ] || break
+  n=$((n + 1))
+  cur=$(echo "$pg" | python3 -c 'import sys,json; d=json.load(sys.stdin); print("%s::timestamptz, %s::uuid" % ("'"'"'" + d["next_before"] + "'"'"'", "'"'"'" + d["next_before_id"] + "'"'"'"))')
+done
+[ "$n" = "$ALL" ] && ok "paging one row at a time reaches all $ALL rows, three of them at the same moment" || bad "history ties: $n of $ALL"
 [ "$(as "${U}03" "select public.zella_location_history('$LCH')")" = NOT_ALLOWED ] && ok "a manager can't read the history (owners and admins)" || bad "manager history"
 [ "$(as "${U}06" "select public.zella_location_history('$LCH')")" = NOT_ALLOWED ] && ok "another business can't" || bad "cross history"
 [ "$(as "${U}08" "select jsonb_array_length(public.zella_location_history('$LCH') -> 'items') > 0" aal2)" = t ] && ok "a platform admin reads it with businesses.view" || bad "platform history"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once staff are linked (DB-4)" || bad "rollback not blocked"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once staff are linked (DB-4)" || bad "rollback not blocked"
+q "create table public.location_email_intents (x integer)" > /dev/null
+[ "$(rollback_try $M)" = ROLLBACK_ORDER ] && ok "rollback refuses (ROLLBACK_ORDER) while the emails file's staff link triggers are installed" || bad "emails order: $(rollback_err $M)"
+q "drop table public.location_email_intents" > /dev/null
 loc_done

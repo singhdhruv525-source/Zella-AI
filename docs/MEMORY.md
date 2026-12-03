@@ -118,6 +118,18 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Plan limits and the Plans and offers page (1 Dec 2026), built, not applied or deployed:** `sql/zella_plan_limits_closed.sql`
+  reads seats, phone numbers and languages from each business's own saved plan with or without a subscription; a shared
+  plan applies only through a subscription to a business without a plan of its own; no plan and no subscription keeps
+  no plan-based limit (`BIL-8`) and English and Spanish. `sql/zella_admin_plans_page.sql` adds the page's reads
+  (`plans_page`, `offers_page`). Offers: a Zella Voice owner creates, approves and changes them; `billing.manage` may
+  pause, end and archive. Open for the owner: approving both migrations, and whether a plan becomes required once
+  plans are rolled out, and whether shared plans are kept (limits only) or retired (`docs/admin/PLANS_BACKEND_MAP.md` §6).
+- **Pricing v11 and the plan discount (owner decisions Pricing 2 Dec 2026, P1 to P9), built, not applied or deployed:**
+  `sql/zella_pricing_v11.sql` stores the v11 catalog and add-ons v3 as immutable platform tables, adds the tiers core,
+  nova, apex and custom beside base and pro (DB-6), and the plan-fee discount (`business_plan_discounts`, audited).
+  The Plans page shows the price list; the setup's plan step enters the discount. Open for the owner: approving the
+  migration (after `sql/zella_admin_plans_page.sql`), and the limits not enforced yet (`docs/admin/PRICING_BUILD.md`).
 - **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
   Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
   Privacy Policy, Data Processing Addendum, Messaging Terms, Order Form, Trust and Security Overview, team and partner
@@ -218,6 +230,11 @@ most often needed:
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+- **Only the owner and the partner approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
+  `docs/admin/OWNER_DECISIONS.md`):** the owner's partner is one named platform admin (never seeded); switching on needs
+  both, switching off is either of them, other admins ask to stop. A yes counts only for the role its giver held when
+  giving it and still holds, and a partner later made an owner counts as an owner only. Built in
+  `sql/zella_platform_approvers.sql` (built, not applied; `tests/platform_approvers/run.sh`); architecture §18.5a.
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:d43469ed12d2e1488f253f8f26a7e1dd99ce4753b70459b0f45a15d71c279564 -->

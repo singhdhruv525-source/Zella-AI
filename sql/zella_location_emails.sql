@@ -31,6 +31,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_location_when(timestamptz,text)": "989aa29e2ea0ef22a37c243d143f20f8",
+    "public.zella_location_phone_text(text)": "11f559b73bea301b06671526107f802f",
     "public.zella_location_email(uuid,text,text,jsonb,jsonb)": "3f9527bf66e90683b6429e822d6a5cf7",
     "public.zella_location_email_people(uuid,uuid)": "091fbcb70f7ceaebd5cea4631e397bea",
     "public.zella_location_hours_text(uuid)": "8fc68d8793010d336ec46582c421efd3",
@@ -41,7 +42,7 @@ declare f record;
     "public.zella_location_email_phone_trg()": "68a0500e41a4238cbf6a75f24328d349",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
     "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
-    "public.zella_location_email_sweep()": "e9b05ad5f4fddbe0bcf28de27d2a2a0c",
+    "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
     "public.zella_location_email_claim(integer)": "9d895e789fbc309a55ece4a2557800f7",
     "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
   }';
@@ -305,11 +306,15 @@ declare r record; n integer := 0;
 begin
   for r in select k.id, k.business_id, k.held_until, n2.e164, l.name, l.id as location_id from public.location_number_holds k
              join public.business_phone_numbers n2 on n2.id = k.number_id join public.locations l on l.id = k.location_id
-            where k.status = 'held' and k.held_until > now() and k.held_until <= now() + interval '7 days' limit 500 loop
+            where k.status = 'held' and k.held_until > now() and k.held_until <= now() + interval '7 days'
+            order by k.held_until, k.id loop
+    -- a reminder already written returns null (one key per hold) and isn't counted; at most 500 new ones a run, so a
+    -- later hold is never starved behind earlier ones (read through the writer, whichever intent queue it writes to)
     if public.zella_location_email(r.business_id, 'P8', r.id::text || ':d7', jsonb_build_object('location', r.name, 'phone', public.zella_location_phone_text(r.e164),
          'holdUntil', public.zella_location_when(r.held_until, coalesce(public.zella_location_effective(r.location_id, 'time_zone') #>> '{}', 'America/New_York'))),
          public.zella_location_email_people(r.business_id, null)) is not null then
       n := n + 1;
+      exit when n >= 500;
     end if;
   end loop;
   return n;

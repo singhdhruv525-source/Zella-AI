@@ -105,7 +105,7 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
       details: { sections, all_looks_right: sections.every((s) => s.status === "looks_right") },
       identity: identityOut(),
       plan: { available: true, accepted: st.plan.accepted_version === planVersion(), accepted_version: st.plan.accepted_version, accepted_at: st.plan.accepted_at,
-        current: { version: planVersion(), tier: "pro", billing_interval: "monthly", price_cents: 24900, setup_fee_cents: 0, currency: "USD", minutes: 1000, texts: 1500,
+        current: { version: planVersion(), tier: "nova", billing_interval: "monthly", price_cents: 24900, setup_fee_cents: 0, currency: "USD", minutes: 1000, texts: 1500,
           emails: 5000, team_seats: 5, phone_numbers: 1, locations: 1, languages: ["en", "es"], trial_enabled: false, overage_cents_per_minute: null } },
       payment: paymentOut(),
       go_live: { ready: false, live: false, checks: [

@@ -284,7 +284,7 @@ import { offerCountsFrom, planChipFilter, readOffersPage } from "../src/admin/pl
 
 const pageAnswer = {
   available: true, view: "business", page: 0, size: 25, total: 2,
-  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { base: 400, pro: 612 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
+  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { core: 400, nova: 500, apex: 100, custom: 12 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
   rows: [
     { business_id: "b1", business_name: "Alpha Plumbing", business_state: "active",
       plan: { id: "p", name: "Pro", tier: "pro", current_version: 3, versions: 3, in_force_version: 2, status: "next_period",
@@ -312,9 +312,11 @@ test("plans_page: unavailable means the older read; rows read like today's, with
 
 test("plans_page chips: counts from the server's totals; each chip asks the server for its filter", () => {
   const chips = planChips(readPlansPage(pageAnswer).totals);
-  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["base", "Base", 400], ["pro", "Pro", 612], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
+  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["core", "Core", 400], ["nova", "Nova", 500], ["apex", "Apex", 100], ["custom", "Custom", 12], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
   assert.deepEqual(planChipFilter("no_plan"), { plan: "none" });
-  assert.deepEqual(planChipFilter("pro"), { tier: "pro" });
+  assert.deepEqual(planChipFilter("apex"), { tier: "apex" });
+  // Base and Pro are gone (owner's price list, 2 Dec 2026): no chip asks for them
+  assert.deepEqual(planChipFilter("pro"), {});
   assert.deepEqual(planChipFilter("past_due"), { subscription: "past_due" });
   assert.deepEqual(planChipFilter("all"), {});
 });
@@ -357,4 +359,133 @@ test("the payments note says on or off only when the server said so; otherwise i
   assert.equal(paymentsNote(null), PAYMENTS_UNKNOWN);
   assert.doesNotMatch(PAYMENTS_UNKNOWN, /off|on\b/i);
   assert.match(readFileSync(new URL("../src/PlansPage.jsx", import.meta.url), "utf8"), /paymentsNote\(answer\?\.payments\)/);
+});
+
+// review fixes (PR #172)
+import { keyedAnswer, paymentsState, readAllOffers, readOfferRules } from "../src/admin/plans.js";
+
+test("offers: every page is read, so an offer past the first 100 is reachable", async () => {
+  const all = Array.from({ length: 250 }, (_, i) => ({ id: `o${i}`, name: `Offer ${i}`, status: "active", redemptions: {} }));
+  const asked = [];
+  const fetchPage = async (page, size) => {
+    asked.push(page);
+    const at = Math.min(page, Math.ceil(all.length / size) - 1);   // a page past the end is the last page
+    return { available: true, page: at, size, total: all.length, totals: { all: all.length }, rows: all.slice(at * size, at * size + size) };
+  };
+  const a = await readAllOffers(fetchPage);
+  assert.equal(a.offers.length, 250);
+  assert.deepEqual(asked, [0, 1, 2]);
+  assert.equal(a.offers[249].id, "o249");
+  // capped: the answer keeps the total so the page can say the list is partial
+  const capped = await readAllOffers(fetchPage, { maxPages: 1 });
+  assert.equal(capped.offers.length, 100);
+  assert.equal(offerCountText(capped.offers, { total: capped.total, waiting: 0 }), "Showing the first 100 of 250 offers");
+  assert.equal(await readAllOffers(async () => ({ available: false })), null);
+  await assert.rejects(readAllOffers(async (page) => (page ? { available: false } : { available: true, page: 0, total: 150, rows: all.slice(0, 100) })));
+});
+
+test("the offers count never shows fewer than the server's total as if it were all of them", () => {
+  const two = [{ status: "active" }, { status: "pending_approval" }];
+  assert.equal(offerCountText(two, { total: 2 }), "2 offers, 1 waiting for approval");
+  assert.equal(offerCountText(two, { total: 5, waiting: 3 }), "Showing the first 2 of 5 offers, 3 waiting for approval");
+});
+
+test("payments: on and off only from the server's true or false; anything else is unknown, never off", () => {
+  assert.equal(paymentsState(true), "on");
+  assert.equal(paymentsState(false), "off");
+  assert.equal(paymentsState(undefined), "unknown");
+  assert.equal(paymentsState(null), "unknown");
+  const o = src("OffersPage.jsx");
+  assert.doesNotMatch(o, /caps\.billing === true/);
+  assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
+});
+
+test("offer settings: an answer without its rules, schedule state or owner flag is an error; no rules is empty", () => {
+  assert.throws(() => readOfferRules({}));
+  assert.throws(() => readOfferRules(null));
+  assert.throws(() => readOfferRules({ rules: [], scheduler_on: "no", is_owner: true }));
+  assert.deepEqual(readOfferRules({ rules: [], scheduler_on: false, is_owner: true }).rules, []);
+});
+
+test("a paged desk shows rows only from the answer to the read it asked for", () => {
+  const alpha = { key: "0|alpha|all", rows: [] };
+  assert.equal(keyedAnswer(alpha, "0|beta|all"), null);
+  assert.equal(keyedAnswer(alpha, "0|alpha|all"), alpha);
+  assert.equal(keyedAnswer(null, "x"), null);
+  assert.doesNotMatch(src("PlansPage.jsx"), /current \|\| state === "stale"/);
+});
+
+test("offers desk: a refused change survives the detail's reload; a new business needs a new confirmation", () => {
+  const o = src("OffersPage.jsx");
+  // the detail's read keeps its own error; it never clears the reason a change was refused
+  assert.match(o, /setData\(d\); setReadError\(""\);/);
+  assert.doesNotMatch(o, /setData\(d\); setError\(""\);/);
+  assert.match(o, /setApplyTo\(e\.target\.value\); setConfirmApply\(false\);/);
+  // only the latest refresh switches to the older read
+  assert.match(o, /if \(mine !== request\.current\) return;\s*legacy\.current = true;/);
+  // the settings read clears its own error once it works
+  assert.match(o, /setData\(readOfferRules\(await rpc\("zella_offer_rules_list"\)\)\); setLoadError\(""\);/);
+});
+
+test("plans desk: no other plan opens while a save is in flight; Refresh reads the open panel again", () => {
+  const p = src("PlansPage.jsx");
+  assert.match(p, /const startEdit = \(plan\) => \{\s*\/\/[^\n]*\n\s*if \(busy\) return;/);
+  assert.match(p, /aria-label=\{`Edit \$\{p\.name\}`\} disabled=\{busy\}/);
+  assert.match(p, /\}, \[business, attempt, generation\]\);/);
+  // a shared plan applies only through a subscription; no plan and no subscription is no plan-based limit
+  assert.doesNotMatch(p, /apply only to a business with no plan of its own/);
+  assert.doesNotMatch(p, /limits for businesses without a plan of their own/);
+});
+
+// review fixes, second pass (PR #172)
+import { offerViews } from "../src/admin/plans.js";
+
+test("offers past 1,000 are reached a view at a time with Previous and Next", async () => {
+  const all = Array.from({ length: 2350 }, (_, i) => ({ id: `o${i}`, name: `Offer ${i}`, status: "active", redemptions: {} }));
+  const fetchPage = async (page, size) => {
+    const at = Math.min(page, Math.ceil(all.length / size) - 1);
+    return { available: true, page: at, size, total: all.length, totals: { all: all.length }, rows: all.slice(at * size, at * size + size) };
+  };
+  const first = await readAllOffers(fetchPage);
+  assert.deepEqual([first.offers.length, first.from], [1000, 0]);
+  assert.deepEqual(offerViews(first), { view: 0, previous: null, next: 1 });
+  const last = await readAllOffers(fetchPage, { view: 2 });
+  assert.deepEqual([last.offers.length, last.from, last.offers[0].id, last.offers.at(-1).id], [350, 2000, "o2000", "o2349"]);
+  assert.deepEqual(offerViews(last), { view: 2, previous: 1, next: null });
+  assert.equal(offerCountText(last.offers, { total: last.total, from: last.from, waiting: 0 }), "Showing offers 2,001 to 2,350 of 2,350");
+  // a view past the end starts at the server's last page
+  const past = await readAllOffers(fetchPage, { view: 9 });
+  assert.equal(past.offers[0].id, "o2300");
+  // 1,000 or fewer: no Previous and Next
+  assert.equal(offerViews({ total: 1000, from: 0, viewSize: 1000 }), null);
+  const o = src("OffersPage.jsx");
+  assert.match(o, /readAllOffers\([^\n]*\{ view \}\)/);
+  assert.match(o, /onClick=\{\(\) => setView\(views\.next\)\}>Next</);
+});
+
+test("after a failed refresh, payments are not known on every tab, never the last on or off", () => {
+  assert.equal(paymentsState(true, { stale: true }), "unknown");
+  assert.equal(paymentsState(false, { stale: true }), "unknown");
+  assert.equal(paymentsState(false, { stale: false }), "off");
+  const o = src("OffersPage.jsx");
+  assert.match(o, /const payments = paymentsState\(caps\.billing, \{ stale: Boolean\(error\) \}\);/);
+  // one state for the payments line, Reports and the offer's apply copy
+  assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
+  assert.match(o, /payments=\{payments\}\n\s*lookups=\{lookups\}/);
+  assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
+});
+
+// review fixes, third pass (PR #172): the apply result's payments words follow the current payments state
+import { APPLIED, appliedText } from "../src/admin/plans.js";
+
+test("an apply that worked, then a failed refresh: the result no longer says payments are off", () => {
+  // the apply succeeded while payments were off
+  assert.equal(appliedText(paymentsState(false)), "Applied and recorded. Payments aren't connected, so nothing is charged yet.");
+  assert.equal(appliedText(paymentsState(true)), "Applied and recorded. It waits for the business's next payment.");
+  // the next refresh failed: the state is unknown and the words claim nothing about payments
+  assert.equal(appliedText(paymentsState(false, { stale: true })), APPLIED);
+  const o = src("OffersPage.jsx");
+  // the stored result holds no payments words; they are worked out from the current state when shown
+  assert.doesNotMatch(o, /const later = /);
+  assert.match(o, /applied \? appliedText\(payments\) : result/);
 });

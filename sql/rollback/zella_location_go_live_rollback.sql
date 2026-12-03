@@ -10,9 +10,9 @@ declare f record; v boolean;
     "public.zella_location_go_live_steps(uuid)": "34ff4fad6c3d316dbcdd27c50ea2b633",
     "public.zella_location_go_live_state(uuid)": "812dd61b882b27f6ef05b5dd1f8e40f7",
     "public.zella_location_signoff(uuid,text)": "fd3f09abf8bc323b4e5b2f0904233118",
-    "public.zella_location_test_call_request(uuid,text)": "7d2b37420f0365671b636f579de27a2a",
+    "public.zella_location_test_call_request(uuid,text)": "15087390a8f12beac764956a7e23a7b5",
     "public.zella_location_test_call_result(uuid,boolean,text)": "a9e151f7bf08117cbea9a2f08e3b2d75",
-    "public.zella_location_go_live(uuid,text)": "30e79c161f66df9f8f1363d2a171da8c"
+    "public.zella_location_go_live(uuid,text)": "f0dc5f2967dbabcd0453b464af449a73"
   }';
 begin
   if to_regclass('public.location_number_choices') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_numbers.sql first'; end if;
@@ -21,9 +21,20 @@ begin
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_location_go_live.sql', f.sig;
     end if;
   end loop;
+  -- held to commit: the switch row, new switch requests and both record tables, so nothing is turned on, asked for or
+  -- recorded between these checks and the drops (a test call request in flight waits, then fails)
+  -- first the switch catalog, which a request to turn a switch on reads before it writes: a request already past that
+  -- read finishes first (and then blocks this rollback); a later one waits and finds the switch gone (UNKNOWN_SWITCH)
+  lock table public.live_switch_catalog in access exclusive mode;
+  perform 1 from public.platform_settings where key = 'setup_test_calls_enabled' for update;
+  if to_regclass('public.live_switch_requests') is not null then lock table public.live_switch_requests in share row exclusive mode; end if;
+  if to_regclass('public.location_test_calls') is not null then
+    lock table public.location_test_calls, public.location_go_live_checks in access exclusive mode;
+  end if;
   if exists (select 1 from public.platform_settings where key = 'setup_test_calls_enabled' and value = 'true'::jsonb)
      or (to_regclass('public.live_switch_requests') is not null
-         and exists (select 1 from public.live_switch_requests where switch_key = 'setup_test_calls_enabled' and status = 'requested')) then
+         and exists (select 1 from public.live_switch_requests where switch_key = 'setup_test_calls_enabled' and status = 'requested'
+                      and expires_at >= now())) then   -- an expired request can't be approved any more, so it doesn't block
     raise exception 'ROLLBACK_BLOCKED: the Setup test calls switch is on or asked for';
   end if;
   if to_regclass('public.location_test_calls') is not null then

@@ -94,5 +94,5 @@ q "select setval('public.business_document_ref_seq', 9999)" > /dev/null
 R1=$(q "select public.zella_document_create('$BB', 'receipt', 'pack:ref-1', '{}')"); R1=$(q "select ref from public.business_documents where id = '$R1'")
 R2=$(q "select public.zella_document_create('$BB', 'receipt', 'pack:ref-2', '{}')"); R2=$(q "select ref from public.business_documents where id = '$R2'")
 [[ "$R1" == *" 10000" ]] && [[ "$R2" == *" 10001" ]] && ok "references past 9999 keep every digit (never cut to 4, never repeated)" || bad "refs $R1 / $R2"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once documents exist (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once documents exist (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
 loc_done

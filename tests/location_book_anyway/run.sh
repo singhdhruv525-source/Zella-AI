@@ -34,10 +34,15 @@ book "${U}01" "$BA" First "$SA" 10 '{}' > /dev/null
 [ "$(as "${U}01" "select public.zella_book_anyway_uses('$BA') ->> 'book_anyway'")" = false ] && ok "book anyway starts off for every business" || bad "default"
 [ "$(book "${U}01" "$BA" Over "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "while off, the owner's own book anyway attempt is refused: SLOT_TAKEN" || bad "off owner"
 [ "$(book "${U}02" "$BA" Over "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "while off, an admin's attempt is refused too" || bad "off admin"
+bt=0; for v in '"TRUE"' '"t"' '"yes"' '"on"' '"1"'; do [ "$(book "${U}01" "$BA" Over "$SA" 10 "{\"allow_overlap\":$v}")" = SLOT_TAKEN ] && bt=$((bt + 1)); done
+[ "$bt" = 5 ] && ok "while off, other spellings of true (TRUE, t, yes, on, 1) are refused too: SLOT_TAKEN" || bad "off spellings: $bt of 5 refused"
+YES=$(book "${U}01" "$BA" Spelled "$SA" 30 '{"allow_overlap":"yes"}')
+[ "$(q "select (metadata ? 'allow_overlap') or conflict_note is not null from public.appointments where id = '$YES'")" = f ] \
+  && ok "while off, the flag is removed whatever its spelling: the conflict guard runs its check and records no team override" || bad "spelled flag used: $YES"
 [ "$(q "select count(*) from public.book_anyway_uses where kind = 'used'")" = 0 ] && ok "nothing is recorded for a refused attempt" || bad "recorded while off"
 # ---- only the business owner turns it on (wrong roles, other business, platform)
-for who in 02 03 04 06 11; do [ "$(as "${U}$who" "select public.zella_book_anyway_set('$BA', true, 'We need it')")" = NOT_ALLOWED ] || bad "person $who turned it on"; done
-ok "an admin, a manager, staff, and the owner and admin of another business can't turn it on (5 refused)"
+den=0; for who in 02 03 04 06 11; do [ "$(as "${U}$who" "select public.zella_book_anyway_set('$BA', true, 'We need it')")" = NOT_ALLOWED ] && den=$((den + 1)) || bad "person $who turned it on"; done
+[ "$den" = 5 ] && ok "an admin, a manager, staff, and the owner and admin of another business can't turn it on (5 refused)"
 [ "$(as "${U}07" "select public.zella_book_anyway_set('$BA', true, 'Platform')" aal2)" = NOT_ALLOWED ] && ok "a Zella Voice platform owner can't either (AA17: the business owner only)" || bad "platform"
 [ "$(as "${U}01" "select public.zella_book_anyway_set('$BA', true, '')")" = REASON_REQUIRED ] && ok "turning it on needs a reason" || bad "reason"
 [ "$(as "${U}01" "select public.zella_book_anyway_set('$BA', true, 'Double booked clients at the front desk') ->> 'book_anyway'")" = true ] \
@@ -55,12 +60,25 @@ OV=$(book "${U}02" "$BA" Over "$SA" 10 '{"allow_overlap":true}')
   && ok "a server caller still can't use it (only a person who can edit)" || bad "server"
 [ "$(as "${U}01" "select jsonb_array_length(public.zella_book_anyway_uses('$BA') -> 'items')")" = 2 ] && ok "the owner reads the uses" || bad "read uses"
 [ "$(as "${U}06" "select public.zella_book_anyway_uses('$BA')")" = NOT_ALLOWED ] && ok "another business can't read them" || bad "cross read"
+[ "$(as "${U}08" "select public.zella_book_anyway_uses('$BA')" aal2)" = NOT_ALLOWED ] && ok "a platform admin with businesses.view can't read them either (owners and admins only)" || bad "platform read"
+q "update public.appointments set conflict_note = repeat('n', 500) where id = '$OV'" > /dev/null   # the note at its cap
+R=$(as "${U}02" "update public.appointments set start_time = start_time + interval '15 minutes', end_time = end_time + interval '15 minutes', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV' returning id")
+[ "$R" = "$OV" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'")" = 2 ] \
+  && ok "with the note at its 500 character cap, booking over again is still recorded as a new use" || bad "capped note: $R"
+q "update public.appointments set status = 'cancelled' where id = '$OV'; update public.appointments set conflict_note = repeat('n', 500) where id = '$OV'" > /dev/null
+SA2=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Second') returning id" | head -1)
+R=$(as "${U}02" "update public.appointments set staff_id = '$SA2', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV' returning id")
+[ "$R" = "$OV" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'")" = 2 ] \
+  && ok "a cancelled booking (capped note, flag set, staff changed) records no use: the guard accepted no override" || bad "cancelled use: $R, $(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'") uses"
 # ---- the other business is untouched
 book "${U}06" "$BB" First "$SB" 10 '{}' > /dev/null
 [ "$(book "${U}06" "$BB" Over "$SB" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "Acme turning it on changes nothing for another business: its attempt is refused" || bad "cross effect"
 # ---- off again
 as "${U}01" "select public.zella_book_anyway_set('$BA', false, 'Back to normal')" > /dev/null
 [ "$(book "${U}01" "$BA" Over2 "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "turned off again, attempts are refused at once" || bad "off again"
-[ "$(q "select count(*) from pg_class where relname in ('business_book_anyway','book_anyway_uses') and relrowsecurity")" = 2 ] && ok "row security on both tables, no client grants" || bad "rls"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a person has used it (DB-4)" || bad "rollback not blocked"
+[ "$(q "select count(*) from pg_class where relname in ('business_book_anyway','book_anyway_uses') and relrowsecurity")" = 2 ] \
+  && [ "$(q "select count(*) from (values ('anon'), ('authenticated')) r(r), (values ('public.business_book_anyway'), ('public.book_anyway_uses')) t(t),
+              (values ('select'), ('insert'), ('update'), ('delete')) p(p) where has_table_privilege(r, t, p)")" = 0 ] \
+  && ok "row security on both tables, no client grants (no table privilege for signed out or signed in users)" || bad "rls or grants"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a person has used it (DB-4)" || bad "rollback not blocked"
 loc_done
