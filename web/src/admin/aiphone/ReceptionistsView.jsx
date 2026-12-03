@@ -10,7 +10,8 @@ import AgentDeliveries from "../../AgentDeliveries";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { settingLabel } from "../../copy/settingLabels.js";
 import { formatPhone } from "../voiceView.js";
-import { RECEPTIONIST_FILTERS, receptionistChips, receptionistStatus, rolloutApproval, rolloutSteps } from "../aiPhone.js";
+import { RECEPTIONIST_FILTERS, openRollouts, receptionistChips, receptionistStatus, rolloutApproval, rolloutCanCancel, rolloutSteps } from "../aiPhone.js";
+import { listOrNull } from "../../copy/secondPerson.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, ReadState, Skel, St, Steps } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
@@ -20,7 +21,7 @@ import { tagTone } from "../../ui/popupLogic.js";
 
 const PAGE = 25;
 const STATUS_WORD = { proposed: "Waiting for the evaluation and approval", approved_for_pilot: "Approved, choose one pilot business", pilot: "In its pilot", canary: "On 5% for 48 h",
-  held: "Held after a regression", awaiting_owner: "Waiting for approval again", done: "On for every business", rejected: "Rejected", cancelled: "Canceled" };
+  held: "Held after a regression", awaiting_owner: "Waiting for approval again", approved_all: "Approved for every business", done: "On for every business", rejected: "Rejected", cancelled: "Canceled" };
 
 export default function ReceptionistsView({ ctx }) {
   const models = useRead(() => callOwnerFunction("ai_models"), []);
@@ -54,21 +55,26 @@ export default function ReceptionistsView({ ctx }) {
           {(m) => (
             <>
               <h3>Platform receptionist</h3>
-              <div className="ap-acts">{(m.settings ?? []).filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
+              {/* a settings list the server didn't send is unavailable, never an empty row (UX-1) */}
+              {listOrNull(m, "settings") ? <div className="ap-acts">{m.settings.filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
                 <span key={s.key}>{settingLabel(s.key)}: <b>{s.value == null ? "Not set" : String(s.value)}</b></span>
-              ))}</div>
+              ))}</div> : <span data-state="error"><St tone="red">Unavailable</St> The model settings couldn&apos;t be read. <button type="button" className="ap-link" onClick={models.reload}>Try again</button></span>}
               <span className="ap-muted">Values come from settings; nothing here is typed in.</span>
             </>
           )}
         </ReadState>
         <ReadState r={rollouts} what="platform AI changes">
-          {(d) => (
-            <>
-              {!d.evaluation_runner && <span><St tone="grey">Not built yet</St> No evaluation runner yet, so nothing can pass and no change can be approved.</span>}
-              {(d.rollouts ?? []).filter((r) => !["rejected", "cancelled", "done"].includes(r.status)).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} />)}
-              {!(d.rollouts ?? []).some((r) => !["rejected", "cancelled", "done"].includes(r.status)) && <span className="ap-muted">No platform AI change is open.</span>}
-            </>
-          )}
+          {(d) => {
+            const open = openRollouts(d);
+            return (
+              <>
+                {!d.evaluation_runner && <span><St tone="grey">Not built yet</St> No evaluation runner yet, so nothing can pass and no change can be approved.</span>}
+                {!open && <span data-state="error"><St tone="red">Unavailable</St> The platform AI changes couldn&apos;t be read, so none are shown. <button type="button" className="ap-link" onClick={rollouts.reload}>Try again</button></span>}
+                {(open ?? []).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} who={{ approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" }} />)}
+                {open && !open.length && <span className="ap-muted">No platform AI change is open.</span>}
+              </>
+            );
+          }}
         </ReadState>
       </div>
       <ReadState r={agents} what="receptionists" skeleton={<Skel h={400} label="Loading receptionists" />}>
@@ -113,7 +119,7 @@ export default function ReceptionistsView({ ctx }) {
   );
 }
 
-function Rollout({ r, runner, onAct }) {
+function Rollout({ r, runner, onAct, who }) {
   const ap = rolloutApproval(r, runner);
   return (
     <div className="ap-card" data-rollout={r.id}>
@@ -128,7 +134,7 @@ function Rollout({ r, runner, onAct }) {
         {r.can_approve && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "reject", r })}>Reject</button>}
         {r.can_choose_pilot && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "pilot", r })}>Choose the pilot business</button>}
         {r.can_widen && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "widen", r })}>Move to 5% for 48 h</button>}
-        {!["done", "rejected", "cancelled"].includes(r.status) && (r.can_approve || r.can_widen || r.can_choose_pilot) && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "cancel", r })}>Cancel</button>}
+        {rolloutCanCancel(r, who) && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "cancel", r })}>Cancel</button>}
       </div>
       {ap.why && <p className="ap-muted">{ap.why}</p>}
     </div>

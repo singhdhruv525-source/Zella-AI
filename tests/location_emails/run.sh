@@ -104,9 +104,22 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
 [ "$(q "select count(*) from pg_class where relname = 'billing_email_intents' and relrowsecurity")" = 1 ] && ok "row security on, no client grants" || bad "rls"
 # the email system comes off first, in reverse order, so the checks below see the one queue as before
 for f in zella_email_must zella_billing_email_fixes zella_location_number_billing; do rollback $f || bad "rollback $f: $(rollback_err $f)"; done
-[ "$(rollback_err $M)" = ROLLBACK_ORDER ] && ok "the location emails can't be rolled back under the one queue" || bad "rollback order: $(rollback_err $M)"
+[ "$(rollback_try $M)" = ROLLBACK_ORDER ] && ok "the location emails can't be rolled back under the one queue" || bad "rollback order: $(rollback_err $M)"
 N=$(q "select count(*) from public.billing_email_intents where people is not null")
 rollback zella_email_intents_one_queue && [ "$(q "select count(*) from public.location_email_intents")" = "$N" ] && [ "$N" -gt 0 ] \
   && ok "rolling back the one queue moves the $N location intents back to their own queue" || bad "one queue rollback: $(rollback_err zella_email_intents_one_queue)"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while intents wait for the worker" || bad "rollback not blocked"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while intents wait for the worker" || bad "rollback not blocked"
+# ---- P8 with more holds than one sweep takes: the next sweep reaches the rest (nothing starves behind the limit of 500)
+q "begin; alter table public.business_phone_numbers disable trigger user; alter table public.location_number_holds disable trigger user;
+   with n as (insert into public.business_phone_numbers (business_id, e164, status, location_id)
+              select '$BA', '+1555600' || lpad(g::text, 4, '0'), 'active', '$LLK' from generate_series(1, 501) g returning id)
+   insert into public.location_number_holds (business_id, location_id, number_id, held_until) select '$BA', '$LLK', id, now() + interval '5 days' from n;
+   alter table public.business_phone_numbers enable trigger user; alter table public.location_number_holds enable trigger user; commit" > /dev/null
+[ "$(q "select public.zella_location_email_sweep()")/$(q "select public.zella_location_email_sweep()")/$(q "select public.zella_location_email_sweep()")" = "500/1/0" ] \
+  && ok "P8: 501 holds due: 500 reminders, then the last one, then none" || bad "P8 starvation"
+# ---- held intents are kept: the rollback refuses while one is held
+q "update public.location_email_intents set status = 'queued'; update public.location_email_intents set status = 'held' where id = (select id from public.location_email_intents order by created_at limit 1)" > /dev/null
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while an intent is held (its facts exist only there)" || bad "held not blocked"
+q "update public.location_email_intents set status = 'queued'" > /dev/null
+rollback $M && [ "$(q "select to_regclass('public.location_email_intents') is null")" = t ] && ok "once every intent is in the outbox, the rollback works" || bad "rollback after queued: $(rollback_err $M)"
 loc_done

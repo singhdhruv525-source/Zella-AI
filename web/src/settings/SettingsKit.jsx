@@ -148,7 +148,9 @@ export function useForm(initial) {
     }
   }
   const cancel = () => { setValues(saved); setStatus({ text: "", error: "" }); };
-  return { values, setValues, set, dirty, busy, status, save, cancel, saved };
+  // start again from values the server now holds (nothing unsaved is kept)
+  const rebase = (next) => { setSaved(next); setValues(next); };
+  return { values, setValues, set, dirty, busy, status, save, cancel, rebase, saved };
 }
 
 export function SaveBar({ form, onSave, disabled, label = "Save changes" }) {

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
-import { ReasonConfirm } from "../ui/ConfirmPopup";
+import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 
 // AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
 // at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
@@ -51,10 +51,11 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
       </Panel>
       {errors && <ProviderErrors manage={manage} />}
       {dialog?.kind && <OrderDialog dialog={dialog} onClose={() => setDialog(null)} onDone={done} />}
+      {/* GuardConfirm: deciding needs an authenticator code entered in the last 5 minutes (mfa_gate.ts); it asks for one */}
       {dialog?.decide && (
-        <ReasonConfirm title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
-          danger={dialog.approve} word={dialog.approve ? dialog.decide.e164 : undefined} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
-          onClose={() => setDialog(null)} onConfirm={async (reason) => {
+        <GuardConfirm title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
+          tone={dialog.approve ? "danger" : ""} word={dialog.approve ? dialog.decide.e164 : ""} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
+          onClose={() => setDialog(null)} onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 });
             done(dialog.approve ? (r.order?.status === "completed" ? "Done at the provider." : "Recorded. Check the order's status.") : "Order rejected.");
           }}>
@@ -62,7 +63,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
           {dialog.approve && (dialog.decide.kind === "purchase"
             ? <p>Telnyx is asked to buy this number now, which costs money every month until it is released. It is then added to Vapi. Assign it to a business on Numbers afterwards.</p>
             : <p>The number is removed from Vapi and released at Telnyx. It can't be got back.</p>)}
-        </ReasonConfirm>
+        </GuardConfirm>
       )}
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.cancel && (

@@ -112,14 +112,34 @@ R3=$(req "${U}1" role_permissions null "'read_only_admin'" "array['businesses.vi
 # cancel and expiry
 R4=$(req "${U}1" role_permissions null "'support_admin'" "array['security.view','support.manage']" "'Support answers tickets'")
 [ "$(srv "select public.zella_access_cancel('${U}3', '$R4')")" = "NOT_ALLOWED" ] && ok "someone else's request can't be cancelled by a non owner" || bad "cancel other"
+[ "$(srv "select public.zella_access_cancel(null, '$R4')")" = "NOT_ALLOWED" ] && ok "no actor can't cancel it either (fails closed)" || bad "cancel null actor"
 [ "$(srv "select public.zella_access_cancel('${U}1', '$R4')")" = "cancelled" ] && ok "the requester cancels it" || bad "cancel"
 R5=$(req "${U}1" role_permissions null "'support_admin'" "array['security.view','support.manage']" "'Again'")
 q "update public.platform_access_requests set expires_at = now() - interval '1 minute' where id = '$R5'" > /dev/null
 [ "$(dec "${U}2" "$R5" true "'Late'" "->> 'status'")" = "expired" ] && ok "after 7 days a request expires instead of applying" || bad "expiry"
 [ "$(q "select count(*) from public.platform_role_permissions where role = 'support_admin' and permission = 'support.manage'")" = "0" ] && ok "an expired request changed nothing" || bad "expired applied"
+# a request nobody decided in 7 days never blocks a new one (it is closed as expired first)
+RX=$(req "${U}1" role_permissions null "'read_only_admin'" "array['businesses.view','calls.view']" "'Read calls too'")
+q "update public.platform_access_requests set expires_at = now() - interval '1 minute' where id = '$RX'" > /dev/null
+RY=$(req "${U}1" role_permissions null "'read_only_admin'" "array['businesses.view','calls.view']" "'Read calls too, again'")
+[[ "$RY" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select status from public.platform_access_requests where id = '$RX'")" = "expired" ] \
+  && ok "an expired request is closed and a new one for the same role can be made" || bad "replace expired role request: $RY"
+srv "select public.zella_access_cancel('${U}1', '$RY')" > /dev/null
+RX=$(req "${U}1" owner_role "'${U}3'" null null "'Holiday cover'")
+q "update public.platform_access_requests set expires_at = now() - interval '1 minute' where id = '$RX'" > /dev/null
+RY=$(req "${U}1" owner_role "'${U}3'" null null "'Holiday cover, again'")
+[[ "$RY" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select status from public.platform_access_requests where id = '$RX'")" = "expired" ] \
+  && ok "and the same for a new owner" || bad "replace expired owner request: $RY"
+srv "select public.zella_access_cancel('${U}1', '$RY')" > /dev/null
 v=$(srv "select (j ->> 'approver') || '/' || jsonb_array_length(j -> 'requests') || '/' || (select count(*) from jsonb_array_elements(j -> 'requests') e where e ? 'target_email' and not e ? 'requested_by') from public.zella_access_requests('${U}2') j")
-[ "$v" = "true/5/5" ] && ok "the list has every request, for an approver, with emails and no ids for people" || bad "list: $v"
+[ "$v" = "true/9/9" ] && ok "the list has every request, for an approver, with emails and no ids for people" || bad "list: $v"
 [ "$(srv "select (public.zella_access_requests('${U}7'))")" = "NOT_ALLOWED" ] && ok "someone who isn't an admin can't read the list" || bad "list access"
+# an approver whose role lacks security.view still lists what they may decide
+q "insert into public.platform_admins (user_id, role, can_approve) values ('${U}7', 'read_only_admin', true)" > /dev/null
+[ "$(srv "select public.zella_access_requests('${U}7') ->> 'approver'")" = "true" ] && ok "an approver without security.view reads the list they decide" || bad "list approver"
+q "delete from public.platform_admins where user_id = '${U}7'" > /dev/null
+[ "$(srv "select (public.zella_access_requests('${U}4'))")" = "NOT_ALLOWED" ] || [ "$(q "select role from public.platform_admins where user_id = '${U}4'")" = "zella_owner" ] \
+  && ok "an admin who is neither an approver nor has security.view can't" || bad "list read only"
 [ "$(srv "select public.zella_access_requests('${U}3') ->> 'approver'")" = "false" ] && ok "a support admin with security.view reads it, not as an approver" || bad "list support"
 # grants
 for fn in "zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)" "zella_access_request(uuid,text,uuid,text,text[],text)" "zella_access_decide(uuid,uuid,boolean,text)" "zella_access_requests(uuid)"; do
@@ -131,10 +151,12 @@ done
   && ok "the server key can't write requests directly" || bad "request table write"
 
 # rollback refuses while something would be lost; drift
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with an approving admin" || ok "rollback refuses while an approving admin exists"
+[ "$(q "select count(*) from public.platform_admins where can_approve")" -ge 1 ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: an approving admin exists')" = "1" ] \
+  && [ "$(state)" = "8/1/'read_only_admin'::text" ] && ok "rollback refuses while an approving admin exists" || bad "rollback with an approving admin"
 q "update public.platform_admins set can_approve = false" > /dev/null
 R6=$(req "${U}1" role_permissions null "'support_admin'" "array['security.view','support.manage']" "'Open one'")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && bad "rollback with an open request" || ok "rollback refuses while a request is waiting"
+[ "$(q "select status from public.platform_access_requests where id = '$R6'")" = "requested" ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: a request is waiting')" = "1" ] \
+  && [ "$(state)" = "8/1/'read_only_admin'::text" ] && ok "rollback refuses while a request is waiting" || bad "rollback with an open request"
 srv "select public.zella_access_cancel('${U}1', '$R6')" > /dev/null
 q "create or replace function public.zella_access_cancel(p_actor uuid, p_id uuid) returns text language sql as \$\$ select 'changed' \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"

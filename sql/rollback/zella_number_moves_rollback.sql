@@ -11,8 +11,8 @@ declare
     "public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)": "de7d699899131b925a2e059fb3d79085",
     "public.zella_number_move_decide(uuid,uuid,boolean,text)": "f0b58a53785cc40253ac91bd7f623bea",
     "public.zella_number_move_complete(uuid,uuid)": "4ab99e2a8595d85c62a4e8b8200205d1",
-    "public.zella_number_move_cancel(uuid,uuid,text)": "ca36de5706cd5db9edd147aac3ee8430",
-    "public.zella_number_moves(uuid,integer)": "f20edd7a8b2c725b1fcfc9c3026bf5e3"
+    "public.zella_number_move_cancel(uuid,uuid,text)": "851e1ab7609fa0667be40da550e68b6e",
+    "public.zella_number_moves(uuid,integer)": "fc95c167e36a38cdbd6af19a047074c6"
   }';
 begin
   if to_regclass('public.number_moves') is not null then

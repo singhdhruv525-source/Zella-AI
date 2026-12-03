@@ -29,15 +29,23 @@ v=$(T "${U}5" "-> 'hero' -> 'answer_rate'")
 [ "$(T "${U}5" "#>> '{hero,failed_calls,count}'")/$(T "${U}5" "#>> '{hero,failed_calls,top_reason}'")" = "5/number_paused" ] && ok "5 failed calls, top reason number paused" || bad "failed"
 q "insert into public.ai_tool_calls (business_id, tool, status, created_at, finished_at) select '$A', 'check_availability', 'done', now() - interval '1 hour', now() - interval '1 hour' + interval '900 milliseconds' from generate_series(1, 50)" > /dev/null
 [ "$(T "${U}5" "#>> '{hero,tool_p95,not_enough}'")/$(T "${U}5" "#>> '{hero,tool_p95,p95_ms}'")" = "true/" ] && ok "50 tool calls: no p95 yet" || bad "p95 minimum"
+# 60 more still running (no finish time): 110 tool calls, but only 50 durations, so still no p95
+q "insert into public.ai_tool_calls (business_id, tool, status, created_at) select '$A', 'check_availability', 'running', now() - interval '1 minute' from generate_series(1, 60)" > /dev/null
+v=$(T "${U}5" "-> 'hero' -> 'tool_p95'")
+[ "$(echo "$v" | grep -o '"tool_calls": [0-9]*')/$(echo "$v" | grep -o '"finished": [0-9]*')/$(echo "$v" | grep -o '"not_enough": [a-z]*')/$(echo "$v" | grep -o '"p95_ms": [a-z0-9]*')" = '"tool_calls": 110/"finished": 50/"not_enough": true/"p95_ms": null' ] \
+  && ok "110 tool calls, 50 finished: still no p95 (only finished calls count toward the 100)" || bad "p95 unfinished: $v"
 q "insert into public.ai_tool_calls (business_id, tool, status, created_at, finished_at) select '$B', 'book_appointment', 'done', now() - interval '1 hour', now() - interval '1 hour' + interval '900 milliseconds' from generate_series(1, 67);
    insert into public.ai_tool_calls (business_id, tool, status, created_at) select '$B', 'book_appointment', 'failed', now() - interval '1 hour' from generate_series(1, 3)" > /dev/null
-[ "$(T "${U}5" "#>> '{hero,tool_p95,p95_ms}'")/$(T "${U}5" "#>> '{hero,tool_p95,within_target}'")/$(T "${U}5" "#>> '{hero,tool_p95,failed}'")" = "900/false/3" ] && ok "120 tool calls: p95 900 ms, over the 800 ms target, 3 failed" || bad "p95"
+[ "$(T "${U}5" "#>> '{hero,tool_p95,p95_ms}'")/$(T "${U}5" "#>> '{hero,tool_p95,within_target}'")/$(T "${U}5" "#>> '{hero,tool_p95,failed}'")" = "900/false/3" ] && ok "117 finished of 180 tool calls: p95 900 ms, over the 800 ms target, 3 failed" || bad "p95"
 # waiting
 O=$(srv "select public.zella_number_order_request('${U}3', 'purchase', '+15125550401', '$A', null, 'New line', gen_random_uuid()) ->> 'id'")
 srv "select public.zella_number_move_prepare('${U}3', '$NB', '$C', 'Owner agreed by email', now() - interval '1 hour', 'Changed hands')" > /dev/null
 srv "select public.zella_live_switch_request_on('${U}3', 'calls_live', null, 'Calls ready')" > /dev/null
-q "insert into public.platform_settings (key, value) values ('sms_live', 'true') on conflict (key) do update set value = 'true'" > /dev/null
-srv "select public.zella_live_switch_ask_stop('${U}3', 'sms_live', null, 'Odd texts')" > /dev/null
+# a made up switch that drives nothing, listed and on, stands in for a live one: no real live flag is switched on (NN-3)
+q "insert into public.live_switch_catalog (key, sort) values ('test_only_stub_live', 999) on conflict (key) do nothing;
+   insert into public.platform_settings (key, value) values ('test_only_stub_live', 'true') on conflict (key) do update set value = 'true'" > /dev/null || bad "stub switch"
+srv "select public.zella_live_switch_ask_stop('${U}3', 'test_only_stub_live', null, 'Odd answers')" > /dev/null
+[ "$(q "select count(*) from public.platform_settings where key like '%\_live' and key <> 'test_only_stub_live' and value = 'true'::jsonb")" = "0" ] && ok "no real live switch is on in this test" || bad "a live switch is on"
 q "insert into public.ai_model_choices (setting_key, value, reason) values ('voice_llm_model', 'test-model-t', 'Test') on conflict do nothing" > /dev/null
 srv "select public.zella_ai_rollout_propose('${U}3', 'voice_llm_model', 'test-model-t', 'Faster')" > /dev/null
 q "select public.zella_platform_alert('call_sample_wrong_fact', 'A sampled call gave a wrong fact', null, 'warning', '$A', 'sample-1', '{}'::jsonb)" > /dev/null
@@ -51,11 +59,12 @@ v=$(srv "select string_agg(i ->> 'can_decide', ',') from jsonb_array_elements(pu
 [ "$(srv "select i ->> 'reminded' from jsonb_array_elements(public.zella_aiphone_today('${U}1') -> 'waiting' -> 'items') i where i ->> 'kind' = 'number_order'")" = "true" ] && ok "a number order waiting 48 hours shows as reminded" || bad "reminded"
 [ "$(srv "select i ->> 'kind' from jsonb_array_elements(public.zella_aiphone_today('${U}1') -> 'waiting' -> 'items') i limit 1")" = "number_order" ] && ok "oldest first" || bad "order"
 # attention
-q "insert into public.calls (business_id, direction, status, from_number, needs_human, escalation_reason, escalated_at) values ('$B', 'inbound', 'completed', '+15125556603', true, 'emergency', now() - interval '25 minutes');
+q "insert into public.calls (business_id, direction, status, from_number, needs_human, escalation_reason, escalated_at) values ('$B', 'inbound', 'completed', '+15125556603', true, 'emergency', now() - interval '25 minutes'),
+     ('$B', 'inbound', 'completed', '+15125556604', true, 'emergency', now() - interval '3 days');
    insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550205', 'active'), ('$C', '+15125550206', 'active');
    update public.businesses set cancelled_at = now() where id = '$C'" > /dev/null
 v=$(srv "select string_agg(i ->> 'kind', ',') from jsonb_array_elements(public.zella_aiphone_today('${U}5') -> 'attention' -> 'items') i")
-[ "$v" = "emergency_not_acknowledged,number_not_linked,number_on_closed_business" ] && ok "attention: the emergency first, then a number not linked to voice, then one on a closed business" || bad "attention: $v"
+[ "$v" = "emergency_not_acknowledged,emergency_not_acknowledged,number_not_linked,number_on_closed_business" ] && ok "attention: both emergencies first (one nobody handled for 3 days still shows), then a number not linked to voice, then one on a closed business" || bad "attention: $v"
 [ "$(T "${U}5" "#>> '{hero,numbers_needing_attention}'")" = "2" ] && ok "2 numbers need attention (the setup business's unlinked number doesn't count)" || bad "numbers"
 v=$(T "${U}5" "-> 'switches'")
 [ "$(echo "$v" | grep -o '"requests_waiting": [0-9]*')/$(echo "$v" | grep -o '"stop_asks_open": [0-9]*')/$(echo "$v" | grep -o '"on": [0-9]*')" = '"requests_waiting": 1/"stop_asks_open": 1/"on": 1' ] && ok "the switch strip: 1 on, 1 request waiting, 1 ask to stop" || bad "switches: $v"

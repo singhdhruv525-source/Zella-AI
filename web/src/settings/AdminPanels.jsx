@@ -14,6 +14,7 @@ import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
 import AccessRequests from "../admin/AccessRequests";
+import { failureNote } from "../copy/secondPerson";
 import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
 import { GuardConfirm } from "../ui/ConfirmPopup";
@@ -288,10 +289,12 @@ export function SettingNumber({ me, keyName, label, current, hint }) {
 
 export function PlatformRoles({ me }) {
   const state = useAsync(() => call("roles_get"), []);
+  const [asked, setAsked] = useState(0);   // a new request reloads the waiting list too
+  const reloadAll = () => { state.reload(); setAsked((n) => n + 1); };
   return <LoadState state={state}>{(d) => (
     <>
-      <RoleMatrix data={d} reload={state.reload} canEdit={d.canEdit && can(me, "roles.manage")} />
-      <AccessRequests kind="role_permissions" catalog={d.catalog} onChanged={state.reload} />
+      <RoleMatrix data={d} reload={reloadAll} canEdit={d.canEdit && can(me, "roles.manage")} />
+      <AccessRequests kind="role_permissions" catalog={d.catalog} refreshKey={asked} onChanged={state.reload} />
     </>
   )}</LoadState>;
 }
@@ -301,12 +304,20 @@ function RoleMatrix({ data, reload, canEdit }) {
   const form = useForm(initial);
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState("");
-  const changed = data.roles.filter((r) => !r.fixed && JSON.stringify([...form.values[r.key]].sort()) !== JSON.stringify([...initial[r.key]].sort()));
+  // the permissions the form started from; when the server's ones change (an approval), an untouched form follows them,
+  // and edits in progress are kept but can't be sent until discarded, so old permissions never read as new edits
+  const serverKey = JSON.stringify(initial);
+  const [base, setBase] = useState(serverKey);
+  const stale = serverKey !== base;
+  const restart = () => { form.rebase(initial); setBase(serverKey); };
+  if (stale && !form.dirty) restart();   // an untouched form follows the server (set during render, React's pattern for derived state)
+  const changed = stale ? [] : data.roles.filter((r) => !r.fixed && JSON.stringify([...form.values[r.key]].sort()) !== JSON.stringify([...initial[r.key]].sort()));
   const toggle = (role, perm) => form.setValues((v) => ({ ...v, [role]: v[role].includes(perm) ? v[role].filter((p) => p !== perm) : [...v[role], perm] }));
   return (
     <Card title="Permission matrix" sub="Zella Voice owner and super admin are fixed. The five restricted roles only get what is ticked. Checked on the server for every action. A change applies once a second person approves it.">
       {!canEdit && <Banner tone="warn">Only a Zella Voice owner can ask to change role permissions.</Banner>}
       <Banner tone="success">{asked}</Banner>
+      {stale && <Banner tone="warn">These permissions changed since you started editing. Discard your changes to see the current ones, then edit again. <button type="button" className="zs-link" onClick={restart}>Discard my changes</button></Banner>}
       <div className="zs-table-wrap" tabIndex={0}>
         <table className="zs-matrix">
           <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.key}>{r.label}<br /><small className="zs-muted">{r.admins} admin{r.admins === 1 ? "" : "s"}</small></th>)}</tr></thead>
@@ -329,9 +340,21 @@ function RoleMatrix({ data, reload, canEdit }) {
       {asking && (
         <GuardConfirm title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
           onConfirm={async ({ reason }) => {
-            for (const r of changed) await call("roles_request", { role: r.key, permissions: form.values[r.key], reason });
-            setAsked(`Asked for ${changed.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
-            form.setValues(initial);
+            // one request per role; a role already asked for leaves the form, so trying again sends only the rest
+            const done = [];
+            for (const r of changed) {
+              try { await call("roles_request", { role: r.key, permissions: form.values[r.key], reason }); }
+              catch (e) {
+                if (!done.length) throw e;
+                form.setValues((v) => ({ ...v, ...Object.fromEntries(done.map((x) => [x.key, initial[x.key]])) }));
+                reload();
+                const rest = changed.filter((x) => !done.includes(x)).map((x) => x.label).join(", ");
+                throw Object.assign(new Error(`Asked for ${done.map((x) => x.label).join(", ")}. ${e.message} ${failureNote(e)} Not asked yet: ${rest}. Try again to ask for ${rest} only.`), { handled: true });
+              }
+              done.push(r);
+            }
+            setAsked(`Asked for ${done.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
+            form.rebase(initial);
             reload();
           }}>
           <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>

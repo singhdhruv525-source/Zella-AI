@@ -26,7 +26,7 @@ book() { q "insert into public.appointments (business_id, customer_id, title, st
 A1=$(book "$BA" "$CA" Fits 0 "$LK"); A2=$(book "$BA" "$CA" Late 11 "$LK")
 H20='[{"weekday":0,"opens":"08:00","closes":"20:00"},{"weekday":1,"opens":"08:00","closes":"20:00"},{"weekday":2,"opens":"08:00","closes":"20:00"},{"weekday":3,"opens":"08:00","closes":"20:00"},{"weekday":4,"opens":"08:00","closes":"20:00"},{"weekday":5,"opens":"08:00","closes":"20:00"},{"weekday":6,"opens":"08:00","closes":"20:00"}]'
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LA', 'hours', '$H20'), ('$BD', '$DA', 'hours', '$H20')" > /dev/null   # main closes at 20:00
-q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LK', now() + interval '1 hour')" > /dev/null
+CB=$(q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LK', now() + interval '1 hour') returning id" | head -1)
 
 P1=$(as "${U}01" "select public.zella_location_close_preview('$LK', '$LA')")
 echo "$P1" | grep -q '"clash": "target_closed_then"' && echo "$P1" | grep -q '"open_callbacks": 1' && [ "$(as "${U}01" "select count(*) from jsonb_array_elements(public.zella_location_close_preview('$LK', '$LA') -> 'bookings') b where (b ->> 'fits')::boolean")" = 1 ] \
@@ -39,11 +39,17 @@ R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', false, 'L
 echo "$R" | grep -q '"moved": 1' && echo "$R" | grep -q '"left": 1' && echo "$R" | grep -q '"callbacks_moved": 1' && echo "$R" | grep -q '"ready_to_close": false' \
   && ok "without cancelling: the fitting booking and the callback move; the clash stays; not ready to close" || bad "move 1: $R"
 [ "$(q "select location_id from public.appointments where id = '$A1'")/$(q "select status from public.appointments where id = '$A2'")" = "$LA/scheduled" ] && ok "(the late booking is untouched)" || bad "state 1"
+[ "$(q "select location_id from public.callbacks where id = '$CB'")" = "$LA" ] && ok "the open callback is stored at the chosen location" || bad "callback destination"
 [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$A1' and kind = 'record_status_update' and status = 'pending' and vars ->> 'status_line' like 'Test Acme Salons: your appointment on % is now at Test Acme Salons.'")" = 1 ] \
   && ok "the customer's move notice is a queued item in the existing message path, naming the business (COM-7), not sent directly" || bad "queued move $(q "select vars from public.followup_tasks where appointment_id = '$A1'")"
 [ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended')")" = FUTURE_BOOKINGS ] && ok "the close is still refused while a clash is left" || bad "close refused"
+MM=$(q "select id from public.business_members where business_id = '$BA' and user_id = '${U}03'")
+q "insert into public.member_locations (business_id, member_id, location_id) values ('$BA', '$MM', '$LK')" > /dev/null   # the manager works only at Lakeside
 R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")
 echo "$R" | grep -q '"cancelled": 1' && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
+echo "$R" | grep -q '"ready_to_close": false' && echo "$R" | grep -q '"members_only_here": 1' \
+  && ok "not ready to close while someone works only there (the same blocker the close checks, MEMBERS_ONLY_HERE)" || bad "ready with member: $R"
+q "delete from public.member_locations where member_id = '$MM'" > /dev/null
 [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$A2' and kind = 'cancellation_confirmation' and status = 'pending'")" = 1 ] && ok "its cancellation notice is queued by the existing booking path" || bad "cancel queued"
 [ "$(as "${U}01" "select public.zella_location_close('$LK', 'Lakeside', 'Lease ended') ->> 'result'")" = closed ] && ok "now the owner can close the location" || bad "close"
 [ "$(q "select count(*) from public.location_close_moves where location_id = '$LK'")/$(q "select count(*) from public.audit_logs where action = 'location.close_prepared'")" = "2/2" ] && ok "each step is recorded and audited" || bad "records"
@@ -57,5 +63,29 @@ echo "$R" | grep -q '"drafts": 2' && echo "$R" | grep -q '"messages_queued": 0' 
   && ok "no move or cancellation notice is left to send; the queued cancellation was stopped (draft_instead)" || bad "regulated queue"
 [ "$(q "select count(*) from public.message_drafts where business_id = '$BD' and status = 'pending'")" = 2 ] && ok "a person approves the drafts through the existing drafts path" || bad "drafts"
 [ "$(q "select count(*) from public.message_drafts where business_id = '$BA'")" = 0 ] && ok "the salon got no drafts and the dental office no queued messages: nothing crossed" || bad "crossed"
-[ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once bookings were moved through it (DB-4)" || bad "rollback not blocked"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once bookings were moved through it (DB-4)" || bad "rollback not blocked"
+
+# ---- what fits, and what is refused before anything moves
+BC=$(mkbiz 'Test Gap Salon'); industry "$BC" beauty-salon; member "$BC" "${U}05" owner > /dev/null
+read CM CK <<< "$(setup "$BC")"; CO=$(q "insert into public.locations (business_id, name, status, paused_at) values ('$BC', 'Old Town', 'paused', now()) returning id" | head -1)
+HL='[{"weekday":0,"opens":"09:00","closes":"12:00"},{"weekday":0,"opens":"13:00","closes":"17:00"},{"weekday":1,"opens":"09:00","closes":"12:00"},{"weekday":1,"opens":"13:00","closes":"17:00"},{"weekday":2,"opens":"09:00","closes":"12:00"},{"weekday":2,"opens":"13:00","closes":"17:00"},{"weekday":3,"opens":"09:00","closes":"12:00"},{"weekday":3,"opens":"13:00","closes":"17:00"},{"weekday":4,"opens":"09:00","closes":"12:00"},{"weekday":4,"opens":"13:00","closes":"17:00"},{"weekday":5,"opens":"09:00","closes":"12:00"},{"weekday":5,"opens":"13:00","closes":"17:00"},{"weekday":6,"opens":"09:00","closes":"12:00"},{"weekday":6,"opens":"13:00","closes":"17:00"}]'
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BC', '$CM', 'hours', '$HL')" > /dev/null   # main closes for lunch
+G1=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Over lunch', $D3 + interval '1 hour 30 minutes', $D3 + interval '3 hours 30 minutes', '$CK') returning id" | head -1)
+G2=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'To noon', $D3 + interval '1 day', $D3 + interval '1 day 2 hours', '$CK') returning id" | head -1)
+[ "$(q "select public.zella_location_fit('$G1', '$CM')")/$(q "select coalesce(public.zella_location_fit('$G2', '$CM'), 'fits')")" = "target_closed_then/fits" ] \
+  && ok "11:30 to 13:30 doesn't fit a target closed for lunch; 10:00 to 12:00 (ends at closing) fits" || bad "lunch gap"
+q "delete from public.location_settings where location_id = '$CM'" > /dev/null
+S1=$(q "insert into public.staff_members (business_id, name) values ('$BC', 'Lead') returning id" | head -1); S2=$(q "insert into public.staff_members (business_id, name) values ('$BC', 'Crew') returning id" | head -1)
+q "insert into public.staff_locations (business_id, staff_id, location_id) values ('$BC', '$S1', '$CK'), ('$BC', '$S1', '$CM'), ('$BC', '$S2', '$CK')" > /dev/null
+q "update public.appointments set staff_id = '$S1', crew_staff_ids = array['$S2']::uuid[] where id = '$G2'" > /dev/null
+[ "$(q "select public.zella_location_fit('$G2', '$CM')")" = staff_not_at_target ] && ok "a crew member who works only at the closing location makes the booking a clash" || bad "crew"
+q "insert into public.callbacks (business_id, location_id, due_at) values ('$BC', '$CK', now() + interval '1 hour')" > /dev/null
+[ "$(as "${U}05" "select public.zella_location_close_move('$CK', '$CO', false, 'Lease ended')")" = TARGET_NOT_OPEN ] \
+  && [ "$(q "select count(*) from public.callbacks where business_id = '$BC' and location_id = '$CO'")" = 0 ] && ok "a paused target is refused before any callback moves" || bad "inactive target"
+[ "$(as "${U}05" "select public.zella_location_close_move('$CM', '$CK', false, 'Lease ended')")" = MAIN_LOCATION ] && ok "nothing moves away from the main location" || bad "main source"
+[ "$(as "${U}05" "select public.zella_location_close_preview('$CK', '$CM') ->> 'complete'")" = true ] && ok "a preview of every booking says it is complete" || bad "complete"
+q "insert into public.appointments (business_id, title, start_time, end_time, location_id) select '$BC', 'Many', now() + make_interval(days => 10 + g), now() + make_interval(days => 10 + g, hours => 1), '$CK' from generate_series(1, 500) g" > /dev/null
+[ "$(as "${U}05" "select public.zella_location_close_preview('$CK', '$CM') ->> 'complete'")/$(as "${U}05" "select public.zella_location_close_move('$CK', '$CM', true, 'Lease ended')")" = "false/TOO_MANY_TO_PREVIEW" ] \
+  && [ "$(q "select count(*) from public.appointments where business_id = '$BC' and status = 'cancelled'")" = 0 ] \
+  && ok "over 500 bookings: the preview says it is incomplete and cancelling unseen bookings is refused" || bad "preview cap"
 loc_done

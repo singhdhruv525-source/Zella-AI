@@ -8,14 +8,13 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { rpc } from "../adminOps.jsx";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
-import { switchGroups, switchName } from "../aiPhone.js";
+import { askStopWords, cancelFailWords, switchDecideWords, switchGroups, switchLists, switchName, switchSummary } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Alert, ApprovalSlot, Approvals, BeforeAfter, IconRow, IconRows, Tag } from "../../ui/PopupParts";
 
 const CALL_JOBS = /every5|every15|hourly|emergency|number_orders|call_samples|ai_rollouts/;
-const WHO = { owner: "owner", partner: "partner" };
 
 export default function SwitchesView({ ctx }) {
   const r = useRead(() => callOwnerFunction("live_switches"), []);
@@ -24,6 +23,14 @@ export default function SwitchesView({ ctx }) {
   useRegister(ctx.register, jobs.reload);
   const [dialog, setDialog] = useState(null);
   const [business, setBusiness] = useState("");
+  const [canceling, setCanceling] = useState(null);   // one cancel at a time; every Cancel button waits meanwhile
+  const cancel = async (q) => {
+    if (canceling) return;
+    setCanceling(q.id);
+    try { await callOwnerFunction("live_switch_cancel", { id: q.id }); done("Request canceled. Nothing was changed."); }
+    catch (e) { ctx.say(cancelFailWords(e), "error"); }
+    finally { setCanceling(null); }
+  };
   const firstStop = useRef(null);
   const stopAsked = ctx.intent?.stop ? ctx.intent.at : 0;
   useEffect(() => { if (stopAsked && r.data) firstStop.current?.focus(); }, [stopAsked, r.data]);
@@ -37,19 +44,32 @@ export default function SwitchesView({ ctx }) {
       <div className="ap-vhead"><div><h1 tabIndex={-1}>Switches</h1><p>{approverWords}</p></div></div>
       <ReadState r={r} what="the switches" skeleton={<><Skel h={48} /><Skel h={420} label="Loading the switches" /></>}>
         {() => {
+          const sum = switchSummary(d);
+          if (!sum) {
+            return (
+              <div className="ap-err" role="alert" data-state="error">
+                <p><b>Couldn&apos;t read the switches.</b> The server&apos;s answer had no switch list, so no count is shown. Nothing was changed.</p>
+                <button type="button" className="ap-btn ghost" onClick={r.reload}>Try again</button>
+              </div>
+            );
+          }
           const groups = switchGroups(d);
-          const all = groups.flatMap((g) => g.rows);
-          const on = all.filter((s) => s.on).length;
-          const waiting = (d.requests ?? []).filter((q) => q.status === "requested");
+          const { asks, messageOnly, requests } = switchLists(d);
+          const waiting = (requests ?? []).filter((q) => q.status === "requested");
+          const unavailable = (what) => (
+            <div className="ap-err" role="alert" data-state="error">
+              <p><b>Couldn&apos;t read {what}.</b> The server&apos;s answer didn&apos;t include them, so nothing is shown in their place.</p>
+              <button type="button" className="ap-btn ghost" onClick={r.reload}>Try again</button>
+            </div>
+          );
           let marked = false;
           return (
             <>
-              <div className="ap-done"><span><b>{all.length} switches:</b> {on} on, {all.length - on} off. {waiting.length} {waiting.length === 1 ? "request" : "requests"} waiting.</span></div>
+              <div className="ap-done"><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting == null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
               {!d.partner_set && <p className="ap-note"><b>No partner named yet.</b> Switching on needs the owner and the partner, so nothing can be switched on until the owner names one.</p>}
-              {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} onDecide={(approve) => setDialog({ kind: "decide", q, approve, me: d.approver_kind })} onCancel={async () => {
-                try { await callOwnerFunction("live_switch_cancel", { id: q.id }); done("Request canceled. Nothing was changed."); } catch (e) { ctx.say(`${e.message} Nothing was changed.`); }
-              }} />)}
-              {(d.stop_asks ?? []).map((s) => (
+              {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} busy={canceling} onDecide={(approve) => setDialog({ kind: "decide", q, approve, me: d.approver_kind })} onCancel={() => cancel(q)} />)}
+              {!asks && unavailable("the asks to stop")}
+              {(asks ?? []).map((s) => (
                 <div key={s.id} className="ap-wait" data-stop-ask>
                   <div>
                     <div className="ap-eyebrow">Asked to stop</div>
@@ -89,7 +109,8 @@ export default function SwitchesView({ ctx }) {
               <div className="ap-card">
                 <h3>One business</h3>
                 <p className="ap-muted">Put one business on message only: its receptionist takes messages and books nothing. Returning it to full service needs both the owner and the partner.</p>
-                {(d.message_only ?? []).map((m) => (
+                {!messageOnly && unavailable("which businesses are on message only")}
+                {(messageOnly ?? []).map((m) => (
                   <div key={m.business_id} className="ap-srow">
                     <span><b>{m.business_name}</b><small>Since {new Date(m.since).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, by {m.set_by_email ?? "a former admin"}: {m.reason}</small></span>
                     <St tone="amb">Message only</St><span />
@@ -127,12 +148,12 @@ export default function SwitchesView({ ctx }) {
           }}
         </ReadState>
       </div>
-      {dialog && <SwitchDialog dialog={dialog} onClose={() => setDialog(null)} done={done} />}
+      {dialog && <SwitchDialog dialog={dialog} onClose={() => setDialog(null)} done={done} onAsked={() => setBusiness("")} />}
     </>
   );
 }
 
-function Request({ q, me, onDecide, onCancel }) {
+function Request({ q, me, busy, onDecide, onCancel }) {
   const owner = (q.approvals ?? []).find((a) => a.as === "owner");
   const partner = (q.approvals ?? []).find((a) => a.as === "partner");
   const slot = (who, a) => a ? <span className="y">{who === "owner" ? "Owner" : "Partner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
@@ -147,13 +168,13 @@ function Request({ q, me, onDecide, onCancel }) {
       </div>
       <div className="acts">
         {q.can_decide && <><button type="button" className="ap-btn ghost" onClick={() => onDecide(false)}>Decline</button><button type="button" className="ap-btn" onClick={() => onDecide(true)}>Approve</button></>}
-        {q.mine && <button type="button" className="ap-btn ghost" onClick={onCancel}>Cancel request</button>}
+        {q.mine && <button type="button" className="ap-btn ghost" onClick={onCancel} disabled={Boolean(busy)} aria-busy={busy === q.id}>{busy === q.id ? "Canceling…" : "Cancel request"}</button>}
       </div>
     </div>
   );
 }
 
-function SwitchDialog({ dialog, onClose, done }) {
+function SwitchDialog({ dialog, onClose, done, onAsked }) {
   const name = dialog.businessId ? (dialog.name ?? "this business") : switchName(dialog.key);
   if (dialog.kind === "off") {
     return (
@@ -175,8 +196,9 @@ function SwitchDialog({ dialog, onClose, done }) {
       <GuardConfirm tone="danger" icon="front_hand" title={dialog.businessId ? "Ask for message only" : `Ask to stop ${name}`} confirmLabel="Send the request" onClose={onClose}
         what={[["send", "Sends a request to the owner and the partner"], ["pan_tool", "Stops nothing by itself: nothing stops until one of them turns it off"]]}
         onConfirm={async ({ reason }) => {
-          await callOwnerFunction("live_switch_ask_stop", { key: dialog.key, businessId: dialog.businessId, reason });
-          done("Sent to the owner and the partner. Nothing has stopped yet.");
+          const r = await callOwnerFunction("live_switch_ask_stop", { key: dialog.key, businessId: dialog.businessId, reason });
+          done(askStopWords(r));
+          if (dialog.businessId) onAsked();
         }}>
       </GuardConfirm>
     );
@@ -219,10 +241,9 @@ function SwitchDialog({ dialog, onClose, done }) {
       confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={onClose}
       onConfirm={async ({ reason, word }) => {
         const r = await callOwnerFunction("live_switch_decide", { id: q.id, approve: dialog.approve, confirm: word, reason });
-        done(!dialog.approve ? "Declined. Nothing was changed." : r?.status === "applied" ? "Approved and switched on." : r?.status === "expired" ? "That request had expired. Nothing was changed."
-          : `Your approval is recorded. It stays off until the ${WHO[r?.waiting_for] ?? "other one"} approves.`);
+        done(switchDecideWords(r, dialog.approve));
       }}>
-      {dialog.approve && <Alert tone="n" title="Switching on needs the owner and the partner">If the other one hasn&apos;t approved yet, yours is recorded and it stays off until they do.</Alert>}
+      {dialog.approve && <Alert tone="n" title="Switching on needs the owner and the partner">It switches on at once if the other one has already said yes; otherwise your yes waits for theirs.</Alert>}
       <Approvals>{slot("owner", "Owner", false)}{slot("partner", "Partner", true)}</Approvals>
       <BeforeAfter label={switchName(q.key)} now="Off" after={dialog.approve ? scope : "Stays off"} danger={!dialog.approve} />
       <IconRows><IconRow icon="person" label="Asked by" value={q.requested_by_email ?? "A former admin"} /><IconRow icon="chat" label="Why" value={q.reason} /></IconRows>

@@ -114,7 +114,7 @@ export function aiphoneHandlers(admin: SupabaseClient, fields: Json, kit: Platfo
     call_sample_verdict: () => rpc("zella_call_sample_verdict", { p_id: requireId(fields.id, "sample"), p_verdict: text(fields.verdict, 30), p_note: text(fields.note, 500) || null }),
     call_samples_summary: () => rpc("zella_call_samples_summary", { p_week: text(fields.week, 10) || null }),
     call_search: () => rpc("zella_aiphone_call_search", {
-      p_business: text(fields.business, 100) || null, p_last4: text(fields.last4, 4) || null, p_from: when(fields.from), p_to: when(fields.to),
+      p_business: text(fields.business, 100) || null, p_last4: text(fields.last4, 20) || null /* whole, so the database refuses anything but 4 digits */, p_from: when(fields.from), p_to: when(fields.to),
       p_reason: reason(), p_limit: int(fields.limit, 50), p_offset: int(fields.offset, 0) }),
     knowledge_gaps_overview: () => rpc("zella_aiphone_knowledge_gaps", {}),
     ai_rollouts: () => rpc("zella_ai_rollouts", {}),
