@@ -176,16 +176,21 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "true false Sat 18:00"
   q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}7', date '2027-03-27', date '2027-03-27', 'Private party')" > /dev/null
   NYSLOTS="select string_agg(to_char(slot_start at time zone 'UTC', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}1', timestamptz '2027-11-07 04:00+00', timestamptz '2027-11-07 09:00+00'"
-  t "[$1] F6: closed all day on Saturday 27 Mar: Friday night is open until midnight, then closed all Saturday (01:30 and 19:00 are holiday)" \
-    "select (public.zella_business_open('${B}7', timestamptz '2027-03-27 04:30+00') ->> 'open') || ' ' || (public.zella_business_open('${B}7', timestamptz '2027-03-27 06:30+00') ->> 'reason')
+  # owner decision (3 Dec 2026): hours belong to the day they start on. "Closed all day" on Saturday closes the hours
+  # that start on Saturday; Friday's 18:00 to 02:00 shift still runs past midnight into it.
+  t "[$1] F6: closed all day on Saturday 27 Mar: Friday 23:30 and Saturday 01:30 are open (Friday's shift), Saturday 19:00 is holiday" \
+    "select (public.zella_business_open('${B}7', timestamptz '2027-03-27 04:30+00') ->> 'open') || ' ' || (public.zella_business_open('${B}7', timestamptz '2027-03-27 06:30+00') ->> 'open')
             || ' ' || (public.zella_business_open('${B}7', timestamptz '2027-03-28 00:00+00') ->> 'reason')" \
-    "true holiday holiday"
-  t "[$1] F6: closed all day on Saturday 27 Mar: Friday night offers 23:00 and 23:30, nothing after midnight (Saturday's 00:30 isn't bookable)" \
-    "select string_agg(to_char(slot_start at time zone 'America/Chicago', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}7', timestamptz '2027-03-27 04:00+00', timestamptz '2027-03-27 09:00+00', 30, null, 30, 20)" \
-    "23:00 23:30"
-  t "[$1] F6: when Saturday isn't closed, the same Friday night runs to 02:00 (the week before)" \
-    "select string_agg(to_char(slot_start at time zone 'America/Chicago', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}7', timestamptz '2027-03-20 04:00+00', timestamptz '2027-03-20 09:00+00', 30, null, 30, 20)" \
+    "true true holiday"
+  t "[$1] F6: closed all day on Saturday 27 Mar: Friday night still offers slots up to 02:00, and nothing from Saturday's own 18:00" \
+    "select string_agg(to_char(slot_start at time zone 'America/Chicago', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}7', timestamptz '2027-03-27 04:00+00', timestamptz '2027-03-28 09:00+00', 30, null, 30, 40)" \
     "23:00 23:30 00:00 00:30 01:00 01:30"
+  t "[$1] F6: a date with no shift running into it, closed all day, is closed all day (New York Monday 09:00-17:00: no slot, holiday at 00:30 and 12:30)" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 1, '09:00', '17:00');
+     insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}1', date '2027-03-29', date '2027-03-29', 'Closed');
+     select coalesce((select string_agg(to_char(slot_start at time zone 'America/New_York', 'HH24:MI'), ' ') from public.zella_available_slots('${B}1', timestamptz '2027-03-29 04:00+00', timestamptz '2027-03-30 04:00+00', 30, null, 30, 40)), 'none')
+            || ' ' || (public.zella_business_open('${B}1', timestamptz '2027-03-29 04:30+00') ->> 'reason') || ' ' || (public.zella_business_open('${B}1', timestamptz '2027-03-29 16:30+00') ->> 'reason'); rollback" \
+    "none holiday holiday"
   NYMON="begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 1, '09:00', '17:00');
          insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes) values ('${B}1', date '2027-03-22', date '2027-03-22', 'Short day', '10:00', '14:00'), ('${B}1', date '2027-03-22', date '2027-03-22', 'Training', '12:00', '16:00');"
   MONSLOTS="select coalesce(string_agg(to_char(slot_start at time zone 'America/New_York', 'HH24:MI'), ' ' order by slot_start), 'none') from public.zella_available_slots('${B}1', timestamptz '2027-03-22 12:00+00', timestamptz '2027-03-22 22:00+00', 30, null, 30, 20)"
@@ -318,15 +323,21 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "select string_agg((d ->> 'day') || '=' || (d ->> 'given_before_levels'), ' ' order by d ->> 'day') from jsonb_array_elements(public.zella_order_lookup_report('${B}1', 366)) d" \
     "2027-03-14=1 2027-03-15=1"
 
-  t "[$1] F19: the order lookup window is the last p_days times 24 hours whatever the session's zone (a lookup between the two cutoffs a daylight saving change makes in a Los Angeles session counts the same in both)" \
-    "begin; create temp table lk on commit drop as
-       select x.n, now() - make_interval(hours => 24 * x.n) c1, (now() at time zone 'America/Los_Angeles' - make_interval(days => x.n)) at time zone 'America/Los_Angeles' c2
-         from (select min(g) n from generate_series(1, 366) g where (now() at time zone 'America/Los_Angeles' - make_interval(days => g)) at time zone 'America/Los_Angeles' <> now() - make_interval(hours => 24 * g)) x;
-     insert into public.ai_tool_calls (business_id, tool, arg_keys, status, result_status, created_at) select '${B}2', 'lookup_order', '{}', 'ok', 'found', c1 + (c2 - c1) / 2 from lk;
-     create temp table lr on commit drop as select 'UTC' z, (select coalesce(sum((d ->> 'given_before_levels')::int), 0) from jsonb_array_elements(public.zella_order_lookup_report('${B}2', (select n from lk))) d) total;
+  # owner decision (3 Dec 2026): p_days is the last p_days calendar days on the business's clock, today included.
+  # Chicago, the week of the spring-forward Sunday 14 Mar 2027 (a 23-hour day), "now" 07:00 CDT on Tuesday the 16th.
+  LOOK="begin; set local ztest.now = '2027-03-16 12:00+00';
+     insert into public.ai_tool_calls (business_id, tool, arg_keys, status, result_status, created_at) select '${B}2', 'lookup_order', '{}', 'ok', 'found', x::timestamptz
+       from unnest(array['2027-03-14 05:30+00', '2027-03-14 06:30+00', '2027-03-16 04:50+00', '2027-03-16 05:10+00', '2027-03-08 05:59+00', '2027-03-08 06:01+00']) x;
+     create temp table lr on commit drop as select 'UTC' z, public.zella_order_lookup_report('${B}2', DAYS) r;
      set local timezone = 'America/Los_Angeles';
-     insert into lr select 'LA', (select coalesce(sum((d ->> 'given_before_levels')::int), 0) from jsonb_array_elements(public.zella_order_lookup_report('${B}2', (select n from lk))) d);
-     select bool_and(lr.total = (lk.c1 + (lk.c2 - lk.c1) / 2 > lk.c1)::int) and count(*) = 2 from lr, lk; rollback" t
+     insert into lr select 'LA', public.zella_order_lookup_report('${B}2', DAYS);
+     select (select count(distinct r::text) from lr) || ' ' || (select string_agg((d ->> 'day') || '=' || (d ->> 'given_before_levels'), ' ' order by d ->> 'day') from lr, jsonb_array_elements(lr.r) d where lr.z = 'UTC'); rollback"
+  t "[$1] F19: order lookups for the last 3 days are Sunday 14 (from its 00:30 CST, not Saturday's 23:30) to Tuesday 16 in Chicago, the same in any session zone" \
+    "${LOOK//DAYS/3}" "1 2027-03-14=1 2027-03-15=1 2027-03-16=1"
+  t "[$1] F19: the last 1 day is today only: Tuesday from its local midnight (00:10 CDT counts, Monday 23:50 doesn't)" \
+    "${LOOK//DAYS/1}" "1 2027-03-16=1"
+  t "[$1] F19: the last 9 days start at local midnight on Monday 8 Mar (00:01 counts, Sunday 23:59 doesn't), across the clock change" \
+    "${LOOK//DAYS/9}" "1 2027-03-08=1 2027-03-13=1 2027-03-14=1 2027-03-15=1 2027-03-16=1"
   t "[$1] F19: the report reads the business's zone once per call, not once per row" \
     "select (length(prosrc) - length(replace(prosrc, 'zella_subject_time_zone(', ''))) / length('zella_subject_time_zone(') from pg_proc where proname = 'zella_order_lookup_report'" 1
   t "[$1] F18: one business with a stored zone the database can't read (from before the zone check) doesn't stop 'Your day' for the others" \

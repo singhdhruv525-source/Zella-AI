@@ -218,6 +218,15 @@ most often needed:
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
   messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
 
+- **Opening hours and closures (owner, 3 Dec 2026, PR #191; built, not applied):** hours belong to the day they start on.
+  "Closed all day" on a date closes the hours that start on that date; a shift that started the day before keeps running
+  past midnight into it (Friday 6 PM to 2 AM is open at 1:30 AM on a closed Saturday). Several special hours on one date
+  all apply. Built in `sql/zella_overnight_hours.sql` (`zella_open_ranges`).
+
+- **Order lookup report window (owner, 3 Dec 2026, PR #191; built, not applied):** `p_days` in
+  `zella_order_lookup_report` means the last `p_days` calendar days in the business's time zone: today plus the
+  `p_days - 1` days before it, from the first one's local midnight. Built in `sql/zella_owner_dates.sql`.
+
 - **Dates and time zones (owner decisions AA20, AA21, AA23, AA27, 2 Dec 2026; built, not applied):** every day, week,
   month and opening hour is on the business's own clock (`zella_subject_time_zone`, the one lookup). A new appointment
   takes the business's zone, follows the business when it changes zone (only appointments still to come), and takes the

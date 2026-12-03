@@ -20,7 +20,7 @@ declare s text;
 }';
   added constant jsonb := '{
     "public.zella_wall_instants(tsrange,text)": "14d43f26b5fda7ec23aef8e7835f62c6",
-    "public.zella_open_ranges(uuid,date,date)": "1f4264803af88259aee90164dce5d41c"
+    "public.zella_open_ranges(uuid,date,date)": "eee15b0dffec5d0d116e9c5861bc9d26"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

@@ -14,9 +14,9 @@
 --                               found more than one possible match" (NN-12)
 --   zella_add_lead_note         "Dec 1, 2026 at 9:05 PM, Los Angeles time, Kim: ..." (was "2026-12-02 05:05 UTC, ...")
 --   zella_report_build, zella_post_team_summaries, zella_table_board   a local day ends at the next local midnight
---   zella_order_lookup_report   grouped by the business's own date (its zone read once per call); the window is the
---                               last p_days times 24 hours, so a session zone with daylight saving no longer moves it
---                               (production's UTC sessions already count it so; calendar days are an owner choice)
+--   zella_order_lookup_report   grouped by the business's own date (its zone read once per call); p_days is the last
+--                               p_days calendar days on the business's clock, today included (owner decision, 3 Dec
+--                               2026), from that first day's local midnight, whatever the session's zone
 --   zella_post_team_summaries   each business's zone through zella_subject_time_zone, so one stored zone Postgres
 --                               doesn't know falls back instead of stopping every business's summary
 --   zella_table_board           the reservations list ends at the next local midnight; a table's state still looks 30
@@ -56,7 +56,7 @@ declare s text;
     ],
     "public.zella_order_lookup_report(uuid,integer)": [
         "880e3e75b6ae9c54810ab2441e22ca1e",
-        "1d372489fc0ba40c9657249ac90b089e"
+        "81f8a0971afcb7f89a4f5ab6f63aecc0"
     ]
 }';
   added constant jsonb := '{
@@ -341,7 +341,7 @@ begin
       'stopped_by_limit', count(*) filter (where result_status = 'limited'),
       'store_problem', count(*) filter (where result_status in ('store_error', 'store_unauthorized'))) d
       from public.ai_tool_calls where business_id = p_business_id and tool = 'lookup_order'
-       and created_at > now() - make_interval(hours => 24 * least(greatest(coalesce(p_days, 30), 1), 366))   -- elapsed hours: no session zone
+       and created_at >= ((public.zella_business_local_now(p_business_id))::date - (least(greatest(coalesce(p_days, 30), 1), 366) - 1))::timestamp at time zone v_tz
      group by (created_at at time zone v_tz)::date) x), '[]'::jsonb);
 end $function$;
 

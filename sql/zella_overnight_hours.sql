@@ -6,11 +6,12 @@
 --   business_hours: the check closes > opens becomes closes <> opens (business_hours_not_empty). A closing time
 --     earlier than the opening time means the next morning; 23:59 means midnight (the 24/7 rows "00:00 to 23:59").
 --   zella_open_ranges(business, from_day, to_day)   the instants the business is open, for the hours that START on
---     those local days, as one tstzmultirange: weekly rows, overnight rows into the next day, less every closure day
---     from its midnight to the next ("Closed all day" is closed all that date, so the night before stops at midnight),
---     then each closure day's special hours (several on one day all apply: the latest opening to the earliest
---     closing; any closed-all-day closure wins). Adjacent ranges join, so 24/7 is one range. Every day in the window is
---     read.
+--     those local days, as one tstzmultirange: weekly rows, overnight rows into the next day, a closure day's special
+--     hours instead of its own rows (several on one day all apply: the latest opening to the earliest closing; any
+--     closed-all-day closure wins, and closed all day is none). Owner decision, 3 Dec 2026: hours belong to the day
+--     they start on, so a closure closes that day's own hours and the night before still runs past midnight into it
+--     (Friday 18:00 to 02:00 is open at 01:30 on a closed Saturday). Adjacent ranges join, so 24/7 is one range. Every
+--     day in the window is read.
 --   zella_wall_instants(wall range, zone)   the instants whose wall-clock time in that zone falls in the range, split
 --     at the zone's offset change: 00:00 to 03:00 on 7 Nov 2027 in New York is four hours (both 01:00s), and 22:00 to
 --     01:15 that night is open until the first 01:15, closed, then open again from 01:00 to the second 01:15.
@@ -55,7 +56,7 @@ declare s text;
 }';
   added constant jsonb := '{
     "public.zella_wall_instants(tsrange,text)": "14d43f26b5fda7ec23aef8e7835f62c6",
-    "public.zella_open_ranges(uuid,date,date)": "1f4264803af88259aee90164dce5d41c"
+    "public.zella_open_ranges(uuid,date,date)": "eee15b0dffec5d0d116e9c5861bc9d26"
 }';
 begin
   if to_regprocedure('public.zella_offset_instant(text)') is null then
@@ -104,33 +105,31 @@ begin
 end $$;
 
 -- ---- the instants the business is open, for the hours that start on these local days (F6)
+-- Owner decision (3 Dec 2026): hours belong to the day they start on. A closure day's own hours are replaced by its
+-- special hours (closed all day: none), and the night before still runs past midnight into it.
 create or replace function public.zella_open_ranges(p_business uuid, p_from date, p_to date) returns tstzmultirange
 language sql stable security definer set search_path = public as $$
-  with zone as (select (select coalesce(b.timezone, 'America/New_York') from public.businesses b where b.id = p_business) z),
+  with days as (select g::date d from generate_series(p_from, p_to, interval '1 day') g),
   -- a closure day: closed all day when any closure of it is, else the special hours of every closure of it together
-  -- (the latest opening to the earliest closing; none left is closed). The day after the window too, so the night
-  -- before a closed day stops at its midnight.
+  -- (the latest opening to the earliest closing; none left is closed)
   closed as (
     select d.d, bool_or(c.opens is null or c.closes is null) full_day, max(c.opens) opens, min(c.closes) closes
-      from (select g::date d from generate_series(p_from, p_to + 1, interval '1 day') g) d
+      from days d
       join public.business_closures c on c.business_id = p_business and d.d between c.starts_on and c.ends_on
      group by d.d),
   rows as (
     select d.d, h.opens o, h.closes cl
-      from (select g::date d from generate_series(p_from, p_to, interval '1 day') g) d
-      join public.business_hours h on h.business_id = p_business and h.weekday = extract(dow from d.d)::smallint
-     where not exists (select 1 from closed x where x.d = d.d)),
-  special as (
-    select d, opens o, closes cl from closed where d <= p_to and not full_day and opens < closes)
-  -- the weekly hours (overnight rows into the next morning), less every closure day from midnight to midnight, then
-  -- each closure day's special hours
-  select (coalesce((select range_agg(i) from rows r cross join zone cross join lateral unnest(public.zella_wall_instants(tsrange(r.d + r.o,
-             case when r.cl >= time '23:59' then (r.d + 1)::timestamp     -- 23:59 is midnight (the 24/7 rows)
-                  when r.cl <= r.o then (r.d + 1) + r.cl                  -- past midnight: the next morning
-                  else r.d + r.cl end), zone.z)) i), '{}'::tstzmultirange)
-          - coalesce((select range_agg(i) from closed x cross join zone cross join lateral unnest(public.zella_wall_instants(tsrange(x.d::timestamp, (x.d + 1)::timestamp), zone.z)) i), '{}'::tstzmultirange))
-       + coalesce((select range_agg(i) from special sp cross join zone cross join lateral unnest(public.zella_wall_instants(tsrange(sp.d + sp.o,
-             case when sp.cl >= time '23:59' then (sp.d + 1)::timestamp else sp.d + sp.cl end), zone.z)) i), '{}'::tstzmultirange);
+      from days d join public.business_hours h on h.business_id = p_business and h.weekday = extract(dow from d.d)::smallint
+     where not exists (select 1 from closed x where x.d = d.d)
+    union all
+    select d, opens, closes from closed where not full_day and opens < closes)
+  select coalesce(range_agg(i), '{}'::tstzmultirange)
+    from rows r
+   cross join lateral unnest(public.zella_wall_instants(tsrange(r.d + r.o,
+           case when r.cl >= time '23:59' then (r.d + 1)::timestamp     -- 23:59 is midnight (the 24/7 rows)
+                when r.cl <= r.o then (r.d + 1) + r.cl                  -- past midnight: the next morning
+                else r.d + r.cl end),
+         (select coalesce(b.timezone, 'America/New_York') from public.businesses b where b.id = p_business))) i;
 $$;
 
 -- ---- replaced: public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)
