@@ -79,6 +79,12 @@ assert r['discount_minor']==2390 and r['amount_minor']==21510 and r['applied']==
 [ "$(page 5 "{}" "->> 'payments'")" = off ] && ok "the page says payments are off" || bad "payments"
 [ "$(as 4 "select public.zella_business_pricing_summary('$BF')")" = permission ] && ok "the summary is server only" || bad "summary grant"
 
+# a price list minute rate that isn't whole cents is saved as no rate (the evaluator's rule), so that plan doesn't differ
+OVD=$("${P[@]}" -c "begin; alter table public.pricing_overage disable trigger zella_pricing_immutable;
+  update public.pricing_overage set unit_price_millicents = 40500 where catalog_version = 'v11' and plan_code = 'plan_core' and resource = 'minutes';
+  select array_to_string(public.zella_plan_catalog_differences(jsonb_populate_record(b, '{\"overage_cents_per_minute\": null}')), ',') || '|'
+    from public.business_plans b where b.business_id = '$BA' order by b.version desc limit 1; rollback;" 2>&1 | grep '|')
+[ "$OVD" = "|" ] && ok "a 40.5 cent minute rate: a Core plan saved with no rate doesn't differ on overage" || bad "overage whole cents: '$OVD'"
 # ---- offers page
 op() { as "$1" "select public.zella_admin_offers_page('${2:-{\}}'::jsonb) $3"; }
 [ "$(op 5 "" "->> 'payments'")" = off ] && [ "$(op 5 "" "-> 'capabilities' ? 'billing'")" = t ] && ok "offers_page: payments switch and capabilities (as zella_offers_list gave)" || bad "offers top"
@@ -86,7 +92,8 @@ op() { as "$1" "select public.zella_admin_offers_page('${2:-{\}}'::jsonb) $3"; }
 [ "$(op 5 "" "#>> '{claims}'")" = '{"total": 1, "pending": 1, "applied_to_charge": 0, "waiting_for_approval": 0}' ] && ok "claim totals: 1 pending, 0 applied to a charge" || bad "claims: $(op 5 "" "#>> '{claims}'")"
 [ "$(op 5 '{"status": "active"}' "#>> '{rows,0,charges}'")" = '{"applied": 0, "not_applied": 1, "confirmed_unverified": 0, "waiting_for_approval": 0}' ] \
   && ok "per offer: the claim is recorded, not applied to a charge" || bad "charges: $(op 5 '{"status": "active"}' "#>> '{rows,0,charges}'")"
-[ "$(op 5 '{"status": "draft"}' "#>> '{rows,0,problems}'")" != "[]" ] && ok "a draft offer lists its problems" || bad "problems"
+PR=$(op 5 '{"status": "draft"}' "#> '{rows,0,problems}'")
+echo "$PR" | jq -e 'type == "array" and length > 0' > /dev/null 2>&1 && ok "a draft offer lists its problems (a nonempty array)" || bad "problems: $PR"
 q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, terms)
    select '$OF', '$BX', 'pending', 'admin', 'read-bulk-' || g, '{}' from generate_series(1, 1500) g" > /dev/null
 [ "$(op 5 "" "#>> '{claims,pending}'")" = 1501 ] && [ "$(op 5 "" "#> '{claims,pending}'" | grep -c '^1501$')" = 1 ] && ok "thousands of claims count exactly, as whole numbers" || bad "bulk claims"
@@ -104,10 +111,12 @@ q "insert into public.businesses (name, onboarding_status) select 'Scale Co ' ||
 q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations,
    languages, idempotency_key, values_hash, catalog_version) select id, 1, 'core', 'monthly', 23900, 19900, 200, 400, 1000, 2, 1, 1, array['en'], 'scale-' || id, 'h', 'v11'
    from public.businesses where name like 'Scale Co %'" > /dev/null
-t0=$(date +%s%N); "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}5', 'role', 'authenticated', 'aal', 'aal2')::text, true);
-  set local role authenticated; select public.zella_admin_business_pricing_page('{\"size\": 100}') ->> 'total'; commit;" > /dev/null
+t0=$(date +%s%N); SC=$("${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}5', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated; select (r ->> 'total') || ':' || jsonb_array_length(r -> 'rows') from (select public.zella_admin_business_pricing_page('{\"size\": 100}') r) x; commit;" 2>&1 | grep -v '^{"sub"' | grep .)
 ms=$(( ($(date +%s%N) - t0) / 1000000 ))
-[ "$ms" -lt 1000 ] && ok "608 businesses: one page of 100 with exact totals in ${ms} ms (budget 1000)" || bad "slow: ${ms} ms"
+EXPT=$(q "select count(*) from public.businesses")
+[ "$SC" = "$EXPT:100" ] && [ "$EXPT" -ge 608 ] || bad "scale page: $SC (expected $EXPT:100)"
+[ "$SC" = "$EXPT:100" ] && [ "$ms" -lt 1000 ] && ok "608 businesses: one page of 100 with exact totals in ${ms} ms (budget 1000)" || bad "slow: ${ms} ms"
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

@@ -92,7 +92,10 @@ begin
   if b.minutes is distinct from (lim ->> 'minutes')::int or b.texts is distinct from (lim ->> 'texts')::int or b.emails is distinct from (lim ->> 'emails')::int
      or b.team_seats is distinct from coalesce((lim ->> 'users')::int, 1000) or b.phone_numbers is distinct from (lim ->> 'phone_numbers_included')::int
      or b.locations is distinct from (lim ->> 'locations_included')::int then d := d || 'limits'::text; end if;
-  if v_ov is not null and b.overage_cents_per_minute is distinct from (v_ov / 1000)::int then d := d || 'overage'::text; end if;
+  -- the evaluator's whole-cent rule: a rate that isn't whole cents is saved as no rate, so compare against null then
+  if v_ov is not null and b.overage_cents_per_minute is distinct from (case when v_ov % 1000 = 0 then (v_ov / 1000)::int end) then
+    d := d || 'overage'::text;
+  end if;
   return d;
 end $$;
 

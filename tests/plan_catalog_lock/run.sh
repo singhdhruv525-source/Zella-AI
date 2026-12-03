@@ -42,6 +42,15 @@ AFTER=$(snap)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback restores the four functions, the column and the archive exactly (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+[[ "$BEFORE" =~ ^[0-9a-f]{32}$ && "$AFTER" =~ ^[0-9a-f]{32}$ ]] || bad "snapshot failed: $BEFORE / $AFTER"
+# a Custom request committed while the rollback runs waits for it, and then blocks it: never dropped (DB-4)
+( "${P[@]}" -c "begin; insert into public.custom_plan_requests (business_id, plan_values, idempotency_key, values_hash, requested_by)
+    values ('$BA', '{}', 'race-custom-1', 'h', '${U}1'); select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
+q "select pg_sleep(1)" > /dev/null
+RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_DATA); wait $BG
+[ "$RACE" = 1 ] && [ "$(q "select count(*) from public.custom_plan_requests where idempotency_key = 'race-custom-1'")" = 1 ] \
+  && ok "a Custom request committed while the rollback runs blocks it (table lock); the request is kept" || bad "rollback race: blocked=$RACE"
+q "delete from public.custom_plan_requests where idempotency_key = 'race-custom-1'" > /dev/null
 
 # fake unit costs and a fake target so margins exist (SEC-4: obviously fake)
 q "insert into public.voice_pricing (provider, unit_cost, effective_from) values ('other', 0.05, now() - interval '1 day')" > /dev/null
@@ -85,6 +94,18 @@ REQ=$(q "select id from public.custom_plan_requests where business_id = '$BC' an
 [ "$(cust 1 "$BC" 260000 199900 c6)" = pending_approval ] && REQ2=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'") \
   && [ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ2', 'approve', null)")" = SECOND_PERSON_REQUIRED ] && ok "R1: the owner can't approve the owner's own Custom price" || bad "owner self custom"
 [ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ', 'decline', null)")" = NOT_PENDING ] && ok "a decided request can't be decided again" || bad "re-decide"
+# lock order: a decision waits for the business's plan lock before it locks the request, as a save does, so a save that
+# withdraws the request meanwhile never deadlocks with it
+[ "$(cust 3 "$BC" 270000 199900 c7)" = pending_approval ] || bad "lock order setup"
+REQ3=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'")
+LO=$(mktemp)
+( "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || '$BC', 0)); select pg_sleep(2);
+    update public.custom_plan_requests set status = 'withdrawn', note = 'A newer Custom price was asked for' where id = '$REQ3'; commit;" > "$LO" 2>&1 ) & BG=$!
+q "select pg_sleep(0.5)" > /dev/null
+DEC=$(as 1 "select public.zella_admin_custom_plan_decide('$REQ3', 'approve', 'Fake: agreed') ->> 'status'"); wait $BG
+DL=$(grep -c deadlock "$LO"); rm -f "$LO"
+[ "$DL" = 0 ] && [ "$DEC" = NOT_PENDING ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ3'")" = withdrawn ] \
+  && ok "a decision waits for a save holding the plan lock, then sees the request withdrawn (NOT_PENDING); no deadlock" || bad "lock order: deadlocks=$DL decide=$DEC"
 
 # ---- O3: costs and margins for the owner only, after the discount
 EV="{\"tier\": \"core\", $base}"
@@ -99,7 +120,18 @@ q "update public.platform_settings set value = value || '{\"target_margin_percen
 [ "$(as 1 "select public.zella_plan_evaluate('$EV') #>> '{estimate,target_margin_percent}'")" = 42 ] && ok "the target is the owner's platform setting" || bad "target setting"
 [ "$(as 3 "select (public.zella_admin_plan_get('$BA') -> 'settings') ? 'target_margin_percent'")" = f ] && [ "$(as 3 "select public.zella_admin_plan_get('$BA') #>> '{plan,estimate}'")" = "" ] \
   && ok "the plan step's read gives a billing admin no target or estimate" || bad "plan_get billing"
-[ "$(as 1 "select (public.zella_admin_plan_get('$BA') -> 'plan') ? 'estimate'")" = t ] && ok "the owner gets the estimate" || bad "plan_get owner"
+VOICE="(select sum(unit_cost) * 100 from (select distinct on (provider) unit_cost from public.voice_pricing where component = 'per_minute' and currency = 'USD'
+         and effective_from <= now() order by provider, effective_from desc) x)"
+EXPC=$(q "select round($VOICE * b.minutes + b.texts * 1 + b.emails * 0 + b.phone_numbers * 100 + b.locations * 100) from public.business_plans b where b.business_id = '$BA' order by version desc limit 1")
+GOT=$(as 1 "select jsonb_typeof(public.zella_admin_plan_get('$BA') #> '{plan,estimate,monthly_cost_cents}') || ':' || (public.zella_admin_plan_get('$BA') #>> '{plan,estimate,monthly_cost_cents}')")
+[ -n "$EXPC" ] && [ "$GOT" = "number:$EXPC" ] && ok "the owner gets the estimate: a number, the seeded costs ($EXPC cents)" || bad "plan_get owner: $GOT vs $EXPC"
+# unit costs: a missing, text or negative cost is left out of the estimate and marks it incomplete; a valid 0 counts
+q "update public.platform_settings set value = jsonb_set(value, '{unit_costs}', '{\"sms_part\": \"abc\", \"email\": -1, \"phone_number_month\": 0}') where key = 'billing_rules'" > /dev/null
+UC=$(as 1 "select public.zella_plan_evaluate('$EV')")
+EXPV=$(q "select round($VOICE * 200)")
+[ "$(echo "$UC" | jq -c '[.estimate.monthly_cost_cents, .estimate.costs_complete, ([.warnings[] | select(.code == "costs_not_configured") | .detail[]] | sort)]')" = "[$EXPV,false,[\"email\",\"sms_part\",\"texting_registration_month\"]]" ] \
+  && ok "unit costs: missing, text or negative ones are left out (no error, no null total) and listed as not configured" || bad "unit costs: $(echo "$UC" | jq -c '[.estimate, .warnings]')"
+q "update public.platform_settings set value = jsonb_set(value, '{unit_costs}', '{\"sms_part\": 1, \"email\": 0, \"phone_number_month\": 100, \"texting_registration_month\": 100}') where key = 'billing_rules'" > /dev/null
 as 3 "select public.zella_admin_plan_discount_set('$BA', 1000, 'lock-disc-a1')" > /dev/null
 [ "$(as 1 "select public.zella_admin_plan_get('$BA') #>> '{plan,margin_after_discount,monthly_revenue_cents}'")" = 21510 ] \
   && ok "the owner's margin uses the fee after the discount in force" || bad "margin after discount: $(as 1 "select public.zella_admin_plan_get('$BA') -> 'plan'")"
@@ -112,6 +144,37 @@ as 3 "select public.zella_admin_plan_discount_set('$BA', 1000, 'lock-disc-a1')" 
 [ "$(save 4 "$BA" core "" x1)" = NOT_ALLOWED ] && ok "a business's own owner can't save a plan" || bad "member save"
 [ "$(as 4 "select public.zella_plan_evaluate_internal('$EV')")" = permission ] && ok "the full evaluate is server only" || bad "internal grant"
 [ "$(as 4 "select public.zella_admin_plan_get('$BB')")" = NOT_ALLOWED ] && ok "cross-business: a member can't read another business's plan" || bad "member read"
+
+# ---- a retry after a new price list is current: the same request answers duplicate, a different one still conflicts (BE-4)
+V12=$(mktemp); cat > "$V12" <<'SQL'
+begin;
+insert into public.pricing_catalog_versions select (jsonb_populate_record(null::public.pricing_catalog_versions, to_jsonb(v) || '{"version": "v99", "is_current": false}')).*
+  from public.pricing_catalog_versions v where version = 'v11';
+do $$ declare t text; begin
+  insert into public.pricing_plans select (jsonb_populate_record(null::public.pricing_plans, to_jsonb(x) || jsonb_build_object('catalog_version', 'v99')
+      || case when x.tier = 'core' then jsonb_build_object('monthly_price_cents', x.monthly_price_cents + 2000) else '{}'::jsonb end)).*
+    from public.pricing_plans x where catalog_version = 'v11';
+  foreach t in array array['pricing_plan_limits', 'pricing_overage', 'pricing_addons', 'pricing_addon_plans', 'pricing_automation_packs',
+                           'pricing_automation_pack_plans', 'pricing_automations'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('insert into public.%1$I select (jsonb_populate_record(null::public.%1$I, to_jsonb(x) || %2$L::jsonb)).* from public.%1$I x where catalog_version = %3$L',
+                     t, '{"catalog_version": "v99"}', 'v11');
+    end if;
+  end loop;
+end $$;
+update public.pricing_catalog_versions set is_current = false where version = 'v11';
+update public.pricing_catalog_versions set is_current = true where version = 'v99';
+commit;
+SQL
+"${P[@]}" -f "$V12" > /dev/null 2>&1 || bad "a test price list v99 could not be made current: $("${P[@]}" -f "$V12" 2>&1 | grep -m1 ERROR)"
+rm -f "$V12"
+[ "$(save 3 "$BA" core "" a1)" = duplicate ] && ok "a Core retry with the same request after a new price list: duplicate, not a conflict" || bad "retry a1: $(save 3 "$BA" core "" a1)"
+[ "$(save 3 "$BA" core ', "price_cents": 23900, "minutes": 200' a5)" = duplicate ] && ok "a retry that sent the old list price: duplicate, not PRICE_LOCKED" || bad "retry a5: $(save 3 "$BA" core ', "price_cents": 23900, "minutes": 200' a5)"
+[ "$(q "select monthly_price_cents from public.pricing_plans p join public.pricing_catalog_versions v on v.version = p.catalog_version and v.is_current where tier = 'core'")" = 25900 ] \
+  && [ "$(save 3 "$BA" core ', "minutes": 200' a1)" = IDEMPOTENCY_CONFLICT ] && ok "the same key with a different request still conflicts" || bad "retry conflict"
+[ "$(cust 3 "$BC" 300000 199900 c2)" = duplicate ] && ok "a Custom retry after a new price list: duplicate" || bad "custom retry: $(cust 3 "$BC" 300000 199900 c2)"
+q "begin; update public.pricing_catalog_versions set is_current = false where version = 'v99';
+   update public.pricing_catalog_versions set is_current = true where version = 'v11'; commit;" > /dev/null 2>&1 || bad "v11 could not be made current again"
 
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(row "$BA" | cut -d: -f11)" = v11 ] \
   && ok "the rollback refuses while plan versions record their price list version" || bad "rollback with data: $out"

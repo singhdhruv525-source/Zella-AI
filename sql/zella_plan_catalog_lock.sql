@@ -43,7 +43,7 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": ["0790d268193e351f5b651d22abc42d9d", "5600b52b78fae899728f2b7ec97b22d8"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "3aae0e706ec9f083ec64ec4fa6b59666"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "e06592d3128827673dc76ffe05ceee9d"],
     "public.zella_admin_plan_get(uuid)": ["27b42308c30f31f7cdf36980bc6c39b4", "65dfb563dfdadd48cdd2caef27e589e2"],
     "public.zella_billing_settings()": ["74ec2b0d21ed49411990429d5c9b6179", "6888ccdac714dde962f213c4f6aacf4a"]
   }';
@@ -69,6 +69,9 @@ end $$;
 -- 1. the price list version each new plan version was priced from
 alter table public.business_plans add column if not exists catalog_version text references public.pricing_catalog_versions (version);
 create index if not exists business_plans_catalog_version_idx on public.business_plans (catalog_version) where catalog_version is not null;
+-- the fingerprint of the save request that made a plan version (the values sent, before the catalog fills them), so a
+-- retry after a new price list is current still answers duplicate (BE-4); null for history saved before this file
+alter table public.business_plans add column if not exists request_hash text;
 
 -- 2. billing rules: the target margin comes only from the owner's platform setting (no number kept here)
 CREATE OR REPLACE FUNCTION public.zella_billing_settings()
@@ -102,7 +105,7 @@ create or replace function public.zella_plan_evaluate_internal(p_values jsonb) r
 language plpgsql stable security definer set search_path = public as $$
 declare s jsonb := public.zella_billing_settings(); c jsonb; e text[] := '{}'; w jsonb := '[]'; v jsonb := '{}'; k text;
         v_voice numeric; v_cost numeric := 0; v_rev numeric; v_fee numeric; v_margin numeric; v_missing text[] := '{}'; v_lang jsonb;
-        cv text; pp public.pricing_plans; lim jsonb; cat jsonb := '{}'; v_locked text[] := '{}'; v_below text[] := '{}'; v_bp int; v_ov bigint;
+        cv text; pp public.pricing_plans; lim jsonb; cat jsonb := '{}'; v_locked text[] := '{}'; v_below text[] := '{}'; v_bp int; v_ov bigint; v_unit numeric;
 begin
   if p_values is null or jsonb_typeof(p_values) <> 'object' then return jsonb_build_object('ok', false, 'errors', jsonb_build_array('values')); end if;
   c := s -> 'unit_costs';
@@ -188,14 +191,17 @@ begin
     select distinct on (provider) unit_cost from public.voice_pricing where component = 'per_minute' and currency = 'USD' and effective_from <= now()
      order by provider, effective_from desc) x;
   if v_voice is null then v_missing := v_missing || 'voice_minute'::text; else v_cost := v_cost + v_voice * (v ->> 'minutes')::numeric; end if;
+  -- each unit cost counts only when it is a number of at least 0 (0 included); a missing, text or negative one is left
+  -- out, never cast or added, and makes the estimate incomplete
   foreach k in array array['sms_part', 'email', 'phone_number_month', 'texting_registration_month'] loop
-    if coalesce(jsonb_typeof(c -> k), '') <> 'number' or (c ->> k)::numeric < 0 then v_missing := v_missing || k; end if;
+    v_unit := case when jsonb_typeof(c -> k) = 'number' and (c ->> k) ~ '^[0-9.eE+-]+$' then (c ->> k)::numeric end;
+    if v_unit is not null and v_unit >= 0 then
+      v_cost := v_cost + v_unit * (v ->> case k when 'sms_part' then 'texts' when 'email' then 'emails'
+                                                             when 'phone_number_month' then 'phone_numbers' else 'locations' end)::numeric;
+    else
+      v_missing := v_missing || k;
+    end if;
   end loop;
-  v_cost := v_cost
-    + coalesce((c ->> 'sms_part')::numeric * (v ->> 'texts')::numeric, 0) * (jsonb_typeof(c -> 'sms_part') = 'number')::int
-    + coalesce((c ->> 'email')::numeric * (v ->> 'emails')::numeric, 0) * (jsonb_typeof(c -> 'email') = 'number')::int
-    + coalesce((c ->> 'phone_number_month')::numeric * (v ->> 'phone_numbers')::numeric, 0) * (jsonb_typeof(c -> 'phone_number_month') = 'number')::int
-    + coalesce((c ->> 'texting_registration_month')::numeric * (v ->> 'locations')::numeric, 0) * (jsonb_typeof(c -> 'texting_registration_month') = 'number')::int;
   -- O3: revenue is the plan fee after the discount, when one is given (integer cents, the one rounding rule)
   v_fee := coalesce(public.zella_plan_fee_after_discount((v ->> 'price_cents')::bigint, v_bp), (v ->> 'price_cents')::bigint);
   v_rev := case when v ->> 'billing_interval' = 'yearly' then v_fee / 12 else v_fee end;
@@ -251,6 +257,7 @@ create table if not exists public.custom_plan_requests (
   estimate jsonb not null default '{}',          -- costs: shown to the owner only
   idempotency_key text not null check (length(idempotency_key) between 8 and 100),
   values_hash text not null,
+  request_hash text,                              -- the save request's fingerprint, as on business_plans
   requested_by uuid not null,
   requested_at timestamptz not null default now(),
   status text not null default 'pending' check (status in ('pending', 'approved', 'declined', 'withdrawn')),
@@ -271,16 +278,19 @@ grant all on public.custom_plan_requests to service_role;
 -- BELOW_FROM_PRICE (the price list changed since the request).
 create or replace function public.zella_admin_custom_plan_decide(p_id uuid, p_decision text, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_uid uuid := auth.uid(); c public.custom_plan_requests; v_to text; r jsonb; v jsonb; v_new public.business_plans;
+declare v_uid uuid := auth.uid(); c public.custom_plan_requests; v_to text; r jsonb; v jsonb; v_new public.business_plans; v_biz uuid;
 begin
   if v_uid is null or public.zella_admin_role() is null then raise exception 'NOT_ALLOWED'; end if;
   if not public.zella_can_approve(v_uid) then raise exception 'APPROVER_ONLY'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   v_to := case p_decision when 'approve' then 'approved' when 'decline' then 'declined' end;
   if p_id is null or v_to is null or length(coalesce(p_note, '')) > 500 then raise exception 'INVALID_INPUT'; end if;
-  select * into c from public.custom_plan_requests where id = p_id for update;
+  -- the business's plan lock first, then the request row (the order a save takes them), so the two never deadlock
+  select business_id into v_biz from public.custom_plan_requests where id = p_id;
+  if v_biz is null then raise exception 'NOT_FOUND'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || v_biz::text, 0));
+  select * into c from public.custom_plan_requests where id = p_id and business_id = v_biz for update;
   if not found then raise exception 'NOT_FOUND'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || c.business_id::text, 0));
   if c.status <> 'pending' then raise exception 'NOT_PENDING'; end if;
   if c.requested_by = v_uid then raise exception 'SECOND_PERSON_REQUIRED'; end if;
   if v_to = 'approved' then
@@ -355,7 +365,7 @@ CREATE OR REPLACE FUNCTION public.zella_admin_plan_save(p_business_id uuid, p_va
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare r jsonb; v jsonb; w jsonb; x jsonb; v_hash text; prev public.business_plans; v_new public.business_plans; acks jsonb := '[]';
+declare r jsonb; v jsonb; w jsonb; x jsonb; v_hash text; prev public.business_plans; v_new public.business_plans; acks jsonb := '[]'; v_req text;
         v_owner boolean := public.zella_is_zella_owner(); cr public.custom_plan_requests;
         c_cost constant text[] := array['costs_not_configured', 'loss', 'below_target_margin', 'overage_below_cost'];
 begin
@@ -363,6 +373,20 @@ begin
   if p_idempotency_key is null or length(p_idempotency_key) not between 8 and 100 then raise exception 'BAD_IDEMPOTENCY_KEY'; end if;
   if not exists (select 1 from public.businesses where id = p_business_id) then raise exception 'NOT_FOUND'; end if;
   perform pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || p_business_id::text, 0));
+  -- a retry is recognized from the request itself, before the current price list fills or checks it: the same request
+  -- answers duplicate even after a new price list is current; a different one with the same key conflicts (BE-4)
+  v_req := md5('plan_save:' || coalesce((p_values - 'discount_bp')::text, ''));
+  select * into prev from public.business_plans where business_id = p_business_id and idempotency_key = p_idempotency_key;
+  if prev.request_hash is not null then
+    if prev.request_hash <> v_req then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
+    return jsonb_build_object('result', 'duplicate', 'plan_id', prev.id, 'version', prev.version);
+  end if;
+  select * into cr from public.custom_plan_requests where business_id = p_business_id and idempotency_key = p_idempotency_key;
+  if cr.request_hash is not null then
+    if cr.request_hash <> v_req then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
+    return jsonb_build_object('result', 'duplicate', 'request_id', cr.id, 'status', cr.status);
+  end if;
+  prev := null; cr := null;
   -- O4 (zella_plan_catalog_lock): base and pro are retired; Custom is priced by the owner (saving it is the approval)
   if coalesce(p_values ->> 'tier', '') in ('base', 'pro') then raise exception 'TIER_RETIRED'; end if;
   r := public.zella_plan_evaluate_internal(p_values - 'discount_bp');
@@ -394,8 +418,8 @@ begin
     end if;
     update public.custom_plan_requests set status = 'withdrawn', note = 'A newer Custom price was asked for'
      where business_id = p_business_id and status = 'pending';
-    insert into public.custom_plan_requests (business_id, plan_values, acknowledged_warnings, estimate, idempotency_key, values_hash, requested_by)
-    values (p_business_id, v, acks, r -> 'estimate', p_idempotency_key, v_hash, auth.uid()) returning * into cr;
+    insert into public.custom_plan_requests (business_id, plan_values, acknowledged_warnings, estimate, idempotency_key, values_hash, request_hash, requested_by)
+    values (p_business_id, v, acks, r -> 'estimate', p_idempotency_key, v_hash, v_req, auth.uid()) returning * into cr;
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
     values (p_business_id, auth.uid(), 'billing.custom_plan_requested', 'custom_plan_request', cr.id,
             jsonb_build_object('values', v, 'acknowledged_warnings', (select coalesce(jsonb_agg(a ->> 'code'), '[]'::jsonb) from jsonb_array_elements(acks) a)));
@@ -406,12 +430,12 @@ begin
   end if;
   insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails,
       team_seats, phone_numbers, locations, languages, trial_enabled, overage_cents_per_minute, contact_limits, estimate, acknowledged_warnings, idempotency_key,
-      values_hash, created_by, catalog_version)
+      values_hash, created_by, catalog_version, request_hash)
   values (p_business_id, coalesce((select max(version) from public.business_plans where business_id = p_business_id), 0) + 1,
       v ->> 'tier', v ->> 'billing_interval', (v ->> 'price_cents')::bigint, (v ->> 'setup_fee_cents')::bigint, (v ->> 'minutes')::int,
       (v ->> 'texts')::int, (v ->> 'emails')::int, (v ->> 'team_seats')::int, (v ->> 'phone_numbers')::int, (v ->> 'locations')::int,
       array(select jsonb_array_elements_text(v -> 'languages')), (v ->> 'trial_enabled')::boolean, (v ->> 'overage_cents_per_minute')::int, v -> 'contact_limits', r -> 'estimate',
-      acks, p_idempotency_key, v_hash, auth.uid(), v ->> 'catalog_version')
+      acks, p_idempotency_key, v_hash, auth.uid(), v ->> 'catalog_version', v_req)
   returning * into v_new;
   -- the audit row keeps the plan, never its cost or margin (O3: audit readers aren't all the owner)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
@@ -468,7 +492,7 @@ do $$
 declare s text;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": "5600b52b78fae899728f2b7ec97b22d8",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "3aae0e706ec9f083ec64ec4fa6b59666",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "e06592d3128827673dc76ffe05ceee9d",
     "public.zella_admin_plan_get(uuid)": "65dfb563dfdadd48cdd2caef27e589e2",
     "public.zella_billing_settings()": "6888ccdac714dde962f213c4f6aacf4a"
   }';
