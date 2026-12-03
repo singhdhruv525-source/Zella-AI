@@ -48,6 +48,20 @@ fi
 v=$(srv "select (j ->> 'switch_on') || '/' || jsonb_array_length(j -> 'calls') || '/' || (j -> 'calls' -> 0 ->> 'to') from public.zella_setup_test_calls('${U}5', '$S') j")
 [ "$v" = "true/5/…0100" ] && ok "a read only admin sees the list, numbers masked" || bad "list: $v"
 [ "$(srv "select jsonb_array_length(public.zella_setup_test_calls('${U}5', '$A') -> 'calls')")" = "0" ] && ok "another business's list is empty" || bad "list other"
+# moving a number to another business (sql/zella_number_moves.sql) is never blocked by setup history, and the history
+# stays with the business that asked (TEN-1, TEN-5): one number with a test call behind it, one without
+"${P[@]}" -f "$REPO/sql/zella_number_moves.sql" > /dev/null 2>&1 || bad "number moves file: $("${P[@]}" -f "$REPO/sql/zella_number_moves.sql" 2>&1 | grep -m1 ERROR)"
+mv_num() { local m; m=$(srv "select public.zella_number_move_prepare('${U}3', '$1', '$2', 'Owner agreed by email, ticket 1001', now() - interval '1 hour', 'Business changed hands') ->> 'id'")
+  srv "select public.zella_number_move_decide('${U}2', '$m', true, 'Consent checked')" > /dev/null
+  q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$m'" > /dev/null
+  srv "select public.zella_number_move_complete('${U}1', '$m') ->> 'number_status'"; }
+[ "$(q "select count(*) from public.setup_test_calls where business_id = '$S' and own_zella_number")" = "1" ] && ok "Setup's own number has a test call behind it" || bad "own number row"
+[ "$(mv_num "$NS" "$A")" = "paused" ] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NS'")" = "$A" ] \
+  && ok "a number with a setup test call behind it moves to another business" || bad "move with history"
+[ "$(q "select count(*) from public.setup_test_calls where business_id = '$S'")/$(q "select count(*) from public.setup_test_calls where business_id = '$A'")" = "5/0" ] \
+  && ok "its setup test calls stay with the business that asked, none go with the number" || bad "history moved"
+[ "$(srv "select jsonb_array_length(public.zella_setup_test_calls('${U}5', '$A') -> 'calls')")" = "0" ] && ok "the new owner of the number sees none of them" || bad "new owner list"
+[ "$(mv_num "$NB" "$C")" = "paused" ] && ok "a number with no setup test call moves too" || bad "move without history"
 [ "$(srv "insert into public.setup_test_calls (business_id, destination, mode, reason, requested_by) values ('$S', '+15125550100', 'requested', 'sneak', '${U}3')" | grep -c 'permission denied')" = "1" ] \
   && ok "the server key can't write the table directly" || bad "direct write"
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_setup_test_call_request(uuid,uuid,uuid,text)', 'execute')::text || has_function_privilege('anon', 'public.zella_setup_test_calls(uuid,uuid)', 'execute')::text")" = "falsefalse" ] \

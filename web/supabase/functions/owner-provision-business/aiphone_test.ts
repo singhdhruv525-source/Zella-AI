@@ -55,6 +55,10 @@ Deno.test("search passes only what was typed; a bad date is refused here", async
   await run(d, "call_search", { last4: "1234", reason: "Ticket 1", business: "" });
   assertEquals(d.calls[0][1], { p_actor: "signed-in-admin", p_business: null, p_last4: "1234", p_from: null, p_to: null, p_reason: "Ticket 1", p_limit: 50, p_offset: 0 });
   await assertRejects(() => run(db(), "call_search", { last4: "1234", reason: "Ticket 1", from: "not a date" }), InputError, "date");
+  // five digits are passed on whole, so the database refuses them (INVALID_SEARCH), never searches the first four
+  const d5 = db(() => ({ data: { total: 0, calls: [] } }));
+  await run(d5, "call_search", { last4: " 12345 ", reason: "Ticket 1" });
+  assertEquals(d5.calls[0][1].p_last4, "12345");
 });
 
 Deno.test("database refusals become words with their status", async () => {

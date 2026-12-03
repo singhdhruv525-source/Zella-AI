@@ -232,6 +232,7 @@ add Spanish, contact Zella Voice support." and a link to Help and support (built
 | Configuration versions: what each call actually received | Built |
 | Call recording | **Off** until legal review (D-13). Built, not deployed: a recording on or off policy per business (Settings, Legal, Policy configuration). The policy is off by default and refused on until a Zella Voice owner records legal approval and the caller disclosure line (both empty: pending legal review); withdrawing approval turns the policy off for every business; audited. The policy doesn't change live calls yet: the phone assistant doesn't read it, so Vapi's own settings still decide whether a call is recorded until a separately approved call path change |
 | AI call intelligence (topics, sentiment) | Built, off (`call_intel_live`) |
+| Platform AI change rollout (owner decisions AA4 and AP11): a change to a platform AI model setting is proposed (`ai.configure`), approved for one pilot by the owner or the partner (never the person who proposed it) only with a passing evaluation, tried on one live business outside the regulated industries, then on 5% of live businesses for 48 hours, held automatically when a regression is reported (also after the 48 hours, until the owner's second approval) and approved again by the owner or the partner for every business. Every step is audited; open rollouts are always listed first | **Partial**, built, not applied (`sql/zella_ai_rollouts.sql`; its hourly job is created off). States only: nothing applies a model to a receptionist, so no business is changed by any step. There is no evaluation runner, so no evaluation can pass and approval stays blocked (`NEEDS_PASSING_EVAL`). No regression monitor reports yet. Nothing is applied to the database or deployed |
 
 ### 7.4 Outbound calls
 
@@ -451,6 +452,15 @@ Platform roles use named permissions (`businesses.view/manage`, `telephony.manag
 `analytics.view`, `reports.view`). Only the Zella Voice owner manages platform admins. An admin alerts bell shows
 platform alerts live. The Growth page (prospects and demos, REQ-ADM-18) and its `growth.manage` permission come
 later, not before launch (owner, 16 Nov 2026).
+
+**Who approves (owner decisions AA1, AA2, AA12 to AA14, 2 Dec 2026):** only the Zella Voice owner and the owner's
+partner approve. The partner is one active platform admin who is not an owner, named or cleared only by the owner with
+a reason. Switching a live switch on, or returning a business to full service, needs both of them: one asks and the
+other approves, and when another admin asks, both approve. A yes counts only while the person still holds the role they
+gave it in (a partner replaced or named again says yes again). Switching off is the owner or the partner alone; other
+admins ask to stop, which raises an urgent alert for both. **Built, not applied** (`sql/zella_platform_approvers.sql`
+and the server actions in `owner-provision-business`); the admin screens for naming the partner and asking to stop are
+not built yet.
 
 **Weekly platform report** (Settings, Reports, Reporting configuration; `reports.view`, which the
 Zella Voice owner and super admins have; a restricted role only when the owner grants it): one summary of the whole

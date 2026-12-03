@@ -16,11 +16,15 @@
 --      not in a sensitive industry (zella_sensitive_industry). zella_ai_rollout_widen(actor, id): from pilot to canary,
 --      5% for 48 hours (canary_until).
 --   5. zella_ai_rollout_report(id, regression, detail): server only, for the future monitor: a regression during the
---      pilot or the canary holds the rollout (held) with an urgent platform alert. zella_ai_rollouts_tick(): a canary
+--      pilot, the canary or while it waits for the owner's second approval (a late report after the tick) holds the
+--      rollout (held) with an urgent platform alert. zella_ai_rollouts_tick(): a canary
 --      past its 48 hours without a hold moves to awaiting_owner and alerts the owner and the partner. The pg_cron job
 --      zella_ai_rollouts_tick, hourly, created switched OFF.
---   6. zella_ai_rollout_cancel(actor, id, reason): the proposer, the owner or the partner, before approved_all.
---      zella_ai_rollouts(actor): the list (businesses.view) with what this admin may do next.
+--   6. zella_ai_rollout_cancel(actor, id, reason): the proposer, the owner or the partner, before approved_all (no actor:
+--      NOT_ALLOWED).
+--      zella_ai_rollouts(actor): the list (businesses.view) with what this admin may do next (approve, choose the pilot,
+--      widen, cancel): every open rollout first
+--      (at most one per setting), then the latest 50 closed ones.
 -- Every step is audited (ai.rollout_*). Who can do what after it: ai.configure proposes and moves pilot and canary; the
 -- owner or the partner approve twice. Every function here is new: absent or exactly this file's version, otherwise
 -- VERSION_MISMATCH. Needs sql/zella_ai_model_gate.sql and sql/zella_platform_approvers.sql. Safe to run twice.
@@ -36,10 +40,10 @@ declare
     "public.zella_ai_rollout_reject(uuid,uuid,text)": "b0bc6bb14d2f8386ad1fa2a0a004eb37",
     "public.zella_ai_rollout_pilot(uuid,uuid,uuid)": "099b06186803797c1a423125031facb6",
     "public.zella_ai_rollout_widen(uuid,uuid)": "4e457db3395a7d7a6132dfd381100254",
-    "public.zella_ai_rollout_report(uuid,boolean,text)": "66385d24bd8b8399d71521ed0fcd2da3",
+    "public.zella_ai_rollout_report(uuid,boolean,text)": "63bb661cf6439be54c22197ab46863c0",
     "public.zella_ai_rollouts_tick()": "6ee7822e9c3f2e36accea434e6c62222",
-    "public.zella_ai_rollout_cancel(uuid,uuid,text)": "3dcdf1179200beca241874abdee18992",
-    "public.zella_ai_rollouts(uuid)": "c84c21ae6d7ba001b9d05621de539b6e"
+    "public.zella_ai_rollout_cancel(uuid,uuid,text)": "a0bab41b4a1841f8f95405c7e3689b09",
+    "public.zella_ai_rollouts(uuid)": "c57277fc9b851dc51207d380fe2f7be3"
   }';
 begin
   if to_regclass('public.ai_model_eval_runs') is null or to_regclass('public.ai_model_choices') is null
@@ -190,7 +194,7 @@ begin
   if p_regression is null then raise exception 'INVALID_RESULT'; end if;
   select * into r from public.ai_change_rollouts where id = p_id for update;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
-  if r.status not in ('pilot', 'canary') or not p_regression then return r.status; end if;
+  if r.status not in ('pilot', 'canary', 'awaiting_owner') or not p_regression then return r.status; end if;
   update public.ai_change_rollouts set status = 'held', hold_reason = left(coalesce(nullif(btrim(p_detail), ''), 'Regression reported'), 500), held_at = now(), updated_at = now()
    where id = r.id returning * into r;
   perform public.zella_platform_alert('ai_rollout_held', 'A platform AI change was held automatically', r.hold_reason, 'urgent', null, r.id::text,
@@ -218,6 +222,7 @@ create or replace function public.zella_ai_rollout_cancel(p_actor uuid, p_id uui
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.ai_change_rollouts; v_reason text;
 begin
+  if p_actor is null then raise exception 'NOT_ALLOWED'; end if;   -- fails closed: with no actor the check below would be null
   select * into r from public.ai_change_rollouts where id = p_id for update;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
   if r.proposed_by <> p_actor and not public.zella_platform_is_approver(p_actor) then raise exception 'NOT_ALLOWED'; end if;
@@ -245,8 +250,14 @@ begin
         'closed_reason', r.closed_reason,
         'can_approve', v_approver and r.proposed_by <> p_actor and r.status in ('proposed', 'awaiting_owner'),
         'can_choose_pilot', (v_ai or v_approver) and r.status = 'approved_for_pilot',
-        'can_widen', (v_ai or v_approver) and r.status = 'pilot') order by r.created_at desc)
-      from (select * from public.ai_change_rollouts order by created_at desc limit 50) r), '[]'::jsonb));
+        'can_widen', (v_ai or v_approver) and r.status = 'pilot',
+        'can_cancel', r.open and (r.proposed_by = p_actor or v_approver)) order by r.open desc, r.created_at desc)
+      from (select x.*, true as open from public.ai_change_rollouts x
+             where x.status in ('proposed', 'approved_for_pilot', 'pilot', 'canary', 'held', 'awaiting_owner')
+            union all
+            (select x.*, false from public.ai_change_rollouts x
+              where x.status not in ('proposed', 'approved_for_pilot', 'pilot', 'canary', 'held', 'awaiting_owner')
+              order by x.created_at desc limit 50)) r), '[]'::jsonb));
 end $$;
 
 revoke all on function public.zella_ai_rollout_propose(uuid, text, text, text), public.zella_ai_rollout_approve(uuid, uuid, text),
@@ -259,12 +270,15 @@ grant execute on function public.zella_ai_rollout_propose(uuid, text, text, text
   public.zella_ai_rollouts(uuid) to service_role;
 
 do $$ declare v_id bigint; begin
-  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_ai_rollouts_tick') then
-    v_id := cron.schedule('zella_ai_rollouts_tick', '43 * * * *', 'select public.zella_ai_rollouts_tick()');
-    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-      perform cron.alter_job(job_id := v_id, active := false);
-    else
-      update cron.job set active = false where jobid = v_id;
+  -- two steps: cron.job is only named once the cron schema is known to exist (a database without pg_cron skips this)
+  if to_regnamespace('cron') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_ai_rollouts_tick') then
+      v_id := cron.schedule('zella_ai_rollouts_tick', '43 * * * *', 'select public.zella_ai_rollouts_tick()');
+      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+        perform cron.alter_job(job_id := v_id, active := false);
+      else
+        update cron.job set active = false where jobid = v_id;
+      end if;
     end if;
   end if;
 end $$;

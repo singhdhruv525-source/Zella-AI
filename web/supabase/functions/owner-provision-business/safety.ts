@@ -30,7 +30,7 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
   live_switch_cancel: "businesses.view",
   live_switch_ask_stop: "businesses.view",
   live_switch_stop_dismiss: "businesses.view",
-  platform_approvers: "businesses.view",
+  platform_approvers: "security.view",
   platform_partner_set: "admins.manage",
   ai_models: "businesses.view",
   ai_model_request: "ai.configure",
@@ -38,6 +38,17 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
   ai_model_cancel: "businesses.view",
   ai_model_choice_add: "ai.configure",
 };
+
+// Actions whose database function also admits the owner and the partner, whatever their role's permissions
+// (zella_platform_approvers: security.view, or an approver). For these, when the role lacks the permission, index.ts
+// asks the database whether the signed in admin is the owner or the partner, so the two checks admit the same people.
+export const APPROVER_ACTIONS = ["platform_approvers"];
+
+export async function approverMayAct(admin: SupabaseClient, action: string, userId: string): Promise<boolean> {
+  if (!APPROVER_ACTIONS.includes(action)) return false;
+  const { data, error } = await admin.rpc("zella_platform_is_approver", { p_user: userId });
+  return !error && data === true;   // fails closed, also before sql/zella_platform_approvers.sql is applied
+}
 
 // What the admin types to confirm. The database checks it too.
 export const OFF_WORD = "OFF";
@@ -75,6 +86,7 @@ export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   ALREADY_LISTED: ["That value is already on the list.", 409],
   NOT_IN_ALLOWED_LIST: ["Choose a value from the allowed list.", 400],
   NEEDS_PASSING_EVAL: ["Needs a passing evaluation. There is no recorded passing evaluation run for this value, so nothing was changed.", 409],
+  NOT_INSTALLED: ["This isn't installed on the database right now, so nothing was changed.", 503],
   NOT_FOUND: ["Not found.", 404],
 };
 
