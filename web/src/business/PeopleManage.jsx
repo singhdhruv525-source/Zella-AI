@@ -7,7 +7,7 @@ import { Pill } from "../OwnerOverview";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { INVITE_ROLES, ROLE_HELP, changeWords, inviteOutcome, lastActiveOwner, limitLine, roleChoices, roleWord } from "./manage";
+import { INVITE_ROLES, ROLE_HELP, changeWords, inviteOutcome, lastActiveOwner, limitLine, roleAnswer, roleChoices, roleWord } from "./manage";
 import { Card } from "./shared";
 
 const emailOk = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
@@ -24,8 +24,10 @@ export function RoleDialog({ member, members, businessId, platformRole, onClose,
       body={`Now: ${roleWord(member.role)}. Choose the new role, then confirm it.`}
       reason={{ min: 5, max: 300, label: "The business's request" }} ready={Boolean(role) && confirmed}
       sayError={(err) => { if (err?.code === "STALE") onStale?.(); return changeWords(err); }}
-      onRun={(reason) => callOwnerFunction("member_role_set", { businessId, userId: member.user_id, role, expectedRole: member.role, reason })}
-      onDone={(r) => onDone({ tone: "ok", text: `${who}'s role changed from ${roleWord(r?.before ?? member.role)} to ${roleWord(r?.role ?? role)}.` })}
+      // success only from the server's own answer for this member and this role; anything else stays in the dialog
+      onRun={async (reason) => roleAnswer(await callOwnerFunction("member_role_set", { businessId, userId: member.user_id, role, expectedRole: member.role, reason }),
+        { userId: member.user_id, role, expected: member.role })}
+      onDone={(r) => onDone({ tone: "ok", text: `${who}'s role changed from ${roleWord(r.before)} to ${roleWord(r.role)}.` })}
       onClose={onClose}>
       {last && <p className="ic-warning">This is the business's only active owner. A business must keep one, so make someone else owner first.</p>}
       {platformRole !== "zella_owner" && <p className="op-muted bd-hint">Only a Zella Voice owner can make or remove an owner.</p>}

@@ -35,7 +35,8 @@ the fields below. The sequence:
 | `NOT_INSTALLED` | 503 | The database update isn't applied yet. |
 
 **Reasons.** Every change except `number_assign` needs `reason`: the business's request, 5 to 300 characters
-(`REASON_REQUIRED`). `plan_change_start` allows up to 500. The audit row keeps the reason.
+(`REASON_REQUIRED`). `plan_change_start` allows up to 500. The audit row keeps the reason. The edge function passes
+the trimmed reason whole; it never shortens it, so a reason that is too long is refused by the database, never cut.
 
 ## 1. Numbers
 
@@ -86,6 +87,10 @@ Answer:
   set (`connected`) and `number_orders_enabled` on (`enabled`). When it is false, show `ordering.message` and say
   "Requested", never "Ordered" or "Bought".
 - `order.ordering_enabled` comes from the database (after `sql/zella_number_order_requests_off.sql`).
+- The business page's Add a number dialog takes the number typed with its country code, so a request needs no
+  provider search; the area code search (`number_search`) is optional and needs ordering on. A success is shown only
+  for an answer with `order.id`, `order.repeated` and `ordering.live`; anything else says it isn't known whether the
+  request was recorded, and the dialog stays open with the same key.
 - Approving with `number_order_decide` while ordering is off is refused (409, "Number orders are switched off...").
   The database also refuses to place an order while the switch is off (`ORDERS_OFF`).
 
@@ -117,6 +122,10 @@ Answer:
   `transferReason` is given.
   - Show the other business's name. Warn that its calls start coming to this business at once.
   - Ask for the transfer reason, then send it.
+  - Every screen that calls `number_assign` does this: the business page's Move a number, and the admin number dialogs
+    (Settings > Phone number management, Voice & numbers > Numbers; `web/src/admin/numberTransfer.js`). They show the
+    Transfer reason field when a reassign picks another business, when the number is listed under another business,
+    or after the server answers `TRANSFER_REASON_REQUIRED`.
   - The answer has `transferred: true`. Both businesses get a `telephony.number_transferred` audit row.
 
 Refusals:
@@ -271,7 +280,9 @@ Their writes to customers, appointments, records, tasks, callbacks, quotes, bloc
 with `READ_ONLY_NONPAYMENT` (the database error's message; HTTP 400 from PostgREST, `code` `P0001`, hint "This
 business is read only until its overdue payment is made."). Turning on an opt-out on a customer (`do_not_call`,
 `do_not_sms`, `do_not_email`, `do_not_contact`, email suppression) is always recorded. The AI receptionist and other
-server paths keep writing, so calls are still answered and booked. Zella Voice admins are not blocked. Paying ends
+server paths keep writing, so read only itself doesn't stop calls. A business paused for nonpayment
+(`paused_nonpayment`) is read only as well, and its service may be paused, so the billing card's Read only fact says
+only what members can do and never promises that calls are answered. Zella Voice admins are not blocked. Paying ends
 it at once. The business app should show, for `READ_ONLY_NONPAYMENT`: "Your account is read only until the overdue
 payment is made. Nothing was saved. Pay in Settings, Billing." A read for the business app's own banner isn't built
 yet (follow-up).
@@ -403,8 +414,11 @@ day you already have."
    Then `zella_number_order_requests_off.sql` (roll it back before `zella_number_orders_rollback.sql`).
    Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
    before the guard).
-2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`; the business
-   app's staff-invite behavior is unchanged.
+   Then `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
+   as off). Apply it before step 2: without it both senders answer `NOT_INSTALLED` and send nothing. Leave
+   `auth_invite_emails_live` off; switching it on is a separate owner decision.
+2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`. With the
+   switch off, both save the invitation and send no email.
 3. Deploy the web app with the new screens.
 
 Rollbacks: `sql/rollback/zella_admin_*_rollback.sql`. Roll the edge function back with the numbers rollback:

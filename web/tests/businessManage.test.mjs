@@ -361,3 +361,58 @@ test("invitation emails switched off: 'Invitation saved. No email was sent becau
   assert.match(access, /reason === "switch_off"/);
   assert.match(access, /Invitation saved\. No email was sent because invitation emails are switched off\./);
 });
+
+// review fixes (PR #169, review of 3 Dec 2026)
+test("a number request answer without an order is never 'Request sent'; a real answer, repeated or ordering off, is kept", async () => {
+  const { orderAnswer } = await import("../src/business/manage.js");
+  for (const bad of [{}, null, { order: {} }, { order: { id: "o1" } }, { order: { id: "o1", repeated: false } }, { order: [], ordering: { live: true } },
+    { order: { id: "o1", repeated: false }, ordering: {} }]) {
+    assert.throws(() => orderAnswer(bad), (e) => e.code === "UNREADABLE" && /isn't known whether the request was recorded/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  const off = { order: { id: "o1", status: "requested", repeated: false }, ordering: { live: false, enabled: false, connected: false } };
+  assert.equal(orderAnswer(off), off);
+  const again = { order: { id: "o1", status: "requested", repeated: true }, ordering: { live: true } };
+  assert.equal(orderAnswer(again), again);
+  const card = src("business/NumbersManage.jsx");
+  assert.match(card, /onRun=\{async \(reason\) => orderAnswer\(await callOwnerFunction\("number_order_request"/);
+});
+
+test("a number can be asked for without a provider search, so a request works while ordering is off", async () => {
+  const { numberToRequest } = await import("../src/business/manage.js");
+  assert.equal(numberToRequest(" +1 (555) 555-0100 "), "+15555550100");
+  for (const bad of ["", "5555550100", "+0555", "+1555abc0100", "+1234567"]) assert.equal(numberToRequest(bad), "", bad);
+  const card = src("business/NumbersManage.jsx");
+  // the number is typed or chosen from a search; the search stays optional
+  assert.match(card, /const e164 = numberToRequest\(number\)/);
+  assert.match(card, /Number, with its country code/);
+  assert.match(card, /onChange=\{\(e\) => setNumber\(e\.target\.value\)\}/);
+  assert.match(card, /ready=\{Boolean\(e164\) && typed\.trim\(\) === "REQUEST"\}/);
+});
+
+test("a role change is reported only from a complete answer for this member and this role", async () => {
+  const { roleAnswer } = await import("../src/business/manage.js");
+  const want = { userId: "u1", role: "manager", expected: "staff" };
+  for (const bad of [{}, null, { role: "manager" }, { user_id: "u1", role: "manager" }, { user_id: "u2", role: "manager", before: "staff" },
+    { user_id: "u1", role: "admin", before: "staff" }, { user_id: "u1", role: "manager", before: "viewer" }]) {
+    assert.throws(() => roleAnswer(bad, want), (e) => e.code === "UNREADABLE" && /isn't known whether the role changed/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  const ok = { business_id: "b1", user_id: "u1", role: "manager", before: "staff" };
+  assert.equal(roleAnswer(ok, want), ok);
+  const people = src("business/PeopleManage.jsx");
+  assert.match(people, /roleAnswer\(await callOwnerFunction\("member_role_set"/);
+  assert.doesNotMatch(people, /r\?\.before \?\? member\.role|r\?\.role \?\? role/);
+});
+
+test("a STALE role change closes the dialog and reloads, so the next try starts from the member's new role", () => {
+  const tab = src("business/PeopleTab.jsx");
+  assert.match(tab, /onStale=\{async \(\) => \{ setRoleFor\(null\); setNotice\(ROLE_STALE\); await load\(\); \}\}/);
+  assert.match(tab, /const ROLE_STALE = "Someone changed this member's role while it was open\. Nothing was changed\. The list now shows the latest role; check it before trying again\."/);
+});
+
+test("read only for nonpayment never promises that calls are answered", () => {
+  for (const s of [{ read_only: { active: true, since: "2026-12-04T15:00:00Z" } }, { read_only: { active: true, since: null } }]) {
+    const fact = readOnlyFact(s);
+    assert.match(fact, /Members can read and export/);
+    assert.doesNotMatch(fact, /call/i);
+  }
+});

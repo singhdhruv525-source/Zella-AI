@@ -9,6 +9,7 @@ import OauthAppsPanel from "./panels/OauthApps";
 import N8nStatus from "./panels/N8nStatus";
 import AlertRulesPanel from "./panels/AlertRules";
 import { GO_LIVE_PATH } from "../admin/GoLiveChecklist";
+import { assignFields, transferNeeded, transferProblem } from "../admin/numberTransfer";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, MissingSettings, Needs, Pill, SaveBar, SectionSaveBar, SettingRow, Table, Toggle, money, useAsync, useForm, when, words } from "./SettingsKit";
 import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
@@ -679,11 +680,17 @@ export function TelephonyProviders() {
 
 export function PhoneNumbers({ me }) {
   const state = useAsync(() => Promise.all([call("numbers_list"), call("tenants_search", {})]), []);
-  const [edit, setEdit] = useState(null);
+  const [edit, setEditState] = useState(null);
+  // the number as the dialog opened, and the transfer reason a move to another business needs (TRANSFER_REASON_REQUIRED)
+  const [origin, setOrigin] = useState(null);
+  const [transfer, setTransfer] = useState({ text: "", refused: false });
+  const setEdit = (e) => { setEditState(e); setOrigin(e); setTransfer({ text: "", refused: false }); };
   const [confirm, setConfirm] = useState(null);
   const manage = can(me, "telephony.manage");
   return (
-    <LoadState state={state}>{([n, t]) => (
+    <LoadState state={state}>{([n, t]) => {
+      const moving = edit && transferNeeded(origin, edit, n.rows, transfer.refused);
+      return (
       <>
         <Card title="Phone numbers" actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ e164: "", businessId: "", vapiPhoneNumberId: "", label: "" })}>Assign a number</button>}>
           <Table rows={n.rows} empty={<>No numbers yet.{manage && <> <button type="button" className="zs-btn sm" onClick={() => setEdit({ e164: "", businessId: "", vapiPhoneNumberId: "", label: "" })}>Assign a number</button></>}</>} columns={[
@@ -695,13 +702,28 @@ export function PhoneNumbers({ me }) {
           ]} />
         </Card>
         {edit && <Confirm title={edit.id ? "Reassign this number?" : "Assign a number"} reason={Boolean(edit.id)} confirmLabel="Save" onClose={() => setEdit(null)}
-          onConfirm={async (reason) => { await call("number_assign", { ...edit, reason }); state.reload(); }}>
+          onConfirm={async (reason) => {
+            if (moving && transferProblem(transfer.text)) throw new Error(transferProblem(transfer.text));
+            try { await call("number_assign", assignFields(edit, reason, transfer.text, moving)); }
+            catch (err) {
+              // a number this page didn't know belongs to another business: ask for the transfer reason, then try again
+              if (err?.code === "TRANSFER_REASON_REQUIRED") setTransfer((x) => ({ ...x, refused: true }));
+              throw err;
+            }
+            state.reload();
+          }}>
           <div className="zs-grid">
-            <Field label="Number" hint="With country code"><input value={edit.e164} onChange={(e) => setEdit({ ...edit, e164: e.target.value })} disabled={Boolean(edit.id)} /></Field>
-            <Field label="Business"><select value={edit.businessId} onChange={(e) => setEdit({ ...edit, businessId: e.target.value })}><option value="">Choose…</option>{t.rows.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
-            <Field label="Vapi phone number id" hint="From the Vapi dashboard"><input value={edit.vapiPhoneNumberId} onChange={(e) => setEdit({ ...edit, vapiPhoneNumberId: e.target.value })} /></Field>
-            <Field label="Label"><input value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} placeholder="Main line" /></Field>
+            <Field label="Number" hint="With country code"><input value={edit.e164} onChange={(e) => setEditState({ ...edit, e164: e.target.value })} disabled={Boolean(edit.id)} /></Field>
+            <Field label="Business"><select value={edit.businessId} onChange={(e) => setEditState({ ...edit, businessId: e.target.value })}><option value="">Choose…</option>{t.rows.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
+            <Field label="Vapi phone number id" hint="From the Vapi dashboard"><input value={edit.vapiPhoneNumberId} onChange={(e) => setEditState({ ...edit, vapiPhoneNumberId: e.target.value })} /></Field>
+            <Field label="Label"><input value={edit.label} onChange={(e) => setEditState({ ...edit, label: e.target.value })} placeholder="Main line" /></Field>
+            {moving && (
+              <Field label="Transfer reason" hint="10 to 300 characters, kept in both businesses' activity. Use this only when both businesses asked for it.">
+                <textarea rows={2} maxLength={300} value={transfer.text} onChange={(e) => setTransfer((x) => ({ ...x, text: e.target.value }))} />
+              </Field>
+            )}
           </div>
+          {moving && <p className="zs-muted">This number belongs to another business. Moving it sends that business's calls here.</p>}
           {edit.id && <p className="zs-muted">Calls to this number will reach the new business's AI receptionist once Vapi is updated.</p>}
         </Confirm>}
         {confirm && <Confirm title={confirm.status === "active" ? `Pause ${confirm.e164}?` : `Activate ${confirm.e164}?`} reason confirmLabel={confirm.status === "active" ? "Pause" : "Activate"} danger={confirm.status === "active"}
@@ -709,7 +731,8 @@ export function PhoneNumbers({ me }) {
           {confirm.status === "active" ? "Zella Voice stops treating this as the business's number. Releasing it at the carrier is done in Telnyx." : "The business's plan must include another number."}
         </Confirm>}
       </>
-    )}</LoadState>
+      );
+    }}</LoadState>
   );
 }
 

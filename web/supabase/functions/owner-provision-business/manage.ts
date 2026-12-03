@@ -110,7 +110,13 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
     if (typeof v !== "string") throw new InputError(`The ${label} must be text`);
     return v.trim().slice(0, max) || null;
   };
-  const reason = (v: unknown) => optional(v, "reason") ?? "";
+  // the reason whole, trimmed: the database checks its length (5 to 300, or 500 for a plan change) and refuses one that
+  // is too long, so it is never silently cut here (PR #169 review)
+  const reason = (v: unknown) => {
+    if (v === undefined || v === null) return "";
+    if (typeof v !== "string") throw new InputError("The reason must be text");
+    return v.trim();
+  };
   const read = async (fn: string, args: Json) => {
     const { data, error } = await need().rpc(fn, args);
     if (error?.code === "PGRST202") return { available: false };

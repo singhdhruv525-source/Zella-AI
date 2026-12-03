@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format";
 import ActionDialog from "./ActionDialog";
 import { ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { changeWords, limitLine, lookupGate, newKey, requestOutcome, searchRows } from "./manage";
+import { changeWords, limitLine, lookupGate, newKey, numberToRequest, orderAnswer, requestOutcome, searchRows } from "./manage";
 import { Card } from "./shared";
 
 const clean = (v) => v.replace(/[\s().-]/g, "");
@@ -18,11 +18,12 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
   const [key] = useState(newKey);   // one per dialog; a retry from this dialog sends the same key
   const [area, setArea] = useState("");
   const [search, setSearch] = useState({ busy: false, rows: null, text: "" });
-  const [e164, setE164] = useState("");
+  // typed, or chosen from a search; the search needs ordering on, a request doesn't (A4)
+  const [number, setNumber] = useState("");
+  const e164 = numberToRequest(number);
   const [typed, setTyped] = useState("");
   async function find() {
     setSearch({ busy: true, rows: null, text: "" });
-    setE164("");
     try {
       const r = await callOwnerFunction("number_search", { areaCode: area });
       setSearch({ busy: false, ...searchRows(r) });
@@ -32,14 +33,18 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
   }
   return (
     <ActionDialog title="Ask for a new number" button="Send the request"
-      body="This sends a request. A Zella Voice owner who didn't ask decides on it, and nothing is bought until they approve."
+      body="This sends a request. A Zella Voice owner who didn't ask decides on it, and nothing is bought until they approve. Enter the number, or search an area code to choose one while number ordering is on."
       reason={{ min: 5, max: 300, label: "The business's request" }} ready={Boolean(e164) && typed.trim() === "REQUEST"}
       sayError={changeWords}
-      onRun={(reason) => callOwnerFunction("number_order_request", { kind: "purchase", confirm: "REQUEST", e164, businessId, reason, key })}
+      onRun={async (reason) => orderAnswer(await callOwnerFunction("number_order_request", { kind: "purchase", confirm: "REQUEST", e164, businessId, reason, key }))}
       onDone={(r) => onDone({ tone: "ok", text: requestOutcome(r, e164) })}
       onClose={onClose}>
       <div className="bd-form">
-        <label className="owner-field"><span>Area code</span>
+        <label className="owner-field"><span>Number, with its country code</span>
+          <input value={number} onChange={(e) => setNumber(e.target.value)} inputMode="tel" maxLength={20} placeholder="+15551234567" autoComplete="off" />
+        </label>
+        {number.trim() && !e164 && <p className="op-muted" role="status">Enter the number with its country code, like +15551234567.</p>}
+        <label className="owner-field"><span>Or search an area code (needs number ordering on)</span>
           <span className="bd-inline">
             <input value={area} onChange={(e) => setArea(e.target.value.replace(/\D/g, ""))} inputMode="numeric" maxLength={3} />
             <button type="button" className="owner-secondary-button" onClick={find} disabled={search.busy || area.length !== 3}>{search.busy ? "Searching…" : "Search"}</button>
@@ -47,8 +52,8 @@ function AddNumberDialog({ businessId, onClose, onDone }) {
         </label>
         {search.text && <p className="op-muted" role="status">{search.text}</p>}
         {search.rows?.length > 0 && (
-          <label className="owner-field"><span>Number</span>
-            <select value={e164} onChange={(e) => setE164(e.target.value)}>
+          <label className="owner-field"><span>Choose a number from the search</span>
+            <select value={search.rows.some((n) => n.e164 === e164) ? e164 : ""} onChange={(e) => setNumber(e.target.value)}>
               <option value="">Choose a number</option>
               {search.rows.map((n) => <option key={n.e164} value={n.e164}>{formatPhone(n.e164)}{n.region ? `, ${n.region}` : ""}</option>)}
             </select>

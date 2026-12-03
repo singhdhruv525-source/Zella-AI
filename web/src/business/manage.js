@@ -263,10 +263,36 @@ export function requestOutcome(r, e164) {
   return `Request sent for ${n}. It waits for a Zella Voice owner who didn't ask. Nothing is bought until they approve.`;
 }
 
-// The read-only stage for nonpayment (A3, BIL-6) as a billing fact, or null when the server doesn't report it
+// The read-only stage for nonpayment (A3, BIL-6) as a billing fact, or null when the server doesn't report it. It says
+// nothing about calls: a business paused for nonpayment is read only too, and its receptionist may be suspended.
 export function readOnlyFact(state) {
   const ro = state?.read_only;
   if (!ro || typeof ro !== "object") return null;
   if (ro.active !== true) return "No";
-  return ro.since ? `Read only since ${formatDateTime(ro.since)}. Members can read and export; calls are still answered` : "Read only. Members can read and export; calls are still answered";
+  return ro.since ? `Read only since ${formatDateTime(ro.since)}. Members can read and export` : "Read only. Members can read and export";
+}
+
+// A change whose answer came back but can't be read: it may or may not have saved, so it is never reported as done
+// (UX-1, UX-10). The words go to the dialog through changeWords (a code keeps the server's text).
+const unreadable = (what) => Object.assign(new Error(`The answer couldn't be read, so it isn't known whether ${what}. Reload the page to check before trying again.`), { code: "UNREADABLE" });
+
+// number_order_request's answer: the order (its id and whether it repeats an earlier request) and the ordering state.
+// Anything else, {} included, is unreadable and never "Request sent" (NN-11).
+export function orderAnswer(r) {
+  if (!isObject(r?.order) || typeof r.order.id !== "string" || typeof r.order.repeated !== "boolean" || !isObject(r.ordering)
+    || typeof r.ordering.live !== "boolean") throw unreadable("the request was recorded");
+  return r;
+}
+
+// member_role_set's answer for this member: the role asked for, changed from the role the page showed.
+export function roleAnswer(r, { userId, role, expected }) {
+  if (!isObject(r) || r.user_id !== userId || r.role !== role || r.before !== expected) throw unreadable("the role changed");
+  return r;
+}
+
+// A number typed for a request (A4): with its country code, spaces, brackets and dashes allowed; "" when it isn't one.
+// No provider search is needed, so a request can be recorded while ordering is off.
+export function numberToRequest(v) {
+  const e164 = String(v ?? "").replace(/[\s().-]/g, "");
+  return /^\+[1-9]\d{7,14}$/.test(e164) ? e164 : "";
 }

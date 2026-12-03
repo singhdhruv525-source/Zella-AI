@@ -3,6 +3,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { navigate } from "../router";
 import { TelephonyProviders, VoiceCosts, VoiceUsage } from "../settings/AdminPanels";
 import ProviderOrders from "./ProviderOrders";
+import { assignFields, transferNeeded, transferProblem } from "./numberTransfer";
 import { switchHint } from "../copy/liveSwitches";
 import {
   AlertList, DataTable, Drawer, ErrorNote, Facts, Filters, Metric, NotAvailable, PAGE, PageHeader, Pager, Panel, PERIODS, Pill,
@@ -200,13 +201,22 @@ function Numbers({ me, options, onAssign, onOpenCalls, say, onOpenBusiness }) {
 
 function AssignDialog({ edit: initial, options, onClose, onDone }) {
   const [edit, setEdit] = useState(initial);
+  // moving a number from another business needs a transfer reason (TRANSFER_REASON_REQUIRED); a new number this page
+  // can't see is found to be another business's by the server's refusal, and the field shows then
+  const [transfer, setTransfer] = useState({ text: "", refused: false });
+  const moving = transferNeeded(initial, edit, [], transfer.refused);
   const field = (k) => (e) => setEdit({ ...edit, [k]: e.target.value });
   return (
     <ReasonDialog title={initial.id ? `Edit ${formatPhone(initial.e164)}` : "Assign a number"} icon="add_call" confirmLabel="Save" onClose={onClose}
       onConfirm={async (reason) => {
         if (!/^\+[1-9]\d{6,14}$/.test(edit.e164.replace(/[\s()-]/g, ""))) throw new Error("Enter the number with its country code, like +15551234567.");
         if (!edit.businessId) throw new Error("Choose a business.");
-        await callOwnerFunction("number_assign", { ...edit, e164: edit.e164.replace(/[\s()-]/g, ""), reason });
+        if (moving && transferProblem(transfer.text)) throw new Error(transferProblem(transfer.text));
+        try { await callOwnerFunction("number_assign", assignFields({ ...edit, e164: edit.e164.replace(/[\s()-]/g, "") }, reason, transfer.text, moving)); }
+        catch (err) {
+          if (err?.code === "TRANSFER_REASON_REQUIRED") setTransfer((x) => ({ ...x, refused: true }));
+          throw err;
+        }
         onDone(initial.id ? "Number updated." : "Number assigned.");
       }}>
       <div className="ao-form">
@@ -219,7 +229,13 @@ function AssignDialog({ edit: initial, options, onClose, onDone }) {
         </label>
         <label className="owner-field"><span>Vapi phone number id</span><input value={edit.vapiPhoneNumberId} onChange={field("vapiPhoneNumberId")} placeholder="From the Vapi dashboard" /></label>
         <label className="owner-field"><span>Label</span><input value={edit.label} onChange={field("label")} placeholder="Main line" /></label>
+        {moving && (
+          <label className="owner-field"><span>Transfer reason (10 to 300 characters, kept in both businesses' activity)</span>
+            <textarea rows={2} maxLength={300} value={transfer.text} onChange={(e) => setTransfer((x) => ({ ...x, text: e.target.value }))} />
+          </label>
+        )}
       </div>
+      {moving && <p className="ic-warning" role="status">This number belongs to another business. Moving it sends that business's calls here. Use this only when both businesses asked for it.</p>}
       <p className="op-muted">The number must already be bought in Telnyx or Vapi; Zella Voice doesn't buy numbers.{initial.id ? " Calls reach the new business's AI receptionist once Vapi points at it." : ""}</p>
     </ReasonDialog>
   );

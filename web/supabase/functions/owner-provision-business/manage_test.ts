@@ -195,3 +195,23 @@ Deno.test("nothing here writes its own audit row: each database function writes 
   const { audited } = manageHandlers({}, kit, caller({}).client, { sendInvitation: async () => ({ status: 200, body: {} }), appUrlReady: true });
   for (const a of Object.keys(MANAGE_PERMISSIONS)) assertEquals(audited[a]({}), null, a);
 });
+
+// PR #169 review (3 Dec 2026): a reason is never shortened on its way to the database. The plan change takes up to 500
+// characters; the database checks every length and refuses one that is too long, so nothing is silently cut.
+Deno.test("reasons reach the database whole: a 400 character plan change reason is never cut to 300", async () => {
+  const long = `${"Owner asked for more minutes. ".repeat(13)}`.trim().padEnd(400, "x");
+  assertEquals(long.length, 400);
+  const c = caller({ data: { status: "dry_run" } });
+  await run("plan_change_start", { businessId: BIZ, planId: PLAN, reason: ` ${long} `, key: KEY }, c.client);
+  assertEquals((c.calls[0][1] as Record<string, unknown>).p_reason, long);
+  for (const [action, fields, fn] of [
+    ["member_role_set", { businessId: BIZ, userId: USER, role: "manager", expectedRole: "staff" }, "zella_admin_member_set_role"],
+    ["closure_add", { businessId: BIZ, startsOn: "2026-12-24" }, "zella_admin_closure_add"],
+    ["closure_remove", { businessId: BIZ, closureId: CLO }, "zella_admin_closure_remove"],
+  ] as [string, Record<string, unknown>, string][]) {
+    const d = caller({ data: {} });
+    await run(action, { ...fields, reason: "y".repeat(301) }, d.client);
+    assertEquals(d.calls[0][0], fn, action);
+    assertEquals(((d.calls[0][1] as Record<string, unknown>).p_reason as string).length, 301, `${action}: the database refuses it, the edge doesn't cut it`);
+  }
+});
