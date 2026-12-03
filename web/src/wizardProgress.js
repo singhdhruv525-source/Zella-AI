@@ -52,16 +52,19 @@ const SAVED_AT = { receptionist: "ai_setup", integrations: "communications_setup
 // rows: the review rows ({ key, ok, required }) computed from saved data. savedKeys: steps saved in this session.
 // savedSteps: setup_data.saved_steps from the server ({ [stepKey]: ISO time }, each save records its own step). A draft
 // with none at all is older and was set up in the older order, where the ladder (status) says what was saved.
+// savedFrom: setup_data.saved_steps_from, the ladder as it was before the first marker was added (saved_steps.ts). An
+// older draft keeps what that ladder said was saved; a draft begun in the journey order has it at "started" or none.
 // Returns { [stepKey]: "done" | "todo" | "optional" }.
-export function stepProgress(steps, rows, status, savedKeys, savedSteps) {
+export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFrom = null) {
   const out = {};
   const recorded = savedSteps && typeof savedSteps === "object" && Object.keys(savedSteps).length > 0;
+  const before = STATUS_ORDER.includes(savedFrom) ? savedFrom : null;
   for (const step of steps) {
     const mine = rows.filter((r) => r.key === step.key);
     const dataOk = mine.length > 0 && mine.every((r) => r.ok);
     const byServer = step.key === "review" || !recorded
       ? SAVED_AT[step.key] && rank(status) >= rank(SAVED_AT[step.key])
-      : Object.hasOwn(savedSteps, step.key);
+      : Object.hasOwn(savedSteps, step.key) || Boolean(before && SAVED_AT[step.key] && rank(before) >= rank(SAVED_AT[step.key]));
     const saved = savedKeys.has(step.key) || byServer;
     let done;
     if (step.key === "review") done = Boolean(saved);

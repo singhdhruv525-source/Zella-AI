@@ -155,7 +155,9 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
       {setup && (
         <div className="zp-acts">
           <button type="button" className="zp-btn ghost" aria-disabled={!testOn} disabled={!testOn} onClick={() => onAction({ kind: "test", row })}>Place a setup test call</button>
-          {!testOn && <span className="zp-muted">{tests.loading ? "Checking the switch…" : "Setup test calls is off. The owner and the partner switch it on."}</span>}
+          {!testOn && (tests.loading ? <span className="zp-muted">Checking the switch…</span>
+            : tests.data?.switch_on === false ? <span className="zp-muted">Setup test calls is off. The owner and the partner switch it on.</span>
+            : <><span className="zp-muted">Couldn&apos;t check the setup test calls switch. Nothing was changed.</span><button type="button" className="zp-btn ghost sm" onClick={tests.reload}>Try again</button></>)}
         </div>
       )}
       {actions.some((a) => a.key === "move" || a.key === "release") && (

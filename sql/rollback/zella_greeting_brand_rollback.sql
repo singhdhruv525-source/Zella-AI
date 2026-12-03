@@ -1,8 +1,11 @@
 -- Undoes sql/zella_greeting_brand.sql: puts the old "I'm Zella" default greetings back, exactly.
---   1. An industry default that still holds this file's new text for that industry gets its old text back.
+--   1. An industry the migration changed (its latest industry.greeting_rebranded audit row, not undone since) gets its
+--      old text back, only while it still holds the new text. An industry that already had the new text before the
+--      migration (the Hotels seed) was never changed by it and is left alone.
 --   2. A business the migration changed (its latest receptionist.greeting_rebranded audit row, not undone since) gets
---      the old text back in the receptionist and language greeting, only where the greeting is still the new text: a
---      greeting changed since is left alone.
+--      the old text back in exactly the rows that audit row names (its receptionist config ids, its language row if
+--      changed), only where the greeting is still the new text: a greeting changed since, a greeting the migration
+--      did not change and a configuration created since are left alone.
 -- Each restore is audited (industry.greeting_rebrand_undone, receptionist.greeting_rebrand_undone). Safe to run twice.
 -- Refuses (ROLLBACK_DRIFT) if its greeting list isn't the migration's (the same md5).
 begin;
@@ -46,11 +49,17 @@ begin
   end if;
 end $$;
 
-with changed as (
+with migrated as (
+  select distinct on (a.entity_id) a.entity_id as industry_id, a.action, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text
+    from public.audit_logs a
+   where a.action in ('industry.greeting_rebranded', 'industry.greeting_rebrand_undone') and a.business_id is null and a.entity_type = 'industry'
+   order by a.entity_id, a.created_at desc, (a.action = 'industry.greeting_rebrand_undone') desc),
+changed as (
   update public.industry_configurations c
      set terminology = jsonb_set(c.terminology, '{voice,greeting}', to_jsonb(m.old_text)), updated_at = now()
-    from public.industries i, zella_greeting_brand_map m
+    from public.industries i, zella_greeting_brand_map m, migrated g
    where i.id = c.industry_id and m.slug = i.slug and c.terminology #>> '{voice,greeting}' = m.new_text
+     and g.industry_id = c.industry_id and g.action = 'industry.greeting_rebranded' and g.old_text = m.old_text and g.new_text = m.new_text
   returning c.industry_id, m.old_text, m.new_text)
 insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
 select null, null, 'industry.greeting_rebrand_undone', 'industry', industry_id, jsonb_build_object('greeting', new_text),
@@ -61,7 +70,9 @@ do $$
 declare r record;
 begin
   for r in
-    select distinct on (a.business_id) a.business_id, a.action, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text
+    select distinct on (a.business_id) a.business_id, a.action, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text,
+           array(select jsonb_array_elements_text(coalesce(a.new_data -> 'config_ids', '[]'))::uuid) as config_ids,
+           coalesce((a.new_data ->> 'language')::boolean, false) as language
       from public.audit_logs a
      where a.action in ('receptionist.greeting_rebranded', 'receptionist.greeting_rebrand_undone') and a.business_id is not null
      order by a.business_id, a.created_at desc, (a.action = 'receptionist.greeting_rebrand_undone') desc
@@ -70,9 +81,9 @@ begin
               or not exists (select 1 from zella_greeting_brand_map m where m.old_text = r.old_text and m.new_text = r.new_text);
     update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(r.old_text)), updated_at = now()
       from public.ai_agents ag
-     where ag.id = c.agent_id and ag.business_id = r.business_id and c.voice_config ->> 'greeting' = r.new_text;
+     where ag.id = c.agent_id and ag.business_id = r.business_id and c.id = any(r.config_ids) and c.voice_config ->> 'greeting' = r.new_text;
     update public.business_languages set greeting = r.old_text, updated_at = now()
-     where business_id = r.business_id and greeting = r.new_text;
+     where r.language and business_id = r.business_id and greeting = r.new_text;
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
     values (r.business_id, null, 'receptionist.greeting_rebrand_undone', 'business', r.business_id,
             jsonb_build_object('greeting', r.new_text),
