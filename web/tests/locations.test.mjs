@@ -337,7 +337,7 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
 });
 
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
-import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView } from "../src/business/locations.js";
+import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView, readChecked, addGate, addGuardText } from "../src/business/locations.js";
 
 test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
   for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
@@ -511,4 +511,21 @@ test("a first pilot read that fails shows an error, not 'no pilot'", () => {
   assert.equal(overviewView(after).kind, "card");
   assert.equal(overviewView(after).stale, true);
   assert.equal(overviewView({ pilot: { business_id: "b1" }, list: null, error: "network" }).kind, "list_error");
+});
+
+test("Add location after an unknown outcome: Add waits for a checked list, and a failed check offers Try again", () => {
+  // (b) the reload is checked only when the list and the requests were both read
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: [] } }), true);
+  assert.equal(readChecked({ list: { items: [] }, requests: null }), false);
+  assert.equal(readChecked({ list: null, requests: { items: [] } }), false);
+  // (a) Add stays off while checking and after a failed check; the failed check offers Try again for the read
+  assert.deepEqual(addGate("checking"), { canAdd: false, note: "Checking the Locations list", retry: false });
+  assert.equal(addGate("failed").canAdd, false);
+  assert.equal(addGate("failed").retry, true);
+  assert.equal(addGate("ok").canAdd, true);
+  assert.equal(addGate(null).canAdd, true);
+  // (c) the leave guard never says nothing was sent after an unknown outcome
+  assert.doesNotMatch(addGuardText(true), /Nothing was sent/);
+  assert.match(addGuardText(true), /may already have been added or sent/);
+  assert.match(addGuardText(false), /Nothing was sent/);
 });

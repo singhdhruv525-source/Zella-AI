@@ -587,3 +587,19 @@ export function overviewView(s, mountedAt = Date.now()) {
   const card = s.pilot && s.list ? overviewCard(s.pilot, s.list, s.at ?? mountedAt) : null;
   return card ? { kind: "card", card, stale: Boolean(s.error) } : { kind: "hidden" };
 }
+
+// useLocations().reload(): checked only when the list and the paid location requests were both read, so a paid add
+// whose answer was lost can be seen (a refusal or failure of the requests read leaves it unchecked)
+export const readChecked = ({ list, requests }) => Boolean(list) && requests !== null && requests !== undefined;
+
+// Add location after an unknown outcome: Add stays unavailable until the list has been read again and checked; a failed
+// read offers Try again for the read, never Add (check: null nothing unknown, "checking", "failed" or "ok")
+export function addGate(check) {
+  if (check === "checking") return { canAdd: false, note: "Checking the Locations list", retry: false };
+  if (check === "failed") return { canAdd: false, note: "The Locations list couldn't be checked. Try again before adding.", retry: true };
+  return { canAdd: true, note: "", retry: false };
+}
+// the leave guard's line: after an unknown outcome it may already have been added or sent
+export const addGuardText = (unknown) => (unknown
+  ? "What you entered here will be lost. It may already have been added or sent: check the Locations list."
+  : "What you entered here will be lost. Nothing was sent.");

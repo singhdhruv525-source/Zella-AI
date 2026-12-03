@@ -5,7 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
-import { collectPages, historyArgs, pilotAfterPilotFail } from "./locations.js";
+import { collectPages, historyArgs, pilotAfterPilotFail, readChecked } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -55,7 +55,8 @@ export const api = {
 
 // The business's allowance and locations, read together. A reload that fails keeps what was shown with a "stale" note
 // (UX-1): status is loading, ready, error (nothing to show) or stale (last data plus the time it failed). reload()
-// settles to true when the read succeeded, false when it failed, so a caller can say whether the list was checked.
+// settles to true only when the list and the paid location requests were both read (readChecked), else false, so a caller
+// can say whether the list was checked.
 export function useLocations(businessId) {
   const [s, setS] = useState({ status: "loading", allowance: null, list: null, holds: null, requests: null, at: null, failedAt: null, error: "" });
   const live = useRef(true);
@@ -73,7 +74,7 @@ export function useLocations(businessId) {
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
       const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
       if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
-      return true;
+      return readChecked({ list, requests });   // false when the requests read failed: a paid add can't be checked
     } catch (e) {
       if (current()) setS((x) => (x.list ? { ...x, status: "stale", failedAt: Date.now(), error: e.code } : { ...x, status: "error", error: e.code }));
       return false;
