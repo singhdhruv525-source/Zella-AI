@@ -5,7 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
-import { collectPages } from "./locations.js";
+import { collectPages, historyArgs } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -43,7 +43,8 @@ export const api = {
   decideNumber: (h, choice, target, reason) => locRpc("zella_location_number_decide", { p_hold: h, p_choice: choice, p_target: target, p_reason: reason }),
   card: (l) => locRpc("zella_location_card", { p_location: l }),
   cards: (b) => locRpc("zella_location_cards", { p_business: b, p_limit: 50, p_offset: 0 }),
-  history: (l, before) => locRpc("zella_location_history", { p_location: l, p_limit: 10, p_before: before ?? null }),
+  // cursor: { before, beforeId } from historyCursor (locations.js), or null for the newest page
+  history: (l, cursor) => locRpc("zella_location_history", historyArgs(l, cursor)),
   staffSet: (s, ids, reason) => locRpc("zella_staff_locations_set", { p_staff: s, p_locations: ids, p_reason: reason }),
   closePreview: (l, target) => locRpc("zella_location_close_preview", { p_location: l, p_target: target }),
   closeMove: (l, target, cancelClashes, reason) => locRpc("zella_location_close_move", { p_location: l, p_target: target, p_cancel_clashes: cancelClashes, p_reason: reason }),

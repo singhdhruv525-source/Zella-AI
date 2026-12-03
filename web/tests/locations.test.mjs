@@ -337,7 +337,7 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
 });
 
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
-import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages } from "../src/business/locations.js";
+import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs } from "../src/business/locations.js";
 
 test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
   for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
@@ -392,4 +392,15 @@ test("the list reads every page, and a missing answer is a failed read, never an
   await assert.rejects(collectPages(async () => null), { code: "BAD_RESPONSE" });
   await assert.rejects(collectPages(async () => ({ total: 0 })), { code: "BAD_RESPONSE" });
   assert.deepEqual((await collectPages(async () => ({ total: 0, items: [] }))).items, []);
+});
+
+test("History pages back with both parts of the server's cursor, so rows at the same moment are never skipped or repeated", () => {
+  const at = "2026-11-20T15:00:00Z";
+  assert.deepEqual(historyCursor({ items: [{}], next_before: at, next_before_id: "a1" }), { before: at, beforeId: "a1" });
+  assert.equal(historyCursor({ items: [], next_before: null, next_before_id: null }), null);
+  assert.equal(historyCursor(null), null);
+  // an older server without the id still pages by time alone
+  assert.deepEqual(historyCursor({ next_before: at }), { before: at, beforeId: null });
+  assert.deepEqual(historyArgs("L1", null), { p_location: "L1", p_limit: 10, p_before: null, p_before_id: null });
+  assert.deepEqual(historyArgs("L1", { before: at, beforeId: "a1" }), { p_location: "L1", p_limit: 10, p_before: at, p_before_id: "a1" });
 });

@@ -518,3 +518,12 @@ export async function collectPages(fetchPage, page = 100, most = 10000) {
   }
   return { ...first, items, limit: items.length, offset: 0 };
 }
+
+// zella_location_history pages back by (created_at, id): the next page's cursor is both parts the server sent, so two
+// changes at the same moment are never skipped or shown twice. null: no older page.
+export function historyCursor(r) {
+  if (!r?.next_before) return null;
+  return { before: r.next_before, beforeId: r.next_before_id ?? null };
+}
+export const historyArgs = (locationId, cursor) =>
+  ({ p_location: locationId, p_limit: 10, p_before: cursor?.before ?? null, p_before_id: cursor?.beforeId ?? null });

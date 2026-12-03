@@ -14,7 +14,7 @@ import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
-  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, readErrorWords, resumeDay, termsOf, cardRows, holdLine,
+  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor,
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
 } from "./locations.js";
 import "./locations.css";
@@ -454,7 +454,7 @@ function History({ l, abbr, gen }) {
   const load = (before) => {
     const mine = ++asked.current;
     setState((x) => ({ ...x, status: "loading" }));
-    api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => ({ ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: r?.next_before ?? null, status: "ready", error: "" })); },
+    api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => ({ ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: historyCursor(r), status: "ready", error: "" })); },
       (e) => { if (mine === asked.current) setState((x) => ({ ...x, status: "error", error: readErrorWords(e.code) })); });
   };
   if (state.gen !== gen) setState({ items: [], next: null, status: "idle", error: "", gen });
