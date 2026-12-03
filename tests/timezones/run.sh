@@ -107,7 +107,9 @@ t "plan, fall back: that 20:00 EDT is 00:00 UTC (the offset of the evening befor
 [ "$(plan '2027-01-12 08:00' '2027-01-05 10:00' '{1}' $NY America/Los_Angeles)" = "1@2027-01-11 17:00" ] && ok "plan: New York business, LA customer: 1 h before 8:00 EST is 4:00 for the customer; 20:00 theirs is 23:00 EST, so 20:00 EST (17:00 theirs)" || bad "cross NY/LA: $(plan '2027-01-12 08:00' '2027-01-05 10:00' '{1}' $NY America/Los_Angeles)"
 [ "$(plan '2027-01-12 13:00' '2027-01-05 10:00' '{4}' $NY Pacific/Honolulu)" = "4@2027-01-11 15:00" ] && ok "plan: New York business, Honolulu customer: 4 h before 13:00 EST is 4:00 HST; 20:00 HST is 1:00 EST, so 20:00 EST (15:00 HST)" || bad "cross NY/HNL: $(plan '2027-01-12 13:00' '2027-01-05 10:00' '{4}' $NY Pacific/Honolulu)"
 
-# ---- the database scheduler, through real bookings (now() is the server's clock; visits in 2027)
+# ---- the database scheduler, through real bookings (now() is the server's clock). Visits are in 2038: it has 2027's
+# calendar and daylight saving days (14 Mar, 7 Nov) and stays ahead of now() for years. The plan checks above pass
+# their own now and stay in 2027.
 # book <n: appointment> <business digit> <customer digit> <local start> (bookings far ahead start as requests: confirmed here)
 book() { q "insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status)
   values ('${A}$1', '${B}$2', '${K}$3', 'Cut', timestamp '$4' at time zone '${TZS[$2]}', (timestamp '$4' at time zone '${TZS[$2]}') + interval '1 hour', 'scheduled');
@@ -118,48 +120,48 @@ pending() { q "select coalesce(string_agg(rtrim(to_char(hours_before, 'FM990.99'
 setrem() { q "update public.automations set trigger_config = '$2' where business_id = '${B}$1' and trigger_type = 'appointment_reminder' returning 'ok'"; }
 
 for n in 1 2 3 4 5 6 7; do z=${TZS[$n]}
-  book 0$n $n $n '2027-01-12 10:00' > /dev/null
-  [ "$(pending 0$n $z)" = "24@2027-01-11 10:00,2@2027-01-12 08:00" ] && ok "booked in $z: reminders at 10:00 the day before and 8:00, local" || bad "booked $z: $(pending 0$n $z)"
+  book 0$n $n $n '2038-01-12 10:00' > /dev/null
+  [ "$(pending 0$n $z)" = "24@2038-01-11 10:00,2@2038-01-12 08:00" ] && ok "booked in $z: reminders at 10:00 the day before and 8:00, local" || bad "booked $z: $(pending 0$n $z)"
 done
 [ "$(setrem 1 '{"hours_before": [4], "channel": "sms"}')" = ok ] || bad "set 4h"
-book 11 1 1 '2027-01-13 09:00' > /dev/null
-[ "$(pending 11 $NY)" = "4@2027-01-12 20:00" ] && ok "the business's 4 h choice is honored, and moved from 5:00 to 20:00 the evening before" || bad "4h early: $(pending 11 $NY)"
-q "update public.appointments set start_time = timestamp '2027-01-13 14:00' at time zone '$NY', end_time = timestamp '2027-01-13 15:00' at time zone '$NY' where id = '${A}11'" > /dev/null
-[ "$(pending 11 $NY)" = "4@2027-01-13 10:00" ] && ok "moved to 14:00: recalculated to 10:00, one waiting reminder" || bad "reschedule: $(pending 11 $NY)"
+book 11 1 1 '2038-01-13 09:00' > /dev/null
+[ "$(pending 11 $NY)" = "4@2038-01-12 20:00" ] && ok "the business's 4 h choice is honored, and moved from 5:00 to 20:00 the evening before" || bad "4h early: $(pending 11 $NY)"
+q "update public.appointments set start_time = timestamp '2038-01-13 14:00' at time zone '$NY', end_time = timestamp '2038-01-13 15:00' at time zone '$NY' where id = '${A}11'" > /dev/null
+[ "$(pending 11 $NY)" = "4@2038-01-13 10:00" ] && ok "moved to 14:00: recalculated to 10:00, one waiting reminder" || bad "reschedule: $(pending 11 $NY)"
 t "moved: the old reminder is canceled, not sent" "select count(*) from public.appointment_reminders where appointment_id = '${A}11' and status = 'cancelled'" 1
 q "update public.appointments set status = 'cancelled' where id = '${A}11'" > /dev/null
 [ "$(pending 11 $NY)" = "-" ] && ok "canceled: no reminder waits" || bad "cancel: $(pending 11 $NY)"
 [ "$(setrem 1 '{"hours_before": [4, 2], "channel": "sms"}')" = ok ] || bad "set 4h 2h"
-book 12 1 1 '2027-01-14 08:00' > /dev/null
-[ "$(pending 12 $NY)" = "4@2027-01-13 20:00" ] && ok "2 h and 4 h before 8:00 land on the same time: one reminder" || bad "dup: $(pending 12 $NY)"
+book 12 1 1 '2038-01-14 08:00' > /dev/null
+[ "$(pending 12 $NY)" = "4@2038-01-13 20:00" ] && ok "2 h and 4 h before 8:00 land on the same time: one reminder" || bad "dup: $(pending 12 $NY)"
 q "select public.zella_replace_reminders('${A}12', false, 'booked')" > /dev/null; q "select public.zella_replace_reminders('${A}12', false, 'booked')" > /dev/null
-[ "$(pending 12 $NY)" = "4@2027-01-13 20:00" ] && ok "planning the same appointment again: still exactly one" || bad "replan dup: $(pending 12 $NY)"
+[ "$(pending 12 $NY)" = "4@2038-01-13 20:00" ] && ok "planning the same appointment again: still exactly one" || bad "replan dup: $(pending 12 $NY)"
 # daylight saving through real bookings
 [ "$(setrem 1 '{"hours_before": [24], "channel": "sms"}')" = ok ] || bad "set 24"
-book 13 1 1 '2027-03-14 10:00' > /dev/null; book 14 1 1 '2027-11-07 10:00' > /dev/null
-[ "$(pending 13 $NY)" = "24@2027-03-13 10:00" ] && ok "booked on the spring-forward day: 10:00 EST the day before" || bad "spring book: $(pending 13 $NY)"
-[ "$(pending 14 $NY)" = "24@2027-11-06 10:00" ] && ok "booked on the fall-back day: 10:00 EDT the day before" || bad "fall book: $(pending 14 $NY)"
+book 13 1 1 '2038-03-14 10:00' > /dev/null; book 14 1 1 '2038-11-07 10:00' > /dev/null
+[ "$(pending 13 $NY)" = "24@2038-03-13 10:00" ] && ok "booked on the spring-forward day: 10:00 EST the day before" || bad "spring book: $(pending 13 $NY)"
+[ "$(pending 14 $NY)" = "24@2038-11-06 10:00" ] && ok "booked on the fall-back day: 10:00 EDT the day before" || bad "fall book: $(pending 14 $NY)"
 # a customer in another zone
-book 51 5 5 '2027-01-12 09:00' > /dev/null; [ "$(setrem 5 '{"hours_before": [4], "channel": "sms"}')" = ok ] || bad "set LA 4h"
-[ "$(pending 51 America/Los_Angeles)" = "4@2027-01-11 20:00" ] && ok "LA business, customer's zone unknown: the business's window (5:00 PST moves to 20:00)" || bad "LA unknown: $(pending 51 America/Los_Angeles)"
+book 51 5 5 '2038-01-12 09:00' > /dev/null; [ "$(setrem 5 '{"hours_before": [4], "channel": "sms"}')" = ok ] || bad "set LA 4h"
+[ "$(pending 51 America/Los_Angeles)" = "4@2038-01-11 20:00" ] && ok "LA business, customer's zone unknown: the business's window (5:00 PST moves to 20:00)" || bad "LA unknown: $(pending 51 America/Los_Angeles)"
 q "update public.customers set timezone = 'America/New_York' where id = '${K}5'" > /dev/null
-[ "$(pending 51 America/Los_Angeles)" = "4@2027-01-11 17:00" ] && ok "the customer's own zone is set to New York: re-planned to 17:00 PST the day before (20:00 for them; AA21: the business's clock, their night check on top)" || bad "LA NY customer: $(pending 51 America/Los_Angeles)"
+[ "$(pending 51 America/Los_Angeles)" = "4@2038-01-11 17:00" ] && ok "the customer's own zone is set to New York: re-planned to 17:00 PST the day before (20:00 for them; AA21: the business's clock, their night check on top)" || bad "LA NY customer: $(pending 51 America/Los_Angeles)"
 q "update public.customers set timezone = null where id = '${K}5'" > /dev/null
-[ "$(pending 51 America/Los_Angeles)" = "4@2027-01-11 20:00" ] && ok "the customer's zone cleared: back to the business's window" || bad "LA cleared: $(pending 51 America/Los_Angeles)"
+[ "$(pending 51 America/Los_Angeles)" = "4@2038-01-11 20:00" ] && ok "the customer's zone cleared: back to the business's window" || bad "LA cleared: $(pending 51 America/Los_Angeles)"
 q "update public.businesses set timezone = 'America/New_York' where id = '${B}5'" > /dev/null
-t "the business moves to New York: its waiting reminders are re-planned in the new zone" "select count(*) from public.appointment_reminders where appointment_id = '${A}51' and status = 'pending' and due_at = (timestamp '2027-01-12 09:00' at time zone 'America/Los_Angeles') - interval '4 hours'" 1
+t "the business moves to New York: its waiting reminders are re-planned in the new zone" "select count(*) from public.appointment_reminders where appointment_id = '${A}51' and status = 'pending' and due_at = (timestamp '2038-01-12 09:00' at time zone 'America/Los_Angeles') - interval '4 hours'" 1
 q "update public.businesses set timezone = 'America/Los_Angeles' where id = '${B}5'" > /dev/null
 
 # ---- precedence: business, then industry, then platform (ARC-6)
 q "update public.industry_configurations ic set automation_defaults = jsonb_set(automation_defaults, '{appointment_reminder,settings,hours_before}', '[72]') from public.industries i where i.id = ic.industry_id and i.slug = 'beauty-salon'" > /dev/null
 [ "$(setrem 2 '{"channel": "sms"}')" = ok ] || bad "unset 2"
-book 21 2 2 '2027-01-20 09:00' > /dev/null
-[ "$(pending 21 America/Chicago)" = "72@2027-01-17 09:00" ] && ok "no business choice: the industry's default (here 72 h)" || bad "industry default: $(pending 21 America/Chicago)"
+book 21 2 2 '2038-01-20 09:00' > /dev/null
+[ "$(pending 21 America/Chicago)" = "72@2038-01-17 09:00" ] && ok "no business choice: the industry's default (here 72 h)" || bad "industry default: $(pending 21 America/Chicago)"
 q "update public.industry_configurations ic set automation_defaults = automation_defaults #- '{appointment_reminder,settings,hours_before}' from public.industries i where i.id = ic.industry_id and i.slug = 'beauty-salon'" > /dev/null
 q "select public.zella_resync_reminders('${B}2')" > /dev/null
-[ "$(pending 21 America/Chicago)" = "24@2027-01-19 09:00,2@2027-01-20 07:00" ] && ok "no business or industry choice: the platform default (COM-15: more than 48 h ahead, 24 h and 2 h)" || bad "platform default: $(pending 21 America/Chicago)"
+[ "$(pending 21 America/Chicago)" = "24@2038-01-19 09:00,2@2038-01-20 07:00" ] && ok "no business or industry choice: the platform default (COM-15: more than 48 h ahead, 24 h and 2 h)" || bad "platform default: $(pending 21 America/Chicago)"
 [ "$(setrem 2 '{"hours_before": [48], "channel": "sms"}')" = ok ] || bad "set 48"
-[ "$(pending 21 America/Chicago)" = "48@2027-01-18 09:00" ] && ok "the business's own choice wins over both (48 h)" || bad "business wins: $(pending 21 America/Chicago)"
+[ "$(pending 21 America/Chicago)" = "48@2038-01-18 09:00" ] && ok "the business's own choice wins over both (48 h)" || bad "business wins: $(pending 21 America/Chicago)"
 [ "$(setrem 2 '{"hours_before": [], "channel": "sms"}')" = ok ] || bad "set empty"
 [ "$(pending 21 America/Chicago)" = "-" ] && ok "a business that chose no times gets none" || bad "empty: $(pending 21 America/Chicago)"
 
@@ -234,21 +236,21 @@ if [ "${BEFORE:-}" != 1 ]; then
   "$REPO/tests/lib/build_live.sh" $DB || exit 1
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "T4 fixture"; exit 1; }
   setrem 1 '{"hours_before": [4], "channel": "sms"}' > /dev/null
-  book 81 1 1 '2027-01-13 09:00' > /dev/null      # production's code queues it at 5:00
-  book 82 2 2 '2027-01-13 09:00' > /dev/null      # Chicago, 24 h and 2 h: 9:00 and 7:00, already right
-  book 83 3 3 '2027-01-13 09:00' > /dev/null
+  book 81 1 1 '2038-01-13 09:00' > /dev/null      # production's code queues it at 5:00
+  book 82 2 2 '2038-01-13 09:00' > /dev/null      # Chicago, 24 h and 2 h: 9:00 and 7:00, already right
+  book 83 3 3 '2038-01-13 09:00' > /dev/null
   q "update public.automations set status = 'paused' where business_id = '${B}3' and trigger_type = 'appointment_reminder'" > /dev/null
   q "insert into public.appointment_reminders (business_id, appointment_id, customer_id, kind, hours_before, reason, due_at, channel)
-     values ('${B}3', '${A}83', '${K}3', 'reminder', 4, 'booked', timestamp '2027-01-13 05:00' at time zone 'America/Denver', 'sms')" > /dev/null
-  [ "$(pending 81 $NY)" = "4@2027-01-13 05:00" ] && ok "T4 setup: production's code left a reminder waiting at 5:00" || bad "T4 setup: $(pending 81 $NY)"
+     values ('${B}3', '${A}83', '${K}3', 'reminder', 4, 'booked', timestamp '2038-01-13 05:00' at time zone 'America/Denver', 'sms')" > /dev/null
+  [ "$(pending 81 $NY)" = "4@2038-01-13 05:00" ] && ok "T4 setup: production's code left a reminder waiting at 5:00" || bad "T4 setup: $(pending 81 $NY)"
   ROWS="select count(*) || '/' || count(*) filter (where status = 'pending') from public.appointment_reminders"
   r0=$(q "$ROWS"); run "$C"; run "$R" || bad "T4 apply"
-  [ "$(pending 81 $NY)" = "4@2027-01-12 20:00" ] && ok "T4: applying the migration recalculates it to 20:00 the evening before" || bad "T4 recalc: $(pending 81 $NY)"
-  t "T4: the old one is canceled with a reason, not deleted" "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}81' and due_at = timestamp '2027-01-13 05:00' at time zone '$NY'" "cancelled/reminder_times_applied"
+  [ "$(pending 81 $NY)" = "4@2038-01-12 20:00" ] && ok "T4: applying the migration recalculates it to 20:00 the evening before" || bad "T4 recalc: $(pending 81 $NY)"
+  t "T4: the old one is canceled with a reason, not deleted" "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}81' and due_at = timestamp '2038-01-13 05:00' at time zone '$NY'" "cancelled/reminder_times_applied"
   t "T4: reminders that were already right are left alone" "select count(*) from public.appointment_reminders where appointment_id = '${A}82' and status = 'cancelled'" 0
   t "T4: a business whose reminders are paused is left alone" "select status from public.appointment_reminders where appointment_id = '${A}83' and hours_before = 4" pending
   r1=$(q "$ROWS"); run "$R" || bad "T4 second apply"
-  [ "$(q "$ROWS")" = "$r1" ] && [ "$(pending 81 $NY)" = "4@2027-01-12 20:00" ] && ok "T4: applying again changes no row ($r0 before, $r1 after both runs)" || bad "T4 second run: $r1 -> $(q "$ROWS")"
+  [ "$(q "$ROWS")" = "$r1" ] && [ "$(pending 81 $NY)" = "4@2038-01-12 20:00" ] && ok "T4: applying again changes no row ($r0 before, $r1 after both runs)" || bad "T4 second run: $r1 -> $(q "$ROWS")"
 fi
 
 echo "$passes passed, $fails failed"
