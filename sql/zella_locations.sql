@@ -45,7 +45,11 @@
 --   alter table public.appointments add column if not exists location_id uuid;
 --   create index concurrently if not exists calls_location_idx on public.calls (business_id, location_id);
 --   create index concurrently if not exists appointments_location_idx on public.appointments (business_id, location_id);
--- then apply this file: its "if not exists" steps keep those indexes and build only the small ones. The rollback removes
+-- then check both are valid (a failed concurrent build leaves an invalid index under the same name):
+--   select indexrelid::regclass, indisvalid from pg_index where indexrelid in ('public.calls_location_idx'::regclass, 'public.appointments_location_idx'::regclass);
+-- an invalid one is dropped (drop index concurrently if exists public.<name>) and built again concurrently; this file
+-- refuses to continue while either is invalid (INDEX_INVALID).
+-- Then apply this file: its "if not exists" steps keep those indexes and build only the small ones. The rollback removes
 -- them too, back to the state before the staged steps (checked on an isolated copy).
 -- Verify: tests/locations/run.sh. Rollback: sql/rollback/zella_locations_rollback.sql (refuses once any business has a
 -- second location, a changed setting, a member limit or a row pointing at a location other than its main; DB-4).
@@ -57,7 +61,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
     "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
-    "public.zella_location_fill_trg()": "508a984a8ef75d8fd72e16eb708caecc",
+    "public.zella_location_fill_trg()": "f8718a4ef37b94dc3e51971fba892d67",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
     "public.zella_location_business_value(uuid,text)": "ada41434bf415505257b135d2af094bd",
@@ -203,24 +207,34 @@ begin
     if not exists (select 1 from pg_constraint where conname = t || '_location_fkey' and conrelid = ('public.' || t)::regclass) then
       execute format('alter table public.%I add constraint %I foreign key (business_id, location_id) references public.locations (business_id, id)', t, t || '_location_fkey');
     end if;
+    if exists (select 1 from pg_index i where i.indexrelid = to_regclass('public.' || t || '_location_idx') and not i.indisvalid) then
+      raise exception 'INDEX_INVALID: public.%_location_idx is invalid (a failed concurrent build): drop it and build it again concurrently first', t;
+    end if;
     execute format('create index if not exists %I on public.%I (business_id, location_id)', t || '_location_idx', t);
   end loop;
 end $$;
 
 create or replace function public.zella_location_fill_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare v uuid;
+declare v uuid; v_status text;
 begin
   if tg_op = 'UPDATE' then
     if new.business_id is not distinct from old.business_id then return new; end if;
     if new.location_id is not distinct from old.location_id then new.location_id := null; end if;   -- moved to another business
   end if;
-  if new.location_id is not null then return new; end if;
-  if tg_table_name = 'calls' then
+  if new.location_id is not null and tg_table_name <> 'callbacks' then return new; end if;
+  if new.location_id is not null then v := new.location_id;
+  elsif tg_table_name = 'calls' then
     select p.location_id into v from public.business_phone_numbers p
      where p.business_id = new.business_id and p.e164 = (to_jsonb(new) ->> 'to_number') and p.location_id is not null limit 1;
   elsif tg_table_name = 'callbacks' and (to_jsonb(new) ->> 'call_id') is not null then
     select c.location_id into v from public.calls c where c.id = (to_jsonb(new) ->> 'call_id')::uuid and c.business_id = new.business_id;
+  end if;
+  -- a new callback never lands at a closed location: it waits for a close in flight (the close holds the location's row),
+  -- then goes to the main location; a close that comes after it waits for it and counts it (OPEN_CALLBACKS)
+  if tg_table_name = 'callbacks' and v is not null then
+    select l.status into v_status from public.locations l where l.id = v for share;
+    if v_status = 'closed' then v := null; end if;
   end if;
   new.location_id := coalesce(v, (select l.id from public.locations l where l.business_id = new.business_id and l.is_main));
   return new;

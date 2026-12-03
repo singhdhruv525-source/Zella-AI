@@ -2406,8 +2406,11 @@ flowchart TB
 
 ### 26.1 How locations are built (2 Dec 2026; built, not applied)
 
-Five migrations, applied in this order, each with a tested rollback (owner decisions LO1 to LO15, AA1, AA3, AA6, AA10,
-AA11; the settings order platform → industry → business → location → record is REQ-LOC-09, proposed in PR #178):
+Eleven migrations, applied in the order of this table (the order `tests/locations/lib.sh` lists them and
+`tests/locations/rehearsal.sh` applies and rolls back), each with a tested rollback and rolled back in reverse. The
+screens need all eleven: the last six add the reads, the close and number flows and the emails they call (owner
+decisions LO1 to LO15, AA1, AA3, AA6, AA10, AA11; the settings order platform → industry → business → location →
+record is REQ-LOC-09, proposed in PR #178):
 
 | File | What it adds |
 |---|---|
@@ -2447,6 +2450,20 @@ lock, tested with two bookings racing for one table); they have no exclusion con
 
 Decided by the owner (2 Dec 2026): AA17, "book anyway" is off by default and only the business owner turns it on, each
 use recorded; AA18, a paused location still counts against the plan and still bills.
+
+Rules the review of 3 Dec 2026 added (PR #184 and #188 findings): a pending paid request's name stays reserved for a
+rename too; approval locks the business before the request (the order an add uses); a close is refused while an active
+staff member is linked only to that location (`STAFF_ONLY_HERE`; no links means every location, so their last link is
+never removed for them), and staff link changes take the business lock a close takes; a new callback never lands at a
+closed location (the fill trigger waits for a close in flight and uses the main location); a number that moves to
+another business ends the old business's hold on it (`number_left`, trigger `zella_location_hold_number_left`), and a
+keep or move that changes no number row is refused (`NUMBER_NOT_IN_BUSINESS`); `zella_location_close_move` cancels
+clashes only when the caller sends exactly the clashes it showed (`p_clashes`, else `CLASHES_CHANGED`) and reports
+`staff_only_here`; setup test calls are ordered by `seq` (given at insert under the location lock), only a test of the
+current number choice counts, a `new` choice keeps the number step to do until its number is assigned, and go-live
+reads the number choice under a share lock; an ordered number that arrives after its location closed goes to the main
+location; the staged location indexes must be valid (`INDEX_INVALID`); and the locations rollback takes the businesses
+lock and the five tables before the location tables, so it never deadlocks with a new business or a new row.
 
 ## 27. Role and permission matrix (business roles)
 

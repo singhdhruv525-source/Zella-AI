@@ -106,6 +106,25 @@ q "insert into public.platform_role_permissions (role, permission) values ('plat
 # ---- rename, pause, resume, main
 [ "$(as "${U}02" "select public.zella_location_rename('$LUP', 'Uptown Chicago') ->> 'result'")" = renamed ] && ok "an admin renames a location" || bad "rename"
 [ "$(as "${U}11" "select public.zella_location_rename('$LUP', 'Mine')")" = NOT_ALLOWED ] && ok "another business's admin can't" || bad "cross rename"
+# a name a paid request still waits with stays reserved for it; an expired request's name is free
+q "insert into public.location_requests (business_id, name, price_cents, reason, requested_by, requested_as) values ('$BA', 'North', 3900, 'Asked earlier', '${U}01', 'business_owner')" > /dev/null
+[ "$(as "${U}02" "select public.zella_location_rename('$LUP', 'north')")/$(q "select name from public.locations where id = '$LUP'")" = "LOCATION_NAME_TAKEN/Uptown Chicago" ] \
+  && ok "a rename can't take the name a pending paid request holds (LOCATION_NAME_TAKEN)" || bad "rename over pending request name"
+q "update public.location_requests set created_at = now() - interval '9 days', expires_at = now() - interval '2 days' where name = 'North'" > /dev/null
+[ "$(as "${U}02" "select public.zella_location_rename('$LUP', 'North') ->> 'result'")" = renamed ] && ok "an expired request's name can be used" || bad "rename over expired name"
+as "${U}02" "select public.zella_location_rename('$LUP', 'Uptown Chicago')" > /dev/null; q "delete from public.location_requests where name = 'North'" > /dev/null
+# approval takes the business lock before the request (the order an add uses): while the business is locked, the request stays free
+RL=$(as "${U}01" "select public.zella_location_add('$BA', 'Bayside', null, null, null, 'A fifth salon') ->> 'request_id'")
+TMPD=$(mktemp -d)
+( PGAPPNAME=zbiz1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BA' for update" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zbiz1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zbiz2 "${P[@]}" -c "begin" -c "select set_config('request.jwt.claims', json_build_object('sub','${U}10','role','authenticated','aal','aal2')::text, true)" -c "set local role authenticated" \
+    -c "select public.zella_location_request_decide('$RL', false, 'Not now')" -c "commit" > "$TMPD/d2" 2>&1 ) &
+WAITED=no; for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zbiz2' and wait_event_type = 'Lock'")" = 1 ] && { WAITED=yes; break; }; sleep 0.1; done
+FREE=$(q "select count(*) from (select id from public.location_requests where id = '$RL' for update nowait) x" 2>&1 | head -1)
+wait
+[ "$UP/$WAITED/$FREE" = "yes/yes/1" ] && grep -q rejected "$TMPD/d2" && ok "an approval waits for the business lock without holding the request (no deadlock with an add)" || bad "approval lock order: $UP/$WAITED/$FREE $(cat "$TMPD/d2")"
+rm -rf "$TMPD"
 [ "$(as "${U}01" "select public.zella_location_pause('$LMAIN', null, 'Renovation')")" = ONLY_ACTIVE_LOCATION ] && ok "the only answering location can't be paused" || bad "only active"
 [ "$(as "${U}01" "select public.zella_location_pause('$LUP', null, 'Renovation')")" = NOT_ACTIVE ] && ok "a location still setting up can't be paused" || bad "setting up pause"
 q "update public.locations set status = 'active' where id in ('$LUP', '$LLK')" > /dev/null   # as if gone live (go-live is step 5)
@@ -173,6 +192,21 @@ q "update public.location_number_holds set held_until = now() - interval '1 minu
   && ok "no choice is refused (BAD_CHOICE), never read as a release" || bad "null choice"
 as "${U}01" "select public.zella_location_number_decide('$HID', 'keep', null)" > /dev/null
 [ "$(q "select location_id from public.business_phone_numbers where e164 = '+15555550142'")" = "$LMAIN" ] && ok "keep: the number moves to the main location" || bad "keep"
+# a held number that left the business: the old hold ends (number_left), and the new business's close holds it
+NB=$(q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550143', 'active', '$LMAIN') returning id" | head -1)
+H2=$(q "insert into public.location_number_holds (business_id, location_id, number_id, held_until) values ('$BA', '$LLK', '$NB', now() - interval '1 minute') returning id" | head -1)
+LBX=$(q "insert into public.locations (business_id, name, status) values ('$BB', 'Dockside', 'active') returning id" | head -1)
+q "update public.business_phone_numbers set business_id = '$BB', location_id = '$LBX' where id = '$NB'" > /dev/null
+[ "$(q "select status from public.location_number_holds where id = '$H2'")" = number_left ] && ok "a number moved to another business ends the old business's hold on it (number_left)" || bad "hold left: $(q "select status from public.location_number_holds where id = '$H2'")"
+[ "$(as "${U}06" "select public.zella_location_close('$LBX', 'Dockside', 'Lease ended') ->> 'numbers_held'")" = 1 ] \
+  && [ "$(q "select count(*) from public.location_number_holds where number_id = '$NB' and business_id = '$BB' and status = 'held'")" = 1 ] \
+  && ok "the new business's close holds the number for 30 days, not blocked by the old hold" || bad "new hold"
+# a hold whose number belongs to another business records no choice (NUMBER_NOT_IN_BUSINESS)
+NC=$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BB', '+15555550144', 'active') returning id" | head -1)
+H3=$(q "insert into public.location_number_holds (business_id, location_id, number_id, held_until) values ('$BA', '$LLK', '$NC', now() - interval '1 minute') returning id" | head -1)
+[ "$(as "${U}01" "select public.zella_location_number_decide('$H3', 'keep', null)")/$(q "select status from public.location_number_holds where id = '$H3'")/$(q "select business_id from public.business_phone_numbers where id = '$NC'")" = "NUMBER_NOT_IN_BUSINESS/held/$BB" ] \
+  && ok "keep on a number another business now has is refused (NUMBER_NOT_IN_BUSINESS); nothing is recorded or changed" || bad "decide other business number"
+q "delete from public.location_number_holds where id = '$H3'" > /dev/null
 
 # ---- extra days, metered only (LO5)
 q "update public.locations set status = 'active', went_live_at = now() - interval '10 days' where id = '$LHB'; select public.zella_location_extra_open('$LHB');
@@ -190,7 +224,10 @@ as "${U}01" "select public.zella_location_pause('$LHB', null, 'Closed for repair
   && [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', $NYD - 30, $NYD) -> 'items' -> 0 ->> 'days'")" = 11 ] \
   && ok "AA18: while paused its metered days keep running (still billed)" || bad "AA18 billing"
 as "${U}01" "select public.zella_location_resume('$LHB')" > /dev/null
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LHB', 'time_zone', '\"America/Chicago\"')" > /dev/null
 R=$(as "${U}01" "select public.zella_location_close('$LHB', 'Harbor', 'Did not work out') ->> 'extra_ends_at'")
+[ "$(q "select to_char(ends_at at time zone 'America/New_York', 'DD HH24:MI') from public.location_extra_periods where location_id = '$LHB'")" = "01 00:00" ] \
+  && ok "with no billing period, the extra's days end at midnight on the business's clock, as the day count reads them" || bad "end clock: $(q "select ends_at at time zone 'America/New_York' from public.location_extra_periods where location_id = '$LHB'")"
 [ -n "$R" ] && [ "$(q "select ends_at > now() from public.location_extra_periods where location_id = '$LHB'")" = t ] && ok "closing an extra ends its days at the end of the period, not today (LO5)" || bad "extra end: $R"
 
 # ---- structure

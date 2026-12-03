@@ -41,6 +41,12 @@ as "${U}01" "select public.zella_location_pause('$LUP', timestamptz '2027-01-15 
 [ "$(n P5)/$(fact P5 resumeDate)" = "1/15 Jan 2027 at 9:00 AM, Chicago time" ] && ok "P5: the resume date is written on Uptown's own clock (9:00 AM Chicago, not 15:00 UTC)" || bad "P5 $(fact P5 resumeDate)"
 as "${U}01" "select public.zella_location_resume('$LUP')" > /dev/null
 [ "$(n P6)" = 1 ] && fact P6 time | grep -q 'Chicago time' && ok "P6: resuming queues one email, its time in Chicago time" || bad "P6"
+# two pause and resume cycles inside the same second are two events each (the key keeps the microseconds)
+for ms in 100 200; do
+  q "update public.locations set status = 'paused', paused_at = date_trunc('second', now()) + interval '$ms milliseconds', pause_reason = 'Quick check' where id = '$LUP'" > /dev/null
+  q "update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LUP'" > /dev/null
+done
+[ "$(n P5)/$(n P6)" = "3/3" ] && ok "two pauses and resumes in the same second each queue their own P5 and P6" || bad "same second pauses: $(n P5)/$(n P6)"
 as "${U}01" "select public.zella_location_make_main('$LUP')" > /dev/null
 [ "$(n P10)/$(fact P10 newMain)/$(fact P10 oldMain)" = "1/Uptown/Test Acme Salons" ] && ok "P10: the main location change names the new and the old main" || bad "P10 $(fact P10 newMain)/$(fact P10 oldMain)"
 as "${U}01" "select public.zella_location_make_main('$LUP')" > /dev/null
@@ -89,6 +95,12 @@ as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LUP']::uuid[
 R=$(srv "select count(*) from public.zella_location_email_claim(100) c, jsonb_array_elements(c.recipients) r where (c.business_id = '$BA' and r ->> 'email' like 'person6@%')")
 [ "$R" = 0 ] && ok "the worker's claim resolves addresses from each intent's own business only" || bad "claim cross $R"
 [ "$(q "select count(*) from public.location_email_intents where status = 'claimed'")" = "$(q "select count(*) from public.location_email_intents")" ] && ok "every intent was handed to the worker once" || bad "claimed"
+# a person demoted before the worker claims the intent no longer gets it: an owner, or the acting admin who is still an admin
+q "select public.zella_location_email('$BA', 'P1', 'demote-test', '{}', jsonb_build_array(jsonb_build_object('user_id', '${U}01', 'role', 'owner'), jsonb_build_object('user_id', '${U}02', 'role', 'admin')))" > /dev/null
+q "update public.business_members set role = 'staff' where business_id = '$BA' and user_id = '${U}02'" > /dev/null
+R=$(srv "select string_agg(r ->> 'user_id', ',') from public.zella_location_email_claim(100) c, jsonb_array_elements(c.recipients) r where c.dedupe_key = 'email:P1:demote-test'")
+q "update public.business_members set role = 'admin' where business_id = '$BA' and user_id = '${U}02'" > /dev/null
+[ "$R" = "${U}01" ] && ok "an admin demoted to staff before the claim no longer receives the email; the owner still does" || bad "demoted recipient: $R"
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 srv "select public.zella_queue_platform_email('$BA', 'P5', 'email:P5:test:${U}01', 'person1@locations.test', 'Uptown is paused', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 [ "$(q "select count(*) from public.platform_emails where dedupe_key = 'email:P5:test:${U}01'")" = 1 ] && ok "the outbox keeps one copy per event and person" || bad "outbox once"

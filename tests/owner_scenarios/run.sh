@@ -25,7 +25,9 @@ T3=$(q "insert into public.restaurant_tables (business_id, name, max_party) valu
 q "insert into public.table_combinations (business_id, table_ids, min_party, max_party) values ('$BR', array['$T2','$T3']::uuid[], 5, 8)" > /dev/null
 CA=$(q "insert into public.customers (business_id, first_name, phone) values ('$BA', 'Ann', '+15555550111') returning id" | head -1)
 CB=$(q "insert into public.customers (business_id, first_name, phone) values ('$BB', 'Bo', '+15555550112') returning id" | head -1)
-TEN="date_trunc('day', now()) + interval '3 days 10 hours'"; SEVEN="date_trunc('day', now()) + interval '3 days 19 hours'"
+# one base date for the whole run, read once, so two sessions across midnight still mean the same day
+DAY="timestamptz '$(q "select date_trunc('day', now())")'"
+TEN="$DAY + interval '3 days 10 hours'"; SEVEN="$DAY + interval '3 days 19 hours'"
 code() { sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | grep -m1 -E '^([A-Z_]+|[0-9a-f-]{36}|\{.*\})$'; }
 appt() { # business, extra columns, extra values, start, as person (optional)
   local sql="insert into public.appointments (business_id, title, start_time, end_time $2) values ('$1', 'Visit', $4, $4 + interval '1 hour' $3) returning id"
@@ -88,7 +90,7 @@ race "insert into public.appointments (business_id, title, party_size, table_ids
 race "insert into public.appointments (business_id, customer_id, title, staff_id, start_time, end_time) values ('$BA', '$CA', 'Same moment A', '$SAM', $TEN + interval '24 hours', $TEN + interval '25 hours')" \
      "insert into public.appointments (business_id, customer_id, title, staff_id, start_time, end_time) values ('$BB', '$CB', 'Same moment B', '$BSAM', $TEN + interval '24 hours', $TEN + interval '25 hours')" nowait
 XA=$(q "select id from public.appointments where title = 'Same moment A'"); XB=$(q "select id from public.appointments where title = 'Same moment B'")
-[ "$RACE_OVERLAP" = yes ] && isid "$XA" && isid "$XB" && ok "note 2: Acme and Sunset book 10:00 at the same moment -> BOTH BOOKED (different businesses never conflict)" || bad "note 2 both: overlap $RACE_OVERLAP ($RACE_SEEN); $(cat "$TMPD/r2")"
+[ "$RACE_OVERLAP" = yes ] && isid "$XA" && isid "$XB" && [ "$(q "select count(distinct start_time) from public.appointments where id in ('$XA','$XB')")" = 1 ] && ok "note 2: Acme and Sunset book 10:00 at the same moment -> BOTH BOOKED (different businesses never conflict)" || bad "note 2 both: overlap $RACE_OVERLAP ($RACE_SEEN); $(cat "$TMPD/r2")"
 # every row any table holds that names one of the two bookings or customers belongs to that booking's business
 WORK=$(q "select string_agg(table_name, ' ') from (select c.table_name from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
           where c.table_schema = 'public' and c.column_name = 'business_id' and t.table_type = 'BASE TABLE' and c.table_name not in ('appointments','customers','audit_logs')) x")
@@ -109,6 +111,6 @@ done
 
 # ---------------------------------------------------------------- note 3
 [ "$(q "select public.zella_appointment_time_zone('$XA')")/$(q "select public.zella_appointment_time_zone('$XB')")" = "America/New_York/America/Los_Angeles" ] \
-  && ok "note 3: Acme's booking is timed in New York, Sunset's in Los Angeles: each business's work uses its own time zone" || bad "note 3"
+  && ok "note 3: the time zone lookup (zella_appointment_time_zone) gives Acme's booking New York and Sunset's Los Angeles" || bad "note 3"
 rm -rf "$TMPD"
 loc_done

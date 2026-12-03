@@ -28,8 +28,8 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_staff_locations_set(uuid,uuid[],text)": "5302ab7fcef107218155208499c54647",
-    "public.zella_location_open_at(uuid,timestamptz)": "0f53d06c408278871e714255a6bb5d8b",
+    "public.zella_staff_locations_set(uuid,uuid[],text)": "da32edbabf1dee781ce7ecd869a86a93",
+    "public.zella_location_open_at(uuid,timestamptz)": "700aef2c9b7630f031644431d47dd392",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
     "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",
@@ -74,6 +74,9 @@ begin
   if s.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(s.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
   v_new := (select array_agg(distinct x order by x) from unnest(coalesce(p_locations, '{}')) x where x is not null);
+  -- the lock a close takes (zella_location_close): a close in flight finishes first and its location is then refused; a
+  -- close that comes after this waits for it and sees the new links (STAFF_ONLY_HERE)
+  perform 1 from public.businesses where id = s.business_id for update;
   if exists (select 1 from unnest(coalesce(v_new, '{}')) x where not exists (select 1 from public.locations l where l.id = x and l.business_id = s.business_id and l.status <> 'closed')) then
     raise exception 'LOCATION_NOT_IN_BUSINESS';
   end if;
@@ -136,6 +139,10 @@ begin
     select min((h ->> 'opens')::time) into v_first from jsonb_array_elements(v_today) h where (h ->> 'opens')::time > v_t;
     if v_first is not null then v_next := (v_day + v_first) at time zone v_tz; end if;
   end if;
+  -- a wall time the fall-back hour repeats reads as its later occurrence; the first one, an hour earlier, is the opening
+  if v_next is not null and v_next - interval '1 hour' > p_at and (v_next - interval '1 hour') at time zone v_tz = v_next at time zone v_tz then
+    v_next := v_next - interval '1 hour';
+  end if;
   if v_next is null then
     for d in 1..60 loop
       continue when exists (select 1 from public.business_closures c where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is null)
@@ -144,9 +151,16 @@ begin
       select c.opens into v_first from public.business_closures c
        where c.business_id = l.business_id and (v_day + d) between c.starts_on and c.ends_on and c.opens is not null order by c.opens limit 1;
       if not found then
-        select min((h ->> 'opens')::time) into v_first from jsonb_array_elements(v_hours) h where (h ->> 'weekday')::int = extract(dow from (v_day + d))::int;
+        if jsonb_array_length(v_hours) = 0 then v_first := time '00:00';   -- no hours set: open all day, from local midnight
+        else
+          select min((h ->> 'opens')::time) into v_first from jsonb_array_elements(v_hours) h where (h ->> 'weekday')::int = extract(dow from (v_day + d))::int;
+        end if;
       end if;
-      if v_first is not null then v_next := ((v_day + d) + v_first) at time zone v_tz; exit; end if;
+      if v_first is not null then
+        v_next := ((v_day + d) + v_first) at time zone v_tz;
+        if (v_next - interval '1 hour') at time zone v_tz = v_next at time zone v_tz then v_next := v_next - interval '1 hour'; end if;   -- first occurrence
+        exit;
+      end if;
     end loop;
   end if;
   return jsonb_build_object('open', false, 'reason', case when v_label is not null then 'closed_day' else 'closed_hours' end, 'label', v_label,
