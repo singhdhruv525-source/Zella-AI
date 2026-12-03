@@ -29,7 +29,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_location_fit(uuid,uuid)": "ea4f71644065f22fcafc30d1788e8578",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "61c22576ba64711a0cb6f5c5b49ba6fb"
+    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "e2949c840c5bfc887c40083307e8d8de"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -170,7 +170,7 @@ begin
                and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at) for update) x
      where public.zella_location_fit(x.id, t.id) is not null;
     if p_clashes is null or v_now is distinct from (select coalesce(array_agg(distinct c order by c), '{}') from unnest(p_clashes) c where c is not null) then
-      raise exception 'CLASHES_CHANGED' using hint = 'The bookings that can''t move changed. Preview again; nothing was moved or cancelled.';
+      raise exception 'CLASHES_CHANGED' using hint = 'The bookings that can''t move changed. Preview again; nothing was moved or canceled.';
     end if;
   end if;
   v_reg := public.zella_business_regulated(l.business_id);

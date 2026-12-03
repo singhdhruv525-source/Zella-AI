@@ -8,7 +8,7 @@ declare f record; v boolean;
   owned constant jsonb := '{
     "public.zella_location_fit(uuid,uuid)": "ea4f71644065f22fcafc30d1788e8578",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "61c22576ba64711a0cb6f5c5b49ba6fb"
+    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "e2949c840c5bfc887c40083307e8d8de"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
