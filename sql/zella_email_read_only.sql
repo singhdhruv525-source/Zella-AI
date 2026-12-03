@@ -8,13 +8,14 @@
 --   zella_email_read_only_sweep(): Stripe subscriptions that are the business's latest, still past_due, whose read only
 --     moment (the source's own zella_billing_read_only_at) has come and whose pause (past_due_since +
 --     billing_rules.pause_after_days, default 5, as zella_billing_nonpayment_sweep reads it) has not. At most 200 a
---     run (SCL-2), oldest first, skipping locked rows. For each, in one transaction: one M1 intent (key
---     email:M1:<subscription>:<past_due_since epoch>, so a later unpaid spell is a new email) to the business's
---     active owners (the billing rule), and one audit row billing.read_only_started (DB-13). Facts: the unpaid
---     invoice's number and amount due, the day it became read only and the pause moment, on the business's own clock in
+--     run (SCL-2), those with their unpaid invoice on file first, then oldest first, skipping locked rows. For each, in
+--     one transaction: one M1 intent (key email:M1:<subscription>:<past_due_since epoch>, so a later unpaid spell is a
+--     new email) to the business's active owners (the billing rule), and one audit row billing.read_only_started
+--     (DB-13). Facts: the unpaid invoice's number and amount due (an invoice of that subscription, never another
+--     invoice of the business), the day it became read only and the pause moment, on the business's own clock in
 --     American style with the zone named (AA21, AA27). Calls are still answered (BIL-5, REL-3), as the email says.
---     No unpaid invoice with a number on file: nothing is queued (the email would have to make the amount up, NN-11);
---     a platform alert asks a person to look.
+--     No unpaid invoice of that subscription with a number on file: nothing is queued (the email would have to make the
+--     amount up, NN-11); a platform alert asks a person to look, and the next run tries again.
 --   The pg_cron job zella_email_read_only_sweep, every 15 minutes. Nothing leaves the outbox while email_live is off.
 --   Only Stripe subscriptions: the decided timings (3 and 5 days) are Stripe's. Other providers' grace (7 and 14 days)
 --   gets no M1 until the owner decides its wording.
@@ -39,7 +40,7 @@ declare s text;
     "public.zella_billing_read_only_at(uuid)": ["b4fbf0ac5f88e89113a1d31f005c2e65", "sql/zella_billing_read_only.sql (claude/business-manage-backend)"]
   }';
   owned constant jsonb := '{
-    "public.zella_email_read_only_sweep()": "2a737fffe7269f3ecc4301d300344b32"
+    "public.zella_email_read_only_sweep()": "3241a76194b448b48e3b9c4631b7c092"
   }';
 begin
   if to_regclass('public.billing_invoices') is null or to_regclass('public.subscriptions') is null then
@@ -65,17 +66,22 @@ language plpgsql security definer set search_path = public as $$
 declare r record; inv record; v_pause_days int; v_pause timestamptz; v_ro timestamptz; v_key text; v_id uuid; n integer := 0;
 begin
   v_pause_days := greatest(coalesce((coalesce(public.zella_setting('billing_rules', '{}'::jsonb), '{}'::jsonb) ->> 'pause_after_days')::int, 5), 0);
-  for r in select s.id, s.business_id, s.past_due_since from public.subscriptions s
+  for r in select s.id, s.business_id, s.past_due_since, s.external_subscription_id from public.subscriptions s
             where s.status = 'past_due' and s.provider = 'stripe' and s.past_due_since is not null
               and s.past_due_since > now() - make_interval(days => v_pause_days)
               and not exists (select 1 from public.subscriptions l where l.business_id = s.business_id and (l.created_at, l.id) > (s.created_at, s.id))
               and not exists (select 1 from public.billing_email_intents i where i.dedupe_key = 'email:M1:' || s.id || ':' || extract(epoch from s.past_due_since)::bigint)
-            order by s.past_due_since, s.id limit 200 for update of s skip locked loop
+            -- the ones with their unpaid invoice on file first, so held ones (alerted, retried each run) never crowd them out
+            order by exists (select 1 from public.billing_invoices i where i.business_id = s.business_id and i.stripe_subscription_id = s.external_subscription_id
+                               and i.status in ('open', 'payment_failed') and i.number is not null and coalesce(nullif(i.amount_due_minor, 0), i.total_minor) > 0) desc,
+                     s.past_due_since, s.id
+            limit 200 for update of s skip locked loop
     v_ro := public.zella_billing_read_only_at(r.business_id);
     v_pause := r.past_due_since + make_interval(days => v_pause_days);
     continue when v_ro is null or v_ro > now() or v_pause <= now();
     select i.number, coalesce(nullif(i.amount_due_minor, 0), i.total_minor) as due into inv from public.billing_invoices i
-     where i.business_id = r.business_id and i.status in ('open', 'payment_failed') and i.number is not null
+     where i.business_id = r.business_id and i.stripe_subscription_id = r.external_subscription_id   -- this subscription's own debt
+       and i.status in ('open', 'payment_failed') and i.number is not null
      order by i.created_at desc, i.id desc limit 1;
     if inv.number is null or inv.due is null or inv.due <= 0 then
       perform public.zella_platform_alert('business_email_held', 'A read only email was not sent',

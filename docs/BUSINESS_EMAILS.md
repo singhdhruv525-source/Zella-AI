@@ -166,13 +166,14 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 | M9 | texting registration approved (`zella_texting_registration.sql`, claude/fix-texting-sender `00521174`, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
 | M10 | texting registration rejected (same source) | `zella_email_texting_registration.sql`; what the carriers said, no fix-by date (AA33) | owners | `email:M10:<business>:<rejected at>` |
 | M11 | a per-business texting pause for carrier spam flags (`zella_texting_pause.sql`, this branch, after the registration source, AA33) | `zella_email_texting_pause.sql` | owners | `email:M11:<pause>` |
-| M12 | ownership transfer: code, requested, accepted, cancelled, completed (`zella_ownership_transfer.sql`, this branch, AA31) | the same file | code: the asking owner; the rest: owners and the new owner | `email:M12:<transfer>:<stage>` |
+| M12 | ownership transfer: code, requested, accepted, cancelled, completed (`zella_ownership_transfer.sql`, this branch, AA31) | the same file | code: the asking owner; completed: owners, the new owner and the old owner (now an admin); the rest: owners and the new owner | `email:M12:<transfer>:<stage>` |
 | M13 | support access opened (`zella_support_access.sql`, this branch, AA32) | the same file | owners | `email:M13:<grant>` |
 | M22 | industry update available; reminders at 30, 14 and 3 days; applied by itself after 90 days (`zella_admin_industries.sql`, claude/industries-backend `6a39a09d`) | `zella_email_industry_updates.sql` | owners (I1) | `email:M22:<update>:available`, `:d30`, `:d14`, `:d3`, `:applied` |
 | M23 | safety lines applied to every business of an industry (same source) | `zella_email_safety_lines.sql` | each business's owners | `email:M23:<application>:<business>` |
 
-Facts never made up (NN-11): M1 needs an unpaid invoice with a number on file, M8 is not emailed when the consent note
-names the receiving business (TEN-8), M9 is not emailed when the business has no number of its own; each raises the
+Facts never made up (NN-11): M1 needs an unpaid invoice of that subscription with a number on file (businesses held for
+a missing invoice never crowd out the others in the 200 a run), M8 is not emailed when the consent note names the
+receiving business (a name under 3 characters as a whole word, TEN-8), M9 is not emailed when the business has no number of its own; each raises the
 platform alert `business_email_held` for a person instead. M22 says what changes in words worked out from the two
 version documents, never an admin's note; M23 shows the new safety wording, never the owner's free text reason.
 **New wording for the owner's review (COM-9):** M22's "applied" stage ("An update to how your AI receptionist works was
@@ -186,8 +187,9 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
   5 tries; a new code at most once a minute, 5 in all); entering it is the second confirmation (SEC-18). The new owner
   accepts while signed in; a 48 hour wait starts, which an owner of the business, or the Zella Voice owner or the
   partner (with a reason), can cancel. A database job every 15 minutes completes it: the new owner becomes owner and
-  the old owner admin, or, if either person changed or the business was canceled meanwhile, it is canceled. Every step
-  is audited. The new owner must already be a member (AA35). A request nobody accepts expires after 7 days (AA35): the
+  the old owner admin, or, if either person changed or the business was canceled meanwhile, it is canceled. It locks
+  the business and both people's rows first, so a suspension at that moment waits and is seen. Every step is audited.
+  The new owner reads the transfer only while still an active member. The new owner must already be a member (AA35). A request nobody accepts expires after 7 days (AA35): the
   same job marks it expired and emails the owner and the new owner once (stage expired; not when the code was never
   entered), and accepting it is refused with TRANSFER_EXPIRED. With `email_live` off the code never
   arrives, so no transfer can be confirmed before email goes live.
@@ -204,7 +206,8 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
   texts to the business's own team and dry runs are not held.
 - **M6 withdrawn (AA34).** `zella_claim_platform_emails` (replaced in `sql/zella_email_emergency_ack.sql`, archived;
   restored exactly by its rollback) withdraws a queued M6 whose call was acknowledged or resolved meanwhile, as
-  "suppressed: withdrawn", just before it would be handed over or recorded as a dry run.
+  "suppressed: withdrawn", just before it would be handed over or recorded as a dry run. The handover step checks the
+  call again, so an acknowledgement that lands between the two steps is never missed.
 
 **Apply order** (each step its own approval, NN-4; roll back in reverse, the email file before its source):
 
@@ -220,6 +223,10 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 
 **Known limits.** M6 goes to the owners: on call people are staff records with no account, so the queue can't address
 them (the source's own alert reaches them). M1 covers Stripe subscriptions only (the decided 3 and 5 days are Stripe's).
+The texting pause guards new rows only: `zella_log_outbound_sms` (production's version, and the one on
+claude/fix-texting-sender, PR #174) requeues a failed text with the same key by updating its row, which the guard does
+not see, so a retried failed text of a paused business can still go. The fix belongs in that function (owner's
+decision, not changed here).
 
 **Merge notes.** `zella_texting_sender.sql` (claude/fix-texting-sender) and `zella_live_switches.sql` (on this branch and
 claude/aiphone-backend) both replace `zella_prepare_sms`, so whichever is applied second stops with VERSION_MISMATCH;

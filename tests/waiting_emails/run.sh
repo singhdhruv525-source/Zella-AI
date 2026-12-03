@@ -95,6 +95,22 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
 q "update public.platform_emails set status = 'queued', next_attempt_at = now(), attempts = 0 where dedupe_key = 'email:M6:$CB:${U}06'; update public.calls set escalation_resolved_at = now() where id = '$CB'" > /dev/null
 srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CB:${U}06'")" = suppressed ] && ok "M6: a resolved call's email is withdrawn too, also while email_live is off" || bad "M6 resolved"
+# an acknowledgement that commits after the withdrawal step but before the claim step: the claim skips that M6 too.
+# Another session holds a row the claim's held step must update, and acknowledges the call as it lets go.
+CX=$(q "insert into public.calls (business_id, direction, status, from_number, escalation_reason, escalated_at, needs_human)
+        values ('$BA', 'inbound', 'completed', '+15555550143', 'emergency', now() - interval '20 minutes', true) returning id" | head -1)
+for k in "email:M6:$CX:${U}01" "email:M6:held-blocker:${U}01"; do
+  srv "select public.zella_queue_platform_email('$BA', 'M6', '$k', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+done
+q "update public.platform_emails set attempts = 5, next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:held-blocker:${U}01'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+"${P[@]}" -c "begin; select 1 from public.platform_emails where dedupe_key = 'email:M6:held-blocker:${U}01' for update; select pg_sleep(1.5);
+              update public.calls set escalation_acknowledged_at = now() where id = '$CX'; commit;" > /dev/null 2>&1 &
+sleep 0.5; GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where code = 'M6'"); wait
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
+[ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CX:${U}01'")" = suppressed ] \
+  && ok "M6: a call acknowledged between the withdrawal and the claim is not handed over; the next run withdraws it (NN-11)" || bad "M6 race: claimed \"$GOT\""
 
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null
@@ -111,6 +127,17 @@ dated M8 "$BA" moveAt "$(AMDATE Chicago)"; dated M8 "$BA" consentAt "$(AMDATE Ch
 MV2=$(srv "select public.zella_number_move_prepare('${U}07', '$N2', '$BB', 'Agreed to move it to Test Other Diner', now() - interval '1 hour', 'The owner asked us to move it') ->> 'id'")
 srv "select public.zella_number_move_decide('${U}10', '$MV2', true, 'Partner approves the move')" > /dev/null
 [ "$(n M8)/$(q "select count(*) from public.platform_alerts where kind = 'business_email_held' and dedupe_key = 'm8:$MV2'")" = "1/1" ] && ok "M8: a consent note naming the receiving business is never emailed; a person is alerted instead" || bad "M8 named $(n M8)"
+BD=$(mkbiz 'Zo' 'America/New_York')
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BC', '+15555550197', 'active'), ('$BC', '+15555550196', 'active')" > /dev/null
+N3=$(q "select id from public.business_phone_numbers where e164 = '+15555550197'"); N4=$(q "select id from public.business_phone_numbers where e164 = '+15555550196'")
+MV3=$(srv "select public.zella_number_move_prepare('${U}07', '$N3', '$BD', 'Agreed on the phone with Zo, its owner', now() - interval '1 hour', 'The owner asked us to move it') ->> 'id'")
+srv "select public.zella_number_move_decide('${U}10', '$MV3', true, 'Partner approves the move')" > /dev/null
+MV4=$(srv "select public.zella_number_move_prepare('${U}07', '$N4', '$BD', 'Zoe Park, owner, agreed by phone', now() - interval '1 hour', 'The owner asked us to move it') ->> 'id'")
+srv "select public.zella_number_move_decide('${U}10', '$MV4', true, 'Partner approves the move')" > /dev/null
+[ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_held' and dedupe_key = 'm8:$MV3'")/$(q "select count(*) from public.billing_email_intents where code = 'M8' and dedupe_key like '%$MV3%'")" = "1/0" ] \
+  && ok "M8: a receiving business with a 2 letter name named in the note is held too, never emailed" || bad "M8 short name $(n M8)"
+[ "$(q "select count(*) from public.billing_email_intents where code = 'M8' and dedupe_key like '%$MV4%'")/$(q "select count(*) from public.platform_alerts where dedupe_key = 'm8:$MV4'")" = "1/0" ] \
+  && ok "M8: a short name inside another word (Zo in Zoe) is not a match; that email is queued" || bad "M8 short name false match"
 
 # ---- M9: texting registration approved, to the owners and admins
 [ "$(as "${U}01" "select public.zella_admin_set_texting_registration('$BA', 'approved', 'The owner tries to approve', 'camp_1', null)" aal2)/$(n M9)" = "NOT_ALLOWED/0" ] \
@@ -130,24 +157,38 @@ reg "$BA" not_started > /dev/null; reg "$BA" approved > /dev/null
 # ---- M1: read only after 3 days unpaid, then nothing once paused (BIL-6, P2, C8)
 sub() { q "insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, past_due_since, current_period_start, current_period_end)
            values ('$1', 'past_due', 'monthly', 'stripe', 'sub_$2', now() - interval '$3', now() - interval '20 days', now() + interval '10 days') returning id" | head -1; }
-inv() { q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, number, currency, total_minor, amount_due_minor, amount_paid_minor, lines, livemode)
-           values ('$1', 'in_$2', 'renewal', 'payment_failed', 'ZV-$2', 'usd', 113440, 113440, 0, '[]', false)" > /dev/null; }
+inv() { # business suffix [subscription, default sub_<suffix>; empty for none] [kind]
+  local s=${3-sub_$2}
+  q "insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, number, currency, total_minor, amount_due_minor, amount_paid_minor, lines, livemode)
+     values ('$1', 'in_$2', nullif('$s', ''), '${4:-renewal}', 'payment_failed', 'ZV-$2', 'usd', 113440, 113440, 0, '[]', false)" > /dev/null; }
 SA=$(sub "$BA" A '3 days 1 hour'); inv "$BA" A; SB=$(sub "$BB" B '1 day'); inv "$BB" B; SC=$(sub "$BC" C '3 days 2 hours')
+inv "$BA" X "" other; q "update public.billing_invoices set created_at = now() + interval '1 minute', amount_due_minor = 999 where stripe_invoice_id = 'in_X'" > /dev/null
 [ -n "$(as "${U}01" "select public.zella_email_read_only_sweep()" | grep -i 'permission denied')" ] && [ "$(n M1)" = 0 ] && ok "M1: a business owner can't run the sweep (server only)" || bad "M1 role"
 [ "$(q "select public.zella_billing_read_only('$BA')")" = t ] && ok "M1: business A is read only by the source's own rule" || bad "M1 source"
 [ "$(srv "select public.zella_email_read_only_sweep()")/$(srv "select public.zella_email_read_only_sweep()")" = "1/0" ] && ok "M1: the sweep queues one email; the next run none" || bad "M1 sweep"
 [ "$(n M1 "$BA")/$(n M1 "$BB")/$(n M1 "$BC")" = "1/0/0" ] && ok "M1: only the business past 3 days unpaid; one only 1 day unpaid gets none" || bad "M1 count"
 [ "$(q "select people is null from public.billing_email_intents where code = 'M1'")" = t ] && ok "M1: to the business's owners (the billing rule, resolved by the claim from that business)" || bad "M1 people"
-[ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_held' and business_id = '$BC'")/$(n M1 "$BC")" = "1/0" ] && ok "M1: no unpaid invoice on file: nothing made up, a person is alerted (NN-11)" || bad "M1 no invoice"
-[ "$(fact M1 amount "$BA")/$(fact M1 invoice "$BA")" = '$1,134.40/ZV-A' ] && ok "M1: the unpaid invoice's number and amount" || bad "M1 facts $(fact M1 amount "$BA")"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_held' and business_id = '$BC' and dedupe_key like 'm1:%'")/$(n M1 "$BC")" = "1/0" ] && ok "M1: no unpaid invoice on file: nothing made up, a person is alerted (NN-11)" || bad "M1 no invoice"
+[ "$(fact M1 amount "$BA")/$(fact M1 invoice "$BA")" = '$1,134.40/ZV-A' ] && ok "M1: the unpaid invoice of that subscription, its number and amount, not a newer unpaid invoice of another kind" || bad "M1 facts $(fact M1 amount "$BA") $(fact M1 invoice "$BA")"
 dated M1 "$BA" readOnlyAt "$AMDAY"; dated M1 "$BA" pauseAt "$(AMDATE Chicago)"
 grep -q "still answers every call" <<< "$(render M1 "$BA")" && ok "M1: says calls are still answered (BIL-5)" || bad "M1 calls"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.read_only_started' and business_id = '$BA'")" = 1 ] && ok "M1: the read only start is audited once (DB-13)" || bad "M1 audit"
-q "update public.subscriptions set past_due_since = now() - interval '6 days' where id = '$SB'" > /dev/null; inv "$BB" B2 > /dev/null
+q "update public.subscriptions set past_due_since = now() - interval '6 days' where id = '$SB'" > /dev/null; inv "$BB" B2 sub_B > /dev/null
 [ "$(srv "select public.zella_email_read_only_sweep()")/$(n M1 "$BB")" = "0/0" ] && ok "M1: past the pause (D5's email) it is too late for the read only email" || bad "M1 past pause"
 q "update public.subscriptions set status = 'active', past_due_since = null where id = '$SA'" > /dev/null
 q "update public.subscriptions set status = 'past_due' where id = '$SA'" > /dev/null; q "update public.subscriptions set past_due_since = now() - interval '4 days' where id = '$SA'" > /dev/null
 [ "$(srv "select public.zella_email_read_only_sweep()")/$(n M1 "$BA")" = "1/2" ] && ok "M1: a later unpaid spell is a new email" || bad "M1 second spell $(n M1 "$BA")"
+# 200 older held businesses (no invoice on file) never crowd out a later one whose invoice is on file (inside a rolled
+# back transaction)
+R=$("${P[@]}" -c "begin" \
+  -c "insert into public.businesses (name, onboarding_status, timezone) select 'Test Held ' || g, 'active', 'America/Chicago' from generate_series(1, 200) g" \
+  -c "insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, past_due_since, current_period_start, current_period_end)
+      select id, 'past_due', 'monthly', 'stripe', 'sub_held_' || id, now() - interval '4 days', now() - interval '20 days', now() + interval '10 days' from public.businesses where name like 'Test Held %'" \
+  -c "insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, number, currency, total_minor, amount_due_minor, amount_paid_minor, lines, livemode)
+      values ('$BC', 'in_C', 'sub_C', 'renewal', 'payment_failed', 'ZV-C', 'usd', 5000, 5000, 0, '[]', false)" \
+  -c "set local role service_role" -c "select 'swept:' || public.zella_email_read_only_sweep()" -c "reset role" \
+  -c "select 'c:' || count(*) from public.billing_email_intents where code = 'M1' and business_id = '$BC'" -c "rollback" 2>&1)
+grep -qx "c:1" <<< "$R" && ok "M1: 200 older businesses held for a missing invoice don't crowd out one whose invoice is on file" || bad "M1 held crowd $(grep -E '^(swept|c):|ERROR' <<< "$R" | tr '\n' ' ')"
 
 # ---- M22: an industry update available, its reminders, and applied by itself after 90 days (I1, I3)
 SAL=$(q "select id from public.industries where slug = 'beauty-salon'")
@@ -264,8 +305,10 @@ dated M12 "$BA" until "$(AMDATE Chicago)"
 q "update public.ownership_transfers set hold_until = now() - interval '1 minute' where id = '$XA'" > /dev/null
 [ "$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'completed'")/$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'completed'")" = "1/0" ] \
   && [ "$(q "select string_agg(user_id || ':' || role, ',' order by user_id) from public.business_members where business_id = '$BA' and user_id in ('${U}01', '${U}02')")" = "${U}01:admin,${U}02:owner" ] \
-  && [ "$(m12 "$BA" completed)" = 1 ] && ok "M12: after the wait the new owner is owner and the old owner an admin (AA31); both told once" || bad "M12 complete"
+  && [ "$(m12 "$BA" completed)/$(people M12 "$BA")" = "1/${U}01,${U}02" ] && ok "M12: after the wait the new owner is owner and the old owner an admin (AA31); both told once" || bad "M12 complete $(people M12 "$BA")"
 [ "$(q "select count(*) from public.audit_logs where entity_id = '$XA' and action like 'business.ownership_transfer%'")" = 6 ] && ok "M12: every step audited (requested, code sent, wrong code, confirmed, accepted, transferred)" || bad "M12 audit $(q "select string_agg(action, ',') from public.audit_logs where entity_id = '$XA'")"
+[ "$(q "select old_data ->> 'new_owner_role_before' from public.audit_logs where entity_id = '$XA' and action = 'business.ownership_transferred'")" = admin ] \
+  && ok "M12: the audit records the new owner's real role before (admin)" || bad "M12 audit role $(q "select old_data from public.audit_logs where entity_id = '$XA' and action = 'business.ownership_transferred'")"
 XC=$(treq "${U}12" "$BC" "${U}13"); as "${U}12" "select public.zella_ownership_transfer_confirm('$XC', '$(code "$XC")')" aal2 > /dev/null
 [ "$(as "${U}13" "select public.zella_ownership_transfer_cancel('$XC', null)" aal2)/$(as "${U}10" "select public.zella_ownership_transfer_cancel('$XC', null)" aal2)/$(as "${U}10" "select public.zella_ownership_transfer_cancel('$XC', 'The owner called to stop it') ->> 'status'" aal2)" = "NOT_ALLOWED/REASON_REQUIRED/cancelled" ] \
   && [ "$(m12 "$BC" cancelled)/$(fact M12 cancelledBy "$BC")/$(people M12 "$BC")" = "1/Zella Voice/${U}12,${U}13" ] && ok "M12: the new owner can't cancel; the partner cancels with a reason; both are told" || bad "M12 cancel"
@@ -275,6 +318,8 @@ XB=$(treq "${U}06" "$BB" "${U}11"); as "${U}06" "select public.zella_ownership_t
 q "update public.business_members set status = 'suspended' where business_id = '$BB' and user_id = '${U}11'; update public.ownership_transfers set hold_until = now() - interval '1 minute' where id = '$XB'" > /dev/null
 [ "$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'cancelled'")/$(q "select role from public.business_members where business_id = '$BB' and user_id = '${U}06'")/$(m12 "$BB" cancelled)" = "1/owner/1" ] \
   && ok "M12: a new owner removed during the wait: canceled, nothing changes, the owner is told" || bad "M12 stale"
+[ "$(as "${U}11" "select count(*) from public.ownership_transfers")/$(as "${U}06" "select count(*) from public.ownership_transfers")" = "0/2" ] \
+  && ok "M12: a new owner who is no longer an active member reads none of the business's transfers; its owner reads them" || bad "M12 read policy $(as "${U}11" "select count(*) from public.ownership_transfers")"
 # AA35: a request nobody accepts expires after 7 days, both told once; an expired one can't be accepted
 XE=$(treq "${U}12" "$BC" "${U}13"); as "${U}12" "select public.zella_ownership_transfer_confirm('$XE', '$(code "$XE")')" aal2 > /dev/null
 XK=$(treq "${U}02" "$BA" "${U}04")
@@ -285,6 +330,15 @@ q "update public.ownership_transfers set requested_at = now() - interval '7 days
 [ "$(m12 "$BC" expired)/$(people M12 "$BC")/$(m12 "$BA" expired)" = "1/${U}12,${U}13/0" ] && ok "M12: the expiry email is queued once, to the owner and the new owner; none while only the owner knew (code never entered)" || bad "M12 expiry email $(m12 "$BC" expired)/$(people M12 "$BC")"
 T=$(render M12 "$BC"); grep -q "didn't accept it within 7 days" <<< "$T" && grep -Eq "Expired $(AMDATE 'Los Angeles')" <<< "$T" && ok "M12: the expiry email renders strictly on the business's clock" || bad "M12 expiry render $(head -c 200 <<< "$T")"
 [ -n "$(as "${U}01" "select public.zella_ownership_transfer_complete_due(100)" | grep -i 'permission denied')" ] && ok "M12: signed in users can't run the completion (server only)" || bad "M12 server only"
+[ "$(as "${U}13" "select count(*) from public.ownership_transfers")" = 2 ] && ok "M12: the new owner, still an active member, reads the transfers made to them" || bad "M12 recipient read $(as "${U}13" "select count(*) from public.ownership_transfers")"
+# a suspension that commits while the completion runs: the completion waits for it, sees it, and cancels
+XL=$(treq "${U}12" "$BC" "${U}13"); as "${U}12" "select public.zella_ownership_transfer_confirm('$XL', '$(code "$XL")')" aal2 > /dev/null; as "${U}13" "select public.zella_ownership_transfer_accept('$XL')" aal2 > /dev/null
+q "update public.ownership_transfers set hold_until = now() - interval '1 minute' where id = '$XL'" > /dev/null
+"${P[@]}" -c "begin; update public.business_members set status = 'suspended' where business_id = '$BC' and user_id = '${U}13'; select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+sleep 0.5; R=$(srv "select public.zella_ownership_transfer_complete_due(100) ->> 'cancelled'"); wait
+[ "$R/$(q "select string_agg(user_id || ':' || role, ',' order by user_id) from public.business_members where business_id = '$BC'")/$(q "select status from public.ownership_transfers where id = '$XL'")" = "1/${U}12:owner,${U}13:admin/cancelled" ] \
+  && ok "M12: the new owner suspended while the completion runs: it waits, cancels, and the owner stays the owner" || bad "M12 race $R/$(q "select string_agg(user_id || ':' || role || ':' || status, ',') from public.business_members where business_id = '$BC'")"
+q "update public.business_members set status = 'active' where business_id = '$BC' and user_id = '${U}13'" > /dev/null
 
 # ---- never another business's people (TEN-7); the claim; nothing leaves while email_live is off (NN-3)
 [ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')
@@ -312,6 +366,19 @@ for M in "${EMAILS[@]}"; do rollback $M || bad "rollback $M: $(rollback_err $M)"
   && ok "the ${#EMAILS[@]} email rollbacks run with emails queued, keep every queued email, remove every trigger and restore the outbox claim" || bad "rollback with emails"
 [ "$(rollback_err zella_texting_pause)/$(rollback_err zella_support_access)/$(rollback_err zella_ownership_transfer)" = "ROLLBACK_BLOCKED/ROLLBACK_BLOCKED/ROLLBACK_BLOCKED" ] \
   && ok "the pause, support access and ownership transfer rollbacks refuse once they hold records (roll forward)" || bad "feature rollbacks"
+# a record written while the rollback runs: the rollback waits for it and refuses, nothing is dropped (the tables are
+# emptied first so the check would otherwise pass)
+q "delete from public.business_texting_pauses; delete from public.support_access_grants; delete from public.ownership_transfers" > /dev/null
+race() { # migration table insert
+  "${P[@]}" -c "begin; $3; select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
+  sleep 0.5; local e; e=$(rollback_err $1); wait
+  echo "$e/$(q "select count(*) from public.$2" 2>&1 | head -1)"
+}
+[ "$(race zella_texting_pause business_texting_pauses "insert into public.business_texting_pauses (business_id, note) values ('$BA', 'Race test pause')")" = "ROLLBACK_BLOCKED/1" ] \
+  && [ "$(race zella_support_access support_access_grants "insert into public.support_access_grants (business_id, ticket_id, areas, reason, opened_by, opened_at, expires_at)
+                 values ('$BA', '$TA', array['transcripts'], 'Race test opening', '${U}08', now(), now() + interval '2 hours')")" = "ROLLBACK_BLOCKED/1" ] \
+  && [ "$(race zella_ownership_transfer ownership_transfers "insert into public.ownership_transfers (business_id, from_user, to_user, status) values ('$BC', '${U}12', '${U}13', 'cancelled')")" = "ROLLBACK_BLOCKED/1" ] \
+  && ok "a pause, grant or transfer written while its rollback runs is kept: the rollback waits for it and refuses" || bad "rollback race"
 CD=$(call "$BA" emergency 30); srv "select public.zella_emergency_ack_check()" > /dev/null
 [ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/1" ] && ok "after the rollback the source works as before and queues nothing" || bad "source after rollback"
 loc_done

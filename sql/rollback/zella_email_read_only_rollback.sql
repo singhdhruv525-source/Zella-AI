@@ -7,7 +7,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_email_read_only_sweep()": "2a737fffe7269f3ecc4301d300344b32"
+    "public.zella_email_read_only_sweep()": "3241a76194b448b48e3b9c4631b7c092"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop

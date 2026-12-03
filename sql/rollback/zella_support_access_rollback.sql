@@ -14,6 +14,8 @@ declare s text;
   }';
 begin
   if to_regclass('public.support_access_grants') is null then return; end if;
+  -- no row can be added between this check and the drop: writers wait until this transaction ends
+  lock table public.support_access_grants in access exclusive mode;
   if exists (select 1 from public.support_access_grants) then
     raise exception 'ROLLBACK_BLOCKED: support access grants are recorded; roll forward instead';
   end if;

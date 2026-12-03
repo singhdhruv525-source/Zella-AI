@@ -8,7 +8,8 @@
 --     losing business's own), when the hold ends (it can't move before then), the consent as recorded and when, on
 --     the business's own clock in American style with the zone named (AA21, AA27). Never the receiving business:
 --     not its name, not its id (TEN-8). The consent note is words a Zella Voice admin typed; when it contains the
---     receiving business's name the email is not queued and a platform alert asks a person to handle it.
+--     receiving business's name (a name under 3 characters as a whole word) the email is not queued and a platform
+--     alert asks a person to handle it.
 --   A rejected, cancelled or completed move queues nothing; the same approval again (the source refuses it) neither.
 --   An email that can't be queued never fails the approval: it raises a platform alert (zella_email_failed, AUT-4).
 -- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_number_moves.sql from
@@ -34,7 +35,7 @@ declare s text;
     "public.zella_number_move_decide(uuid,uuid,boolean,text)": ["f0b58a53785cc40253ac91bd7f623bea", "sql/zella_number_moves.sql (claude/aiphone-backend)"]
   }';
   owned constant jsonb := '{
-    "public.zella_email_number_move_trg()": "19479a2eee9a35b7eb7b056f8e1ad400"
+    "public.zella_email_number_move_trg()": "b44d9626b5121b205e43232d6f5b4a0a"
   }';
 begin
   if to_regclass('public.number_moves') is null or not exists (
@@ -56,12 +57,17 @@ end $$;
 -- M8: an approved move queues one email to the owners of the losing business
 create or replace function public.zella_email_number_move_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_to text;
+declare v_to text; v_word text;
 begin
   if new.status is distinct from 'approved' or old.status is distinct from 'prepared' then return null; end if;
   begin
-    select b.name into v_to from public.businesses b where b.id = new.to_business;
-    if length(btrim(coalesce(v_to, ''))) >= 3 and strpos(lower(new.consent_note), lower(btrim(v_to))) > 0 then
+    select lower(btrim(b.name)) into v_to from public.businesses b where b.id = new.to_business;
+    -- the receiving business's name anywhere in the note; a name under 3 characters only as a whole word, so "AB" is
+    -- caught in "Approved move to AB" but not in "about"; an empty name never matches
+    v_word := btrim(regexp_replace(coalesce(v_to, ''), '[^[:alnum:]]+', ' ', 'g'));
+    if coalesce(v_to, '') <> '' and strpos(lower(new.consent_note), v_to) > 0
+       and (length(v_to) >= 3 or v_word = ''
+            or strpos(' ' || btrim(regexp_replace(lower(new.consent_note), '[^[:alnum:]]+', ' ', 'g')) || ' ', ' ' || v_word || ' ') > 0) then
       perform public.zella_platform_alert('business_email_held', 'A number move email was not sent',
         'M8: the recorded consent names the receiving business, so the losing business was not emailed. Tell its owner in another way.',
         'warning', new.from_business, 'm8:' || new.id::text, jsonb_build_object('move', new.id));

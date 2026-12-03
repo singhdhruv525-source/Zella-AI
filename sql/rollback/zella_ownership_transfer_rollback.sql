@@ -8,16 +8,18 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_ownership_transfer_mask(text)": "096de83f7d53ef38582dc0b95306b214",
-    "public.zella_ownership_transfer_email(public.ownership_transfers,text,text,jsonb)": "717028ac70fd70d861d516bee5faa390",
+    "public.zella_ownership_transfer_email(public.ownership_transfers,text,text,jsonb)": "430d8aa8633a1213b7fa78e47dd4fea6",
     "public.zella_ownership_transfer_new_code(uuid)": "06f0e94aec9f2bc43ece0c5a91d09286",
     "public.zella_ownership_transfer_request(uuid,uuid)": "f50e2ffa85973c803ffdf4479d59fc2b",
     "public.zella_ownership_transfer_confirm(uuid,text)": "ce061758090e24524b9f427aba570c2c",
     "public.zella_ownership_transfer_accept(uuid)": "e52d414647d725be08c0a999533fbb82",
     "public.zella_ownership_transfer_cancel(uuid,text)": "9ea38701e776264a5d9d481447137858",
-    "public.zella_ownership_transfer_complete_due(integer)": "b908614bd9d63c46dd586613b5c489a2"
+    "public.zella_ownership_transfer_complete_due(integer)": "d048fd66f55575fbe49b928dab5c9c47"
   }';
 begin
   if to_regclass('public.ownership_transfers') is null then return; end if;
+  -- no row can be added between this check and the drop: writers wait until this transaction ends
+  lock table public.ownership_transfers in access exclusive mode;
   if exists (select 1 from public.ownership_transfers) then
     raise exception 'ROLLBACK_BLOCKED: ownership transfers are recorded; roll forward instead';
   end if;

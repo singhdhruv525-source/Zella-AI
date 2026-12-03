@@ -1,7 +1,9 @@
 -- Zella Voice: ticket-scoped, time-limited, read only support access to one business, visible to it and audited, with
 -- its email M13 (owner decision AA32; C5, C6; rules SUP-1, SUP-2, TEN-5, TEN-6, SEC-17, DB-13, NN-3, AUT-3).
 -- Before: support could reveal a business's contact details with a reason only (business_contacts_reveal), with no
--- ticket, no time limit and nothing the business saw.
+-- ticket, no time limit and nothing the business saw. This file does not change that route: the legacy reveal
+-- (owner-provision-business, businesses.manage, BIZ-22) stays as it is and still needs the owner's approval to deploy;
+-- before it is deployed the owner decides whether it moves onto these grants or is removed.
 -- Now:
 --   support_access_grants (tenant owned): one row per opening. The ticket must be a support ticket of the same business
 --     (composite foreign key, TEN-5), still open; a reason (10 to 300 characters); the areas opened (transcripts,

@@ -14,6 +14,8 @@ declare s text;
   }';
 begin
   if to_regclass('public.business_texting_pauses') is null then return; end if;
+  -- no row can be added between this check and the drop: writers wait until this transaction ends
+  lock table public.business_texting_pauses in access exclusive mode;
   if exists (select 1 from public.business_texting_pauses) then
     raise exception 'ROLLBACK_BLOCKED: texting pauses are recorded; roll forward instead';
   end if;

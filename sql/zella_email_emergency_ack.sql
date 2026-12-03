@@ -13,8 +13,9 @@
 --   zella_claim_platform_emails (replaced, archived first; owner decision AA34): just before the outbox hands emails to
 --     the provider (or records them as a dry run), an M6 whose call was acknowledged or resolved meanwhile is withdrawn
 --     (status suppressed, "withdrawn: the emergency call was acknowledged"), never sent late (NN-11). Only queued
---     rows: a row already sending may have reached the provider and keeps its key. Everything else in the claim is
---     unchanged.
+--     rows: a row already sending may have reached the provider and keeps its key. The claim itself skips a queued M6
+--     whose call is acknowledged by then, so an acknowledgement between the two steps is never missed. Everything else
+--     in the claim is unchanged.
 --   An email that can't be queued never fails the check: it raises a platform alert (zella_email_failed, AUT-4).
 -- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_emergency_ack.sql from
 --   claude/aiphone-backend (e5720ad8; after sql/zella_platform_approvers.sql there). Absent or a different version:
@@ -45,7 +46,7 @@ declare s text;
   }';
   claim constant text := 'public.zella_claim_platform_emails(integer)';
   claim_live constant text := '37785b054c46bffc72ff418e90846f39';
-  claim_mine constant text := 'dd68d0353955bc968199bb84d3857f14';
+  claim_mine constant text := '7d8b8b82c46c970be4c654fcb7903d3b';
 begin
   if to_regprocedure(claim) is null then raise exception 'VERSION_MISMATCH: % is missing (sql/zella_email_delivery.sql)', claim; end if;
   if md5(pg_get_functiondef(claim::regprocedure)) = claim_live then
@@ -119,16 +120,23 @@ begin
     perform public.zella_platform_alert('platform_email_held', 'An email to a business is held', 'Email ' || r.code || ' was tried 5 times. Check it before sending it again.',
                                         'warning', r.business_id, 'platform_email_held:' || r.dedupe_key, jsonb_build_object('email_id', r.id));
   end loop;
+  -- an acknowledgement committed after the withdrawal above is seen here too: that M6 stays queued and is withdrawn next run
   if not v_live then
-    update public.platform_emails set status = 'dry_run' where status = 'queued' and next_attempt_at <= now();
+    update public.platform_emails q set status = 'dry_run' where q.status = 'queued' and q.next_attempt_at <= now()
+       and not (q.code = 'M6' and exists (select 1 from public.calls c
+                  where c.id::text = substring(q.dedupe_key from '^email:M6:([0-9a-f-]{36})') and c.business_id = q.business_id
+                    and (c.escalation_acknowledged_at is not null or c.escalation_resolved_at is not null)));
     return;
   end if;
   return query
     update public.platform_emails e set status = 'sending', attempts = e.attempts + 1, claimed_at = now(), claim_token = gen_random_uuid(),
            next_attempt_at = now() + interval '10 minutes'   -- not answered in 10 minutes: claimed again with the same key
-     where e.id in (select id from public.platform_emails
-                     where status in ('queued', 'sending') and next_attempt_at <= now() and attempts < 5
-                     order by next_attempt_at limit least(greatest(coalesce(p_limit, 20), 1), 100)
+     where e.id in (select q.id from public.platform_emails q
+                     where q.status in ('queued', 'sending') and q.next_attempt_at <= now() and q.attempts < 5
+                       and not (q.code = 'M6' and q.status = 'queued' and exists (select 1 from public.calls c
+                                  where c.id::text = substring(q.dedupe_key from '^email:M6:([0-9a-f-]{36})') and c.business_id = q.business_id
+                                    and (c.escalation_acknowledged_at is not null or c.escalation_resolved_at is not null)))
+                     order by q.next_attempt_at limit least(greatest(coalesce(p_limit, 20), 1), 100)
                      for update skip locked)
     returning e.*;
 end $function$;

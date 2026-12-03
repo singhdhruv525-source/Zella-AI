@@ -7,7 +7,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_email_number_move_trg()": "19479a2eee9a35b7eb7b056f8e1ad400"
+    "public.zella_email_number_move_trg()": "b44d9626b5121b205e43232d6f5b4a0a"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop
