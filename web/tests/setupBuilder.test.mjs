@@ -350,8 +350,9 @@ test("a loaded draft picks its step only after the saved-plan check answers, and
   assert.match(wiz, /reload\(initialBusinessId, true, \(\) => id === loadRequest\.current\)/);
 });
 
-test("a step the server couldn't mark as saved is a failed save that says part went through, never Saved", () => {
+test("each setup save is all or nothing on the server, so a refused save of one call is Not saved, never partly", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current \|\| err\?\.code === "step_not_recorded", unconfirmed: !err\?\.status \}\)\);/);
-  assert.equal(saveProblem("Save again to finish.", { partly: true }), "Only part of this step was saved. Your changes are still here. Save again to finish.");
+  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current, unconfirmed: !err\?\.status \}\)\);/);
+  assert.doesNotMatch(wiz, /step_not_recorded/, "the server never answers a saved step it couldn't mark (sql/zella_setup_saves.sql)");
+  assert.equal(saveProblem("Business not found", {}), "Not saved. Your changes are still here. Business not found");
 });

@@ -414,7 +414,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     } catch (err) {
       focusError.current = true;
       setSaveFailed(true);
-      setError(saveProblem(friendlyError(err), { partly: wrote.current || err?.code === "step_not_recorded", unconfirmed: !err?.status }));
+      setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !err?.status }));
     } finally {
       busy.current = false;
       setSaving(false);

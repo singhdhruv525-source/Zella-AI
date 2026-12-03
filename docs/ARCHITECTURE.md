@@ -1889,15 +1889,20 @@ stays for older web apps (DB-6). The go-live checks are still decided in the edg
 every setup action, its permission, audit and where its rules live is `docs/admin/SETUP_BACKEND_MAP.md`. Built, not
 applied.
 
-**Saved means recorded (Setup builder, owner decision on PR #167):** after a setup save's action, `owner-provision-business`
-records the wizard step in `businesses.setup_data.saved_steps` (`saved_steps.ts`, a compare and set on `updated_at`, 3
-tries). If the marker can't be written, the action stands and is audited, and the save is answered as a failure
-(`step_not_recorded`, 503); the wizard says only part of the step was saved and never shows the step as saved. Saving
-again repeats the step's writes and records the marker. Every edge write of a `setup_data` key (`mergeSetupData`, now
-`mergeSetupKey`) is the same compare and set and changes only its own key, so it never replaces a marker or another key
-written meanwhile from an earlier read; the database functions that write `setup_data` already change one key with
-`jsonb_set` or `||`. The marker is not yet in the same transaction as each step's own writes: those run as separate
-PostgREST calls, and only a database function per save could join them.
+**Each setup save is one transaction (owner decision, 3 Dec 2026):** the wizard's nine saves (business, owner,
+operations, team, receptionist, integrations, spam, automations, terminology) are database functions
+(`sql/zella_setup_saves.sql`: `zella_setup_save_*`). Each authorizes the caller first (an active platform admin with
+businesses.manage and a two step sign in), locks the business row, writes the step's data, merges only its own marker
+into `businesses.setup_data.saved_steps` and writes the audit row (with the request's IP and user agent), all in one
+transaction: a failure anywhere leaves nothing saved, so "Saved" always means the data, the marker and the audit row are
+there. Once authorized, the rest of the transaction runs as the server, so the functions a save calls behave as when the
+edge function called them with the service role. The edge function (`setup_saves.ts`) authenticates, validates and
+builds the input, calls the function as the admin and puts its refusal codes into words (BE-1); the automation
+definitions are built there and the switch `ZELLA_AUTOMATIONS_START_ON_SAVE` is passed in, while each automation's
+status comes from `zella_setup_automation_status` (BIZ-07). After the save commits, `zella_setup_live_sync` (server
+only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`) and the
+language to the live receptionist; its problems are a warning, never a failed save. Prerequisites and deploy order:
+SCHEMA_STATUS.md.
 
 ---
 
