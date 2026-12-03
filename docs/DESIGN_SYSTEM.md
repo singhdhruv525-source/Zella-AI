@@ -94,6 +94,15 @@ items that people judge one at a time:
 
 ## Tabs on one business's page
 
+No second sidebar (owner decision 3 Dec 2026): a header across the top (`.sp-bhead` in
+`web/src/admin/spaces/spaces.css`: the business in its industry tint, the status pills and actions on the surface, the
+**Verification** button at the top right with its status as a word in a pill), then one row of tabs (`.sp-btabs`), then the
+open section at full width. The tabs sit in their groups (Run it, Set up, Money and support) under a small label, with a
+hairline between groups; the open tab is `--zella-primary-soft` with a `--zella-primary` underline; a section's hint is a
+small amber badge on its tab (`.sp-btab-hint`, quiet grey for the Locations count); focus shows `--zella-focus`. The row
+scrolls sideways inside itself, never the page. The Verification button opens the shared side panel (`Popup`, narrow,
+`cust` tint, full screen under 760 px; `web/src/business/VerificationPanel.jsx`).
+
 `BusinessDetails.jsx` (`.bd-tabs`, `web/src/business/businessDetail.css`) follows the WAI-ARIA tabs pattern: a
 `tablist` with a label, each tab `aria-controls` its `tabpanel`, the panel is `aria-labelledby` its tab, one tab stop
 (roving `tabIndex`), arrow keys wrap, Home and End jump, and the open tab is in the address. On a phone the row's edges

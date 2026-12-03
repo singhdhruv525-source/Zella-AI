@@ -213,6 +213,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Owner decision 3 Dec 2026: no second sidebar on the business page; sections are top tabs; business and owner
+  verification opens from a top-right button in a side panel.** The owner's words: "business and owner verification we
+  decided this panel on top right" and "another side bar should not be there". Built on `claude/business-page-tabs`
+  (from `claude/locations-ui`): the left rail of 1 Dec is gone, the header runs across the top, the sections are one row
+  of tabs in their groups and the Verification card moved from Overview into the shared side panel (`ui/Popup.jsx`).
+  Layout only; no server or database change.
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the

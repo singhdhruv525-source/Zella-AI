@@ -1,5 +1,6 @@
-// The business page's side rail (owner approved the redesign mock-up, 1 Dec 2026): sections grouped as Run it, Set up,
-// Money and support, each with what's missing beside its name, worked out from what business_detail already sent.
+// The business page's sections (owner approved the redesign mock-up, 1 Dec 2026; a row of top tabs with no second
+// sidebar since the owner decision of 3 Dec 2026): grouped as Run it, Set up, Money and support, each with what's missing
+// beside its name, worked out from what business_detail already sent. The top tabs: businessPageTabs.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -37,21 +38,21 @@ test("vertical sections: up and down move too", () => {
   assert.equal(tabKeyTarget("ArrowUp", 0, 8), 7);
 });
 
-test("sections running across (under 900 px) leave up and down to scroll the page (WAI-ARIA tabs)", () => {
+test("sections running across leave up and down to scroll the page (WAI-ARIA tabs)", () => {
   assert.equal(tabKeyTarget("ArrowDown", 2, 8, "horizontal"), null);
   assert.equal(tabKeyTarget("ArrowUp", 2, 8, "horizontal"), null);
   assert.equal(tabKeyTarget("ArrowRight", 2, 8, "horizontal"), 3);
   assert.equal(tabKeyTarget("ArrowLeft", 0, 8, "horizontal"), 7);
   assert.equal(tabKeyTarget("ArrowDown", 2, 8, "vertical"), 3);
-  assert.match(src("BusinessDetails.jsx"), /tabKeyTarget\(event\.key, i, flat\.length, wide \? "vertical" : "horizontal"\)/);
+  // the sections always run across now (owner decision 3 Dec 2026)
+  assert.match(src("BusinessDetails.jsx"), /tabKeyTarget\(event\.key, t\.index, flat\.length, "horizontal"\)/);
 });
 
-test("the page: a side rail with the grouped sections, a slim header, the full summary only on Overview", () => {
+test("the page: a header, the grouped sections as top tabs, a slim section head, the full summary only on Overview", () => {
   const d = src("BusinessDetails.jsx");
-  assert.match(d, /className="sp-bpage"/);
-  assert.match(d, /<aside className="sp-brail"/);
-  assert.match(d, /groupedTabs\(tabs\)/);
-  assert.match(d, /aria-orientation=\{wide \? "vertical" : "horizontal"\}/);
+  assert.match(d, /<header className="sp-bhead"/);
+  assert.match(d, /tabRow\(tabs, hints\)/);
+  assert.match(d, /aria-orientation="horizontal"/);
   assert.match(d, /sectionHints\(data\)/);
   assert.match(d, /<h2 className="sp-bpage-title"/);
   assert.match(d, /\{shown === "overview" && \(/);
@@ -78,7 +79,7 @@ test("go live checks not done yet are grey 'to do', red stays for failures", () 
 
 test("selected chips and tabs: the soft tint with a hairline, never a midnight fill (DESIGN_SYSTEM.md, Tabs)", () => {
   const css = src("admin/spaces/spaces.css");
-  for (const sel of [".sp-stage.is-on", ".sp-ind-chip.is-on", ".sp-brail-tab.is-on"]) {
+  for (const sel of [".sp-stage.is-on", ".sp-ind-chip.is-on", ".sp-btab.is-on"]) {
     const rule = css.match(new RegExp(sel.replace(/\./g, "\\.") + " \\{([^}]*)\\}"))?.[1] ?? "";
     assert.match(rule, /background: var\(--zella-primary-soft\)/, sel);
     assert.doesNotMatch(rule, /background: var\(--zella-primary\)/, sel);
@@ -98,14 +99,13 @@ test("an AI receptionist that doesn't exist is 'Not set up', not 'Off'", () => {
   assert.equal(sectionHints({ receptionist: { status: "paused" } }).receptionist, "Off");
 });
 
-test("the status pills sit on the surface, not the industry tint (Glass contrast), and the rail scrolls within the window", () => {
+test("the status pills sit on the surface, not the industry tint (Glass contrast), and the tab row scrolls inside itself", () => {
   const d = src("BusinessDetails.jsx");
-  const card = d.slice(d.indexOf('<div className="sp-brail-id">'), d.indexOf('<div className="sp-brail-actions">'));
-  assert.ok(d.indexOf('className="op-header-pills sp-brail-status"') > d.indexOf('<div className="sp-brail-id">'));
-  assert.doesNotMatch(card.split('className="op-header-pills')[0], /<Pill /, "no pill inside the tinted card");
+  const id = d.slice(d.indexOf('<div className="sp-bhead-id">'), d.indexOf('className="owner-secondary-button sp-bhead-verify"'));
+  assert.ok(d.indexOf('className="op-header-pills sp-bhead-status"') > d.indexOf('<div className="sp-bhead-id">'));
+  assert.doesNotMatch(id, /<Pill /, "no pill inside the tinted card");
   const css = src("admin/spaces/spaces.css");
-  assert.match(css, /\.sp-brail \{ position: sticky; top: 12px; max-height: calc\(100vh - 24px\); overflow-y: auto; \}/);
-  assert.match(css, /\.sp-brail-tab\.is-on em \{ color: var\(--text-primary\); \}/);
+  assert.match(css, /\.sp-btabs \{[^}]*overflow-x: auto;/);
 });
 
 test("docs/PRODUCT.md describes the page as built: the grouped rail, its hints, and what only Overview shows", () => {

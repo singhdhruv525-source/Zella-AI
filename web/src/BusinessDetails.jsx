@@ -9,8 +9,9 @@ import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
 import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js";
-import { groupedTabs, sectionHints } from "./business/sections.js";
-import { useMedia } from "./admin/spaces/media.js";
+import { sectionHints, tabRow } from "./business/sections.js";
+import { verificationOf } from "./business/verification.js";
+import VerificationPanel from "./business/VerificationPanel";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
@@ -50,8 +51,6 @@ const TAB_COMPONENTS = {
 export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab, locationId = null, locationAction = null, onLocation }) {
   const canManage = can("businesses.manage");
   const canLifecycle = can("businesses.lifecycle");
-  // the side rail runs down the left from 900 px; below that it stacks and the sections run across (sections.js)
-  const wide = useMedia("(min-width: 900px)");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -67,6 +66,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [verifyOpen, setVerifyOpen] = useState(false);   // the Verification side panel (owner decision 3 Dec 2026)
   const [setupStep, setSetupStep] = useState(null);   // the step an Edit button asked for, kept while a live business confirms
   // the business's locations and allowance (database functions; read only, the server decides, NN-6)
   const locs = useLocations(businessId);
@@ -217,11 +217,14 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && (locs.status === "loading" || locs.status === "error"));
   const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
     && (t.slug !== "locations" || locationsShown));
-  // the sections in the rail's order (keyboard moves through them as shown) and what each is missing
-  const flat = groupedTabs(tabs).flatMap((g) => g.tabs);
+  // what each section is missing, then the tab row in its groups (keyboard moves through the tabs as shown)
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
   if (locHint) hints.locations = locHint.text;
+  const row = tabRow(tabs, hints);
+  const flat = row.flatMap((g) => g.tabs);
+  // business and owner verification: one status word for the header's button (UX-14) and the panel's checklist
+  const verification = verificationOf(data);
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
@@ -267,23 +270,28 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     <section className="owner-page">
       <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Businesses</button>
 
-      {/* The business page (owner approved the redesign mock-up, 1 Dec 2026): a side rail with the business in its industry's
-          colors, the page's actions and its sections grouped as Run it, Set up, Money and support; the open section's
-          work starts at the top of the main column. Below 900 px the rail stacks and the sections run across. */}
-      <div className="sp-bpage">
-      <aside className="sp-brail" aria-label={`${b.name}`} style={heroColors}>
-        <div className="sp-brail-id">
-          <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-brail-art" />
+      {/* The business page (owner decision 3 Dec 2026, after the redesign of 1 Dec): no second sidebar. The header runs
+          across the top with the business in its industry's colors, its status and actions and the Verification
+          button at the top right; the sections are a row of tabs under it, grouped as Run it, Set up, Money and support;
+          the open section's work uses the full width below. */}
+      <header className="sp-bhead" style={heroColors}>
+        <div className="sp-bhead-id">
+          <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-bhead-art" />
           <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
         </div>
+        {/* business and owner verification opens in the admin's side panel; the button says the status in words */}
+        <button type="button" className="owner-secondary-button sp-bhead-verify" aria-haspopup="dialog"
+          onClick={() => setVerifyOpen(true)}>
+          <Icon name="verified_user" size="sm" /><span>Verification</span><Pill tone={verification.tone}>{verification.word}</Pill>
+        </button>
         {/* the status sits on the page's surface, not the industry tint, so it reads in every theme (Glass) */}
-        <div className="op-header-pills sp-brail-status">
+        <div className="op-header-pills sp-bhead-status">
           {status?.tone === "live" ? <LiveLight live label={status.label} /> : status ? <Pill tone={status.tone}>{status.label}</Pill> : <Pill tone={state.tone}>{state.label}</Pill>}
           <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
           <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
         </div>
-        <div className="sp-brail-actions">
+        <div className="sp-bhead-actions">
           {!isCancelled && canManage && (
             // BIZ-06: setup can't be finished while suspended (the server refuses too). COM-04 option B: on a live
             // business, changes reach the next call, so the admin confirms first.
@@ -299,45 +307,51 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           </button>
           <ManageMenu items={manageItems} disabled={busy} />
         </div>
-        {/* Sections (WAI-ARIA tabs): arrow keys, Home and End move between them, one tab stop, each panel labelled by
-            its tab. The group names are only visual; each tab's name carries what's missing ("People, No owner"). */}
-        <div className="sp-brail-tabs" role="tablist" aria-label="Business sections" aria-orientation={wide ? "vertical" : "horizontal"}>
-          {groupedTabs(tabs).map((g) => (
-            <div key={g.key} className="sp-brail-group" role="none">
-              <span className="sp-brail-group-name" aria-hidden="true">{g.label}</span>
-              {g.tabs.map((t) => {
-                const i = flat.findIndex((x) => x.slug === t.slug);
-                const hint = hints[t.slug];
-                return (
-                  <button
-                    key={t.slug}
-                    ref={(el) => { tabRefs.current[i] = el; }}
-                    id={`bd-tab-${t.slug}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={shown === t.slug}
-                    aria-controls={`bd-panel-${t.slug}`}
-                    aria-label={hint ? `${t.label}, ${hint}` : undefined}
-                    tabIndex={shown === t.slug ? 0 : -1}
-                    className={`sp-brail-tab${shown === t.slug ? " is-on" : ""}`}
-                    onClick={() => setTab(t.slug)}
-                    onKeyDown={(event) => {
-                      const next = tabKeyTarget(event.key, i, flat.length, wide ? "vertical" : "horizontal");
-                      if (next === null) return;
-                      event.preventDefault();
-                      setTab(flat[next].slug);
-                      tabRefs.current[next]?.focus();
-                    }}
-                  >
-                    <span>{t.label}</span>
-                    {hint && <em className={t.slug === "locations" && locHint?.tone === "quiet" ? "is-quiet" : undefined}>{hint}</em>}
-                  </button>
-                );
-              })}
+      </header>
+
+      {/* Sections (WAI-ARIA tabs): one row across, Left and Right, Home and End move between them, one tab stop, each
+          panel labelled by its tab. The row scrolls sideways inside itself on a narrow screen. The group names are only
+          visual; each tab's name carries what's missing ("People, No owner"), shown as a short badge. */}
+      <div className="bd-tabs-wrap sp-btabs-wrap">
+        <div className="sp-btabs bd-tabs" role="tablist" aria-label="Business sections" aria-orientation="horizontal">
+          {row.map((g) => (
+            <div key={g.key} className="sp-btabs-group" role="none">
+              <span className="sp-btabs-group-name" aria-hidden="true">{g.label}</span>
+              <div className="sp-btabs-list" role="none">
+              {g.tabs.map((t) => (
+                <button
+                  key={t.slug}
+                  ref={(el) => { tabRefs.current[t.index] = el; }}
+                  id={`bd-tab-${t.slug}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={shown === t.slug}
+                  aria-controls={`bd-panel-${t.slug}`}
+                  aria-label={t.hint ? t.name : undefined}
+                  tabIndex={shown === t.slug ? 0 : -1}
+                  className={`sp-btab${shown === t.slug ? " is-on" : ""}`}
+                  onClick={() => setTab(t.slug)}
+                  onKeyDown={(event) => {
+                    const next = tabKeyTarget(event.key, t.index, flat.length, "horizontal");
+                    if (next === null) return;
+                    event.preventDefault();
+                    setTab(flat[next].slug);
+                    tabRefs.current[next]?.focus();
+                  }}
+                >
+                  <span>{t.label}</span>
+                  {t.hint && <em className={`sp-btab-hint${t.slug === "locations" && locHint?.tone === "quiet" ? " is-quiet" : ""}`}>{t.hint}</em>}
+                </button>
+              ))}
+              </div>
             </div>
           ))}
         </div>
-      </aside>
+      </div>
+
+      {verifyOpen && <VerificationPanel name={b.name} businessId={businessId} verification={verification}
+        hasDocuments={Boolean(data.documents?.length)} canAct={canManage && !isCancelled}
+        onUpload={() => { setVerifyOpen(false); openSetup(businessId, "owner"); }} onClose={() => setVerifyOpen(false)} />}
 
       <div className="sp-bmain">
       {/* Locations starts with its own header card (approved mock-up) */}
@@ -445,7 +459,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {t.slug === shown && <Panel {...panelProps} />}
         </div>
       ))}
-      </div>
       </div>
     </section>
   );

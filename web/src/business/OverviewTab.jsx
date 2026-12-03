@@ -3,9 +3,8 @@
 import { useEffect, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { friendlyError } from "../admin/adminOps";
-import { navigate } from "../router";
 import { formatDate } from "../ownerFormat";
-import { Card, Facts, Empty, Check, label } from "./shared";
+import { Card, Facts, Check, label } from "./shared";
 import { AlertsCard, GoLiveReadinessCard, NumbersCard } from "./OverviewCards";
 import NotesCard from "./NotesCard";
 
@@ -56,7 +55,7 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
   );
 }
 
-export default function OverviewTab({ data, b, r, kb, term, invitation, phone, enabledModules, isCancelled, onOpenSetup, businessId, load, telnyx, hoursSet, address, canManage, edit }) {
+export default function OverviewTab({ data, b, r, kb, term, invitation, phone, enabledModules, businessId, load, telnyx, hoursSet, address, canManage, edit }) {
   // What needs attention first (alerts, the team's own notes, readiness, go live), then the facts. Plan and usage are on the Billing tab;
   // suspend and cancel are in the header's Manage menu.
   return (
@@ -92,23 +91,7 @@ export default function OverviewTab({ data, b, r, kb, term, invitation, phone, e
       )}
       <AlertsCard alerts={data.alerts} />
       <NotesCard businessId={businessId} />
-      <Card title="Verification" description="The business's registration and the owner's photo ID."
-        action={canManage && !isCancelled && (data.documents?.length
-          // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
-          ? <button type="button" className="owner-secondary-button" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</button>
-          : <button type="button" className="owner-secondary-button" onClick={() => onOpenSetup(businessId, "owner")}>Upload</button>)}>
-        {data.documentsAvailable === false ? (
-          <Empty>Document storage isn't set up yet. Ask the Zella Voice team to finish it.</Empty>
-        ) : (
-          <ul className="op-checks">
-            {[["business_registration", "Business registration"], ["owner_identity", "Owner's photo ID"]].map(([kind, label]) => {
-              const doc = (data.documents ?? []).find((d) => d.kind === kind);
-              const state = !doc ? "Not uploaded" : doc.status === "verified" ? "Verified" : doc.status === "rejected" ? `Rejected: ${doc.review_note ?? "no reason given"}` : "Waiting for review";
-              return <Check key={kind} ok={doc?.status === "verified"} title={label} detail={state} />;
-            })}
-          </ul>
-        )}
-      </Card>
+      {/* Verification moved to the header's Verification button and its side panel (owner decision 3 Dec 2026) */}
       <Card title="Business information" action={edit("business")}>
         <Facts items={[
           ["Business name", b.name],

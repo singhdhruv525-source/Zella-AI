@@ -1,5 +1,5 @@
-// The business page's side rail (owner approved the redesign mock-up, 1 Dec 2026): the page's sections grouped by what
-// the admin is doing (running the business, setting it up, money and support), each with what's missing beside its
+// The business page's sections (owner approved the redesign mock-up, 1 Dec 2026; since the owner decision of 3 Dec 2026
+// they are a row of tabs under the header, with no second sidebar): the page's sections grouped by what the admin is doing (running the business, setting it up, money and support), each with what's missing beside its
 // name. Hints come only from what business_detail already sent; a read that wasn't sent or failed gives no hint (UX-1).
 // Locations is first in Set up (a location is the frame the receptionist, phone and people settings sit in) and shows
 // only when the server says the business can have more than one (business/locations.js showLocations).
@@ -15,6 +15,19 @@ export const SECTION_GROUPS = Object.freeze([
 export function groupedTabs(tabs) {
   const bySlug = new Map((tabs ?? []).map((t) => [t.slug, t]));
   return SECTION_GROUPS.map((g) => ({ ...g, tabs: g.tabs.map((s) => bySlug.get(s)).filter(Boolean) })).filter((g) => g.tabs.length);
+}
+
+// The tab row: the groups in order, each tab with its place in the row (for the arrow keys), its hint (a short badge)
+// and its accessible name, which carries the hint ("People, No owner"); the group labels are only visual.
+export function tabRow(tabs, hints) {
+  let index = 0;
+  return groupedTabs(tabs).map((g) => ({
+    key: g.key, label: g.label,
+    tabs: g.tabs.map((t) => {
+      const hint = hints?.[t.slug] || null;
+      return { slug: t.slug, label: t.label, hint, name: hint ? `${t.label}, ${hint}` : t.label, index: index++ };
+    }),
+  }));
 }
 
 // { [slug]: short words } for the sections missing something a business needs to run

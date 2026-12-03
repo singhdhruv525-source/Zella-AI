@@ -496,17 +496,23 @@ Opened from Businesses. It is where the Zella Voice team runs one business after
 it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
 scrolls (BIZ-30, UI-34).
 
-The page is laid out as a side rail and a main column (owner approved redesign, 1 Dec 2026). The rail shows the business
-in its industry's colors and picture, one honest status (Live only when every go live check is done and the AI
-receptionist answers), the page's actions (Continue setup or Edit setup, Refresh, Manage) and the sections in three
-groups: **Run it** (Overview, Calls, Automations, Activity), **Set up** (AI receptionist, Phone, People, Configuration)
-and **Money and support** (Billing, Support). A section missing something the business needs carries a short hint beside
-its name, only from what the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People,
-"No number" on Phone, "No plan" on Billing, "Not set up" or "Off" on AI receptionist. The main column starts with the
-journey bar. The next step card (the screen's one primary button) and the vital tiles show only on Overview; the other
-sections show the next step as one line unless they are where it is fixed. Below 900 px the rail stacks and the
-sections run across: Left and Right move between them and Up and Down scroll the page; in the wide rail Up and Down
-move too. What each section shows and what an admin can do there:
+The page has no second sidebar (owner decision 3 Dec 2026; it was a side rail from the redesign of 1 Dec 2026). A
+header runs across the top: the business in its industry's colors and picture, one honest status (Live only when every
+go live check is done and the AI receptionist answers), the page's actions (Continue setup or Edit setup, Refresh,
+Manage) and, at the top right, a **Verification** button that says the verification status in words ("Not uploaded",
+"Waiting for review", "Rejected", "1 of 2 verified", "Verified" or "Not set up" when document storage isn't). It opens
+business and owner verification in the admin's side panel (full width on a phone): the business's registration and the
+owner's photo ID, each with what the server says, and Review (the Verification desk for this business) or Upload (the
+setup wizard's owner step), with `businesses.manage` and never on a canceled business. This used to be a card on
+Overview. Under the header the sections are one row of tabs in three groups, each with a small label: **Run it**
+(Overview, Calls, Automations, Activity), **Set up** (Locations when shown, AI receptionist, Phone, People,
+Configuration) and **Money and support** (Billing, Support). A section missing something the business needs carries a
+short badge on its tab, only from what the page already loaded: "No owner", "Invitation failed" or "Invitation expired"
+on People, "No number" on Phone, "No plan" on Billing, "Not set up" or "Off" on AI receptionist. The open section uses
+the full width below and starts with the journey bar. The next step card (the screen's one primary button) and the
+vital tiles show only on Overview; the other sections show the next step as one line unless they are where it is fixed.
+On a narrow screen the tab row scrolls sideways inside itself. Left and Right move between the tabs and Up and Down
+scroll the page, at every width. What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row
