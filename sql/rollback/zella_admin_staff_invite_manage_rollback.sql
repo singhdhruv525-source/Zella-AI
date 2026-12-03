@@ -1,0 +1,21 @@
+-- Rollback of sql/zella_admin_staff_invite_manage.sql: drops zella_admin_staff_invite_resend and
+-- zella_admin_staff_invite_cancel. Every invitation (including those it reopened or revoked) and every audit row stays
+-- (DB-4). Refuses (ROLLBACK_DRIFT) if either function isn't exactly that file's version. Roll back the edge actions
+-- member_invite_resend and member_invite_cancel first (without the functions they answer NOT_INSTALLED). Safe to run twice.
+begin;
+do $$
+declare s text;
+  owned constant jsonb := '{
+    "public.zella_admin_staff_invite_resend(uuid,uuid,text)": "93770fbe5c94039866a942098f9d0518",
+    "public.zella_admin_staff_invite_cancel(uuid,uuid,text)": "a29b3a584e079661b2c5a8af746cd649"
+  }';
+begin
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
+      raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_admin_staff_invite_manage.sql made', s;
+    end if;
+  end loop;
+end $$;
+drop function if exists public.zella_admin_staff_invite_resend(uuid, uuid, text);
+drop function if exists public.zella_admin_staff_invite_cancel(uuid, uuid, text);
+commit;

@@ -673,6 +673,21 @@ most often needed:
   `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
+- **PR #169 review architecture findings (owner, 3 Dec 2026):** four decisions, built on `claude/business-manage-ui`
+  (the manage backend's branch has no PR of its own and is fully merged there), not applied:
+  1. A number release request that no one decided expires on its own while number ordering is off: after 7 days (the
+     period `location_requests` and `platform_access_requests` use for a request that waits for a second person), by
+     the database job `zella_number_release_expiry`, audited, which frees the number it held. The job is created
+     switched off; switching it on is a separate approval (`sql/zella_number_release_expiry.sql`).
+  2. Any Zella Voice owner can cancel an approved number order that was never claimed, with a reason of 10 to 300
+     characters, audited; refused once claimed or sent (`sql/zella_number_order_cancel_approved.sql`; Voice & numbers,
+     Providers, Cancel approved order).
+  3. A platform admin with businesses.manage and a two step sign in can send a staff invitation again or cancel it
+     (People tab, Send again and Cancel), audited; a resend uses the invitation email switch and never sends while it
+     is off (`sql/zella_admin_staff_invite_manage.sql`).
+  4. `auth_invite_emails_live` joins the owner's platform settings (Settings, Email, Invitation emails; owner only,
+     audited), off by default; `zella_invite_emails_switch.sql` and both invitation senders deploy as one approved step.
+     Nothing was switched on.
 
 Waiting on the owner:
 

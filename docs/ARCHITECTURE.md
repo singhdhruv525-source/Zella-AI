@@ -1812,11 +1812,22 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   `zella_admin_number_assign`: a number of another business moves only with a transfer reason of 10 to 300 characters,
   within the receiving plan's limit, audited `telephony.number_transferred` for both businesses. The trigger
   `zella_number_move_guard` refuses any other write that changes a number's business (audit risk #1); `zella_number_capacity_lock` queues adds, switch-ons and transfers into one business so two at once can't pass its plan limit.
+  Owner decisions of 3 Dec 2026: a release request still waiting 7 days after it was made, while ordering is off, is
+  closed by the database job `zella_number_release_expiry` (`zella_number_release_expire_due`, hourly, 100 at a time,
+  `SKIP LOCKED`, created switched off; ARC-5, SCL-2; `sql/zella_number_release_expiry.sql`) as cancelled, audited
+  `telephony.number_order_expired`, which frees the number it held. Any Zella Voice owner can cancel an approved order
+  that was never claimed (`number_order_cancel_approved`, `zella_number_order_cancel_approved`, a reason of 10 to 300
+  characters, refused once claimed or sent, audited `telephony.number_order_approved_cancelled`;
+  `sql/zella_number_order_cancel_approved.sql`). Built, not applied.
 - **Users (`sql/zella_admin_members.sql`, TEN-9, SEC-18, SEC-19):** `member_role_set` (`zella_admin_member_set_role`)
   changes a role from the one the page showed (STALE); only a Zella Voice owner makes or removes an owner, never the
   last active one. `member_invite` (`zella_admin_staff_invite`, then the staff-invite email in its `platform_admin`
   mode and `zella_admin_staff_invite_finalize`) invites admin, manager, staff or viewer with the business app's rules:
-  bound to the email, 14 days, shared rate limits, the plan's seats.
+  bound to the email, 14 days, shared rate limits, the plan's seats. `member_invite_resend` and `member_invite_cancel`
+  (`zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel`; `sql/zella_admin_staff_invite_manage.sql`, owner
+  decision of 3 Dec 2026) let a platform admin with businesses.manage and a two step sign in send a staff invitation
+  again or revoke it, for the business that owns it only (TEN-3), audited `staff_invitation.resend_requested` and
+  `invitation_revoked`; a resend goes through the same sender and email switch, so nothing is sent while it is off.
 - **Invitation email switch (`sql/zella_invite_emails_switch.sql`, NN-3, ARC-8, PRN-6):** the platform setting
   `auth_invite_emails_live` (off by default; only the platform writes `platform_settings`, the Zella Voice owner switches
   it on) gates every team invitation email, the Supabase Auth invitation and the sign in link alike. Both senders, the
@@ -1825,7 +1836,9 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   invitation is saved and left as it was, the gate records `invitation.email_dry_run` on the invitation's own business
   (no email address) and the answer is `sent: false, reason: switch_off` ("Invitation saved. No email was sent because
   invitation emails are switched off."). A gate that can't be read sends nothing (NOT_INSTALLED or
-  EMAIL_SWITCH_UNAVAILABLE). The go live checklist lists the switch. Built, not applied.
+  EMAIL_SWITCH_UNAVAILABLE). The go live checklist lists the switch. The Zella Voice owner switches it in Settings,
+  Email (`platform_setting_save`, its one live switch, owner only, audited `platform.setting_updated`; owner decision
+  of 3 Dec 2026). The migration and both senders deploy as one approved step. Built, not applied.
 - **Plan and billing state (`sql/zella_admin_billing_state.sql`, BIL-6, ARC-8, NN-9):** `billing_state`
   (`zella_admin_billing_state`) reads the plan in effect, the subscription's status, period, renewal, grace end and
   the next steps the database's own rules will take (§17.8), with no card data or Stripe ids.

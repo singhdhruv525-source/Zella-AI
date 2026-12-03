@@ -3265,9 +3265,11 @@ async function invitationResend(admin: SupabaseClient, fields: Json) {
 // Platform settings and failed events (admin Settings and Platform Operations)
 // ---------------------------------------------------------------------------
 
-// Settings an owner may change here. The live switches (sms_live, email_live, calls_live, ...) are left out on
-// purpose: they start real texts, emails and calls, and go-live turns them on in order (n8n/GO-LIVE.md).
-const EDITABLE_SETTINGS: Record<string, { label: string; check: (v: unknown) => unknown }> = {
+// Settings an owner may change here (owner only, audited as platform.setting_updated). The live switches (sms_live,
+// email_live, calls_live, ...) are left out on purpose: they start real texts, emails and calls, and go-live turns them
+// on in order (n8n/GO-LIVE.md). The one exception is auth_invite_emails_live (owner decision 3 Dec 2026, PR #169
+// review): team invitation emails, off by default (sql/zella_invite_emails_switch.sql), switched here by the owner.
+export const EDITABLE_SETTINGS: Record<string, { label: string; check: (v: unknown) => unknown }> = {
   email_from_address: { label: "Sender address for emails", check: (v) => {
     const t = text(v, 254).toLowerCase();
     if (t && !EMAIL_RE.test(t)) throw new InputError("Enter a valid sender email address");
@@ -3303,7 +3305,15 @@ const EDITABLE_SETTINGS: Record<string, { label: string; check: (v: unknown) => 
   ai_low_confidence_questions: { label: "Unsure answers in one call before it is flagged for review", check: (v) => intIn(v, 2, 20) },
   response_sample_rate: { label: "Share of AI conversations sampled for quality review (0 to 1)", check: (v) => fraction(v) },
   draft_abandon_days: { label: "Days without changes before a draft business is marked abandoned", check: (v) => intIn(v, 7, 365) },
+  auth_invite_emails_live: { label: "Invitation emails live", check: onOff },
 };
+
+// A switch: true or false only (also "true" and "false" from a form). Anything else is refused, never read as off.
+function onOff(v: unknown) {
+  if (v === true || v === "true") return true;
+  if (v === false || v === "false") return false;
+  throw new InputError("Choose on or off");
+}
 
 // A short list of whole numbers, from "24, 72", "[24,72]" or an array. Kept unique and in the order its job reads
 // them: reminder hours rising (first reminder first), trial notice days falling.

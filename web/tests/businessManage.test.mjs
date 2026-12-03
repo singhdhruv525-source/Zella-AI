@@ -416,3 +416,39 @@ test("read only for nonpayment never promises that calls are answered", () => {
     assert.doesNotMatch(fact, /call/i);
   }
 });
+
+// owner decisions of 3 Dec 2026 (PR #169 review): Resend and Cancel for staff invitations on the People tab
+test("open staff invitations are offered Resend and Cancel; owner invitations and closed ones are not", async () => {
+  const { staffInviteActions } = await import("../src/business/manage.js");
+  const can = { canManage: true, isCancelled: false };
+  for (const s of ["pending", "sent", "failed", "expired"]) assert.deepEqual(staffInviteActions({ role: "staff", status: s }, can), { resend: true, cancel: true }, s);
+  for (const s of ["accepted", "revoked"]) assert.deepEqual(staffInviteActions({ role: "staff", status: s }, can), { resend: false, cancel: false }, s);
+  assert.deepEqual(staffInviteActions({ role: "owner", status: "pending" }, can), { resend: false, cancel: false });
+  assert.deepEqual(staffInviteActions({ status: "pending" }, can), { resend: false, cancel: false });   // no role: the owner's
+  assert.deepEqual(staffInviteActions({ role: "staff", status: "pending" }, { canManage: false, isCancelled: false }), { resend: false, cancel: false });
+  assert.deepEqual(staffInviteActions({ role: "staff", status: "pending" }, { canManage: true, isCancelled: true }), { resend: false, cancel: false });
+});
+
+test("a resend is reported from the server's answer: switched off says nothing was sent; an unreadable answer is never success", async () => {
+  const { resendOutcome, cancelAnswer } = await import("../src/business/manage.js");
+  const inv = { id: "i1", status: "pending", email: "person@example.com" };
+  assert.deepEqual(resendOutcome({ invitation: inv, email: { sent: false, reason: "switch_off" } }, "i1"),
+    { tone: "warning", text: "Invitation reopened. No email was sent because invitation emails are switched off." });
+  assert.equal(resendOutcome({ invitation: inv, email: { sent: true } }, "i1").tone, "ok");
+  assert.match(resendOutcome({ invitation: inv, email: { sent: true } }, "i1").text, /handed to the email service/);
+  assert.match(resendOutcome({ invitation: inv, email: { sent: false, error: "Auth said no." } }, "i1").text, /^Invitation reopened, email not sent\. Auth said no\./);
+  for (const bad of [{}, null, { invitation: { id: "i2", status: "pending" }, email: {} }, { invitation: inv }, { invitation: { ...inv, status: "sent" }, email: { sent: true } }]) {
+    assert.throws(() => resendOutcome(bad, "i1"), (e) => e.code === "UNREADABLE" && /isn't known whether the invitation was reopened/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  assert.deepEqual(cancelAnswer({ id: "i1", status: "revoked", before: "sent" }, "i1"), { id: "i1", status: "revoked", before: "sent" });
+  for (const bad of [{}, null, { id: "i1", status: "pending" }, { id: "i2", status: "revoked" }]) {
+    assert.throws(() => cancelAnswer(bad, "i1"), (e) => e.code === "UNREADABLE" && /isn't known whether the invitation was canceled/.test(changeWords(e)), JSON.stringify(bad));
+  }
+});
+
+test("People: the invitation buttons call the admin actions with the invitation's id and a reason", () => {
+  const tab = src("business/PeopleTab.jsx");
+  assert.match(tab, /staffInviteActions\(i, \{ canManage, isCancelled \}\)/);
+  assert.match(tab, /resendOutcome\(await callOwnerFunction\("member_invite_resend", \{ businessId, invitationId: inviteFor\.row\.id, reason \}\), inviteFor\.row\.id\)/);
+  assert.match(tab, /cancelAnswer\(await callOwnerFunction\("member_invite_cancel", \{ businessId, invitationId: inviteFor\.row\.id, reason \}\), inviteFor\.row\.id\)/);
+});

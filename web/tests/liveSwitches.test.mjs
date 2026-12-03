@@ -1,6 +1,7 @@
 // Live switches are described to admins in words; the setting key is only a tooltip (UI-21).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { LIVE_SWITCHES, offSentence, switchHint, switchText } from "../src/copy/liveSwitches.js";
 
 test("each live switch reads as words, on and off", () => {
@@ -33,4 +34,15 @@ test("the tooltip names the setting", () => {
 test("the invitation email switch reads as words", () => {
   assert.equal(switchText("auth_invite_emails_live", false), "Invitation emails are in test mode");
   assert.equal(switchText("auth_invite_emails_live", true), "Invitation emails are live");
+});
+
+// owner decision 3 Dec 2026 (PR #169 review): a Zella Voice owner switches invitation emails on or off in Settings,
+// Email; it starts off and turning it on is confirmed by typing ON
+test("Settings, Email: the invitation email switch is shown, owner only, and turning it on is confirmed", () => {
+  const panels = readFileSync(new URL("../src/settings/AdminPanels.jsx", import.meta.url), "utf8");
+  assert.match(panels, /function InviteEmailsSwitch\(\{ me \}\)/);
+  assert.match(panels, /call\("platform_setting_save", \{ key: "auth_invite_emails_live", value: next \}\)/);
+  assert.match(panels, /word=\{next \? "ON" : undefined\}/);
+  assert.match(panels, /disabled=\{!owner\}/);
+  assert.match(panels, /<InviteEmailsSwitch me=\{me\} \/>/);
 });

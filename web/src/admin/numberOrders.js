@@ -24,3 +24,23 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   const decide = Boolean(owner) && row.requested_by !== you;
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }
+
+// An approved order that was never claimed (for example, ordering was switched off after the approval): any Zella
+// Voice owner may cancel it (owner decision 3 Dec 2026; sql/zella_number_order_cancel_approved.sql decides again).
+// Once claimed or sent it can't be canceled here.
+export function canCancelApproved(row, { owner }) {
+  return row?.status === "approved" && Boolean(owner);
+}
+// "" when the reason can be sent; the database checks it again (REASON_LENGTH).
+export function cancelReasonProblem(reason) {
+  const n = String(reason ?? "").trim().length;
+  return n >= 10 && n <= 300 ? "" : "Give a reason of 10 to 300 characters.";
+}
+
+// The words sql/zella_number_release_expiry.sql records on a release request it closed (no person decided it).
+export const EXPIRED_REASON = "Expired: not decided within 7 days while number ordering was off.";
+// Who decided an order, for the Decided column.
+export function decidedBy(row) {
+  if (row?.decided_by_email) return row.decided_by_email;
+  return row?.status === "cancelled" && row.decision_reason === EXPIRED_REASON ? "Expired after 7 days" : "Unknown";
+}

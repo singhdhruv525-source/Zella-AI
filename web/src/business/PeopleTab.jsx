@@ -5,7 +5,7 @@ import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import ActionDialog from "./ActionDialog";
 import { RoleDialog, SeatsCard } from "./PeopleManage";
-import { roleChoices } from "./manage";
+import { cancelAnswer, changeWords, resendOutcome, roleChoices, staffInviteActions } from "./manage";
 import { resendAt } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
@@ -52,6 +52,9 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
   const [checked, setChecked] = useState(false);
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
   const [roleFor, setRoleFor] = useState(null);   // the member whose role is being changed (PeopleManage.jsx)
+  const [inviteFor, setInviteFor] = useState(null);   // { kind: "resend" | "cancel", row }: a staff invitation (owner decision 3 Dec 2026)
+  const inviteWho = inviteFor ? (emailOf("invitations", inviteFor.row.id, inviteFor.row.email) || "this person") : "";
+  const staffActions = (data.invitations ?? []).some((i) => { const a = staffInviteActions(i, { canManage, isCancelled }); return a.resend || a.cancel; });
   const manage = canManage && !isCancelled;
   return (
     <div className="op-stack">
@@ -67,6 +70,20 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         <RoleDialog member={roleFor} members={data.members} businessId={businessId} platformRole={platformRole}
           onClose={() => setRoleFor(null)} onStale={async () => { setRoleFor(null); setNotice(ROLE_STALE); await load(); }}
           onDone={async (o) => { setRoleFor(null); setNotice(o.text); await load(); }} />
+      )}
+      {inviteFor?.kind === "resend" && (
+        <ActionDialog title="Send this invitation again?" button="Send again" sayError={changeWords}
+          body={`The invitation for ${inviteWho} is reopened for 14 days and its email is handed to the email service. While invitation emails are switched off, it is reopened and no email is sent.`}
+          reason={{ min: 5, max: 300, label: "The business's request" }}
+          onRun={async (reason) => resendOutcome(await callOwnerFunction("member_invite_resend", { businessId, invitationId: inviteFor.row.id, reason }), inviteFor.row.id)}
+          onDone={async (o) => { setInviteFor(null); setNotice(o.text); await load(); }} onClose={() => setInviteFor(null)} />
+      )}
+      {inviteFor?.kind === "cancel" && (
+        <ActionDialog title="Cancel this invitation?" button="Cancel invitation" danger sayError={changeWords}
+          body={`The link sent to ${inviteWho} stops working. They can be invited again later. Nothing is emailed.`}
+          reason={{ min: 5, max: 300, label: "The business's request" }}
+          onRun={async (reason) => cancelAnswer(await callOwnerFunction("member_invite_cancel", { businessId, invitationId: inviteFor.row.id, reason }), inviteFor.row.id)}
+          onDone={async () => { setInviteFor(null); setNotice("Invitation canceled. Its link no longer works."); await load(); }} onClose={() => setInviteFor(null)} />
       )}
       {d && (
         <ActionDialog title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
@@ -132,7 +149,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         {data.invitations.length ? (
           <div className="owner-table-wrap" tabIndex={0}>
             <table className="owner-table">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Sent</th><th>Expires</th><th>Last error</th></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Sent</th><th>Expires</th><th>Last error</th>{staffActions && <th aria-label="Actions" />}</tr></thead>
               <tbody>
                 {data.invitations.map((i) => (
                   <tr key={i.id}>
@@ -147,6 +164,12 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     <td>{formatDateTime(i.invited_at)}</td>
                     <td>{formatDate(i.expires_at)}</td>
                     <td className="op-muted">{i.last_error ? (i.role === "owner" || !i.role ? "Didn't go through. Use Resend invitation to try again." : "The email didn't go out.") : "No problems"}</td>
+                    {staffActions && (() => { const a = staffInviteActions(i, { canManage, isCancelled }); return (
+                      <td className="bd-row-actions">
+                        {a.resend && <button type="button" className="owner-secondary-button op-small" onClick={() => { setNotice(""); setInviteFor({ kind: "resend", row: i }); }}>Send again</button>}
+                        {a.cancel && <button type="button" className="owner-secondary-button op-small" onClick={() => { setNotice(""); setInviteFor({ kind: "cancel", row: i }); }}>Cancel</button>}
+                      </td>
+                    ); })()}
                   </tr>
                 ))}
               </tbody>

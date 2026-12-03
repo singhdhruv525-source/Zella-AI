@@ -3,7 +3,7 @@ import { supabase } from "../supabase";
 import { navigate } from "../router";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { TimeZoneSelect } from "../formFields";
-import { switchHint } from "../copy/liveSwitches";
+import { switchHint, switchText } from "../copy/liveSwitches";
 import { uploadImage } from "./PersonalPanels";
 import OauthAppsPanel from "./panels/OauthApps";
 import N8nStatus from "./panels/N8nStatus";
@@ -850,8 +850,41 @@ export function EmailConfig({ me }) {
             ...Object.entries(c.email.events30d).map(([k, v]) => [`${words(k)} (30 days)`, v]), ["Reply to", "Replies go to the inbound address of each business"]]} />
         </Card>
         <SettingTextKey me={me} keyName="email_from_address" label="Sender address" />
+        <InviteEmailsSwitch me={me} />
       </>
     )}</LoadState>
+  );
+}
+
+// Team invitation emails (auth_invite_emails_live, sql/zella_invite_emails_switch.sql): off by default; while off, an
+// invitation is saved and no email is sent. Only a Zella Voice owner switches it (platform_setting_save, owner only,
+// audited as platform.setting_updated; owner decision 3 Dec 2026). Turning it on is confirmed by typing ON (NN-3).
+function InviteEmailsSwitch({ me }) {
+  const state = useAsync(() => call("platform_settings_list"), []);
+  const [next, setNext] = useState(null);
+  const owner = me?.role === "zella_owner";
+  return (
+    <LoadState state={state}>{(s) => {
+      const row = s.settings.find((x) => x.key === "auth_invite_emails_live");
+      const on = row?.value === true;
+      return (
+        <Card title="Invitation emails" sub="The email a new team member gets with their link. While this is off, invitations are saved and no email is sent.">
+          <SettingRow label={switchText("auth_invite_emails_live", on)} help={owner ? "Only a Zella Voice owner can change this. Each change is kept in the audit log." : "Only a Zella Voice owner can change this."}
+            technical={<>Setting key <code>auth_invite_emails_live</code>{row?.updated_at ? <>, changed {when(row.updated_at)}</> : null}</>}>
+            <Toggle on={on} label="Invitation emails" disabled={!owner} onChange={(v) => setNext(v)} />
+          </SettingRow>
+          {next !== null && (
+            <Confirm title={next ? "Switch invitation emails on?" : "Switch invitation emails off?"} confirmLabel={next ? "Switch on" : "Switch off"} danger={next}
+              word={next ? "ON" : undefined} onClose={() => setNext(null)}
+              onConfirm={async () => { await call("platform_setting_save", { key: "auth_invite_emails_live", value: next }); state.reload(); }}>
+              {next
+                ? "Every new staff invitation, and every invitation sent again, then emails a real person from Zella Voice's email service. Use this only when emails are ready to go out."
+                : "Invitations are still saved, but no email is sent until this is switched on again."}
+            </Confirm>
+          )}
+        </Card>
+      );
+    }}</LoadState>
   );
 }
 

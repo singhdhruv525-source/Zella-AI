@@ -296,3 +296,35 @@ export function numberToRequest(v) {
   const e164 = String(v ?? "").replace(/[\s().-]/g, "");
   return /^\+[1-9]\d{7,14}$/.test(e164) ? e164 : "";
 }
+
+// Staff invitations on the People tab (owner decision 3 Dec 2026): an open staff invitation can be sent again or
+// canceled by an admin with businesses.manage (sql/zella_admin_staff_invite_manage.sql decides again). Owner
+// invitations have their own buttons above the table.
+const OPEN_INVITE = ["pending", "sent", "failed", "expired"];
+export function staffInviteActions(inv, { canManage, isCancelled }) {
+  const open = Boolean(canManage) && !isCancelled && Boolean(inv?.role) && inv.role !== "owner" && OPEN_INVITE.includes(inv.status);
+  return { resend: open, cancel: open };
+}
+
+// member_invite_resend's answer for this invitation: reopened (pending), then what the email service was told. The
+// email is only ever said to be handed over, never delivered (BIZ-5); switched off says nothing was sent (NN-3).
+export function resendOutcome(r, id) {
+  if (!isObject(r?.invitation) || r.invitation.id !== id || r.invitation.status !== "pending" || !isObject(r.email)) {
+    throw unreadable("the invitation was reopened");
+  }
+  if (r.email.sent === false && r.email.reason === "switch_off") {
+    return { tone: "warning", text: "Invitation reopened. No email was sent because invitation emails are switched off." };
+  }
+  if (r.email.sent === true && r.email.finalized === false) {
+    return { tone: "warning", text: "The email was handed to the email service, but the invitation couldn't be updated. Reload the page and check its status below before sending it again." };
+  }
+  if (r.email.sent === true) return { tone: "ok", text: "Invitation reopened. The email was handed to the email service." };
+  const why = r.email.error ? ` ${r.email.error}` : "";
+  return { tone: "warning", text: `Invitation reopened, email not sent.${why} The invitation is listed below with its status.` };
+}
+
+// member_invite_cancel's answer for this invitation: revoked.
+export function cancelAnswer(r, id) {
+  if (!isObject(r) || r.id !== id || r.status !== "revoked") throw unreadable("the invitation was canceled");
+  return r;
+}

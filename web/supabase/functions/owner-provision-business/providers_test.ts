@@ -59,6 +59,11 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = 
       if (fn === "zella_number_order_claim") { if (o.status !== "approved") return { data: null, error: { message: "NOT_APPROVED" } }; o.status = "placing"; }
       if (fn === "zella_number_order_finish") Object.assign(o, { status: args.p_outcome, provider_order_id: args.p_order_id, provider_number_id: args.p_number_id, vapi_phone_number_id: args.p_vapi_id ?? o.vapi_phone_number_id, error: args.p_error });
       if (fn === "zella_number_order_cancel") o.status = "cancelled";
+      if (fn === "zella_number_order_cancel_approved") {
+        if (["placing", "completed", "failed", "needs_check"].includes(String(o.status))) return { data: null, error: { message: "ORDER_CLAIMED" } };
+        if (o.status !== "approved") return { data: null, error: { message: "NOT_APPROVED" } };
+        o.status = "cancelled";
+      }
       if (fn === "zella_number_order_resolve") { if (o.status !== "needs_check") return { data: null, error: { message: "NOT_NEEDS_CHECK" } }; o.status = args.p_outcome; }
       return { data: { ...o }, error: null };
     },
@@ -72,7 +77,7 @@ const request = (d: ReturnType<typeof db>, kind = "purchase", e164 = "+141555501
   run(d, "number_order_request", { kind, e164, reason: "New front desk line", confirm: CONFIRM_WORD[kind], key: KEY }) as Promise<{ order: Json }>;
 
 Deno.test("every provider action needs a permission index.ts checks", () => {
-  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
+  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["number_order_cancel", "number_order_cancel_approved", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
   assertEquals(PROVIDER_PERMISSIONS.number_order_decide, "telephony.manage");
 });
 
@@ -292,6 +297,35 @@ Deno.test("the overview never returns a key", async () => {
   const s = JSON.stringify(o);
   assert(!s.includes("test-telnyx") && !s.includes("test-vapi") && !s.includes("cred_test"));
   assertEquals((o as Json).connected, true);
+});
+
+// owner decision 3 Dec 2026 (PR #169 review): an approved order that was never claimed can be canceled by any Zella
+// Voice owner, with a reason of 10 to 300 characters; nothing is sent to a provider.
+Deno.test("an approved, unclaimed order is canceled by a Zella Voice owner only, with a reason, and nothing is sent", async () => {
+  assertEquals(PROVIDER_PERMISSIONS.number_order_cancel_approved, "telephony.manage");
+  for (const role of ["super_admin", "platform_operations", "support_admin", ""]) {
+    reset(); const d = db(); await request(d); d.orders.get("o1")!.status = "approved"; d.calls.length = 0;
+    const err = await assertRejects(() => run(d, "number_order_cancel_approved", { id: "o1", reason: "Ordering was switched off" }, role), InputError);
+    assertEquals([(err as InputError).status, d.calls, seen], [403, [], []], role);
+  }
+  reset(); const d = db(); await request(d); d.orders.get("o1")!.status = "approved"; d.calls.length = 0;
+  const long = "Ordering was switched off after approval, so this order can't be placed now. ".repeat(4).trim();   // over 300: the database refuses it, the edge never cuts it
+  await run(d, "number_order_cancel_approved", { id: "o1", reason: ` ${long} ` }).catch(() => null);
+  assertEquals(d.calls.at(-1), ["zella_number_order_cancel_approved", { p_actor: "admin-user", p_id: "o1", p_reason: long }]);
+  d.orders.get("o1")!.status = "approved";   // the stand in doesn't check lengths; the database does
+  const { order } = await run(d, "number_order_cancel_approved", { id: "o1", reason: " Ordering was switched off " }) as { order: Json };
+  assertEquals(order.status, "cancelled");
+  assertEquals(d.calls.at(-1), ["zella_number_order_cancel_approved", { p_actor: "admin-user", p_id: "o1", p_reason: "Ordering was switched off" }]);
+  assertEquals(seen, []);
+});
+
+Deno.test("canceling an approved order: claimed, sent or too short reasons come back in words, with their status", async () => {
+  for (const [code, status, words] of [["ORDER_CLAIMED", 409, "already claimed or sent"], ["REASON_LENGTH", 400, "10 to 300 characters"], ["NOT_APPROVED", 409, "isn't approved"]] as const) {
+    reset(); const d = db({ refuse: code }); d.orders.set("o1", { id: "o1", status: "approved" });
+    const err = await assertRejects(() => run(d, "number_order_cancel_approved", { id: "o1", reason: "Ordering was switched off" }), InputError);
+    assertEquals((err as InputError).status, status, code);
+    assert((err as InputError).message.includes(words), `${code}: ${(err as InputError).message}`);
+  }
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

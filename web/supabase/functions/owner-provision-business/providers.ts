@@ -25,6 +25,7 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   number_order_request: "telephony.manage",
   number_order_decide: "telephony.manage",
   number_order_cancel: "telephony.manage",
+  number_order_cancel_approved: "telephony.manage",   // and a Zella Voice owner (checked below and in the database)
   number_order_resolve: "telephony.manage",
   provider_errors: "telephony.manage",
 };
@@ -90,6 +91,9 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
+  // canceling an approved order (sql/zella_number_order_cancel_approved.sql)
+  ORDER_CLAIMED: ["This order was already claimed or sent to the provider, so it can't be canceled here. Nothing was changed.", 409],
+  REASON_LENGTH: ["Give a reason of 10 to 300 characters. Nothing was changed.", 400],
 };
 
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
@@ -301,6 +305,15 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     order: await rpc("zella_number_order_cancel", { p_actor: userId, p_id: kit.requireId(fields.id, "order"), p_reason: text(fields.reason, 300) }),
   });
 
+  // An approved order that was never claimed (for example, ordering was switched off after the approval): any Zella
+  // Voice owner cancels it with a reason of 10 to 300 characters. The database refuses one already claimed or sent and
+  // checks the reason; the reason is passed whole (never cut here). Nothing is sent to a provider.
+  const number_order_cancel_approved = async () => {
+    if (role !== "zella_owner") throw new InputError("Only a Zella Voice owner can cancel an approved order. Nothing was changed.", 403);
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    return { order: await rpc("zella_number_order_cancel_approved", { p_actor: userId, p_id: kit.requireId(fields.id, "order"), p_reason: reason }) };
+  };
+
   // Read only. Calls that ended with an error at Vapi, and webhook deliveries Telnyx couldn't make. Caller numbers are
   // masked; nothing is stored.
   const provider_errors = async () => {
@@ -329,7 +342,8 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {
-    provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_resolve, provider_errors,
+    provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_cancel_approved,
+    number_order_resolve, provider_errors,
   };
   // Every order step is audited by its database function, in the same transaction, so nothing is added here.
   const audited: Record<string, (r: Json) => Json> = {};

@@ -92,6 +92,20 @@ Answer:
   for an answer with `order.id`, `order.repeated` and `ordering.live`; anything else says it isn't known whether the
   request was recorded, and the dialog stays open with the same key.
 - Approving with `number_order_decide` while ordering is off is refused (409, "Number orders are switched off...").
+- **Release requests expire on their own while ordering is off** (owner decision of 3 Dec 2026;
+  `sql/zella_number_release_expiry.sql`). A release request holds its number (no business can be given it), and while
+  ordering is off no one can approve it. `zella_number_release_expire_due` closes a release request still waiting 7 days
+  after it was made, only while `number_orders_enabled` is off, as `cancelled` with the reason "Expired: not decided
+  within 7 days while number ordering was off." and no person as decider, audited `telephony.number_order_expired`.
+  7 days is the period `location_requests` and `platform_access_requests` already use for a request that waits for a
+  second person. It runs from the database job `zella_number_release_expiry` (hourly, 100 at a time), which is created
+  switched off: switching it on is a separate owner approval.
+- **Cancel an approved order that was never claimed** (owner decision of 3 Dec 2026;
+  `sql/zella_number_order_cancel_approved.sql`): `{ "action": "number_order_cancel_approved", "id": "<order>", "reason": "<10 to 300>" }`.
+  Any Zella Voice owner (not only the approver). Refused once the order was claimed or sent (`ORDER_CLAIMED`), for any
+  other state (`NOT_APPROVED`) and for a reason outside 10 to 300 characters (`REASON_LENGTH`). The approver's claim
+  afterwards is refused, so nothing reaches a provider. Audit `telephony.number_order_approved_cancelled`. On Voice &
+  numbers, Providers, an approved order shows Cancel approved order to an owner.
   The database also refuses to place an order while the switch is off (`ORDERS_OFF`).
 
 Refusals (words only, no `code` field): "Type REQUEST to confirm." (400), and the database's `REASON_REQUIRED`,
@@ -225,6 +239,30 @@ Refusals:
 | `BUSINESS_CLOSED` | 409 | The business is cancelled. |
 
 Seats: use `business_limits` → `seats`.
+
+### `member_invite_resend` and `member_invite_cancel` (businesses.manage)
+
+Owner decision of 3 Dec 2026 (PR #169 review). A platform admin can send a staff invitation again, or cancel it, from
+the People tab, without being a member of the business. The database decides
+(`sql/zella_admin_staff_invite_manage.sql`): businesses.manage and a two step sign in, the invitation must belong to the
+business named (`NOT_FOUND` otherwise), it must be a staff invitation (`OWNER_INVITE_NOT_HERE`: owner invitations have
+their own Resend and Cancel) and still open (`pending`, `sent`, `failed` or `expired`; `CLOSED` otherwise), and the
+reason is 5 to 300 characters. A cancelled business is `BUSINESS_CLOSED`.
+
+Request: `{ "action": "member_invite_resend" | "member_invite_cancel", "businessId": "<uuid>", "invitationId": "<uuid>", "reason": "Owner asked by phone" }`
+
+- **Resend** reopens it the way the business app's resend does: `pending`, expires in 14 days, `RESEND_TOO_SOON` within
+  10 minutes of an email that went out, the business's shared invitation limits (`TOO_MANY_INVITES`). Audit
+  `staff_invitation.resend_requested`. Then the email goes through the one staff-invite path, exactly as for
+  `member_invite`, so it asks the invitation email switch first: while `auth_invite_emails_live` is off nothing is
+  sent, `invitation.email_dry_run` is recorded and the answer says `"email": { "sent": false, "reason": "switch_off" }`
+  (`NN-3`, `ARC-8`). Answer: `{ "invitation": { "id", "business_id", "email", "role", "status": "pending", "expires_at" }, "email": { ... } }`,
+  with `email` as for `member_invite`.
+- **Cancel** revokes it, so its link stops working. Nothing is emailed. Audit `invitation_revoked` (with the reason and
+  `by: "platform_admin"`). Answer: `{ "id", "business_id", "status": "revoked", "before": "<status before>" }`.
+
+The screen shows success only for an answer about this invitation with the expected status; anything else says it
+isn't known whether it changed (`UX-1`).
 
 ## 3. Plan and billing
 
@@ -401,6 +439,10 @@ day you already have."
 | `member.role_changed` | role change | `old_data` `{ role }`. `new_data` `{ role, member, reason, by }`. |
 | `staff_invited` | invitation written | `{ email, role, reason, by: "platform_admin" }` |
 | `staff_invitation.sent` | email sent | `{ email, role, existing_account, by }` |
+| `staff_invitation.resend_requested` | staff invitation reopened by a platform admin | `old_data` `{ status }`. `new_data` `{ status, email, role, reason, by: "platform_admin" }`. |
+| `invitation_revoked` | staff invitation canceled by a platform admin | `old_data` `{ status }`. `new_data` `{ status: "revoked", email, role, reason, by: "platform_admin" }`. |
+| `telephony.number_order_expired` | a release request expired (the job; no person) | `old_data` `{ status: "requested" }`. `new_data` `{ status: "cancelled", kind, e164, reason, after_days: 7 }`. |
+| `telephony.number_order_approved_cancelled` | an approved order canceled before its claim | `old_data` `{ status, decided_by, decision_reason }`. `new_data` `{ status: "cancelled", reason, kind, e164 }`. |
 | `billing.plan_change_dry_run` | switch off | `{ to_plan_id, to_version, reason, answer }`. `entity_id` is the request key. |
 | `billing.plan_change_requested` | switch on | the same, plus `change_id`. `billing.plan_change_started` is still written by the start itself. |
 | `business.closure_added` | closed day added | `{ starts_on, ends_on, label, opens, closes, reason, by }` |
@@ -414,12 +456,19 @@ day you already have."
    Then `zella_number_order_requests_off.sql` (roll it back before `zella_number_orders_rollback.sql`).
    Then `zella_admin_plan_version_ids.sql`, after `zella_stripe_plan_guard.sql` if that is applied too (roll it back
    before the guard).
-   Then `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
-   as off). Apply it before step 2: without it both senders answer `NOT_INSTALLED` and send nothing. Leave
-   `auth_invite_emails_live` off; switching it on is a separate owner decision.
-2. Deploy `owner-provision-business` and `staff-invite` together. They share `staff-invite/deps.ts`. With the
-   switch off, both save the invitation and send no email.
+   Then `zella_admin_staff_invite_manage.sql`, `zella_number_order_cancel_approved.sql` and
+   `zella_number_release_expiry.sql` (owner decisions of 3 Dec 2026). They don't depend on each other. The expiry job
+   is created switched off.
+2. **One approved step** (owner decision of 3 Dec 2026): apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate`
+   and the `auth_invite_emails_live` setting, added as off), then at once deploy `owner-provision-business` and
+   `staff-invite` together. They share `staff-invite/deps.ts`. Done as one step, there is no window in which the
+   previous `staff-invite`, which never asked the switch, sends after the migration, and no window in which the new
+   senders run without the gate (they would answer `NOT_INSTALLED` and send nothing). With the switch off, both save
+   the invitation and send no email. Leave `auth_invite_emails_live` off.
 3. Deploy the web app with the new screens.
+4. Separate owner decisions, each its own approval, not part of this deploy: switch `auth_invite_emails_live` on
+   (Settings, Email, Invitation emails, owner only, audited as `platform.setting_updated`), and switch the
+   `zella_number_release_expiry` job on (`cron.alter_job(job_id, active := true)`).
 
 Rollbacks: `sql/rollback/zella_admin_*_rollback.sql`. Roll the edge function back with the numbers rollback:
 without the function, `number_assign` answers `NOT_INSTALLED`.

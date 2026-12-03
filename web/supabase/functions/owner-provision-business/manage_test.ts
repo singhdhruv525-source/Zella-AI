@@ -46,6 +46,7 @@ Deno.test("permissions: reads need the view permission, changes the manage permi
     member_role_set: "businesses.manage", member_invite: "businesses.manage",
     billing_state: "billing.view", plan_change_start: "billing.manage",
     closures_list: "businesses.view", closure_add: "businesses.manage", closure_remove: "businesses.manage",
+    member_invite_resend: "businesses.manage", member_invite_cancel: "businesses.manage",
   };
   assertEquals(MANAGE_PERMISSIONS, want);
   for (const [a, p] of Object.entries(want)) assertEquals(permissionFor(a), p, a);
@@ -214,4 +215,70 @@ Deno.test("reasons reach the database whole: a 400 character plan change reason 
     assertEquals(d.calls[0][0], fn, action);
     assertEquals(((d.calls[0][1] as Record<string, unknown>).p_reason as string).length, 301, `${action}: the database refuses it, the edge doesn't cut it`);
   }
+});
+
+// Owner decision 3 Dec 2026 (PR #169 review): a platform admin resends or cancels a staff invitation. The database
+// decides (zella_admin_staff_invite_resend, zella_admin_staff_invite_cancel); a resend then goes through the one
+// staff-invite sender, which asks the invitation email switch first (off: saved, nothing sent; NN-3).
+Deno.test("member_invite_resend and member_invite_cancel need businesses.manage, run as the caller, and send only through the switch", async () => {
+  assertEquals([MANAGE_PERMISSIONS.member_invite_resend, MANAGE_PERMISSIONS.member_invite_cancel], ["businesses.manage", "businesses.manage"]);
+  const inv = { id: INV, business_id: BIZ, email: "new@example.test", role: "staff", status: "pending", expires_at: "2026-12-17T00:00:00Z" };
+  // switch off: the invitation is reopened, nothing is sent, and the answer says so
+  const c = caller({ data: inv });
+  const sent: string[] = [];
+  const r = await run("member_invite_resend", { businessId: BIZ, invitationId: INV, reason: " Owner asked again ", extra: 1 }, c.client,
+    async (id) => { sent.push(id); return { status: 200, body: { sent: false, reason: "switch_off" } }; }) as Record<string, unknown>;
+  assertEquals(c.calls, [["zella_admin_staff_invite_resend", { p_business_id: BIZ, p_invitation_id: INV, p_reason: "Owner asked again" }]]);
+  assertEquals(sent, [INV]);
+  assertEquals(r, { invitation: inv, email: { sent: false, reason: "switch_off" } });
+  // switch on: handed to the email service, as member_invite says it
+  const on = await run("member_invite_resend", { businessId: BIZ, invitationId: INV, reason: "Owner asked again" }, caller({ data: inv }).client,
+    async () => ({ status: 200, body: { sent: true, existingAccount: true } })) as Record<string, unknown>;
+  assertEquals(on.email, { sent: true, existingAccount: true });
+  // a refused reopen sends nothing
+  const refusedSend: string[] = [];
+  const e = await assertRejects(() => run("member_invite_resend", { businessId: BIZ, invitationId: INV, reason: "Owner asked again" },
+    caller({ error: { message: "RESEND_TOO_SOON", code: "P0001" } }).client, async (id) => { refusedSend.push(id); return { status: 200, body: { sent: true } }; }), InputError) as InputError & { code?: string };
+  assertEquals([e.code, e.status, refusedSend], ["RESEND_TOO_SOON", 409, []]);
+  // cancel: one database call, never an email
+  const k = caller({ data: { id: INV, business_id: BIZ, status: "revoked", before: "pending" } });
+  const cancelSend: string[] = [];
+  const x = await run("member_invite_cancel", { businessId: BIZ, invitationId: INV, reason: "Wrong address" }, k.client, async (id) => { cancelSend.push(id); return { status: 200, body: {} }; });
+  assertEquals(k.calls, [["zella_admin_staff_invite_cancel", { p_business_id: BIZ, p_invitation_id: INV, p_reason: "Wrong address" }]]);
+  assertEquals([x, cancelSend], [{ id: INV, business_id: BIZ, status: "revoked", before: "pending" }, []]);
+  // malformed input never reaches the database
+  for (const a of ["member_invite_resend", "member_invite_cancel"]) {
+    await refused(a, { businessId: BIZ, invitationId: "x", reason: "Owner asked" });
+    await refused(a, { businessId: "x", invitationId: INV, reason: "Owner asked" });
+  }
+  // the database's codes in words, with the code kept
+  for (const code of ["CLOSED", "OWNER_INVITE_NOT_HERE", "RESEND_TOO_SOON", "TOO_MANY_INVITES", "NOT_FOUND"]) {
+    const err = await assertRejects(() => run("member_invite_cancel", { businessId: BIZ, invitationId: INV, reason: "Owner asked" }, caller({ error: { message: code, code: "P0001" } }).client), InputError) as InputError & { code?: string };
+    assertEquals(err.code, code);
+    assertEquals(/^[A-Z]/.test(err.message) && !err.message.includes("_"), true, code);
+  }
+  const missing = { error: { code: "PGRST202", message: "Could not find the function" } };
+  for (const a of ["member_invite_resend", "member_invite_cancel"]) {
+    const err = await assertRejects(() => run(a, { businessId: BIZ, invitationId: INV, reason: "Owner asked" }, caller(missing).client), InputError) as InputError & { code?: string };
+    assertEquals(err.code, "NOT_INSTALLED", a);
+  }
+});
+
+// Owner decision 3 Dec 2026 (PR #169 review): the invitation email switch can be changed from the owner's platform
+// settings (owner only and audited as platform.setting_updated, like every setting there). It stays off by default; the
+// other live switches stay out of this list (they go on in order at go live).
+Deno.test("auth_invite_emails_live is an owner setting that takes true or false only; the other live switches are not", async () => {
+  (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+  const { EDITABLE_SETTINGS, AUDITED } = await import("./index.ts");
+  const rule = EDITABLE_SETTINGS.auth_invite_emails_live;
+  assertEquals(typeof rule?.label, "string");
+  assertEquals([rule.check(true), rule.check(false), rule.check("true"), rule.check("false")], [true, false, true, false]);
+  for (const bad of ["yes", 1, null, undefined, "on", {}]) {
+    let threw = false;
+    try { rule.check(bad); } catch { threw = true; }
+    assertEquals(threw, true, String(bad));
+  }
+  for (const k of ["sms_live", "email_live", "calls_live", "provider_checks_live", "number_orders_enabled", "n8n_dispatch_enabled"]) assertEquals(k in EDITABLE_SETTINGS, false, k);
+  assertEquals(AUDITED.platform_setting_save({}, { key: "auth_invite_emails_live", value: true, previous: false }),
+    { action: "platform.setting_updated", entity_type: "platform_setting", old_data: { key: "auth_invite_emails_live", value: false }, new_data: { key: "auth_invite_emails_live", value: true } });
 });

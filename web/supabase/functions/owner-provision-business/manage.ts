@@ -30,6 +30,8 @@ export const MANAGE_PERMISSIONS: Record<string, string> = {
   number_assign: "telephony.manage",   // replaces the direct write in settings.ts (audit risk #1)
   member_role_set: "businesses.manage",
   member_invite: "businesses.manage",
+  member_invite_resend: "businesses.manage",
+  member_invite_cancel: "businesses.manage",
   billing_state: "billing.view",
   plan_change_start: "billing.manage",
   closures_list: "businesses.view",
@@ -68,6 +70,8 @@ export const MANAGE_ERRORS: Record<string, [string, number]> = {
   ALREADY_INVITED: ["That email already has an open invitation for this business. Nothing was changed.", 409],
   TOO_MANY_INVITES: ["Too many invitations were sent for this business. Try again later. Nothing was changed.", 429],
   TEAM_LIMIT_REACHED: ["This business's plan has no seat for another person. Nothing was changed.", 409],
+  CLOSED: ["This invitation is already accepted or canceled. Reload the page. Nothing was changed.", 409],
+  RESEND_TOO_SOON: ["This invitation was emailed a few minutes ago. Wait 10 minutes before sending it again. Nothing was changed.", 409],
   // plan and billing
   KEY_REQUIRED: ["Close the dialog and try again. Nothing was changed.", 400],
   KEY_REUSED: ["This request was already used for another change. Close the dialog and try again. Nothing was changed.", 409],
@@ -90,6 +94,19 @@ const APP_URL_MISSING = "The app address (ZELLA_APP_URL) isn't set, so the invit
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// What the staff-invite sender answered, said as it is. Delivery and finalization are told apart: an email that went
+// out stays sent even when the invitation couldn't be updated afterwards (finalized: false, with the reason).
+function emailOutcome(sent: { status: number; body: Json }): Json {
+  const failure = { status: sent.status, error: String(sent.body.error ?? "The invitation email could not be sent."), code: typeof sent.body.code === "string" ? sent.body.code : null };
+  return sent.status === 200 && sent.body.sent === false && sent.body.reason === "switch_off"
+    ? { sent: false, reason: "switch_off" }   // invitation emails are switched off: saved, nothing sent (NN-3)
+    : sent.status === 200 && sent.body.sent === true
+    ? { sent: true, existingAccount: Boolean(sent.body.existingAccount) }
+    : sent.body.emailSent === true
+      ? { sent: true, existingAccount: Boolean(sent.body.existingAccount), finalized: false, ...failure }
+      : { sent: false, ...failure };
+}
 
 export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseClient | undefined, opts: ManageOptions) {
   const { text, requireId, InputError } = kit;
@@ -165,19 +182,21 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
         p_business_id: businessId, p_email: email, p_name: optional(fields.name, "name", 100), p_role: role, p_reason: reason(fields.reason),
       }) as Json;
       // The invitation exists from here. The email goes through the one staff-invite path; its outcome is said as it is.
-      const sent = await opts.sendInvitation(String(invitation.id));
-      // Delivery and finalization are told apart: an email that went out stays sent even when the invitation couldn't
-      // be updated afterwards (finalized: false, with the reason).
-      const failure = { status: sent.status, error: String(sent.body.error ?? "The invitation email could not be sent."), code: typeof sent.body.code === "string" ? sent.body.code : null };
-      const email_ = sent.status === 200 && sent.body.sent === false && sent.body.reason === "switch_off"
-        ? { sent: false, reason: "switch_off" }   // invitation emails are switched off: saved, nothing sent (NN-3)
-        : sent.status === 200 && sent.body.sent === true
-        ? { sent: true, existingAccount: Boolean(sent.body.existingAccount) }
-        : sent.body.emailSent === true
-          ? { sent: true, existingAccount: Boolean(sent.body.existingAccount), finalized: false, ...failure }
-          : { sent: false, ...failure };
-      return { invitation, email: email_ };
+      return { invitation, email: emailOutcome(await opts.sendInvitation(String(invitation.id))) };
     },
+
+    // Reopen a staff invitation, then send it the same way (the email switch decides; off sends nothing, NN-3).
+    member_invite_resend: async () => {
+      const businessId = requireId(fields.businessId), invitationId = requireId(fields.invitationId, "invitation");
+      if (!opts.appUrlReady) throw Object.assign(new InputError(APP_URL_MISSING, 503), { code: "APP_URL_MISSING" });
+      const invitation = await change("zella_admin_staff_invite_resend", { p_business_id: businessId, p_invitation_id: invitationId, p_reason: reason(fields.reason) }) as Json;
+      return { invitation, email: emailOutcome(await opts.sendInvitation(String(invitation.id))) };
+    },
+
+    // Revoke a staff invitation: its link stops working. Nothing is emailed.
+    member_invite_cancel: () => change("zella_admin_staff_invite_cancel", {
+      p_business_id: requireId(fields.businessId), p_invitation_id: requireId(fields.invitationId, "invitation"), p_reason: reason(fields.reason),
+    }),
 
     billing_state: () => read("zella_admin_billing_state", { p_business_id: requireId(fields.businessId) }),
 

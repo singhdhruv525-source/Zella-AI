@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, canCancelApproved, cancelReasonProblem, decidedBy, orderActions, ordersBlocked } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, ReasonDialog, can, useLoad, useOptions, when } from "./adminOps";
 
 // Voice & numbers > Providers: buying and releasing numbers through Telnyx and Vapi, one approved order at a time, and
@@ -36,13 +36,15 @@ export default function ProviderOrders({ me, say = () => {} }) {
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
               ["Status", (r) => <Pill tone={STATUS[r.status]?.[1]}>{STATUS[r.status]?.[0] ?? r.status}</Pill>],
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
-              ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{r.decided_by_email ?? "Unknown"}, {when(r.decided_at)}</span> : "Not yet")],
+              ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{decidedBy(r)}, {when(r.decided_at)}</span> : "Not yet")],
               ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
-              ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); return (a.approve || a.reject || a.cancel || a.resolve) && <span className="ao-actions">
+              ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); const stop = canCancelApproved(r, { owner });
+                return (a.approve || a.reject || a.cancel || a.resolve || stop) && <span className="ao-actions">
                 {a.reject && <button type="button" className="owner-secondary-button" disabled={!a.approve} title={a.approve ? undefined : blocked} onClick={() => setDialog({ decide: r, approve: true })}>Approve</button>}
                 {a.reject && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ decide: r, approve: false })}>Reject</button>}
                 {a.cancel && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancel: r })}>Cancel</button>}
                 {a.resolve && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ resolve: r, outcome: "" })}>Record outcome</button>}
+                {stop && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancelApproved: r })}>Cancel approved order</button>}
               </span>; }],
             ]} />
           </>
@@ -61,6 +63,17 @@ export default function ProviderOrders({ me, say = () => {} }) {
           {dialog.approve && (dialog.decide.kind === "purchase"
             ? <p>Telnyx is asked to buy this number now, which costs money every month until it is released. It is then added to Vapi. Assign it to a business on Numbers afterwards.</p>
             : <p>The number is removed from Vapi and released at Telnyx. It can't be got back.</p>)}
+        </ReasonDialog>
+      )}
+      {dialog?.cancelApproved && (
+        <ReasonDialog title={`Cancel the approved order for ${dialog.cancelApproved.e164}?`} icon="block" danger confirmLabel="Cancel the order" onClose={() => setDialog(null)}
+          onConfirm={async (reason) => {
+            if (cancelReasonProblem(reason)) throw new Error(cancelReasonProblem(reason));
+            await callOwnerFunction("number_order_cancel_approved", { id: dialog.cancelApproved.id, reason });
+            done("Approved order canceled. Nothing was sent to a provider.");
+          }}>
+          <p>{KIND[dialog.cancelApproved.kind]} approved by {dialog.cancelApproved.decided_by_email ?? "a Zella Voice owner"}, not yet placed. Canceling it means it is never sent to Telnyx or Vapi; the number can be asked for again later.</p>
+          <p className="op-muted">The reason needs 10 to 300 characters and is kept in the audit log. An order already being placed or sent can't be canceled.</p>
         </ReasonDialog>
       )}
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
