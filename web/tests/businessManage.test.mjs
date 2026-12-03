@@ -219,8 +219,9 @@ test("A3: the read-only stage reads as a step and a fact, in words", () => {
 test("each read's answer is checked for its fields; a real empty list stays a real empty list", () => {
   for (const bad of [{}, [], { rows: "x", total: 0 }, { total: 0 }, { rows: [] }]) assert.equal(readManage(bad, "closures_list").kind, "error", JSON.stringify(bad));
   assert.equal(readManage({ rows: [], total: 0, size: 50, page: 0 }, "closures_list").kind, "ready");
-  for (const bad of [{}, [], { subscription: null }, { next: [] }]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
-  assert.equal(readManage({ subscription: null, plan: null, next: [] }, "billing_state").kind, "ready");
+  for (const bad of [{}, [], { subscription: null }, { next: [] }, { subscription: null, plan: null, next: [] }]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
+  assert.equal(readManage({ subscription: null, plan: null, latest_saved_version: null, next: [], payments_live: false, grace_ends_at: null,
+    grace_end_source: null, read_only: { active: false, since: null }, plan_change: null }, "billing_state").kind, "ready");
   for (const bad of [{}, [], { numbers: {} }, { numbers: null, seats: {} }]) assert.equal(readManage(bad, "business_limits").kind, "error", JSON.stringify(bad));
   assert.equal(readManage({ numbers: { used: 0 }, seats: { used: 1 } }, "business_limits").kind, "ready");
   assert.equal(readManage({ available: false }, "billing_state").kind, "update");
@@ -280,4 +281,24 @@ test("an email that went out but left the invitation un-updated says both, never
   assert.equal(o.tone, "warning");
   assert.match(o.text, /^The email to person@example\.com was handed to the email service, but the invitation couldn't be updated\./);
   assert.doesNotMatch(o.text, /email not sent/);
+});
+
+// follow-up review (PR #169): billing_state's fields are type checked, so a wrong type never reads as a real state
+test("billing_state with a field of the wrong type or missing is an error, never 'No subscription yet' or 'Off'", () => {
+  const good = { subscription: null, plan: null, latest_saved_version: null, next: [], payments_live: false,
+    grace_ends_at: null, grace_end_source: null, read_only: { active: false, since: null }, plan_change: null };
+  assert.equal(readManage(good, "billing_state").kind, "ready");
+  assert.equal(readManage({ ...good, subscription: { id: "s", status: "active" }, plan: { version: 1 }, latest_saved_version: 2,
+    next: [{ step: "renews", at: "2027-01-01T00:00:00Z" }], payments_live: true, grace_ends_at: "2027-01-01T00:00:00Z", grace_end_source: "computed",
+    read_only: { active: true, since: "2026-12-01T00:00:00Z" }, plan_change: { id: "c" } }, "billing_state").kind, "ready");
+  const without = (k) => { const o = { ...good }; delete o[k]; return o; };
+  for (const bad of [
+    { ...good, subscription: false }, { ...good, subscription: [] }, { ...good, subscription: "x" },
+    { ...good, next: {} }, { ...good, next: [null] }, { ...good, next: ["renews"] },
+    without("payments_live"), { ...good, payments_live: "false" }, { ...good, payments_live: null },
+    without("plan"), { ...good, plan: true }, { ...good, latest_saved_version: "2" },
+    { ...good, grace_ends_at: 5 }, { ...good, grace_end_source: false },
+    without("read_only"), { ...good, read_only: { active: "yes" } }, { ...good, read_only: null },
+    without("plan_change"), { ...good, plan_change: [] },
+  ]) assert.equal(readManage(bad, "billing_state").kind, "error", JSON.stringify(bad));
 });

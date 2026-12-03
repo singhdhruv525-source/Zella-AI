@@ -12,9 +12,17 @@ export const NEEDS_UPDATE = "This needs the latest Zella Voice update.";
 // The fields each read must carry before it counts as an answer: a partial one ({} or []) is an error, never "No
 // closed days planned" or "No subscription yet" (UX-1). A real empty list (rows: []) is a real answer.
 const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const objectOrNull = (v) => v === null || isObject(v);
+const typeOrNull = (v, t) => v === null || typeof v === t;
+// every field BillingStateCard shows, with its type: a missing or wrong one is an error, never "No subscription yet"
+// or "Off. Nothing is charged"
+const billingOk = (a) => objectOrNull(a.subscription) && objectOrNull(a.plan) && objectOrNull(a.plan_change)
+  && Array.isArray(a.next) && a.next.every(isObject) && typeof a.payments_live === "boolean"
+  && typeOrNull(a.latest_saved_version, "number") && typeOrNull(a.grace_ends_at, "string") && typeOrNull(a.grace_end_source, "string")
+  && isObject(a.read_only) && typeof a.read_only.active === "boolean";
 const SHAPES = {
   closures_list: (a) => Array.isArray(a.rows) && typeof a.total === "number",
-  billing_state: (a) => "subscription" in a && Array.isArray(a.next),
+  billing_state: billingOk,
   business_limits: (a) => isObject(a.numbers) && isObject(a.seats),
 };
 
