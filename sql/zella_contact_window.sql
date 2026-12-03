@@ -36,9 +36,12 @@
 --                                   business's zone in times it writes (audit row 37); business.timezone is
 --                                   zella_subject_time_zone. Work is moved whenever its allowed time is later than
 --                                   now, even by seconds (never handed over before its window opens). The no-show
---                                   follow-up keeps its automation's window_start/window_end (calls, texts and emails)
---   zella_claim_followup_texts_base also: a waitlist offer for a slot within 24 hours goes at once (night check on
---                                   top), a later one in 09:00-19:00; its time to answer starts when it is sent (moved
+--                                   follow-up keeps its automation's window_start/window_end (calls, texts and emails).
+--                                   A late reminder that can't wait for its window before the visit is skipped
+--                                   'no_time_before_visit' (AA22; was 'outside_contact_hours')
+--   zella_claim_followup_texts_base also: a waitlist offer for a slot within 24 hours goes at once (class 'offer': the
+--                                   night check on top, in the business's zone when the customer's is unknown, owner
+--                                   decision 3 Dec 2026; checked at the moment after the offer's lock), a later one in 09:00-19:00; its time to answer starts when it is sent (moved
 --                                   with the text, restarted at hand-over, never past the slot's start), so it no
 --                                   longer expires unsent (row 13); an offer whose slot has started, or whose text
 --                                   could only go once it has, is skipped 'offer_no_longer_open' (checked on the clock
@@ -95,7 +98,7 @@ declare s text;
     ],
     "public.zella_claim_followup_texts_base(integer,text[])": [
         "32705f9a7db5640db270154141e95acd",
-        "041e2252479f3b2f179762f601d69934"
+        "af50f3300d7aa5589e275c3afa1b98b0"
     ],
     "public.zella_claim_followup_emails_base(integer,text[])": [
         "ce80e97811a22937ea241bef660586a8",
@@ -103,7 +106,7 @@ declare s text;
     ],
     "public.zella_claim_reminders(integer,text)": [
         "cbe05693c4237422400b37b7abe4dff2",
-        "3ce0d4dfe138512909a25df98c192c0d"
+        "f43db5aebd8b19abd1189a7423478cab"
     ],
     "public.zella_schedule_reminders(uuid,jsonb,text)": [
         "e4e668e44e1997f202be4e6ac86ed923",
@@ -151,7 +154,7 @@ declare s text;
     ],
     "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": [
         "9e45a6f120927b18227f9a531b3130a1",
-        "858f8c0e01b618accbac5a0d8e76ca20"
+        "916c1e48c4d6b88070088ee767b39a48"
     ],
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": [
         "8d7704f5f3400e7242fe00caede48b90",
@@ -165,7 +168,7 @@ declare s text;
   added constant jsonb := '{
     "public.zella_subject_time_zone(uuid,uuid)": "2807ee58552e0d33dd84c1eab7ed3663",
     "public.zella_contact_class(text,text)": "290ee35b01898286aa2339ff38ab1866",
-    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "3d1eb2be4d59bfd9ce3b3bd8ee013e1d",
+    "public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "1f9dde83a6d4fd66d4bc8f1522dc0288",
     "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
     "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
@@ -229,7 +232,9 @@ $$;
 --        reminder             07:00-21:00
 --        service, marketing   09:00-19:00 (p_start/p_end only narrow it: an automation's own window; a wider one is
 --                             cut to 09:00-19:00, one that doesn't overlap it is ignored)
---        prompt               at once (customer-caused confirmations; waitlist offers for a slot within 24 hours)
+--        prompt               at once (customer-caused confirmations)
+--        offer                at once (waitlist offers for a slot within 24 hours); its night check below uses the
+--                             business's zone when the customer's is unknown (owner decision, 3 Dec 2026)
 --        immediate            at once, no check (replies)
 --   2. the night check on top (AA20): when the customer's own zone is known, 07:00-21:00 there. A call also meets US
 --      calling-time rules: 08:00-21:00 in the called person's zone (the customer's, else the business's).
@@ -248,13 +253,14 @@ declare v_btz text := public.zella_subject_time_zone(p_business, p_location); v_
         v_ws time; v_we time; v_247 boolean := false;
 begin
   if p_class = 'immediate' then return v; end if;
-  if p_class not in ('call', 'call_followup', 'reminder', 'service', 'marketing', 'prompt') then raise exception 'BAD_CONTACT_CLASS'; end if;
+  if p_class not in ('call', 'call_followup', 'reminder', 'service', 'marketing', 'prompt', 'offer') then raise exception 'BAD_CONTACT_CLASS'; end if;
   select nullif(trim(c.timezone), '') into v_ctz from public.customers c where c.id = p_customer and c.business_id = p_business;
   if v_ctz is not null then
     begin perform now() at time zone v_ctz; exception when others then v_ctz := null; end;
   end if;
   v_rtz := v_ctz;
   if p_class = 'call' then v_rtz := coalesce(v_ctz, v_btz); v_rs := time '08:00'; end if;   -- US calling-time rules
+  if p_class = 'offer' then v_rtz := coalesce(v_ctz, v_btz); end if;   -- waitlist offers: the night check in the business's zone when the customer's is unknown
   if p_class in ('call', 'call_followup') then
     v_hours := exists (select 1 from public.business_hours h where h.business_id = p_business);
     v_247 := v_hours and (select count(distinct h.weekday) from public.business_hours h
@@ -602,6 +608,7 @@ begin
      order by t.due_at limit greatest(1, least(coalesce(p_limit, 10), 50)) for update skip locked
   loop
     select e.id, e.title, e.status, e.offered_start, e.offered_end, e.offer_expires_at into v_offer from public.waitlist_entries e where false;
+    v_now := now();   -- a waitlist offer moves this to the moment after its lock
     v_reply := v_task.kind like 'reply\_%' or v_task.kind = 'waitlist_offer';
     select b.id, b.name, public.zella_subject_time_zone(b.id) as timezone, b.is_active, b.suspended_at, b.cancelled_at
       into v_biz from public.businesses b where b.id = v_task.business_id;
@@ -635,7 +642,8 @@ begin
       end if;
     end if;
     /* zella_contact_window: each kind keeps its window on the business's clock, the customer's night check on top
-       (AA20, AA21, COM-3); a waitlist offer for a slot within 24 hours goes at once; replies go at once; the no-show
+       (AA20, AA21, COM-3); a waitlist offer for a slot within 24 hours goes at once, 07:00-21:00 in the customer's
+       zone or else the business's; replies go at once; the no-show
        follow-up keeps its automation's own window */
     v_ws := null; v_we := null;
     if v_task.kind = 'no_show_follow_up' then
@@ -643,14 +651,14 @@ begin
         from public.automations a where a.business_id = v_task.business_id and a.trigger_type = 'no_show_follow_up' order by (a.status = 'active') desc limit 1;
     end if;
     v_next := public.zella_contact_next(
-      case when v_task.kind = 'waitlist_offer' then case when v_offer.offered_start <= now() + interval '24 hours' then 'prompt' else 'service' end
+      case when v_task.kind = 'waitlist_offer' then case when v_offer.offered_start <= v_now + interval '24 hours' then 'offer' else 'service' end
            else public.zella_contact_class('sms', v_task.kind) end,
-      v_task.business_id, v_task.customer_id, now(), null, v_ws, v_we);
+      v_task.business_id, v_task.customer_id, v_now, null, v_ws, v_we);
     if v_next is null then   /* AA26: hours never overlap the customer's: skipped, one staff task */
       update public.followup_tasks set status = 'skipped', outcome = 'no_allowed_time', completed_at = now(), updated_at = now() where id = v_task.id;
       perform public.zella_contact_no_time(v_task.business_id, v_task.customer_id, v_task.id, replace(v_task.kind, '_', ' ')); continue;
     end if;
-    if v_next > now() then
+    if v_next > v_now then
       if v_task.kind = 'waitlist_offer' and v_next >= v_offer.offered_start then   -- it could only go once the slot has started
         update public.followup_tasks set status = 'skipped', outcome = 'offer_no_longer_open', completed_at = now(), updated_at = now() where id = v_task.id;
         continue;
@@ -669,7 +677,7 @@ begin
         continue;
       end if;
       -- zella_contact_window: the time to answer starts now, when the offer is sent, and ends by the slot's start
-      update public.waitlist_entries set offer_expires_at = least(offered_start, now() + greatest(offer_expires_at - v_task.due_at, interval '0'))
+      update public.waitlist_entries set offer_expires_at = least(offered_start, v_now + greatest(offer_expires_at - v_task.due_at, interval '0'))
        where id = v_task.entity_ref and business_id = v_task.business_id returning offer_expires_at into v_exp;
     end if;
 
@@ -793,7 +801,7 @@ begin
         if v_next < a.start_time then
           update public.appointment_reminders set due_at = v_next where id = r.id;
         else
-          update public.appointment_reminders set status = 'skipped', error = 'outside_contact_hours' where id = r.id;
+          update public.appointment_reminders set status = 'skipped', error = 'no_time_before_visit' where id = r.id;   -- AA22
         end if;
         continue;
       end if;
@@ -1317,7 +1325,7 @@ begin
     /* zella_contact_window: a slot within 24 hours is offered at once, a later one in 09:00-19:00; the customer's night
        check on top. The time to answer counts from when the text can go; an offer that could only go after the slot
        starts is not made (the entry keeps waiting) */
-    v_due := public.zella_contact_window(case when p_start <= now() + interval '24 hours' then 'prompt' else 'service' end, p_business_id, w.customer_id, now());
+    v_due := public.zella_contact_window(case when p_start <= now() + interval '24 hours' then 'offer' else 'service' end, p_business_id, w.customer_id, now());
     continue when v_due >= p_start;
     update public.waitlist_entries set status = 'offered', offered_start = p_start, offered_end = p_start + make_interval(mins => w.duration_minutes),
            offered_staff_id = p_staff_id, offer_expires_at = v_due + make_interval(mins => v_mins) where id = w.id;

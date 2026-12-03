@@ -32,7 +32,7 @@ declare s text;
     "public.zella_check_setup_incomplete()": "f679c2985ee999a863efc82767a94d98",
     "public.zella_check_trials()": "1efa5063ca7fb33990eaab928f4ffad3",
     "public.zella_check_renewals()": "358640b779e2694e3c4fbe5921dab85c",
-    "public.zella_notify_message_failures()": "64936b8335e9e3785fd7780468f28966",
+    "public.zella_notify_message_failures()": "84a03db5c9c0ce54f507519d8a171cd1",
     "public.zella_check_data_rights_due()": "7421b41314fd239d276c8241f0e721aa",
     "public.zella_remind_reconnects()": "b4310534375956e47079032b8d5374cc",
     "public.zella_remind_integrations()": "7004e9f2d8434665055d196aee2ef1ad",

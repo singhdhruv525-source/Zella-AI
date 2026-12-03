@@ -153,7 +153,7 @@ declare s text;
     ],
     "public.zella_notify_message_failures()": [
         "5d6981089392053bd6fa2b9edc94c150",
-        "64936b8335e9e3785fd7780468f28966"
+        "84a03db5c9c0ce54f507519d8a171cd1"
     ],
     "public.zella_check_data_rights_due()": [
         "29b928a7d593f8a8314c998b0b41f533",
@@ -1039,16 +1039,18 @@ CREATE OR REPLACE FUNCTION public.zella_notify_message_failures()
  SET search_path TO 'public'
 AS $function$
 declare r record; n integer := 0;
+        v_clock timestamptz := public.zella_business_moment(null, public.zella_business_local_now(null));   -- now, read through the business clock like the bounds below
 begin
   /* zella_business_clock: from yesterday's 08:00 to today's 08:00 on the business's clock, so consecutive runs meet
-     exactly (25 or 23 hours apart when the clocks change); the 27 hour bound only keeps the scan small */
+     exactly (25 or 23 hours apart when the clocks change); the 28 hour bound only keeps the scan small, and reads the
+     same clock as the business bounds (an hour of slack for the repeated hour when New York's clocks fall back) */
   for r in
     select business_id, sum(k)::int as failed from (
-      select m.business_id, count(*) k from public.sms_messages m where m.direction = 'outbound' and m.status = 'failed' and m.created_at > now() - interval '27 hours'
+      select m.business_id, count(*) k from public.sms_messages m where m.direction = 'outbound' and m.status = 'failed' and m.created_at > v_clock - interval '28 hours'
          and m.created_at >= public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) - interval '16 hours')
          and m.created_at < public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) + interval '8 hours') group by m.business_id
       union all
-      select m.business_id, count(*) from public.email_messages m where m.direction = 'outbound' and m.status = 'failed' and m.created_at > now() - interval '27 hours'
+      select m.business_id, count(*) from public.email_messages m where m.direction = 'outbound' and m.status = 'failed' and m.created_at > v_clock - interval '28 hours'
          and m.created_at >= public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) - interval '16 hours')
          and m.created_at < public.zella_business_moment(m.business_id, date_trunc('day', public.zella_business_local_now(m.business_id)) + interval '8 hours') group by m.business_id) x
     group by business_id

@@ -22,4 +22,16 @@ out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $OTHER --until zella_me
 [ $rc -ne 0 ] && echo "$out" | grep -q 'is a template' && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$OTHER'")" = 1 ] \
   && echo "PASS build_live --until: a target that is another test's template is refused, not dropped" \
   || { echo "FAIL build_live --until: target template not protected (exit $rc: $out)"; fails=$((fails + 1)); }
+# a template being rebuilt is not stamped until the end: build_live holds a lock on every database it builds or drops
+# (a file per name in ZPG_LOCK_DIR), so a second run aimed at it waits and then sees the stamp. Here a stand-in build
+# holds that lock, and stamps the database 2 seconds in.
+LOCKS=$(mktemp -d); export ZPG_LOCK_DIR=$LOCKS
+"${P[@]}" -c "comment on database $OTHER is null" > /dev/null
+( flock 9; sleep 2; "${P[@]}" -c "comment on database $OTHER is '0123456789ab'" > /dev/null ) 9> "$LOCKS/$OTHER.lock" &
+bg=$!; sleep 0.5
+out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $OTHER 2>&1); rc=$?; wait $bg
+[ $rc -ne 0 ] && echo "$out" | grep -q 'is a template' && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$OTHER'")" = 1 ] \
+  && echo "PASS build_live: a target whose template build is still in progress is waited for, then refused, not dropped" \
+  || { echo "FAIL build_live: in-progress template not protected (exit $rc: $out)"; fails=$((fails + 1)); }
+rm -rf "$LOCKS"
 [ "$fails" = 0 ]
