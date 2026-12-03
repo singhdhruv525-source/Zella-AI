@@ -178,12 +178,46 @@ export function offerCountsFrom(totals) {
   return t;
 }
 
-export function offerCountText(offers) {
-  const all = offers?.length ?? 0;
-  if (!all) return "No offers yet";
-  const waiting = (offers ?? []).filter((o) => o.status === "pending_approval").length;
-  return `${count(all)} ${all === 1 ? "offer" : "offers"}${waiting ? `, ${count(waiting)} waiting for approval` : ""}`;
+// Every offer, page by page (offers_page gives 100 at a time): null when the server hasn't got offers_page yet. Stops
+// at `maxPages` pages; the answer's `total` then says how many there are, so the page can say the list is partial.
+export const OFFER_PAGE_SIZE = 100;
+export const OFFER_PAGES_MAX = 10;
+export async function readAllOffers(fetchPage, { size = OFFER_PAGE_SIZE, maxPages = OFFER_PAGES_MAX } = {}) {
+  const first = readOffersPage(await fetchPage(0, size));
+  if (!first) return null;
+  const byId = new Map(first.offers.map((o) => [o.id, o]));
+  const total = Number(first.total);
+  for (let page = 1; page < maxPages && Number.isSafeInteger(total) && byId.size < total; page += 1) {
+    const next = readOffersPage(await fetchPage(page, size));
+    // a page past the end comes back as the last page: stop there
+    if (!next) throw new Error("Offers didn't load. Try again.");
+    if (Number(next.page) !== page || !next.offers.length) break;
+    for (const o of next.offers) if (!byId.has(o.id)) byId.set(o.id, o);
+  }
+  return { ...first, offers: [...byId.values()] };
 }
+
+// The page head's count. With `total` above the offers loaded, it says the list is partial (never a smaller number
+// as if it were all of them); `waiting` is the server's count of offers waiting for approval when it has one.
+export function offerCountText(offers, { total, waiting } = {}) {
+  const loaded = offers?.length ?? 0;
+  const all = Number.isSafeInteger(total) && total > loaded ? total : loaded;
+  if (!all) return "No offers yet";
+  const wait = Number.isSafeInteger(waiting) ? waiting : (offers ?? []).filter((o) => o.status === "pending_approval").length;
+  const head = all > loaded ? `Showing the first ${count(loaded)} of ${count(all)} offers` : `${count(all)} ${all === 1 ? "offer" : "offers"}`;
+  return `${head}${wait ? `, ${count(wait)} waiting for approval` : ""}`;
+}
+
+// The offer settings (zella_offer_rules_list). An answer without its rules, schedule state or owner flag is an
+// error, never "no settings" or "the schedule is off" (UX-1); `rules: []` is the genuine empty state.
+export function readOfferRules(answer) {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.rules) || typeof answer.scheduler_on !== "boolean"
+    || typeof answer.is_owner !== "boolean") throw new Error("Offer settings didn't load. Try again.");
+  return answer;
+}
+
+// Payments on, off or not known, from the server's switch (zella_offer_capabilities): only true or false counts.
+export const paymentsState = (billing) => (billing === true ? "on" : billing === false ? "off" : "unknown");
 
 // Arrow keys through a row of chips (role radio): the next index, wrapping, or null for a key that isn't a move.
 export function chipMove(at, n, key) {
@@ -193,6 +227,11 @@ export function chipMove(at, n, key) {
 
 // What a list shows (UX-1): a first load that failed is an error, never an empty list; a refresh that failed keeps the
 // last list with a warning.
+// The rows a paged desk shows: only an answer to the read it asked for (`key`). Rows of an earlier page, search or
+// chip never show under a new one, not even as a stale list.
+export function keyedAnswer(answer, key) {
+  return answer && answer.key === key ? answer : null;
+}
 export function deskState({ rows, error, loading }) {
   if (!Array.isArray(rows)) return error && !loading ? "error" : "loading";
   if (error) return "stale";

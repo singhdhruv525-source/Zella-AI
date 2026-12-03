@@ -18,7 +18,7 @@ import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
 import { isUnknownAction } from "./businessList.js";
 import { useMedia } from "./admin/spaces/media.js";
 import { addLeaveGuard } from "./router";
-import { NOT_BUILT, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
+import { NOT_BUILT, keyedAnswer, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
 const WIDE = "(min-width: 1100px)";
@@ -110,6 +110,8 @@ export default function PlansPage({ onOpenBusiness }) {
   const nameRef = useRef(null);
   const noticeRef = useRef(null);
   const startEdit = (plan) => {
+    // a save in flight closes the editor when it ends: opening another plan now would lose its changes
+    if (busy) return;
     if (dirtyRef.current && !window.confirm("You have unsaved changes. Leave them and edit another plan?")) return;
     setEditing(plan); setEditStart(JSON.stringify(plan)); setSaveError(""); setNotice("");
     requestAnimationFrame(() => nameRef.current?.focus());
@@ -138,12 +140,14 @@ export default function PlansPage({ onOpenBusiness }) {
   }
 
   const key = `${offset}|${query}|${chip}`;
-  const current = answer && answer.key === key;
+  // rows of an earlier page, search or chip are never shown under a new one; a failed refresh of this same read keeps
+  // its rows, marked stale
+  const held = keyedAnswer(answer, key);
+  const current = Boolean(held);
   const listError = failed.key === key ? failed.error : "";
   const listLoading = reloading || (!current && !listError);
-  const state = deskState({ rows: answer && (current || listError) ? planRows(answer) : null, error: listError, loading: listLoading });
-  // rows of an earlier page or search are never shown under a new one, except as a marked stale list
-  const rows = current || state === "stale" ? planRows(answer) : [];
+  const state = deskState({ rows: held ? planRows(held) : null, error: listError, loading: listLoading });
+  const rows = held ? planRows(held) : [];
   const [chosenId, setChosenId] = useState(null);
   // nothing is chosen until the admin chooses; a choice that leaves the list is dropped
   const shown = rows.find((r) => r.id === chosenId) ?? null;
@@ -153,7 +157,9 @@ export default function PlansPage({ onOpenBusiness }) {
     if (focusRow.current && !shown) { const id = focusRow.current; focusRow.current = null; rowRefs.current.get(id)?.focus(); }
   });
   const back = () => { focusRow.current = chosenId; setChosenId(null); };
-  const refresh = () => { reloadList(); load(); };
+  // Refresh reads the open plan's panel again too (another admin may have saved a newer version)
+  const [generation, setGeneration] = useState(0);
+  const refresh = () => { reloadList(); load(); setGeneration((n) => n + 1); };
   const chips = planChips(answer?.mode === "page" ? answer.totals : null);
   const pickChip = (k) => { setChip(k); setOffset(0); setChosenId(null); };
   const chipKeys = (e) => {
@@ -201,7 +207,7 @@ export default function PlansPage({ onOpenBusiness }) {
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">
           <div className="wiz-section-head"><div>
             <h2 id="pd-editor-title">{editing.planId ? "Edit shared plan" : "New shared plan"}</h2>
-            <p className="op-muted">A shared plan's limits apply only to a business with no plan of its own.</p>
+            <p className="op-muted">A shared plan's limits apply only to a business that subscribes to it and has no plan of its own. A business with neither has no limit from a plan.</p>
           </div></div>
           <div className="owner-form-grid">
             <label className="owner-field">
@@ -296,7 +302,7 @@ export default function PlansPage({ onOpenBusiness }) {
           </section>
         )}
         {shown ? (
-          <PlanPanel key={shown.id} row={shown} onBack={wide ? null : back} onOpenBusiness={onOpenBusiness} />
+          <PlanPanel key={shown.id} row={shown} generation={generation} onBack={wide ? null : back} onOpenBusiness={onOpenBusiness} />
         ) : wide && rows.length > 0 && (
           <section className="sp-preview sp-preview-empty" aria-label="Plan"><p className="sp-preview-msg">Choose a plan to see its price, versions and this period's balances.</p></section>
         )}
@@ -306,7 +312,7 @@ export default function PlansPage({ onOpenBusiness }) {
         <div className="owner-panel-heading">
           <div>
             <h2 id="pd-shared-title">Shared plans</h2>
-            <p>Their limits apply only to a business with no plan of its own. Their prices aren't used: each business's price is on its own plan.</p>
+            <p>Their limits apply only to a business that subscribes to one and has no plan of its own; a business with neither has no limit from a plan. Their prices aren't used: each business's price is on its own plan.</p>
           </div>
         </div>
         {error && data && (
@@ -336,7 +342,7 @@ export default function PlansPage({ onOpenBusiness }) {
                 <div className="pl-foot">
                   <span className="op-muted">{p.subscriptions} {p.subscriptions === 1 ? "business" : "businesses"} linked</span>
                   {canEditCatalog && (
-                    <button type="button" className="owner-secondary-button" aria-label={`Edit ${p.name}`}
+                    <button type="button" className="owner-secondary-button" aria-label={`Edit ${p.name}`} disabled={busy}
                       onClick={() => startEdit({ planId: p.id, name: p.name, description: p.description || "", isActive: p.is_active })}>
                       Edit
                     </button>
@@ -353,7 +359,7 @@ export default function PlansPage({ onOpenBusiness }) {
                 <strong>Shared plans didn't load</strong><p>{error}</p>
                 <button type="button" className="owner-secondary-button" onClick={load}>Try again</button>
               </div>
-            ) : <div className="owner-empty-state"><strong>No shared plans yet</strong><p>A shared plan sets limits for businesses without a plan of their own.</p></div>
+            ) : <div className="owner-empty-state"><strong>No shared plans yet</strong><p>A shared plan sets limits for a business that subscribes to it and has no plan of its own.</p></div>
         )}
       </section>
 
@@ -368,7 +374,7 @@ export default function PlansPage({ onOpenBusiness }) {
 
 // CFG-14: the chosen plan, its saved versions and this period's balances (zella_admin_plan_get and
 // zella_billing_overview, both billing.view). Read only: plans are changed in the business's Plan and pricing step.
-function PlanPanel({ row, onBack, onOpenBusiness }) {
+function PlanPanel({ row, generation = 0, onBack, onOpenBusiness }) {
   const business = row.businessId;
   const listPlan = row.row?.plan ?? null;
   const [state, setState] = useState({ loading: Boolean(business) });
@@ -390,7 +396,7 @@ function PlanPanel({ row, onBack, onOpenBusiness }) {
       })
       .catch((e) => live && setState({ error: friendlyError(e) }));
     return () => { live = false; };
-  }, [business, attempt]);
+  }, [business, attempt, generation]);
   const retry = () => { setState({ loading: true }); setAttempt((n) => n + 1); };
   const versions = state.plan?.versions ?? [];
   const balances = state.overview?.balances ?? [];
