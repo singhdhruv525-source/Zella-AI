@@ -193,7 +193,7 @@ export const ADDON_ERRORS: Record<string, [string, number]> = {
   KEY_REUSED: ["Reload the page and try again. Nothing was changed.", 409],
 };
 
-const NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
+export const DOCUMENT_NOT_INSTALLED = "The Verification desk needs the latest Zella Voice database update. Nothing was changed.";
 
 // Spam: what platform admins see. Masked senders, reasons and decisions; never message bodies, transcripts,
 // recordings or the text of a business's internal notes.
@@ -472,7 +472,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const { data, error } = await needCaller().rpc("zella_admin_document_decide", {
       p_document_id: documentId, p_decision: decision, p_reason: reason || null, p_checks: checks, p_expected_status: expected,
     });
-    if (error?.code === "PGRST202") throw Object.assign(new InputError(NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
+    if (error?.code === "PGRST202") throw Object.assign(new InputError(DOCUMENT_NOT_INSTALLED, 503), { code: "NOT_INSTALLED" });
     if (error) throw documentError(error);
     return data;
   };

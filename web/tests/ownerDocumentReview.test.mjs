@@ -46,3 +46,10 @@ test("the owner step shows the desk's checklist and says refusals in words", () 
   assert.match(owner, /setProblem\(decideError\(err\)\)/);
   assert.doesNotMatch(owner, /note: status === "rejected" \? note : ""/, "the old request without checks is gone");
 });
+
+test("the reject reason shows its length rule on screen, tied to the box", () => {
+  const owner = src("wizard/OwnerStep.jsx");
+  const input = owner.match(/<input value=\{note\}[\s\S]*?\/>/)?.[0] ?? "";
+  assert.match(input, /aria-describedby=\{`reject-hint-\$\{doc\.id\}`\}/);
+  assert.match(owner, /<p id=\{`reject-hint-\$\{doc\.id\}`\} className="wiz-hint wiz-doc-reject-hint">10 to 500 characters\. The owner sees it\.<\/p>/);
+});

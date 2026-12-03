@@ -61,5 +61,7 @@ export function previewStatus(status, saved, nextLabel) {
   if (!saved) return { label: "Not saved yet", tone: "neutral" };
   const tone = stageTone(status);
   if (nextLabel && !FINISHED.includes(status) && tone === "warning") return { label: `Draft, next step: ${nextLabel.replace(/ & /g, " and ")}`, tone };
+  // "Live" only after go live is recorded (SETUP_COPY_DECK.md); an active workspace may still have its receptionist off
+  if (status === "active") return { label: "Workspace active", tone };
   return { label: stageLabel(status).replace(/ & /g, " and "), tone };
 }

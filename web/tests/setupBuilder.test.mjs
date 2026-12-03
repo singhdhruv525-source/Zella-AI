@@ -101,6 +101,19 @@ test("Review rows agree with the rail: a step whose data is fine but not saved y
   assert.equal(agreedRows(rows, null)[1].state, "done", "before the rail exists the rows stand alone");
 });
 
+test("Review never calls a required step Optional: an unsaved required step is Not yet, as on the rail", () => {
+  // receptionist and automations are required steps whose rows carry no required flag (their data is always fine)
+  const rows = [{ key: "receptionist", ok: true }, { key: "automations", ok: true }, { key: "team", ok: true }, { key: "crm", ok: false }];
+  const progress = { receptionist: "todo", automations: "todo", team: "optional", crm: "optional" };
+  assert.deepEqual(agreedRows(rows, progress).map((r) => [r.key, r.state, r.word]), [
+    ["receptionist", "notyet", "Not yet"], ["automations", "notyet", "Not yet"], ["team", "optional", "Optional"], ["crm", "optional", "Optional"],
+  ]);
+  // a required row of an optional step still follows the rail's word for its step
+  assert.equal(agreedRows([{ key: "integrations", ok: false, required: true }], { integrations: "optional" })[0].state, "optional");
+  // without progress the row's own flag decides, as before
+  assert.deepEqual(agreedRows([{ key: "receptionist", ok: false }, { key: "plan", ok: false, required: true }], null).map((r) => r.state), ["optional", "notyet"]);
+});
+
 test("the go-live count reads the agreed rows", () => {
   const out = agreedRows([{ key: "integrations", ok: true }, { key: "business", ok: true }], { integrations: "optional", business: "done" });
   assert.equal(goLiveCount(out.map((r) => ({ ok: r.state === "done" })), true), "1 of 2 checks done");
@@ -125,6 +138,16 @@ test("a failed save says whether anything was saved", () => {
     "Not saved. Your changes are still here. That didn't work. Check your connection and try again.");
   assert.equal(saveProblem("That didn't work.", { partly: true }),
     "Only part of this step was saved. Your changes are still here. That didn't work.");
+});
+
+test("a save whose answer never came back says it isn't confirmed, never Not saved (#182 thread 4789706259)", () => {
+  const lost = "That didn't work, and it isn't clear whether anything was saved. Try again on this page without reloading it.";
+  assert.equal(saveProblem(lost, { unconfirmed: true }), `Save not confirmed. Your changes are still here. ${lost}`);
+  assert.equal(saveProblem(lost, { partly: true, unconfirmed: true }),
+    `Part of this step was saved, and the rest isn't confirmed. Your changes are still here. ${lost}`);
+  assert.equal(saveProblem("Enter the business name.", { checked: true, unconfirmed: true }), "Enter the business name. Nothing was saved.");
+  const wiz = src("CreateBusinessWizard.jsx");
+  assert.match(wiz, /unconfirmed: !err\?\.status/, "no HTTP answer from the server: the outcome is unknown");
 });
 
 // ---------------------------------------------------------------- header
@@ -203,7 +226,7 @@ test("the go-live count comes from the review rows, and says Not checked yet bef
 test("the status pill reads the real onboarding status", () => {
   assert.deepEqual(previewStatus("owner_setup", false), { label: "Not saved yet", tone: "neutral" });
   assert.deepEqual(previewStatus("owner_setup", true), { label: "Draft, next step: Phone and integrations", tone: "warning" });
-  assert.deepEqual(previewStatus("active", true), { label: "Live", tone: "success" });
+  assert.deepEqual(previewStatus("active", true), { label: "Workspace active", tone: "success" }, "Live is only for a recorded go live");
 });
 
 // ---------------------------------------------------------------- the screen
@@ -267,6 +290,16 @@ test("on phones the footer clears the app's bottom bar and controls are 44 px", 
   assert.match(css, /min-height: 44px/);
 });
 
+test("on phones a setup switch keeps a 44 px hit area, a 22 px track and a centered knob", () => {
+  const css = src("CreateBusinessWizard.css");
+  const phone = css.match(/@media \(max-width: 699px\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  const rule = (sel) => phone.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{[^}]*\\}`))?.[0] ?? "";
+  assert.match(rule(".wiz .wiz-toggle, .wiz .wiz-toggle.on"), /min-height: 44px;[^}]*height: 44px;[^}]*width: 44px;[^}]*background: transparent/, "the button is the hit area, not the track");
+  assert.match(rule(".wiz .wiz-toggle::before"), /height: 22px;[^}]*top: 50%;[^}]*translateY\(-50%\)[^}]*background: var\(--border-strong\)/, "the visible track stays 22 px, centered");
+  assert.match(rule(".wiz .wiz-toggle.on::before"), /background: var\(--color-primary\)/);
+  assert.match(rule(".wiz .wiz-toggle span"), /top: calc\(50% - 8px\)/, "the 16 px knob sits in the middle of the track");
+});
+
 test("selected states are a soft tint, never a midnight fill or ring", () => {
   const css = src("CreateBusinessWizard.css");
   for (const sel of [/\.wiz-segment button\.on \{[^}]*\}/, /\.wiz-choice\.selected \{[^}]*\}/]) {
@@ -296,15 +329,14 @@ test("saved steps come from the server, and a draft reopens at the first step no
   const wiz = src("CreateBusinessWizard.jsx");
   assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom\)/);
   assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
-  // an Edit button's step first, a finished setup at Review, else the first step not done (after the plan check answers)
-  assert.match(wiz, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);\n\s+else if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\);\n[\s\S]{0,200}setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
+  assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeKey\(STEPS, progressOf\(next\)\)\]\) \?\? 0\)/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
 
 test("the preview's next step is the step the wizard opens at, not the status ladder's guess", () => {
   assert.deepEqual(previewStatus("owner_setup", true, "Owner & verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
   // a finished setup keeps its own words
-  assert.deepEqual(previewStatus("active", true, "Review"), { label: "Live", tone: "success" });
+  assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
     /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeKey\(STEPS, progress\)\]\]\?\.label\)/);
 });
@@ -312,14 +344,33 @@ test("the preview's next step is the step the wizard opens at, not the status la
 // review 6167018733: a saved draft reopens at its first step not done, and the Plan step's state comes from the saved
 // plan check. The resume step is chosen only after that check for this business has answered (the first render's
 // planStatus is still null, which would count Plan as to do). An Edit button's step (startStep) still wins first.
+// After #167's merge the wait is the opening effect (planSettled), checked in the next test.
 test("a reopened draft picks its resume step only after the plan check for that business answers", () => {
   const w = src("CreateBusinessWizard.jsx");
   assert.match(w, /const planCheck = \(id\) => supabase\.rpc\("zella_setup_plan_saved", \{ p_business_id: id \}\)/);
   assert.equal((w.match(/zella_setup_plan_saved/g) ?? []).length, 1, "one plan check, used by both");
-  const reload = w.slice(w.indexOf("async function reload(id, jump)"), w.indexOf("const loadRequest"));
-  assert.match(reload, /if \(STEP\[startStep\] !== undefined\) setStep\(STEP\[startStep\]\);/);
-  const wait = reload.indexOf("const plan = await planCheck(id);");
-  assert.ok(wait > 0, "waits for the plan check");
-  assert.ok(wait < reload.indexOf("progressOf(next, plan)"), "chooses the step from the answered check");
+  const opening = w.slice(w.indexOf("const [opening, setOpening]"), w.indexOf("const loadRequest"));
+  assert.match(opening, /setStep\(STEP\[startStep\] \?\? /, "an Edit button's step wins first");
+  assert.ok(opening.indexOf("planSettled(planStatus)") > 0 && opening.indexOf("planSettled(planStatus)") < opening.indexOf("progressOf(next)"),
+    "chooses the step only once the check has answered");
   assert.match(w, /function progressOf\(s, plan = planStatus\) \{/);
+});
+
+test("a loaded draft picks its step only after the saved-plan check answers, and an older load never lands last", () => {
+  const wiz = src("CreateBusinessWizard.jsx");
+  // the step is chosen in an effect that reads the current plan check, not the mount-time closure
+  assert.match(wiz, /if \(jump\) setOpening\(next\);/);
+  assert.match(wiz, /if \(STEP\[startStep\] === undefined && !finished && !planSettled\(planStatus\)\) return;/, "an Edit button's step and a finished setup don't wait");
+  assert.match(wiz, /\}, \[opening, planStatus\]\);/);
+  assert.match(wiz, /if \(loading \|\| opening\) \{/, "the loading state stays until the step is chosen (UX-1)");
+  // a superseded load commits nothing (StrictMode starts two setup_load calls on mount)
+  assert.match(wiz, /async function reload\(id, jump, current = \(\) => true\) \{\n {4}const data = await callOwnerFunction\("setup_load", \{ businessId: id \}\);\n {4}if \(!current\(\)\) return null;/);
+  assert.match(wiz, /reload\(initialBusinessId, true, \(\) => id === loadRequest\.current\)/);
+});
+
+test("each setup save is all or nothing on the server, so a refused save of one call is Not saved, never partly", () => {
+  const wiz = src("CreateBusinessWizard.jsx");
+  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current, unconfirmed: !err\?\.status \}\)\);/);
+  assert.doesNotMatch(wiz, /step_not_recorded/, "the server never answers a saved step it couldn't mark (sql/zella_setup_saves.sql)");
+  assert.equal(saveProblem("Business not found", {}), "Not saved. Your changes are still here. Business not found");
 });

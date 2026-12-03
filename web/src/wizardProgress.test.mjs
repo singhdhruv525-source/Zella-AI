@@ -141,6 +141,16 @@ test("an older draft keeps what its ladder said was saved when its first saved-s
   assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, "nonsense").receptionist, "todo");
 });
 
+test("a draft reopens at its first step not done only once the saved-plan check has answered", async () => {
+  const { planSettled } = await import("./wizardProgress.js");
+  assert.equal(planSettled(null), false, "not asked yet (the mount render)");
+  assert.equal(planSettled({ state: "loading" }), false);
+  assert.equal(planSettled({ state: "ok", saved: true, version: 2 }), true);
+  assert.equal(planSettled({ state: "error", saved: false, error: "x" }), true, "an error is an answer: Plan shows it");
+  const done = Object.fromEntries(WIZARD_STEPS.map((s) => [s.key, s.key === "review" ? "todo" : "done"]));
+  assert.equal(resumeKey(WIZARD_STEPS, done), "review", "every step saved, the plan included: Review");
+});
+
 // review 6167018733 follow-up: the CRM step is two saves (modules, then terminology) and only the second records the
 // "crm" marker. A draft whose modules save went through but whose terminology save failed has modules enabled (its CRM
 // row passes) and no crm marker: reopened, CRM is not done. Older drafts with no markers keep the earlier rule.

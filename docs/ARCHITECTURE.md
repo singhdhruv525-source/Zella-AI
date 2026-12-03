@@ -1853,8 +1853,11 @@ failed identity check on the owner's onboarding step (`zella_onboarding_document
 step, `onboarding.ts`) keeps its request and answer but decides through `zella_admin_document_decide` too, as the
 admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
 read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
-(CHECKS_INCOMPLETE) and the database writes the audit row. Until the function is applied, the same rules are checked in
-the edge and the write only happens while the status is still the one seen (I8). "Ask for a new copy" is the existing
+(CHECKS_INCOMPLETE) and the database writes the audit row. The edge never writes a decision itself: until the function
+is applied, `document_review` is refused (NOT_INSTALLED, 503, nothing changed), so the status, reviewer, checklist and
+audit row are only ever written together in that one transaction, every decision replaces the checklist (a decision
+without one clears it), and a decision whose audit write failed rolled back with it and can simply be sent again (I8;
+owner decision on PR #167). "Ask for a new copy" is the existing
 `document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
@@ -2032,6 +2035,21 @@ stays for older web apps (DB-6). The go-live checks are still decided in the edg
 (`owner_invite.ts`); until `setup_finish` reads them from the database, both must change together (ARC-7). The map of
 every setup action, its permission, audit and where its rules live is `docs/admin/SETUP_BACKEND_MAP.md`. Built, not
 applied.
+
+**Each setup save is one transaction (owner decision, 3 Dec 2026):** the wizard's nine saves (business, owner,
+operations, team, receptionist, integrations, spam, automations, terminology) are database functions
+(`sql/zella_setup_saves.sql`: `zella_setup_save_*`). Each authorizes the caller first (an active platform admin with
+businesses.manage and a two step sign in), locks the business row, writes the step's data, merges only its own marker
+into `businesses.setup_data.saved_steps` and writes the audit row (with the request's IP and user agent), all in one
+transaction: a failure anywhere leaves nothing saved, so "Saved" always means the data, the marker and the audit row are
+there. Once authorized, the rest of the transaction runs as the server, so the functions a save calls behave as when the
+edge function called them with the service role. The edge function (`setup_saves.ts`) authenticates, validates and
+builds the input, calls the function as the admin and puts its refusal codes into words (BE-1); the automation
+definitions are built there and the switch `ZELLA_AUTOMATIONS_START_ON_SAVE` is passed in, while each automation's
+status comes from `zella_setup_automation_status` (BIZ-07). After the save commits, `zella_setup_live_sync` (server
+only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`) and the
+language to the live receptionist; its problems are a warning, never a failed save. Prerequisites and deploy order:
+SCHEMA_STATUS.md.
 
 ---
 
