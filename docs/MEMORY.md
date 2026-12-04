@@ -627,6 +627,12 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-83, emergencies outside transfer hours (owner, 4 Dec 2026):** when a business has passing calls to a person
+  switched on but it is outside its transfer hours (closed) and a caller reports an emergency, the AI still tries to
+  pass the call to the business's on-call person. If nobody answers, the business is alerted by the emergency alert
+  email (always sent), the pop-up in the app and the CRM, and one callback. When passing calls is off, an emergency is
+  never transferred (D-81, unchanged). This is how the receptionist handles emergencies under `AI-4` and `AI-20`.
+  Recorded in `docs/ARCHITECTURE.md` (D-83, §23.1f) and `docs/PRODUCT.md` (Reports emergencies).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
