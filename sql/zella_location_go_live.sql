@@ -30,12 +30,12 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_location_go_live_steps(uuid)": "34ff4fad6c3d316dbcdd27c50ea2b633",
+    "public.zella_location_go_live_steps(uuid)": "80cc9f710b98270a968134ce5b12832e",
     "public.zella_location_go_live_state(uuid)": "812dd61b882b27f6ef05b5dd1f8e40f7",
     "public.zella_location_signoff(uuid,text)": "fd3f09abf8bc323b4e5b2f0904233118",
-    "public.zella_location_test_call_request(uuid,text)": "15087390a8f12beac764956a7e23a7b5",
+    "public.zella_location_test_call_request(uuid,text)": "70b5e3e6952fde62959dfca60cda44c1",
     "public.zella_location_test_call_result(uuid,boolean,text)": "a9e151f7bf08117cbea9a2f08e3b2d75",
-    "public.zella_location_go_live(uuid,text)": "f0dc5f2967dbabcd0453b464af449a73"
+    "public.zella_location_go_live(uuid,text)": "bf9bf567525b02e683bbcf09c10c981c"
   }';
 begin
   if to_regprocedure('public.zella_location_extra_open(uuid)') is null or to_regprocedure('public.zella_location_pilot_on(uuid)') is null
@@ -44,7 +44,7 @@ begin
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
-       and not (f.sig = 'public.zella_location_go_live_steps(uuid)' and md5(pg_get_functiondef(f.sig::regprocedure)) = '64a80c1d2541c9f00f753188e52a05c0') then   -- sql/zella_location_numbers.sql's
+       and not (f.sig = 'public.zella_location_go_live_steps(uuid)' and md5(pg_get_functiondef(f.sig::regprocedure)) = '7702c6c60b54c69645c7051cd2c548c6') then   -- sql/zella_location_numbers.sql's
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -70,6 +70,9 @@ revoke all on table public.location_go_live_checks from public, anon, authentica
 
 create table if not exists public.location_test_calls (
   id uuid primary key default gen_random_uuid(),
+  -- request order: given at insert, under the location's lock, so the latest request is the highest (created_at is the
+  -- transaction's start and can be earlier than a request that committed before it)
+  seq bigint generated always as identity,
   business_id uuid not null,
   location_id uuid not null,
   number_id uuid not null references public.business_phone_numbers (id),
@@ -90,7 +93,7 @@ revoke all on table public.location_test_calls from public, anon, authenticated;
 -- the ten steps; server helper (callers authorize first)
 -- created here unless sql/zella_location_numbers.sql already changed it (running this file again keeps that version)
 do $outer$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_location_go_live_steps(uuid)'))) = '64a80c1d2541c9f00f753188e52a05c0' then return; end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_location_go_live_steps(uuid)'))) = '7702c6c60b54c69645c7051cd2c548c6' then return; end if;
   execute $sql$
 create or replace function public.zella_location_go_live_steps(p_location uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $fn$
@@ -118,7 +121,7 @@ begin
   select count(*) into v_staff from public.staff_members m where m.business_id = l.business_id and m.is_active;
   s := s || jsonb_build_object('step', 'staff', 'blocking', false, 'state', case when v_staff > 0 then 'done' else 'warning' end,
           'detail', 'business_wide', 'count', v_staff);
-  select t.status into v_tc from public.location_test_calls t where t.location_id = l.id order by t.created_at desc limit 1;
+  select t.status into v_tc from public.location_test_calls t where t.location_id = l.id order by t.seq desc limit 1;
   s := s || jsonb_build_object('step', 'test_call', 'blocking', true, 'state', case when v_tc = 'passed' then 'done' else 'to_do' end,
           'detail', coalesce(v_tc, 'none'));
   s := s || jsonb_build_object('step', 'owner_signoff', 'blocking', true, 'state',
@@ -177,7 +180,8 @@ begin
   select * into l from public.locations where id = p_location;
   if l.id is null or auth.uid() is null or not public.zella_admin_can('businesses.manage') or not public.zella_mfa_satisfied() then raise exception 'NOT_ALLOWED'; end if;
   v_reason := public.zella_admin_reason(p_reason);
-  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_enabled'), false) then
+  -- the switch row stays share locked to the insert: turning it off waits for this request, or this request waits and sees it off
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_enabled' for share), false) then
     raise exception 'SETUP_TEST_CALLS_OFF';
   end if;
   select * into l from public.locations where id = p_location for update;   -- a go-live in flight finishes first; then it is no longer in setup
@@ -223,6 +227,11 @@ begin
   select * into l from public.locations where id = p_location for update;
   if l.status <> 'setting_up' or l.is_main then raise exception 'NOT_IN_SETUP'; end if;
   if not public.zella_location_pilot_on(l.business_id) then raise exception 'LOCATIONS_NOT_ENABLED'; end if;
+  -- a number choice change in flight finishes first and is read as committed; one after waits until this commits
+  -- (nested: the table exists once sql/zella_location_numbers.sql is applied)
+  if to_regclass('public.location_number_choices') is not null then
+    perform 1 from public.location_number_choices where location_id = l.id for share;
+  end if;
   st := public.zella_location_go_live_state(l.id);
   if not (st ->> 'ready')::boolean then raise exception 'NOT_READY' using detail = 'next: ' || (st ->> 'next'); end if;
   update public.locations set status = 'active', went_live_at = now(), updated_at = now() where id = l.id;

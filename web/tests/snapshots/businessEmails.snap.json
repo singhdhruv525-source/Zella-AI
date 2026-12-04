@@ -74,14 +74,14 @@
  "P5": {
   "subject": "Bayview is paused",
   "preheader": "Calls are still answered. Callers hear it's closed for now and can leave a message.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaused, Location: Bayview\n\nBayview is paused\n\nCalls to Bayview are still answered. Callers hear it is closed for now and can leave a message, and no new bookings are taken there.\n* Paused by: Morgan Hale, owner\n* Resumes: Dec 21, 2026 at 8:00 AM, Chicago time\n\nWhat changed\n* Calls to Bayview: now Answered and booked, after Answered as closed (Messages are taken)\n* New bookings: now On, after Off\n\nStill the same\n* Bookings already made: Kept. Their reminders still go out.\n\nResume Bayview now: https://app.example.com/settings/locations\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "7f52617e76a92c0fe2fc3cbfde77014150f6b3fac747c8709261156ce93f5f28"
+  "text": "Zella Voice, Harbor Hair Studio\nPaused, Location: Bayview\n\nBayview is paused\n\nCalls to Bayview are still answered. Callers hear it is closed for now and can leave a message, and no new bookings are taken there.\n* Paused by: Morgan Hale, owner\n* Resumes: Dec 21, 2026 at 8:00 AM, Chicago time\n\nWhat changed\n* Calls to Bayview: was Answered and booked, now Answered as closed (Messages are taken)\n* New bookings: was On, now Off\n\nStill the same\n* Bookings already made: Kept. Their reminders still go out.\n\nResume Bayview now: https://app.example.com/settings/locations\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "dc84354275e9c02bd344e8f77cf58e24cbc8c2788239f7b46df0b8c4e72bbfdc"
  },
  "P6": {
   "subject": "Bayview is open again",
   "preheader": "Taking calls and bookings as usual since Dec 2, 2026 at 9:12 AM, Chicago time.",
-  "text": "Zella Voice, Harbor Hair Studio\nOpen again, Location: Bayview\n\nBayview is open again\nDec 2, 2026 at 9:12 AM, Chicago time\n\nBayview is taking calls and bookings as usual again.\n\nWhat changed\n* Calls to Bayview: now Answered as closed, after Answered and booked\n\nSee today's calls: https://app.example.com/calls\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "541e2a95236d1bfb1acaf81096dce94751777143aaa0d86bcfad874f72c30742"
+  "text": "Zella Voice, Harbor Hair Studio\nOpen again, Location: Bayview\n\nBayview is open again\nDec 2, 2026 at 9:12 AM, Chicago time\n\nBayview is taking calls and bookings as usual again.\n\nWhat changed\n* Calls to Bayview: was Answered as closed, now Answered and booked\n\nSee today's calls: https://app.example.com/calls\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "64f728b8223fcb15f039d126b6e2262a30f53d8646c3c0ec5756da04db50cf6b"
  },
  "P7": {
   "subject": "Bayview is closed",
@@ -98,14 +98,14 @@
  "P9": {
   "subject": "(312) 555 0188 now answers for Riverside",
   "preheader": "(312) 555 0188 stays with Harbor Hair Studio and now answers for Riverside.",
-  "text": "Zella Voice, Harbor Hair Studio\nNumber kept\n\n(312) 555 0188 now answers for Riverside\n\n(312) 555 0188 stays with Harbor Hair Studio and now answers for Riverside.\n\nWhat changed\n* (312) 555 0188: now Held, after Answers for Riverside\n\nSee your numbers: https://app.example.com/settings/phone\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "90e76b1d48dc4cd9c8489b5f667d87720253ef0d6ae9f926dc859ad77b317f20"
+  "text": "Zella Voice, Harbor Hair Studio\nNumber kept\n\n(312) 555 0188 now answers for Riverside\n\n(312) 555 0188 stays with Harbor Hair Studio and now answers for Riverside.\n\nWhat changed\n* (312) 555 0188: was Held, now Answers for Riverside\n\nSee your numbers: https://app.example.com/settings/phone\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "1a1593daa95357be802050c89dcd98398e8b8e40e9409bdf39ca186007673a31"
  },
  "P10": {
   "subject": "Your main location changed",
   "preheader": "Bayview is now the main location of Harbor Hair Studio. Before, it was Riverside.",
-  "text": "Zella Voice, Harbor Hair Studio\nMain location, Locations\n\nYour main location changed\nDec 2, 2026 at 9:12 AM, Chicago time\n\nBayview is now the main location of Harbor Hair Studio. Before, it was Riverside.\n* Changed by: Morgan Hale, owner\n* Main location: Bayview\n\nWhat changed\n* Main location: now Riverside, after Bayview\n\nSee your locations: https://app.example.com/settings/locations\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "7cbd55b5057bd3d0182e63c1abe00654b580c3593731b609da10c1490ffd52cf"
+  "text": "Zella Voice, Harbor Hair Studio\nMain location, Locations\n\nYour main location changed\nDec 2, 2026 at 9:12 AM, Chicago time\n\nBayview is now the main location of Harbor Hair Studio. Before, it was Riverside.\n* Changed by: Morgan Hale, owner\n* Main location: Bayview\n\nWhat changed\n* Main location: was Riverside, now Bayview\n\nSee your locations: https://app.example.com/settings/locations\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "ee7582028dcc8b28f327d16fb4fb430d6c5de988a7bff4fd1c4b5a3f29c1bf0a"
  },
  "P11": {
   "subject": "A new number for Bayview is ordered",
@@ -134,8 +134,8 @@
  "P14": {
   "subject": "(312) 555 0188 was released",
   "preheader": "Calls to it no longer reach you.",
-  "text": "Zella Voice, Harbor Hair Studio\nReleased, Numbers\n\n(312) 555 0188 was released\nDec 2, 2026 at 9:12 AM, Chicago time\n\n(312) 555 0188 was released and no longer belongs to Harbor Hair Studio.\n* Calls to it: Stopped\n\nWhat changed\n* (312) 555 0188: now One of Harbor Hair Studio's numbers, after Not yours (It can't be recovered)\n\nSee your numbers: https://app.example.com/settings/phone\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "6e6f23cfc64e44f519b5305214ae535a3423a9d6dec1e41d7b443d65afa3ab00"
+  "text": "Zella Voice, Harbor Hair Studio\nReleased, Numbers\n\n(312) 555 0188 was released\nDec 2, 2026 at 9:12 AM, Chicago time\n\n(312) 555 0188 was released and no longer belongs to Harbor Hair Studio.\n* Calls to it: Stopped\n\nWhat changed\n* (312) 555 0188: was One of Harbor Hair Studio's numbers, now Not yours (It can't be recovered)\n\nSee your numbers: https://app.example.com/settings/phone\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on this business's team, and this email is about its locations and numbers.\nChange who gets it: Emails about changes to how your calls are answered are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "5701eb837051c4487595c05d29e0e9b8d1360cf66ff25d3eca766f7273e798fc"
  },
  "P15": {
   "subject": "Where you work changed",
@@ -241,9 +241,9 @@
  },
  "U1": {
   "subject": "You've used 80% of this month's texts",
-  "preheader": "Appointment reminders always go out. Other texts pause at 100% until your plan renews or you add a pack.",
-  "text": "Zella Voice, Harbor Hair Studio\nTexts\n\nYou've used 80% of your texts\n\nAppointment reminders always go out. Other texts pause at 100% until your plan renews or you add a pack.\n* Used: 1,050 (of 1,000)\n* Renews: Feb 1, 2027\n\nTexts used this month: 80% (1,050 used, 1,000 in your plan)\n\nAdd a texts pack: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications. The email at 100% is always sent.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "7ae143738d06e6520009db129650fde16e4516b1cd898db75b495a3ce9553bf9"
+  "preheader": "At 100%, other texts pause until your plan renews or you add a pack. Appointment reminders keep going out from a small reserve until that runs out too.",
+  "text": "Zella Voice, Harbor Hair Studio\nTexts\n\nYou've used 80% of your texts\n\nAt 100%, other texts pause until your plan renews or you add a pack. Appointment reminders keep going out from a small reserve until that runs out too.\n* Used: 1,050 (of 1,000)\n* Renews: Feb 1, 2027\n\nTexts used this month: 80% (1,050 used, 1,000 in your plan)\n\nAdd a texts pack: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications. The email at 100% is always sent.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "e0709c37b73744982ec05ffc3b17ecd7f0caa04aa42e9a45ec1b3ecce86c62d0"
  },
  "U2": {
   "subject": "This month's texts are used up",
@@ -253,9 +253,9 @@
  },
  "U3": {
   "subject": "You've used 80% of this month's emails",
-  "preheader": "Appointment emails always go out. Other emails pause at 100% until your plan renews or you add a pack.",
-  "text": "Zella Voice, Harbor Hair Studio\nEmails\n\nYou've used 80% of your emails\n\nAppointment emails always go out. Other emails pause at 100% until your plan renews or you add a pack.\n* Used: 1,050 (of 1,000)\n* Renews: Feb 1, 2027\n\nEmails used this month: 80% (1,050 used, 1,000 in your plan)\n\nAdd a emails pack: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications. The email at 100% is always sent.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "52ef76a9094c7170673abfe75b2032b671419307096538be54c26341ebb09ad4"
+  "preheader": "At 100%, other emails pause until your plan renews or you add a pack. Appointment emails keep going out from a small reserve until that runs out too.",
+  "text": "Zella Voice, Harbor Hair Studio\nEmails\n\nYou've used 80% of your emails\n\nAt 100%, other emails pause until your plan renews or you add a pack. Appointment emails keep going out from a small reserve until that runs out too.\n* Used: 1,050 (of 1,000)\n* Renews: Feb 1, 2027\n\nEmails used this month: 80% (1,050 used, 1,000 in your plan)\n\nAdd a emails pack: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications. The email at 100% is always sent.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "e5c540db143d357e828b451b8ecab42fcc5cd6324df583a8f89143f734338d54"
  },
  "U4": {
   "subject": "This month's emails are used up",
@@ -326,8 +326,8 @@
  "M5": {
   "subject": "Your Zella Voice account is active again",
   "preheader": "Your AI receptionist answers calls again from Dec 2, 2026 at 9:12 AM, Chicago time.",
-  "text": "Zella Voice, Harbor Hair Studio\nActive again\n\nYour Zella Voice account is active again\nDec 2, 2026 at 9:12 AM, Chicago time\n\nYour AI receptionist answers your calls again, and your texts and automations restarted.\n* Calls: Answered\n* Data: All kept\n\nWhat changed\n* Calls to your numbers: now Not answered by your receptionist, after Your AI receptionist\n\nOpen Today: https://app.example.com/\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "ce838995aba2d4882e08df34c68d2244e606bebbfe032a6ffdfdb64c812431bf"
+  "text": "Zella Voice, Harbor Hair Studio\nActive again\n\nYour Zella Voice account is active again\nDec 2, 2026 at 9:12 AM, Chicago time\n\nYour AI receptionist answers your calls again, and your texts and automations restarted.\n* Calls: Answered\n* Data: All kept\n\nWhat changed\n* Calls to your numbers: was Not answered by your receptionist, now Your AI receptionist\n\nOpen Today: https://app.example.com/\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "02f388e58ce82d25da39f662b44f7e6fb806d86f094621c18b0f653dcfa79cdf"
  },
  "M6": {
   "subject": "An emergency call still needs a person",
@@ -422,14 +422,14 @@
  "M24": {
   "subject": "Your AI receptionist's languages changed",
   "preheader": "Morgan Hale, owner changed this setting. Everything else stays as it was.",
-  "text": "Zella Voice, Harbor Hair Studio\nYour receptionist\n\nYour AI receptionist's languages changed\nDec 2, 2026 at 9:12 AM, Chicago time\n\nMorgan Hale, owner changed this setting. Everything else stays as it was.\n\nWhat changed\n* Languages: now English, after English and Spanish\n\nWho and when\n* Changed by: Morgan Hale, owner\n* When: Dec 2, 2026 at 9:12 AM, Chicago time\n\nSee your receptionist: https://app.example.com/settings/receptionist\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "e6bc8f420a43f5f6df55d9f222a22bf1705fb6246f4ad6f028d939344caea61e"
+  "text": "Zella Voice, Harbor Hair Studio\nYour receptionist\n\nYour AI receptionist's languages changed\nDec 2, 2026 at 9:12 AM, Chicago time\n\nMorgan Hale, owner changed this setting. Everything else stays as it was.\n\nWhat changed\n* Languages: was English, now English and Spanish\n\nWho and when\n* Changed by: Morgan Hale, owner\n* When: Dec 2, 2026 at 9:12 AM, Chicago time\n\nSee your receptionist: https://app.example.com/settings/receptionist\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "4e839709772b08738a82e7556aa1878371b594e6397f4e7d9f523ae5d6b6fa45"
  },
  "M25": {
   "subject": "Where your calls go changed",
   "preheader": "Languages changed.",
-  "text": "Zella Voice, Harbor Hair Studio\nYour calls\n\nWhere your calls go changed\nDec 2, 2026 at 9:12 AM, Chicago time\n\nLanguages changed.\n\nWhat changed\n* Languages: now English, after English and Spanish\n\nWho and when\n* Changed by: Morgan Hale, owner\n* When: Dec 2, 2026 at 9:12 AM, Chicago time\n\nNot expected?: If you didn't expect this, reply to this email or contact us at once.\n\nSee where calls go: https://app.example.com/settings/receptionist\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "f99e913b35fcae47f0850dc287b2e867e6bf11587370ea8ff9510afcbad310db"
+  "text": "Zella Voice, Harbor Hair Studio\nYour calls\n\nWhere your calls go changed\nDec 2, 2026 at 9:12 AM, Chicago time\n\nLanguages changed.\n\nWhat changed\n* Languages: was English, now English and Spanish\n\nWho and when\n* Changed by: Morgan Hale, owner\n* When: Dec 2, 2026 at 9:12 AM, Chicago time\n\nNot expected?: If you didn't expect this, reply to this email or contact us at once.\n\nSee where calls go: https://app.example.com/settings/receptionist\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "6b5d228223644da9b6987f84b7095b7ee8b0439607ddf32cbf1dda2c6f60cd87"
  },
  "M27": {
   "subject": "Your invitation to Harbor Hair Studio expired",
@@ -475,9 +475,9 @@
  },
  "B1": {
   "subject": "Your plan renews on Feb 1, 2027",
-  "preheader": "On Feb 1, 2027 we will charge your Visa ending 4242 about $1,079.00 plus any pay as you go minutes.",
-  "text": "Zella Voice, Harbor Hair Studio\nRenewal\n\nYour plan renews soon\n\nOn Feb 1, 2027 we will charge your Visa ending 4242 about $1,079.00 plus any pay as you go minutes.\n* Plan: Apex\n* About: $1,079.00\n* Renews: Feb 1, 2027\n\nBilling settings: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "b774367a5947f46986c4949789ef619648093059d73e264193d557e6411ab2b2"
+  "preheader": "On Feb 1, 2027 we will charge your Visa ending 4242 about $1,079.00 plus any pay as you go minutes. Nothing to do.",
+  "text": "Zella Voice, Harbor Hair Studio\nRenewal\n\nYour plan renews soon\n\nOn Feb 1, 2027 we will charge your Visa ending 4242 about $1,079.00 plus any pay as you go minutes. Nothing to do.\n* Plan: Apex\n* About: $1,079.00\n* Renews: Feb 1, 2027\n\nBilling settings: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "05f26f144e5cb12c8d62665fbed4c6241a1f8bc61affbb91634c60169c10da8b"
  },
  "B2": {
   "subject": "Your card expires before your next renewal",
@@ -506,8 +506,8 @@
  "C1": {
   "subject": "Invoice ZV 2027 0003: $1,134.40",
   "preheader": "Automatic payment is on, so there's nothing to do. We'll charge your Visa ending 4242.",
-  "text": "Zella Voice, Harbor Hair Studio\nInvoice\n\nYour invoice: $1,134.40\nIssued Jan 1, 2027\n\nAutomatic payment is on, so there's nothing to do. We'll charge your Visa ending 4242.\n* Total: $1,134.40\n* Period: Jan 1 to Jan 31, 2027\n\nInvoice, ZV 2027 0003\n* Apex plan, Jan 1 to Jan 31: $1,079.00\n* Extra location, Bayview: $39.00\n* Pay as you go minutes (41 at $0.40): $16.40\n* Tax: $0.00\nTotal: $1,134.40\nAmounts in US dollars. The invoice PDF is Stripe's, our payment provider's.\n\nView invoice: https://app.example.com/settings/billing\nInvoice PDF: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "e3b4c56a02d75002e352bda3d9406d5259c81a18122570da9f7493ffb77d2f8d"
+  "text": "Zella Voice, Harbor Hair Studio\nInvoice\n\nYour invoice: $1,134.40\nIssued Jan 1, 2027\n\nAutomatic payment is on, so there's nothing to do. We'll charge your Visa ending 4242.\n* Total: $1,134.40\n* Period: Jan 1 to Jan 31, 2027\n\nInvoice, ZV 2027 0003\n* Apex plan, Jan 1 to Jan 31: $1,079.00\n* Extra location, Bayview: $39.00\n* Pay as you go minutes (41 at $0.40): $16.40\n* Tax: $0.00\nTotal: $1,134.40\nAmounts in US dollars. The invoice PDF is Stripe's, our payment provider's.\n\nView invoice: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "6bb92389b7b3b8df3d65fff4aa894228c9ef97405ee2782508063d7bf4945eba"
  },
  "C2": {
   "subject": "Receipt: $89.00",
@@ -542,8 +542,8 @@
  "C7": {
   "subject": "Credit note for invoice ZV 2027 0003",
   "preheader": "Invoice ZV 2027 0003 was reduced by $12.60.",
-  "text": "Zella Voice, Harbor Hair Studio\nCredit note\n\nYour invoice was reduced\n\nInvoice ZV 2027 0003 was reduced by $12.60.\n\nYour invoice\n* Invoice total: now Reduced by $12.60, after $1,133.00 (New total)\n\nDownload PDF: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "092ead51cb61e1dba59cc83cfdd4739096715a50593517278863f5a7ab7a0cf7"
+  "text": "Zella Voice, Harbor Hair Studio\nCredit note\n\nYour invoice was reduced\n\nInvoice ZV 2027 0003 was reduced by $12.60.\n\nYour invoice\n* Invoice total: was Reduced by $12.60, now $1,133.00 (New total)\n\nDownload PDF: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "26d17c813860bce496a6b56fee583920f37c34e272a35c5f014341e33b7e398b"
  },
  "D1": {
   "subject": "Payment of $1,134.40 didn't go through",
@@ -680,8 +680,8 @@
  "E14": {
   "subject": "Zella Voice changed your plan",
   "preheader": "Zella Voice saved a new version of your plan. It applies from Feb 1, 2027.",
-  "text": "Zella Voice, Harbor Hair Studio\nPlan change\n\nYour plan changed\nFrom Feb 1, 2027\n\nZella Voice saved a new version of your plan. It applies from Feb 1, 2027.\n\nWhat changed\n* Price: now $400.00, after $600.00\n* Allowance: now 1,000 minutes, 500 texts, 500 emails, after 2,000 minutes, 1,000 texts, 1,000 emails\n\nBilling settings: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "6a87cd2c545bc2a532577d1cceeeb0c1869020fb1a66511041a0eccc3c9a3e7b"
+  "text": "Zella Voice, Harbor Hair Studio\nPlan change\n\nYour plan changed\nFrom Feb 1, 2027\n\nZella Voice saved a new version of your plan. It applies from Feb 1, 2027.\n\nWhat changed\n* Price: was $400.00, now $600.00\n* Allowance: was 1,000 minutes, 500 texts, 500 emails, now 2,000 minutes, 1,000 texts, 1,000 emails\n\nBilling settings: https://app.example.com/settings/billing\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "0a657808e34bcae4ec15830113cd135850346a581ba3d988c511b3dea1f97c02"
  },
  "E15": {
   "subject": "A 15% discount is on your plan",
@@ -812,8 +812,8 @@
  "H4": {
   "subject": "Your spending limit was changed",
   "preheader": "Morgan Hale, owner changed your monthly spending limit.",
-  "text": "Zella Voice, Harbor Hair Studio\nSpending limit\n\nSpending limit changed\n\nMorgan Hale, owner changed your monthly spending limit.\n\nWhat changed\n* Monthly spending limit: now $400.00, after $600.00\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "9ac2348c71455ff9e709d251213a8cd0bd6a5c6f9a95c7ab410ff482fdc56415"
+  "text": "Zella Voice, Harbor Hair Studio\nSpending limit\n\nSpending limit changed\n\nMorgan Hale, owner changed your monthly spending limit.\n\nWhat changed\n* Monthly spending limit: was $400.00, now $600.00\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "580b4c449b5665468c6edaf6706be0c74a4f18a0958d98722acbbb87815752e2"
  },
  "H5": {
   "subject": "Your billing details were changed",

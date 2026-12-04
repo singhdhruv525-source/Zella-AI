@@ -30,11 +30,11 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_billing_email_claim(integer)": ["00fe89f6414d3f17fe4bdf9e0e901e14", "258d9683aca3e7fcbc93b390997ab65b"],
+    "public.zella_billing_email_claim(integer)": ["00fe89f6414d3f17fe4bdf9e0e901e14", "35e78a1eb480b1b820a4a96a829fdbb8"],
     "public.zella_location_email(uuid,text,text,jsonb,jsonb)": ["3f9527bf66e90683b6429e822d6a5cf7", "2f762f4fbd32d782fb34bd9ab2c394ea"]
   }';
   gone constant jsonb := '{
-    "public.zella_location_email_claim(integer)": "9d895e789fbc309a55ece4a2557800f7",
+    "public.zella_location_email_claim(integer)": "a3d1d13075f4a6c310db3db58a5d5435",
     "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
   }';
 begin
@@ -127,6 +127,9 @@ begin
       coalesce((select jsonb_agg(x.r) from (
         select jsonb_build_object('key', u.id, 'user_id', u.id, 'email', u.email, 'role', m.role) as r
           from jsonb_array_elements(i.people) p join public.business_members m on m.user_id = (p ->> 'user_id')::uuid and m.business_id = i.business_id and m.status = 'active'
+          -- still allowed now (sql/zella_location_emails.sql): never someone moved to a lower role since it was written,
+          -- except P15, which is about the person themself and reaches them whatever their role
+          and (i.code = 'P15' or coalesce(array_position(array['viewer', 'staff', 'manager', 'admin', 'owner'], m.role), 0) >= coalesce(array_position(array['viewer', 'staff', 'manager', 'admin', 'owner'], p ->> 'role'), 0))
           join auth.users u on u.id = m.user_id where u.email is not null
         union all
         select jsonb_build_object('key', s.id, 'user_id', null, 'email', s.email, 'role', 'staff')

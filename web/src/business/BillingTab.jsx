@@ -190,7 +190,7 @@ function Standing({ bill, next, zone, businessId }) {
             {askError && <small role="alert">{askError}</small>}
           </>}
         </div>
-        <div className="bt-mini"><span>Card</span><b className="sm">{b.card?.words ?? "Not available"}</b><small>{b.card?.expires ? `Expires ${b.card.expires}` : b.card?.has_card ? "Expiry not recorded yet" : "The business owner adds one"}</small></div>
+        <div className="bt-mini"><span>Card</span><b className="sm">{b.card?.words ?? "Not available"}</b><small>{b.card?.has_card ? "On file with Stripe" : "The business owner adds one"}</small></div>
         <div className="bt-mini"><span>Plan</span>{plan ? <><b>{usdCents(plan.price_after_discount_minor ?? plan.price_minor)}<small> {plan.interval === "yearly" ? "a year" : "a month"}</small></b>
           <small>{plan.discount_percent_bp ? `${usdCents(plan.price_minor)}, less the ${Number(plan.discount_percent_bp) / 100}% discount` : `Version ${plan.version}`}</small></> : <b className="sm">No plan saved yet</b>}</div>
       </div>
@@ -218,7 +218,7 @@ function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, b
           {a.problems.length > 0 && <div className="bt-ngrp">Problems</div>}
           {a.problems.map((p) => (
             <div key={p.key} className={`bt-nrow ${p.tone}`}><span className="bt-ii"><Icon name={p.icon} /></span><b>{p.title}</b><p>{p.text}</p>
-              {p.reminder && manager && <span className="bt-na"><button type="button" className="bt-btn sm" onClick={() => setRemind(true)}>Send card reminder</button></span>}
+              {p.reminder && manager && <span className="bt-na"><button type="button" className="bt-btn sm" onClick={() => setRemind(true)}>Queue card reminder</button></span>}
               {p.reminder && <p className="bt-extra bt-muted" style={{ fontSize: 12 }}>{reminderText(reminded)}</p>}
             </div>
           ))}
@@ -244,9 +244,9 @@ function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, b
           ))}
         </>}
       </div>
-      {remind && <ConfirmPopup title="Send the card reminder?" icon="mail" tint="calm" confirmLabel="Send reminder" busyLabel="Sending"
-        what={[["mail", "The business owner gets the existing \"update your card\" email."], ["schedule", "At most one a day. It is recorded in the timeline."]]}
-        reason={{ label: "Reason (optional)", min: 0, max: 300, rows: 1, required: false, placeholder: "Why you're sending it" }}
+      {remind && <ConfirmPopup title="Queue the card reminder?" icon="mail" tint="calm" confirmLabel="Queue reminder" busyLabel="Queuing"
+        what={[["mail", "The existing \"update your card\" email is queued for the business owner and sent from the email queue."], ["schedule", "At most one a day. It is recorded in the timeline."]]}
+        reason={{ label: "Reason (optional)", min: 0, max: 300, rows: 1, required: false, placeholder: "Why you're queuing it" }}
         errorText={refusedWords}
         onConfirm={({ reason }) => act("zella_admin_card_reminder", { p_business_id: businessId, p_reason: reason || null })}
         after={(r) => { setReminded(r); return null; }} onClose={() => setRemind(false)} />}

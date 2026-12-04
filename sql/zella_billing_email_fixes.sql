@@ -32,7 +32,7 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_email_common(uuid)": ["b6f8560d7cf2999a3379d966dceb7a02", "6ce5944587f224dfceefb5b3e9406e7c"],
-    "public.zella_billing_email_invoice_trg()": ["cc75a8987f19e2ae96c066395b79af45", "867362f2b2c575f4e8a63d25e652a9c3"],
+    "public.zella_billing_email_invoice_trg()": ["cc75a8987f19e2ae96c066395b79af45", "99a227f5a5d3ccdb061917bc2e52e4d9"],
     "public.zella_billing_email_subscription_trg()": ["6129b20726a9fa4e7a24940582a5943b", "8130723234b64a042764106d636eb830"],
     "public.zella_billing_email_pack_trg()": ["160bccec10e7dd48cdd6997409cb7f38", "18ab24fcfc544512f4446e9fdf1cb0a4"],
     "public.zella_billing_email_sweep()": ["262f5799f88c3da0aa51004a712431ae", "d980316c154ef2eddb9351ce2d02b222"],
@@ -149,13 +149,16 @@ create or replace function public.zella_billing_email_invoice_trg() returns trig
 language plpgsql security definer set search_path = public as $$
 declare d jsonb; v_p jsonb := nullif(current_setting('zella.invoice_problem', true), '')::jsonb; v_tz text;
 begin
-  if tg_op = 'UPDATE' and new.status is not distinct from old.status then return null; end if;
-  select z.name into v_tz from public.businesses b join pg_timezone_names z on z.name = b.timezone where b.id = new.business_id;
   if v_p ->> 'invoice' is distinct from new.stripe_invoice_id then v_p := null; end if;
+  -- an unchanged status sends nothing, except the bank asking for a check on an invoice already failed (D2, once per invoice)
+  if tg_op = 'UPDATE' and new.status is not distinct from old.status
+     and not (new.status = 'payment_failed' and coalesce(v_p ->> 'kind', '') = 'action') then return null; end if;
+  select z.name into v_tz from public.businesses b join pg_timezone_names z on z.name = b.timezone where b.id = new.business_id;
   d := jsonb_strip_nulls(jsonb_build_object('invoice', new.number, 'total', public.zella_usd_text(new.total_minor), 'amount', public.zella_usd_text(coalesce(nullif(new.amount_paid_minor, 0), new.total_minor)),
          'period', case when new.period_start is not null and v_tz is not null then to_char(new.period_start at time zone v_tz, 'Mon FMDD') || ' to ' || to_char(new.period_end at time zone v_tz, 'Mon FMDD, YYYY') end,
          'date', public.zella_business_time_text(new.business_id, coalesce(new.paid_at, now()), false),
-         'lines', (select jsonb_agg(jsonb_build_array(coalesce(l ->> 'description', 'Plan'), public.zella_usd_text((l ->> 'amount')::bigint))) from jsonb_array_elements(new.lines) l)));
+         'lines', (select jsonb_agg(jsonb_build_array(coalesce(l ->> 'description', 'Plan'), public.zella_usd_text((l ->> 'amount')::bigint))) from jsonb_array_elements(new.lines) l),
+         'pdfUrl', case when new.invoice_pdf ~ '^https://' then new.invoice_pdf end));   -- Stripe's own PDF of this invoice (C1)
   if new.status = 'open' and (tg_op = 'INSERT' or old.status = 'draft') then
     perform public.zella_billing_email(new.business_id, 'C1', new.stripe_invoice_id, '1', d);
   elsif new.status = 'paid' then

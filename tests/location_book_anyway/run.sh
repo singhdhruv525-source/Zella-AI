@@ -12,12 +12,14 @@ member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 SA=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Sam') returning id" | head -1)
 SB=$(q "insert into public.staff_members (business_id, name) values ('$BB', 'Sam B') returning id" | head -1)
-T0="date_trunc('hour', now()) + interval '3 days'"
+# one base moment for the whole run, read once (an expression would move on at the hour between statements)
+T0="timestamptz '$(q "select date_trunc('hour', now()) + interval '3 days'")'"
 for f in zella_locations zella_location_reservations; do apply $f || { bad "needs $f"; loc_done; exit 1; }; done
 # an overlap placed before this file by the team (allowed then): must stay
 q "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Old 1', '$SA', $T0 + interval '50 hours', $T0 + interval '51 hours')" > /dev/null
 as "${U}01" "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$BA', 'Old 2', '$SA', $T0 + interval '50 hours', $T0 + interval '51 hours', '{\"allow_overlap\":true}')" > /dev/null
 [ "$(q "select count(*) from public.appointments where title like 'Old %'")" = 2 ] || bad "fixture: the old override did not save"
+OLD2=$(q "select id from public.appointments where title = 'Old 2'")
 BEFORE=$(snapshot)
 apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
@@ -26,7 +28,7 @@ rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 [ "$(q "select count(*) from public.book_anyway_uses where kind = 'existing'")" = 1 ] && ok "the overlap that already existed is recorded once as existing; nothing is cancelled" || bad "existing"
-q "update public.appointments set status = 'confirmed' where title = 'Old 2'" > /dev/null 2>&1 && ok "and it can still be edited without being refused" || bad "existing edit refused"
+[ -n "$OLD2" ] && [ "$(q "update public.appointments set status = 'confirmed' where id = '$OLD2' returning id" 2>&1 | head -1)" = "$OLD2" ] && ok "and it can still be edited without being refused (the one row, by its id)" || bad "existing edit refused"
 
 book() { as "$1" "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$2', '$3', '$4', $T0 + interval '$5 hours', $T0 + interval '$5 hours' + interval '1 hour', '$6') returning id"; }
 book "${U}01" "$BA" First "$SA" 10 '{}' > /dev/null
@@ -67,6 +69,8 @@ R=$(as "${U}02" "update public.appointments set start_time = start_time + interv
   && ok "with the note at its 500 character cap, booking over again is still recorded as a new use" || bad "capped note: $R"
 q "update public.appointments set status = 'cancelled' where id = '$OV'; update public.appointments set conflict_note = repeat('n', 500) where id = '$OV'" > /dev/null
 SA2=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Second') returning id" | head -1)
+# Second is already booked at that time (a confirmed booking), so moving the canceled one onto them is a real overlap
+[ -n "$(q "insert into public.appointments (business_id, title, staff_id, start_time, end_time, status) select '$BA', 'Busy', '$SA2', start_time, end_time, 'confirmed' from public.appointments where id = '$OV' returning id" | head -1)" ] || bad "fixture: Second's booking did not save"
 R=$(as "${U}02" "update public.appointments set staff_id = '$SA2', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV' returning id")
 [ "$R" = "$OV" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'")" = 2 ] \
   && ok "a cancelled booking (capped note, flag set, staff changed) records no use: the guard accepted no override" || bad "cancelled use: $R, $(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'") uses"

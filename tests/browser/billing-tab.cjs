@@ -31,7 +31,7 @@ const bill = (approver, o = {}) => ({ business_id: BIZ, currency: "USD", payment
   stripe_price: { stripe_minor: 44910, expected_minor: 44910, match: true },
   lines: [{ line_id: id(306), kind: "extra_location", what: "Extra location: Bayview", price_minor: 3900, since: at(-12 * 1440), ends_at: null },
     { line_id: id(307), kind: "extra_phone_number", what: "Extra number for Main", price_minor: 1500, since: at(-12 * 1440), ends_at: "2027-01-01T05:00:00Z" }],
-  monthly_total_minor: 50310, card: { has_card: true, words: "Visa ending 4242", expires: "12/2026", expired: false, expires_this_month: true },
+  monthly_total_minor: 50310, card: { has_card: true, brand: "Visa", words: "Visa ending 4242" },
   extras_open: { total: 4, limit: 20, offset: 0, items: [
     breq(1, { can_decide: approver }),
     breq(2, { kind: "extra_phone_number", line_id: id(302), request_id: null, what: "Extra number for Bayview", price_minor: 1500, requested_as: "business_owner", can_decide: approver }),
@@ -76,7 +76,7 @@ const payments = (failedBill) => [
 const disputes = () => (S.word === "suspended" ? [{ id: id(700), business_id: BIZ, amount_minor: 50310, outcome: "open", respond_by: at(7 * 1440), respond_by_text: "Dec 9, 2026 at 10:12 AM, Chicago time", days_left: 7, created_at: at(-6 * 1440) }] : []);
 const timeline = { total: 12, limit: 6, offset: 0, items: [
   { source: "audit", what: "billing.extra_line_approved", by: "Partner", at: at(-60) },
-  { source: "audit", what: "billing.card_reminder_sent", by: "Billing Admin", at: at(-1500) },
+  { source: "audit", what: "billing.card_reminder_queued", by: "Billing Admin", at: at(-1500) },
   { source: "stripe", what: "invoice.payment_failed", outcome: "processed", by: "Stripe", at: at(-1500) },
   { source: "stripe", what: "invoice.paid", outcome: "processed", by: "Stripe", at: at(-12 * 1440) },
   { source: "audit", what: "billing.pack_granted", by: "Billing Admin", at: at(-40 * 1440) },
@@ -100,7 +100,7 @@ function rpcAnswer(name, args) {
     case "zella_admin_disputes": return disputes();
     case "zella_admin_billing_timeline": return S.word === "no_subscription" ? { total: 0, limit: 6, offset: 0, items: [] } : timeline;
     case "zella_owner_billing_costs": return S.approver === false ? refuse("NOT_ALLOWED") : costs;
-    case "zella_admin_card_reminder": return { sent: false, email: "B2", last_sent_at: at(-60), last_sent_text: "Dec 2, 2026 at 8:12 AM, Chicago time", next_allowed_on: "2026-12-03" };
+    case "zella_admin_card_reminder": return { queued: false, email: "B2", last_queued_at: at(-60), last_queued_text: "Dec 2, 2026 at 8:12 AM, Chicago time", next_allowed_on: "2026-12-03" };
     case "zella_admin_document_link": return { document_id: id(601), ref: "PC 2026 0001", url: "https://example.com/documents?d=test&t=test_only", expires_in_days: 7, link_ready: true };
     case "zella_admin_billing_payments": {
       const all = (S.payments ?? payments(S.failedBill ?? (S.word ?? "payment_failed") !== "paid_up")).filter((x) => !args.p_state || x.state === args.p_state);
@@ -171,7 +171,7 @@ process.on("unhandledRejection", (e) => { console.log(out.slice(-4).join("\n"));
     if (WHICH === "before") { await state(b, w, { failedBill: true, status: "past_due" }, "before"); continue; }
     const t1 = await state(b, w, { word: "payment_failed" }, "payment-failed");
     check(`payment failed ${w}: the word, its dates, owed, the declined bill, the card and the decisions`, /Payment failed/.test(t1) && /Bill ZV-2026-0501 declined: \$518\.10/.test(t1)
-      && /Card expires this month: Visa ending 4242/.test(t1) && /Extra location: Riverside: \$39\.00 a month/.test(t1) && /\$488\.10/.test(t1) && !/Not built yet/.test(t1));
+      && /Visa ending 4242/.test(t1) && !/Expir(es|ed|y)/.test(t1.replace(/Pack[^\n]*/g, "")) && /Extra location: Riverside: \$39\.00 a month/.test(t1) && /\$488\.10/.test(t1) && !/Not built yet/.test(t1));
     const t2 = await state(b, w, { word: "paid_up" }, "paid-up");
     // on a phone the bill is a closed section, so its lines are checked at 1440 (MA5)
     check(`paid up ${w}: the word and the server's amounts`, /Paid up/.test(t2) && /\$449\.10/.test(t2) && (w < 500 || (/\$503\.10/.test(t2) && /Discount, 10%/.test(t2))));
@@ -201,10 +201,10 @@ process.on("unhandledRejection", (e) => { console.log(out.slice(-4).join("\n"));
       check(`approve ${w}: a refusal says why and that nothing changed`, /other approver decides\. Nothing changed\./.test(t));
     }, { full: false });
     await state(b, w, {}, "card-reminder", async (p) => {
-      await p.getByRole("button", { name: "Send card reminder" }).click(); await p.waitForTimeout(600);
+      await p.getByRole("button", { name: "Queue card reminder" }).click(); await p.waitForTimeout(600);
       await p.locator(".zp button[type=submit]").click(); await p.waitForTimeout(1200);
       const t = await p.evaluate(() => document.querySelector(".bt")?.innerText ?? "");
-      check(`card reminder ${w}: the once a day refusal in words`, /Not sent: a reminder already went today, Dec 2, 2026 at 8:12 AM, Chicago time\. At most one a day\./.test(t));
+      check(`card reminder ${w}: the once a day refusal in words`, /Not queued: one was already queued today, Dec 2, 2026 at 8:12 AM, Chicago time\. At most one a day\./.test(t));
     });
     await state(b, w, {}, "document-link", async (p) => {
       const sec = p.locator(".bt details.bt-sect summary").filter({ hasText: "Invoices and payments" });

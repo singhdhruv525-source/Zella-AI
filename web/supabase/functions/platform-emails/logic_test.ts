@@ -170,16 +170,36 @@ Deno.test("a purge notice is written strictly as M18, sent straight to the owner
   assertEquals(w.calls.find((c) => c.fn === "zella_purge_notice_finish")!.args, { p_id: "p1", p_claim_token: "t1", p_ok: true, p_provider_id: "re_1", p_error: null });
 });
 
-Deno.test("without a sender, or with a missing fact, the purge notice is finished as a failure (retried, then given up and erased)", async () => {
-  for (const [o, data, err] of [[{ canSend: false }, { business: "B", date: "d" }, /no provider key/], [{}, { business: "B" }, /MISSING_FIELD:M18:date/]] as const) {
+Deno.test("without a provider key or a sender, purge notices are not claimed: they wait, so no try is spent and none is given up", async () => {
+  for (const o of [{ canSend: false }, { from: null }] as const) {
     const w = world(o);
     const base = w.deps.rpc;
+    w.deps.rpc = (fn, args) => fn === "zella_purge_notice_claim"
+      ? (w.calls.push({ fn, args }), Promise.resolve({ data: [{ id: "p2", to_email: "o@example.com", claim_token: "t2", data: { business: "B", date: "d" } }], error: null }))
+      : base(fn, args);
+    const st = await runOnce(w.deps);
+    assertEquals(w.calls.some((c) => c.fn === "zella_purge_notice_claim"), false);
+    assertEquals(w.calls.some((c) => c.fn === "zella_purge_notice_finish"), false);
+    assertEquals(st.purgeFailed, undefined);
+  }
+});
+
+Deno.test("a missing fact or a provider failure finishes the purge notice as a failure with a fixed code, never the provider's text", async () => {
+  const cases = [
+    [{ business: "B" }, null, "MISSING_FIELD:M18:date"],
+    [{ business: "B", date: "d" }, { ok: false, status: 422, error: "Invalid to: o@example.com" }, "HTTP_422"],
+    [{ business: "B", date: "d" }, { ok: false, status: 0, error: "connect failed for o@example.com" }, "SEND_FAILED"],
+  ] as const;
+  for (const [data, sent, code] of cases) {
+    const w = world();
+    const base = w.deps.rpc;
     w.deps.rpc = (fn, args) => fn === "zella_purge_notice_claim" ? Promise.resolve({ data: [{ id: "p2", to_email: "o@example.com", claim_token: "t2", data }], error: null }) : base(fn, args);
+    if (sent) { const s0 = w.deps.send; w.deps.send = (b, k) => k === "purge:p2" ? Promise.resolve(sent) : s0(b, k); }
     const st = await runOnce(w.deps);
     assertEquals(st.purgeFailed, 1);
-    assertEquals(w.sends.some((x) => x.key === "purge:p2"), false);
     const f = w.calls.find((c) => c.fn === "zella_purge_notice_finish")!.args;
     assertEquals(f.p_ok, false);
-    assertMatch(String(f.p_error), err);
+    assertEquals(f.p_error, code);
+    assert(!String(f.p_error).includes("@"), "no address in the error");
   }
 });
