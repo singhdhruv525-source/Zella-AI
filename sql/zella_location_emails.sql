@@ -37,9 +37,9 @@ declare f record;
     "public.zella_location_hours_text(uuid)": "8fc68d8793010d336ec46582c421efd3",
     "public.zella_location_email_locations_trg()": "7b3b5b3129aac89d68d52dbad811955b",
     "public.zella_location_email_requests_trg()": "55afda6e59c05182b774bcc1531fe537",
-    "public.zella_location_email_holds_trg()": "3378311ee0c815f446542a5860a154ba",
-    "public.zella_location_email_numbers_trg()": "8bba7c1038a1051ac82d618d263ebef8",
-    "public.zella_location_email_phone_trg()": "4876cfe0aa0eb3f29b55509078a0db00",
+    "public.zella_location_email_holds_trg()": "dcdab5677a9dc1c16d45755ecda2a5e7",
+    "public.zella_location_email_numbers_trg()": "7574191aa581d223a47dfae0401f69b5",
+    "public.zella_location_email_phone_trg()": "d4ca352437607622903afc60e3677efd",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
     "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
@@ -212,7 +212,7 @@ begin
     perform public.zella_location_email(new.business_id, 'P9', new.id::text, jsonb_strip_nulls(jsonb_build_object(
       'phone', public.zella_location_phone_text((select n.e164 from public.business_phone_numbers n where n.id = new.number_id)),
       'outcome', case new.status when 'kept' then 'kept' when 'moved' then 'moved' else 'released' end,
-      'target', (select l.name from public.locations l where l.id = new.target_location_id))));
+      'target', (select l.name from public.locations l where l.id = new.target_location_id and l.business_id = new.business_id))));
   end if;
   return null;
 end $$;
@@ -223,7 +223,7 @@ create trigger zella_location_email after update of status on public.location_nu
 -- number choices: ordered (P11), connected (S7, reused), forwarding verified (P12)
 create or replace function public.zella_location_email_numbers_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare v_name text := (select l.name from public.locations l where l.id = new.location_id);
+declare v_name text := (select l.name from public.locations l where l.id = new.location_id and l.business_id = new.business_id);
         v_tz text := coalesce(public.zella_location_effective(new.location_id, 'time_zone') #>> '{}', 'America/New_York');
 begin
   if new.status is not distinct from old.status then return null; end if;
@@ -250,7 +250,9 @@ begin
   perform public.zella_location_email(old.business_id, 'P13', v_key || ':out', jsonb_build_object('phone', public.zella_location_phone_text(new.e164), 'direction', 'out',
     'time', public.zella_location_when(now(), (select b.timezone from public.businesses b where b.id = old.business_id))), public.zella_location_email_people(old.business_id, null));
   perform public.zella_location_email(new.business_id, 'P13', v_key || ':in', jsonb_build_object('phone', public.zella_location_phone_text(new.e164), 'direction', 'in',
-    'location', coalesce((select l.name from public.locations l where l.id = new.location_id), (select l.name from public.locations l where l.business_id = new.business_id and l.is_main)),
+    -- only a location of the receiving business is ever named (a location_id left from the other business is not)
+    'location', coalesce((select l.name from public.locations l where l.id = new.location_id and l.business_id = new.business_id),
+                         (select l.name from public.locations l where l.business_id = new.business_id and l.is_main)),
     'time', public.zella_location_when(now(), (select b.timezone from public.businesses b where b.id = new.business_id))), public.zella_location_email_people(new.business_id, null));
   return null;
 end $$;
