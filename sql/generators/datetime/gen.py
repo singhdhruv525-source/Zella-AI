@@ -93,21 +93,36 @@ def lock_checkout(blocking=True):
     return f
 
 
-def publish(pairs, journal):
-    """puts the files in place as a pair: a journal written (and synced) first lists every rename, each rename is
-    done, then the journal goes. A run that stops between the renames leaves the journal and the pending files;
-    the next run finishes them (recover) before anything else, so a migration never stays with an older rollback."""
-    with open(journal, 'w') as f:
-        json.dump(pairs, f)
-        f.flush()
-        os.fsync(f.fileno())
-    finish(journal)
+def write_intent(journal, base, pairs):
+    """the durable intent, written before the base is touched: the base and every rename, in a file of its own name
+    synced and then renamed onto the journal's name, so the journal is whole or not there (never half written)"""
+    tmp = f'{journal}.{os.getpid()}.{secrets.token_hex(4)}.tmp'
+    try:
+        with open(tmp, 'w') as f:
+            json.dump({'base': base, 'pairs': pairs}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, journal)
+        d = os.open(os.path.dirname(journal), os.O_RDONLY)
+        try:
+            os.fsync(d)
+        finally:
+            os.close(d)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
-def finish(journal):
+def finish(journal, applied=False):
+    """this run's migration into the recorded base (again: its guard makes that a no-op once it is applied), then
+    every rename, then the journal goes. A migration file already in place was applied before it was renamed."""
     with open(journal) as f:
-        pairs = json.load(f)
-    for tmp, path in pairs:
+        intent = json.load(f)
+    (mig_tmp, _), *_ = intent['pairs']
+    if os.path.exists(mig_tmp) and not applied:
+        psql(intent['base'], file=mig_tmp)
+    for tmp, path in intent['pairs']:
         if os.path.exists(tmp):
             os.replace(tmp, path)
         elif not os.path.exists(path):
@@ -116,13 +131,18 @@ def finish(journal):
 
 
 def recover():
-    """finishes a publication an earlier run left half done (its journal is still there)"""
+    """reconciles what an earlier run left: a whole intent is finished against its base (finish); a stray pending
+    file with no intent (the run stopped before its intent was in place, so the base was never touched) is removed"""
     done = []
-    rb_dir = os.path.join(REPO, 'sql', 'rollback')
-    for f in sorted(os.listdir(rb_dir)) if os.path.isdir(rb_dir) else []:
-        if f.endswith('.publishing'):
-            finish(os.path.join(rb_dir, f))
-            done.append(f)
+    sql_dir, rb_dir = os.path.join(REPO, 'sql'), os.path.join(REPO, 'sql', 'rollback')
+    journals = sorted(f for f in os.listdir(rb_dir) if f.endswith('.publishing')) if os.path.isdir(rb_dir) else []
+    for f in journals:
+        finish(os.path.join(rb_dir, f))
+        done.append(f)
+    for d in (sql_dir, rb_dir):
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if re.search(r'\.\d+\.[0-9a-f]{8}\.tmp$', f):
+                os.remove(os.path.join(d, f))
     if done:
         print(f'finished an interrupted publication: {", ".join(done)}', file=sys.stderr)
     return done
@@ -263,15 +283,25 @@ end $$;
     rparts += [spec.ROLLBACK.strip('\n'), '', 'commit;', '']
     rb_path = os.path.join(REPO, 'sql', 'rollback', name + '_rollback.sql')
     rb_tmp = write_pending(rb_path, '\n'.join(rparts))
+    journal = rb_path + '.publishing'
     try:
-        # advance the base: this run's own migration, with its guard
-        psql(base, file=mig_tmp)
+        write_intent(journal, base, [(mig_tmp, mig_path), (rb_tmp, rb_path)])   # before the base is touched
     except BaseException:
-        for t in (mig_tmp, rb_tmp):   # nothing was published: the checked-in pair stays as it was
+        for t in (mig_tmp, rb_tmp):
             if os.path.exists(t):
                 os.remove(t)
         raise
-    publish([(mig_tmp, mig_path), (rb_tmp, rb_path)], rb_path + '.publishing')
+    try:
+        # advance the base: this run's own migration, with its guard
+        psql(base, file=mig_tmp)
+    except SystemExit:
+        # the base refused it (one transaction: nothing changed there), so nothing is published
+        for t in (mig_tmp, rb_tmp, journal):
+            if os.path.exists(t):
+                os.remove(t)
+        raise
+    # a run stopped from here on leaves the intent: the next run finishes it (recover)
+    finish(journal, applied=True)
     print(f'{name}: {len(spec.REPLACED)} replaced, {len(spec.ADDED_SIGS)} added')
 
 

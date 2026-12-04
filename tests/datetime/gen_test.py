@@ -166,8 +166,9 @@ class OneRun(Harness):
         g, _, _ = self.run_build()
         real, n = os.replace, []
         def stop_second(a, b):
-            n.append(b)
-            if len(n) == 2:
+            if b.endswith('.sql'):   # the renames of the pair (the intent's own rename is not one of them)
+                n.append(b)
+            if len(n) == 2 and b.endswith('.sql'):
                 raise KeyboardInterrupt('stopped between the renames (test)')
             real(a, b)
         os.replace = stop_second
@@ -180,12 +181,61 @@ class OneRun(Harness):
         self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- old rollback\n')
         self.assertTrue(os.path.exists(self.path('rollback', 'zella_fake_rollback.sql.publishing')), 'the journal stays')
         self.assertTrue([f for f in os.listdir(self.path('rollback')) if f.endswith('.tmp')], 'and so does the pending rollback')
-        again = load(); again.REPO = self.repo.name
+        again, _, _ = self.run_build()
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(again.recover(), ['zella_fake_rollback.sql.publishing'])
         self.assertIn('select old;', self.read('rollback', 'zella_fake_rollback.sql'), 'the new rollback is in place')
         self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
         self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
+
+    def test_a_run_that_stops_right_after_the_base_committed_is_finished_by_the_next(self):
+        self.write('-- old migration\n', 'zella_fake.sql')
+        self.write('-- old rollback\n', 'rollback', 'zella_fake_rollback.sql')
+        g, calls, applied = self.run_build()
+        inner = g.psql
+        def crash_after_commit(db, sql=None, file=None, check=True):
+            out = inner(db, sql, file, check)
+            if db == 'zbase' and file:
+                raise KeyboardInterrupt('stopped right after the base committed (test)')
+            return out
+        g.psql = crash_after_commit
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            g.build(fake_spec(), 'zbase')
+        self.assertEqual(self.read('zella_fake.sql'), '-- old migration\n', 'nothing published yet')
+        self.assertTrue(os.path.exists(self.path('rollback', 'zella_fake_rollback.sql.publishing')), 'the intent was written before the base was touched')
+        again, calls2, applied2 = self.run_build()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(again.recover(), ['zella_fake_rollback.sql.publishing'])
+        self.assertEqual([a[0] for a in applied2], ['zbase'], 'the pending migration is applied to the recorded base again (a no-op there once applied)')
+        self.assertIn('select new;', self.read('zella_fake.sql'))
+        self.assertIn('select old;', self.read('rollback', 'zella_fake_rollback.sql'))
+        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
+        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+
+    def test_a_run_that_stops_while_writing_the_intent_leaves_no_journal_and_the_base_untouched(self):
+        self.write('-- old migration\n', 'zella_fake.sql')
+        self.write('-- old rollback\n', 'rollback', 'zella_fake_rollback.sql')
+        g, calls, applied = self.run_build()
+        real_dump = g.json.dump
+        def half(obj, f, **kw):
+            f.write('{"base": "zba')
+            raise KeyboardInterrupt('stopped while writing the intent (test)')
+        g.json.dump = half
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+                g.build(fake_spec(), 'zbase')
+        finally:
+            g.json.dump = real_dump
+        self.assertFalse([a for a in applied if a[0] == 'zbase'], 'the base is not touched before the intent is in place')
+        self.assertFalse(os.path.exists(self.path('rollback', 'zella_fake_rollback.sql.publishing')), 'no half-written journal')
+        again, _, applied2 = self.run_build()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(again.recover(), [])
+        self.assertEqual(applied2, [])
+        self.assertEqual(self.read('zella_fake.sql'), '-- old migration\n')
+        self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- old rollback\n')
+        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'], 'stray pending files are cleared')
+        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
 
     def test_the_forward_guard_accepts_only_a_whole_state(self):
         g, _, _ = self.run_build()

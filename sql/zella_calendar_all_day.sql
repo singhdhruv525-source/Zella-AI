@@ -6,7 +6,8 @@
 -- (zella_subject_time_zone, the one zone lookup): 23 hours on 14 Mar 2027, 25 hours on 7 Nov 2027. An event in the
 -- old shape (all_day with UTC midnights, from an n8n not yet updated) is read as its day the same way.
 -- When the business's time zone changes, the trigger zella_business_timezone_calendar moves its calendar all-day
--- blocks (all_day, from a connection) from the old zone's midnights to the new zone's in the same transaction, so
+-- blocks (all_day, from a connection) by calendar date, from the old zone's midnights to the new zone's (a skipped
+-- midnight is the day's first instant in either zone), in the same transaction, so
 -- availability is right at once, before any pull and whether or not the next pull succeeds; timed events are
 -- instants and stay as they are. It also marks the active connections due (zella_calendar_changed), so the next pull
 -- confirms the blocks from the calendar itself. The old zone is read with the fallback zella_subject_time_zone uses
@@ -35,7 +36,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     ]
 }';
   added constant jsonb := '{
-    "public.zella_calendar_timezone_refresh_trg()": "e6c5f5eaaf0f8031ada6031f05a3a571"
+    "public.zella_calendar_timezone_refresh_trg()": "3079cfb208f844d7e674600d46f2a91d"
 }';
 begin
   if to_regprocedure('public.zella_business_moment(uuid,timestamp without time zone,uuid)') is null then
@@ -86,9 +87,13 @@ begin
   if v_old is null then v_old := 'America/New_York'; end if;
   begin perform now() at time zone v_old; exception when others then v_old := 'America/New_York'; end;
   if v_old is distinct from v_new then
-    -- the same wall-clock midnights on the new zone's clock (23 and 25 hour days exact); timed events are untouched
+    -- by calendar date: each bound's date in the old zone, then that date's midnight in the new zone, read as
+    -- zella_replace_calendar_busy reads it (a midnight the new zone skips is its first instant, 01:00). Never the old
+    -- wall time: a midnight the old zone skipped was stored as 01:00 (Santiago, 5 Sep 2027). 23 and 25 hour days
+    -- exact; timed events are untouched
     update public.blocked_times b
-       set start_time = (b.start_time at time zone v_old) at time zone v_new, end_time = (b.end_time at time zone v_old) at time zone v_new
+       set start_time = (b.start_time at time zone v_old)::date::timestamp at time zone v_new,
+           end_time = (b.end_time at time zone v_old)::date::timestamp at time zone v_new
      where b.business_id = new.id and b.all_day and b.connection_id is not null;
   end if;
   perform public.zella_calendar_changed(c.id) from public.calendar_connections c where c.business_id = new.id and c.status = 'active';

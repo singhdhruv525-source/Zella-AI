@@ -12,7 +12,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     "public.zella_replace_calendar_busy(uuid,jsonb)": "9e725ecae924947e7943a63bc9b97ace"
 }';
   added constant jsonb := '{
-    "public.zella_calendar_timezone_refresh_trg()": "e6c5f5eaaf0f8031ada6031f05a3a571"
+    "public.zella_calendar_timezone_refresh_trg()": "3079cfb208f844d7e674600d46f2a91d"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

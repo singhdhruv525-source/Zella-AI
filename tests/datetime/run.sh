@@ -245,6 +245,22 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select current_setting('ztest.before_pull') || ' | ' || current_setting('ztest.failed_pull') || ' | ' || $NOWAV || ' | '
             || case when $TIMED = current_setting('ztest.timed') then 'timed kept' else 'timed moved: ' || $TIMED end; rollback" \
     "0 1 | 0 1 | 0 1 | timed kept"
+  # a block whose midnight the old zone skips (Santiago, $SCLDST: 00:00 is 01:00) moves by its calendar date: New York's
+  # midnight of that date, not 01:00 New York time; before a pull, after a failed pull and after a good one
+  SKIP="[{\"id\": \"skip\", \"start\": \"$SCLDST\", \"end\": \"$(q "select date '$SCLDST' + 1")\", \"all_day\": true}]"
+  SKB="(select to_char(start_time at time zone 'America/New_York', 'MM-DD HH24:MI') || '>' || to_char(end_time at time zone 'America/New_York', 'MM-DD HH24:MI') from public.blocked_times where business_id = '${B}4' and external_id = 'skip')"
+  SKS="(select count(*) from public.zella_available_slots('${B}4', ('$SCLDST'::date::timestamp at time zone 'America/New_York'), ('$SCLDST'::date::timestamp at time zone 'America/New_York'), 30, null, 30, 10))"
+  t "[$1] F4: Santiago to New York, the day Santiago's midnight is skipped ($SCLDST): the block starts at New York's midnight of that date and its 00:00 isn't bookable, before a pull, after a failed one and after a good one" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) select '${B}4', d, '00:00', '23:59' from generate_series(0, 6) d;
+     update public.businesses set timezone = 'America/Santiago' where id = '${B}4';
+     select public.zella_replace_calendar_busy('d6000000-0000-0000-0000-000000000004', '$SKIP'::jsonb);
+     update public.businesses set timezone = 'America/New_York' where id = '${B}4';
+     select set_config('ztest.before_pull', $SKB || ' ' || $SKS, true);
+     select public.zella_calendar_mark_error('d6000000-0000-0000-0000-000000000004', 'google_500', false);
+     select set_config('ztest.failed_pull', $SKB || ' ' || $SKS, true);
+     select public.zella_replace_calendar_busy('d6000000-0000-0000-0000-000000000004', '$SKIP'::jsonb);
+     select current_setting('ztest.before_pull') || ' | ' || current_setting('ztest.failed_pull') || ' | ' || $SKB || ' ' || $SKS; rollback" \
+    "$(q "select x || ' | ' || x || ' | ' || x from (select to_char(date '$SCLDST', 'MM-DD') || ' 00:00>' || to_char(date '$SCLDST' + 1, 'MM-DD') || ' 00:00 0' x) y")"
   t "[$1] F4: the AI can't book Sunset-style 17:00 on the Los Angeles day off (the block covers ${L1} 17:00-19:00 PDT)" \
     "insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}3', 1, '09:00', '19:00');
      select count(*) from public.zella_available_slots('${B}3', timestamptz '${D2} 00:00+00', timestamptz '${D2} 02:00+00', 30, null, 30, 10)" 0
