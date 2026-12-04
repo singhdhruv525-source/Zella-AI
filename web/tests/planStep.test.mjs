@@ -22,7 +22,7 @@ const OPTIONS = {
     tier("apex", 109900, 1099000, 79900, { team_seats: 1000, locations: 3, phone_numbers: 3, minutes: 1750 })],
   custom: { needs_approval: true, from: { monthly_price_cents: 249900, yearly_price_cents: 2499000, setup_fee_cents: 199900 },
     defaults: { minutes: 3000, texts: 2000, emails: 8000, team_seats: 1000, locations: 4, phone_numbers: 4 },
-    eligibility: { min_users: 10, min_locations: 4, min_minutes: 3000, rule: "(min_users and min_locations) or min_minutes" } },
+    eligibility: { min_users: 10, min_locations: 4, min_minutes: 3000, rule: "min_users and (min_locations or min_minutes)" } },
 };
 const RAW = { can_edit: true, costs_visible: true, can_approve: true, can_set_trial: true, stripe_managed: false, read_only_reason: null, settings: { trial_days: 5, target_margin_percent: 60 },
   plan: null, pending_request: null, custom_request: null, versions: [], options: OPTIONS };
@@ -140,14 +140,22 @@ test("compare plans: from the server values; a limit the price list doesn't set 
 });
 
 test("the Custom minimum: the card's line and the form's check, from the server's eligibility", () => {
+  // owner, 4 Dec 2026 (price list v11): 10+ users AND (4+ locations OR 3,000+ minutes a month)
   const e = OPTIONS.custom.eligibility;
-  assert.equal(minimumText(e), "For 10+ users and 4+ locations, or 3,000+ minutes/month.");
+  assert.equal(minimumText(e), "For 10+ users, with 4+ locations or 3,000+ minutes/month.");
   assert.equal(minimumText(null), "");
   const below = eligibilityView(e, { team_seats: 8, locations: 3, minutes: 2500 });
   assert.equal(below.below, true);
-  assert.equal(below.text, "Below the Custom minimum. Custom is for 10+ users and 4+ locations, or 3,000+ minutes/month. This business has 8 users, 3 locations and 2,500 minutes/month.");
+  assert.equal(below.text, "Below the Custom minimum. Custom is for 10+ users, with 4+ locations or 3,000+ minutes/month. This business has 8 users, 3 locations and 2,500 minutes/month.");
+  // meets it: 10+ users with 4+ locations, or 10+ users with 3,000+ minutes
   assert.equal(eligibilityView(e, { team_seats: 12, locations: 4, minutes: 100 }).below, false);
-  assert.equal(eligibilityView(e, { team_seats: 1, locations: 1, minutes: 3000 }).below, false);
+  assert.equal(eligibilityView(e, { team_seats: 10, locations: 1, minutes: 3000 }).below, false);
+  // the old reading ((10 users AND 4 locations) OR 3,000 minutes alone) is refused: minutes never stand in for users
+  const oldReading = eligibilityView(e, { team_seats: 1, locations: 1, minutes: 3000 });
+  assert.equal(oldReading.below, true);
+  assert.equal(oldReading.text, "Below the Custom minimum. Custom is for 10+ users, with 4+ locations or 3,000+ minutes/month. This business has 1 user, 1 location and 3,000 minutes/month.");
+  assert.equal(eligibilityView(e, { team_seats: 9, locations: 4, minutes: 3000 }).below, true);
+  assert.equal(eligibilityView(e, { team_seats: 10, locations: 3, minutes: 2999 }).below, true);
   assert.equal(eligibilityView(e, { team_seats: 1, locations: 1, minutes: NaN }), null);
   assert.equal(eligibilityView(null, { team_seats: 1, locations: 1, minutes: 1 }), null);
 });
@@ -495,7 +503,7 @@ test("C2 the live check sends business_id; the save never does, and nobody sends
 test("C3 the below minimum message uses the server's business_size and minimum when its answer is current", () => {
   const check = { ok: true, warnings: [{ code: "custom_below_minimum", business_size: { users: 9, locations: 3, minutes_per_month: 2500 }, minimum: { min_users: 10, min_locations: 4, min_minutes: 3000 } }] };
   assert.equal(belowMinimumText({ check, current: true, eligibility: OPTIONS.custom.eligibility, size: { team_seats: 8, locations: 3, minutes: 2500 } }),
-    "Below the Custom minimum. Custom is for 10+ users and 4+ locations, or 3,000+ minutes/month. This business has 9 users, 3 locations and 2,500 minutes/month.");
+    "Below the Custom minimum. Custom is for 10+ users, with 4+ locations or 3,000+ minutes/month. This business has 9 users, 3 locations and 2,500 minutes/month.");
   // before the server answers: the price list's rule with the figures typed
   assert.match(belowMinimumText({ check: null, current: false, eligibility: OPTIONS.custom.eligibility, size: { team_seats: 8, locations: 3, minutes: 2500 } }), /This business has 8 users/);
   assert.equal(belowMinimumText({ check: null, current: false, eligibility: null, size: {} }), "Below the Custom minimum.");
