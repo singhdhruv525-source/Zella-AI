@@ -411,3 +411,17 @@ export function ticketTiming(t: { created_at: string; first_response_at?: string
   const ageHours = businessHoursBetween(t.created_at, nowIso, hours);
   return { ageHours, firstResponseHours, overdue: waiting && ageHours > hours.first_response_hours };
 }
+
+// Admin access changes need sql/zella_admin_access_safety.sql. Asked before an invitation is sent, so a missing
+// database change never leaves an emailed invitation behind with no access saved (review 6182355085). Fails closed.
+export async function accessChangesReady(admin: SupabaseClient, ownerId: string): Promise<boolean> {
+  const { error } = await admin.rpc("zella_actor_can", { p_actor: ownerId, p_permission: "admins.manage" });
+  return !error;
+}
+
+// A save that fails once the invitation email went out: the email and the account exist, so it never says "Nothing
+// was changed" (NN-11)
+export function inviteSaveFailed(invited: boolean, message: string): string {
+  if (!invited) return message;
+  return `The invitation email was sent, but their admin access wasn't saved: ${message.replace(/\s*Nothing was changed\.?$/, "")} Try again to save their access; they don't need a second email.`;
+}

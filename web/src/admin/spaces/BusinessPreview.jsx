@@ -2,6 +2,10 @@
 // list, from the same business_detail answer as its full page: its industry's picture and colors, its journey and one
 // next step (journey.js, from the server's checks), four vital numbers and its latest activity. JourneyBar and NextStep
 // are also the top of the full business page (BusinessDetails.jsx), so both say the same thing (ARC-7).
+import { StateTag } from "../../business/LocationsTab.jsx";
+import { sortForAction, stateOf } from "../../business/locations.js";
+import { formatPhone } from "../../lib/format.js";
+import { deskLocations } from "../../business/locations.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./spaces.css";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
@@ -44,7 +48,10 @@ export function NextStep({ step, onDo, canManage, noOpen = false }) {
 }
 
 // businessId: the chosen business; name: its name from the list, for the loading words
-export default function BusinessPreview({ businessId, name, onOpen, onSetup, canManage }) {
+// locations: the business's locations list when it has 2 or more (zella_locations_list), else null: nothing new shows
+// locationsError: a function that reads the pilot business's locations again; locationsState says whether the list
+// couldn't be read ("error") or is the one kept after a failed refresh ("stale", shown as possibly out of date, UX-1)
+export default function BusinessPreview({ businessId, name, onOpen, onSetup, canManage, locations = null, locationsState = null, locationsError = null, onOpenLocations }) {
   // forId: the business the answer (or failure) belongs to; until it is the chosen one, the preview is loading
   const [state, setState] = useState({ data: null, error: "", forId: null });
   const request = useRef(0);
@@ -79,6 +86,7 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
     );
   }
   const b = data.business;
+  const locSum = deskLocations(locations);
   const id = identityOf({ identity: data.industryIdentity });
   const st = businessState(b);
   const checks = checksOf(data);
@@ -102,10 +110,24 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
         <JourneyBar steps={steps} />
         <NextStep step={step} onDo={doStep} canManage={canManage} />
         <dl className="sp-preview-vitals">
-          {vitalTiles(data).slice(0, 4).map((t) => (
+          {vitalTiles(data).slice(0, 4).map((t) => (locSum && t.label === "Phone number" ? { label: "Locations", value: locSum.count, note: locSum.notLive ? `${locSum.notLive} not live` : "All live" } : t)).map((t) => (
             <div key={t.label}><dt>{t.label}</dt><dd>{t.value}</dd>{t.note && <small>{t.note}</small>}</div>
           ))}
         </dl>
+        {!locations && locationsError && (
+          <p className="lc-errline" role="status">This business's locations couldn't be loaded. <button type="button" className="lc-link" onClick={() => locationsError()}>Try again</button></p>
+        )}
+        {locations && locationsState === "stale" && (
+          <p className="lc-warnline" role="status">Couldn't refresh this business's locations, so these may be out of date.{locationsError && <> <button type="button" className="lc-link" onClick={() => locationsError()}>Try again</button></>}</p>
+        )}
+        {locations && (
+          <div className="lc-desk-locs" aria-label="Locations">
+            {sortForAction(locations.items).map((l) => (
+              <div key={l.id} className="lc-cloc"><StateTag state={stateOf(l)} /><div><b>{l.name}</b><small>{l.numbers?.[0] ? formatPhone(l.numbers[0].e164) : "No number yet"}</small></div></div>
+            ))}
+            <div><button type="button" className="owner-secondary-button" onClick={() => onOpenLocations?.(b.id)}>Open Locations</button></div>
+          </div>
+        )}
         {data.activityAllowed === false ? <p className="op-muted">Activity is shown to admins who can read the audit log.</p>
           : activity.length ? (
             <ul className="sp-preview-feed">{activity.map((l) => <li key={l.id}><span>{actionLabel(l.action, l.entity_type)}</span><small>{timeAgo(l.created_at)}</small></li>)}</ul>

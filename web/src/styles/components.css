@@ -739,7 +739,6 @@
 
 .owner-status-success,
 .owner-status.is-active,
-.op-pill-success,
 .ba-pill.success,
 .zs-pill.success,
 .wiz-badge-success { background: var(--zella-success-bg); color: var(--zella-success); }
@@ -764,6 +763,7 @@
 }
 .op-pill-neutral,
 .owner-badge.neutral { background: var(--zella-subtle); color: var(--zella-text-secondary); }
+.op-pill-success,
 .owner-badge.success { background: var(--zella-success-bg); color: var(--zella-success); }
 .owner-badge.info { background: var(--zella-info-bg); color: var(--zella-info); }
 .owner-badge.warning { background: var(--zella-warning-bg); color: var(--zella-warning); }
@@ -1364,3 +1364,6 @@ html:root:has(.ba-root) .ba-menu-label { letter-spacing: 0; text-transform: none
 /* A figure that didn't load reads as a small note with Try again, not as a number (C14) */
 .ba-kpi-missing { color: var(--zella-text-secondary, var(--ba-muted)); font-size: 12px; font-weight: 400; letter-spacing: 0; }
 .ba-kpi-missing .ba-link { font-size: inherit; }
+
+/* The admin's top tab rows on the shared pills (ui/TopTabs.jsx PillTabs, owner decision MA6): space under the row */
+.op-pill-tabs { margin: 0 0 var(--zella-space-4); }

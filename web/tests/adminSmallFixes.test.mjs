@@ -17,7 +17,7 @@ test("Overview: five numbers lead somewhere, each only when the admin may open t
   // opened in a new tab, the address carries the stage: only a known stage is applied, then the address is tidied
   assert.match(dash, /get\("stage"\);\n\s+if \(!stage \|\| !STAGE_OPTIONS\.some\(\(\[value\]\) => value === stage\)\) return;/);
   assert.match(dash, /clearListFilters\(\); setListFilters\(\{ stage \}\); setSearch\(""\);\n\s+navigate\("\/businesses", \{ replace: true, force: true \}\);/);
-  assert.match(dash, /calls: overviewLink\("Voice & numbers", "\/voice\/calls"\)/);
+  assert.match(dash, /calls: overviewLink\("AI and phone", "\/ai-phone\/calls"\)/);
   assert.match(dash, /allowed\(navItem\(label\)\) \? \{ href, onClick \} : null/);
   // opening Support from Overview resets its status filter, even when the phone layout keeps the page mounted
   assert.match(dash, /setSupportReset\(\(value\) => value \+ 1\)/);

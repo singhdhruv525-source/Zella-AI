@@ -19,14 +19,32 @@ Deno.test("invalid operations and team cannot write", async () => {
     await assertRejects(handlers.setup_save_team, InputError);
   }
 });
-Deno.test("hours use the atomic RPC and stop on its failure", async () => {
-  let called = false;
-  const admin = {
-    rpc: async (fn: string, args: unknown) => { called = true; assertEquals(fn, "zella_replace_business_hours"); assertEquals(args, { p_business_id: B, p_hours: [] }); return { error: new Error("insert failed") }; },
-    from: () => { throw new Error("unexpected write"); },
-  } as unknown as SupabaseClient;
-  await assertRejects(onboardingHandlers(admin, { operations: {} }, "u", kit).handlers.setup_save_operations, Error, "insert failed");
-  assertEquals(called, true);
+// The setup saves write only through their database function (one transaction: sql/zella_setup_saves.sql), never the
+// tables directly; a failure of that save stops the step and nothing else is written.
+const noWrites = { from: () => { throw new Error("unexpected write"); }, rpc: () => { throw new Error("unexpected RPC"); } } as unknown as SupabaseClient;
+Deno.test("hours and services go to their one database save, built from the request; its failure stops the step", async () => {
+  const saves: [string, unknown][] = [];
+  const saving = { ...kit, save: async (action: string, args: unknown) => { saves.push([action, args]); return { businessId: B, hours: 1 }; } } as unknown as OnboardingKit;
+  const result = await onboardingHandlers(noWrites, { operations: { hours: { mon: { open: "09:00", close: "17:00" } }, about: "Hi", appointments: false } }, "u", saving).handlers.setup_save_operations();
+  assertEquals(result, { businessId: B, hours: 1 });
+  assertEquals(saves.length, 1, "one save, so one audit row (#182 4794949666)");
+  const [action, args] = saves[0] as [string, { p_business_id: string; p_input: Record<string, unknown> }];
+  assertEquals([action, args.p_business_id], ["setup_save_operations", B]);
+  assertEquals(args.p_input.hours, [{ weekday: 1, opens: "09:00", closes: "17:00" }]);
+  assertEquals(args.p_input.booking, null);
+  assertEquals((args.p_input.knowledge as Record<string, unknown>).about, "Hi");
+  const failing = { ...kit, save: async () => { throw new Error("insert failed"); } } as unknown as OnboardingKit;
+  await assertRejects(onboardingHandlers(noWrites, { operations: {} }, "u", failing).handlers.setup_save_operations, Error, "insert failed");
+});
+Deno.test("the team and spam saves go to their database save with the palette, the days and clamped settings", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, EMAIL_RE: /@/, optionalPhone: () => "", save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann" }] }, "u", saving).handlers.setup_save_team();
+  await onboardingHandlers(noWrites, { spam: { repeat_call_limit: 999, call_screening: "screen" } }, "u", saving).handlers.setup_save_spam();
+  const team = saves[0][1].p_input as Record<string, unknown>;
+  assertEquals([saves[0][0], (team.days as string[]).join(","), (team.colors as string[]).length], ["setup_save_team", "sun,mon,tue,wed,thu,fri,sat", 6]);
+  const spam = saves[1][1].p_input as Record<string, unknown>;
+  assertEquals([saves[1][0], spam.repeat_call_limit, spam.call_screening, "business_id" in spam], ["setup_save_spam", 50, "screen", false]);
 });
 Deno.test("document confirmation rejects missing and mismatched storage metadata before writes", async () => {
   const name = "11111111-2222-3333-4444-555555555555.pdf";
@@ -35,24 +53,6 @@ Deno.test("document confirmation rejects missing and mismatched storage metadata
     const fields = { kind: "owner_identity", mimeType: "application/pdf", size: 2, path: `${B}/owner_identity/${name}` };
     await assertRejects(onboardingHandlers(admin, fields, "u", kit).handlers.setup_document_confirm, InputError, "metadata");
   }
-});
-Deno.test("missing hours RPC falls back to delete then insert", async () => {
-  const writes: unknown[] = [];
-  const admin = {
-    rpc: async () => ({ error: { code: "PGRST202" } }),
-    from: (table: string) => ({
-      delete: () => ({ eq: async (key: string, id: string) => { writes.push(["delete", table, key, id]); return { error: null }; } }),
-      insert: async (rows: unknown) => { writes.push(["insert", table, rows]); return { error: null }; },
-      update: () => ({ eq: async () => ({ error: null }) }),
-    }),
-  } as unknown as SupabaseClient;
-  const completeKit = { ...kit, mergeSetupData: async () => {}, advance: async () => {} };
-  const result = await onboardingHandlers(admin, { operations: { hours: { mon: { open: "09:00", close: "17:00" } } } }, "u", completeKit).handlers.setup_save_operations();
-  assertEquals(writes.slice(0, 2), [
-    ["delete", "business_hours", "business_id", B],
-    ["insert", "business_hours", [{ weekday: 1, opens: "09:00", closes: "17:00", business_id: B }]],
-  ]);
-  assertEquals((result as { hours: number }).hours, 1);
 });
 Deno.test("document confirmation accepts matching storage metadata", async () => {
   const name = "11111111-2222-3333-4444-555555555555.pdf";
@@ -97,4 +97,16 @@ Deno.test("document confirmation refused by the cleanup (FILE_REMOVED) keeps the
   } as unknown as SupabaseClient;
   await assertRejects(() => onboardingHandlers(admin, { kind: "owner_identity", fileName: name, mimeType: "application/pdf", size: 2, path }, "u", kit).handlers.setup_document_confirm(), InputError, "Upload the document again");
   assertEquals(replacedAny, false, "nothing marked replaced");
+});
+
+// #182 4794949531: a new team member is known by the client key the wizard gave it, never by its name and email; a key
+// that isn't a UUID is refused before the save
+Deno.test("the team save carries each member's client key; a malformed key is refused", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, EMAIL_RE: /@/, optionalPhone: () => "", save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const K = "c7d00000-0000-4000-8000-0000000000a1";
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann", key: K }, { name: "Bo", id: "x" }] }, "u", saving).handlers.setup_save_team();
+  const team = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
+  assertEquals([team[0].key, team[1].key], [K, ""]);
+  await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann", key: "not-a-key" }] }, "u", saving).handlers.setup_save_team());
 });

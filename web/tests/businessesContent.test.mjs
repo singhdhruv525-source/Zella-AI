@@ -12,8 +12,9 @@ import { identitySaveError } from "../src/admin/spaces/identity.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const edge = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
-const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "VerificationQueue.jsx", "CreateBusinessWizard.jsx",
-  ...["ActionDialog.jsx", "ActivityTab.jsx", "AutomationsTab.jsx", "BillingTab.jsx", "CallsTab.jsx", "ConfigurationTab.jsx",
+// ui/ConfirmPopup.jsx: the business page's action confirm (it was business/ActionDialog.jsx before the pop-up system)
+const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "VerificationQueue.jsx", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
+  ...["ActivityTab.jsx", "AutomationsTab.jsx", "BillingTab.jsx", "CallsTab.jsx", "ConfigurationTab.jsx",
     "LanguagesCard.jsx", "ManageMenu.jsx", "NotesCard.jsx", "OverviewCards.jsx", "OverviewTab.jsx", "PeopleTab.jsx", "PhoneTab.jsx",
     "ReceptionistCards.jsx", "ReceptionistTab.jsx", "SupportTab.jsx", "goLiveReadiness.js", "journey.js", "languagePlan.js",
     "readiness.js", "vitals.js"].map((f) => `business/${f}`),
@@ -125,7 +126,7 @@ test("errors and empty states say what happened, whether anything was saved and 
   for (const old of ["Unexpected server error", "Server configuration is incomplete", "Unable to load platform dashboard data",
     "Please sign in first", "The change could not be saved. Please try again."]) assert.ok(!index.includes(old), old);
   assert.match(index, /it isn't clear whether anything was saved\. Reload the page to check, then try again\./);
-  assert.match(index, /"The change wasn't saved\. Try again\."/);
+  assert.match(index, /"That didn't work\. Reload the page to see what was saved, then try again\."/);
 
   for (const f of ["business/OverviewCards.jsx", "business/ReceptionistCards.jsx"]) {
     assert.doesNotMatch(src(f), /The Zella Voice team can check why/, f);
@@ -186,4 +187,10 @@ test("internal ids and keys stay off screen; wording follows the house style", (
 test("a failed invitation email says it wasn't sent and what to check, not only the address", () => {
   const fn = readFileSync(new URL("../supabase/functions/owner-provision-business/index.ts", import.meta.url), "utf8");
   assert.match(fn, /return \{ error: "The invitation email wasn't sent\. Check the owner's email address and try again\. If it still fails, check Platform operations\." \};/);
+});
+
+test("the edge function's catch-all error is true for reads and writes alike", () => {
+  const fn = readFileSync(new URL("../supabase/functions/owner-provision-business/index.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(fn, /return respond\(\{ error: "The change wasn't saved\. Try again\." \}, 500\);/);
+  assert.match(fn, /return respond\(\{ error: "That didn't work\. Reload the page to see what was saved, then try again\." \}, 500\);/);
 });

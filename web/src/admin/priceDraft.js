@@ -1,0 +1,179 @@
+// Edit price list (owner decision O5, the owner-approved mock-up of 2 Dec 2026): a draft of the next version, its
+// review, publishing with the two choices (new businesses now, or everyone), history and restore. The database keeps
+// every version, checks the owner and records who published (docs/admin/PLANS_OFFERS_BACKEND.md section 3); these
+// rules only turn typed text into integer cents and limits, and the server's answers into words. Pure:
+// web/tests/priceDraft.test.mjs.
+
+import { moneyText } from "../lib/money.js";
+import { TIERS, tierLabel } from "../lib/tiers.js";
+
+const count = (n) => n.toLocaleString("en-US");
+const day = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+};
+
+// the fields a draft can change: plan fees and the main plan limits (add ons, packs and overage come later)
+export const DRAFT_FIELDS = Object.freeze([
+  { key: "monthly", label: "Price a month", money: true, server: "monthly_price_cents" },
+  { key: "yearly", label: "Price a year", money: true, server: "yearly_price_cents" },
+  { key: "setup", label: "Setup fee", money: true, server: "setup_fee_cents" },
+  { key: "minutes", label: "Minutes a month", limit: "minutes" },
+  { key: "texts", label: "Texts a month", limit: "texts" },
+  { key: "emails", label: "Emails a month", limit: "emails" },
+  { key: "users", label: "Team members", limit: "users", unlimited: true },
+]);
+const BY_SERVER = Object.fromEntries(DRAFT_FIELDS.map((f) => [f.server ?? f.limit, f]));
+const ORDER = TIERS.map(([k]) => `plan_${k}`);
+const planName = (code) => tierLabel(String(code).replace(/^plan_/, ""));
+
+// "1,099.50" -> 109950, by text; null when it isn't an amount
+export function centsFromText(text) {
+  const t = String(text ?? "").trim().replace(/,/g, "");
+  const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(t);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+}
+// 52900 -> "529", 40 -> "0.40", by integer arithmetic
+function centsInput(c) {
+  if (!Number.isSafeInteger(c)) return "";
+  const frac = c % 100;
+  return `${(c - frac) / 100}${frac ? `.${String(frac).padStart(2, "0")}` : ""}`;
+}
+const limitInput = (v) => (v === "unlimited" ? "Unlimited" : Number.isSafeInteger(v) ? String(v) : "");
+
+export function draftBase(catalog) {
+  const out = {};
+  const plans = [...(catalog?.plans ?? [])].sort((a, b) => (ORDER.indexOf(a.code) + 1 || 99) - (ORDER.indexOf(b.code) + 1 || 99));
+  for (const p of plans) {
+    const l = p.limits ?? {};
+    out[p.code] = {
+      monthly: centsInput(p.monthly?.amount_minor), yearly: centsInput(p.yearly?.amount_minor), setup: centsInput(p.setup_fee?.amount_minor),
+      minutes: limitInput(l.minutes), texts: limitInput(l.texts), emails: limitInput(l.emails), users: limitInput(l.users),
+    };
+  }
+  return out;
+}
+
+// a value in the draft, as the server would hold it: cents, a whole number, "unlimited", or null when blank
+function serverValue(f, text) {
+  const t = String(text ?? "").trim();
+  if (t === "") return null;
+  if (f.money) return centsFromText(t);
+  if (f.unlimited && /^unlimited$/i.test(t)) return "unlimited";
+  const n = t.replace(/,/g, "");
+  return /^\d{1,9}$/.test(n) ? Number(n) : undefined;
+}
+const valueText = (f, v) => (v === null || v === undefined ? "Blank" : v === "unlimited" ? "Unlimited" : f.money ? moneyText(v, "USD").replace(/\.00$/, "") : count(v));
+
+export function draftErrors(draft) {
+  const bad = [];
+  for (const [code, values] of Object.entries(draft ?? {})) {
+    for (const f of DRAFT_FIELDS) {
+      const t = String(values[f.key] ?? "").trim();
+      if (t === "") continue;
+      const v = serverValue(f, t);
+      if (v === null || v === undefined) bad.push(`${planName(code)} ${f.label.toLowerCase()}`);
+    }
+  }
+  return bad;
+}
+
+export function draftDiff(base, draft) {
+  const out = [];
+  for (const code of Object.keys(base ?? {})) {
+    for (const f of DRAFT_FIELDS) {
+      const o = serverValue(f, base[code][f.key]), n = serverValue(f, draft?.[code]?.[f.key]);
+      if (n === undefined || o === n) continue;
+      out.push({ code, plan: planName(code), key: f.key, label: f.label, from: valueText(f, o), to: valueText(f, n) });
+    }
+  }
+  return out;
+}
+
+// every field of each plan touched since it opened, so a value typed back is saved back too
+export function draftPayload(base, draft, touched) {
+  const plans = {};
+  for (const code of Object.keys(base ?? {})) {
+    if (!touched?.has(code)) continue;
+    const row = {}, limits = {};
+    for (const f of DRAFT_FIELDS) {
+      const v = serverValue(f, draft?.[code]?.[f.key]);
+      if (v === null || v === undefined) continue;
+      if (f.money) row[f.server] = v; else limits[f.limit] = v;
+    }
+    if (Object.keys(limits).length) row.limits = limits;
+    plans[code] = row;
+  }
+  return { plans };
+}
+
+// an existing draft's changes (pricing_review) laid over the price list
+export function applyReview(base, review) {
+  const out = structuredClone(base ?? {});
+  for (const c of review?.changes ?? []) {
+    const f = BY_SERVER[c.field];
+    if (!f || !out[c.plan_code]) continue;
+    out[c.plan_code][f.key] = f.money ? centsInput(c.new) : limitInput(c.new);
+  }
+  return out;
+}
+
+const LIMIT_WORDS = { knowledge_words: "Knowledge words" };
+// pricing_review in words, per plan, with the businesses on it
+export function reviewRows(review, catalog) {
+  const by = new Map();
+  for (const c of review?.changes ?? []) {
+    const f = BY_SERVER[c.field];
+    const label = f?.label ?? LIMIT_WORDS[c.field] ?? String(c.field).replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
+    const text = (v) => (v === null || v === undefined ? "Blank" : v === "unlimited" ? "Unlimited" : /_cents$/.test(c.field) ? moneyText(v, catalog?.currency || "USD").replace(/\.00$/, "") : typeof v === "number" ? count(v) : String(v));
+    if (!by.has(c.plan_code)) by.set(c.plan_code, []);
+    by.get(c.plan_code).push({ label, from: text(c.old), to: text(c.new) });
+  }
+  return [...by.keys()].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99)).map((code) => {
+    const n = review?.businesses_by_plan?.[code.replace(/^plan_/, "")];
+    return { code, tier: code.replace(/^plan_/, ""), plan: planName(code), changes: by.get(code),
+      businesses: Number.isSafeInteger(n) ? `${count(n)} ${n === 1 ? "business" : "businesses"} on it` : "Businesses on it not shown" };
+  });
+}
+
+export function publishBody(version, scope, typed) {
+  if (String(typed ?? "").trim() !== version) return null;
+  return { version, scope: scope === "move_all" ? "move_all" : "new_only", confirm: version };
+}
+
+export function publishText(a) {
+  if (a?.status === "scheduled") return `Scheduled ${a.version} for ${day(a.scheduled_for)}.`;
+  if (a?.status !== "published") return "";
+  if (a.scope === "move_all") return `Published ${a.version}. ${Number.isSafeInteger(a.notices) ? `${count(a.notices)} ${a.notices === 1 ? "business gets" : "businesses get"} a price change notice` : "Current businesses get a price change notice"}. Nothing is sent yet.`;
+  return `Published ${a.version}. New businesses get ${a.version} prices now. Current businesses keep their price for 12 months, with 30 days' notice before it changes.`;
+}
+
+export function historyRows(h) {
+  return (h?.versions ?? []).map((v) => {
+    const state = v.is_current ? "Current" : v.status === "draft" ? "Draft" : v.status === "scheduled" ? "Scheduled" : "Earlier";
+    const who = v.published_by?.email ?? v.created_by?.email;
+    const when = v.published_at ?? v.created_at;
+    const verb = v.status === "draft" ? "Started" : v.status === "scheduled" ? "Scheduled" : "Published";
+    const scope = v.status === "draft" ? "" : v.scope === "move_all" ? " Everyone moved." : v.scope === "new_only" ? " New businesses only." : "";
+    return { version: v.version, state, line: `${verb} ${day(when)}${who && v.status !== "draft" ? ` by ${who}` : ""}.${scope}`, restore: state === "Earlier" };
+  });
+}
+
+const REFUSED = {
+  OWNER_ONLY: "Only a Zella Voice owner can change the price list.",
+  CONFIRM_MISMATCH: "The version typed doesn't match.",
+  DRAFT_EXISTS: "A draft already exists. Reload to continue it.",
+  NOT_DRAFT: "This version isn't a draft any more. Reload to see it.",
+  NOT_INSTALLED: "Price list versions aren't on this server yet.",
+  MFA_REQUIRED: "Sign in again with your second step first.",
+  INVALID_INPUT: "One of the values isn't valid.",
+};
+export function draftRefusal(e) {
+  const raw = `${e?.code ?? ""} ${e?.message ?? ""}`.trim();
+  const key = Object.keys(REFUSED).find((k) => raw.includes(k));
+  if (key) return `${REFUSED[key]} Nothing was changed.`;
+  if (e?.status === 401 || e?.status === 403 || /NOT_ALLOWED|not allowed/i.test(raw)) return "Your role can't change the price list. Nothing was changed.";
+  if (typeof e?.status === "number" && e.status < 500) return `${raw.trim().replace(/\.$/, "") || "That didn't go through"}. Nothing was changed.`;
+  return "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
+}

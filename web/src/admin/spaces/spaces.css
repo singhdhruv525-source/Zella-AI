@@ -214,3 +214,44 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
   .sp-brail-tab { width: auto; white-space: nowrap; }
   .sp-brail-tab.is-on { box-shadow: inset 0 -3px 0 var(--zella-primary); }
 }
+
+/* The Verification desk (owner approved the mock-up, 1 Dec 2026, screen 2) */
+.sp-vdesk-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.sp-vdesk-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* not sticky (the review, I3): a tall document would push Verify below the fold; the decision bar stays in view instead */
+.sp-docpanel { position: relative; top: auto; overflow: visible; display: grid; gap: 14px; padding: 16px 20px 20px; }
+.sp-doc-head h2:focus { outline: none; }
+.sp-doc-head h2:focus-visible { outline: 2px solid var(--zella-primary-border); outline-offset: 2px; border-radius: 4px; }
+.sp-doc-head h2 { margin: 6px 0 2px; font-size: 22px; letter-spacing: -0.02em; color: var(--text-primary); }
+.sp-doc-head p { margin: 0; }
+.sp-doc-view { display: grid; place-items: center; min-height: 220px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface-alt); }
+.sp-doc-view img { max-width: 100%; max-height: 520px; border-radius: 8px; }
+.sp-doc-checks { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.sp-doc-checks legend { margin-bottom: 4px; font-weight: 600; color: var(--text-primary); }
+.sp-doc-checks label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.sp-doc-checks input { width: 20px; height: 20px; }
+.sp-doc-decide { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 -1px 0 var(--border-subtle); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bg-surface-alt); }
+.sp-doc-buttons { display: flex; gap: 8px; }
+.owner-secondary-button.sp-quiet-danger { color: var(--status-danger); border-color: var(--status-danger-bg); }
+.sp-doc-done { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sp-doc-done p { margin: 0; width: 100%; color: var(--text-primary); }
+
+/* guarded changes (owner decisions R1, R2, D2, E4): requests for a second person, live switches, message only, AI
+   model choices. Theme tokens only (UX-13); every state has its word (UX-14); rows wrap at 360 px (UX-21). */
+.sp-requests, .sp-switches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sp-request, .sp-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px;
+  border-radius: 12px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
+.sp-request-text, .sp-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; color: var(--text-primary); }
+.sp-request-text span, .sp-switch-text span { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* a long business name with no spaces wraps in its row too (review 6182355085) */
+.sp-switch-text strong, .sp-request-text strong { overflow-wrap: anywhere; }
+.sp-request-side, .sp-switch-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sp-request-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-request-side .owner-secondary-button, .sp-switch-side .owner-secondary-button { min-height: 44px; }
+.sp-guard-form { display: flex; flex-direction: column; gap: 10px; }
+.sp-guard-word input { font-family: var(--zella-font-mono); letter-spacing: 0.08em; }
+.sp-section-title { margin: 16px 0 8px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.sp-inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.sp-inline-form .owner-field { flex: 1 1 220px; min-width: 0; }
+/* the quiet Locations hint ("1 of 3"): not a warning (business/locations.js railHint) */
+.sp-brail-tab em.is-quiet { color: var(--zella-text-secondary); }

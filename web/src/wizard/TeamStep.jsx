@@ -4,7 +4,7 @@ import { EmailField, PhoneField } from "../formFields";
 import { Icon } from "../BusinessUI";
 import { Badge, Field, Section, Toggle } from "./fields";
 import { REPORT_HOURS, REPORT_ROLES } from "./options";
-import { termFor } from "./setupData";
+import { newMemberKey, termFor } from "./setupData";
 
 export function TeamStep({ value, onChange, config, terminology, showErrors }) {
   const staffWord = termFor(terminology, "staff");
@@ -20,7 +20,7 @@ export function TeamStep({ value, onChange, config, terminology, showErrors }) {
         <div className="wiz-empty wiz-empty-rich">
           <Icon name="groups" />
           <strong>No {plural.toLowerCase()} added</strong>
-          <span>You can skip this. Without a team, bookings use the business's opening hours.</span>
+          <span>This step is optional. Without a team, bookings use the business's opening hours.</span>
         </div>
       )}
       <div className="wiz-list">
@@ -28,14 +28,14 @@ export function TeamStep({ value, onChange, config, terminology, showErrors }) {
           <div className="wiz-list-item" key={m.id || `new-${i}`}>
             <div className="owner-form-grid">
               <Field label="Name" required><input value={m.name} onChange={(e) => set(i, { name: e.target.value })} /></Field>
-              <Field label="Role"><input value={m.title} placeholder={`e.g. ${staffWord}`} onChange={(e) => set(i, { title: e.target.value })} /></Field>
+              <Field label="Role"><input value={m.title} placeholder={`For example, ${staffWord}`} onChange={(e) => set(i, { title: e.target.value })} /></Field>
               <Field label="Phone" bare><PhoneField value={m.phone} onChange={(phone) => set(i, { phone })} showErrors={showErrors} label={`${m.name || "Team member"} phone`} /></Field>
               <Field label="Email" bare><EmailField label={`${m.name || "Team member"} email`} value={m.email} onChange={(email) => set(i, { email })} showErrors={showErrors} placeholder="name@business.com" /></Field>
             </div>
             <button type="button" className="wiz-link-danger" onClick={() => onChange(value.filter((_, n) => n !== i))}>Remove</button>
           </div>
         ))}
-        <button type="button" className="owner-secondary-button" disabled={value.length >= 50} onClick={() => { if (value.length < 50) onChange([...value, { id: "", name: "", title: "", phone: "", email: "" }]); }}>
+        <button type="button" className="owner-secondary-button" disabled={value.length >= 50} onClick={() => { if (value.length < 50) onChange([...value, { id: "", key: newMemberKey(), name: "", title: "", phone: "", email: "" }]); }}>
           <Icon name="add" size="sm" />Add {staffWord.toLowerCase()}
         </button>
       </div>
