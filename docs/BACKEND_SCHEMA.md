@@ -13,12 +13,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 232 |
-| Tables with row security on | 232 of 232 |
+| Tables (schema `public`) | 231 |
+| Tables with row security on | 231 of 231 |
 | Row security policies | 357 |
-| Columns | 2636 |
+| Columns | 2634 |
 | Views | 1 |
-| Functions | 1269 (1175 security definer, 30 callable by `anon`) |
+| Functions | 1267 (1173 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -61,7 +61,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 
 ## Contents
 
-- [Tenancy, people and access](#tenancy-people-and-access): `businesses`, `business_members`, `business_invitations`, `profiles`, `staff_members`, `staff_handovers`, `time_off_requests`, `platform_admins`, `platform_role_permissions`, `sensitive_approvals`, `legal_documents`, `legal_acceptances`, `audit_logs`, `zella_function_archive`, `zella_migration_values`, `platform_report_runs`, `zella_text_archive`, `rate_limits`, `zella_migration_settings`, `oauth_states`, `platform_access_requests`, `platform_partner`, `live_switch_catalog`, `live_switch_requests`, `live_switch_approvals`, `live_switch_stop_asks`, `admin_mfa_permits`
+- [Tenancy, people and access](#tenancy-people-and-access): `businesses`, `business_members`, `business_invitations`, `profiles`, `staff_members`, `staff_handovers`, `time_off_requests`, `platform_admins`, `platform_role_permissions`, `sensitive_approvals`, `legal_documents`, `legal_acceptances`, `audit_logs`, `zella_function_archive`, `zella_migration_values`, `platform_report_runs`, `zella_text_archive`, `rate_limits`, `zella_migration_settings`, `oauth_states`, `platform_access_requests`, `platform_partner`, `live_switch_catalog`, `live_switch_requests`, `live_switch_approvals`, `live_switch_stop_asks`
 - [Business setup and industry configuration](#business-setup-and-industry-configuration): `industries`, `industry_configurations`, `industry_modules`, `business_modules`, `business_capabilities`, `industry_crm_presets`, `industry_automation_presets`, `industry_automation_defaults`, `industry_automation_runs`, `industry_message_policy`, `business_hours`, `business_closures`, `business_languages`, `business_voice`, `business_phone_numbers`, `business_verification_documents`, `provisioning_steps`, `business_export_jobs`, `business_export_tables`, `business_export_rows`, `business_document_cleanup`, `activation_tests`, `owner_onboarding`, `owner_onboarding_steps`, `owner_onboarding_sections`, `identity_verification_events`, `config_migration_snapshots`, `zella_milestones`, `platform_settings`, `business_usage_preferences`
 - [Customers and CRM](#customers-and-crm): `customers`, `customer_pending_changes`, `customer_relationships`, `customer_requests`, `customer_consents`, `contact_consents`, `duplicate_reviews`, `crm_tasks`, `crm_record_types`, `crm_records`, `crm_record_events`, `crm_record_files`, `crm_record_secrets`, `record_workflow_presets`, `record_approvals`, `record_milestones`, `record_inspections`, `record_exceptions`, `record_credits`, `quotes`, `customer_charges`, `customer_charge_payments`, `data_rights_requests`
 - [Leads](#leads): `lead_rules`, `lead_questions`, `lead_submissions`, `website_forms`, `website_sources`, `website_pages`, `google_lead_keys`, `google_lead_events`, `assignment_rules`
@@ -607,19 +607,6 @@ An admin's ask to switch something off, for the owner or the partner (server onl
 
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-
-### `admin_mfa_permits`
-
-A short lived permit to verify an admin's additional authenticator, written after a fresh code from an existing one and used up on verification (server only).
-
-| Column | Type | Required | Default |
-|---|---|---|---|
-| `factor_id` | uuid | yes |  |
-| `expires_at` | timestamp with time zone | yes |  |
-
-- Primary key: `factor_id`.
-- `factor_id` → `auth.mfa_factors` (on delete cascade).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
 ## Business setup and industry configuration
@@ -5577,7 +5564,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_add_lead_note(p_customer_id uuid, p_note text)` | boolean | yes | signed in |
 | `zella_add_record_note(p_id uuid, p_note text)` | boolean | yes | signed in |
 
-### `zella_admin_*` (84)
+### `zella_admin_*` (83)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -5625,7 +5612,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_messaging_compliance()` | jsonb | yes | signed in |
 | `zella_admin_messaging_overview(p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_admin_mfa_added_trg()` | trigger | yes | server only |
-| `zella_admin_mfa_guard_trg()` | trigger | yes | server only |
 | `zella_admin_number_release(p_id uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_numbers(p_q text, p_status text, p_business uuid, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
 | `zella_admin_onboarding_change_done(p_business_id uuid, p_section text, p_note text)` | jsonb | yes | signed in |
@@ -7184,7 +7170,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (202)
+### Smaller groups and older helpers (201)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7203,7 +7189,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_arrival_window(p_business_id uuid)` | integer | yes | server only |
 | `zella_asset_type_keys()` | text[] |  | server only |
 | `zella_assign_lead(p_customer_id uuid, p_user_id uuid)` | boolean | yes | signed in |
-| `zella_authorize_admin_mfa_add(p_user_id uuid, p_factor_id uuid, p_expires_at timestamp with time zone)` | boolean | yes | server only |
 | `zella_automation_bulk_mark_trg()` | trigger |  | server only |
 | `zella_automation_readiness()` | jsonb | yes | signed in |
 | `zella_automations_admin_pause_guard()` | trigger |  | server only |
