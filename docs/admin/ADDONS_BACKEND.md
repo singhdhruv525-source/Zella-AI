@@ -217,7 +217,7 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 ## 5. Tests
 
 - `tests/business_addons/run.sh` (isolated database `zella_addbe` from `tests/lib/build_live.sh`, then the plans page
-  pricing and closed plan limits files): 115 checks. Apply, re-apply, exact rollback (a failed fingerprint never matches),
+  pricing and closed plan limits files): 118 checks. Apply, re-apply, exact rollback (a failed fingerprint never matches),
   rollback refusal with data, an add-on committed during the rollback blocks it, drift; row security and
   grants; roles (non admin, business owner, staff, another business's owner, view only, no two step sign in); every
   rule above per plan; quote math (10% applies, 15% waits, 33.33% rounds half up, yearly plan, packs one-off; with the

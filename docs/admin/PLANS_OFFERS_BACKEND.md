@@ -30,6 +30,9 @@ Apply order: `zella_admin_plans_page` → `zella_pricing_v11` → `zella_offers_
   approves their own request, the owner included (`SECOND_PERSON_REQUIRED`): the owner's own request waits for another
   approver. An offer made or approved by an approver other than the person claiming needs no approval per claim.
   100% and "forever" always wait; a 100% offer must have an end; "forever" is refused while the setting is off.
+- A plan version saved before `zella_plan_catalog_lock.sql` (no request fingerprint) and retried after it with the same
+  key answers `duplicate` when the request matches it (tier, interval, values) and `IDEMPOTENCY_CONFLICT` otherwise, even
+  for a retired base or pro tier.
 - A Custom price is a request too: `zella_admin_plan_save` with tier `custom` answers `{ result: "pending_approval",
   request_id, status: "pending" }` and saves nothing; an approver other than the requester approves it
   (`custom_plan_decide`), which saves the plan version (made by the requester, approver recorded).
