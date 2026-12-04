@@ -536,7 +536,7 @@ most often needed:
   48 hours or 7 days; can the owner cancel an admin's bill; email, in app or both; amount as quoted if paid later),
   D-75 (contacts limit refuses only manual adds and imports, never calls; calendar allowance needs a v12 price list
   draft; the industry-to-pack seed list).
-- **Round 4 (owner, 4 Dec 2026):** no 12-month price hold; a new add-on price applies from the next month after 30
+- **Round 4 (owner, 4 Dec 2026):** no 12-month price hold (for plans, reversed in round 6 below); a new add-on price applies from the next month after 30
   days' notice, existing businesses told 30 days before (notice email behind its live switch; closes D-47). A failed
   renewal of an add-on already on pauses only that add-on at once; calls and the plan keep working; it is back on when a
   payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks
@@ -547,6 +547,13 @@ most often needed:
   that phase opens, is for all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal
   review. Self sign-up never starts a trial on its own. App sign-in: email and password plus Sign in with Apple and
   Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
+- **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
+  30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
+  only for the Zella Voice owner and the partner, never delegated approvers (closes D-72); the plan step on
+  `claude/plan-step-ui` shows them to `zella_can_approve` and must change (backend follow-up). The app is built with
+  React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
+  Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
+  only, suspension) and P1; still open (D-63), being clarified.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

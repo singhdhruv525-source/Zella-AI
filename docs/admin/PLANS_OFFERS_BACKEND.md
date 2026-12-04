@@ -195,7 +195,7 @@ superseded_at, notices: { scheduled, cancelled } }] }`, newest first.
 | rpc `zella_admin_plan_save` (PlanStep) | billing.manage | as before; Core, Nova, Apex need only tier, interval, languages, trial | adds `catalog_version`; `estimate` only for the owner; Custom: `pending_approval` with `request_id` (no plan version yet: not "saved"). A retry with the same key and the same request answers `duplicate` even after a new price list is current; a different request with that key is `IDEMPOTENCY_CONFLICT` |
 
 `move_all` writes a price change notice per business whose locked price differs (effective after the 12 month hold and
-at least 30 days later; the owner dropped the 12 month hold on 4 Dec 2026, D-47, so this rule must change). Records only: no plan changes and nothing is sent yet (that job and the emails are later,
+at least 30 days later; the owner decided on 4 Dec 2026, D-47, that the hold applies to plan prices only, so add-on prices need only the 30 days and this rule must change for them). Records only: no plan changes and nothing is sent yet (that job and the emails are later,
 behind their own switch).
 
 Owner only, unchanged by R1: editing, publishing, scheduling and restoring the price list (O5), changing the settings

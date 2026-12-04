@@ -420,7 +420,8 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 
 Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 and REQ-MOB-13 to 17). The app is published in the United States only (REQ-MOB-16). **Status: planned, not
 built.** The screens will be designed with the UXKIN plugin, using the owner's Stitch file as the reference for layout and
-flow. The look is decided later (D-58), and how the app is built is D-59.
+flow. The look (D-58) is decided with the owner before app work starts. The app is built with React Native, one shared
+codebase (owner, 4 Dec 2026, D-59 closed).
 
 | Part | What the person does | Status |
 |---|---|---|
@@ -794,8 +795,10 @@ says "Plus applicable sales tax". Every discount (Custom included) needs the own
 give a trial: any plan, 5 days with 20 minutes, 5 texts and 5 emails, a card on the setup link, charged when it ends
 unless cancelled. Refunds: within 24 hours of payment for the plan fee, the setup fee and unused packs too if no work has
 started; usage is never refunded. Cost and profit are shown only to the owner and the partner. **Still open:** when
-answering pauses after a failed payment (5 days in the architecture, 10 in the price list; D-63). **Decided later on 4 Dec 2026:** no
-12-month price hold, a new add-on price applies from the next month after 30 days' notice; fair use over 3 times the
+answering pauses after a failed payment (5 days in the architecture, 10 in the price list; D-63). The owner's answer so far is
+"immediately", which conflicts with the published grace policy (`BIL-6`); being clarified. **Decided later on 4 Dec
+2026:** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after 30 days' notice at any
+time, no hold; costs and profit are shown only to the owner and the partner, never to delegated approvers; fair use over 3 times the
 plan minutes two months in a row means the owner reviews and talks to the business, nothing is cut off; the lowest
 margin is 55%, the target 60%, below 55% needs the owner's approval. **Also 4 Dec 2026:** the longest call is 10 minutes; cancelling keeps service to the end
 of the paid period with no refund for the rest; data is deleted 30 days after cancelling, after an export offer.
@@ -892,7 +895,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 
 | Item | Waiting on |
 |---|---|
-| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look), D-59 (how it is built), D-61 (store accounts). D-60 and D-62 decided 4 Dec 2026: email and password plus Apple and Google; all 28 industries may sign up (the regulated six after their legal review, `BIZ-8`); no automatic trial; documents reviewed by hand first |
+| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look) and D-61 (store accounts); D-59 decided 4 Dec 2026: React Native, one shared codebase. D-60 and D-62 decided 4 Dec 2026: email and password plus Apple and Google; all 28 industries may sign up (the regulated six after their legal review, `BIZ-8`); no automatic trial; documents reviewed by hand first |
 | Plan and pricing step: pick Core, Nova or Apex, Custom by request (owner, 4 Dec 2026) | Built on `claude/plan-step-ui` (PR #227, with `sql/zella_plan_step_guard.sql`), not merged or applied; main's step is locked and still asks for typed values |
 | Failed payment: when answering pauses (5 days in the architecture, 10 in the price list) | Owner (D-63) |
 | Owner changes plan or add-ons in the CRM, prorated upgrades, downgrades next period (owner, 4 Dec 2026) | Build, after the plan step |

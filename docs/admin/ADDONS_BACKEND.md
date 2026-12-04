@@ -242,7 +242,7 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 
 ## 6. Follow-ups
 
-1. Charging add-ons (Stripe items) and turning automation packs on by add-on are not built. The 12 month price hold (O5) was dropped by the owner on 4 Dec 2026 (D-47): a new add-on price applies from the next month after 30 days' notice.
+1. Charging add-ons (Stripe items) and turning automation packs on by add-on are not built. The 12 month price hold (O5) applies to plan prices only (owner, 4 Dec 2026, D-47): a new add-on price applies from the next month after 30 days' notice, with no hold.
 2. Upgrade timing on a live business: included add-ons stop at the period end, matching "the new plan applies from the
    next billing date". **Changed by the owner on 4 Dec 2026:** an add-on the new plan includes is credited at once for its
    unused part on the same prorated upgrade charge (`docs/ARCHITECTURE.md` §17.3); not built yet. Also decided that day,
