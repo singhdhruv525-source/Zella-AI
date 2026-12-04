@@ -56,7 +56,9 @@
 -- email_fixes makes it (99a227f5…) and zella_stripe_on_customer_subscription_updated as location_number_billing makes it
 -- (2fb9b506…), keeping every change of theirs; production's versions are refused first ("apply ... first"). Then
 -- sql/zella_rollover_minutes_cap.sql and sql/zella_pack_90_days.sql (docs/admin/DEPLOY_ORDER.md;
--- tests/billing_migration_order/run.sh). Takes the billing chain lock first, as every file of the chain does.
+-- tests/billing_migration_order/run.sh). Takes the billing chain lock first, as every file of the chain does. After its
+-- rollback kept paid-extra history (sql/zella_extra_line_money_rules.sql's handler left at 3e960066…), applying it again
+-- puts both changes back (e6430626…) and restores both archives exactly (owner ruling, 4 Dec 2026).
 begin;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
@@ -658,9 +660,36 @@ $r$;
   n1 constant text := $r$  perform public.zella_stripe_cancel_check(e, o);   -- the owner's latest cancel choice against Stripe's
   perform public.zella_stripe_autopay_check(e, o);   -- the owner's latest Auto pay choice against Stripe's
 $r$;
+  v_csu constant text := 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)';
+  p0 constant text := $r$'days_until_due', (o ->> 'days_until_due')::int, 'stripe_item', v_plan ->> 'id',$r$;
+  d0 text; v_made text;
 begin
   d := pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure);
   if md5(d) = '9042c946437586ef1d83865854cb3221' then return; end if;
+  -- sql/zella_extra_line_money_rules.sql's handler on this file's (e6430626…) already holds both changes: a re-run changes nothing
+  if md5(d) = 'e64306267ea6a37c57961973e2575d95' then return; end if;
+  -- the way back (owner ruling, 4 Dec 2026): after this file's rollback took only its own changes out while extra lines kept
+  -- their history, the handler is zella_extra_line_money_rules.sql's own version (3e960066…) and that file's archive holds
+  -- location_number_billing's (2fb9b506…). Both changes go back in (to e6430626…), each archive holds what it held before,
+  -- and no row is touched (DB-4, NN-10).
+  if md5(d) = '3e960066d55e1f48c43fab6edc3e5a98' then
+    select definition into d0 from public.zella_function_archive
+     where migration = 'zella_extra_line_money_rules' and signature = v_csu and definition_md5 = '2fb9b5068310359f6e63b2188a26b961';
+    if d0 is null then raise exception 'VERSION_MISMATCH: % is zella_extra_line_money_rules.sql''s without its archived starting version', v_csu; end if;
+    if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 or (length(d) - length(replace(d, n1, ''))) / length(n1) <> 0
+       or (length(d) - length(replace(d, o0, ''))) / length(o0) <> 1 then
+      raise exception 'VERSION_MISMATCH: the text to change is not there exactly once';
+    end if;
+    v_made := replace(replace(d0, o0, n0), o1, n1);   -- this file's version on location_number_billing's, as the archive held it
+    if md5(v_made) <> '9042c946437586ef1d83865854cb3221' then raise exception 'VERSION_MISMATCH: % is not this file''s version on the archived one', v_csu; end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_stripe_owner_pay', v_csu, d0, md5(d0)) on conflict (migration, signature) do nothing;
+    update public.zella_function_archive set definition = v_made, definition_md5 = md5(v_made)
+     where migration = 'zella_extra_line_money_rules' and signature = v_csu;
+    execute replace(replace(d, o0, p0), o1, n1);
+    if md5(pg_get_functiondef(v_csu::regprocedure)) <> 'e64306267ea6a37c57961973e2575d95' then raise exception 'VERSION_MISMATCH: the changed event handler is not the expected version'; end if;
+    return;
+  end if;
   if md5(d) <> '2fb9b5068310359f6e63b2188a26b961' then raise exception 'VERSION_MISMATCH: public.zella_stripe_on_customer_subscription_updated is not a version this file was written for (apply sql/zella_location_number_billing.sql first)'; end if;
   if (length(d) - length(replace(d, o0, ''))) / length(o0) <> 1 then raise exception 'VERSION_MISMATCH: the text to change is not there exactly once'; end if;
   if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 then raise exception 'VERSION_MISMATCH: the text to change is not there exactly once'; end if;

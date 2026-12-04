@@ -45,6 +45,11 @@ begin
   -- is this file's own version on location_number_billing's (3e960066…), and the archive holds that starting version
   if md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = '3e960066d55e1f48c43fab6edc3e5a98' then
     known := jsonb_set(known, '{"public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)"}', '["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"]');
+  -- a retry after that path already ran (owner-pay rolled back, this rollback done, its archive gone): the handler is
+  -- location_number_billing's again, which is where this rollback leaves it, so nothing changes (safe to run twice)
+  elsif md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = '2fb9b5068310359f6e63b2188a26b961'
+        and not exists (select 1 from public.zella_function_archive where migration = 'zella_extra_line_money_rules') then
+    known := jsonb_set(known, '{"public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)"}', '["2fb9b5068310359f6e63b2188a26b961", "restored"]');
   end if;
   -- check everything first, so a refusal changes nothing
   for s in select jsonb_object_keys(known) loop
