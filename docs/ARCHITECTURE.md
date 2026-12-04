@@ -2115,6 +2115,67 @@ a retry never undoes a newer change); it never
 applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
 purchase and never rolls over (P9, D-42); only the plan's own minutes roll over (REQ-BIL-19).
 
+**Add-ons (Add-ons price list v3, 1 Dec 2026; built as catalog rows, not applied).** Three kinds: automation add-ons,
+service add-ons and usage packs. Rules: no setup fee on any add-on; one price on every plan; packs and most automations
+start at once, everything else within 1 business day; billed with the plan, the first month prorated to the days left;
+stop any time, running to the end of the month; an add-on the new plan includes stops being charged on upgrade; the
+monthly spend cap covers add-ons and usage, with alerts at 80% and 100%.
+
+*Automation add-ons* (the 44 automations: 9 Essentials on every plan; Follow-up Plus, Win-back and recall, Membership and
+package packs; 3 industry packs (Events, Restaurants and walk-ins, Education and tours) included when it is the business's
+own industry; AI call-back on Apex and Custom only, never sold as an add-on):
+
+| Add-on | Core | Nova | Apex |
+|---|---|---|---|
+| Follow-up Plus pack (6) | $19/month | included | included |
+| Win-back and recall pack (7) | $29/month | included | included |
+| Membership and package pack (6) | $19/month | included | included |
+| Extra industry pack (5) | $19/month | $19/month | included |
+| Single automation from a pack | $7/month | $7/month | included |
+| Extra custom workflow | not available | not available | $49/month (5 included) |
+
+Core can add up to 2 packs or up to 4 single automations. Every automation can be switched on or off and its wording
+changed in the dashboard.
+
+*Service add-ons* (one monthly price, no setup fee; "included" means the plan has it):
+
+| Service | Core | Nova | Apex |
+|---|---|---|---|
+| Call recordings and transcripts | $19/month | included, 30 days | included, 90 days |
+| Longer recording storage (1 year) | not available | $15/month | $15/month |
+| Call intelligence (lead score, reason, mood, topics) | $25/month | $25/month | included |
+| Auto knowledge refresh (weekly website re-read) | $15/month | $15/month | included |
+| Custom brand voice (with consent) | not available | $39/month | $39/month |
+| Extra call line (one more call at the same time) | $25/month (up to 2) | $25/month (up to 5) | $25/month (up to 10) |
+| Advanced spam protection | $9/month | included | included |
+| Website and Google leads | $19/month | included | included |
+| Facebook and Instagram leads | $39/month | $39/month | included |
+| Inbound email assistant (up to 1,000 emails/month) | $39/month | $39/month | included |
+| Online store connection | $29/month | $29/month | included |
+| Extra phone number | $15/month (up to 2) | $15/month (up to 5) | $15/month (up to 10) |
+| Toll-free number | $19/month | $19/month | $19/month |
+| Keep the existing number | free | free | free |
+| Extra location (own number, hours, greeting, staff) | not available | $39/month (up to 2) | $39/month (no limit) |
+| Extra user | $15/month (up to 3) | $15/month (up to 10) | included |
+| Extra synced calendar | $9/month (up to 3) | $9/month (up to 10) | included |
+| Extra CRM contacts (10,000) | $25/month (up to 10,000 more) | $25/month (up to 40,000 more) | $25/month (up to 100,000 more) |
+| Daily owner summary | $15/month | included | included |
+| Detailed reports | $29/month | included | included |
+| Extra connector | not available | $49/month | $49/month |
+| Custom integration (two-way sync) | not available | not available | $149/month |
+
+*Only by upgrading* (never sold as add-ons): pipeline stages, tasks, team roles and approvals, suggested reply drafts and
+chat support (Nova); AI call-back to new leads, calls routed by location, reports for each location, webhooks and API access,
+priority support with a named manager (Apex).
+
+*Usage packs* (the pack table above; same price on every plan, each lasts 90 days, never rolls over; Core up to 2 minute packs a
+month): add the automation runs pack, 1,000 runs for $35. Usage is counted in this order: rolled-over minutes, this
+month's plan, packs (oldest first), then overage up to the spend cap. Auto top-up can buy a chosen pack at 100% and still
+respects the spend cap.
+
+*When to suggest a bigger plan:* a Core business whose add-ons pass about $100 a month is offered Nova; a Nova business
+past about $200 a month is offered Apex; 10 or more users can ask for Custom.
+
 **Paying for a paid extra location or number (AA24; owner's payment notes, 2 Dec 2026; built, not applied,
 `sql/zella_location_number_billing.sql`).** An extra location ($39 a month, $20 on Custom) and an extra number ($15 a
 month; a location's own number is included, LO2) are their own lines ("Extra location", "Extra number") on the
