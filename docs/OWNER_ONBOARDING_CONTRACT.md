@@ -212,6 +212,9 @@ Read only. The whole journey for one business, with what every screen needs. Err
 ```
 
 Notes:
+- The `plan.current` example shows the built per-business plan (tier `base`). After `sql/zella_pricing_v11.sql` the tier
+  is `core`, `nova`, `apex` or `custom` with the price list's values (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.0),
+  and `trial_enabled` is on only when the Zella Voice owner or the partner turned a trial on.
 - `details.sections[].data` is the server's snapshot of what Zella Voice entered. `null` values mean "not set".
   Team phone and email are shown to the owner of the business only.
 - `identity.status`: `needed` (a required document is missing: upload it), `checking` (waiting for Zella Voice or
