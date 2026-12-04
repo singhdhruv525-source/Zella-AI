@@ -57,6 +57,9 @@ Voice). Buttons are pills in the Zella Voice look and 8px in Classic. Shadows st
 in every look (see "Admin pages polish"): `--zella-radius-panel` 16, `--zella-radius-card` 12, `--zella-radius-note` 8
 and `--zella-radius-nested` 4.
 
+Touch targets on phones (UX-19): `--zella-tap-min` 44px for every control and `--zella-tap-primary` 48px for the one
+primary action of a phone sheet.
+
 ## Buttons
 
 | Kind | Class | Use |
@@ -650,6 +653,27 @@ stylesheet changes, so tablets and desktops look exactly as before.
 Motion: one curve, `cubic-bezier(0.22, 1, 0.36, 1)`; panel 280ms, sheets 300ms, backdrop 200ms, a press of 150ms on
 every tap (rows, tabs and buttons darken slightly and scale to 98%). Reduced motion turns every slide off. Phones on
 the web can't vibrate, so there are no haptics.
+
+### Call card on a phone (owner, 4 Dec 2026; D-82)
+
+Every phone design decision starts from real app references in UXKIN (owner decision D-82). The call card
+(`web/src/BusinessCalls.jsx`, words in `web/src/callCard.js`, styles under "Call card" in `web/src/BusinessApp.css`)
+learnt these patterns, not any product's look or words: Airbnb's "View trip details" (an alert card at the top with a
+short next step, a label over value details list, a sheet with one full width primary button at its bottom), Around's
+"Make a call" (the call's actions within thumb reach at the bottom) and Coinbase's error screen (say what happened, that
+nothing changed, and Try again).
+
+- **Why it was handed over:** the first thing in the card, in the danger banner. An emergency says "Emergency reported"
+  on its own line and "Call the caller back now and make sure they are safe." Other reasons read from one label map
+  (`ESCALATION_REASON_WORDS`, BRD-4), after "Needs a person." A reason code is never shown (UX-10): an unknown code
+  says "The AI receptionist handed this call over."; a reason a person chose is shown as written.
+- **Facts:** a label over value list: Result, Handled by, Length, Outcome (the calls table uses the same labels).
+- **Actions:** under 640 wide (the breakpoint the shared sheets use) Call back is the sheet's one primary button,
+  full width and 48px, pinned to its bottom (`.pn-sheet-foot`, above the home area). Create lead (or Open profile),
+  Schedule callback and Mark followed up stay in the card, two to a row, 44px tall. From 640 wide up nothing moves.
+- **Settings, emergency check:** when the server can't say how emergencies are handled, the receptionist editor shows
+  the warning banner: what happened, "Nothing was changed.", and Try again, which asks the server again ("Checking…"
+  while it waits, "Tried again just now." if it still can't).
 
 ## CRM look (owner approved, 25 Nov 2026)
 
