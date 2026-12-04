@@ -130,7 +130,7 @@ erDiagram
 
 | Table | New or existing | Purpose | Key rules |
 |---|---|---|---|
-| `business_plans` | new (built, step 2, not applied) | The business's own plan, **versioned**: tier label (Base or Pro), interval, price, setup fee, allowances, languages, caps, trial on/off; every value entered per business, no presets | append a new version per change, never edit; `effective_from`; integer cents |
+| `business_plans` | new (built, step 2, not applied) | The business's own plan, **versioned**: tier label (Base or Pro), interval, price, setup fee, allowances, languages, caps, trial on/off; every value entered per business, no presets. **Changed by the owner on 4 Dec 2026** (`docs/ARCHITECTURE.md` REQ-BIL-01): a version is now a ready plan (Core, Nova or Apex, values from the price list) or an approved Custom plan; the owner changes it from the CRM, upgrades prorated at once, downgrades next period | append a new version per change, never edit; `effective_from`; integer cents |
 | `plans` | existing | stays for compatibility; prices move to integer cents (`BIL-7`) | its "anyone can view active plans" policy must not expose per-business prices |
 | `subscriptions` | existing | state machine (§7) | one per business (existing unique key); state changes only through functions |
 | `invoices`, `invoice_lines` | new | what was charged and why: plan, setup fee, pack, overage, proration, credit, tax | immutable once `issued`; corrections are credit notes |
@@ -267,7 +267,7 @@ sequenceDiagram
   participant WH as billing-webhook
   participant WK as billing-worker
 
-  ZO->>ADM: Plan & pricing step: label Base or Pro, price, setup fee, caps, trial on/off
+  ZO->>ADM: Plan & pricing step: pick Core, Nova or Apex (price list) or request Custom (owner, 4 Dec 2026); trial on/off
   ADM->>DB: margin and limit checks (REQ-BIL-55, 56) → warnings acknowledged with a reason
   ZO->>ADM: review screen → confirm (REQ-BIL-57)
   ADM->>DB: zella_admin_plan_save (audited) → business_plans v1

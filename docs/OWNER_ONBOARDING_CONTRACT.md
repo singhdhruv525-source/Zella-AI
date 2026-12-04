@@ -77,7 +77,7 @@ The state carries them in `rules`, so the screens can show the right words. Each
 | Key | Value now | Meaning |
 |---|---|---|
 | `identity_provider` | `"none"` | manual upload: the owner's documents are checked by Zella Voice in Verification. Later `"persona"`. |
-| `plan_choice` | `"accept_only"` | the owner sees the plan Zella Voice set and accepts it; no switching |
+| `plan_choice` | `"accept_only"` | the owner sees the plan Zella Voice set and accepts it; no switching during onboarding. **Owner, 4 Dec 2026:** this stays for a business the team created (the plan was picked at Create Business). Changing plan afterwards happens in the CRM (`docs/ARCHITECTURE.md` REQ-BIL-01), and a self signed-up owner chooses the plan during sign-up (REQ-LC-03); that choice is not built yet |
 | `first_payment` | `"pay_before_live"` | a confirmed payment is needed before the receptionist goes live. With the payment gate (lane F), it is `"not_until_payments_live"` while payments aren't live: no payment is needed then (the owner's decision of 16 Nov 2026). The other value, `"trial_with_card"`, is not built |
 | `failed_check` | `"retry_then_review"` | after a failed check the owner can try again; after `identity_attempts` failures it goes to manual review |
 | `identity_attempts` | `2` | failed checks allowed before manual review |
