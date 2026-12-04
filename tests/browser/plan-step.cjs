@@ -48,7 +48,7 @@ const OPTIONS = {
   ],
   custom: { needs_approval: true, from: { monthly_price_cents: 249900, yearly_price_cents: 2499000, setup_fee_cents: 199900 },
     defaults: { minutes: 3000, texts: 2000, emails: 8000, team_seats: 1000, phone_numbers: 4, locations: 4 },
-    eligibility: { min_users: 10, min_locations: 4, min_minutes: 3000, rule: "(min_users and min_locations) or min_minutes" } },
+    eligibility: { min_users: 10, min_locations: 4, min_minutes: 3000, rule: "min_users and (min_locations or min_minutes)" } },
 };
 const NEW_LIST = { ...OPTIONS, catalog_version: "v12", plans: OPTIONS.plans.map((p) => (p.tier === "nova"
   ? { ...p, monthly: { ...p.monthly, price_cents: 52900 }, yearly: { ...p.yearly, price_cents: 529000 } } : p)) };
@@ -103,7 +103,7 @@ function evaluate(values) {
   // owner decision, 4 Dec 2026: the minimum is the business's real size, not the allowances
   // the server counts the greater of the stated size and today's real count (users 8 here)
   const size = { users: Math.max(values.business_users ?? 0, 8), locations: values.business_locations, minutes_per_month: values.business_minutes_per_month };
-  const below = custom && !((size.users >= 10 && size.locations >= 4) || size.minutes_per_month >= 3000);
+  const below = custom && !(size.users >= 10 && (size.locations >= 4 || size.minutes_per_month >= 3000));
   const warnings = below ? [{ code: "custom_below_minimum", level: "caution", business_size: size, minimum: { min_users: 10, min_locations: 4, min_minutes: 3000 } }] : [];
   if (custom && values.business_id !== "00000000-0000-0000-0000-0000000000b1") return { ok: false, errors: ["business_id"], values, warnings: [] };
   // example margins for the screenshots; the real number is the server's (zella_plan_evaluate)
@@ -320,7 +320,7 @@ async function barChecks(page, label) {
         }
         if (name === "custom") {
           check(`${label}: Custom card shows no price`, !/\$\d/.test(await page.locator(".ps-plans [role=radio]", { hasText: "Custom" }).innerText()));
-          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10\+ users and 4\+ locations, or 3,000\+ minutes\/month\. This business has 8 users, 3 locations and 2,500 minutes\/month\./.test(text) && /\(required\)/.test(text));
+          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10\+ users, with 4\+ locations or 3,000\+ minutes\/month\. This business has 8 users, 3 locations and 2,500 minutes\/month\./.test(text) && /\(required\)/.test(text));
           check(`${label}: nothing due before approval`, /Not sent yet\./.test(text) && /Nothing is due yet/.test(text));
           check(`${label}: Send for approval`, /Send for approval/.test(text));
         }

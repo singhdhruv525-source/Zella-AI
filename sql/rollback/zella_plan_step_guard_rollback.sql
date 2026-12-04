@@ -13,7 +13,7 @@ do $$
 declare s text; d text; a jsonb;
   -- [the version before that file, that file's version]
   known constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "89dbe2d1ec13bfe71014b4d5dff34172"],
+    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "95a74d5aea6bc9c0e36a511cd0388fed"],
     "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "2b19b32b348f84565d7883e55ba891a0"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "378c528d1449a58dc6e4b9249d712835"],
@@ -35,7 +35,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_plan_step_options()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_options()'))) <> 'bc3f16c224b0dfa9d5adf6504d7bcb54' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_options()'))) <> '65a925ddca7477824828e26bec871652' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_step_options changed after zella_plan_step_guard.sql made it';
   end if;
   if to_regprocedure('public.zella_business_actuals(uuid)') is not null

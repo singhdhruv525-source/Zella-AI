@@ -107,7 +107,9 @@ q "insert into public.subscriptions (business_id, status, provider, external_sub
 CORE='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
 NOVA='{"tier":"nova","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
 # Custom: a business of 12 users and 5 locations (meets the minimum); SMALL: 3 users, 1 location, 500 minutes a month
-# (below it); BYMIN: 3,000 minutes a month expected (meets it). The minimum is the business's size, not the allowances.
+# (below it); BYMIN: 2 users, 3,000 minutes a month expected (below it: 10 users are always needed). The minimum is
+# the business's size, not the allowances: at least 10 users AND (4 or more locations OR 3,000 or more minutes a month)
+# (owner, 4 Dec 2026; price list v11).
 CUST='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":300000,"setup_fee_cents":199900,"minutes":5000,"texts":4000,"emails":10000,"team_seats":12,"phone_numbers":2,"locations":5,"business_users":12,"business_locations":5,"business_minutes_per_month":5000,"custom_reason":"Fake: a chain of five clinics"}'
 SMALL='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":500,"texts":1000,"emails":2000,"team_seats":3,"phone_numbers":1,"locations":1,"business_users":3,"business_locations":1,"business_minutes_per_month":500,"custom_reason":"Fake: needs a bespoke contract"}'
 BYMIN='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":1000,"texts":1000,"emails":2000,"team_seats":2,"phone_numbers":1,"locations":1,"business_users":2,"business_locations":1,"business_minutes_per_month":3000,"custom_reason":"Fake: very busy phones"}'
@@ -125,7 +127,8 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G" | jq -r '[.options.plans[0].monthly.price_cents, .options.plans[0].monthly.setup_fee_cents, .options.plans[0].monthly.minutes, .options.plans[1].yearly.price_cents, .options.plans[2].monthly.price_cents] | join(",")')" = "23900,19900,200,499000,109900" ] \
   && ok "prices and limits come from the evaluator (Core 239.00 + 199.00 setup, 200 min; Nova 4,990.00 a year; Apex 1,099.00)" || bad "prices: $(echo "$G" | jq -c '.options.plans[0]')"
 [ "$(echo "$G" | jq -r '[.options.custom.from.monthly_price_cents, .options.custom.from.yearly_price_cents, .options.custom.from.setup_fee_cents, .options.custom.needs_approval, .options.custom.eligibility.min_users, .options.custom.eligibility.min_locations, .options.custom.eligibility.min_minutes] | join(",")')" = "249900,2499000,199900,true,10,4,3000" ] \
-  && ok "Custom: from prices, needs approval, the minimum (10 users and 4 locations, or 3,000 minutes)" || bad "custom options: $(echo "$G" | jq -c .options.custom)"
+  && ok "Custom: from prices, needs approval, the minimum (10 users, with 4 locations or 3,000 minutes)" || bad "custom options: $(echo "$G" | jq -c .options.custom)"
+[ "$(echo "$G" | jq -r '.options.custom.eligibility.rule')" = "min_users and (min_locations or min_minutes)" ] && ok "the minimum's rule reads min_users and (min_locations or min_minutes)" || bad "eligibility rule: $(echo "$G" | jq -r '.options.custom.eligibility.rule')"
 [ "$(echo "$G" | jq -r '.options.custom.defaults.minutes')" = 4000 ] && ok "Custom defaults from the price list" || bad "custom defaults"
 [ "$(echo "$G" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "false,false,false" ] \
   && ok "billing admin: no trial switch, no costs, not an approver" || bad "flags: $(echo "$G" | jq -c '{can_set_trial,costs_visible,can_approve}')"
@@ -201,7 +204,13 @@ RA=$(echo "$CR" | jq -r .request_id)
 [ "$(as 3 "select public.zella_admin_plan_save('$BB', '$SMALL', '{\"custom_below_minimum\": \"no\"}', 'key-smal-0002')")" = CUSTOM_REASON_REQUIRED ] && ok "a reason shorter than 5 characters is no reason" || bad "short reason"
 [ "$(q "select count(*) from custom_plan_requests where business_id = '$BB'")" = 0 ] && ok "nothing saved by the refused requests" || bad "refused request saved"
 [ "$(as 3 "select public.zella_plan_evaluate('$SMALL') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "evaluate warns custom_below_minimum, so the screen asks for the reason" || bad "warning missing"
-[ "$(as 3 "select public.zella_plan_evaluate('$BYMIN') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "3,000 expected minutes a month meets the minimum" || bad "minutes rule"
+[ "$(as 3 "select public.zella_plan_evaluate('$BYMIN') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "3,000 expected minutes a month with 2 users: below the minimum (10 users always needed)" || bad "minutes alone met the minimum"
+# the owner's cases (4 Dec 2026): users AND (locations OR minutes)
+size() { echo "$SMALL" | jq -c ".business_users = $1 | .business_locations = $2 | .business_minutes_per_month = $3"; }
+[ "$(as 3 "select public.zella_plan_evaluate('$(size 12 1 3500)') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "12 users, 1 location, 3,500 minutes: meets the minimum" || bad "12 users and 3,500 minutes refused"
+[ "$(as 3 "select public.zella_plan_evaluate('$(size 5 6 4000)') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "5 users, 6 locations, 4,000 minutes: below the minimum" || bad "5 users met the minimum"
+[ "$(as 3 "select public.zella_plan_evaluate('$(size 10 4 500)') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "10 users and 4 locations: meets the minimum" || bad "10 users and 4 locations refused"
+[ "$(as 3 "select public.zella_plan_evaluate('$(size 10 3 2999)') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "10 users, 3 locations, 2,999 minutes: below the minimum" || bad "edge below met the minimum"
 [ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "12 users and 5 locations meet the minimum" || bad "users rule"
 # the business's size, not the allowances, decides
 BIGALLOW=$(echo "$SMALL" | jq -c '.team_seats = 20 | .locations = 8 | .minutes = 6000')

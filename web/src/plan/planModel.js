@@ -128,10 +128,10 @@ export function yearlyNote(options, tier) {
 // the Billing choice's note: "2 months free" only when it is true of every ready plan
 export const billingNote = (options) => (READY.every((k) => yearlyNote(options, k) === "2 months free") ? "2 months free" : "");
 
-// "For 10+ users and 4+ locations, or 3,000+ minutes/month."
+// "For 10+ users, with 4+ locations or 3,000+ minutes/month." (owner, 4 Dec 2026: users AND (locations OR minutes))
 export function minimumText(e) {
   if (!e || !isInt(e.min_users) || !isInt(e.min_locations) || !isInt(e.min_minutes)) return "";
-  return `For ${count(e.min_users)}+ users and ${count(e.min_locations)}+ locations, or ${count(e.min_minutes)}+ minutes/month.`;
+  return `For ${count(e.min_users)}+ users, with ${count(e.min_locations)}+ locations or ${count(e.min_minutes)}+ minutes/month.`;
 }
 
 // ---------- compare plans ----------
@@ -373,7 +373,7 @@ export function readySavePayload({ tier, interval, languages, trial }, options) 
 export function eligibilityView(e, v) {
   const min = minimumText(e);
   if (!min || !v || ![v.team_seats, v.locations, v.minutes].every(isInt)) return null;
-  const big = (v.team_seats >= e.min_users && v.locations >= e.min_locations) || v.minutes >= e.min_minutes;
+  const big = v.team_seats >= e.min_users && (v.locations >= e.min_locations || v.minutes >= e.min_minutes);
   if (big) return { below: false, text: "" };
   return { below: true, text: belowText(min, v.team_seats, v.locations, v.minutes) };
 }
