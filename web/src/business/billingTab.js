@@ -233,3 +233,24 @@ export function costRows(c, zone) {
   const missing = (Array.isArray(c?.missing_costs) ? c.missing_costs : []).map((k) => COST_NAMES[k] ?? humanize(k));
   return { rows, note: missing.length ? `Not counted until the owner sets their cost: ${missing.join(", ")}.` : "" };
 }
+
+// ---------- the plan box in the band (review of #188) ----------
+// a plan read that failed is said, with a retry; an unknown permission shows nothing (fail closed)
+export function planInfoView(info) {
+  if (!info) return { kind: "loading" };
+  if (info.unavailable) return { kind: "unavailable" };
+  if (info.denied) return { kind: "hidden" };
+  if (info.stripe_managed === true) return { kind: "stripe" };
+  if (info.stripe_managed === false && info.can_edit === true) return { kind: "edit" };
+  return { kind: "hidden" };
+}
+
+// ---------- extras paging: open and closed, each with its own "Show more" (review of #188) ----------
+export function extrasPaging(b) {
+  const part = (x) => {
+    const shown = Array.isArray(x?.items) ? x.items.length : 0;
+    const total = Number(x?.total ?? shown);
+    return { shown, total, more: total > shown };
+  };
+  return { open: part(b?.extras_open), closed: part(b?.extras_closed) };
+}
