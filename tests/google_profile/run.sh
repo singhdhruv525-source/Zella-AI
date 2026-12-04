@@ -239,8 +239,8 @@ has "once its fetch is reported, A's worker no longer gets the token" "$(svc "se
 check "with A's location" "$(q "select string_agg(google_location_id, ',' order by external_id) from public.reviews where external_id in ('ga2', 'ga3', 'ga4')")" "500,500,500"
 check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest('$C', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb) ->> 'reason'")" "not_verified"
 check "nothing came in for C" "$(q "select count(*) from public.reviews where business_id = '$C'")" "1"
-check "the reply approved before the apply now posts to the same profile" \
-  "$(svc "select string_agg((e ->> 'external_id') || ':' || (e ->> 'location_id'), ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga1:500"
+check "the reply approved before the apply now posts to the same profile, naming its business for the worker's token" \
+  "$(svc "select string_agg((e ->> 'external_id') || ':' || (e ->> 'location_id') || ':' || ((e ->> 'business_id') = '$A'), ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga1:500:true"
 svc "select public.zella_review_post_result((select id from public.reviews where external_id = 'ga1'), 200)" > /dev/null
 GA2=$(q "select id from public.reviews where external_id = 'ga2'"); GA3=$(q "select id from public.reviews where external_id = 'ga3'"); GA4=$(q "select id from public.reviews where external_id = 'ga4'")
 check "approving says it will post" "$(as $MA "select public.zella_review_decide('$GA2', 'approve', 'Thanks so much')")" "will_post"
