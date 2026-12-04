@@ -69,11 +69,19 @@
 -- Business members get nothing new.
 -- Version guard (DB-3): each function changed must be the version zella_plan_catalog_lock.sql / zella_plan_discount_rule.sql
 -- left (md5 below) or exactly this file's; the function it makes absent or this file's. Otherwise VERSION_MISMATCH and
--- nothing changes. Safe to run twice (DB-2).
+-- nothing changes. Safe to run twice (DB-2). Runs only at read committed (ISOLATION_REQUIRED) and takes the billing chain
+-- lock (zella_billing_chain) before the version check, so an apply and a rollback that overlap run one after the other.
 -- Verify: tests/plan_step_guard/run.sh. Rollback: sql/rollback/zella_plan_step_guard_rollback.sql (restores every function
 -- and the discount threshold exactly; keeps every request, plan version and discount, DB-4).
 -- Needs the owner's approval before it is applied to production (NN-4). Nothing here calls Stripe or charges anyone.
 begin;
+-- read committed only, so the version check after the lock sees what an earlier apply or rollback committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 create or replace function pg_temp.zella_plan_step_swap(p_sig text, p_md5 text, p_old text, p_new text) returns void
 language plpgsql as $$

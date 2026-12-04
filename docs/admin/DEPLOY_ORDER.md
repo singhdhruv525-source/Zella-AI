@@ -117,7 +117,10 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
     ids), trials by an approver only (`TRIAL_OWNER_ONLY`), every plan-fee discount approved (threshold 0), costs and
     profit for the Zella Voice owner and the partner only (D-72; the owner only until `sql/zella_platform_approvers.sql`
     is applied), and Custom below the minimum only with a written reason (`CUSTOM_REASON_REQUIRED`). If
-    `sql/zella_stripe_plan_guard.sql` was ever applied, run its rollback before step 6.
+    `sql/zella_stripe_plan_guard.sql` was ever applied, run its rollback before step 6. It and its rollback run only at
+    read committed (`ISOLATION_REQUIRED`) and take the billing chain lock
+    (`pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`) first, so an apply and a rollback that overlap
+    run one after the other.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).
 11. Deploy the web app (the plan step reads step 9a's answer; without it the step is read only).

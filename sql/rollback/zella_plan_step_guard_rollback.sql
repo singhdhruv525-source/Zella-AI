@@ -6,10 +6,19 @@
 -- threshold (value and column default) that was in force before. Keeps every plan version, Custom request (with its
 -- reason) and discount approval: nothing is deleted (DB-4); a discount entered meanwhile keeps waiting for its approver.
 -- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the one it replaced, if an archived
--- original is missing, or if the threshold was changed since (it can only be 0 while that file is applied).
+-- original is missing (the discount threshold's too, while that file is applied), or if the threshold's value or column
+-- default was changed since (both can only be 0 while that file is applied). Runs only at read committed
+-- (ISOLATION_REQUIRED) and takes the billing chain lock first (docs/admin/DEPLOY_ORDER.md).
 -- Roll back the web app that reads stripe_managed first: without that answer the plan step is read only. Run before
 -- rolling back sql/zella_pricing_versions.sql and the rest of the Plans and offers chain (newest first). Safe to run twice.
 begin;
+-- read committed only, so the version check after the lock sees what an earlier apply or rollback committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text; a jsonb;
@@ -58,8 +67,18 @@ begin
   end if;
   select definition::jsonb into a from public.zella_function_archive
    where migration = 'zella_plan_step_guard' and signature = 'data:billing_discount_policy.approval_above_bp';
+  -- while that file is applied (a function is its version) the threshold's archive entry must be there: without it the
+  -- functions would go back and the threshold would stay at 0
+  if a is null and exists (select 1 from jsonb_object_keys(known) k
+                            where md5(pg_get_functiondef(k::regprocedure)) = known -> k ->> 1) then
+    raise exception 'ROLLBACK_DRIFT: the archived discount threshold is missing';
+  end if;
   if a is not null and (select approval_above_bp from public.billing_discount_policy where id) <> 0 then
     raise exception 'ROLLBACK_DRIFT: the discount threshold changed after zella_plan_step_guard.sql set it to 0';
+  end if;
+  if a is not null and (select column_default from information_schema.columns where table_schema = 'public'
+                          and table_name = 'billing_discount_policy' and column_name = 'approval_above_bp') is distinct from '0' then
+    raise exception 'ROLLBACK_DRIFT: the discount threshold''s default changed after zella_plan_step_guard.sql set it to 0';
   end if;
 
   for s in select jsonb_object_keys(known) loop

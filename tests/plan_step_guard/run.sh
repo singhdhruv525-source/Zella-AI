@@ -81,6 +81,47 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate(
 [[ "$(err "$DB" "$RB")" == ROLLBACK_DRIFT* ]] && ok "rollback refuses a function changed after it (ROLLBACK_DRIFT)" || bad "rollback over a drifted function"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate(jsonb)'::regprocedure), 'declare r jsonb; /* hand edit */', 'declare r jsonb;'); end \$\$" > /dev/null
 [ "$(snap "$DB")" = "$A" ] || bad "could not undo the hand edit"
+# the discount threshold's archive entry lost while the file is applied: the rollback refuses rather than restore the
+# functions and leave the threshold at 0 (DB-4: back exactly, or not at all)
+KEEP=$(q "select definition || '|' || definition_md5 from public.zella_function_archive where migration = 'zella_plan_step_guard' and signature = 'data:billing_discount_policy.approval_above_bp'")
+q "delete from public.zella_function_archive where migration = 'zella_plan_step_guard' and signature = 'data:billing_discount_policy.approval_above_bp'" > /dev/null
+S2=$(snap "$DB")
+[[ "$(err "$DB" "$RB")" == ROLLBACK_DRIFT* ]] && [ "$(snap "$DB")" = "$S2" ] \
+  && ok "rollback refuses when the archived discount threshold is missing while the file is applied (ROLLBACK_DRIFT), nothing changed" || bad "rollback without the threshold's archive entry: $(err "$DB" "$RB")"
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_plan_step_guard', 'data:billing_discount_policy.approval_above_bp', \$k\$${KEEP%|*}\$k\$, '${KEEP##*|}')" > /dev/null
+[ "$(snap "$DB")" = "$A" ] || bad "could not put the threshold's archive entry back"
+# the threshold's column default changed after the file set it to 0 (the value still 0): the rollback refuses rather
+# than overwrite that later change
+q "alter table public.billing_discount_policy alter column approval_above_bp set default 500" > /dev/null
+S3=$(snap "$DB")
+[[ "$(err "$DB" "$RB")" == ROLLBACK_DRIFT* ]] && [ "$(snap "$DB")" = "$S3" ] \
+  && ok "rollback refuses when the threshold's column default changed after the file set it to 0 (ROLLBACK_DRIFT), nothing changed" || bad "rollback over a changed column default: $(err "$DB" "$RB")"
+q "alter table public.billing_discount_policy alter column approval_above_bp set default 0" > /dev/null
+[ "$(snap "$DB")" = "$A" ] || bad "could not put the column default back"
+# both files run only at read committed, so the version check after the lock sees what an earlier change committed
+for f in "$F" "$RB"; do
+  o=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1) && { bad "$(basename "$f") ran at repeatable read"; continue; }
+  [[ "$o" == *ISOLATION_REQUIRED* ]] && [ "$(snap "$DB")" = "$A" ] && ok "$(basename "$f") refuses at repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "$(basename "$f") at repeatable read: $(echo "$o" | grep -m1 ERROR)"
+done
+# the billing chain lock (docs/admin/DEPLOY_ORDER.md): an apply and a rollback that overlap wait for it and run one
+# after the other, so the second sees what the first committed: never half of each
+LOCK="hashtextextended('zella_billing_chain', 0)"
+for f in "$F" "$RB"; do grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || bad "$(basename "$f") does not take the billing chain lock"; done
+waitlock() { local k=0   # <application name> <granted>: that session holds (true) or waits for (false) the lock in this database
+  until [ "$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.objsubid = 1
+                 and l.database = (select oid from pg_database where datname = current_database())
+                 and ((l.classid::bigint << 32) | l.objid::bigint) = $LOCK and a.application_name = '$1' and l.granted = $2")" = 1 ]; do
+    k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+H="psg_hold_$$" R1="psg_rb_$$" R2="psg_apply_$$"
+PGAPPNAME=$H "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_sleep(3); commit;" > /dev/null & hp=$!
+waitlock "$H" true
+PGAPPNAME=$R1 "${P[@]}" -f "$RB" > /dev/null 2>&1 & p1=$!
+waitlock "$R1" false && q1=yes || q1=no
+PGAPPNAME=$R2 "${P[@]}" -f "$F" > /dev/null 2>&1 & p2=$!
+waitlock "$R2" false && q2=yes || q2=no
+wait $hp; wait $p1; r1=$?; wait $p2; r2=$?
+[ "$q1$q2" = yesyes ] && [ "$r1 $r2" = "0 0" ] && [ "$(snap "$DB")" = "$A" ] \
+  && ok "the rollback and the apply overlapping: both waited for the billing chain lock, ran in turn, and end applied exactly" || bad "lock race: queued $q1/$q2, rc $r1 $r2"
 
 # ---------------------------------------------------------------------------------------------------------------
 # 4. People and businesses (fake)
