@@ -931,7 +931,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 | Phone: owners choosing their own tabs | Later (D-56, owner 25 Nov 2026) |
 | Self check-in | Later (D-15) |
 | Call recording | Legal review (D-13) |
-| Automatic deletion at end of retention | Built, not deployed, off: nothing is automatic. Purge runs approved by two people (Data retention), including a whole canceled business past its retention date (after a recorded final export offer at least 14 days old, refused while it has billing records, offer history or phone numbers, or while deleting would erase its audit history). Waits for legal review |
+| Automatic deletion at end of retention | Built, not deployed, off: nothing is automatic. Purge runs approved by two people (Data retention; owner decision, 4 Dec 2026, D-80: one owner asks and the other approves, never the asker, and a non-owner admin's request needs an owner's approval), including a whole canceled business past its retention date (after a recorded final export offer at least 14 days old, refused while it has billing records, offer history or phone numbers, or while deleting would erase its audit history). Waits for legal review |
 
 The full list of open decisions is in `docs/ARCHITECTURE.md` §23.2.
 
