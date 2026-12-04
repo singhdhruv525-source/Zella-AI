@@ -5,13 +5,14 @@
 -- replaced, and (ROLLBACK_HAS_DATA) once any line has used an attempt key or carries VOID_FAILED (billing data: a person
 -- decides, DB-4). Changes nothing when it refuses. Safe to run twice. zella_stripe_on_customer_subscription_updated
 -- goes back to sql/zella_stripe_owner_pay.sql's version, which the file was applied on (4 Dec 2026); run it before
--- owner-pay's rollback, which refuses while this file is applied. Takes the billing chain lock first.
+-- owner-pay's rollback (which, when this file keeps paid-extra history, takes only owner-pay's changes out of the shared
+-- handler; this rollback then restores location_number_billing's version). Takes the billing chain lock first.
 begin;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text; v_has boolean;
-  known constant jsonb := '{
+  known jsonb := '{
     "public.zella_extra_line_begin(uuid)": ["2f04981582edfc0397c520e6ef19fcb4", "3fbf1b0438b2f4b34453d211c676b8b8"],
     "public.zella_owner_extra_lines(uuid)": ["5874e40d83783f223efe3c3e0c5ce619", "cf5d80069bbab6fc7920d5c3963f141e"],
     "public.zella_owner_extra_line_refresh(uuid,uuid)": ["6954a03643c8493d506cf566add47f4e", "1170573cf178d920a5a28c024d48cdd6"],
@@ -40,6 +41,11 @@ declare s text; d text; v_has boolean;
   }';
   v_confirm constant text := 'public.zella_owner_extra_line_confirm(uuid,uuid)';
 begin
+  -- owner-pay rolled back under this file (its recovery path, sql/rollback/zella_stripe_owner_pay_rollback.sql): the handler
+  -- is this file's own version on location_number_billing's (3e960066…), and the archive holds that starting version
+  if md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = '3e960066d55e1f48c43fab6edc3e5a98' then
+    known := jsonb_set(known, '{"public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)"}', '["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"]');
+  end if;
   -- check everything first, so a refusal changes nothing
   for s in select jsonb_object_keys(known) loop
     d := md5(pg_get_functiondef(s::regprocedure));
