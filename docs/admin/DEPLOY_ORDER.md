@@ -112,7 +112,11 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    makes it (`99a227f5…` to `9ed45258…`) and `zella_stripe_on_customer_subscription_updated` as
    `zella_location_number_billing` makes it (`2fb9b506…` to `9042c946…`). On production's versions it refuses with
    `VERSION_MISMATCH: apply sql/zella_billing_email_fixes.sql first` or `... apply sql/zella_location_number_billing.sql first`.
-4. `sql/zella_rollover_minutes_cap.sql` (independent of steps 1 to 3; any time before step 5).
+3a. `sql/zella_extra_line_money_rules.sql` (paid extras, R1 to R7). It replaces `zella_stripe_on_customer_subscription_updated`
+   from step 3's version (`9042c946…` to `e6430626…`), keeping owner-pay's Auto pay facts and check, with
+   `collection_method` kept once and validated (R4). Before step 3 it refuses with
+   `VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first`. Apply it before paid extras are switched on.
+4. `sql/zella_rollover_minutes_cap.sql` (independent of steps 1 to 3a; any time before step 5).
 5. `sql/zella_pack_90_days.sql` (packs last 90 days). It changes `zella_stripe_on_payment_intent_succeeded` as step 3
    makes it (`aa9d3e91…` to `ae205132…`). Before step 3 it refuses with
    `VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first`; before step 4 with `... (apply sql/zella_rollover_minutes_cap.sql first)`.
@@ -122,7 +126,7 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).
 `sql/zella_business_addons.sql` comes after step 5 (`docs/admin/ADDONS_BACKEND.md`).
 
-**One lock for the chain.** Every apply and rollback of steps 1 to 5 first takes
+**One lock for the chain.** Every apply and rollback of steps 1 to 5 (3a included) first takes
 `pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`. Two that overlap (for example step 5's apply and
 step 3's rollback) run one after the other, and the second one's version check sees what the first committed: it
 either builds on it or refuses, never half of each. Proof: `tests/billing_migration_order/run.sh`, both orders. Step 6
@@ -132,18 +136,14 @@ takes its own lock today (`zella_onboarding_pack_90_days`); it should take this 
 - `sql/zella_money_dates.sql` comes last. It replaces `zella_billing_email_invoice_trg`, `_pack_trg`,
   `_subscription_trg`, `_sweep` and `zella_stripe_on_payment_intent_succeeded` from production's versions, so it
   refuses after steps 1, 3 and 5, and it must be rebuilt on top of their versions before it can be applied. It is
-  also blocked by its own prerequisites: `zella_contact_window.sql` (needed through `zella_business_clock.sql` and
+  also waits on its own prerequisites: `zella_contact_window.sql` (needed through `zella_business_clock.sql` and
   `zella_ai_dates.sql`) and `zella_live_switches.sql` (step 0) both replace `zella_prepare_sms` and
-  `zella_claim_callbacks` from production's versions, so whichever comes second refuses. That order needs its own owner
-  decision first.
-- `sql/zella_extra_line_money_rules.sql` changes `zella_stripe_on_customer_subscription_updated` from
-  `zella_location_number_billing`'s version (`2fb9b506…`), as step 3 does. Whichever of the two comes second refuses.
-  It is not needed by this chain; its place (before step 3, with step 3 rebuilt on its version, or after it, rebuilt on
-  step 3's) needs an owner decision before paid extras are switched on. It only calls `zella_stripe_payment_problem`,
-  so it does not clash with step 1.
+  `zella_claim_callbacks`; that order is decided and built in pull request #237 (live switches first, contact window on
+  top). money_dates itself is left for later.
 
 Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
-`zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_stripe_owner_pay_rollback.sql`,
+`zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_extra_line_money_rules_rollback.sql`
+(restores step 3's version of customer.subscription.updated exactly), `zella_stripe_owner_pay_rollback.sql`,
 `zella_stripe_embedded_checkout_rollback.sql`, `zella_billing_email_fixes_rollback.sql`, then step 0's in reverse
 (those keep their request tables with every row: `live_switch_*`, `platform_access_requests`, `platform_partner`).
 A rollback out of order refuses (`ROLLBACK_DRIFT`), and re-running an earlier file over a later one refuses
