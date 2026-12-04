@@ -13,12 +13,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 216 |
-| Tables with row security on | 216 of 216 |
+| Tables (schema `public`) | 227 |
+| Tables with row security on | 227 of 227 |
 | Row security policies | 357 |
-| Columns | 2493 |
+| Columns | 2564 |
 | Views | 1 |
-| Functions | 1207 (1118 security definer, 30 callable by `anon`) |
+| Functions | 1215 (1124 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -72,7 +72,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Spam and abuse](#spam-and-abuse): `spam_settings`, `spam_incidents`, `spam_incident_events`, `spam_list_entries`
 - [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
-- [Billing and usage](#billing-and-usage): `plans`, `business_plans`, `billing_pack_catalog`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
+- [Billing and usage](#billing-and-usage): `plans`, `business_plans`, `billing_pack_catalog`, `pricing_catalog_versions`, `pricing_plans`, `pricing_plan_limits`, `pricing_addons`, `pricing_addon_plans`, `pricing_overage`, `pricing_automation_packs`, `pricing_automation_pack_plans`, `pricing_automations`, `business_plan_discounts`, `business_plan_discount_receipts`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
 - [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_staff_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `legal_holds`, `number_orders`, `support_ticket_messages`
 - [Functions](#functions)
 
@@ -4073,6 +4073,216 @@ The fixed add-on pack prices (minutes, texts, emails).
 - Unique: `(resource, quantity)`.
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
+### `pricing_catalog_versions`
+
+Price list versions; exactly one is current. Rows never change except which one is current.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `version` | text | yes |  |
+| `currency` | text | yes | 'USD' |
+| `is_current` | boolean | yes | false |
+| `published_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `version`.
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_plans`
+
+The price list's plans (Core, Nova, Apex, Custom) per catalog version, prices in integer cents. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `plan_code` | text | yes |  |
+| `tier` | text | yes |  |
+| `name` | text | yes |  |
+| `sort_order` | integer | yes |  |
+| `priced_per_business` | boolean | yes | false |
+| `monthly_price_cents` | bigint | yes |  |
+| `yearly_price_cents` | bigint |  |  |
+| `setup_fee_cents` | bigint | yes |  |
+| `currency` | text | yes | 'USD' |
+| `rollover_applies_to` | text | yes |  |
+
+- Primary key: `catalog_version, plan_code`.
+- Unique: `(catalog_version, tier)`.
+- `catalog_version` → `public.pricing_catalog_versions` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_plan_limits`
+
+Each catalog plan's limits (a value or unlimited). Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `plan_code` | text | yes |  |
+| `limit_key` | text | yes |  |
+| `value` | bigint |  |  |
+| `unlimited` | boolean | yes | false |
+
+- Primary key: `catalog_version, plan_code, limit_key`.
+- `catalog_version, plan_code` → `public.pricing_plans` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_addons`
+
+Add-ons and usage packs in the price list, with their prices. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `addon_code` | text | yes |  |
+| `kind` | text | yes |  |
+| `name` | text | yes |  |
+| `sort_order` | integer | yes |  |
+| `price_cents` | bigint | yes |  |
+| `currency` | text | yes | 'USD' |
+| `billing` | text | yes |  |
+| `unit_quantity` | integer |  |  |
+| `pack_resource` | text |  |  |
+| `pack_quantity` | integer |  |  |
+| `pack_valid_days` | integer |  |  |
+| `popular` | boolean | yes | false |
+
+- Primary key: `catalog_version, addon_code`.
+- `catalog_version` → `public.pricing_catalog_versions` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_addon_plans`
+
+Whether each add-on is included, priced or not offered on each plan, and how many. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `addon_code` | text | yes |  |
+| `plan_code` | text | yes |  |
+| `availability` | text | yes |  |
+| `price_cents` | bigint |  |  |
+| `max_quantity` | integer |  |  |
+
+- Primary key: `catalog_version, addon_code, plan_code`.
+- `catalog_version, addon_code` → `public.pricing_addons` (on delete no action).
+- `catalog_version, plan_code` → `public.pricing_plans` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_overage`
+
+Overage per resource and plan, in thousandths of a cent. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `plan_code` | text | yes |  |
+| `resource` | text | yes |  |
+| `unit_price_millicents` | bigint | yes |  |
+| `currency` | text | yes | 'USD' |
+
+- Primary key: `catalog_version, plan_code, resource`.
+- `catalog_version, plan_code` → `public.pricing_plans` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_automation_packs`
+
+The automation packs in the price list. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `pack_code` | text | yes |  |
+| `name` | text | yes |  |
+| `sort_order` | integer | yes |  |
+| `addon_code` | text |  |  |
+
+- Primary key: `catalog_version, pack_code`.
+- `catalog_version, addon_code` → `public.pricing_addons` (on delete no action).
+- `catalog_version` → `public.pricing_catalog_versions` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_automation_pack_plans`
+
+Whether each automation pack is included or an add-on on each plan. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `pack_code` | text | yes |  |
+| `plan_code` | text | yes |  |
+| `inclusion` | text | yes |  |
+
+- Primary key: `catalog_version, pack_code, plan_code`.
+- `catalog_version, pack_code` → `public.pricing_automation_packs` (on delete no action).
+- `catalog_version, plan_code` → `public.pricing_plans` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `pricing_automations`
+
+The automations in each pack. Never edited.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `catalog_version` | text | yes |  |
+| `automation_code` | text | yes |  |
+| `name` | text | yes |  |
+| `pack_code` | text | yes |  |
+| `sort_order` | integer | yes |  |
+
+- Primary key: `catalog_version, automation_code`.
+- `catalog_version, pack_code` → `public.pricing_automation_packs` (on delete no action).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `business_plan_discounts`
+
+A business's plan-fee discount in basis points, who entered it and when; append-only, the newest applies.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `seq` | bigint | yes |  |
+| `business_id` | uuid | yes |  |
+| `percent_bp` | integer | yes |  |
+| `applies_to` | text | yes | 'plan_fee' |
+| `entered_by` | uuid | yes |  |
+| `entered_at` | timestamp with time zone | yes | now() |
+| `idempotency_key` | text | yes |  |
+
+- Primary key: `id`.
+- Unique: `(business_id, id)`.
+- Unique: `(business_id, idempotency_key)`.
+- Unique: `(seq)`.
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
+### `business_plan_discount_receipts`
+
+The key of a discount save that changed nothing, so its retry answers the same.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `business_id` | uuid | yes |  |
+| `idempotency_key` | text | yes |  |
+| `percent_bp` | integer | yes |  |
+| `discount_id` | uuid |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `business_id, idempotency_key`.
+- `business_id, discount_id` → `public.business_plan_discounts` (on delete cascade).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_pricing_immutable`.
+
 ### `billing_periods`
 
 One row per business per monthly allowance period (yearly plans too); usage is serialised on it.
@@ -5009,13 +5219,6 @@ Zella Voice staff's private notes about a business, kept when removed (server on
 - `business_id` → `public.businesses` (on delete cascade).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
-## Functions
-
-Most rules live here. `SD` = security definer (runs with the owner's rights, so it must check the caller
-itself and has a fixed `search_path`). `anon` = callable without signing in (public links and webhooks only).
-`signed in` = callable by any signed-in person; the function then checks their business and role.
-Functions callable by neither are for the server key, triggers and jobs only.
-
 ### `business_recording_policies`
 
 Recording on or off per business (no row means off); can't be on until a Zella Voice owner records legal approval (server only).
@@ -5250,7 +5453,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_add_lead_note(p_customer_id uuid, p_note text)` | boolean | yes | signed in |
 | `zella_add_record_note(p_id uuid, p_note text)` | boolean | yes | signed in |
 
-### `zella_admin_*` (81)
+### `zella_admin_*` (86)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -5298,18 +5501,23 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_mfa_added_trg()` | trigger | yes | server only |
 | `zella_admin_number_release(p_id uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_numbers(p_q text, p_status text, p_business uuid, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
+| `zella_admin_offers_page(p jsonb)` | jsonb | yes | signed in |
 | `zella_admin_onboarding_change_done(p_business_id uuid, p_section text, p_note text)` | jsonb | yes | signed in |
 | `zella_admin_onboarding_overview()` | jsonb | yes | signed in |
 | `zella_admin_onboarding_progress(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_pack_grant(p_business_id uuid, p_pack_code text, p_reason text, p_idempotency_key text)` | jsonb | yes | signed in |
 | `zella_admin_plan_change_cancel(p_change_id uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_plan_change_start(p_business_id uuid, p_plan_id uuid, p_reason text)` | jsonb | yes | signed in |
+| `zella_admin_plan_discount_set(p_business_id uuid, p_percent_bp integer, p_idempotency_key text)` | jsonb | yes | signed in |
 | `zella_admin_plan_get(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_admin_plan_pricing(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_plan_save(p_business_id uuid, p_values jsonb, p_acknowledgements jsonb, p_idempotency_key text)` | jsonb | yes | signed in |
+| `zella_admin_plans_page(p jsonb)` | jsonb | yes | signed in |
 | `zella_admin_platform_email_detail(p_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_platform_email_discard(p_id uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_platform_email_release(p_id uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_platform_emails(p_business uuid, p_status text, p_code text, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
+| `zella_admin_pricing_catalog()` | jsonb | yes | signed in |
 | `zella_admin_reason(p_reason text)` | text |  | server only |
 | `zella_admin_refund_decide(p_refund_id uuid, p_approve boolean, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_refund_raise(p_payment_id uuid, p_amount_minor bigint, p_reason text)` | uuid | yes | signed in |
@@ -6154,12 +6362,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_people_panel(p_business_id uuid, p_customer_id uuid, p_record_id uuid)` | jsonb | yes | signed in |
 | `zella_people_subject_ok(p_business_id uuid, p_customer_id uuid, p_record_id uuid)` | boolean | yes | server only |
 
-### `zella_plan_*` (3)
+### `zella_plan_*` (5)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_plan_change_next(p_change_id uuid)` | uuid | yes | server only |
+| `zella_plan_effective_prices(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_plan_evaluate(p_values jsonb)` | jsonb | yes | signed in |
+| `zella_plan_fee_after_discount(p_list_cents bigint, p_discount_bp integer)` | bigint |  | server only |
 | `zella_plan_limits(p_business_id uuid)` | jsonb | yes | server only |
 
 ### `zella_platform_*` (9)
@@ -6793,7 +7003,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (198)
+### Smaller groups and older helpers (199)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -6925,6 +7135,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_prepare_sms(p_business_id uuid, p_customer_id uuid, p_template_key text, p_vars jsonb, p_purpose text)` | jsonb | yes | server only |
 | `zella_preset_v2_merge(p_patch jsonb)` | integer | yes | server only |
 | `zella_preview_template(p_business_id uuid, p_key text, p_channel text, p_vars jsonb)` | jsonb | yes | signed in |
+| `zella_pricing_immutable_trg()` | trigger |  | server only |
 | `zella_provisioning_begin(p_business_id uuid, p_step text)` | jsonb | yes | server only |
 | `zella_provisioning_end(p_business_id uuid, p_step text, p_attempt uuid, p_outcome text, p_error text, p_before_status text, p_before_error text)` | boolean | yes | server only |
 | `zella_public_status()` | jsonb | yes | anon, signed in |
