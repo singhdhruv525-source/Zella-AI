@@ -601,6 +601,12 @@ most often needed:
   plan, pay (while payments are live), then the dashboard. The app is for every business; smaller businesses don't need
   the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger). Open: whether smaller plans are
   blocked from the web CRM or simply not pointed to it (D-77). REQ-LC-03, REQ-MOB-01a.
+- **Web CRM by plan (owner, 4 Dec 2026; closes D-77):** the web CRM dashboard is only for Apex and Custom businesses,
+  which can also use the app; Core and Nova are app only and are blocked from the web CRM by the server and the
+  database, not just hidden (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Apex and
+  Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
+  example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
+  stays.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
