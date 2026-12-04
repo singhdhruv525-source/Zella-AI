@@ -91,3 +91,15 @@ test("strict mode (the sender): a missing fact stops the email instead of using 
   assert.equal(u.mandatory, true);
   assert.match(u.html, /https:\/\/app\.example\.com\/calls/);
 });
+
+test("C1 promises no charge date (an attempt can happen when the invoice opens); F3 shows the business-local purchase date", () => {
+  const c1 = renderEmail("C1", { business: "Glow Studio", role: "owner", invoice: "ZV 1", total: "$149.00", card: "4242", date: "Dec 1, 2026", period: "Dec 1 to Dec 31, 2026", lines: [["Plan", "$149.00"]] }, { strict: true });
+  for (const t of [c1.html, c1.text]) {
+    assert.match(t, /try to charge card ending 4242 automatically/);
+    assert.doesNotMatch(t, /after Dec 1, 2026/);
+  }
+  // a pack granted at 03:00 UTC on Jan 1 was bought on Dec 31 in Los Angeles: the date the database wrote is shown
+  const f3 = renderEmail("F3", { business: "Glow Studio", role: "owner", packMinutes: 100, packPrice: "$29.00", card: "4242", date: "Dec 31, 2026" }, { strict: true });
+  assert.match(f3.text, /Date: Dec 31, 2026/);
+  assert.throws(() => renderEmail("F3", { business: "Glow Studio", role: "owner", packMinutes: 100, packPrice: "$29.00", date: "Dec 31, 2026" }, { strict: true }), /MISSING_FIELD:F3:card/);
+});

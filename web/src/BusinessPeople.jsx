@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Pill } from "./BusinessUI";
-import { formatDay } from "./businessTime";
+import { formatDay, todayInput } from "./businessTime";
 import { useLoad } from "./BusinessShared";
 import { PersonPicker } from "./BusinessWork";
 import {
@@ -12,7 +12,8 @@ import {
   consentGivers, peopleError, personLabel, suggestedKinds,
 } from "./peopleLogic";
 
-const today = () => new Date().toISOString().slice(0, 10);
+// the business's today: a date picked here is a day on its calendar, so "today" stays pickable all evening (F20)
+const today = (tz) => todayInput(tz);
 // end dates are calendar dates (no time): shown as stored, never shifted by a time zone
 const calendarDay = (d) => formatDay(`${d}T12:00:00Z`, "UTC");
 
@@ -176,7 +177,7 @@ export function PeopleAndConsent({ workspace, subject, onNotice }) {
         </ul>
       ) : <p className="ba-muted">No consent recorded.</p>}
       {p.can_edit && !consenting && <button type="button" className="ba-btn sm" onClick={() => setConsenting(true)}><Icon name="fact_check" size="sm" /> Record consent</button>}
-      {consenting && <ConsentForm givers={consentGivers(p, subject)} busy={busy} onCancel={() => setConsenting(false)}
+      {consenting && <ConsentForm givers={consentGivers(p, subject)} tz={workspace.timezone} busy={busy} onCancel={() => setConsenting(false)}
         onSave={async (f) => {
           const ok = await run("zella_consent_record", {
             p_business_id: workspace.id, p_customer_id: customerId, p_record_id: recordId, p_kind: f.kind, p_status: f.status,
@@ -205,7 +206,7 @@ function RelationshipForm({ workspace, subject, rel, busy, onCancel, onSave }) {
       <fieldset className="ba-prefs"><legend>They may</legend>
         {PERMISSIONS.map(([k, label]) => <label key={k} className="ba-check"><input type="checkbox" checked={form.permissions.includes(k)} onChange={() => toggle(k)} /><span>{label}</span></label>)}
       </fieldset>
-      <Field label="Until (optional)"><input type="date" min={today()} value={form.valid_until ?? ""} onChange={(e) => setForm((f) => ({ ...f, valid_until: e.target.value }))} /></Field>
+      <Field label="Until (optional)"><input type="date" min={today(workspace.timezone)} value={form.valid_until ?? ""} onChange={(e) => setForm((f) => ({ ...f, valid_until: e.target.value }))} /></Field>
       <Field label="Note (optional)" full><input value={form.note ?? ""} maxLength={500} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder="e.g. picks up on Fridays" /></Field>
       {rel && <p className="ba-muted ba-small">Changing the person, the relationship or adding permissions means verifying them again.</p>}
       <div className="ba-form-actions">
@@ -235,7 +236,7 @@ function VerifyForm({ rel, busy, onCancel, onSave }) {
   );
 }
 
-function ConsentForm({ givers, busy, onCancel, onSave }) {
+function ConsentForm({ givers, tz, busy, onCancel, onSave }) {
   const [f, setF] = useState({ kind: "treatment", status: "granted", givenBy: givers[0]?.id ?? "", scope: "", expires: "", evidence: "" });
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   // the givers list reloads with the panel: a choice that is no longer eligible counts as no choice
@@ -254,7 +255,7 @@ function ConsentForm({ givers, busy, onCancel, onSave }) {
           : <p className="ba-muted ba-small">Nobody here can give consent yet: link and verify someone allowed to approve.</p>}
       </Field>
       <Field label="What exactly (optional)"><input value={f.scope} maxLength={300} onChange={set("scope")} placeholder="e.g. class photos only" /></Field>
-      <Field label="Until (optional)"><input type="date" min={today()} value={f.expires} onChange={set("expires")} /></Field>
+      <Field label="Until (optional)"><input type="date" min={today(tz)} value={f.expires} onChange={set("expires")} /></Field>
       <Field label="Evidence (optional)"><input value={f.evidence} maxLength={500} onChange={set("evidence")} placeholder="e.g. signed form, 6 Nov" /></Field>
       <div className="ba-form-actions">
         <button type="button" className="ba-btn" onClick={onCancel} disabled={busy}>Cancel</button>

@@ -28,14 +28,14 @@ export const GROUPS = [
 export const SAMPLE = {
   appUrl: "https://app.example.com", supportEmail: "support@example.com",
   business: "Maple Street Dental", owner: "Jordan", person: "Sam Lee", role: "owner", industryPeople: "patients",
-  plan: "Pro", period: "1 Nov to 30 Nov 2026", amount: "$149.00", total: "$163.40", setupFee: "$599.00", card: "4242",
-  date: "1 Dec 2026", dueDate: "4 Dec 2026", renewDate: "1 Dec 2026", trialEnd: "19 Nov 2026", pauseDate: "6 Dec 2026",
+  plan: "Pro", period: "Nov 1 to Nov 30, 2026", amount: "$149.00", total: "$163.40", setupFee: "$599.00", card: "4242",
+  date: "Dec 1, 2026", dueDate: "Dec 4, 2026", renewDate: "Dec 1, 2026 at 9:00 AM, Austin time", trialEnd: "Nov 19, 2026 at 9:00 AM, Austin time", pauseDate: "Dec 6, 2026",
   invoice: "ZV 2026 0142", minutesUsed: 800, minutesIncluded: 1000, daysLeft: 9, rate: "$0.35", limit: "$300.00", limitLeft: "$211.00",
   packMinutes: 250, packPrice: "$89.00", texts: "1,000", emails: "10,000", reason: "Your bank declined the payment.",
-  attempt: 2, oldValue: "$200.00", newValue: "$300.00", changedBy: "Jordan", device: "Chrome on Windows, near Austin, Texas", time: "14 Nov 2026 at 09:12",
+  attempt: 2, oldValue: "$200.00", newValue: "$300.00", changedBy: "Jordan", device: "Chrome on Windows, near Austin, Texas", time: "Nov 14, 2026 at 9:12 AM",
   phone: "(555) 010 2040", fallbackPhone: "(555) 010 3000", calls: 87, booked: 23, newLeads: 12, missed: 3, answeredRate: "97%",
   incident: "Some calls took longer to connect", started: "14 Nov 2026 at 10:05", resolved: "14 Nov 2026 at 10:40", refund: "$49.00", credit: "$12.60",
-  deletionDate: "21 Dec 2026", dataDays: 30, questions: 4, onCallFrom: "Saturday 18:00",
+  deletionDate: "Dec 21, 2026", dataDays: 30, questions: 4, onCallFrom: "Saturday 18:00",
   title: "Gaps in this weekend's on call cover", body: "Nobody is on call from Saturday 18:00. Calls that need a person will go to voicemail then.",
   severity: "warning", pagePath: "/on-call",
   newRole: "Manager", busiestDay: "Tuesday", connection: "Website forms", spamCalls: 14, spamMessages: 6,
@@ -187,10 +187,10 @@ export const EMAILS = [
     intro: ["Thank you. Your plan is active and your receipt is attached."], facts: [["Plan", d.plan], ["Amount", d.amount], ["Period", d.period]], button: ["View receipt", L(d, "/settings/billing")] })),
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
     tone: "brand", subject: "Your 5 day trial has started", heading: "Your trial has started",
-    intro: [`Nothing is charged today. Unless you cancel, we will charge card ending ${d.card} ${d.amount} on ${d.trialEnd}.`], facts: [["Trial ends", d.trialEnd], ["First charge", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`Nothing is charged today. Your trial ends on ${d.trialEnd}. Unless you cancel, we'll try to charge card ending ${d.card} ${d.amount} after that.`], facts: [["Trial ends", d.trialEnd], ["First charge", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", subject: `Your trial ends on ${d.trialEnd}`, heading: "Your trial ends soon",
-    intro: [`On ${d.trialEnd} we will charge card ending ${d.card} ${d.amount} and your plan continues. Nothing to do.`], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`Your trial ends on ${d.trialEnd}. After that we'll try to charge card ending ${d.card} ${d.amount} to continue your plan. Nothing to do.`], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", subject: `Payment received: ${d.amount}`, heading: "Your plan is active",
     intro: ["Your trial is over and your first payment went through. Thank you."], facts: [["Amount", d.amount], ["Card", `ending ${d.card}`]], button: ["View receipt", L(d, "/settings/billing")] })),
@@ -203,7 +203,7 @@ export const EMAILS = [
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
     tone: "info", subject: `Your plan renews on ${d.renewDate}`, heading: "Your plan renews soon",
-    intro: [`On ${d.renewDate} we will charge card ending ${d.card} about ${d.amount} plus any pay as you go minutes. Nothing to do.`], facts: [["Plan", d.plan], ["Estimated amount", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
+    intro: [`Your plan renews on ${d.renewDate}. After that we'll try to charge card ending ${d.card} about ${d.amount} plus any pay as you go minutes. Nothing to do.`], facts: [["Plan", d.plan], ["Estimated amount", d.amount]], button: ["Billing settings", L(d, "/settings/billing")] })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", subject: "Your card expires before your next renewal", heading: "Time for a new card",
     intro: [`The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.`], button: ["Update card", L(d, "/settings/billing")] })),
@@ -219,7 +219,7 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", subject: `Invoice ${d.invoice}: ${d.total}`, heading: "Your invoice is ready",
-    intro: [`We will charge card ending ${d.card} on ${d.date}.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
+    intro: [`We'll try to charge card ending ${d.card} automatically.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
     button: ["View invoice", L(d, "/settings/billing")], secondary: [["Download PDF", L(d, "/settings/billing")]] })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", subject: `Receipt: ${d.packPrice}`, heading: "Here's your receipt",
@@ -302,7 +302,7 @@ export const EMAILS = [
     intro: [`New minutes are charged at ${d.rate} a minute, up to your monthly limit of ${d.limit}. Calls in progress are never cut off.`], button: ["Add minutes", L(d, "/settings/billing")] })),
   e("F3", "billing_f", "Pack purchased", "a pack is paid", M, (d) => ({
     tone: "good", subject: `${d.packMinutes} minutes added`, heading: "Minutes added",
-    facts: [["Pack", `${d.packMinutes} minutes`], ["Amount", d.packPrice], ["Card", `ending ${d.card}`]], button: ["View receipt", L(d, "/settings/billing")] })),
+    facts: [["Pack", `${d.packMinutes} minutes`], ["Amount", d.packPrice], ["Card", `ending ${d.card}`], ["Date", d.date]], button: ["View receipt", L(d, "/settings/billing")] })),
   e("F4", "billing_f", "Auto reload charged", "auto reload succeeds", M, (d) => ({
     tone: "good", subject: `Topped up: ${d.packMinutes} minutes added`, heading: "Topped up automatically",
     intro: [`Every caller got an answer. ${d.packPrice} charged; ${d.limitLeft} left of your ${d.limit} monthly limit.`], button: ["View receipt", L(d, "/settings/billing")] })),
@@ -351,7 +351,7 @@ export const EMAILS = [
 
   e("H1", "billing_h", "Automatic payment changed", "automatic payment is switched on or off", M, (d) => ({
     tone: "info", subject: d.autoPayOn ? "Automatic payment was switched on" : "Automatic payment was switched off", heading: d.autoPayOn ? "Automatic payment is on" : "Automatic payment is off",
-    intro: [d.autoPayOn ? `From your next renewal, we will charge the card ending ${d.card} automatically.` : `From your next renewal, we will email the invoice and you pay it by ${d.dueDate}.`], facts: [["Changed by", d.changedBy], ["When", d.time]] })),
+    intro: [d.autoPayOn ? `From your next renewal, we'll try to charge the card ending ${d.card} automatically.` : `From your next renewal, we will email the invoice and you pay it by ${d.dueDate}.`], facts: [["Changed by", d.changedBy], ["When", d.time]] })),
   e("H2", "billing_h", "Card updated", "the saved card is added, replaced or removed", M, (d) => ({
     tone: "info", subject: "Your card was updated", heading: "Card updated",
     facts: [["New card", `ending ${d.card}`], ["Changed by", d.changedBy], ["When", d.time]] })),

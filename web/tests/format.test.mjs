@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatCount, formatDateTime, formatDuration, formatPhone, formatRelative, formatTimeZone } from "../src/lib/format.js";
+import { setScreenZone } from "../src/lib/time.js";
 
 test("counts use thousands separators and empty stays empty", () => {
   assert.equal(formatCount(1203), "1,203");
@@ -21,7 +22,15 @@ test("relative times are written out, never abbreviated", () => {
 });
 
 test("full date and time", () => {
-  assert.equal(formatDateTime("2026-11-16T14:49:00"), "Nov 16, 2026 at 2:49 PM");
+  assert.equal(formatDateTime("2026-11-16T20:49:00Z", "America/Chicago"), "Nov 16, 2026 at 2:49 PM");
+  // without a zone: the screen's zone, labelled, never the device's clock unnamed (F14); set here, so the host's own
+  // zone (Asia/Kolkata, say) doesn't decide the answer
+  setScreenZone("America/Chicago");
+  try {
+    assert.equal(formatDateTime("2026-11-16T20:49:00Z"), "Nov 16, 2026 at 2:49 PM CT");
+  } finally {
+    setScreenZone(null);
+  }
   assert.equal(formatDateTime(""), "");
 });
 
