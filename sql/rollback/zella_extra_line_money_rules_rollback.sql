@@ -3,8 +3,11 @@
 -- columns and their index, and puts the reason codes back without VOID_FAILED.
 -- Exact: refuses (ROLLBACK_DRIFT) if a function that file made or replaced is neither its version nor the one it
 -- replaced, and (ROLLBACK_HAS_DATA) once any line has used an attempt key or carries VOID_FAILED (billing data: a person
--- decides, DB-4). Changes nothing when it refuses. Safe to run twice.
+-- decides, DB-4). Changes nothing when it refuses. Safe to run twice. zella_stripe_on_customer_subscription_updated
+-- goes back to sql/zella_stripe_owner_pay.sql's version, which the file was applied on (4 Dec 2026); run it before
+-- owner-pay's rollback, which refuses while this file is applied. Takes the billing chain lock first.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text; v_has boolean;
@@ -19,7 +22,7 @@ declare s text; d text; v_has boolean;
     "public.zella_extra_line_invoice_trg()": ["b59ca9cc3b0210275641764de0a9767f", "b00b2095e3726cf67b92321084389364"],
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": ["a20c53a31d29fd9a6c5562e1936f0edf", "79fba1e1a20dfa10a25a6243421722f8"],
     "public.zella_stripe_on_invoice_payment_failed(billing_events,jsonb)": ["ea433b09813c3176bb3b408dba00794f", "34d69f1abca531e6b669a6ef86e656ab"],
-    "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"],
+    "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["9042c946437586ef1d83865854cb3221", "e64306267ea6a37c57961973e2575d95"],
     "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "29f33d6cc100414429503af11ba3072d"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"],
     "public.zella_extra_line_expire_due()": ["1f40db5171934fe4b4ccf2891ffcebdd", "67edec3cd15d5c80a55bc5b03b62bd94"]
