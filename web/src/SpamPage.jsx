@@ -298,8 +298,8 @@ function useSource(incident) {
     const table = incident.last_source_table;
     const q = {
       calls: () => supabase.from("calls_view").select("id, started_at, duration_seconds, status, outcome, ai_handled, summary, recording_url, transcript").eq("id", id).maybeSingle(),
-      sms_messages: () => supabase.from("sms_messages").select("id, from_number, to_number, message_body, status, created_at, delivered_at").eq("id", id).maybeSingle(),
-      email_messages: () => supabase.from("email_messages").select("id, from_email, to_email, subject, body_text, status, created_at").eq("id", id).maybeSingle(),
+      sms_messages: () => supabase.from("sms_message_log").select("id, from_number, to_number, message_body, status, created_at, delivered_at").eq("id", id).maybeSingle(),
+      email_messages: () => supabase.from("email_message_log").select("id, from_email, to_email, subject, body_text, status, created_at").eq("id", id).maybeSingle(),
       appointments: () => supabase.from("appointments").select("id, title, start_time, end_time, status, booking_state, created_at, metadata").eq("id", id).maybeSingle(),
     }[table];
     if (!id || !q) { setSrc({ loading: false, none: true }); return undefined; }

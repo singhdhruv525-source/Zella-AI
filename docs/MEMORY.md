@@ -314,8 +314,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   live gate, `docs/PAYMENTS_ARCHITECTURE.md` §14). **Open owner decisions:** (1) resolved by the copy pass (27 Nov 2026): the Pay now
   agreement says "$A to this card and $B for add ons to my saved card"; (2) add
   ons are not offered with a trial (nothing is charged today then); (3) a refund of an add on bought at onboarding is
-  not offered separately; (4) **`docs/BACKEND_SCHEMA.md` must be regenerated before PR #148 merges**: it can't be
-  done in the build session (it needs an isolated copy of the production schema); the generator already has the
+  not offered separately; (4) ~~`docs/BACKEND_SCHEMA.md` must be regenerated before PR #148 merges~~ (replaced 4 Dec
+  2026: it is regenerated only when the migration is applied to production); the generator already has the
   purposes of the three new tables (`billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`).
   **CodeRabbit round 3 (28 Nov 2026):** agreements bound to their exact add ons, keys and prices; the attempts clear
   bound to the failed attempt's intent and time; one catalogue read per onboarding start; cancelled pack purchases
@@ -489,6 +489,154 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
+  price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
+  add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
+  businesses (replaces D-06); a downloadable Zella Voice app on the App Store and Google Play, designed with the UXKIN
+  plugin from the owner's Stitch file, published in the United States only (REQ-MOB-16), with the platform admin
+  controlling app and self sign-up businesses (REQ-MOB-15). The same day: every discount needs approval and only an approver gives a
+  trial (who approves: D-79 below) (any plan; 5 days, 20 minutes, 5 texts, 5 emails; card on the setup link;
+  charged when it ends unless cancelled); refunds within 24 hours (the setup fee and unused packs too if no work has
+  started; usage never); rollover for minutes only (P7); Spanish included; "Plus applicable sales tax"; profit only for
+  the two owners; the Custom minimum is 10 users and (4 or more locations or 3,000 or more minutes) on the
+  business's real size, with a written "Why Custom"; upgrades include the setup fee difference and admins can change
+  plans too; add-ons v3 (§17.3); only add-on(s), one-time, 6-digit, 5-day and sign-in keep a hyphen (`BRD-6`). Open:
+  D-58 (look), D-59 (how the app is built), D-60 (sign-in methods), D-61 (store accounts), D-62 (sign-up details),
+  D-63 (failed-payment pause, 5 or 10 days) and D-47 (12-month price hold).
+- **Add-ons (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.3, §23.1f):** only add-ons that work today are offered at
+  launch; each other add-on has its own sellable switch, off by default, turned on by the owner once proven. Launch list:
+  extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced
+  spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call
+  intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if
+  not proven, inbound email assistant. Core call recordings ($19) can be bought but bill only once recording is switched
+  on after counsel approves consent; a purchase never switches recording on. On yearly plans add-ons bill monthly,
+  separately, the same day, at the monthly price. On an upgrade an included add-on is credited at once for the unused
+  part on the same prorated charge. Open: D-64 (downgrade and a lost paid add-on), D-65 (spend cap and fixed add-on
+  fees), D-66 (who buys add-ons in the CRM), D-67 (skipping the add-ons step), D-68 (counsel items).
+- **Add-ons, later the same day (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.3, §23.1f):** extra call lines, synced
+  calendars and CRM contacts are not sold until their limits are really enforced. On Custom the add-ons step shows only
+  extra numbers ($15) and extra locations ($20, once locations are sold); the rest is in the contract. A live business
+  adds add-ons from its CRM, owner role only, pays first, and the add-on starts once payment is confirmed (nothing while
+  payments are off); this answers D-66. Monthly add-ons over $100 on Core suggest Nova, over $200 on Nova suggest Apex.
+  Core call recordings are sellable now, billed only once recording is on. Team decisions under the rules: setup's
+  add-on first month is an estimate prorated from go live, Stripe's preview decides live charges (`NN-11`); one source
+  of truth for extra numbers and locations, AA24's extra lines (`ARC-7`); billing history never deleted by a cascade,
+  only the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase. Still open:
+  D-64 (downgrade and a paid add-on), D-65 (spend cap and add-on fees), D-67 (skipping the step), D-68 (counsel), D-69
+  (Nova single-automation cap), D-70 (industry-to-pack mapping), D-71 (add-on costs for the margin view). **Later the same day
+  (rounds 1 and 2) the owner closed D-64, D-65, D-67, D-69, D-70 and D-71:** extra call lines, synced calendars and CRM
+  contacts get their limits built now, then are sold; a downgrade that loses a paid add-on stops it at the change
+  unless the owner ticks "Keep as a paid add-on"; the spend cap counts only extra usage, not fixed add-on fees; the
+  add-ons step can be skipped ("Continue without add-ons"); Nova has no cap on single automations (Core keeps 2 packs
+  or 4 singles); the same plans and prices for all 28 industries, the business's own industry pack comes with its plan
+  and an extra industry pack is another industry's; the profit view includes add-on costs, for the owner and the
+  partner only; a Zella Voice admin can add an add-on to a live business: a bill on its Billing page valid 48 hours, an
+  email with the invoice and Pay now (only while email is live, `ARC-8`, `NN-3`), and the add-on switches on only after
+  payment; unpaid, the bill expires and nothing switches on. **Open:** D-68 (counsel). D-72 was closed in round 6 (owner
+  and partner only) and `claude/plan-step-ui` implements it (commit 8efb34cd).
+- **Add-ons, round 3 (owner, 4 Dec 2026):** extra numbers picked in setup are added after go live, in Numbers; the first
+  number comes with setup. Call recordings on a plan without them (Core): "Not included in your plan" with an Add
+  button; the owner adds it, pays first, then it switches on with every call's recording and transcript (replaces "bill
+  only once recording is on", above); recording stays off until the legal review (`PRV-4`, `AI-21`), so the add-on stays
+  hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start; nothing is charged.
+  Open: D-74 (an add-on renewal that fails), D-47 (price hold, being re-asked), D-73 (bills: how long one stays open,
+  48 hours or 7 days; can the owner cancel an admin's bill; email, in app or both; amount as quoted if paid later),
+  D-75 (contacts limit refuses only manual adds and imports, never calls; calendar allowance needs a v12 price list
+  draft; the industry-to-pack seed list).
+- **Round 4 (owner, 4 Dec 2026):** no 12-month price hold (for plans, reversed in round 6 below); a new add-on price applies from the next month after 30
+  days' notice, existing businesses told 30 days before (notice email behind its live switch; closes D-47). A failed
+  renewal of an add-on already on pauses only that add-on at once; calls and the plan keep working; it is back on when a
+  payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks
+  to the business; nothing is cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the
+  owner's approval; screens aim for 60%.
+- **Round 5 (owner, 4 Dec 2026):** document checks at sign-up are by hand by the Zella Voice team first; an ID service
+  (such as Persona) later, only with the owner's approval as a new sub-processor (`PRV-8`, `VEN-6`). Self sign-up, when
+  that phase opens, is for all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal
+  review. Self sign-up never starts a trial on its own. App sign-in: email and password plus Sign in with Apple and
+  Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
+- **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
+  30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
+  only for the two Zella Voice owners, never delegated approvers (closes D-72); implemented on
+  `claude/plan-step-ui` (commit 8efb34cd, `zella_can_see_costs`), not merged or applied. The app is built with
+  React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
+  Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
+  only, suspension) and P1; still open (D-63), being clarified.
+- **Final, 4 Dec 2026 (owner):** D-63 closed: when a business's plan payment fails, everything stops immediately, the AI
+  answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside
+  the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
+  the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
+  Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
+  before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
+  calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
+  plan, as the price list; the add-ons list's "9 Essentials" is the subset naming. The onboarding pack expiry (packs
+  bought with the first payment must last 90 days, P9) is fixed in its own small pull request, approved by the owner.
+- **Erased customers' old notes and the schema doc (owner, 4 Dec 2026):** notes left on customers erased before #215
+  (which clears `customer_requests.resolution_note` on erasure from then on) are cleaned up by a separate,
+  owner-approved change: dry run first (counts per business, no contents), the owner approves, then it clears only the
+  resolution notes of already-erased customers and writes an audit record; applied after #215's migration (`PRV-5`;
+  built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
+  is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
+  "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
+- **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
+  unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
+  hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a
+  person; #220 is rebuilt as a new migration, no edits to applied ones. Booking codes in sent text and email history: the
+  stored record stays as sent and the code is masked when shown (••••); no rewriting of history (#222). Google review
+  profiles: the business owner proves ownership by signing in to Google; only a verified profile is linked and used
+  for replies (#212); the Business Profile API scope is approved (read the connected business's profile and reviews,
+  post owner-approved replies, only for businesses that connect; `PRV-8`, `VEN-6`). Emergency reporting can never be
+  turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
+  calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
+  change is reviewed separately.
+- **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
+  first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
+  email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
+  the messaging-safety work. The two messaging-safety migrations (`zella_contact_window` and `zella_live_switches`) are
+  combined so both rules apply, in a separate careful PR (in progress). Every apply still needs the owner's approval.
+- **Team-created businesses, the invite link, app and web (owner, 4 Dec 2026):** businesses that want a Custom plan, and
+  anyone who can't sign up themselves, are created by the Zella Voice team in the admin panel, which sends an invite
+  link. On a phone the link first asks them to download the Zella Voice app (or opens it when installed); on a computer
+  it finishes setup on the web, same steps, and offers the app too. Steps: set password, verify documents, review the
+  plan, pay (while payments are live), then the dashboard. The app is for every business; smaller businesses don't need
+  the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger). Open: whether smaller plans are
+  blocked from the web CRM or simply not pointed to it (D-77). REQ-LC-03, REQ-MOB-01a.
+- **Web CRM by plan (owner, 4 Dec 2026; closes D-77):** the web CRM dashboard is only for Apex and Custom businesses,
+  which can also use the app; Core and Nova are app only and are blocked from the web CRM by the server and the
+  database, not just hidden (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Apex and
+  Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
+  example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
+  stays.
+- **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
+  by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need
+  `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner
+  only once `zella_platform_approvers` is applied, a gap to close. Costs, margins and profit warnings stay visible only to the two owners (D-72); approving never
+  grants cost visibility. Replaces "only the two owners" for these three; matches #227 (`zella_can_approve`,
+  `zella_can_see_costs`). Rulebook header updated. With it: if a Custom request falls below the current minimum price by the time it is
+  approved and has no written reason, the approver may type the reason while approving; it is saved with the approver's
+  name and time and audited; without a reason the approval is refused (`CUSTOM_REASON_REQUIRED`).
+- **D-80, two owners (owner, 4 Dec 2026):** Zella Voice has two owners, the owner and the partner, and both are owners.
+  The docs say "an owner (either of the two owners)" for what either may do, and "the two owners" for D-72 (who sees
+  costs) and D-79 (approvers include both owners). Gaps in the built code, where the partner still has fewer rights than
+  the owner, are listed in the audit of that day (to be closed by code changes, not here). **Equal rights (owner, same day):** the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet. Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, same day). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, same day).
+- **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
+  person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); being built: the emergency alert email (`claude/emergency-alert-email`, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`.
+- **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
+  uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
+  (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as
+  patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
+  tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
+  `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
+  is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
+  the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
+  business's first number is bought at once after payment and the ID check, with no separate approval by an owner
+  (REQ-LC-03, REQ-LC-10, rulebook "Who the owner is"); it applies once payments and the ID check are live (`BIZ-9`);
+  extra numbers and number moves keep their approvals. Data is deleted 30 days after cancelling, after an export offer
+  (`PRV-4` stands; the price list's "kept until asked" is replaced).
+- **Standing order (owner, 4 Dec 2026):** every owner decision is recorded in `docs/ARCHITECTURE.md` §23.1f, in this
+  section, and in every section, rule or PRD row it affects, in the same pull request. Rulebook `BIZ-9`, `UX-24`, `BIL-8`,
+  `BIL-10` and `BRD-6` updated to match.
 - **Launch 22 industries with the launch gate (owner decision L7, 2 Dec 2026):** when the industry launch gate
   (`sql/zella_industry_launch_gate.sql`) is applied, every industry is launched except the six regulated ones (BIZ-8):
   legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until
@@ -505,6 +653,7 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
 - **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
   reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
   them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
@@ -544,6 +693,7 @@ most often needed:
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
+- **Calendar link guard (owner, 4 Dec 2026; replaces CodeRabbit PR #210):** a database check, not column by column permissions, so the Locations work's `appointments.location_id` keeps working: members can't set an appointment's calendar event id or change its id or business. The live calendar workflow is not changed in this work. Built in `sql/zella_calendar_link_guard.sql` (built, not applied).
 - **No old emails at switch-on (owner, 4 Dec 2026, option A "Don't send old ones"):** when `email_live` is turned on,
   an email queued before that moment is never sent; it finishes as a dry run, "Queued before email was switched on".
   Found in the review of PR #188 (a stopped worker or a row waiting to retry would otherwise send an old backlog).
@@ -607,9 +757,10 @@ most often needed:
     switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
-  owner or the owner's partner. Only they approve live switches, number orders, discounts above 10% and anything that
-  costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
-  asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
+  owner or the owner's partner. Only they approve live switches, number orders (not a self signed-up business's first
+  number, owner 4 Dec 2026), anything that costs money (discounts, Custom prices and trials
+  are approved by an approver since 4 Dec 2026, D-79), and a number move between businesses; turning a switch on needs both of them (also when another admin
+  asks); turning one off is an owner (either of the two owners), other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
   business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
   has its own dedicated Zella Voice number (`COM-11`).
@@ -653,7 +804,7 @@ most often needed:
   local midnight to local midnight, one count per date even if the zone changes that day. Dates people read are
   American style ("Feb 1, 2027 at 9:00 AM, Chicago time"). Files: `sql/zella_ai_dates.sql` to
   `sql/zella_american_dates.sql`, generated by `sql/generators/datetime/`.
-- **Only the owner and the partner approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
+- **Only the two owners approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
   `docs/admin/OWNER_DECISIONS.md`):** the owner's partner is one named platform admin (never seeded); switching on needs
   both, switching off is either of them, other admins ask to stop. A yes counts only for the role its giver held when
   giving it and still holds, and a partner later made an owner counts as an owner only. Built in
@@ -788,7 +939,8 @@ most often needed:
     urgent billing emails also by text (REQ-BIL-09, REQ-BIL-28).
   - **Live usage (14 Nov 2026):** the CRM's usage must update within seconds of use (REQ-BIL-05); planned, not built:
     today it refreshes every minute.
-  - **No dashes or hyphens (14 Nov 2026):** now also in the rulebook (`BRD-6`).
+  - **No dashes or hyphens (14 Nov 2026):** now also in the rulebook (`BRD-6`); since 4 Dec 2026 the billing words
+    add-on, add-ons, one-time, 6-digit, 5-day and sign-in keep their hyphen.
   - **Website form bot check (18 Nov 2026):** added when the Zella Voice website is built, on before texting or
     calling form leads goes live (REQ-LEAD-02).
   - **Retention (18 Nov 2026):** fixed this file, which still said recordings 30 days; it is 90 days (§23.1c).
@@ -924,13 +1076,14 @@ most often needed:
   of genuine opt-outs after a big email must never be refused), and the limit never stops an opt-out.
 
 - **Billing policy decided on 12 Nov 2026** (D-34 payment provider, now Stripe since 13 Nov 2026 because Zella Voice is a Wyoming LLC; D-41 policy, D-25 no pause): full text in
-  `docs/ARCHITECTURE.md` §17. Every plan is customised per business, with **no preset prices or values**: on the plan
-  page of Create Business the team picks the label (**Base** or **Pro**) and sets price, setup fee, caps and trial.
-  This is for the start; **standard published plans come later**, based on what businesses actually buy; 5-day trial (20 min, 5 texts, 5 emails, card at start); fixed pack
-  prices. Allowances refresh each billing month: on monthly plans once that month's charge succeeds, on yearly plans (charged once a year, D-46) every month of the paid year with no monthly charge; unused minutes roll over for one month, capped at 20% of the plan's minutes (and 20% of each minutes pack's size); pack texts and emails don't roll over (D-42, 13 Nov 2026). At 100% of texts or emails only appointment confirmations and reminders continue, within an unbilled 5% buffer (D-43). At 100% of minutes the owner picks stop, auto-reload or pay as you go at the business's own per-minute rate (D-44). Open billing decisions: D-45 to D-51. Plans, balances, usage counting and the billing pages are built and tested on the isolated database but **not applied or deployed** (PR #59); payment collection (Stripe) is **not built**, and nothing is charged; real charges need the owner's
+  `docs/ARCHITECTURE.md` §17. ~~Every plan is customised per business, with no preset prices or values (Base or Pro
+  labels); standard published plans come later~~ **replaced on 4 Dec 2026:** ready plans Core, Nova and Apex from the
+  price list v11, Custom by approval (§17.0); 5-day trial (20 min, 5 texts, 5 emails, card at start); fixed pack
+  prices. Allowances refresh each billing month: on monthly plans once that month's charge succeeds, on yearly plans (charged once a year, D-46) every month of the paid year with no monthly charge; unused minutes roll over for one month, capped at 20% of the plan's minutes; ~~and 20% of each minutes pack's size (D-42, 13 Nov 2026)~~ replaced by P9 (2 Dec 2026): every pack lasts 90 days from purchase and never rolls over. At 100% of texts or emails only appointment confirmations and reminders continue, within an unbilled 5% buffer (D-43). At 100% of minutes the owner picks stop, auto-reload or pay as you go at the business's own per-minute rate (D-44). Open billing decisions: D-45 to D-51. Plans, balances, usage counting and the billing pages are built and tested on the isolated database but **not applied or deployed** (PR #59); payment collection (Stripe) is **not built**, and nothing is charged; real charges need the owner's
   approval. Never invent a price that isn't in §17.
 - United States only at launch (D-14). Lower-risk industries first; regulated industries after legal review (D-20).
-- Businesses are created by the Zella Voice team (D-06). No demo data in production.
+- Businesses are created by the Zella Voice team or sign themselves up in the app or on the website (D-06 replaced on
+  4 Dec 2026, `BIZ-9`, REQ-LC-03). No demo data in production.
 - Call recording is off until legal review. Retention: recordings and transcripts 90 days (owner, 18 Nov 2026,
   architecture §23.1c; the earlier proposal was recordings 30 days), message bodies 2 years, audit logs 7 years
   (D-13, D-27).
@@ -1093,8 +1246,8 @@ most often needed:
 - **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
-  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; every schema change must still regenerate it with
-  `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
+  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
+  `docs/generators/backend_schema.py` from an isolated copy when a migration is applied to production (owner, 4 Dec 2026). Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
 - **Number orders (VOICE-PROVIDERS, built 16 Nov 2026, not deployed):** every Telnyx or Vapi purchase or release is an
@@ -1138,8 +1291,8 @@ most often needed:
 - **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
-  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; every schema change must still regenerate it with
-  `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
+  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
+  `docs/generators/backend_schema.py` from an isolated copy when a migration is applied to production (owner, 4 Dec 2026). Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
 - **Time zones and reminder times (owner, 1 Dec 2026, decisions T1 to T5):** Zella Voice works across time zones.
