@@ -60,7 +60,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
-    "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
+    "public.zella_location_new_business_trg()": "cef39290b63b944f1d4cd38a80f70e19",
     "public.zella_location_fill_trg()": "6d4ed52443d1e0f790c13430aa96107d",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
@@ -114,6 +114,7 @@ create table if not exists public.locations (
   created_by uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  seed_name text,
   constraint locations_business_id_id_key unique (business_id, id),
   constraint locations_main_open check (not (is_main and status = 'closed')),
   constraint locations_paused_state check ((status = 'paused') = (paused_at is not null)),
@@ -166,31 +167,35 @@ create index if not exists member_locations_location_idx on public.member_locati
 alter table public.member_locations enable row level security;
 revoke all on table public.member_locations from public, anon, authenticated;
 
--- every business has its main location (REQ-LOC-01), named after the business (LO10)
-insert into public.locations (business_id, name, is_main, status)
-select b.id, btrim(left(btrim(b.name), 80)), true, 'active' from public.businesses b
- where not exists (select 1 from public.locations l where l.business_id = b.id and l.is_main) and length(btrim(b.name)) > 0;
-insert into public.locations (business_id, name, is_main, status)
-select b.id, 'Main', true, 'active' from public.businesses b
- where not exists (select 1 from public.locations l where l.business_id = b.id and l.is_main);
-
 create or replace function public.zella_location_main(p_business uuid)
 returns uuid language sql stable security definer set search_path = public as $$
   select l.id from public.locations l where l.business_id = p_business and l.is_main;
 $$;
 revoke all on function public.zella_location_main(uuid) from public, anon, authenticated;
 
+-- a new business gets its main location at once. Installed before the seed below, in the same transaction: a business
+-- committed while the seed runs is covered by the trigger or by the seed (the seed skips one that already has its main)
 create or replace function public.zella_location_new_business_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare v_name text := coalesce(nullif(btrim(left(btrim(new.name), 80)), ''), 'Main');
 begin
-  insert into public.locations (business_id, name, is_main, status)
-  values (new.id, coalesce(nullif(btrim(left(btrim(new.name), 80)), ''), 'Main'), true, 'active')
+  insert into public.locations (business_id, name, is_main, status, seed_name)
+  values (new.id, v_name, true, 'active', v_name)
   on conflict do nothing;
   return null;
 end $$;
 revoke all on function public.zella_location_new_business_trg() from public, anon, authenticated;
 drop trigger if exists zella_location_new_business on public.businesses;
 create trigger zella_location_new_business after insert on public.businesses for each row execute function public.zella_location_new_business_trg();
+
+-- every business has its main location (REQ-LOC-01), named after the business (LO10); seed_name keeps the name it was
+-- given, so the rollback can tell an untouched main from one renamed since, whatever happens to the business's name
+insert into public.locations (business_id, name, is_main, status, seed_name)
+select b.id, btrim(left(btrim(b.name), 80)), true, 'active', btrim(left(btrim(b.name), 80)) from public.businesses b
+ where not exists (select 1 from public.locations l where l.business_id = b.id and l.is_main) and length(btrim(b.name)) > 0;
+insert into public.locations (business_id, name, is_main, status, seed_name)
+select b.id, 'Main', true, 'active', 'Main' from public.businesses b
+ where not exists (select 1 from public.locations l where l.business_id = b.id and l.is_main);
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 4. location_id on the five tables (nullable during expand), composite foreign keys, indexes, fill trigger
