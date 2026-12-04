@@ -11,6 +11,7 @@
 // businesses.view action reads business_plans. Every businesses.view role, read_only_admin included, sees it.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { resolveUsers } from "./users.ts";
 import { allRows } from "./settings.ts";
 
 type Json = Record<string, unknown>;
@@ -86,6 +87,24 @@ export function latestOwners(invitations: Row[], now: number): Map<string, Owner
   }]));
 }
 
+// The owner each business shows: its active owner member when it has one (status "accepted", so no invitation
+// problem), otherwise the newest owner invitation. A business whose owner joined another way, or whose invitation
+// record is gone, is never shown as having no owner (admin dashboard review, 30 Nov 2026). The invited name is kept
+// when the invitation was for the same email. members: active owner members, oldest first; emails: user id -> email.
+export function currentOwners(invited: Map<string, Owner>, members: Row[], emails: Record<string, string | null>): Map<string, Owner> {
+  const out = new Map(invited);
+  const placed = new Set<string>();
+  for (const m of members) {
+    if (placed.has(m.business_id)) continue;
+    placed.add(m.business_id);
+    const inv = invited.get(m.business_id);
+    const email = emails[m.user_id] ?? null;
+    const same = Boolean(inv?.email && email && inv.email.toLowerCase() === email.toLowerCase());
+    out.set(m.business_id, { name: same ? inv!.name : null, email, status: "accepted", expired: false });
+  }
+  return out;
+}
+
 // The saved plan: the highest version per business (as zella_billing_plan_current).
 export function latestPlans(plans: Row[]): Map<string, Row> {
   const out = new Map<string, Row>();
@@ -158,7 +177,7 @@ export async function businessesList(admin: SupabaseClient, fields: Json, k: Lis
     allRows((from, to) => narrow(admin.from(table).select(columns)).order("id").range(from, to));
 
   // Everything is read at once; a failure of the businesses, industries or owner invitations fails the page.
-  const [core, plans, subscriptions, alerts, integrations] = await Promise.all([
+  const [core, plans, subscriptions, alerts, integrations, ownerMembers] = await Promise.all([
     Promise.all([
       every("businesses", "id, name, industry_id, phone, timezone, onboarding_status, is_active, created_at, suspended_at, cancel_at, cancelled_at")(),
       every("industries", "id, name, slug, is_active")(),
@@ -169,6 +188,7 @@ export async function businessesList(admin: SupabaseClient, fields: Json, k: Lis
     optional(every("platform_alerts", "id, business_id, kind, title, severity",
       (q) => q.not("business_id", "is", null).in("status", ["open", "acknowledged"]).in("severity", ["warning", "urgent"]))),
     optional(every("integrations", "id, business_id, status", (q) => q.in("status", ["error", "disconnected"]))),
+    optional(every("business_members", "id, business_id, user_id, created_at", (q) => q.eq("role", "owner").eq("status", "active"))),
   ]);
   if (!core) throw new k.InputError("Businesses could not be loaded. Try again.", 500);
   const [businesses, industries, invitations] = core;
@@ -183,7 +203,11 @@ export async function businessesList(admin: SupabaseClient, fields: Json, k: Lis
   }
 
   const industryName = new Map(industries.map((i) => [i.id, i.name]));
-  const owners = latestOwners(invitations, now);
+  // the owners' email addresses; if they can't be read, an owner still shows (as "Owner"), never as "no owner"
+  const members = [...(ownerMembers ?? [])].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
+  let emails: Record<string, string | null> = {};
+  try { emails = members.length ? await resolveUsers(admin, members.map((m) => m.user_id)) : {}; } catch (e) { console.error("Owner emails lookup failed", e); }
+  const owners = currentOwners(latestOwners(invitations, now), members, emails);
   const planOf = latestPlans(plans ?? []);
   const subOf = new Map((subscriptions ?? []).map((s) => [s.business_id, s]));
   const group = (rows: Row[] | null) => {

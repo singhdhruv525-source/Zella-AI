@@ -6,7 +6,7 @@ import { friendlyError } from "../admin/adminOps";
 import { navigate } from "../router";
 import { formatDate } from "../ownerFormat";
 import { Card, Facts, Empty, Check, label } from "./shared";
-import { AlertsCard, GoLiveCard, NumbersCard, ReadinessCard } from "./OverviewCards";
+import { AlertsCard, GoLiveReadinessCard, NumbersCard } from "./OverviewCards";
 import NotesCard from "./NotesCard";
 
 // Small, Medium or Large: set by a Zella Voice admin, never guessed from the industry. Offers can target it.
@@ -61,9 +61,8 @@ export default function OverviewTab({ data, b, r, kb, term, invitation, phone, e
   // suspend and cancel are in the header's Manage menu.
   return (
     <div className="op-grid">
-      <AlertsCard alerts={data.alerts} />
-      <NotesCard businessId={businessId} />
-      {data.readiness ? <ReadinessCard readiness={data.readiness} /> : (
+      {/* go-live readiness first and full width: the one list of what's done and what's left (30 Nov 2026) */}
+      {(data.readiness || data.activation) ? <GoLiveReadinessCard readiness={data.readiness} activation={data.activation} /> : (
       <Card title="Setup progress" description="What's done and what's left before this business goes live.">
         <ul className="op-checks">
           <Check ok title="Business details" detail={`${data.industryName}, ${b.timezone}`} />
@@ -91,7 +90,8 @@ export default function OverviewTab({ data, b, r, kb, term, invitation, phone, e
         </ul>
       </Card>
       )}
-      <GoLiveCard activation={data.activation} />
+      <AlertsCard alerts={data.alerts} />
+      <NotesCard businessId={businessId} />
       <Card title="Verification" description="The business's registration and the owner's photo ID."
         action={canManage && !isCancelled && (data.documents?.length
           // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step

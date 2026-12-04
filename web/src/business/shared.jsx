@@ -86,11 +86,13 @@ export function Empty({ children }) {
   return <div className="op-empty">{children}</div>;
 }
 
-export function Check({ ok, later, title, detail }) {
+// notNeeded: passed without the thing happening (shown neutral, never as done)
+export function Check({ ok, later, notNeeded, title, detail }) {
+  const kind = notNeeded ? "later" : ok ? "ok" : later ? "later" : "missing";
   return (
     <li className="op-check">
-      <span className={`op-check-dot ${ok ? "ok" : later ? "later" : "missing"}`} role="img"
-        aria-label={ok ? "Done" : later ? "Not yet, can wait" : "Needed"}><Icon name={ok ? "check" : later ? "more_horiz" : "priority_high"} size="sm" /></span>
+      <span className={`op-check-dot ${kind}`} role="img"
+        aria-label={notNeeded ? "Not needed" : ok ? "Done" : later ? "Not yet, can wait" : "Needed"}><Icon name={notNeeded ? "remove" : ok ? "check" : later ? "more_horiz" : "priority_high"} size="sm" /></span>
       <div>
         <strong>{title}</strong>
         <span>{detail}</span>
