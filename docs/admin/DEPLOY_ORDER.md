@@ -214,3 +214,18 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+## Private record access (CodeRabbit Deep Scan, high; branch `claude/private-record-assignment`, replaces #229)
+
+One migration, its own approval (`NN-4`): `sql/zella_private_record_access.sql`. It needs nothing else. From the moment
+it is applied, staff can't assign records that hold private details, or create, take, re-date or reopen jobs that link
+to them; owners, admins and managers do. The web app's words for the refusal (`PRIVATE_ACCESS_GRANT`) ship with it but
+are not needed for it to work (without them, the screen shows a general error and nothing is saved).
+
+1. Read only, before applying: how many records with private details are assigned to staff now (each may be an
+   assignment a staff member gave themselves). It returns one count and changes nothing:
+   `select count(*) from public.crm_records r join public.business_members m on m.business_id = r.business_id and m.user_id = r.assigned_to and m.role = 'staff' where r.archived_at is null and (exists (select 1 from public.crm_record_secrets s where s.record_id = r.id) or exists (select 1 from public.crm_record_files f where f.record_id = r.id and f.private and f.status not in ('removed', 'rejected')));`
+   Above zero, a manager of each business reviews those assignments; the count alone is not proof of misuse.
+2. Apply. Verify: `select tgname from pg_trigger where tgname = 'zella_private_record_access';`
+3. Rollback if needed: `sql/rollback/zella_private_record_access_rollback.sql` (refuses if the trigger or a function
+   changed since; reopens the gap).
+
