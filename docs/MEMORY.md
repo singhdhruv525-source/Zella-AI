@@ -665,6 +665,9 @@ most often needed:
   unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage
   your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies.
   Adds to D-87. Recorded in `docs/ARCHITECTURE.md` (D-90, §23.1f).
+- **D-91, who assigns work (owner, 4 Dec 2026):** staff can never assign or claim any record or job, ordinary or
+  private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to
+  them (`TEN-9`). Recorded in `docs/ARCHITECTURE.md` (D-91, §23.1f, §27 permission matrix).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
