@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# sql/zella_industry_identity.sql on an ISOLATED copy of production's database (tests/lib/build_live.sh) holding
+# production's 28 industries (tests/fixtures/reference_config.sql). Never production. Apply, apply again, rollback twice,
+# re-apply; drift refused both ways; contrast maths; every seeded identity readable; who may save; what a save refuses.
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=zt_industry_identity
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1"; }
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+F="$REPO/sql/zella_industry_identity.sql"; RB="$REPO/sql/rollback/zella_industry_identity_rollback.sql"
+# production's industries (the copy holds only what migrations seeded)
+q "truncate public.industries cascade" > /dev/null 2>&1
+"$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || { echo "FAIL loading the reference industries"; exit 1; }
+has_col() { q "select count(*) from information_schema.columns where table_schema='public' and table_name='industries' and column_name='identity'"; }
+fn() { q "select to_regprocedure('public.zella_admin_industry_identity_save(uuid,jsonb)') is not null"; }
+
+"${P[@]}" -f "$F" > /dev/null && [ "$(has_col)" = 1 ] && [ "$(fn)" = t ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null && ok "applies again" || bad "second apply"
+[ "$(q "select count(*) from public.industries")" = 28 ] && [ "$(q "select count(*) from public.industries where identity->>'art' = 'generic' and slug <> 'other'")" = 0 ] && ok "all 28 industries seeded, none left on the default" || bad "seed: $(q "select string_agg(slug, ' ') from public.industries where identity->>'art' = 'generic'")"
+[ "$(q "select count(*) from public.industries where public.zella_contrast_ratio(identity->>'ink', identity->>'tint') < 4.5")" = 0 ] && ok "every seeded ink reads on its tint (4.5:1 or more)" || bad "contrast in seed"
+[ "$(q "select round(public.zella_contrast_ratio('#000000','#FFFFFF'), 2)")" = "21.00" ] && [ "$(q "select round(public.zella_contrast_ratio('#777777','#FFFFFF'), 2)")" = "4.48" ] && ok "contrast maths: 21.00 and 4.48" || bad "contrast maths: $(q "select public.zella_contrast_ratio('#777777','#FFFFFF')")"
+# 4.496:1 is under 4.5:1, so it is never rounded up to pass (WCAG compares the unrounded ratio)
+[ "$(q "select public.zella_contrast_ratio('#767776','#FFFFFF') < 4.5")" = t ] && ok "contrast is not rounded before the 4.5:1 check (4.496 stays under)" || bad "contrast rounded: $(q "select public.zella_contrast_ratio('#767776','#FFFFFF')")"
+[ "$(q "select count(*) from public.industries where identity is null")" = 0 ] && ok "no industry without an identity" || bad "null identity"
+"${P[@]}" -c "insert into public.industries (name, slug) values ('New one', 'new-one')" > /dev/null && [ "$(q "select identity->>'art' from public.industries where slug='new-one'")" = generic ] && ok "a new industry starts on the default identity" || bad "default"
+[ "$("${P[@]}" -c "update public.industries set identity = '{\"tint\":\"red\",\"deep\":\"#000000\",\"ink\":\"#000000\",\"art\":\"salon\"}' where slug='dental'" 2>&1 | grep -c industries_identity_shape)" = 1 ] && ok "the shape check refuses a bad colour" || bad "shape check"
+
+# people
+q "insert into public.platform_role_permissions (role, permission) values ('security_admin','businesses.view'),('security_admin','security.view') on conflict do nothing" > /dev/null
+q "insert into auth.users (id, email, invited_at) values ('b2000000-0000-0000-0000-000000000001','owner@identity.test',now()),('b2000000-0000-0000-0000-000000000002','sec@identity.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('b2000000-0000-0000-0000-000000000001','zella_owner'),('b2000000-0000-0000-0000-000000000002','security_admin')" > /dev/null
+as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', 'b2000000-0000-0000-0000-00000000000$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+DENT=$(q "select id from public.industries where slug='dental'")
+GOOD='{"tint":"#E3F2EE","deep":"#8CC9B8","ink":"#1F4E42","art":"dental"}'
+[ "$(as 1 "select (public.zella_admin_industry_identity_save('$DENT', '$GOOD'::jsonb))->>'changed'")" = true ] && [ "$(q "select identity->>'ink' from public.industries where id='$DENT'")" = "#1F4E42" ] && ok "the owner saves a readable identity" || bad "save: $(as 1 "select public.zella_admin_industry_identity_save('$DENT', '$GOOD'::jsonb)")"
+[ "$(q "select count(*) from public.audit_logs where action='industry.identity_updated' and entity_id='$DENT'")" = 1 ] && ok "one audit row for the change" || bad "audit"
+[ "$(as 1 "select (public.zella_admin_industry_identity_save('$DENT', '$GOOD'::jsonb))->>'changed'")" = false ] && ok "saving the same identity again changes nothing" || bad "unchanged save"
+[ "$(as 1 "select public.zella_admin_industry_identity_save('$DENT', '{\"tint\":\"#FFFFFF\",\"deep\":\"#DDDDDD\",\"ink\":\"#BBBBBB\",\"art\":\"dental\"}'::jsonb)")" = CONTRAST_TOO_LOW ] && [ "$(q "select identity->>'ink' from public.industries where id='$DENT'")" = "#1F4E42" ] && ok "unreadable ink is refused (CONTRAST_TOO_LOW), nothing changes" || bad "contrast refusal"
+[ "$(as 1 "select public.zella_admin_industry_identity_save('$DENT', '{\"tint\":\"#FFFFFF\",\"deep\":\"#DDDDDD\",\"ink\":\"#767776\",\"art\":\"dental\"}'::jsonb)")" = CONTRAST_TOO_LOW ] && ok "ink at 4.496:1 is refused too (CONTRAST_TOO_LOW), never rounded up to 4.5" || bad "near miss contrast saved"
+[ "$(as 1 "select public.zella_admin_industry_identity_save('$DENT', '{\"tint\":\"#FFFFFF\",\"deep\":\"#DDDDDD\",\"ink\":\"#000000\",\"art\":\"spaceship\"}'::jsonb)")" = INVALID_IDENTITY ] && ok "an unknown picture is refused (INVALID_IDENTITY)" || bad "art refusal"
+[ "$(as 1 "select public.zella_admin_industry_identity_save(gen_random_uuid(), '$GOOD'::jsonb)")" = NOT_FOUND ] && ok "an unknown industry is NOT_FOUND" || bad "not found"
+[ "$(as 2 "select public.zella_admin_industry_identity_save('$DENT', '$GOOD'::jsonb)")" = NOT_ALLOWED ] && ok "a security admin can't change it (NOT_ALLOWED)" || bad "security admin"
+[ "$(q "select has_function_privilege('anon', 'public.zella_admin_industry_identity_save(uuid,jsonb)', 'execute')")" = f ] && ok "signed out callers can't run it" || bad "anon"
+
+# rollback: refuses while an owner edit exists, then works once the edit is put back to the seed
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback refuses while an owner edit exists (ROLLBACK_WOULD_LOSE_EDITS)" || bad "rollback guard"
+"${P[@]}" -f "$F" > /dev/null   # re-running the file never overwrites an owner's edit
+[ "$(q "select identity->>'ink' from public.industries where id='$DENT'")" = "#1F4E42" ] && ok "re-running the file keeps the owner's edit" || bad "re-run overwrote edit"
+# an owner who chooses the neutral colors keeps them too: re-running the file doesn't put the seed back, and the rollback
+# counts that choice as an edit
+NEUTRAL='{"tint":"#F1EFEA","deep":"#C9C5BC","ink":"#3B3F4C","art":"generic"}'
+as 1 "select public.zella_admin_industry_identity_save('$DENT', '$NEUTRAL'::jsonb)" > /dev/null
+"${P[@]}" -f "$F" > /dev/null
+[ "$(q "select identity = '$NEUTRAL'::jsonb from public.industries where id='$DENT'")" = t ] && ok "re-running the file keeps an owner's choice of the neutral colors" || bad "re-run reseeded a neutral choice: $(q "select identity from public.industries where id='$DENT'")"
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback refuses while an owner's neutral choice exists" || bad "rollback dropped a neutral choice"
+q "delete from public.industries where slug='new-one'" > /dev/null
+q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
+# an owner's save that commits while the rollback runs is never dropped: the rollback waits for it, then refuses
+( "${P[@]}" -c "begin; update public.industries set identity = '$GOOD'::jsonb where id = '$DENT'; select pg_sleep(2); commit;" > /dev/null 2>&1 ) &
+q "select pg_sleep(0.5)" > /dev/null
+RACE=$("${P[@]}" -f "$RB" 2>&1); wait
+[ "$(echo "$RACE" | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback waits for a save in progress and then refuses (no edit lost)" || bad "rollback raced a save: column $(has_col), $(echo "$RACE" | grep -m1 ERROR)"
+if [ "$(has_col)" = 0 ]; then "${P[@]}" -f "$F" > /dev/null; fi
+q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null && [ "$(has_col)" = 0 ] && [ "$(fn)" = f ] && ok "rollback removes the column and functions" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null && ok "rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null && [ "$(has_col)" = 1 ] && ok "applies again after the rollback" || bad "re-apply"
+# drift
+q "create or replace function public.zella_admin_industry_identity_save(p_industry_id uuid, p_identity jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+[ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed save function (VERSION_MISMATCH)" || bad "apply drift"
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback refuses a changed save function (ROLLBACK_DRIFT)" || bad "rollback drift"
+[ "$(q "select has_function_privilege('anon','public.zella_contrast_ratio(text,text)','execute') or has_function_privilege('anon','public.zella_industry_identity_valid(jsonb)','execute')")" = f ] && ok "signed out callers can't run the helpers (SEC-6)" || bad "helpers open to anon"
+echo "$fails failed"; [ $fails -eq 0 ]
