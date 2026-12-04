@@ -4,8 +4,16 @@ The running memory of the project: where things stand, what was decided, what is
 way. Read it at the start of every session; update it in the same pull request as the change that makes it out of
 date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:225374b8e494f642f3ced945062943e128dd978756436742f4c094cb3e31b3ba -->
+
 Last updated: 12 November 2026. It replaces `docs/PROJECT_STATE.md` (last updated 30 October), which is kept only for
 history.
+
+**Payment table access (built, pending production approval):** `sql/zella_payments_read_access.sql` removes the membership-based table read. Business owners and platform billing readers continue through the existing authorized billing interfaces. Server access is unchanged.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
