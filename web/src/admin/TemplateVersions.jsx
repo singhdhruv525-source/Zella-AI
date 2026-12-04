@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ReasonDialog, rpc } from "./adminOps";
+import { rpc } from "./adminOps";
+import { ReasonConfirm } from "../ui/ConfirmPopup";
 
 // Messaging > Templates (UI-20): make an industry or Spanish version of a platform template, or retire one, so
 // senders fall back to the platform version. The English platform version every sender uses can't be retired. The
@@ -38,13 +39,13 @@ export function NewVersion({ t, industries, onDone, onCancel }) {
         <button type="button" className="owner-primary-button" disabled={same || !body.trim()} onClick={() => setConfirm(true)}>Create version</button>
       </div>
       {confirm && (
-        <ReasonDialog title={`Create ${t.key} for ${label}?`} icon="add" confirmLabel="Create" onClose={() => setConfirm(false)}
+        <ReasonConfirm title={`Create ${t.key} for ${label}?`} icon="add" confirmLabel="Create" onClose={() => setConfirm(false)}
           onConfirm={async (reason) => {
             await rpc("zella_admin_template_create", { p_key: t.key, p_channel: t.channel, p_industry: industry || null, p_locale: locale, p_subject: subject, p_body: body, p_reason: reason });
             onDone(`Created. Messages to ${label} use it from now on.`);
           }}>
           <p>Senders use it for {label}, unless a business has its own copy.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
     </section>
   );
@@ -52,9 +53,9 @@ export function NewVersion({ t, industries, onDone, onCancel }) {
 
 export function RetireVersion({ t, onDone, onClose }) {
   return (
-    <ReasonDialog title={`Retire ${t.key}${t.scope === "industry" ? ` for ${t.industry_name}` : ` in ${t.locale}`}?`} icon="archive" danger confirmLabel="Retire" onClose={onClose}
+    <ReasonConfirm title={`Retire ${t.key}${t.scope === "industry" ? ` for ${t.industry_name}` : ` in ${t.locale}`}?`} icon="archive" danger confirmLabel="Retire" onClose={onClose}
       onConfirm={async (reason) => { await rpc("zella_admin_template_retire", { p_id: t.id, p_reason: reason }); onDone("Retired. Those messages use the platform version from now on."); }}>
       <p>It is archived, not deleted. {t.scope === "industry" ? `${t.industry_name} businesses` : "Messages in this language"} fall back to the platform version.</p>
-    </ReasonDialog>
+    </ReasonConfirm>
   );
 }

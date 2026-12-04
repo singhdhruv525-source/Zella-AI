@@ -3,10 +3,9 @@ import { supabase } from "./supabase";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { formatDateTime } from "./ownerFormat";
-import { ReasonDialog } from "./admin/adminOps";
-import IncidentDialog from "./admin/IncidentDialog";
 import { Icon } from "./BusinessUI";
 import "./PlatformMonitoring.css";
+import { IncidentConfirm, ReasonConfirm } from "./ui/ConfirmPopup";
 
 // Platform Operations panels for the monitoring the database already does
 // (sql/zella_monitoring.sql): provider health, failed events with retry, and
@@ -125,11 +124,11 @@ export function FailedEventsPanel({ onOpenBusiness }) {
         ))}
       </ul>
       {retrying && (
-        <ReasonDialog title="Send this event back to the queue?" icon="replay" confirmLabel="Send back"
+        <ReasonConfirm title="Send this event back to the queue?" icon="replay" confirmLabel="Send back"
           onConfirm={(reason) => retry(retrying, reason)} onClose={() => setRetrying(null)}>
           <p>{retrying.event_type} for {retrying.business_name ?? "an unknown business"} runs again on the next dispatcher pass. Fix the cause first.
             It is refused if an earlier run already did part of the work, for example sent a message.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
     </section>
   );
@@ -413,7 +412,7 @@ export function IncidentsPanel() {
       )}
 
       {dialog?.kind === "open" && (
-        <IncidentDialog title={dialog.similar ? "This looks like an incident that's already open" : "Open this incident?"} confirmLabel={dialog.similar ? "Open anyway" : "Open incident"}
+        <IncidentConfirm title={dialog.similar ? "This looks like an incident that's already open" : "Open this incident?"} confirmLabel={dialog.similar ? "Open anyway" : "Open incident"}
           onClose={() => setDialog(null)} onConfirm={() => openIncident(Boolean(dialog.similar))}>
           {dialog.similar ? (
             <>
@@ -422,10 +421,10 @@ export function IncidentsPanel() {
               <p>Post an update on it instead, or open a new one only if this is a different problem. Every active business owner is notified.</p>
             </>
           ) : <p>“{form.title}”. Every active business owner is notified now.</p>}
-        </IncidentDialog>
+        </IncidentConfirm>
       )}
       {dialog?.kind === "publish" && (
-        <IncidentDialog title="Show on the public status page?" icon="public" confirmLabel="Show on status page" onClose={() => setDialog(null)}
+        <IncidentConfirm title="Show on the public status page?" icon="public" confirmLabel="Show on status page" onClose={() => setDialog(null)}
           field={{ label: "What the status page says", min: 10, max: 500, placeholder: "For example: Some text messages are delayed. We are working on it.", tooShort: "Write at least 10 characters for the public status page." }}
           onConfirm={(message) => publish(dialog.incident, true, message)}>
           <p>Anyone can read this. Write it for the public, with no internal details.</p>
@@ -435,12 +434,12 @@ export function IncidentsPanel() {
               {STATUS_PARTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </label>
-        </IncidentDialog>
+        </IncidentConfirm>
       )}
       {dialog?.kind === "resolve" && (
-        <IncidentDialog title={`Resolve “${dialog.incident.title}”?`} icon="task_alt" confirmLabel="Resolve" onClose={() => setDialog(null)} onConfirm={() => resolve(dialog.incident)}>
+        <IncidentConfirm title={`Resolve “${dialog.incident.title}”?`} icon="task_alt" confirmLabel="Resolve" onClose={() => setDialog(null)} onConfirm={() => resolve(dialog.incident)}>
           <p>Every active business owner is told it's fixed.</p>
-        </IncidentDialog>
+        </IncidentConfirm>
       )}
     </section>
   );
