@@ -651,9 +651,9 @@ most often needed:
 - **D-88, business export delivery (owner, 4 Dec 2026):** a Zella Voice owner may approve that a business export
   runs, but sees only who asked and when, and can never open or download the file. Only the business's own owner who
   asked gets it, sent to their email as a secure, expiring download link. When it has been mailed, they see a pop-up in
-  the app: "Your export has been mailed." Every step is audited. Replaces today's flow, where the approving Zella
-  Only the business owner can ask for a data export; admins and other roles can't (owner, same day).
-  Voice owner can download the file. Not built yet. Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
+  the app: "Your export has been mailed." Every step is audited. Only the business owner can ask for a data export;
+  admins and other roles can't (owner, same day). Replaces today's flow, where the approving Zella Voice owner can
+  download the file. Not built yet. Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
   `docs/PRODUCT.md` (Settings, Data lifecycle).
 - **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
   different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
