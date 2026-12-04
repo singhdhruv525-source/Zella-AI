@@ -15,7 +15,7 @@ It reads the catalog only, never rows.
 |---|---|
 | Tables (schema `public`) | 231 |
 | Tables with row security on | 231 of 231 |
-| Row security policies | 358 |
+| Row security policies | 357 |
 | Columns | 2634 |
 | Views | 1 |
 | Functions | 1267 (1173 security definer, 30 callable by `anon`) |
@@ -389,7 +389,7 @@ Append-only record of every privileged action. Only the server can write it.
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
-- Row security: on; policies: business members can view audit logs (select), zella_audit_hide_plan_saves (select), zella_mfa_required (all).
+- Row security: on; policies: business members can view audit logs (select), zella_mfa_required (all).
 
 ### `zella_function_archive`
 
