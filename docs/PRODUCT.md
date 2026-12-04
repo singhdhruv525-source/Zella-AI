@@ -41,8 +41,12 @@ place. Automations follow up within the owner's rules. Zella Voice staff run the
 **Launch market:** United States only (decision D-14). The platform stays ready for other countries, but none is
 switched on until its calling and messaging rules are reviewed.
 
-**Onboarding (owner, 4 Dec 2026):** a business is either created by the Zella Voice team in the platform admin, or signs
-itself up in the Zella Voice app or on the website (§8.10). Nothing goes live until the owner's identity is verified, a
+**Onboarding (owner, 4 Dec 2026):** a business either signs itself up in the Zella Voice app or on the website (§8.10),
+or, when it wants a Custom plan or can't sign up itself, is created by the Zella Voice team in the platform admin, which
+sends an invite link. On a phone the link asks to download the Zella Voice app (or opens it); on a computer it finishes
+setup on the web and offers the app too: set password, verify documents, review the plan, pay (while payments are
+live), then the dashboard. The app is for every business; the web CRM dashboard is mainly for bigger businesses
+(Custom and larger), and smaller businesses don't need it (whether smaller plans are blocked from it is open, D-77). Nothing goes live until the owner's identity is verified, a
 plan is chosen, payment is confirmed (once payments are live; while they are off, going live doesn't wait for payment)
 and the go live checks pass. No demo or sample data is ever loaded into production.
 
@@ -371,7 +375,10 @@ Multi-factor sign-in is enforced on the server for the roles that require it. Ev
 
 ### 8.8 Owner onboarding journey
 
-What a business owner sees after opening their invitation, at `/welcome/setup` (`web/src/onboarding/`). The server
+What a business owner sees after opening their invitation, at `/welcome/setup` (`web/src/onboarding/`). Who gets an
+invitation (owner, 4 Dec 2026): businesses that want a Custom plan and anyone who can't sign up themselves, created by
+the Zella Voice team. On a phone the link first asks them to download the Zella Voice app, or opens it when installed,
+and the same steps run in the app (planned, §8.10); on a computer they run here on the web, which also offers the app. The server
 side is described in `docs/OWNER_ONBOARDING_CONTRACT.md` (built on its own branch, not applied or deployed); the
 screens call only what it lists and the database decides every rule. Every screen has a progress bar (step n of 7),
 Finish later (the owner comes back to the same step, from the email link or from a "Finish setting up" banner in the
@@ -419,7 +426,9 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
-Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 and REQ-MOB-13 to 17). The app is published in the United States only (REQ-MOB-16). **Status: planned, not
+Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 and REQ-MOB-13 to 17). The app is published in the United States only (REQ-MOB-16). It is for every business; smaller businesses don't need
+the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger); whether smaller plans are blocked from
+it is open (D-77). A team-created owner's invite link opens the app on a phone (REQ-MOB-01a). **Status: planned, not
 built.** The screens will be designed with the UXKIN plugin, using the owner's Stitch file as the reference for layout and
 flow. The look (D-58) is decided with the owner before app work starts. The app is built with React Native, one shared
 codebase (owner, 4 Dec 2026, D-59 closed).

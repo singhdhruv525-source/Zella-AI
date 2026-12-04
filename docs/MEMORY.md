@@ -594,6 +594,13 @@ most often needed:
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
   the messaging-safety work. The two messaging-safety migrations (`zella_contact_window` and `zella_live_switches`) are
   combined so both rules apply, in a separate careful PR (in progress). Every apply still needs the owner's approval.
+- **Team-created businesses, the invite link, app and web (owner, 4 Dec 2026):** businesses that want a Custom plan, and
+  anyone who can't sign up themselves, are created by the Zella Voice team in the admin panel, which sends an invite
+  link. On a phone the link first asks them to download the Zella Voice app (or opens it when installed); on a computer
+  it finishes setup on the web, same steps, and offers the app too. Steps: set password, verify documents, review the
+  plan, pay (while payments are live), then the dashboard. The app is for every business; smaller businesses don't need
+  the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger). Open: whether smaller plans are
+  blocked from the web CRM or simply not pointed to it (D-77). REQ-LC-03, REQ-MOB-01a.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

@@ -12,6 +12,10 @@ production or deployed. Changes to this contract are listed here, newest first, 
 | 2 | 16 Nov 2026 | Additive clarifications, no call or field removed or renamed. (a) `MFA_REQUIRED` can also come from the request check that runs before every database call: HTTP 403 with `code` `42501` and `message` `MFA_REQUIRED`. Always read the code from `message` (section 4). It applies to every owner call, reads included, whenever the owner has a verified authenticator and the session wasn't verified with a code. (b) Owner calls answer `NOT_ALLOWED` for a business that doesn't exist too, so nobody can probe for ids; `NOT_FOUND` comes only from the admin calls. (c) The state also carries `started` (false until the first write) and `resumed_at`. (d) Who can read the progress tables directly: the business's owner and Zella Voice admins with `businesses.view`; no other team member. (e) When the last allowed identity attempt fails, Zella Voice gets an admin alert to review it by hand. |
 | 1 | 16 Nov 2026 | First version. |
 
+Where the invite link opens (owner, 4 Dec 2026; no change to the calls below): on a phone it first asks the owner to
+download the Zella Voice app, or opens it when installed, and the app runs the same steps against this contract; on a
+computer the steps run on the web and the app is offered too (`docs/ARCHITECTURE.md` REQ-LC-03, REQ-MOB-01a).
+
 The screens (branch `claude/owner-onboarding-screens`) call only what is listed here. Every rule is decided by the
 database (`NN-6`); the screens never decide whether a step is done, they ask and show the answer.
 
