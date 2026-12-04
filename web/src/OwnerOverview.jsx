@@ -7,7 +7,7 @@ import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { setupDone, stageLabel, timeAgo, formatDate } from "./ownerFormat";
 import { nextStepNote, resumeFor } from "./businessList";
-import { needsYouRows, needsYouTotal } from "./admin/needsYou";
+import { attentionAnswer, needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
@@ -52,7 +52,7 @@ export function Pill({ tone = "neutral", children }) {
 const loadOverview = () => callOwnerFunction("overview_data");
 // decided by the database: what is waiting for a person (sql/zella_admin_attention.sql), each industry's numbers and
 // the newest events (sql/zella_admin_industry_reads.sql)
-const loadAttention = () => rpc("zella_admin_attention");
+const loadAttention = async () => attentionAnswer(await rpc("zella_admin_attention"));
 const loadIndustries = () => rpc("zella_admin_industry_summary");
 // an answer that isn't a list is a failed read, never "Nothing has happened yet" (UX-1)
 const loadHappening = async () => {
