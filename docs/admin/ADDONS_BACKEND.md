@@ -244,7 +244,10 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 
 1. Charging add-ons (Stripe items), turning automation packs on by add-on and the 12 month price hold (O5) are not built.
 2. Upgrade timing on a live business: included add-ons stop at the period end, matching "the new plan applies from the
-   next billing date".
+   next billing date". **Changed by the owner on 4 Dec 2026:** an add-on the new plan includes is credited at once for its
+   unused part on the same prorated upgrade charge (`docs/ARCHITECTURE.md` §17.3); not built yet. Also decided that day,
+   not built: a sellable switch per add-on (off by default; only proven add-ons at launch), Core call recordings billed
+   only once recording is switched on, and add-ons on yearly plans billed monthly at the monthly price.
 3. When R1's `approvals.decide` (branch `claude/plans-offers-backend`) lands, number order requests made here follow it;
    until then the existing second-owner decide approves them.
 4. A stop of extra numbers doesn't cancel number orders still open; the admin cancels or rejects them in Number orders.

@@ -2128,8 +2128,25 @@ purchase and never rolls over (P9, D-42); only the plan's own minutes roll over 
 **Add-ons (Add-ons price list v3, 1 Dec 2026; built as catalog rows, not applied).** Three kinds: automation add-ons,
 service add-ons and usage packs. Rules: no setup fee on any add-on; one price on every plan; packs and most automations
 start at once, everything else within 1 business day; billed with the plan, the first month prorated to the days left;
-stop any time, running to the end of the month; an add-on the new plan includes stops being charged on upgrade; the
-monthly spend cap covers add-ons and usage, with alerts at 80% and 100%.
+stop any time, running to the end of the month; the monthly spend cap covers add-ons and usage, with alerts at 80% and
+100% (whether the cap includes the fixed add-on fees is still open, D-65).
+
+**Owner decisions on add-ons (4 Dec 2026):**
+
+- **Offered at launch: only add-ons that work today.** Every other add-on has its own sellable switch, off by default,
+  which the owner turns on once it is proven (`ARC-8`, `NN-3`). At launch: extra users, extra numbers, extra call lines,
+  extra synced calendars, extra CRM contacts, the automation packs (once dispatch is tested), advanced spam protection,
+  the daily owner summary and detailed reports. Hidden until switched on: Facebook and Instagram leads, call intelligence,
+  custom brand voice, toll-free number, online store connection, auto knowledge refresh, website and Google leads (until
+  proven) and the inbound email assistant. Not built yet: the per-add-on sellable switch.
+- **Call recordings on Core ($19 a month)** can be bought, but billing starts only when recording is switched on for the
+  business, after counsel approves recording consent; buying it never switches recording on (`BIL-4`, `PRV-4`, P4).
+- **Yearly plans:** add-ons are billed monthly and separately, on the same day of the month, at the monthly price; the 2
+  months free applies to the plan only, never to add-ons.
+- **Upgrade:** an add-on the new plan includes is credited at once for its unused part, on the same prorated upgrade
+  charge, so nobody pays twice (replaces the add-ons price list's "stops from the next bill" and the built behaviour of
+  stopping it at the period end, `docs/admin/ADDONS_BACKEND.md` §6).
+- **Still open:** D-64 to D-68 (§23.2).
 
 *Automation add-ons* (the 44 automations: 9 Essentials on every plan; Follow-up Plus, Win-back and recall, Membership and
 package packs; 3 industry packs (Events, Restaurants and walk-ins, Education and tours) included when it is the business's
@@ -2301,7 +2318,7 @@ owner and the partner only (O3).
 |---|---|
 | REQ-BIL-28 | Paid **in advance**, monthly or yearly, in USD, by card or any method the provider supports, on the billing date. **Auto debit (owner, 14 Nov 2026):** on by default, so the saved card is charged on the billing date; the owner can switch it off and then pays each invoice with the **Pay now** link in the email or in the app (Settings, Billing). Either way the owner gets a renewal notice **3 days before every renewal** (yearly plans also 7 days before), even with auto debit on, and the urgent billing emails (payment failed, final notice, service paused) also go by text. The full list is `docs/BILLING_EMAILS.md`. |
 | REQ-BIL-29 | **Sign-up to payment** (both ways in REQ-LC-03): the plan is chosen (by the team at Create Business, or by the owner in self sign-up) → the owner has a password and two step sign-in → identity verified → sees what they are getting → pays (or starts the trial, REQ-BIL-12). **Pay before go live (owner, 16 Nov 2026)** applies only once Stripe is live; until then the go live gate (REQ-LC-14) doesn't wait for payment. |
-| REQ-BIL-30 | **Upgrades** take effect immediately: the owner pays the prorated difference, plus the difference between the two setup fees (price list v11, owner 4 Dec 2026), and gets the extra allowance for the rest of the cycle; full new allowances start next cycle. *Until payments are built (step 4), every plan change, upgrade or downgrade, applies from the next billing date, so no extra allowance is given without the prorated charge.* **Downgrades** take effect on the next billing date; features and add-ons above the lower plan end then. |
+| REQ-BIL-30 | **Upgrades** take effect immediately: the owner pays the prorated difference, plus the difference between the two setup fees (price list v11, owner 4 Dec 2026), less a credit for the unused part of any add-on the new plan includes (owner, 4 Dec 2026), and gets the extra allowance for the rest of the cycle; full new allowances start next cycle. *Until payments are built (step 4), every plan change, upgrade or downgrade, applies from the next billing date, so no extra allowance is given without the prorated charge.* **Downgrades** take effect on the next billing date; features and add-ons above the lower plan end then. |
 | REQ-BIL-31 | **No pause.** A business that stops using Zella Voice cancels and can return later (D-25). |
 | REQ-BIL-32 | **Packs** are charged at purchase. **At 100% of minutes the owner chooses one** (D-44): **stop** (new calls go to the fallback number), **auto-reload** a pack (REQ-BIL-23), or **pay as you go** (the AI keeps answering and each extra minute is billed at the business's own per-minute rate, set on the plan page in Create Business; offered only when that rate is set). One monthly spending limit applies to whichever is chosen: the owner sets it at or below the plan's limit, which Zella Voice admins set at Create Business (REQ-BIL-01; owner, 25 Nov 2026). Pay-as-you-go minutes are billed at the end of the cycle. Minutes from a call already in progress when calls stop are not charged. |
 | REQ-BIL-33 | **Failed payment:** retried on days 2, 3 and 4 after the due date (by Stripe itself, with our retry schedule, `docs/PAYMENTS_ARCHITECTURE.md` §6.3), with an email and an in-app notice each time. After **5 days overdue** (**open:** the price list v11 says 10 days; owner to confirm, D-63) the AI receptionist pauses and calls go to the business's fallback number. Data is kept for 30 days. Paying the balance restores service. |
@@ -3117,6 +3134,11 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-45 | Fair-use review multiple: 2× or 3× the allowance two months in a row (proposed: 3×; the price list v11 says 3×) | owner |
 | D-46 | Yearly plans: any annual discount; rollover on downgrade (allowance reset decided: monthly). Probably answered: the price list v11 gives 2 months free a year (plans, 4 Dec 2026) and P7 sets downgrade rollover; owner to confirm closing it | owner |
 | D-47 | Who counts as a founding customer (e.g. first N businesses or a sign-up date), and the 12-month price hold for existing customers in the price list v11 | owner |
+| D-64 | Downgrade: what happens to a lost feature that is a paid add-on on the lower plan (owner, still open 4 Dec 2026) | owner |
+| D-65 | Whether the monthly spend cap includes the fixed add-on fees | owner |
+| D-66 | Who can buy add-ons in the CRM (the business owner only, or also admins of the business) | owner |
+| D-67 | Whether the add-ons step of setup can be skipped | owner |
+| D-68 | Add-ons for counsel: 1-year recording storage, custom brand voice consent, call intelligence mood and lead score in regulated industries, toll-free number verification, new sub-processors (Meta, mailbox access, store platforms, `PRV-8`), automation packs in regulated industries | owner + counsel |
 | D-63 | Failed payment: when answering pauses. REQ-BIL-33 says 5 days overdue; the price list v11 says 10 days unpaid (the owner has not decided, 4 Dec 2026) | owner |
 | D-48 | Trial limits: one trial per business, phone number and card (proposed) | owner |
 | D-49 | HIPAA add-on: price, and business associate agreements with every vendor handling the data | owner + counsel |
@@ -3200,12 +3222,16 @@ Knowledge, Automations, Reports, Team, Settings.
 | Refunds | 24 hours from payment for the plan fee; the setup fee and unused packs too if onboarding work hasn't started; usage is never refunded (replaces the 30-day guarantee and the 48 hours) | REQ-BIL-38 to 42, `BIL-10` |
 | Rollover | Minutes only (P7), up to 20% of the plan's minutes for one month; texts and emails never roll over | REQ-BIL-19 |
 | Add-ons | Add-ons v3: automation add-ons, service add-ons and usage packs, one price on every plan, no setup fee; the 8 most popular marked | §17.3 |
+| Add-ons at launch | Only add-ons that work today are offered. Each other add-on has its own sellable switch, off by default, turned on by the owner once proven. At launch: extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if not proven, inbound email assistant | §17.3, `ARC-8` |
+| Call recordings on Core | The $19 a month add-on can be bought, but billing starts only when recording is switched on for the business (after counsel approves recording consent); a purchase never switches recording on | §17.3, `BIL-4`, `PRV-4` |
+| Add-ons on yearly plans | Billed monthly and separately, on the same day, at the monthly price; no 2 months free on add-ons | §17.3 |
+| Add-ons on upgrade | An add-on the new plan includes is credited at once for the unused part, on the same prorated upgrade charge (replaces "from the next bill") | §17.3, REQ-BIL-30 |
 | Billing words | Only add-on, add-ons, one-time, 6-digit, 5-day and sign-in keep their hyphen in text people read | `BRD-6`, `docs/DESIGN_SYSTEM.md` (on `claude/plan-step-ui`) |
 | Sales tax wording | Every total says "Plus applicable sales tax" (the plan step's words on `claude/plan-step-ui`); the tax itself stays open (D-50) | REQ-BIL-36 |
 | Spanish | English, Spanish or both are included in every plan at no extra cost | REQ-BIL-01 |
 | Profit check | Cost and margin are shown only to the owner and the partner | §17.1a |
 | Zella Voice app | A downloadable app on the App Store and Google Play for owners and their team, on the same backend; designed with the UXKIN plugin from the owner's Stitch file; look decided later. Published in the United States only; the platform admin controls app and self sign-up businesses like any other | REQ-MOB-01, REQ-MOB-13 to 17, `UX-24` |
-| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), and D-58 to D-62 | §23.2 |
+| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), D-58 to D-62, and on add-ons D-64 (downgrade and a lost feature that is a paid add-on), D-65 (spend cap and fixed add-on fees), D-66 (who buys add-ons in the CRM), D-67 (skipping the add-ons step) and D-68 (counsel items) | §23.2 |
 
 ### 23.3 Rulebook alignment
 
