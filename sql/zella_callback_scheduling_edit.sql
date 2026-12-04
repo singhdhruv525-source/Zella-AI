@@ -3,6 +3,13 @@
 -- and the shared callback writer used by automation. Safe to run twice; refuses unexpected function bodies.
 -- Verify: tests/security/callback_scheduling_test.sql. Rollback: sql/rollback/zella_callback_scheduling_edit_rollback.sql.
 -- No data or grant changes. Requires owner approval before production apply.
+-- WHY (CodeRabbit security fix, PR #204; TEN-9): both functions checked only zella_is_member, so an active viewer could
+-- create callbacks (and their staff notifications) although viewers never write.
+-- VERSION GUARD (DB-3): md5(prosrc) must be production's (0d312980f0c26537f4929002c528cec3 and
+-- 3f9b624937ba13e0b62b6a7f974e4c58) or this file's (fcd4d5c0bb04f14ce5a00c24f44bb7d2, 576590b4cefe489630608a05673c709b).
+-- WHO CAN DO WHAT AFTER: owners, admins, managers and staff of the business schedule callbacks; viewers, other
+-- businesses' members and callers with no signed in member get NOT_ALLOWED.
+-- VERIFY: select md5(prosrc) from pg_proc where proname in ('zella_staff_create_callback', 'zella_call_schedule_callback');
 begin;
 do $$
 declare
