@@ -11,7 +11,9 @@ import { formatDate, formatDateTime, timeAgo } from "./ownerFormat";
 import { formatWallTime } from "./lib/format";
 import { humanize } from "./copy/labels";
 import { statValueClass } from "./admin/adminOps";
-import { dayRangeOf, viewerZone, zoneDay } from "./lib/time";
+import { dayRangeOf, pickedRange, viewerZone } from "./lib/time";
+import { useZones } from "./lib/useZones";
+import { useZoneDay } from "./lib/useZoneDay";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -1081,23 +1083,27 @@ export function MonitorTab({ onOpenOffer }) {
 
 // ------------------------------------------------------------------ reports
 // the platform admin's report days are the viewer's own (their profile's zone, else the device's; AA23), whole days
-// from local midnight to local midnight (F24)
-const isoDay = (d) => zoneDay(d, viewerZone());
-
+// from local midnight to local midnight (F24). The report follows that zone: when the profile's zone loads after the tab
+// opened, the untouched default days and the day bounds are rebuilt in it (a picked day stays as picked).
 export function ReportsTab() {
-  const [from, setFrom] = useState(isoDay(new Date(Date.now() - 30 * 864e5)));
-  const [to, setTo] = useState(isoDay(new Date()));
+  useZones();
+  const zone = viewerZone();
+  const today = useZoneDay(zone);   // today on that zone's clock, again at its midnight and when the zone changes
+  const [picked, setPicked] = useState({});
+  const { from, to } = pickedRange(today, 30, picked);
+  const setFrom = (v) => setPicked((p) => ({ ...p, from: v }));
+  const setTo = (v) => setPicked((p) => ({ ...p, to: v }));
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     setError("");
     try {
-      setData(await rpc("zella_offer_report", dayRangeOf(from, to, viewerZone())));
+      setData(await rpc("zella_offer_report", dayRangeOf(from, to, zone)));
     } catch (err) {
       setError(friendly(err));
     }
-  }, [from, to]);
+  }, [from, to, zone]);   // the day bounds are in zone: a new zone is a new request
   useEffect(() => { load(); }, [load]);
 
   function exportCsv() {

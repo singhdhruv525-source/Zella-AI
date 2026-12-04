@@ -2,7 +2,8 @@ import { useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when, words } from "./SettingsKit";
-import { addDays, dayRangeOf, viewerZone, zoneDay, zoneName } from "../lib/time";
+import { dayRangeOf, pickedRange, viewerZone, zoneName } from "../lib/time";
+import { useZoneDay } from "../lib/useZoneDay";
 
 // Calling usage, read from the usage ledger (sql/zella_call_usage.sql). The database checks who may see what:
 // a business sees only its own records; admins need billing.view (and billing.manage to retry).
@@ -23,10 +24,15 @@ const secs = (s) => {
 const CATEGORY = { inbound_ai: "Inbound AI calls", outbound_ai: "Outbound AI calls", other_ai: "Other AI calls" };
 
 // Whole days on one clock (F9): the business's for its own usage, the viewer's in the admin (AA23). Each day runs from
-// local midnight to local midnight, so 23 and 25 hour days count in full; the default ends today on that clock.
+// local midnight to local midnight, so 23 and 25 hour days count in full; the default ends today on that clock. Only the
+// days the person picks are kept: an untouched end follows the zone (a profile zone that loads after the screen opens)
+// and its midnight.
 function useRange(zone, onChange) {
-  const [from, setFrom] = useState(() => addDays(zoneDay(new Date(), zone), -29));
-  const [to, setTo] = useState(() => zoneDay(new Date(), zone));
+  const today = useZoneDay(zone);   // today on that zone's clock, again at its midnight and when the zone changes
+  const [picked, setPicked] = useState({});
+  const { from, to } = pickedRange(today, 29, picked);
+  const setFrom = (v) => setPicked((p) => ({ ...p, from: v }));
+  const setTo = (v) => setPicked((p) => ({ ...p, to: v }));
   const ok = from && to && from <= to;
   const picker = (
     <div className="zs-grid" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>

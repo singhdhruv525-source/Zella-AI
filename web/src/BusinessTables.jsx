@@ -218,7 +218,8 @@ export function TablesPage({ workspace, refreshKey, onNotice, onBook }) {
             <aside className="tb-side">
               {current && (
                 <TablePanel t={current} tz={tz} today={data.today} canEdit={canEdit} working={working}
-                  reservations={(data.reservations ?? []).filter((r) => r.tables.includes(current.name) && !["completed", "no_show"].includes(r.status))}
+                  // the day's list, plus a booking just past midnight that makes this table Reserved now (after_midnight)
+                  reservations={[...(data.reservations ?? []), ...(data.after_midnight ?? [])].filter((r) => r.tables.includes(current.name) && !["completed", "no_show"].includes(r.status))}
                   onClose={() => setSelected(null)}
                   onSeat={(id) => act("seat", { appointment_id: id }, "Seated.")}
                   onWalkIn={() => setModal({ kind: "walk_in", tableId: current.id })}

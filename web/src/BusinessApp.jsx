@@ -1,5 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
-import { applyProfileZone, formatInstant, setScreenZone, viewerRevision } from "./lib/time";
+import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
@@ -174,7 +174,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   useEffect(() => {
     if (navPreview) return undefined;
     let live = true;
-    // a zone saved while this request is out (Settings > Your time zone) is newer: the answer doesn't replace it
+    // an earlier account's zone (module state survives signing out) is dropped: the device's until this profile loads,
+    // also when the profile can't be read. The reset counts as a change, so the revision is taken after it; a zone
+    // saved while this request is out (Settings > Your time zone) is newer and the answer doesn't replace it
+    setViewerZone(null);
     const asked = viewerRevision();
     supabase.rpc("zella_my_profile").then(({ data }) => {
       if (live && data) setMyName([data.first_name, data.last_name].filter(Boolean).join(" "));

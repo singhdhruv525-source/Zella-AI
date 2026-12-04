@@ -219,7 +219,7 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", subject: `Invoice ${d.invoice}: ${d.total}`, heading: "Your invoice is ready",
-    intro: [`We'll try to charge card ending ${d.card} after ${d.date}.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
+    intro: [`We'll try to charge card ending ${d.card} automatically.`], facts: [["Invoice", d.invoice], ["Period", d.period]], lines: d.lines, total: d.total,
     button: ["View invoice", L(d, "/settings/billing")], secondary: [["Download PDF", L(d, "/settings/billing")]] })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", subject: `Receipt: ${d.packPrice}`, heading: "Here's your receipt",
@@ -302,7 +302,7 @@ export const EMAILS = [
     intro: [`New minutes are charged at ${d.rate} a minute, up to your monthly limit of ${d.limit}. Calls in progress are never cut off.`], button: ["Add minutes", L(d, "/settings/billing")] })),
   e("F3", "billing_f", "Pack purchased", "a pack is paid", M, (d) => ({
     tone: "good", subject: `${d.packMinutes} minutes added`, heading: "Minutes added",
-    facts: [["Pack", `${d.packMinutes} minutes`], ["Amount", d.packPrice], ["Card", `ending ${d.card}`]], button: ["View receipt", L(d, "/settings/billing")] })),
+    facts: [["Pack", `${d.packMinutes} minutes`], ["Amount", d.packPrice], ["Card", `ending ${d.card}`], ["Date", d.date]], button: ["View receipt", L(d, "/settings/billing")] })),
   e("F4", "billing_f", "Auto reload charged", "auto reload succeeds", M, (d) => ({
     tone: "good", subject: `Topped up: ${d.packMinutes} minutes added`, heading: "Topped up automatically",
     intro: [`Every caller got an answer. ${d.packPrice} charged; ${d.limitLeft} left of your ${d.limit} monthly limit.`], button: ["View receipt", L(d, "/settings/billing")] })),

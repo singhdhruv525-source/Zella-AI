@@ -144,3 +144,41 @@ test("F14: the lint guard refuses a date shown without a zone, and the device's 
   assert.equal(check("const t = new Intl.DateTimeFormat (\"en-US\", { hour: \"numeric\" });").length, 1);
   assert.equal(check('const a = new Date(v).toLocaleDateString ("en-US", { month: "short", timeZone: tz });').length, 0);
 });
+
+test("a midnight that happens twice (Asia/Amman, 29 Oct 2021): the day starts at the first one, and ends there for the day before", async () => {
+  const { zoneMidnight: zm, dayRangeOf: dr } = await import("./lib/time.js");
+  assert.equal(zm("2021-10-29", "Asia/Amman").toISOString(), "2021-10-28T21:00:00.000Z");
+  assert.deepEqual(dr("2021-10-29", "2021-10-29", "Asia/Amman"), { p_from: "2021-10-28T21:00:00.000Z", p_to: "2021-10-29T22:00:00.000Z" });
+  assert.equal(dr("2021-10-28", "2021-10-28", "Asia/Amman").p_to, "2021-10-28T21:00:00.000Z");
+  assert.equal(zm("2027-03-15", "America/New_York").toISOString(), "2027-03-15T04:00:00.000Z");
+});
+
+test("a time field nobody changed saves the instant it was loaded with, even in the repeated hour", async () => {
+  const { fromZoneInputKeeping, toZoneInput } = await import("./lib/time.js");
+  const first = "2026-11-01T05:30:00.000Z";   // the first 01:30 in New York (EDT)
+  const shown = toZoneInput(first, "America/New_York");
+  assert.equal(shown, "2026-11-01T01:30");
+  assert.equal(fromZoneInputKeeping(shown, "America/New_York", first), first, "unchanged: the stored instant, not the second 01:30");
+  assert.equal(fromZoneInputKeeping("2026-11-01T02:30", "America/New_York", first), "2026-11-01T07:30:00.000Z", "edited: read from the field");
+  assert.equal(fromZoneInputKeeping("", "America/New_York", first), null, "cleared");
+  assert.equal(fromZoneInputKeeping("2027-03-15T10:00", "America/New_York", null), "2027-03-15T14:00:00.000Z", "nothing stored yet");
+});
+
+test("a date range's untouched ends follow the zone's today; a picked day stays", async () => {
+  const { pickedRange } = await import("./lib/time.js");
+  assert.deepEqual(pickedRange("2027-03-15", 29), { from: "2027-02-14", to: "2027-03-15" });
+  assert.deepEqual(pickedRange("2027-03-14", 29, { to: "2027-03-01" }), { from: "2027-02-13", to: "2027-03-01" });
+  assert.deepEqual(pickedRange("2027-03-14", 29, { from: "2027-01-01" }), { from: "2027-01-01", to: "2027-03-14" });
+});
+
+test("AA23: a saved zone becomes 'your time' only while the account that saved it is still signed in", async () => {
+  const { applyOwnZone, viewerZone: vz, viewerZoneIsChosen } = await import("./lib/time.js");
+  setViewerZone(null);
+  assert.equal(applyOwnZone("user-a", "user-b", "Asia/Tokyo"), false, "another account signed in meanwhile");
+  assert.equal(viewerZoneIsChosen(), false);
+  assert.equal(applyOwnZone("user-a", null, "Asia/Tokyo"), false, "signed out meanwhile");
+  assert.equal(applyOwnZone("user-a", "user-a", "Asia/Tokyo"), true);
+  assert.equal(vz(), "Asia/Tokyo");
+  assert.equal(applyOwnZone("user-a", "user-a", ""), true, "follow the device again");
+  assert.equal(viewerZoneIsChosen(), false);
+});

@@ -33,19 +33,24 @@ if (marker) {
 // next. From 10:00 to 12:00 it is the same day for the zones west of UTC-10 and the next for those east of UTC+12: the
 // Windows names of those zones are known; for any other, the start takes the earlier day and the end the later one, so
 // the event's real day is always blocked (one more day may be).
+// A zone is used only when the time is a midnight there: the zone an event was made in (originalStartTimeZone) is stale
+// once the event is moved to another zone, so its current zone (start.timeZone, when Graph sends one other than the
+// UTC it was asked for) is tried first, and a zone whose clock doesn't read 00:00 falls back to the UTC time of day.
 const WEST = /hawai|aleutian|dateline|utc-1[0-2]\b/i;
 const EAST = /new zealand|chatham|fiji|kamchatka|russia time zone 11|tonga|samoa|line islands|norfolk|utc\+1[2-4]\b/i;
-function allDayDate(utc, zone, isEnd) {
+function allDayDate(utc, zones, isEnd) {
   const t = Date.parse(String(utc).slice(0, 19) + 'Z');
   if (!Number.isFinite(t)) return null;
-  if (typeof zone === 'string' && zone) {
+  for (const zone of zones) {
+    if (typeof zone !== 'string' || !zone) continue;
     try {
-      const d = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+        .formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+      if (p.hour === '00' && p.minute === '00' && p.year && p.month && p.day) return `${p.year}-${p.month}-${p.day}`;
     } catch {}
   }
   const tod = ((t % 86400000) + 86400000) % 86400000, H = 3600000;
-  const known = String(zone || '');
+  const known = zones.filter((z) => typeof z === 'string').join(' ');
   const next = tod > 12 * H ? true : tod < 10 * H ? false : WEST.test(known) ? false : EAST.test(known) ? true : !!isEnd;
   return new Date(t - tod + (next ? 86400000 : 0)).toISOString().slice(0, 10);
 }
@@ -60,8 +65,11 @@ for (const e of list) {
     // days: the database turns them into the business's own midnights (F4), never UTC ones. Graph moves an all-day
     // event's midnights from the zone it was made in to UTC, so its days are read back in that zone first.
     if (e.isAllDay) {
-      const start = allDayDate(e.start.dateTime, e.originalStartTimeZone, false), end = allDayDate(e.end.dateTime, e.originalEndTimeZone || e.originalStartTimeZone, true);
-      if (start && end) events.push({ id: e.id, start, end, all_day: true });
+      const start = allDayDate(e.start.dateTime, [e.start.timeZone, e.originalStartTimeZone], false);
+      const end = allDayDate(e.end.dateTime, [e.end.timeZone || e.start.timeZone, e.originalEndTimeZone || e.originalStartTimeZone], true);
+      // a bound that can't be read fails the refresh: leaving the event out would make its time bookable
+      if (!start || !end) return fail(name + '_bad_event_time', false);
+      events.push({ id: e.id, start, end, all_day: true });
     }
     else events.push({ id: e.id, start: e.start.dateTime.slice(0, 19) + 'Z', end: e.end.dateTime.slice(0, 19) + 'Z', all_day: false });
     continue;
@@ -90,7 +98,13 @@ const asUnion = (list) => list.map((e, i) => ({ id: 'zella-busy-union-' + i, sta
 if (blocks.length > 500) {
   const timed = blocks.filter((e) => !e.all_day).map((e) => ({ s: Date.parse(e.start), t: Date.parse(e.end) }));
   if (timed.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
-  const days = blocks.filter((e) => e.all_day);
+  // all-day spans that overlap or touch are one span of days first (dates compare as text), before any widening
+  const days = [];
+  for (const e of blocks.filter((x) => x.all_day).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) {
+    const last = days[days.length - 1];
+    if (last && e.start <= last.end) { if (e.end > last.end) last.end = e.end; last.id = 'zella-busy-days-' + (days.length - 1); }
+    else days.push({ id: e.id, start: e.start, end: e.end, all_day: true });   // a span of one event keeps its id
+  }
   const timedMerged = mergeAll(timed);
   // the timed events merged exactly, and the all-day events as their days (the business's own midnights), when that fits
   if (timedMerged.length + days.length <= 500) blocks = [...days, ...asUnion(timedMerged)];

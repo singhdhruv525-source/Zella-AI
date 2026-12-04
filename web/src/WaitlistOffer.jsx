@@ -23,10 +23,11 @@ const longDay = (value, tz) => fmt(value, tz, { weekday: "long", month: "long", 
 const plainClock = (value, tz) => fmt(value, tz, { hour: "numeric", minute: "2-digit" });
 // A customer may live in another zone than the business: when this device's clock reads differently, the time names the
 // business's zone and adds the customer's own ("10:00 AM ET (7:00 AM your time)"), so nobody arrives three hours late
-// (date and time zone review, F1).
+// (date and time zone review, F1). The business's zone is named either way ("10:00 AM ET").
 const clock = (value, tz) => {
   const mine = yourTime(value, tz);
-  return mine ? `${plainClock(value, tz)} ${zoneAbbr(tz, new Date(value))} (${mine})` : plainClock(value, tz);
+  const labelled = `${plainClock(value, tz)} ${zoneAbbr(tz, new Date(value))}`;
+  return mine ? `${labelled} (${mine})` : labelled;
 };
 
 const PROBLEMS = {

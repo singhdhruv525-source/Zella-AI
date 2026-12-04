@@ -42,12 +42,16 @@ export default function SpamPage({ workspace, onNotice, onOpenPerson }) {
   const today = useZoneDay(workspace.timezone);
   const from = useMemo(() => daysBackStart(range, workspace.timezone, zoneMidnight(today, workspace.timezone)), [range, workspace.timezone, today]);
 
+  // only the newest request's answer is shown: one for an earlier day or range that answers late is dropped
+  const overviewSeq = useRef(0);
   const loadOverview = useCallback(async () => {
+    const seq = ++overviewSeq.current;
     setOverview((o) => ({ ...o, loading: true }));
     const [ov, st] = await Promise.all([
       supabase.rpc("zella_spam_overview", { p_business_id: workspace.id, p_from: from.toISOString(), p_to: new Date(Date.now() + 60000).toISOString() }),
       supabase.rpc("zella_spam_settings_get", { p_business_id: workspace.id }),
     ]);
+    if (seq !== overviewSeq.current) return;
     // a failed settings read keeps the last good settings and says so; it never empties the page
     if (!st.error) setSetup(st.data);
     setSetupError(st.error ? friendly(st.error) : "");
@@ -160,8 +164,15 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
   const [busy, setBusy] = useState(false);
   const roster = useRoster(workspace);
   const set = (k) => (e) => { setFilters({ ...filters, [k]: e.target.value }); setPage(0); setPicked([]); };
+  // a new day or range starts again on page 1 with nothing picked, like a new filter (the old page may not exist)
+  const fromKey = from.getTime();
+  const [rangeKey, setRangeKey] = useState(fromKey);
+  if (rangeKey !== fromKey) { setRangeKey(fromKey); setPage(0); setPicked([]); }
 
+  // only the newest request's answer is shown: one for an earlier day, range, filter or page that answers late is dropped
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setState((s) => ({ ...s, loading: true, error: "" }));
     let q = supabase.from("spam_incidents").select("*", { count: "exact" }).eq("business_id", workspace.id).gte("last_seen_at", from.toISOString());
     if (filters.channel) q = q.eq("channel", filters.channel);
@@ -176,9 +187,12 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
     }
     q = filters.sort === "risk" ? q.order("risk_score", { ascending: false }).order("last_seen_at", { ascending: false }) : q.order("last_seen_at", { ascending: false });
     const res = await q.range(page * PAGE, page * PAGE + PAGE - 1);
+    if (seq !== loadSeq.current) return;
     if (res.error) { setState({ loading: false, rows: [], total: 0, error: friendly(res.error) }); return; }
     setState({ loading: false, rows: res.data ?? [], total: res.count ?? 0 });
-    try { setPeople(await loadPeople((res.data ?? []).map((r) => r.customer_id))); } catch { setPeople({}); }
+    let names = {};
+    try { names = await loadPeople((res.data ?? []).map((r) => r.customer_id)); } catch { names = {}; }
+    if (seq === loadSeq.current) setPeople(names);
   }, [workspace.id, from, filters, page]);
 
   useEffect(() => { load(); }, [load]);

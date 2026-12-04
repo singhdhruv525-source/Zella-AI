@@ -857,6 +857,38 @@ test('outlook: an all-day event keeps its own days, read back from the zone it w
     ['honolulu-win', '2027-03-15', '2027-03-16'], ['auckland-win', '2027-03-15', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
   ]);
 });
+test('outlook: an all-day event moved to another zone is read from its current midnights, not the zone it was made in', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone, now = 'UTC') => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000', timeZone: now }, end: { dateTime: end + '.0000000', timeZone: now } });
+  assert.deepEqual(map([
+    // made in UTC, then moved to Tokyo's 15 Mar: its midnights are 15:00 UTC, not UTC midnights, so the made-in zone is stale
+    ev('moved-to-tokyo', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'UTC'),
+    // made in New York, moved to Los Angeles's 15 Mar (07:00 UTC)
+    ev('moved-to-la', '2027-03-15T07:00:00', '2027-03-16T07:00:00', 'America/New_York'),
+    // the current zone, when Graph sends it, decides first
+    ev('current-zone', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'America/New_York', 'Europe/London'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['moved-to-tokyo', '2027-03-15', '2027-03-16'], ['moved-to-la', '2027-03-15', '2027-03-16'], ['current-zone', '2027-03-15', '2027-03-16'],
+  ]);
+});
+test('outlook: an all-day event with a bound that can\'t be read fails the refresh instead of being left out', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json;
+  const ok = { id: 'ok', showAs: 'busy', isAllDay: true, start: { dateTime: '2027-03-15T00:00:00' }, end: { dateTime: '2027-03-16T00:00:00' } };
+  const bad = { id: 'bad', showAs: 'busy', isAllDay: true, start: { dateTime: 'not a time' }, end: { dateTime: '2027-03-16T00:00:00' } };
+  const r = map([ok, bad]);
+  assert.equal(r.events, null);
+  assert.equal(r.error.p_error, 'microsoft_bad_event_time');
+  assert.equal(r.error.p_fatal, false);
+});
+test('more than 500 all-day events on the same days are merged as days first: no time on the days around them is blocked', () => {
+  const g = cpPlan(CPC);
+  const items = Array.from({ length: 501 }, (_, i) => ({ id: 'd' + i, start: { date: '2027-03-15' }, end: { date: i % 2 ? '2027-03-16' : '2027-03-17' } }));
+  const ev = cpMap(g, { statusCode: 200, body: { items } }).events.p_events;
+  assert.deepEqual(ev.map((e) => [e.start, e.end, e.all_day]), [['2027-03-15', '2027-03-17', true]]);
+});
 test('outlook: an all-day event whose zone can\'t be read covers both days its UTC time could mean, never only the eastern one', () => {
   const p = cpPlan({ ...CPC, provider: 'outlook' });
   const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;

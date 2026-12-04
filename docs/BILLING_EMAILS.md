@@ -60,7 +60,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card a payment will be attempted on after the date shown; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card a payment will be attempted on (no charge date or time is promised: Stripe can attempt it as soon as the invoice is issued); auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
@@ -100,7 +100,7 @@ can turn it off in Settings › Billing › Emails).
 |---|---|---|---|---|
 | F1 | 80% of minutes used | allowance reaches 80% | used / included, days left, options (pack, upgrade, pay-as-you-go) | O |
 | F2 | Minutes used up | allowance reaches 100% | what happens now (pay-as-you-go rate or packs), monthly spending limit | M |
-| F3 | Pack purchased | pack paid | receipt (C2) + new balance | M |
+| F3 | Pack purchased | pack paid | receipt (C2: pack, amount, card, the purchase date on the business's clock) + new balance | M |
 | F4 | Auto-reload charged | auto-reload succeeds | receipt (C2), monthly cap and how much is left | M |
 | F5 | Auto-reload failed | auto-reload charge fails | reason, "update card" link, what happens to calls | M |
 | F6 | Spending limit reached | the monthly limit stops new pay-as-you-go | limit, how to raise it | M |

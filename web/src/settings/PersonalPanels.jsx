@@ -5,7 +5,7 @@ import { changeAdminPassword, finishMfaEnrollment, mfaStatus, removeMfaFactor, s
 import { Banner, Card, Confirm, Facts, Field, LoadState, SaveBar, Table, useAsync, useForm, when } from "./SettingsKit";
 import { friendly } from "../BusinessShared";
 import { TimeZoneSelect } from "../formFields";
-import { deviceZone, savedZoneFrom, setViewerZone, zoneName } from "../lib/time";
+import { applyOwnZone, deviceZone, savedZoneFrom, zoneName } from "../lib/time";
 
 // Personal settings shared by admins and business users: they only ever touch
 // the signed-in person's own account.
@@ -107,8 +107,13 @@ function YourTimeZone({ zone }) {
   const device = deviceZone();
   async function save(next) {
     setState({ busy: true, text: "", error: "" });
+    // the account that saves: the answer becomes "your time" only while it is still the one signed in
+    const signedIn = async () => { try { return (await supabase.auth.getSession())?.data?.session?.user?.id ?? null; } catch { return null; } };
+    const startedBy = await signedIn();
     const { data, error } = await supabase.rpc("zella_save_my_display_timezone", { p_zone: next || null });
     if (error) {
+      // the saved choice stays on screen, so choosing again retries
+      setValue(saved);
       const missing = error.code === "PGRST202" || /could not find/i.test(error.message ?? "");
       setState({ busy: false, text: "", error: missing ? "Choosing your own time zone needs the latest Zella Voice update. Nothing was saved; this device's time zone is used." : error.message?.includes("BAD_TIMEZONE") ? "That time zone isn't one we know. Nothing was saved." : friendly(error) });
       return;
@@ -121,7 +126,7 @@ function YourTimeZone({ zone }) {
       return;
     }
     const z = result.zone;
-    setSaved(z); setValue(z); setViewerZone(z || null);
+    setSaved(z); setValue(z); applyOwnZone(startedBy, await signedIn(), z);
     setState({ busy: false, text: z ? `Saved. Your time is shown in ${zoneName(z)}.` : `Saved. Your time follows this device (${zoneName(device)}).`, error: "" });
   }
   return (

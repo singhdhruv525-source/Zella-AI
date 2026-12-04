@@ -57,6 +57,13 @@ export function savedZoneFrom(data) {
   if (z === null) return { ok: true, zone: "" };
   return typeof z === "string" ? { ok: true, zone: z } : { ok: false };
 }
+// A zone the person saved becomes "your time" only while the account that saved it is still the one signed in: a save
+// that answers after a sign out, or after another account signed in, changes nothing. Returns whether it applied.
+export function applyOwnZone(startedBy, signedIn, zone) {
+  if (!startedBy || startedBy !== signedIn) return false;
+  setViewerZone(zone || null);
+  return true;
+}
 export const viewerZone = () => viewer || deviceZone();
 export const viewerZoneIsChosen = () => !!viewer;
 // The zone settings and similar screens show while a business is open; null when none (the platform admin).
@@ -123,7 +130,9 @@ export function formatCalendarDate(value, style = "day") {
   return plain(fmt("UTC", STYLES[style] ?? STYLES.day).format(d));
 }
 
-// Midnight starting a calendar day in a zone, as an instant (23 and 25 hour days exact). day: "YYYY-MM-DD".
+// Midnight starting a calendar day in a zone, as an instant (23 and 25 hour days exact). day: "YYYY-MM-DD". A midnight
+// that happens twice (Asia/Amman, 29 Oct 2021) is the first one, so the day holds every instant that reads that date;
+// a skipped one is the day's first instant. (zoneInstant keeps its own rule for a picked wall time: the second one.)
 export function zoneMidnight(day, zone) {
   const [y, mo, da] = day.split("-").map(Number);
   const guess = Date.UTC(y, mo - 1, da);
@@ -132,6 +141,10 @@ export function zoneMidnight(day, zone) {
       .formatToParts(new Date(t)).map((x) => [x.type, x.value]));
     return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
   };
+  // of the offsets a day either side, every one that gives back 00:00 on this day; the earliest wins
+  const DAY = 24 * 3600 * 1000;
+  const exact = [guess - offset(guess - DAY), guess - offset(guess + DAY)].filter((c) => zoneStamp(new Date(c), zone) === `${day} 00:00` && offset(c) === guess - c);
+  if (exact.length) return new Date(Math.min(...exact));
   const first = guess - offset(guess);
   const second = guess - offset(first);
   // a midnight the clocks skip (Santiago, 7 Sep 2025): the second correction lands on the day before, so the first
@@ -215,6 +228,20 @@ export function fromZoneInput(local, zone) {
   if (!local) return null;
   const [day, hhmm] = local.split("T");
   return zoneInstant(day, hhmm, zone).toISOString();
+}
+// The same, but a field that still shows the stored instant saves that instant: read back, a wall time in the repeated
+// hour would move to its second occurrence on a save that never touched the field.
+export function fromZoneInputKeeping(local, zone, original) {
+  if (!local) return null;
+  const o = toDate(original);
+  if (o && toZoneInput(o, zone) === local) return o.toISOString();
+  return fromZoneInput(local, zone);
+}
+
+// A from..to range of days whose untouched ends follow the zone's today (it can change when a profile zone loads, or at
+// midnight); picked holds only the days the person chose, which stay as chosen. back: days before today for "from".
+export function pickedRange(today, back, picked = {}) {
+  return { from: picked.from || addDays(today, -back), to: picked.to || today };
 }
 
 // "14:30" (a wall-clock time with no day or zone) -> "2:30 PM"; "9" (an hour) -> "9 AM"

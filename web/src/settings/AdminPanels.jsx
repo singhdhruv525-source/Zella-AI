@@ -14,7 +14,7 @@ import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
-import { fromZoneInput, toZoneInput, viewerZone, zoneName } from "../lib/time";
+import { fromZoneInput, fromZoneInputKeeping, toZoneInput, viewerZone, zoneName } from "../lib/time";
 
 
 // Admin Settings content. Every panel reads and writes through the
@@ -148,6 +148,8 @@ export function Maintenance({ me }) {
 // later never moves what is saved away from what the fields show.
 const localInput = (v, zone) => toZoneInput(v, zone);
 const fromLocal = (v, zone) => (v ? fromZoneInput(v, zone) : null);
+// a field still showing the stored instant saves that instant (a repeated-hour time never moves on an unrelated save)
+const fromLocalKeeping = (v, zone, original) => fromZoneInputKeeping(v, zone, original);
 const yourClock = (zone) => `In your time zone, ${zoneName(zone)}.`;
 
 function MaintenanceForm({ initial, allowed, reload }) {
@@ -159,8 +161,8 @@ function MaintenanceForm({ initial, allowed, reload }) {
   const active = Boolean(initial.active) && (!initial.ends_at || new Date(initial.ends_at) > new Date());
   const now = active && (!initial.starts_at || new Date(initial.starts_at) <= new Date());
   const save = (on) => async (reason) => {
-    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocal(draft.starts, draft.zone),
-      endsAt: fromLocal(draft.ends, draft.zone), reason });
+    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocalKeeping(draft.starts, draft.zone, initial.starts_at),
+      endsAt: fromLocalKeeping(draft.ends, draft.zone, initial.ends_at), reason });
     reload();
   };
   return (
@@ -1226,7 +1228,7 @@ export function LegalDocuments({ me }) {
           <Table rows={d.docs} empty="No documents yet." columns={[["Document", (x) => LEGAL_LABELS[x.kind]], ["Version", (x) => x.version], ["Title", (x) => x.title],
             ["Status", (x) => <Pill tone={x.status === "published" ? "success" : x.status === "in_review" ? "warning" : ""}>{words(x.status)}</Pill>], ["Effective", (x) => when(x.effective_at)],
             ["Acceptances", (x) => (x.requires_acceptance ? x.acceptances : "Not required")],
-            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => { const zone = viewerZone(); setEdit({ zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone) }); }}>Edit</button>]]} />
+            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => { const zone = viewerZone(); setEdit({ zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone), original: x.effective_at }); }}>Edit</button>]]} />
         )}</LoadState>
       </Card>
       {edit && <LegalEditor edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
@@ -1251,8 +1253,8 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <span className="zs-savebar-state">{form.status.error && <span className="zs-error-text">{form.status.error}</span>}</span>
         <button type="button" className="zs-btn" onClick={() => { form.cancel(); onClose(); }}>Cancel</button>
         <button type="button" className="zs-btn primary" disabled={form.busy} onClick={() => form.save(async (x) => {
-          const { zone, ...rest } = x;
-          await call("legal_save", { ...rest, effectiveAt: fromLocal(rest.effectiveAt, zone) });
+          const { zone, original, ...rest } = x;
+          await call("legal_save", { ...rest, effectiveAt: fromLocalKeeping(rest.effectiveAt, zone, original) });
           onSaved();
         })}>{form.busy ? "Saving…" : "Save draft"}</button>
       </div>

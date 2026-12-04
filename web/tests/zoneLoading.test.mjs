@@ -80,12 +80,53 @@ test("Spam & abuse recalculates its start at the business's midnight", () => {
 
 test("date editors keep the zone their fields were filled in: the hint names it and the save reads it", () => {
   const s = src("settings/AdminPanels.jsx");
-  assert.doesNotMatch(s, /const (localInput|fromLocal) = \([^)]*\) => [^;]*viewerZone\(\)/, "no helper reads the zone at save time");
+  assert.doesNotMatch(s, /const (localInput|fromLocal|fromLocalKeeping) = \([^)]*\) => [^;]*viewerZone\(\)/, "no helper reads the zone at save time");
   assert.match(s, /const zone = viewerZone\(\);\s*return \{ zone, message: initial\.message \?\? "", starts: localInput\(initial\.starts_at, zone\), ends: localInput\(initial\.ends_at, zone\) \};/);
-  assert.match(s, /startsAt: fromLocal\(draft\.starts, draft\.zone\)/);
-  assert.match(s, /endsAt: fromLocal\(draft\.ends, draft\.zone\)/);
+  // a field nobody changed saves the stored instant (a repeated-hour time never moves on an unrelated save)
+  assert.match(s, /startsAt: fromLocalKeeping\(draft\.starts, draft\.zone, initial\.starts_at\)/);
+  assert.match(s, /endsAt: fromLocalKeeping\(draft\.ends, draft\.zone, initial\.ends_at\)/);
   assert.match(s, /yourClock\(draft\.zone\)/);
   assert.match(s, /effectiveFrom: fromLocal\(rest\.effectiveFrom, zone\)/);
-  assert.match(s, /effectiveAt: fromLocal\(rest\.effectiveAt, zone\)/);
+  assert.match(s, /effectiveAt: fromLocalKeeping\(rest\.effectiveAt, zone, original\)/);
+  assert.match(s, /effectiveAt: localInput\(x\.effective_at, zone\), original: x\.effective_at/);
   assert.doesNotMatch(s, /yourClock\(\)/);
+});
+
+test("PR #191 review: zone-dependent screens follow the zone they were opened in, or the one now loaded", () => {
+  const purge = src("settings/panels/BusinessPurge.jsx");
+  assert.match(purge, /const zone = viewerZone\(\); setDialog\(\{ business: r, zone, offeredAt: nowLocal\(zone\)/, "the purge dialog captures the zone when it opens");
+  assert.match(purge, /fromZoneInput\(dialog\.offeredAt, dialog\.zone\)/);
+  assert.match(purge, /zoneName\(dialog\.zone\)/);
+  assert.match(purge, /max=\{nowLocal\(dialog\.zone\)\}/);
+  assert.doesNotMatch(purge, /fromZoneInput\([^)]*viewerZone\(\)\)/);
+
+  const app = src("BusinessApp.jsx");
+  assert.match(app, /setViewerZone\(null\);\s*const asked = viewerRevision\(\);/, "Workspace drops an earlier account's zone before asking for the profile");
+
+  const mine = src("settings/PersonalPanels.jsx");
+  assert.match(mine, /if \(error\) \{\s*\/\/[^\n]*\n\s*setValue\(saved\);/, "a failed save shows the saved choice again");
+  assert.match(mine, /applyOwnZone\(startedBy, await signedIn\(\), z\)/, "a late save applies only for the account that made it");
+  assert.doesNotMatch(mine, /setViewerZone\(z \|\| null\)/);
+
+  const reports = src("OffersPage.jsx");
+  assert.match(reports, /dayRangeOf\(from, to, zone\)/);
+  assert.match(reports, /\}, \[from, to, zone\]\);/, "a new zone is a new report request");
+  assert.match(reports, /pickedRange\(today, 30, picked\)/);
+  assert.match(src("settings/CallingUsagePanels.jsx"), /pickedRange\(today, 29, picked\)/, "untouched default days follow the zone");
+});
+
+test("PR #191 review: the spam inbox starts again on page 1 for a new day, and late answers are dropped", () => {
+  const s = src("SpamPage.jsx");
+  assert.match(s, /if \(rangeKey !== fromKey\) \{ setRangeKey\(fromKey\); setPage\(0\); setPicked\(\[\]\); \}/);
+  assert.match(s, /const seq = \+\+overviewSeq\.current;[\s\S]*if \(seq !== overviewSeq\.current\) return;/);
+  assert.match(s, /const seq = \+\+loadSeq\.current;[\s\S]*if \(seq !== loadSeq\.current\) return;/);
+});
+
+test("PR #191 review: the waitlist offer names the business's zone even when the viewer's clock reads the same", () => {
+  const s = src("WaitlistOffer.jsx");
+  assert.match(s, /const labelled = `\$\{plainClock\(value, tz\)\} \$\{zoneAbbr\(tz, new Date\(value\)\)\}`;\s*return mine \? `\$\{labelled\} \(\$\{mine\}\)` : labelled;/);
+});
+
+test("PR #191 review: the table panel can seat or move a reservation just past midnight that makes the table Reserved", () => {
+  assert.match(src("BusinessTables.jsx"), /\[\.\.\.\(data\.reservations \?\? \[\]\), \.\.\.\(data\.after_midnight \?\? \[\]\)\]\.filter\(\(r\) => r\.tables\.includes\(current\.name\)/);
 });

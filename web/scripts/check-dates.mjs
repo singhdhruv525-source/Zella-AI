@@ -12,9 +12,10 @@
 // Usage: node scripts/check-dates.mjs [--root <dir>]   (exit 1 when anything is found)
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const rootArg = process.argv.indexOf("--root");
-const ROOT = rootArg > 0 ? process.argv[rootArg + 1] : new URL("../src", import.meta.url).pathname;
+const ROOT = rootArg > 0 ? process.argv[rootArg + 1] : fileURLToPath(new URL("../src", import.meta.url));   // a decoded path (a checkout path with a space)
 const ALLOWED = new Set(["lib/time.js"]);
 const DATE_OPTS = /\b(month|day|hour|minute|year|weekday|dateStyle|timeStyle|second)\b/;
 const DEVICE = /\.(get|set)(Hours|Date|Day|Month|FullYear|Minutes)\s*\(|\.getTimezoneOffset\s*\(/g;
@@ -61,7 +62,8 @@ export function check(src) {
   return found;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// run directly: compare URLs both ways encoded, or a path with a space would skip every check and still pass
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let n = 0;
   for (const f of files(ROOT)) {
     const rel = relative(ROOT, f);
