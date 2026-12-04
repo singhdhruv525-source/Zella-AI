@@ -340,7 +340,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | Page | What it does | Status |
 |---|---|---|
 | **Lead sources** | Website forms and chat widget (public form key, allowed websites, spam checks), Google Ads lead forms (key shown once), Facebook and Instagram leads, lead rules and questions. | Built (Meta channels: see §10) |
-| **Reviews** | Google reviews and AI reply drafts the owner approves before anything is posted. | Built, off (`reviews_live`, `review_ai_live`) |
+| **Reviews** | Google reviews and AI reply drafts the owner approves before anything is posted. The business owner proves the Google profile is theirs by signing in to Google; only a verified profile can be linked and used for replies (owner, 4 Dec 2026, #212, not merged). | Built, off (`reviews_live`, `review_ai_live`) |
 | **Reports and analytics** | Calls, bookings, response times, lead sources, campaigns, usage; scheduled reports. The calls figures sit in one row of five cards and the people figures in one row; "Calls per day" marks its first, middle and last day, with today in the accent (owner, 25 Nov 2026). | Built |
 
 ### 8.6 Management

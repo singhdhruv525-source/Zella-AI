@@ -578,6 +578,13 @@ most often needed:
   built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
   is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
   "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
+- **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
+  unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
+  hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a
+  person; #220 is rebuilt as a new migration, no edits to applied ones. Booking codes in sent text and email history: the
+  stored record stays as sent and the code is masked when shown (••••); no rewriting of history (#222). Google review
+  profiles: the business owner proves ownership by signing in to Google; only a verified profile is linked and used
+  for replies (#212); the Business Profile API scope is a new data use in §39 that needs the owner's confirmation.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
