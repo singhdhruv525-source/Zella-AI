@@ -1,13 +1,9 @@
--- Undoes sql/zella_admin_mfa.sql exactly: zella_mfa_satisfied() comes back from zella_function_archive. Safe to run twice.
+-- Retired: the archived predicate would allow active platform admins without a verified factor to use the database at AAL1.
+-- Keep the AAL2 requirement (REQ-LC-04) and the archive intact. Fix issues with a forward migration that preserves MFA.
 begin;
 do $$
-declare a record;
 begin
-  if to_regclass('public.zella_function_archive') is not null then
-    for a in select definition from public.zella_function_archive where migration = 'zella_admin_mfa' loop
-      execute a.definition;
-    end loop;
-    delete from public.zella_function_archive where migration = 'zella_admin_mfa';
-  end if;
+  raise exception 'ROLLBACK_REFUSED: active platform admins must use AAL2'
+    using hint = 'Keep sql/zella_admin_mfa.sql in place and use a forward fix that preserves administrator MFA.';
 end $$;
 commit;
