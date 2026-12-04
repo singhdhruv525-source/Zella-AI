@@ -27,11 +27,11 @@ function PlanAction({ businessId, edit }) {
   return info.can_edit ? edit("plan", "Edit saved plan") : null;
 }
 
-export default function BillingTab({ data, businessId, can, load, edit, isCancelled, platformRole }) {
+export default function BillingTab({ data, businessId, can, load, edit, isCancelled }) {
   return (
     <div className="op-stack">
     {/* the billing state and Change plan first (docs/admin/MANAGE_BACKEND.md §3) */}
-    <BillingStateCard businessId={businessId} can={can} isCancelled={isCancelled} platformRole={platformRole} />
+    <BillingStateCard businessId={businessId} can={can} isCancelled={isCancelled} />
     <div className="op-grid">
       {/* Edit saved plan needs both permissions: billing.manage to change a plan (the server checks it again) and
           businesses.manage to open the setup wizard where the Plan & pricing step lives (the edit helper checks it) */}

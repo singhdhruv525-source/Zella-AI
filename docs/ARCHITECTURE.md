@@ -1840,14 +1840,7 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   EMAIL_SWITCH_UNAVAILABLE). The go live checklist lists the switch. The Zella Voice owner switches it in Settings,
   Email (`platform_setting_save`, its one live switch, owner only, audited `platform.setting_updated`; owner decision
   of 3 Dec 2026). Cutover (owner decision of 3 Dec 2026): invitation emails are paused for the deploy window by filling every business's `invite-email:business:<id>:3600` counter, which every sender, today's included, asks before an email (tested, `tests/invite_cutover_pause/run.sh`); both new senders are then deployed and fail closed (NOT_INSTALLED) until the migration is applied; the hold is released once the switch, off, is in place. Rolling the senders back is one procedure with rolling the switch back, under the same hold (`docs/admin/MANAGE_BACKEND.md`, deploy order). Built, not applied.
-- **Plan versions for Stripe businesses (`sql/zella_stripe_plan_version.sql`, BIL-1, NN-3, ARC-2, ARC-8; owner decision
-  4 Dec 2026):** Plan & pricing can't save a version for a business paying through Stripe (the plan guard). A Zella Voice
-  owner asks for one (`plan_version_stripe`): the database builds it from the version in effect with only price and
-  allowances changed, creates its Stripe Price first through the billing outbox (idempotent key `version_price:<key>`;
-  payments off: a dry run, nothing sent) and, on Stripe's answer, saves it tied to that Price as a draft. Plan versions
-  are never updated, so a draft's time in effect lives on its request (`billing_plan_version_requests`), set by a trigger
-  on `billing_plan_changes` when a change to it is applied (upgrade) or scheduled (downgrade); `zella_billing_plan_at` and
-  `zella_billing_plan_current` read it, so a draft is never the plan by itself. Built, not applied.
+- **Plan changes for businesses paying through Stripe (owner decision 4 Dec 2026):** plan changes for a business paying through Stripe will be built on the plans branch (#177): a catalog plan (Core, Nova or Apex), whose price comes from the catalog, plus Custom only through its request and approval flow; no typed prices or allowances (owner, 4 Dec 2026). Until then `STRIPE_PLAN_MANAGED` keeps refusing new local versions.
 - **Plan and billing state (`sql/zella_admin_billing_state.sql`, BIL-6, ARC-8, NN-9):** `billing_state`
   (`zella_admin_billing_state`) reads the plan in effect, the subscription's status, period, renewal, grace end and
   the next steps the database's own rules will take (§17.8), with no card data or Stripe ids.

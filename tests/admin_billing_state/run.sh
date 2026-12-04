@@ -53,11 +53,6 @@ st() { as "${2:-2}" "select public.zella_admin_billing_state('$1')::text" "${3:-
 S=$(st $BS)
 [ "$(echo "$S" | jq -r .subscription.status)" = active ] && [ "$(echo "$S" | jq -r .plan.version)" = 1 ] && [ "$(echo "$S" | jq -r .plan.price_cents)" = 29900 ] && [ "$(echo "$S" | jq -r .latest_saved_version)" = 2 ] \
   && ok "S: active, the plan in effect (version 1, 29,900 cents) and the latest saved version (2)" || bad "S: $S"
-# owner decision 4 Dec 2026: a draft version (effective_from infinity, made through Stripe and waiting for Change plan)
-# is never the "saved for later" version
-q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, effective_from, idempotency_key, values_hash)
-   values ('$BS', 3, 'base', 'monthly', 79900, 900, 200, 200, 3, 1, 1, array['en'], 'infinity', 'draft-key-3', md5('draft'))" > /dev/null
-[ "$(st $BS | jq -r .latest_saved_version)" = 2 ] && ok "S: a waiting draft (version 3) isn't the latest saved version" || bad "draft counted: $(st $BS | jq -r .latest_saved_version)"
 [ "$(echo "$S" | jq -r '.next[0].step')" = renews ] && [ "$(echo "$S" | jq -r '.next[0].at')" = "$(echo "$S" | jq -r .subscription.current_period_end)" ] && ok "S: next, it renews at the period end" || bad "S next"
 [ "$(echo "$S" | jq -r .payments_live)" = false ] && [ "$(echo "$S" | jq -r .policy.kind)" = stripe ] && ok "S: payments are off, the Stripe policy applies" || bad "S policy"
 ! echo "$S" | grep -qE 'si_|price_T|cus_|sub_T|metadata' && ok "no Stripe ids, item or card data in the answer (NN-9)" || bad "leaks: $S"

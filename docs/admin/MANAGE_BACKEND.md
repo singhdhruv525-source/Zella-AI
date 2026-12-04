@@ -408,34 +408,14 @@ Refusals:
 A new plan version is saved first with the existing `zella_admin_plan_save` (Plan & pricing). Prices are the owner's
 (`BIL-1`).
 
-**A business paying through Stripe gets new versions through Stripe** (owner decision of 4 Dec 2026, option 1). Once
-`sql/zella_stripe_plan_guard.sql` is applied, Plan & pricing (`zella_admin_plan_save`) refuses a new version for a
-business whose Stripe subscription isn't cancelled or expired (`STRIPE_PLAN_MANAGED`). Change plan offers the existing
-saved versions, subject to the other plan-change checks (same billing interval, another price, no downgrade already
-scheduled); `zella_admin_plan_change_start` doesn't look at when a version was saved. A new version for such a business
-comes from `plan_version_stripe` (`sql/zella_stripe_plan_version.sql`):
-
-```json
-{ "action": "plan_version_stripe", "businessId": "<uuid>", "changes": { "price_cents": 59900, "minutes": 1500 },
-  "reason": "Owner asked for more minutes", "key": "<uuid, new per dialog, reused on retry>" }
-```
-- Zella Voice owners only, with a two step sign in (the database checks; billing.manage alone is `NOT_ALLOWED`).
-- The version is built from the version in effect (the one Stripe bills): only `price_cents`, `minutes`, `texts`,
-  `emails`, `team_seats`, `phone_numbers` and `locations` can change (anything else `INVALID_INPUT`; the interval stays),
-  checked like Plan & pricing (`INVALID_PLAN`), at another price (`SAME_PRICE`). The owner's reason is recorded as the
-  acknowledgement of each price review warning.
-- **Payments off:** `{ "status": "dry_run", "payments_live": false, "request_id": null, "price_cents": 59900, "repeated": false }`.
-  Nothing is sent to Stripe and nothing is saved; audited `billing.plan_version_stripe_dry_run` (`NN-3`, `ARC-8`).
-- **Payments on:** `{ "status": "pricing", "payments_live": true, "request_id": "<key>", "price_cents": 59900, "repeated": false }`.
-  The version's Stripe Price is created first, through the billing outbox (idempotency key `version_price:<key>`, the
-  business's own product). Only Stripe's answer, at the amount asked, saves the version, tied to that Price, as a
-  **draft**: it changes nothing (not the current plan, not the plan in effect next period, no limits) until a Change plan
-  to it is applied (an upgrade: from then) or scheduled (a downgrade: from the period end). A released downgrade makes
-  it a draft again. A refused Price fails the request (`billing.plan_version_stripe_failed`), nothing saved.
-- The same key with the same values answers again (`repeated: true`); other values `KEY_REUSED`. Other codes:
-  `NOT_STRIPE_MANAGED` (use Plan & pricing), `NO_ACTIVE_SUBSCRIPTION`, `NO_STRIPE_PRODUCT`, `REASON_REQUIRED`.
-- Screen: Billing tab, Billing state, **New version through Stripe** (Zella Voice owners). It never says "saved": a test,
-  or Stripe asked and the version appears in Change plan once Stripe answers.
+**A business with an active Stripe subscription can't save a new version here.** Once `sql/zella_stripe_plan_guard.sql`
+is applied, Plan & pricing (`zella_admin_plan_save`) refuses a new version for a business whose Stripe subscription
+isn't cancelled or expired (`STRIPE_PLAN_MANAGED`). Change plan offers the existing saved versions, subject to the other
+plan-change checks (same billing interval, another price, no downgrade already scheduled);
+`zella_admin_plan_change_start` doesn't look at when a version was saved. Owner decision of 4 Dec 2026: plan changes
+for a business paying through Stripe will be built on the plans branch (#177), as a catalog plan (Core, Nova or Apex),
+whose price comes from the catalog, plus Custom only through its request and approval flow. No typed prices or
+allowances. Until then `STRIPE_PLAN_MANAGED` keeps refusing new local versions, and this branch builds no way around it.
 
 **Where `planId` comes from:** the existing read `zella_admin_plan_get(business)` (billing.view; the edge reads it as
 today). Each entry of its `versions` now carries `id`, after `sql/zella_admin_plan_version_ids.sql`:
@@ -530,8 +510,6 @@ day you already have."
    `zella_number_release_expiry.sql` (owner decisions of 3 Dec 2026). They don't depend on each other. The expiry job
    is created switched off. `zella_admin_staff_invite_manage.sql` also adds the send claim columns, which step 4's
    switch migration needs (roll the switch back first).
-   Then `zella_stripe_plan_version.sql` (owner decision of 4 Dec 2026), after the plan guard. Its rollback is refused
-   once a draft version exists.
 2. **Pause invitation emails for the deploy window** (owner decision of 3 Dec 2026). Production has no invitation
    email switch yet (`auth_invite_emails_live` arrives with step 4), so the pause is the one control every sender
    already obeys: before any invitation email, today's `staff-invite` and the new senders ask `zella_rate_limit` for the

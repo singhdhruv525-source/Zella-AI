@@ -46,7 +46,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_state(uuid)": "e094e827dd023e623fb26daf10870ac2",
+    "public.zella_admin_billing_state(uuid)": "6437fb45f1cfa9f800d854bbee81833c",
     "public.zella_admin_plan_change_request(uuid,uuid,text,uuid)": "a34fdc43f60a7e901a816578cf44e354"
   }';
 begin
@@ -90,8 +90,7 @@ begin
   bnd := public.zella_billing_period_bounds(p_business_id, now());
   p := case when bnd is not null then public.zella_billing_plan_at(p_business_id, (bnd ->> 'from')::timestamptz)
             else public.zella_billing_plan_current(p_business_id) end;
-  -- a draft made through Stripe (effective_from infinity, waiting for Change plan) is never "saved for later"
-  select max(version) into v_latest from public.business_plans where business_id = p_business_id and effective_from < 'infinity'::timestamptz;
+  select max(version) into v_latest from public.business_plans where business_id = p_business_id;
 
   -- the rules the database runs, with their defaults (zella_billing_nonpayment_sweep, zella_apply_payment_policy)
   v_stripe := coalesce(s.provider, '') = 'stripe';

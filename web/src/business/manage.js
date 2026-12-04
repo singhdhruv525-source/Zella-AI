@@ -373,35 +373,3 @@ export function readView(got, { base, key }) {
   if (got.key !== key) return got.data && got.base === base ? { ...got, kind: "refreshing" } : { kind: "loading", data: null };
   return got;
 }
-
-// A new plan version for a business paying through Stripe (owner decision 4 Dec 2026; plan_version_stripe):
-// a test while payments are off (dry_run), or Stripe asked for the Price (pricing). Never "saved": the version is saved
-// only once Stripe answers, as a draft that Change plan offers.
-export function planVersionAnswer(r) {
-  if (!isObject(r) || !["dry_run", "pricing"].includes(r.status) || typeof r.repeated !== "boolean" || typeof r.price_cents !== "number") {
-    throw unreadable("the new version was asked for");
-  }
-  return r;
-}
-export function planVersionOutcome(r) {
-  const again = r.repeated ? " This request was already recorded, so this is its first answer." : "";
-  if (r.status === "dry_run") return { tone: "warning", text: `Recorded as a test. Payments are off, so Stripe wasn't asked and no version was saved.${again}` };
-  return { tone: "ok", text: `Stripe was asked for the price of the new version. It appears in Change plan, as a version to choose, once Stripe answers.${again}` };
-}
-const VERSION_FIELDS = ["minutes", "texts", "emails", "team_seats", "phone_numbers", "locations"];
-// The dialog's fields as changes: the price in dollars to cents, the allowances as whole numbers; only what differs
-// from the version in effect. A new version needs another price (Change plan refuses the same one).
-export function planVersionChanges(current, form) {
-  const price = String(form.price ?? "").trim();
-  if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) return { ok: false, text: "Enter the monthly or yearly price in dollars, like 599 or 599.50." };
-  const changes = {};
-  const cents = Math.round(Number(price) * 100);
-  if (cents === current?.price_cents) return { ok: false, text: "Choose another price: Change plan needs a different one." };
-  changes.price_cents = cents;
-  for (const k of VERSION_FIELDS) {
-    const v = String(form[k] ?? "").trim();
-    if (!/^\d{1,9}$/.test(v)) return { ok: false, text: "Each allowance is a whole number." };
-    if (Number(v) !== current?.[k]) changes[k] = Number(v);
-  }
-  return { ok: true, changes };
-}

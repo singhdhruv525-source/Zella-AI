@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { billingAccess, changeWords, newKey, nextSteps, planChangeAnswer, planChangeOutcome, planVersionAnswer, planVersionChanges, planVersionOutcome, planVersions, readOnlyFact, statusTone, statusWord } from "./manage";
+import { billingAccess, changeWords, newKey, nextSteps, planChangeAnswer, planChangeOutcome, planVersions, readOnlyFact, statusTone, statusWord } from "./manage";
 import { Card, Facts } from "./shared";
 
 const PER = { monthly: "a month", yearly: "a year", annual: "a year" };
@@ -57,56 +57,7 @@ function PlanChangeDialog({ businessId, current, paymentsLive, onClose, onDone }
   );
 }
 
-// A new version for a business paying through Stripe (owner decision 4 Dec 2026): Plan and pricing can't save one, so a
-// Zella Voice owner asks here. The database builds it from the version in effect with these changes, asks Stripe for its
-// Price first (a test while payments are off) and saves it, once Stripe answers, as a draft that Change plan offers.
-const VERSION_LABELS = [["minutes", "AI minutes"], ["texts", "Texts"], ["emails", "Emails"], ["team_seats", "Team seats"], ["phone_numbers", "Phone numbers"], ["locations", "Locations"]];
-function StripeVersionDialog({ businessId, onClose, onDone }) {
-  const [key] = useState(newKey);   // one per dialog, reused if this dialog retries (BE-4)
-  const [info, setInfo] = useState({ kind: "loading" });
-  const [form, setForm] = useState(null);
-  useEffect(() => {
-    let live = true;
-    loadPlanInfo(businessId).then(
-      (i) => {
-        if (!live) return;
-        const p = i?.plan;
-        if (i?.denied || !p || typeof p.price_cents !== "number") { setInfo({ kind: "error" }); return; }
-        setInfo({ kind: "ready", stripe: i.stripe_managed === true, plan: p });
-        setForm({ price: (p.price_cents / 100).toFixed(2).replace(/\.00$/, ""), ...Object.fromEntries(VERSION_LABELS.map(([k]) => [k, String(p[k] ?? "")])) });
-      },
-      () => { if (live) setInfo({ kind: "error" }); },
-    );
-    return () => { live = false; };
-  }, [businessId]);
-  const c = info.kind === "ready" && form ? planVersionChanges(info.plan, form) : { ok: false };
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  return (
-    <ActionDialog title="New version through Stripe" button="Ask Stripe for the price"
-      body="This business pays through Stripe, so a new version starts with its Stripe price. Only the price and the allowances change; everything else stays as the version in effect. While payments are off this is only recorded as a test."
-      reason={{ min: 5, max: 300, label: "The business's request" }} ready={info.kind === "ready" && info.stripe && c.ok} sayError={changeWords}
-      onRun={async (reason) => planVersionAnswer(await callOwnerFunction("plan_version_stripe", { businessId, changes: c.changes, reason, key }))}
-      onDone={(r) => onDone(planVersionOutcome(r))} onClose={onClose}>
-      {info.kind === "loading" && <p className="op-muted" role="status">Loading the version in effect…</p>}
-      {info.kind === "error" && <p className="owner-form-error" role="alert">The version in effect didn't load. Close this and try again.</p>}
-      {info.kind === "ready" && !info.stripe && <p className="op-empty">This business doesn't pay through Stripe. Save a new version in setup, Plan and pricing, instead.</p>}
-      {info.kind === "ready" && info.stripe && form && (
-        <div className="bd-form">
-          <label className="owner-field"><span>Price in dollars ({info.plan.billing_interval === "yearly" ? "a year" : "a month"}; now {money(info.plan.price_cents, info.plan.currency)})</span>
-            <input value={form.price} onChange={set("price")} inputMode="decimal" /></label>
-          <div className="bd-form-row">
-            {VERSION_LABELS.map(([k, label]) => (
-              <label key={k} className="owner-field"><span>{label}</span><input value={form[k]} onChange={set(k)} inputMode="numeric" /></label>
-            ))}
-          </div>
-          {!c.ok && c.text && <p className="op-muted" role="status">{c.text}</p>}
-        </div>
-      )}
-    </ActionDialog>
-  );
-}
-
-export default function BillingStateCard({ businessId, can, isCancelled, platformRole }) {
+export default function BillingStateCard({ businessId, can, isCancelled }) {
   const access = billingAccess(can);
   const read = useManageRead("billing_state", businessId, { enabled: access.view });
   const [dialog, setDialog] = useState(false);
@@ -117,14 +68,8 @@ export default function BillingStateCard({ businessId, can, isCancelled, platfor
   const s = shows(read) ? read.data : null;
   const sub = s?.subscription;
   const steps = s ? nextSteps(s) : [];
-  const owner = platformRole === "zella_owner";
   const action = access.manage
-    ? !isCancelled && (
-      <span className="bd-row-actions">
-        {owner && <button type="button" className="owner-secondary-button op-small bd-act" disabled={!s} onClick={() => { setOutcome(null); setDialog("version"); }}>New version through Stripe</button>}
-        <button type="button" className="owner-primary-button op-small bd-act" disabled={!s} onClick={() => { setOutcome(null); setDialog(true); }}>Change plan</button>
-      </span>
-    )
+    ? !isCancelled && <button type="button" className="owner-primary-button op-small bd-act" disabled={!s} onClick={() => { setOutcome(null); setDialog(true); }}>Change plan</button>
     : <span className="op-muted bd-perm">{access.manageText}</span>;
   return (
     <Card title="Billing state" description="The plan in effect, the subscription and what the billing rules do next." action={action}>
@@ -164,10 +109,7 @@ export default function BillingStateCard({ businessId, can, isCancelled, platfor
           )}
         </>
       )}
-      {dialog === "version" && s && (
-        <StripeVersionDialog businessId={businessId} onClose={() => setDialog(false)} onDone={(o) => { setDialog(false); setOutcome(o); read.reload(); }} />
-      )}
-      {dialog === true && s && (
+      {dialog && s && (
         <PlanChangeDialog businessId={businessId} current={s.plan} paymentsLive={s.payments_live === true} onClose={() => setDialog(false)}
           onDone={(o) => { setDialog(false); setOutcome(o); read.reload(); }} />
       )}

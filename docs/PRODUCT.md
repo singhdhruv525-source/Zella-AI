@@ -563,10 +563,6 @@ move too. What each section shows and what an admin can do there:
   off it is reopened and the page says "No email was sent because invitation emails are switched off". Cancel stops
   its link at once. Both are in the business's activity. Owner invitations keep their own Resend and Cancel above the
   table (owner decision of 3 Dec 2026; built, not applied: `sql/zella_admin_staff_invite_manage.sql`).
-- **New version through Stripe (Billing, Billing state; Zella Voice owners):** for a business paying through Stripe,
-  where Plan and pricing can't save a version, the owner sets a new price and allowances. Stripe is asked for the price
-  first (while payments are off it is only recorded as a test); once Stripe answers, the version waits in Change plan
-  and changes nothing until a plan change to it is confirmed (owner decision of 4 Dec 2026; built, not applied).
 - **Invitation emails switch (Settings, Email, Invitation emails):** team invitation emails are off by default
   (`auth_invite_emails_live`): while off, every invitation is saved and no email is sent, and each skipped email is in
   the business's activity. Only a Zella Voice owner switches it, turning it on is confirmed by typing ON, and each
