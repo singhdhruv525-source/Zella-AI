@@ -511,25 +511,31 @@ Deno.test("export_request and export_decide: who may, and the database's answers
   }
 });
 
-Deno.test("export_download: only the requester or an owner, only while ready, links that end with the export", async () => {
+// Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff never open or download it, whatever
+// their role, and whoever asked for it. No admin action reads or signs the export bucket.
+Deno.test("exports: no Zella Voice admin can download an export or sign a link to its files", async () => {
   const future = new Date(Date.now() + 3 * 86_400_000).toISOString();
-  const job = { id: A, business_id: B, status: "ready", requested_by: "admin-1", progress: { parts: [`${A}/tables/calls.json`, "other/x.json"] }, manifest_path: `${A}/manifest.json`, expires_at: future };
-  const signedWith: unknown[] = [];
-  const mk = (j: Record<string, unknown>) => ({
-    from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq"]) c[m] = () => c; c.maybeSingle = async () => ({ data: j, error: null }); return c; },
-    storage: { from: (bucket: string) => ({ createSignedUrls: async (paths: string[], secs: number) => { signedWith.push([bucket, paths, secs]); return { data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })), error: null }; } }) },
+  const job = { id: A, business_id: B, status: "ready", requested_by: "admin-1", progress: { parts: [`${A}/tables/calls.json`] }, manifest_path: `${A}/manifest.json`, expires_at: future };
+  const signed: unknown[] = [];
+  const mk = () => ({
+    from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "order", "limit"]) c[m] = () => c; c.maybeSingle = async () => ({ data: job, error: null }); c.then = (r: (v: unknown) => unknown) => r({ data: [job], error: null }); return c; },
+    rpc: async () => ({ data: "ok", error: null }),
+    storage: { from: (bucket: string) => ({ createSignedUrls: async (...a: unknown[]) => { signed.push([bucket, ...a]); return { data: [], error: null }; },
+      createSignedUrl: async (...a: unknown[]) => { signed.push([bucket, ...a]); return { data: null, error: null }; },
+      download: async (...a: unknown[]) => { signed.push([bucket, ...a]); return { data: null, error: null }; } }) },
   }) as unknown as SupabaseClient;
-  const r = await lifecycleHandlers(mk(job), { id: A }, kit, "admin-1", "support_admin").handlers.export_download() as Record<string, unknown>;
-  assertEquals((r.links as unknown[]).length, 2);
-  const [bucket, paths, secs] = signedWith[0] as [string, string[], number];
-  assertEquals([bucket, paths], ["business-exports", [`${A}/manifest.json`, `${A}/tables/calls.json`]]);
-  assertEquals(secs > 3 * 86_400 - 60 && secs <= 3 * 86_400, true);
-  assertEquals(await lifecycleHandlers(mk(job), { id: A }, kit, "owner-9", "zella_owner").handlers.export_download().then(() => "ok"), "ok");
-  assertEquals(((await assertRejects(() => lifecycleHandlers(mk(job), { id: A }, kit, "someone", "super_admin").handlers.export_download(), InputError)) as InputError).status, 403);
-  assertEquals(((await assertRejects(() => lifecycleHandlers(mk({ ...job, status: "running" }), { id: A }, kit, "admin-1").handlers.export_download(), InputError)) as InputError).status, 409);
-  assertEquals(((await assertRejects(() => lifecycleHandlers(mk({ ...job, expires_at: new Date(Date.now() - 1000).toISOString() }), { id: A }, kit, "admin-1").handlers.export_download(), InputError)) as InputError).status, 409);
-  const h = lifecycleHandlers(mk(job), {}, kit);
-  assertEquals(h.audited.export_download(r)?.action, "export.downloaded");
+  assertEquals("export_download" in LIFECYCLE_PERMISSIONS, false, "export_download must not be an admin action");
+  for (const [user, role] of [["admin-1", "support_admin"], ["owner-9", "zella_owner"], ["admin-1", "zella_owner"], ["x", "super_admin"], ["x", "billing_admin"], ["x", "read_only_admin"]]) {
+    const h = lifecycleHandlers(mk(), { id: A }, kit, user, role);
+    assertEquals("export_download" in h.handlers, false, `${role} has a download action`);
+    for (const name of Object.keys(h.handlers).filter((n) => n.startsWith("export_"))) {
+      await h.handlers[name]().catch(() => null);   // every remaining export action, as every role
+    }
+  }
+  assertEquals(signed.filter((x) => (x as unknown[])[0] === "business-exports"), [], "an admin action touched the export bucket");
+  // the status list says how far an export got and until when, never where its files are
+  const status = await lifecycleHandlers(mk(), {}, kit, "owner-9", "zella_owner").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  assertEquals(JSON.stringify(status).includes("tables/calls.json") || JSON.stringify(status).includes("manifest"), false, JSON.stringify(status));
 });
 
 Deno.test("draftAges with everyDraft also checks drafts the page doesn't show, and alerts an old abandoned one", async () => {
