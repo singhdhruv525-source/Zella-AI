@@ -93,6 +93,18 @@ def lock_checkout(blocking=True):
     return f
 
 
+def sync_file(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_dir(path):
+    sync_file(path)   # a directory's entries (a rename) are made durable by syncing the directory itself
+
+
 def write_intent(journal, base, pairs):
     """the durable intent, written before the base is touched: the base and every rename, in a file of its own name
     synced and then renamed onto the journal's name, so the journal is whole or not there (never half written)"""
@@ -103,11 +115,7 @@ def write_intent(journal, base, pairs):
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, journal)
-        d = os.open(os.path.dirname(journal), os.O_RDONLY)
-        try:
-            os.fsync(d)
-        finally:
-            os.close(d)
+        sync_dir(os.path.dirname(journal))
     except BaseException:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -121,13 +129,26 @@ def finish(journal, applied=False):
         intent = json.load(f)
     (mig_tmp, _), *_ = intent['pairs']
     if os.path.exists(mig_tmp) and not applied:
-        psql(intent['base'], file=mig_tmp)
+        try:
+            psql(intent['base'], file=mig_tmp)
+        except SystemExit as e:
+            # the base refuses it (one transaction, so it never had it): nothing was published, so the pending files
+            # and the intent go and the checked-in pair stays as it was
+            for tmp, _ in intent['pairs']:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            os.remove(journal)
+            print(f'{journal}: the base refused the pending migration ({str(e)[:200]}); the files were left as they were', file=sys.stderr)
+            return False
     for tmp, path in intent['pairs']:
         if os.path.exists(tmp):
             os.replace(tmp, path)
         elif not os.path.exists(path):
             raise SystemExit(f'{journal}: neither {tmp} nor {path} exists; regenerate this file')
+    for d in sorted({os.path.dirname(path) for _, path in intent['pairs']}):
+        sync_dir(d)   # the renames are durable before the journal that would redo them goes
     os.remove(journal)
+    return True
 
 
 def recover():
@@ -153,6 +174,10 @@ def write_pending(path, text):
     tmp = f'{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp'
     with open(tmp, 'w') as f:
         f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    sync_file(tmp)
+    sync_dir(os.path.dirname(tmp))   # durable before an intent naming it is
     return tmp
 
 
@@ -291,15 +316,10 @@ end $$;
             if os.path.exists(t):
                 os.remove(t)
         raise
-    try:
-        # advance the base: this run's own migration, with its guard
-        psql(base, file=mig_tmp)
-    except SystemExit:
-        # the base refused it (one transaction: nothing changed there), so nothing is published
-        for t in (mig_tmp, rb_tmp, journal):
-            if os.path.exists(t):
-                os.remove(t)
-        raise
+    # advance the base: this run's own migration, with its guard. If psql fails, the intent and the pending files
+    # stay: the commit may have happened before a client error, so the next run reconciles them against the base
+    # (recover: applied again, a no-op if it is there; dropped if the base refuses it)
+    psql(base, file=mig_tmp)
     # a run stopped from here on leaves the intent: the next run finishes it (recover)
     finish(journal, applied=True)
     print(f'{name}: {len(spec.REPLACED)} replaced, {len(spec.ADDED_SIGS)} added')

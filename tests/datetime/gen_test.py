@@ -157,8 +157,9 @@ class OneRun(Harness):
             g.build(fake_spec(), 'zbase')
         self.assertEqual(self.read('zella_fake.sql'), '-- before\n')
         self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- rollback before\n')
-        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
-        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+        # psql failing can't tell a refusal from a client error after the commit: the intent stays for the next run
+        # (test_a_pending_migration_the_base_refuses_on_recovery_is_dropped_and_the_pair_kept follows it through)
+        self.assertTrue(os.path.exists(self.path('rollback', 'zella_fake_rollback.sql.publishing')))
 
     def test_a_run_stopped_between_the_two_renames_is_finished_by_the_next(self):
         self.write('-- old migration\n', 'zella_fake.sql')
@@ -236,6 +237,72 @@ class OneRun(Harness):
         self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- old rollback\n')
         self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'], 'stray pending files are cleared')
         self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+
+    def test_a_client_error_after_the_base_committed_keeps_the_intent_for_the_next_run(self):
+        self.write('-- old migration\n', 'zella_fake.sql')
+        self.write('-- old rollback\n', 'rollback', 'zella_fake_rollback.sql')
+        g, _, _ = self.run_build()
+        inner = g.psql
+        def lost_after_commit(db, sql=None, file=None, check=True):
+            out = inner(db, sql, file, check)
+            if db == 'zbase' and file:
+                raise SystemExit('psql failed on zbase: server closed the connection unexpectedly (test)')
+            return out
+        g.psql = lost_after_commit
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            g.build(fake_spec(), 'zbase')
+        self.assertTrue(os.path.exists(self.path('rollback', 'zella_fake_rollback.sql.publishing')), 'the intent is kept')
+        self.assertEqual(len([f for f in os.listdir(self.path()) if f.endswith('.tmp')]), 1, 'and the pending migration')
+        again, _, applied = self.run_build()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(again.recover(), ['zella_fake_rollback.sql.publishing'])
+        self.assertEqual([a[0] for a in applied], ['zbase'])
+        self.assertIn('select new;', self.read('zella_fake.sql'))
+        self.assertIn('select old;', self.read('rollback', 'zella_fake_rollback.sql'))
+
+    def test_a_pending_migration_the_base_refuses_on_recovery_is_dropped_and_the_pair_kept(self):
+        self.write('-- old migration\n', 'zella_fake.sql')
+        self.write('-- old rollback\n', 'rollback', 'zella_fake_rollback.sql')
+        g, _, _ = self.run_build(fail_on=lambda db, f: db == 'zbase' and f.endswith('.tmp'))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            g.build(fake_spec(), 'zbase')
+        again, _, _ = self.run_build(fail_on=lambda db, f: db == 'zbase' and f.endswith('.tmp'))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            again.recover()
+        self.assertIn('refused', err.getvalue())
+        self.assertEqual(self.read('zella_fake.sql'), '-- old migration\n')
+        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
+
+    def test_files_and_directories_are_synced_before_the_journal_counts_and_before_it_goes(self):
+        g, _, _ = self.run_build()
+        log = []
+        g.sync_file = lambda path: log.append(('sync_file', os.path.basename(path)))
+        g.sync_dir = lambda path: log.append(('sync_dir', os.path.relpath(path, self.repo.name)))
+        real_replace, real_remove = os.replace, os.remove
+        def rec_replace(a, b):
+            log.append(('replace', os.path.basename(b)))
+            real_replace(a, b)
+        def rec_remove(p):
+            log.append(('remove', os.path.basename(p)))
+            real_remove(p)
+        os.replace, os.remove = rec_replace, rec_remove
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                g.build(fake_spec(), 'zbase')
+        finally:
+            os.replace, os.remove = real_replace, real_remove
+        journal = log.index(('replace', 'zella_fake_rollback.sql.publishing'))
+        synced = [i for i, e in enumerate(log) if e[0] == 'sync_file' and e[1].endswith('.tmp') and not e[1].startswith('zella_fake_rollback.sql.publishing')]
+        self.assertEqual(len(synced), 2, 'both pending files are synced')
+        self.assertTrue(all(i < journal for i in synced), 'before the journal is in place')
+        self.assertTrue(any(e == ('sync_dir', 'sql') for e in log[:journal]) and any(e == ('sync_dir', os.path.join('sql', 'rollback')) for e in log[:journal]))
+        renames = [log.index(('replace', 'zella_fake.sql')), log.index(('replace', 'zella_fake_rollback.sql'))]
+        gone = log.index(('remove', 'zella_fake_rollback.sql.publishing'))
+        between = log[max(renames) + 1:gone]
+        self.assertIn(('sync_dir', 'sql'), between, 'the renames are synced before the journal goes')
+        self.assertIn(('sync_dir', os.path.join('sql', 'rollback')), between)
 
     def test_the_forward_guard_accepts_only_a_whole_state(self):
         g, _, _ = self.run_build()
