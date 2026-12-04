@@ -306,8 +306,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   live gate, `docs/PAYMENTS_ARCHITECTURE.md` §14). **Open owner decisions:** (1) resolved by the copy pass (27 Nov 2026): the Pay now
   agreement says "$A to this card and $B for add ons to my saved card"; (2) add
   ons are not offered with a trial (nothing is charged today then); (3) a refund of an add on bought at onboarding is
-  not offered separately; (4) **`docs/BACKEND_SCHEMA.md` must be regenerated before PR #148 merges**: it can't be
-  done in the build session (it needs an isolated copy of the production schema); the generator already has the
+  not offered separately; (4) ~~`docs/BACKEND_SCHEMA.md` must be regenerated before PR #148 merges~~ (replaced 4 Dec
+  2026: it is regenerated only when the migration is applied to production); the generator already has the
   purposes of the three new tables (`billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`).
   **CodeRabbit round 3 (28 Nov 2026):** agreements bound to their exact add ons, keys and prices; the attempts clear
   bound to the failed attempt's intent and time; one catalogue read per onboarding start; cancelled pack purchases
@@ -548,8 +548,8 @@ most often needed:
   Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
 - **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
   30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
-  only for the Zella Voice owner and the partner, never delegated approvers (closes D-72); the plan step on
-  `claude/plan-step-ui` shows them to `zella_can_approve` and must change (backend follow-up). The app is built with
+  only for the Zella Voice owner and the partner, never delegated approvers (closes D-72); implemented on
+  `claude/plan-step-ui` (commit 8efb34cd, `zella_can_see_costs`), not merged or applied. The app is built with
   React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
   Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
   only, suspension) and P1; still open (D-63), being clarified.
@@ -563,6 +563,13 @@ most often needed:
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
   plan, as the price list; the add-ons list's "9 Essentials" is the subset naming. The onboarding pack expiry (packs
   bought with the first payment must last 90 days, P9) is fixed in its own small pull request, approved by the owner.
+- **Erased customers' old notes and the schema doc (owner, 4 Dec 2026):** notes left on customers erased before #215
+  (which clears `customer_requests.resolution_note` on erasure from then on) are cleaned up by a separate,
+  owner-approved change: dry run first (counts per business, no contents), the owner approves, then it clears only the
+  resolution notes of already-erased customers and writes an audit record; applied after #215's migration (`PRV-5`;
+  built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
+  is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
+  "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -1168,8 +1175,8 @@ most often needed:
 - **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
-  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; every schema change must still regenerate it with
-  `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
+  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
+  `docs/generators/backend_schema.py` from an isolated copy when a migration is applied to production (owner, 4 Dec 2026). Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
 - **Number orders (VOICE-PROVIDERS, built 16 Nov 2026, not deployed):** every Telnyx or Vapi purchase or release is an
@@ -1213,8 +1220,8 @@ most often needed:
 - **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
-  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; every schema change must still regenerate it with
-  `docs/generators/backend_schema.py` from an isolated copy. Reason: the review allowance per hour is shared by every PR
+  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
+  `docs/generators/backend_schema.py` from an isolated copy when a migration is applied to production (owner, 4 Dec 2026). Reason: the review allowance per hour is shared by every PR
   from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
   `@coderabbitai review` to start the first review.
 - **Time zones and reminder times (owner, 1 Dec 2026, decisions T1 to T5):** Zella Voice works across time zones.

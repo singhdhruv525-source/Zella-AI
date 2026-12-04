@@ -6,7 +6,9 @@ triggers, and every function with who may call it. How the parts work together i
 which migration is applied to production is in `docs/SCHEMA_STATUS.md`.
 
 **Generated, do not edit by hand.** Run `docs/generators/backend_schema.py` against an isolated copy of the
-production schema and commit the result with the migration that changed it. Table purposes live in that script.
+production schema (`tests/lib/build_live.sh`: the baseline plus `sql/MANIFEST`). It shows only what is live: commit
+the result in the pull request that records a migration as applied to production, never for built but unapplied
+work. Table purposes live in that script.
 It reads the catalog only, never rows.
 
 ## At a glance

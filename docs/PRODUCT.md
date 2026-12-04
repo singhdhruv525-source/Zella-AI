@@ -886,7 +886,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 | Audit log of every privileged action, append-only | Built |
 | Private fields (access codes, member IDs, children's details) kept apart and never read aloud | Built |
 | Files on records checked after upload; refused files deleted | Built |
-| Customer data export and erasure (consent and opt-out history is kept so opt-outs keep working; the retention basis is for counsel to confirm) | Built |
+| Customer data export and erasure (consent and opt-out history is kept so opt-outs keep working; the retention basis is for counsel to confirm) | Built. Clearing request resolution notes on erasure: PR #215 (not merged or applied). Notes left on customers erased before #215: a separate owner-approved clean-up (dry run with counts per business, owner approval, then only those notes cleared, audited), applied after #215; not built yet (owner, 4 Dec 2026, `PRV-5`) |
 | Two-person approval for risky actions | Built |
 | Retention: recordings and transcripts 90 days, deleted automatically (owner, 18 Nov 2026; `sql/zella_privacy_retention.sql`, built, not applied: the daily job does nothing until the purge switch is on and the period is legally approved, and the copies at Vapi are queued for deletion, sent only once `vapi_deletion_live` is on), earlier proposal recordings 30 days, transcripts 90 days, message bodies 2 years, audit and security logs 7 years, cancelled business 30 days (D-27, pending legal review) | Partial: built, not deployed: each period stored separately (also replaced verification copies 30 days, owner identity files 90 days after verification, a cancelled business's documents 30 days), each "pending legal review" until a Zella Voice owner records otherwise; legal holds (security.manage places, only an owner releases); a dry run per kind lists what is past its period without deleting anything (Settings, Security and privacy > Data retention). The purge switch `retention_purge_enabled` is off and no job is scheduled. Purge runs (built, not deployed): security.manage asks for a run of exactly the rows the dry run lists (at most 1000), two different people approve it (one a Zella Voice owner), and one of them runs it with "PURGE <rows>" typed, only while the switch is on and the period is legally approved; recordings and message words are removed from their rows, transcripts are replaced by "Removed under the retention policy.", old audit rows are deleted, verification files are removed from storage and recorded; every step audited |
 | Public status page and uptime alerts | Built |
@@ -927,7 +927,8 @@ A feature is done only when all of these hold (rulebook Part 21):
 4. Tests pass in an isolated environment, including cross-tenant tests for anything that touches business data.
 5. Migrations are version-guarded and have an exact rollback that deletes no data (`NN-10`).
 6. The UI shows loading, error and unavailable states honestly; a failed load is never shown as zero or "all good".
-7. This document, `docs/ARCHITECTURE.md`, `docs/BACKEND_SCHEMA.md` and `docs/MEMORY.md` are updated in the same
-   pull request.
+7. This document, `docs/ARCHITECTURE.md` and `docs/MEMORY.md` are updated in the same pull request.
+   `docs/BACKEND_SCHEMA.md` shows only what is live: it is regenerated in the pull request that records a migration as
+   applied to production, never for built but unapplied work (owner, 4 Dec 2026).
 8. CodeRabbit has reviewed it, and the owner merged it or told Claude to merge it once the review was clean and the
    tests passed (`NN-5`).
