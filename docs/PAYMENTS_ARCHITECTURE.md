@@ -267,7 +267,7 @@ sequenceDiagram
   participant WH as billing-webhook
   participant WK as billing-worker
 
-  ZO->>ADM: Plan & pricing step: pick Core, Nova or Apex (price list) or request Custom (owner, 4 Dec 2026); trial on/off (only the owner or the partner)
+  ZO->>ADM: Plan & pricing step: pick Core, Nova or Apex (price list) or request Custom (owner, 4 Dec 2026); trial on/off (only an approver with billing.manage, D-79)
   ADM->>DB: margin and limit checks (REQ-BIL-55, 56) → warnings acknowledged with a reason
   ZO->>ADM: review screen → confirm (REQ-BIL-57)
   ADM->>DB: zella_admin_plan_save (audited) → business_plans v1
@@ -467,7 +467,8 @@ applied twice.
 
 ### 6.2 Trial: card at the start, charged at the end (`REQ-BIL-11`, `REQ-BIL-12`)
 
-Owner, 4 Dec 2026: no plan includes a trial; only the Zella Voice owner or the partner turns one on, per business and on
+Owner, 4 Dec 2026: no plan includes a trial; only an approver (the Zella Voice owner or an admin the owner chose, with
+`billing.manage`; the partner once `sql/zella_platform_approvers.sql` is applied; D-79) turns one on, per business and on
 any plan. The owner adds a card on the setup link, nothing is charged during the 5 days, and the setup fee and first
 payment are charged when it ends unless the owner cancelled. Which invoice carries the setup fee is still proven in the
 sandbox (§15).

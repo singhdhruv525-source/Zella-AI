@@ -52,7 +52,8 @@ plan is chosen, payment is confirmed (once payments are live; while they are off
 and the go live checks pass. No demo or sample data is ever loaded into production.
 
 **Plans (owner, 4 Dec 2026):** ready plans **Core, Nova and Apex**, with prices from the published price list, and
-**Custom** plans for bigger businesses, approved by the Zella Voice owner or the partner. Every plan includes the AI receptionist and the
+**Custom** plans for bigger businesses, approved by an approver (the Zella Voice owner or an admin the owner
+chose; the partner too once the platform approvers change is applied; never their own request; D-79). Every plan includes the AI receptionist and the
 business's CRM.
 
 ## 3. The promises (every feature keeps one of these)
@@ -440,7 +441,7 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 | Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign-in | Planned |
 | Self sign-up | Creates an account, confirms the email, picks the business type and sets up the phone (a new Zella Voice number, bought at once after payment and the ID check with no separate approval, owner 4 Dec 2026; or forwarding the existing number) | Planned. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
 | Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
-| Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays, or starts a trial only if the Zella Voice owner or the partner gave the business one (a self sign-up never starts a trial on its own, owner 4 Dec 2026). Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
+| Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays, or starts a trial only if an approver gave the business one (a self sign-up never starts a trial on its own, owner 4 Dec 2026). Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
 | Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |
 | Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
 | Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
@@ -805,8 +806,9 @@ start next period. The business owner changes plan and add-ons in the CRM; Zella
 20% of unused plan minutes roll over for one month; texts and emails never roll over.
 
 **Rules that go with every plan (owner, 4 Dec 2026):** English and Spanish are included at no extra cost. Every total
-says "Plus applicable sales tax". Every discount (Custom included) needs the owner's or the partner's approval. Only they
-give a trial: any plan, 5 days with 20 minutes, 5 texts and 5 emails, a card on the setup link, charged when it ends
+says "Plus applicable sales tax". Every discount (Custom included) and every trial needs an approver: the Zella Voice owner or an
+admin the owner chose (a trial also needs billing rights), never for their own request; the partner once the platform
+approvers change is applied (D-79). Approving never shows costs. Trials: any plan, 5 days with 20 minutes, 5 texts and 5 emails, a card on the setup link, charged when it ends
 unless cancelled. Refunds: within 24 hours of payment for the plan fee, the setup fee and unused packs too if no work has
 started; usage is never refunded. Cost and profit are shown only to the owner and the partner. **A failed plan payment**
 (owner, 4 Dec 2026, D-63 closed, `BIL-6` changed): everything stops immediately, the AI answering calls included, and

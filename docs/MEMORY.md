@@ -494,8 +494,8 @@ most often needed:
   add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
   businesses (replaces D-06); a downloadable Zella Voice app on the App Store and Google Play, designed with the UXKIN
   plugin from the owner's Stitch file, published in the United States only (REQ-MOB-16), with the platform admin
-  controlling app and self sign-up businesses (REQ-MOB-15). The same day: every discount needs the owner's or the
-  partner's approval; only they give a trial (any plan; 5 days, 20 minutes, 5 texts, 5 emails; card on the setup link;
+  controlling app and self sign-up businesses (REQ-MOB-15). The same day: every discount needs approval and only an approver gives a
+  trial (who approves: D-79 below) (any plan; 5 days, 20 minutes, 5 texts, 5 emails; card on the setup link;
   charged when it ends unless cancelled); refunds within 24 hours (the setup fee and unused packs too if no work has
   started; usage never); rollover for minutes only (P7); Spanish included; "Plus applicable sales tax"; profit only for
   the owner and the partner; the Custom minimum is 10 users and (4 or more locations or 3,000 or more minutes) on the
@@ -607,6 +607,12 @@ most often needed:
   Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
   example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
   stays.
+- **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
+  by an approver: the Zella Voice owner or an admin the owner chose (`approvals.decide`; trials also need
+  `billing.manage`), never for their own request. The partner becomes an approver once `zella_platform_approvers` is
+  applied. Costs, margins and profit warnings stay visible only to the owner and the partner (D-72); approving never
+  grants cost visibility. Replaces "only the owner or the partner" for these three; matches #227 (`zella_can_approve`,
+  `zella_can_see_costs`). Rulebook header updated.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -736,8 +742,8 @@ most often needed:
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
   owner or the owner's partner. Only they approve live switches, number orders (not a self signed-up business's first
-  number, owner 4 Dec 2026), discounts (every discount since 4 Dec 2026; was above
-  10%) and anything that costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
+  number, owner 4 Dec 2026), anything that costs money (discounts, Custom prices and trials
+  are approved by an approver since 4 Dec 2026, D-79), and a number move between businesses; turning a switch on needs both of them (also when another admin
   asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
   business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
