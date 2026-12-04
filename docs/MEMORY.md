@@ -584,7 +584,11 @@ most often needed:
   person; #220 is rebuilt as a new migration, no edits to applied ones. Booking codes in sent text and email history: the
   stored record stays as sent and the code is masked when shown (••••); no rewriting of history (#222). Google review
   profiles: the business owner proves ownership by signing in to Google; only a verified profile is linked and used
-  for replies (#212); the Business Profile API scope is a new data use in §39 that needs the owner's confirmation.
+  for replies (#212); the Business Profile API scope is approved (read the connected business's profile and reviews,
+  post owner-approved replies, only for businesses that connect; `PRV-8`, `VEN-6`). Emergency reporting can never be
+  turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
+  calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
+  change is reviewed separately.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

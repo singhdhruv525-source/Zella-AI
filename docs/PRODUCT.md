@@ -211,7 +211,7 @@ authentication Zella Voice requires (see `docs/MEMORY.md`). Live assistants are 
 | Restaurant reservations | Party size, table choice and seating preference, table combinations for larger parties. | Built |
 | Takes messages | Stored as call messages for the team, marked after-hours when they are. | Built |
 | Logs requests | Things the caller asked for become customer requests with an owner and due time. | Built |
-| Reports emergencies | Industry safety lines and an emergency path to the on-call person. | Built |
+| Reports emergencies | Industry safety lines and an emergency path to the on-call person. Always on for every business; a business can never turn it off (owner, 4 Dec 2026, #228, `AI-4`). | Built |
 | Transfers to a person | Only to numbers this business authorised, using the on-call rota after hours. A failed transfer becomes a callback. | Built |
 | Requests a follow-up | Creates a callback or task instead of promising something it can't do. | Built |
 | Never takes card or bank details | A Zella Voice rule for every business that no business can change: it never asks for, reads back or records card numbers, security codes or bank details. A caller who starts to give them is stopped politely: "Please don't share card or bank details with me. The business will send you a secure payment link, or a member of staff will follow up with you." It then offers a follow up request. The rule is the last part of the receptionist's instructions, after the business's own (owner, 27 Nov 2026: REQ-VOX-14, `AI-25`, `NN-9`). | Built, not applied (`sql/zella_no_card_details.sql`) |
