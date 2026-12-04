@@ -1,5 +1,7 @@
--- Restores the exact previous customer erasure definition and leaves its grants and data intact.
--- Run before rolling back privacy retention if both migrations were applied.
+-- Undoes sql/zella_customer_erasure_hold.sql exactly: zella_erase_customer goes back to the version it patched (production's
+-- cb3dea72..., the resolution note version 389b0421... or the older 3e070f98...), with its grants; no rows change.
+-- Refuses (ROLLBACK_DRIFT) if the function changed since. Safe to run twice. Run it before rolling back
+-- sql/zella_erase_customer_resolution_note.sql or sql/zella_privacy_retention.sql, with the owner's approval.
 begin;
 
 do $$
@@ -7,8 +9,8 @@ declare
   d text := pg_get_functiondef(to_regprocedure('public.zella_erase_customer(uuid,uuid)'));
   v text := md5(d);
 begin
-  if v in ('3e070f982d65afbe1bf78ea4af835fe8', 'cb3dea72734a983fefb44551d09f95fe') then return; end if;
-  if v is null or v not in ('3e5bf08cff15ad4081b2a8c91e484ace', '20720c3001195bfe73048d05f74b2252') then
+  if v in ('3e070f982d65afbe1bf78ea4af835fe8', 'cb3dea72734a983fefb44551d09f95fe', '389b0421fde19766c8f8223e27aeec5b') then return; end if;
+  if v is null or v not in ('3e5bf08cff15ad4081b2a8c91e484ace', '20720c3001195bfe73048d05f74b2252', '7c5d2561f8db45f9f7adcee5d1d054c6') then
     raise exception 'ROLLBACK_DRIFT: unexpected public.zella_erase_customer(uuid,uuid) definition';
   end if;
   execute replace(d, $old$  -- Use the same transaction lock as platform legal hold placement.

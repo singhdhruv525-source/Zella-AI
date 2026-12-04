@@ -3,6 +3,8 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 DB=zsec_fix_customer_erasure_hold
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 M="$REPO/sql/zella_customer_erasure_hold.sql"
 R="$REPO/sql/rollback/zella_customer_erasure_hold_rollback.sql"
 "$REPO/tests/lib/build_live.sh" "$DB"
@@ -84,6 +86,17 @@ expect "$(q "select c.first_name, s.message_body, e.body_text, v.transcript, v.r
   'Pat|SMS|Email|Transcript|https://recording.test/call|t|open' "held records, approval and request stay intact"
 expect "$(q "select count(*) from public.provider_deletions where external_id = 'vapi-held-test'")" \
   0 "held call is not queued for provider deletion"
+# Another business (TEN-7): a hold on this business never blocks another business's approved erasure.
+OWNER2=06000000-0000-0000-0000-000000000007; BIZ2=06000000-0000-0000-0000-000000000008; C2=06000000-0000-0000-0000-000000000009
+q "alter table public.customers alter column qualification drop not null"
+q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER2', 'owner2@example.com', now());
+   insert into public.businesses (id, name) values ('$BIZ2', 'No hold test');
+   insert into public.business_members (business_id, user_id, role, status) values ('$BIZ2', '$OWNER2', 'owner', 'active');
+   insert into public.customers (id, business_id, first_name) values ('$C2', '$BIZ2', 'Sam');
+   insert into public.sensitive_approvals (business_id, action, entity_id, requested_by, decided_by, decided_at, status)
+     values ('$BIZ2', 'erase_customer', '$C2', '$OWNER2', '$OWNER2', now(), 'approved');"
+expect "$(as_user "$OWNER2" aal2 "raise notice 'R=%', public.zella_erase_customer('$BIZ2', '$C2');")" erased "another business's erasure is not blocked by this business's hold"
+expect "$(as_user "$OWNER2" aal2 "raise notice 'R=%', public.zella_erase_customer('$BIZ', '$C');")" ERR:NOT_ALLOWED "another business's owner can't erase this business's customer"
 q "select public.zella_legal_hold_release('$PLATFORM', id, 'Test release') from public.legal_holds where business_id = '$BIZ'" >/dev/null
 # Match the existing privacy_retention.sh fixture for the success case:
 # the manifest copy has NOT NULL on qualification, which the original erasure clears.
@@ -95,6 +108,17 @@ expect "$(q "select first_name, (select status from public.data_rights_requests 
     (select used_at is not null from public.sensitive_approvals where entity_id = '$C')
     from public.customers where id = '$C'")" \
   'Deleted|done|customer_erasure|t' "normal erasure consumes approval and queues the provider copy"
+
+# On top of sql/zella_erase_customer_resolution_note.sql (PR #215, applied first), once that file is in the repo.
+if [ -f "$REPO/sql/zella_erase_customer_resolution_note.sql" ]; then
+  apply "$R"
+  expect "$(q "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))")" cb3dea72734a983fefb44551d09f95fe "rollback gives production's version back"
+  apply "$REPO/sql/zella_erase_customer_resolution_note.sql"
+  migration_round_trip
+  expect "$(q "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))")" 7c5d2561f8db45f9f7adcee5d1d054c6 "the hold on top of the resolution note version"
+  apply "$R"
+  apply "$REPO/sql/rollback/zella_erase_customer_resolution_note_rollback.sql"
+fi
 
 # Also verify install and rollback on the known erasure version before provider queueing was added.
 apply "$R"
