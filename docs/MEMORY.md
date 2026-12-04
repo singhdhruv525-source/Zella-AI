@@ -654,6 +654,10 @@ most often needed:
   the app: "Your export has been mailed." Every step is audited. Replaces today's flow, where the approving Zella
   Voice owner can download the file. Not built yet. Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
   `docs/PRODUCT.md` (Settings, Data lifecycle).
+- **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
+  different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
+  plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
+  (D-89, §23.1f).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
