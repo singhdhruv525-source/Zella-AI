@@ -169,6 +169,14 @@ The full per-industry defaults (modules, record types, automations, receptionist
 automatic follow-ups, call transcripts closed to staff, no advice of any kind, private fields for sensitive details.
 Lower-risk industries launch first (D-20).
 
+**Industry launch gate** (`sql/zella_industry_launch_gate.sql`, BIZ-8; built, not applied): a new business can be
+created only in a launched industry, and a business's industry can be changed only to a launched one; the database
+refuses anything else (INDUSTRY_NOT_LAUNCHED), whoever asks. Pilot businesses are the exception: a business may use an
+industry in pilot only when it carries the pilot flag, which a Zella Voice admin sets with a reason (at creation or
+later; it needs the platform configuration permission and two step sign in, and is audited). Applying the gate
+launches 22 industries; the six regulated ones stay not launched (owner decision L7). There is no screen for the
+launch state or the pilot flag yet.
+
 **Capabilities** are the kinds of work a business offers, each switched on or off per business, and refused by the
 server when off: scheduling, check-ins, waitlist, dispatch, classes, orders, money, access vault, tables.
 

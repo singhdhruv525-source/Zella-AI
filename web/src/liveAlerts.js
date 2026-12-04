@@ -67,10 +67,11 @@ export function desktopAlert(title, body, onClick) {
   } catch { /* some browsers only allow this from a service worker */ }
 }
 
-// "(3) Zella Voice": the unread count in the browser tab.
+// "(3) Zella Voice": the unread count in the browser tab. A string is shown as given ("3+" a lower bound, "?" unknown).
 let baseTitle = null;
 export function tabCount(count) {
   if (typeof document === "undefined") return;
-  if (baseTitle === null) baseTitle = document.title.replace(/^\(\d+\+?\)\s*/, "");
-  document.title = count > 0 ? `(${count > 9 ? "9+" : count}) ${baseTitle}` : baseTitle;
+  if (baseTitle === null) baseTitle = document.title.replace(/^\((\d+\+?|\?)\)\s*/, "");
+  const label = typeof count === "string" ? count : count > 0 ? (count > 9 ? "9+" : String(count)) : "";
+  document.title = label ? `(${label}) ${baseTitle}` : baseTitle;
 }

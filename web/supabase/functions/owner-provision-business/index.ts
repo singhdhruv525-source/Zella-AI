@@ -27,6 +27,7 @@ import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, m
 import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
+import { US_NUMBER_WORDS, usDestinationProblem } from "./us_number.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
 import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
@@ -103,6 +104,13 @@ function requireId(value: unknown, label = "business"): string {
   const id = text(value, 64);
   if (!UUID_RE.test(id)) throw new InputError(`A valid ${label} is required`);
   return id;
+}
+
+// Transfer and fallback numbers: US only at launch (D3). The database refuses the rest too (sql/zella_transfer_numbers_us.sql).
+function usOnly(value: string, label: string): string {
+  const problem = value ? usDestinationProblem(value) : null;
+  if (problem) throw new InputError(`${label} ${US_NUMBER_WORDS[problem]}`);
+  return value;
 }
 
 function optionalPhone(value: unknown, label: string): string {
@@ -731,11 +739,12 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
         ? oneOf(phone.forwardWhen, ["always", "no_answer", "busy_or_no_answer", "after_hours"] as const, "always")
         : "",
     },
-    transfer_number: optionalPhone(input.transferNumber, "transfer phone number"),
+    transfer_number: usOnly(optionalPhone(input.transferNumber, "transfer phone number"), "The transfer number"),
     // REQ-BIL-34: required to finish setup (owner_invite.ts); saved as typed only when it is a real number
     fallback_number: (() => {
       const v = text(input.fallbackNumber, 30);
       if (v && !toE164(v)) throw new InputError("Enter a valid fallback number");
+      usOnly(v, "The fallback number");
       if (v && sameLine(v, forwardFrom)) throw new InputError("The fallback number must be a different line from the business number that forwards to Zella Voice, or calls would loop");
       return v ? toE164(v)! : "";
     })(),

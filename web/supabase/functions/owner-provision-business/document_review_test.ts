@@ -181,3 +181,17 @@ Deno.test("document_review: a document that no longer exists is refused with its
   assertEquals(c.calls, [], "nothing is asked of the database");
 });
 
+
+Deno.test("document_review: the second person refusals (sql/zella_document_second_person.sql) come back as words, and nothing else is hidden", async () => {
+  const { DOCUMENT_ERRORS } = await import("./platform.ts");
+  for (const code of ["SECOND_PERSON_REQUIRED", "SECOND_REVIEWER_REQUIRED", "REVIEWER_REQUIRED"]) {
+    const c = caller({ error: { message: code, code: "P0001" } });
+    const err = await assertRejects(() => review(serverKey().client, { documentId: DOC, status: "verified", note: "", checks: ALL }, c.client).handlers.document_review(), InputError);
+    assertEquals([(err as InputError).message, (err as unknown as { code: string }).code], [DOCUMENT_ERRORS[code][0], code]);
+  }
+  // any other error is passed on as it came, never turned into these words
+  const c = caller({ error: { message: "connection reset", code: "08006" } });
+  let thrown: unknown = null;
+  try { await review(serverKey().client, { documentId: DOC, status: "verified", note: "", checks: ALL }, c.client).handlers.document_review(); } catch (e) { thrown = e; }
+  assertEquals((thrown as { message?: string } | null)?.message, "connection reset");
+});

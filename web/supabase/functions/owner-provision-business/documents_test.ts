@@ -132,3 +132,11 @@ Deno.test("neither action writes an edge audit row: the database writes the deci
   assertEquals(audited.documents_page, undefined);
   assertEquals(audited.document_decide, undefined);
 });
+
+Deno.test("document_decide: the second person refusals have words, and a first approval's answer is passed through", async () => {
+  assertEquals(DOCUMENT_ERRORS.SECOND_PERSON_REQUIRED?.[1], 409);
+  assertEquals(DOCUMENT_ERRORS.SECOND_REVIEWER_REQUIRED?.[1], 409);
+  const c = caller({ data: { id: DOC, status: "pending_review", before: "pending_review", awaiting_second_review: true } });
+  const r = await run("document_decide", { documentId: DOC, decision: "verify", expectedStatus: "pending_review", checks: ALL }, c.client);
+  assertEquals((r as { awaiting_second_review?: boolean }).awaiting_second_review, true);
+});
