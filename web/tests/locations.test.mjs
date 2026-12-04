@@ -721,3 +721,13 @@ test("close screen: actions follow canManage, callbacks alone still choose a des
 test("renaming the main location outside the pilot has its own words (owner decision, 3 Dec 2026)", () => {
   assert.equal(errorWords("MAIN_RENAME_NOT_ENABLED"), "The main location keeps its name until Locations is switched on for this business. Nothing was changed.");
 });
+
+// as on #189 (a581ebab): one location's name, state and number come from the list, so a failed list refresh is said on
+// its page too, with Try again, the same line the list shows (UX-1)
+test("one location's page says when the list couldn't refresh, with Try again, like the list does", async () => {
+  const { readFileSync } = await import("node:fs");
+  const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
+  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
+  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
+  assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('className={`lc-hero'), "above the location's name");
+});

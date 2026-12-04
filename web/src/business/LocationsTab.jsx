@@ -348,6 +348,10 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     <div className="lc-stack">
       <button type="button" className="op-back lc-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Locations</button>
       {notice && <div className="lc-toast" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      {/* the name, state and number here come from the list: a refresh of it that failed is said here too (UX-1) */}
+      {locs.status === "stale" && (
+        <div className="lc-warnline" role="status">Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}. <button type="button" className="lc-link" onClick={refresh}>Try again</button></div>
+      )}
       <div className={`lc-hero is-${st}`}>
         <div>
           <span className="lc-eye">Location</span>
