@@ -1083,20 +1083,23 @@ flowchart LR
 
 <!-- coderabbit-ai-generated-section:v1:2d902e3d49ff893080d403c1962e8df0e3eba318cc8ee8ebcab26ce619e40c4d -->
 
-**REQ-LC-04 Admin authenticator changes:** An active platform admin with an existing verified authenticator needs
-a permit to activate another one. The admin function grants it for the pending factor from a signed AAL2 token
-with TOTP proof no older than five minutes. The Auth database trigger consumes the permit in the same transaction
-that verifies the new factor. Direct verified factor deletion through the Auth role is refused for active admins;
-the audited server action keeps the last factor. First setup and business member MFA remain available.
-See `sql/zella_admin_mfa_enrollment.sql` (ACC-19, ACC-30, SEC-17).
+**REQ-LC-04 Admin authenticator changes:** An active platform admin who already has a verified authenticator
+needs a permit to verify another one. `owner-provision-business` (`me_mfa_authorize_add`) asks the database for it
+(`zella_authorize_admin_mfa_add`, server only) only after a code from an existing authenticator entered in the last
+five minutes; the permit (`admin_mfa_permits`, server only) is for that one pending authenticator. The trigger
+`zella_admin_mfa_verify` on `auth.mfa_factors` uses the permit up in the same transaction that verifies the new
+authenticator, and refuses without one (`ADMIN_MFA_ADD_REQUIRES_FRESH_CODE`). `zella_admin_mfa_remove` refuses Supabase
+Auth's own delete of an active admin's verified authenticator (`ADMIN_MFA_REMOVE_REQUIRES_SERVER`); the audited
+server removal keeps the last one. First set up and business members' two step sign in are unchanged.
+See `sql/zella_admin_mfa_enrollment.sql` (ACC-19, ACC-30, SEC-17; built, not applied).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **REQ-RPT-01 Reports:**
 - Daily summary at 08:00 business time: calls, missed, leads, bookings, overdue callbacks.
 - Weekly review.
 - Scheduled report emails.
 - On-screen analytics.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 All are computed in the business time zone, DST-safe, and visible only to permitted roles.
 

@@ -1,6 +1,6 @@
 begin;
 grant usage on schema auth to supabase_auth_admin;
-grant select on auth.users to supabase_auth_admin;
+grant select, delete on auth.users to supabase_auth_admin;
 grant select, insert, update, delete on auth.mfa_factors to supabase_auth_admin;
 
 do $$
@@ -12,7 +12,7 @@ declare
   pending_id uuid := gen_random_uuid();
   member_factor uuid := gen_random_uuid();
 begin
-  insert into auth.users (id, email) values (actor, 'mfa-admin@guard.test'), (member_id, 'mfa-member@guard.test');
+  insert into auth.users (id, email, invited_at) values (actor, 'mfa-admin@example.com', now()), (member_id, 'mfa-member@example.com', now());
   insert into public.platform_admins (user_id, role, is_active) values (actor, 'super_admin', true);
   set local role supabase_auth_admin;
   insert into auth.mfa_factors (id, user_id) values
@@ -51,7 +51,7 @@ begin
     raise exception 'approval did not validate the owner and proof expiry';
   end if;
   reset role;
-  insert into zella_mfa_private.permits values (pending_id, now() - interval '1 second');
+  insert into public.admin_mfa_permits values (pending_id, now() - interval '1 second');
 
   set local role supabase_auth_admin;
   begin
@@ -63,13 +63,28 @@ begin
   update auth.mfa_factors set status = 'verified' where id = approved_id;
   delete from auth.mfa_factors where id = pending_id;
   reset role;
-  if exists (select from zella_mfa_private.permits) then
+  if exists (select from public.admin_mfa_permits) then
     raise exception 'approved verification must consume its permit; pending cleanup must remove old permits';
   end if;
   set local role service_role;
   if public.zella_remove_mfa_factor(actor, first_id) <> 1 then
     raise exception 'authorized rotation did not preserve one verified factor';
   end if;
+  reset role;
+  -- Deleting the whole user (Supabase Auth's admin delete) still removes a verified admin factor by cascade.
+  set local role supabase_auth_admin;
+  delete from auth.users where id = actor;
+  reset role;
+  if exists (select from auth.mfa_factors where user_id = actor) then
+    raise exception 'deleting the user did not remove its authenticators';
+  end if;
+  -- Signed in people never read permits directly.
+  set local role authenticated;
+  begin
+    perform 1 from public.admin_mfa_permits;
+    raise exception 'a browser read the permits table';
+  exception when insufficient_privilege then null;
+  end;
   reset role;
 end $$;
 rollback;

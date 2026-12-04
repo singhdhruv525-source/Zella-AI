@@ -106,7 +106,13 @@ export async function finishMfaEnrollment(factorId, code) {
     // dropped only when no attempt for it may have turned it on. Any other failure is remembered as such an attempt.
     if (!/invalid|expired/i.test(error.message)) markMaybeOn(owner, factorId);
     else if (!pending().some((p) => p.factorId === factorId && p.userId === owner && p.maybeOn)) dropPending(owner, factorId);
-    throw Object.assign(new Error(/invalid|expired/i.test(error.message) ? "That code didn't work. Try the newest one." : error.message), { maybeOn: !/invalid|expired/i.test(error.message) });
+    // An admin's extra authenticator is refused by the database once its permit (5 minutes after the code from the
+    // existing app) has run out; Supabase reports that as a database error, never with our words (UX-10).
+    const words = /invalid|expired/i.test(error.message) ? "That code didn't work. Try the newest one."
+      : admin !== false && /ADMIN_MFA_ADD_REQUIRES_FRESH_CODE|database error|internal/i.test(error.message)
+        ? "The new authenticator wasn't turned on. If you started more than 5 minutes ago, start again with a new code from your existing authenticator app."
+        : error.message;
+    throw Object.assign(new Error(words), { maybeOn: !/invalid|expired/i.test(error.message) });
   }
   if (admin !== false) await recordAdminMfaAdded(factorId, owner);
 }

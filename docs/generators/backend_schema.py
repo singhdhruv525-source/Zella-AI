@@ -28,6 +28,7 @@ GROUPS = [
         "platform_role_permissions": "Which named permissions each platform role has.",
         "platform_admin_grants": "Per-admin grants a Zella Voice owner gives (approvals.decide: may approve discounts and Custom prices); revoked, never deleted.",
         "platform_partner": "The Zella Voice owner's partner: at most one platform admin, named or cleared only by the owner with a reason; with the owner, the only approver (server only).",
+        "admin_mfa_permits": "A short lived permit to verify an admin's additional authenticator, written after a fresh code from an existing one and used up on verification (server only).",
         "live_switch_approvals": "Each yes to a request to switch a live switch on, with the role it was given in; on needs the owner's and the partner's (server only).",
         "live_switch_stop_asks": "An admin's ask to the owner and the partner to switch something off, open until switched off or dismissed with a reason (server only).",
         "sensitive_approvals": "Two-person approval for risky actions (exports, erasure, role changes).",
