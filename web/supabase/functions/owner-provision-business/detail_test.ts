@@ -81,6 +81,19 @@ Deno.test("business_detail: with audit.view, activity and actors are returned", 
   assertEquals(out.activity.map((a: { actor: string }) => a.actor), ["u9@people.test"]);
 });
 
+Deno.test("business_detail: plan audit payloads require both audit.view and billing.view", async () => {
+  const plan = { id: "a2", action: "billing.plan_saved", user_id: "u9",
+    old_data: { minutes: 500, estimate: { margin_percent: 25 } },
+    new_data: { values: { price_cents: 29900 }, acknowledged_warnings: [{ reason: "Test reason" }] } };
+  const ordinary = { ...ROWS.audit_logs[0] as object, new_data: { status: "suspended" } };
+  const { client } = fakeAdmin({ ...ROWS, audit_logs: [plan, ordinary] });
+  const restricted = await businessDetail(client, BIZ, new Set(["businesses.view", "audit.view"]), deps);
+  assertEquals(restricted.activity[0], { ...plan, old_data: null, new_data: null, actor: "u9@people.test" });
+  assertEquals(restricted.activity[1].new_data, ordinary.new_data);
+  const billing = await businessDetail(client, BIZ, new Set(["businesses.view", "audit.view", "billing.view"]), deps);
+  assertEquals(billing.activity[0], { ...plan, actor: "u9@people.test" });
+});
+
 Deno.test("business_detail: no full phone number or connection email anywhere in the response", async () => {
   const { client, queries } = fakeAdmin(ROWS);
   const out = await businessDetail(client, BIZ, new Set(["businesses.view", "audit.view"]), deps);

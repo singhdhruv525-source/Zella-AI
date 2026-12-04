@@ -92,6 +92,13 @@ export const AUDIT_EXPORT_ROLES = ["zella_owner", "super_admin"];
 export const AUDIT_EXPORT_MAX_ROWS = 10_000;
 export const AUDIT_COLUMNS = "id, action, business_id, user_id, entity_type, entity_id, old_data, new_data, ip_address, user_agent, created_at";
 
+// billing.plan_saved carries the previous plan and the new values, estimates and warning reasons.
+export function projectAuditRow<T extends { action: string }>(row: T, canSeeBilling: boolean) {
+  return !canSeeBilling && row.action === "billing.plan_saved"
+    ? { ...row, old_data: null, new_data: null }
+    : row;
+}
+
 export type AuditFilters = {
   businessId?: string; auditAction?: string; search?: string; actorId?: string; from?: string; to?: string;
   entityType?: string; entityId?: string; timeZone?: string;

@@ -1295,3 +1295,5 @@ Waiting on the owner:
 | Undoing a migration | `sql/rollback/README.md` |
 | Running tests | each `tests/*/README.md` |
 | Audit action, alert kind and permission names | `web/supabase/functions/_shared/catalog.json`, `tests/catalog/README.md` |
+
+**Plan save audit access (pending rollout).** Apply `sql/zella_plan_audit_access.sql` to protect historical and new plan audit rows from direct tenant reads. Deploy the updated `owner-provision-business` function to redact plan snapshots for admins who have `audit.view` without `billing.view`. The migration does not rewrite audit history.

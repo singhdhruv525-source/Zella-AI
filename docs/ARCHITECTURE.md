@@ -683,6 +683,8 @@ flowchart LR
 | `plans`, `subscriptions`, `entitlements` | limits per plan (owner-defined) | REQ-BIL-* |
 | `audit_logs` | actor, business, action, before/after (sensitive fields redacted), at | append-only; **never deleted with a business** (ACC-10, owner 16 Nov 2026): when a business is deleted its rows keep, with `business_id` set to null, and the deletion's own row keeps the business id and name |
 
+Plan save audit records keep their original snapshots for the platform audit trail. Direct tenant audit reads exclude these records. The platform Audit logs and business Activity pages show the before and after payloads only with both `audit.view` and `billing.view`; business owners read the customer plan through Billing.
+
 ---
 
 ## 8. Automation engine

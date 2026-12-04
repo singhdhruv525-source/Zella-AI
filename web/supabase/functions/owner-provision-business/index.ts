@@ -25,7 +25,7 @@ import { mask, maskText } from "./mask.ts";
 import { START_ON_SAVE_SWITCH, startOnSave } from "./live.ts";
 import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, missingColumn, configHandlers, connectionCounts, connectionsFor, deliveriesFor, moduleUsage, switchOffCheck, switchOffMessage } from "./config.ts";
 import { supportHours, ticketTiming } from "./access.ts";
-import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
+import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, projectAuditRow, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { US_NUMBER_WORDS, usDestinationProblem } from "./us_number.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
@@ -1280,7 +1280,7 @@ async function overviewData(admin: SupabaseClient) {
   };
 }
 
-async function auditLogList(admin: SupabaseClient, fields: Json, role: string | null = null) {
+async function auditLogList(admin: SupabaseClient, fields: Json, role: string, canSeeBilling: boolean) {
   // ACC-12: person, dates, action and record filters; a (created_at, id) cursor, so entries with the same time are
   // never skipped (access.ts).
   const limit = AUDIT_PAGE;
@@ -1291,7 +1291,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
   const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor).limit(limit + 1);
   if (error) throw error;
 
-  type AuditRow = { id: string; created_at: string; user_id: string | null; business_id: string | null } & Json;
+  type AuditRow = { id: string; action: string; created_at: string; user_id: string | null; business_id: string | null } & Json;
   const rows = (data ?? []) as AuditRow[];
   const page = rows.slice(0, limit);
   const [actors, names] = await Promise.all([
@@ -1321,7 +1321,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
 
   return {
     logs: page.map((r) => ({
-      ...r,
+      ...projectAuditRow(r, canSeeBilling),
       actor: r.user_id ? actors[r.user_id] ?? null : null,
       business_name: r.business_id ? names[r.business_id] ?? null : null,
     })),
@@ -3266,7 +3266,7 @@ Deno.serve(withCors(async (req: Request) => {
       },
       business_detail: async () =>
         businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, role), { loadSetup, viewerId: user.id }),
-      audit_logs: () => auditLogList(adminClient, fields, role),
+      audit_logs: async () => auditLogList(adminClient, fields, role, (await adminPermissions(adminClient, role)).has("billing.view")),
       industries_list: () => industriesList(adminClient),
       industry_save: () => industrySave(adminClient, fields),
       industry_create: () => industryCreate(adminClient, fields),

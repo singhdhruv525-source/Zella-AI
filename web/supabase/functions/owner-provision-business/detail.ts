@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PERMISSION_CATALOG, RESTRICTED_ROLES } from "./settings.ts";
 import { mask, maskText } from "./mask.ts";
 import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.ts";
+import { projectAuditRow } from "./access.ts";
 import { missingColumn } from "./config.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
 
@@ -434,6 +435,7 @@ const MEMBER_ADMIN_MISSING = "Nothing was changed. Managing team members here is
 export async function businessDetail(admin: SupabaseClient, businessId: string, can: Set<string>, deps: DetailDeps) {
   const setup = await deps.loadSetup(admin, businessId);
   const activityAllowed = can.has("audit.view");
+  const canSeeBilling = can.has(PRICES_PERMISSION);
   if (deps.viewerId) await recordView(admin, deps.viewerId, businessId);
   const now = new Date();
   const since = new Date(now.getTime() - DETAIL_LIMITS.deliveryDays * 86400000).toISOString();
@@ -525,7 +527,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     callCount: callCountResult.count ?? 0,
     tickets: ticketsResult.data ?? [],
     activityAllowed,
-    activity: activityAllowed ? logs.map((l) => ({ ...l, actor: who[l.user_id]?.email ?? null })) : [],
+    activity: activityAllowed ? logs.map((l) => ({ ...projectAuditRow(l, canSeeBilling), actor: who[l.user_id]?.email ?? null })) : [],
     supportAccess: activityAllowed ? await supportAccessList(admin, businessId) : [],
     permissions: [...can].sort(),
     signInFactsAllowed: signInFacts,
