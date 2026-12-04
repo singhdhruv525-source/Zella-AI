@@ -114,6 +114,14 @@ own() { as "$1" "select public.zella_owner_extra_lines('$2') -> 'items' -> 0 ->>
 [ "$(as "${U}06" "select public.zella_owner_extra_line_confirm('$BB', '$L1')" aal2)" = NOT_FOUND ] && ok "another business's owner can't confirm it through their own business" || bad "cross confirm"
 [ "$(as "${U}03" "select public.zella_owner_extra_line_confirm('$BA', '$L1')" aal2)" = NOT_ALLOWED ] && ok "a manager can't confirm" || bad "manager"
 [ "$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1')" aal1)" = MFA_REQUIRED ] && ok "the owner needs a code verified session" || bad "aal1"
+# the deadlines are read on the wall clock after the line's lock: a confirm that waited past pay_by is refused (review of #188)
+PB=$(line "$L1" pay_by)
+q "update public.billing_extra_lines set pay_by = clock_timestamp() + interval '1 second' where id = '$L1'" > /dev/null
+( PGAPPNAME=zlk2 "${P[@]}" -c "begin" -c "select 1 from public.billing_extra_lines where id = '$L1' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zlk2' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+RC=$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1') ->> 'changed'" aal2); wait
+[ "$UP" = yes ] && [ "$RC" = PREVIEW_EXPIRED ] && [ "$(line "$L1" status)" = previewed ] && ok "a confirm that waited on the line past pay_by is refused (PREVIEW_EXPIRED), nothing changed" || bad "wall clock: $UP $RC"
+q "update public.billing_extra_lines set pay_by = '$PB' where id = '$L1'" > /dev/null
 [ "$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1') ->> 'changed'" aal2)/$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1') ->> 'changed'" aal2)" = "true/false" ] \
   && ok "the owner confirms; confirming again changes nothing" || bad "confirm"
 [ "$(q "select concat_ws(',', body ->> 'payment_behavior', body ->> 'proration_behavior', body ->> 'proration_date', idempotency_key) from public.billing_outbox where kind = 'extra_update' and local_id = '$L1'")" \

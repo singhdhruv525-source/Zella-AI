@@ -114,7 +114,7 @@ as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LMN']::uui
 [ "$(n P15)/$(fact P15 locations "member:$MSA")" = "2/$(q "select name from public.locations where id = '$LMN'")" ] \
   && ok "P15: moving a person from Uptown to the main location is one email that names the main location, not \"All locations\"" || bad "P15 replace: $(n P15) $(fact P15 locations "member:$MSA")"
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LUP']::uuid[])" > /dev/null
-q "delete from public.location_email_intents where code = 'P15' and dedupe_key not in (select dedupe_key from public.location_email_intents where code = 'P15' order by created_at limit 1)" > /dev/null
+q "delete from public.billing_email_intents where code = 'P15' and dedupe_key not in (select dedupe_key from public.billing_email_intents where code = 'P15' order by created_at limit 1)" > /dev/null
 S1=$(q "insert into public.staff_members (business_id, name, email) values ('$BA', 'Sam', 'sam@example.com') returning id" | head -1)
 as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LUP']::uuid[])" > /dev/null
 [ "$(n P15)/$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where p ->> 'staff_id' = '$S1'")" = "2/1" ] && ok "and to a bookable staff member at their own address" || bad "P15 staff"
@@ -148,6 +148,17 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
   && ok "with email_live off nothing is handed to the provider; the email is kept as a dry run (NN-3)" || bad "email_live"
 [ -n "$(as "${U}01" "select * from public.zella_billing_email_claim(1)" | grep -i 'permission denied')" ] && ok "signed in users can't claim intents (server only)" || bad "claim grant"
 [ "$(q "select count(*) from pg_class where relname = 'billing_email_intents' and relrowsecurity")" = 1 ] && ok "row security on, no client grants" || bad "rls"
+# ---- under the one queue, re-queueing a held location email works on billing_email_intents (location codes only)
+HQ=$(q "select public.zella_location_email('$BA', 'P15', 'member:requeue-one-queue', '{}', jsonb_build_array(jsonb_build_object('user_id', '${U}04', 'role', 'staff')))" | head -1)
+q "update public.billing_email_intents set status = 'held', error = 'No email address for that person' where id = '$HQ'" > /dev/null
+R=$(srv "select public.zella_location_email_requeue('${U}07', '$HQ', 'Address fixed') ->> 'result'")
+[ "$R/$(q "select status || '|' || coalesce(error, '-') from public.billing_email_intents where id = '$HQ'")" = "requeued/pending|-" ] \
+  && ok "under the one queue, a held location email is re-queued in billing_email_intents" || bad "one queue requeue: $R"
+BH=$(q "select id from public.billing_email_intents where code !~ '^(P[0-9]{1,2}|S7)$' limit 1")
+[ -z "$BH" ] || { q "update public.billing_email_intents set status = 'held' where id = '$BH'" > /dev/null
+  [ "$(srv "select public.zella_location_email_requeue('${U}07', '$BH', 'Not a location email')")" = NOT_FOUND ] && ok "a billing intent is never re-queued through the location function" || bad "billing requeue"
+  q "update public.billing_email_intents set status = 'queued' where id = '$BH'" > /dev/null; }
+q "update public.billing_email_intents set status = 'queued' where id = '$HQ'" > /dev/null
 # the email system comes off first, in reverse order, so the checks below see the one queue as before
 for f in zella_email_must zella_billing_email_fixes zella_location_number_billing; do rollback $f || bad "rollback $f: $(rollback_err $f)"; done
 [ "$(rollback_try $M)" = ROLLBACK_ORDER ] && ok "the location emails can't be rolled back under the one queue" || bad "rollback order: $(rollback_err $M)"
