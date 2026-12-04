@@ -12,6 +12,10 @@ import { formatDate, formatDateTime, timeAgo } from "./ownerFormat";
 import { formatWallTime } from "./lib/format";
 import { humanize } from "./copy/labels";
 import { statValueClass } from "./admin/adminOps";
+import { dayRangeOf, pickedRange, viewerZone } from "./lib/time";
+import { useZones } from "./lib/useZones";
+import { useZoneDay } from "./lib/useZoneDay";
+import { latestOnly } from "./lib/latest";
 import { isUnknownAction } from "./businessList.js";
 import { AreaTop } from "./admin/PlansHome";
 import { NewOffer, OfferCards, OfferTop, PaymentsNote } from "./admin/OffersDesk";
@@ -1298,27 +1302,42 @@ export function MonitorTab({ onOpenOffer }) {
 }
 
 // ------------------------------------------------------------------ reports
-const isoDay = (d) => d.toISOString().slice(0, 10);
-
+// the platform admin's report days are the viewer's own (their profile's zone, else the device's; AA23), whole days
+// from local midnight to local midnight (F24). The report follows that zone: when the profile's zone loads after the tab
+// opened, the untouched default days and the day bounds are rebuilt in it (a picked day stays as picked).
 // `payments` is "on", "off" or "unknown"; money shows only when on, and "off" only when the server said so
 export function ReportsTab({ payments = "unknown" }) {
   const paymentsOn = payments === "on";
   const notShown = payments === "off" ? "Payments are off" : "Not shown";
-  const [from, setFrom] = useState(isoDay(new Date(Date.now() - 30 * 864e5)));
-  const [to, setTo] = useState(isoDay(new Date()));
-  const [data, setData] = useState(null);
+  useZones();
+  const zone = viewerZone();
+  const today = useZoneDay(zone);   // today on that zone's clock, again at its midnight and when the zone changes
+  const [picked, setPicked] = useState({});
+  const { from, to } = pickedRange(today, 30, picked);
+  const setFrom = (v) => setPicked((p) => ({ ...p, from: v }));
+  const setTo = (v) => setPicked((p) => ({ ...p, to: v }));
+  // data is kept with the dates and zone it was asked for: while a newer request is out, or after it failed, the
+  // figures on screen are marked as for the earlier dates, and the CSV waits; a late answer for earlier dates is dropped
+  const [report, setReport] = useState({ data: null, key: "" });
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [seq] = useState(latestOnly);
+  const key = `${from}|${to}|${zone}`;
+  const data = report.data;
+  const stale = Boolean(data) && (loading || report.key !== key);
 
   const load = useCallback(async () => {
-    setError("");
+    const t = seq.ticket();
+    setError(""); setLoading(true);
     try {
-      const end = new Date(to + "T00:00:00");
-      end.setDate(end.getDate() + 1);
-      setData(await rpc("zella_offer_report", { p_from: new Date(from + "T00:00:00").toISOString(), p_to: end.toISOString() }));
+      const next = await rpc("zella_offer_report", dayRangeOf(from, to, zone));
+      if (seq.isLatest(t)) setReport({ data: next, key: `${from}|${to}|${zone}` });
     } catch (err) {
-      setError(friendly(err));
+      if (seq.isLatest(t)) setError(friendly(err));
+    } finally {
+      if (seq.isLatest(t)) setLoading(false);
     }
-  }, [from, to]);
+  }, [from, to, zone, seq]);   // the day bounds are in zone: a new zone is a new request
   useEffect(() => { load(); }, [load]);
 
   function exportCsv() {
@@ -1343,9 +1362,10 @@ export function ReportsTab({ payments = "unknown" }) {
       <div className="of-filters">
         <label className="owner-field of-inline"><span>From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="owner-field of-inline"><span>To</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <button type="button" className="owner-secondary-button op-small" onClick={exportCsv} disabled={!data?.by_offer?.length}>Download CSV</button>
+        <button type="button" className="owner-secondary-button op-small" onClick={exportCsv} disabled={stale || !data?.by_offer?.length}>Download CSV</button>
       </div>
       {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
+      {stale && <p className="op-muted op-gap of-small" role="status">{loading ? "Updating for the dates above." : "Not updated."} The figures below are for the earlier dates.</p>}
       {t && (
         <>
           <div className="owner-stat-grid op-gap">

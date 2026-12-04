@@ -329,7 +329,7 @@ Deno.test("document_request with sql/zella_document_requests.sql: one database s
   assertEquals(calls.some((c) => c.fn === "zella_queue_platform_email"), false, "queued by the database step itself");
   assertEquals(h.audited.document_request(r), null, "audited in the same transaction, never twice");
   const soon = tables(base, () => ({ data: null, error: { code: "P0001", message: "TOO_SOON", details: "2026-11-19 00:10" } }));
-  const err = await assertRejects(() => lifecycleHandlers(soon.admin, { businessId: A }, kit, "admin-1").handlers.document_request(), InputError, "2026-11-19 00:10 UTC");
+  const err = await assertRejects(() => lifecycleHandlers(soon.admin, { businessId: A }, kit, "admin-1").handlers.document_request(), InputError, "Documents were already requested Nov 19, 2026 at 12:10 AM UTC. Ask again after 24 hours.");
   assertEquals((err as InputError).status, 429);
 });
 

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { exportCsv } from "./csvExport";
+import { zoneDay } from "./lib/time";
 import { templatesForBusiness } from "./templatePrecedence.js";
 import { supabase } from "./supabase";
 import { Icon } from "./BusinessUI";
@@ -66,7 +68,7 @@ const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can
 
 /* ---------- Daily report schedule (sql/zella_report_schedules.sql) ---------- */
 
-const HOURS_OF_DAY = Array.from({ length: 24 }, (_, h) => [h, new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })]);
+const HOURS_OF_DAY = Array.from({ length: 24 }, (_, h) => [h, `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`]);
 const REPORT_STATUS = { sent: "Sent", nothing_to_report: "Nothing to report", failed: "Failed", missed: "Missed (Zella Voice was not running at that time)" };
 
 function ReportSchedule({ w }) {
@@ -707,15 +709,6 @@ function AppointmentSettings({ onGo }) {
 
 /* ---------- 7. CRM ---------- */
 
-function toCsv(rows, columns) {
-  const cell = (v) => {
-    let s = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@]/.test(s)) s = `'${s}`;   // stops spreadsheets running it as a formula
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [columns.join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\n");
-}
-
 const EXPORTS = {
   customers: ["Customers", "id, first_name, last_name, company_name, phone, email, source, status, lead_stage, do_not_contact, created_at"],
   appointments: ["Appointments", "id, customer_id, title, status, start_time, end_time, created_at"],
@@ -739,14 +732,15 @@ function DataExport({ w }) {
         rows.push(...page);
         if (page.length < 1000) break;
       }
-      const blob = new Blob([toCsv(rows, cols.split(", "))], { type: "text/csv" });
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${w.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${table.replace("_view", "")}-${new Date().toISOString().slice(0, 10)}.csv` });
+      // every time twice: as stored (UTC) and on the business's clock, the zone named in the header (F12)
+      const blob = new Blob([exportCsv(rows, cols.split(", "), w.timezone)], { type: "text/csv" });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${w.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${table.replace("_view", "")}-${zoneDay(new Date(), w.timezone)}.csv` });
       document.body.appendChild(a); a.click(); a.remove();
       setMsg({ text: `${rows.length} ${EXPORTS[table][0].toLowerCase()} exported${capped ? " (the first 50,000 only: this file is not complete; ask Zella Voice support for the rest)" : ""}. Keep the file safe; it has customers' contact details.`, error: "" });
     } catch (err) { setMsg({ text: "", error: say(err) }); } finally { setBusy(""); }
   }
   return (
-    <Card title="Export your records" sub="CSV files with your business's records only. Owners, admins and managers.">
+    <Card title="Export your records" sub="CSV files with your business's records only, each time both in UTC and in your business's time zone. Owners, admins and managers.">
       <Banner tone="success">{msg.text}</Banner><Banner tone="error">{msg.error}</Banner>
       {allowed ? <ul className="zs-rows">{Object.entries(EXPORTS).map(([t, [label]]) => <li key={t}><div><strong>{label}</strong><small>All of them, as CSV</small></div><button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => run(t)}>{busy === t ? "Exporting…" : "Download"}</button></li>)}</ul>
         : <p className="zs-muted">Your role can't export records.</p>}

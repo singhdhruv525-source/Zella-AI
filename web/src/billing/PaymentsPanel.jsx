@@ -9,6 +9,7 @@ import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConse
 import { AddonProgress } from "./ReceiptExtras";
 import { fromServer } from "./checkoutMachine";
 import "./payments.css";
+import { screenZone } from "../lib/time";
 
 // Paying from inside the CRM (owner decision, 27 Nov 2026: "auto charge plus Pay now"). Auto charge stays the default:
 // Stripe charges the saved card on the renewal date. Here the owner sees which card that is, can update it on Stripe's
@@ -16,9 +17,9 @@ import "./payments.css";
 // only when the server confirms it. The database decides who may see and pay (the business's active owner only).
 
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "");
-const shortDay = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+const shortDay = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" }) : "");
 const planName = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric", year: "numeric" }) : "");
 const RES = { minutes: "AI minutes", texts: "texts", emails: "emails" };
 const STATUS = { paid: ["good", "Paid"], open: ["heads", "Open"], payment_failed: ["urgent", "Payment failed"], void: ["info", "Cancelled"], uncollectible: ["urgent", "Unpaid"] };
 const cardLine = (c) => { const w = cardWords(c); return w ? `${w.brand} •••• ${w.last4}` : null; };

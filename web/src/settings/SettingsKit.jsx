@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { formatInstant, screenZone } from "../lib/time.js";
 import { useDialogFocus } from "../useDialogFocus";
 import { addLeaveGuard } from "../router";
 import { Icon } from "../BusinessUI";
@@ -325,5 +326,6 @@ export function LinkRows({ rows }) {
 }
 
 export const words = humanize;
-export const when = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "None");
+// the screen's zone (the open business's, else the viewer's), labelled: "Nov 16, 2026 at 2:49 PM ET" (AA23, F14)
+export const when = (v) => (v ? formatInstant(v, screenZone(), { label: true }) : "None");
 export const money = (n, currency = "USD") => (n === null || n === undefined ? "None" : Number(n).toLocaleString("en-US", { style: "currency", currency: currency || "USD" }));

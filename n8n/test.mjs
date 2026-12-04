@@ -903,6 +903,27 @@ test('calendar: busy times skip cancelled, free, and Zella-made events; all-day 
   ];
   const m = cpMap(p, { statusCode: 200, body: { items } }); assert.deepEqual(m.events.p_events.map((e) => [e.id, e.all_day]), [['a', false], ['e', true]]); assert.equal(m.error, null);
 });
+test('calendar: an all-day event is sent as its days, never as UTC midnights; the database reads them on the business clock (F4)', () => {
+  const m = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }] } });
+  assert.deepEqual(m.events.p_events, [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }]);
+  // over 500 intervals the day is kept as its day (the database turns it into the business's own midnights, so it is
+  // busy whatever the business's zone); only the timed blocks are joined
+  const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000 + 60000).toISOString() } }))];
+  const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
+  assert.ok(blocks.length <= 500);
+  assert.deepEqual(blocks.filter((b) => b.all_day), [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }], 'the day as its day, in any business zone');
+});
+test('calendar: over 500 events, an all-day event keeps its exact days when the timed events merge small enough', () => {
+  // 600 overlapping hour-long events (each starts 5 minutes after the last) merge into one interval: 1 all-day + 1 fits
+  const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i,
+    start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000 + 3600000).toISOString() } }))];
+  const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
+  assert.deepEqual(blocks.filter((b) => b.all_day), [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }], 'the business\'s own day, not a widened one');
+  assert.deepEqual(blocks.filter((b) => !b.all_day).map((b) => [b.start, b.end]), [['2027-04-01T00:00:00.000Z', new Date(Date.UTC(2027, 3, 1) + 599 * 300000 + 3600000).toISOString()]]);
+  // a bad timed event still fails the import, as before
+  const bad = [...many, { id: 'bad', start: { dateTime: 'not a time' }, end: { dateTime: '2027-04-02T00:00:00Z' } }];
+  assert.equal(cpMap(cpPlan(CPC), { statusCode: 200, body: { items: bad } }).error.p_error, 'google_bad_event_time');
+});
 test('calendar: a failed refresh keeps the old busy times and reports a short reason; lost access is fatal', () => {
   const p = cpPlan(CPC);
   const a = cpMap(p, { statusCode: 500, body: {} }); assert.equal(a.events, null); assert.equal(a.error.p_error, 'google_500'); assert.equal(a.error.p_fatal, false);
@@ -968,10 +989,121 @@ test('outlook: busy times skip cancelled, free and Zella-made events; refused to
     { id: 'd', showAs: 'busy', singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap1' }], start: { dateTime: '2026-11-03T18:00:00' }, end: { dateTime: '2026-11-03T19:00:00' } },
     { id: 'e', showAs: 'oof', isAllDay: true, start: { dateTime: '2026-11-04T00:00:00.0000000' }, end: { dateTime: '2026-11-05T00:00:00.0000000' } },
   ] } });
-  assert.deepEqual(r.events.p_events, [{ id: 'a', start: '2026-11-03T14:00:00Z', end: '2026-11-03T15:00:00Z', all_day: false }, { id: 'e', start: '2026-11-04T00:00:00Z', end: '2026-11-05T00:00:00Z', all_day: true }]);
+  assert.deepEqual(r.events.p_events, [{ id: 'a', start: '2026-11-03T14:00:00Z', end: '2026-11-03T15:00:00Z', all_day: false }, { id: 'e', start: '2026-11-04', end: '2026-11-05', all_day: true }]);
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_error, 'microsoft_token_invalid_grant');
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_fatal, true);
   assert.equal(map({ statusCode: 401, body: {} }).error.p_error, 'microsoft_401');
+});
+test('outlook: an all-day event keeps its own days, read back from its UTC midnights (Graph sends them in UTC); where two days are possible both are blocked', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  assert.ok(decodeURIComponent(p.url).includes('originalStartTimeZone,originalEndTimeZone'));
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000' }, end: { dateTime: end + '.0000000' } });
+  assert.deepEqual(map([
+    ev('tokyo', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'Asia/Tokyo'),
+    ev('tokyo-win', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'Tokyo Standard Time'),
+    ev('ny-win', '2027-03-15T04:00:00', '2027-03-16T04:00:00', 'Eastern Standard Time'),
+    ev('honolulu-win', '2027-03-15T10:00:00', '2027-03-16T10:00:00', 'Hawaiian Standard Time'),
+    ev('auckland-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'New Zealand Standard Time'),
+    ev('utc', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'UTC'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['tokyo', '2027-03-15', '2027-03-16'], ['tokyo-win', '2027-03-15', '2027-03-16'], ['ny-win', '2027-03-15', '2027-03-16'],
+    // 10:00 to 12:00 UTC could be either day: the zone it was made in may be stale, so both are blocked
+    ['honolulu-win', '2027-03-15', '2027-03-17'], ['auckland-win', '2027-03-14', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
+  ]);
+});
+test('outlook: an all-day event moved to another zone is read from its current midnights, not the zone it was made in', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone, now = 'UTC') => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000', timeZone: now }, end: { dateTime: end + '.0000000', timeZone: now } });
+  assert.deepEqual(map([
+    // made in UTC, then moved to Tokyo's 15 Mar: its midnights are 15:00 UTC, not UTC midnights, so the made-in zone is stale
+    ev('moved-to-tokyo', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'UTC'),
+    // made in New York, moved to Los Angeles's 15 Mar (07:00 UTC)
+    ev('moved-to-la', '2027-03-15T07:00:00', '2027-03-16T07:00:00', 'America/New_York'),
+    // the current zone, when Graph sends it, decides first
+    ev('current-zone', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'America/New_York', 'Europe/London'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['moved-to-tokyo', '2027-03-15', '2027-03-16'], ['moved-to-la', '2027-03-15', '2027-03-16'], ['current-zone', '2027-03-15', '2027-03-16'],
+  ]);
+});
+test('outlook: an all-day event with a bound that can\'t be read fails the refresh instead of being left out', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json;
+  const ok = { id: 'ok', showAs: 'busy', isAllDay: true, start: { dateTime: '2027-03-15T00:00:00' }, end: { dateTime: '2027-03-16T00:00:00' } };
+  const bad = { id: 'bad', showAs: 'busy', isAllDay: true, start: { dateTime: 'not a time' }, end: { dateTime: '2027-03-16T00:00:00' } };
+  const r = map([ok, bad]);
+  assert.equal(r.events, null);
+  assert.equal(r.error.p_error, 'microsoft_bad_event_time');
+  assert.equal(r.error.p_fatal, false);
+});
+test('over 500 events, an all-day span whose end isn\'t after its start fails the refresh instead of being kept', () => {
+  const g = cpPlan(CPC);
+  const timed = Array.from({ length: 500 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000 + 3600000).toISOString() } }));
+  for (const bad of [{ start: { date: '2027-03-16' }, end: { date: '2027-03-15' } }, { start: { date: '2027-03-16' }, end: { date: '2027-03-16' } }]) {
+    const r = cpMap(g, { statusCode: 200, body: { items: [...timed, { id: 'bad', ...bad }] } });
+    assert.equal(r.events, null);
+    assert.equal(r.error.p_error, 'google_bad_event_time');
+  }
+});
+test('over 500 entries that still don\'t fit, all-day events stay their own days; only the timed blocks are joined', () => {
+  const g = cpPlan(CPC);
+  // one all-day event on 15 Mar and 500 separate half-hour events inside that day (UTC): 501 entries after merging
+  const timed = Array.from({ length: 500 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 2, 15) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 2, 15) + i * 120000 + 60000).toISOString() } }));
+  const ev = cpMap(g, { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...timed] } }).events.p_events;
+  assert.ok(ev.length <= 500);
+  assert.deepEqual(ev.filter((e) => e.all_day).map((e) => [e.start, e.end]), [['2027-03-15', '2027-03-16']], 'the day, never widened');
+  const t = ev.filter((e) => !e.all_day);
+  assert.ok(t.every((e) => e.start >= '2027-03-15T00:00:00.000Z' && e.end <= '2027-03-15T16:40:00.000Z'), 'no timed block reaches outside the events');
+  assert.equal(t.length, 499);
+});
+test('more than 500 all-day events on the same days are merged as days first: no time on the days around them is blocked', () => {
+  const g = cpPlan(CPC);
+  const items = Array.from({ length: 501 }, (_, i) => ({ id: 'd' + i, start: { date: '2027-03-15' }, end: { date: i % 2 ? '2027-03-16' : '2027-03-17' } }));
+  const ev = cpMap(g, { statusCode: 200, body: { items } }).events.p_events;
+  assert.deepEqual(ev.map((e) => [e.start, e.end, e.all_day]), [['2027-03-15', '2027-03-17', true]]);
+});
+test('outlook: an all-day event whose zone can\'t be read covers both days its UTC time could mean, never only the eastern one', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000' }, end: { dateTime: end + '.0000000' } });
+  assert.deepEqual(map([
+    // a custom zone at UTC-10: 15 Mar is 10:00 UTC on the 15th to 10:00 UTC on the 16th (UTC+14 would read the 16th)
+    ev('custom-west', '2027-03-15T10:00:00', '2027-03-16T10:00:00', 'tzone://Microsoft/Custom'),
+    // a custom zone at UTC+13: 15 Mar is 11:00 UTC on the 14th to 11:00 UTC on the 15th
+    ev('custom-east', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'tzone://Microsoft/Custom'),
+    ev('no-zone', '2027-03-15T12:00:00', '2027-03-16T12:00:00', undefined),
+    // outside 10:00 to 12:00 UTC a midnight belongs to one day only, so an unknown zone still reads it exactly
+    ev('custom-ny', '2027-03-15T04:00:00', '2027-03-16T04:00:00', 'tzone://Microsoft/Custom'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['custom-west', '2027-03-15', '2027-03-17'], ['custom-east', '2027-03-14', '2027-03-16'], ['no-zone', '2027-03-15', '2027-03-17'],
+    ['custom-ny', '2027-03-15', '2027-03-16'],
+  ]);
+  // a zone name the event was made in can be stale (it may have moved), so in that window both days are blocked
+  assert.deepEqual(map([
+    ev('samoa-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'Samoa Standard Time'),
+    ev('fiji-win', '2027-03-14T12:00:00', '2027-03-15T12:00:00', 'Fiji Standard Time'),
+    ev('kiribati-win', '2027-03-14T10:00:00', '2027-03-15T10:00:00', 'Line Islands Standard Time'),
+    ev('dateline-win', '2027-03-15T12:00:00', '2027-03-16T12:00:00', 'Dateline Standard Time'),
+    ev('utc-11-win', '2027-03-15T11:00:00', '2027-03-16T11:00:00', 'UTC-11'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['samoa-win', '2027-03-14', '2027-03-16'], ['fiji-win', '2027-03-14', '2027-03-16'], ['kiribati-win', '2027-03-14', '2027-03-16'],
+    ['dateline-win', '2027-03-15', '2027-03-17'], ['utc-11-win', '2027-03-15', '2027-03-17'],
+  ]);
+});
+test('outlook: an event made in Honolulu and moved to Kiritimati blocks both days its UTC midnight could mean, unless Graph sends its current zone', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  // 14 Mar 10:00 UTC is midnight on the 14th in Honolulu and on the 15th in Kiritimati
+  const ev = (id, now) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: 'Pacific/Honolulu', originalEndTimeZone: 'Pacific/Honolulu',
+    start: { dateTime: '2027-03-14T10:00:00.0000000', timeZone: now }, end: { dateTime: '2027-03-15T10:00:00.0000000', timeZone: now } });
+  assert.deepEqual(map([ev('moved', 'UTC'), ev('current', 'Pacific/Kiritimati')]).map((e) => [e.id, e.start, e.end]), [
+    ['moved', '2027-03-14', '2027-03-16'],       // the real day (15th) is blocked, and the stale zone's 14th too
+    ['current', '2027-03-15', '2027-03-16'],     // its current zone is known: exactly its day
+  ]);
 });
 test('outlook: the workflow sends Microsoft items to Microsoft\'s token box and Google\'s to Google\'s', () => {
   const w = JSON.parse(readFileSync(new URL('./workflows/zella-calendar-sync.json', import.meta.url), 'utf8'));
@@ -1977,6 +2109,13 @@ test('reviews: the workflow posts nothing without an approved claim and ships wi
   assert.equal(w.active, false);
 });
 
+test('a booking start without its offset gets a retry instruction it can follow', () => {
+  const ctx = sharedBrain.vapiCallContext({});
+  const p = sharedBrain.planBrainTool({ id: 'x', name: 'book_appointment', arguments: { start: '2027-07-20T19:00:00' } }, ctx);
+  assert.match(p.invalid, /offset/);
+  assert.match(p.invalid, /followed by the offset check_availability gave/);
+  assert.match(p.invalid, /take a message/);
+});
 test('brain tools preserve seating constraints and accept three-digit parties for database handoff', () => {
   const ctx = sharedBrain.vapiCallContext({});
   for (const seating of [null, 12, [], {}]) {
@@ -2289,6 +2428,25 @@ test('runs that carry a spoken confirmation code are never saved (booking and br
     const st = wfJson(f).settings;
     assert.deepEqual([st.saveDataSuccessExecution, st.saveDataErrorExecution, st.saveManualExecutions, st.saveExecutionProgress], ['none', 'none', false, false], f);
   }
+});
+
+// ---------------- times in messages name the business's zone when the customer's own zone differs (audit row 37, COM-3)
+test('reminder text: a customer in another zone reads the time with the business\'s zone; in the same or an unknown zone, no label', () => {
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: 'America/Los_Angeles' } }).prepare.p_vars.time, '10:00 AM EST');
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: 'America/New_York' } }).prepare.p_vars.time, '10:00 AM');
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: null } }).prepare.p_vars.time, '10:00 AM');
+});
+test('reminder email: the same zone label', () => {
+  assert.equal(eplan({ ...R, channel: 'email', customer: { ...R.customer, timezone: 'America/Chicago' } }).prepare.p_vars.time, '10:00 AM EST');
+  assert.equal(eplan({ ...R, channel: 'email' }).prepare.p_vars.time, '10:00 AM');
+});
+test('waitlist offer text: the offered time names the business\'s zone for a customer elsewhere', () => {
+  assert.match(tplan({ ...WO, business: { ...WO.business, timezone: 'America/New_York' }, customer: { ...WO.customer, timezone: 'America/Los_Angeles' } }).prepare.p_vars.time, / E[SD]T$/);
+  assert.doesNotMatch(tplan({ ...WO, business: { ...WO.business, timezone: 'America/New_York' } }).prepare.p_vars.time, /[SD]T$/);
+});
+test('outbound call: the appointment time the assistant reads names the business\'s zone for a customer elsewhere', () => {
+  assert.match(cplan({ ...CT, customer: { ...CT.customer, timezone: 'America/Denver' } }).call.assistantOverrides.variableValues.appointment_time, / E[SD]T$/);
+  assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);

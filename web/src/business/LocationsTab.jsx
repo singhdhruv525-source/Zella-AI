@@ -19,9 +19,10 @@ import {
   holdTarget,
 } from "./locations.js";
 import "./locations.css";
+import { screenZone } from "../lib/time";
 
 const addressText = (a) => (a ? [a.line1, a.line2, a.city, [a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "");
-const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { timeZone: screenZone(), hour: "numeric", minute: "2-digit" });
 
 export function StateTag({ state }) {
   return <span className={`lc-tag is-${STATE_TONE[state] ?? "neutral"}`}>{STATE_WORD[state] ?? STATE_WORD.unknown}</span>;
@@ -197,7 +198,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
             return (
               <div key={c.id} className="lc-li">
                 <div><button type="button" className="lc-link" onClick={() => onOpen(c.id)}><b>{c.name}</b></button>
-                  <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}.{" "}
+                  <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" }) : ""}.{" "}
                     {hs.length ? hs.map(holdLine).join(" ") : locs.holds ? "No number held." : "Number holds couldn't load."}</small></div>
               </div>
             );
@@ -325,7 +326,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live", "order", "choose"].includes(v.action)));
     next = <div className="lc-next"><div><h3>{v.title}</h3><p>{v.body}</p></div>{showBtn && <button type="button" className="owner-primary-button" onClick={act}>{v.button}</button>}</div>;
   } else if (st === "paused") {
-    next = <div className="lc-next"><div><h3>Paused{l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</h3>
+    next = <div className="lc-next"><div><h3>Paused{l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" })}` : ""}</h3>
       <p>Callers hear {l.name} is closed for now and can leave a message. No new {terms.appointments}.</p></div>
       {canManage && <button type="button" className="owner-primary-button" onClick={() => setDialog({ kind: "resume" })}>Resume {l.name}</button>}</div>;
   } else if (st === "live") {

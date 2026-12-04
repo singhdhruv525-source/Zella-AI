@@ -6,11 +6,12 @@
 
 import { moneyText } from "../lib/money.js";
 import { TIERS, tierLabel } from "../lib/tiers.js";
+import { viewerZone } from "../lib/time.js";
 
 const count = (n) => n.toLocaleString("en-US");
 const day = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" });
 };
 
 // the fields a draft can change: plan fees and the main plan limits (add ons, packs and overage come later)

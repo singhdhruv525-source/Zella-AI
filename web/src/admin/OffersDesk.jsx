@@ -11,6 +11,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { addLeaveGuard } from "../router";
 import { saveRefusal } from "./plans.js";
+import { formatCalendarDate } from "../lib/time";
 import {
   WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, claimsPage, codeCheck, codeEnabled, codeSwitchBody, confirmText, generateCode, newOfferErrors,
   newOfferPayload, offerGroups, offerValue, readGate, stateAction, stateWord, usedRows, whenText,
@@ -282,7 +283,7 @@ function WhoUsed({ offerId, refresh = 0 }) {
   );
 }
 
-const fd = (v) => { if (!v) return ""; const [y, m, d] = v.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
+const fd = (v) => { if (!v) return ""; return formatCalendarDate(v, "date"); };
 
 // New offer (owner only): every amount blank, a code typed or generated and checked, then a review before Create
 export function NewOffer({ taken, start: startWith, onCancel, onCreated }) {

@@ -13,6 +13,7 @@ import { readPriceList } from "./priceList.js";
 import { SAVE_UNCONFIRMED, addonRefusal, cardChanges, changeLines, numberOrderLines, numbersNeeded, quoteView, readQuote, replacementChange, saveReceipt, stepLimit, withNumbers } from "../wizard/addonsRules.js";
 import NumberPicker from "../wizard/NumberPicker";
 import { Stepper } from "../wizard/AddonsStep";
+import { viewerZone } from "../lib/time";
 
 const newKey = () => `addonsset.${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 
@@ -110,7 +111,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                       const q = want[l.code] ?? l.quantity;
                       return (
                         <div key={l.code} className="po-aitem">
-                          <span><b>{l.name}</b><span className="po-pr">{l.stop_at ? `${l.quantity} now, ${l.quantity_after_stop} from ${new Date(l.stop_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : `${l.quantity} now`}{l.warning ? `, ${l.warning === "QUANTITY_LIMIT" ? "more than the plan allows" : "not on this plan any more"}` : ""}</span></span>
+                          <span><b>{l.name}</b><span className="po-pr">{l.stop_at ? `${l.quantity} now, ${l.quantity_after_stop} from ${new Date(l.stop_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" })}` : `${l.quantity} now`}{l.warning ? `, ${l.warning === "QUANTITY_LIMIT" ? "more than the plan allows" : "not on this plan any more"}` : ""}</span></span>
                           {canManage && (l.code !== "extra_phone_number" || canTelephony) ? (
                             <span className="po-acts">
                               <Stepper name={l.name} value={q} max={l.max_quantity ?? null} room={catalog && quote?.plan?.tier ? (stepLimit(catalog, quote.plan.tier, { ...now, ...want }, l.code)) : null} onChange={(n) => setOne(l.code, n)} disabled={busy} />

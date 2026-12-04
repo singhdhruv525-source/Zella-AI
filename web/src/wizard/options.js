@@ -4,6 +4,7 @@ import { emptyAutomations } from "../industryAutomations";
 import { CATALOG } from "../automationCatalog";
 import { countryList } from "../formValidation";
 import { RESUME_AT, WIZARD_STEPS } from "../wizardProgress";
+import { wallClock } from "../lib/time.js";
 
 // The steps and where a saved draft reopens live in wizardProgress.js, so the Businesses list can name the same step.
 export const STEPS = WIZARD_STEPS;
@@ -118,7 +119,7 @@ export const DOC_STATUS = {
 
 // The daily report: sent once a day at the hour chosen here, in the business's own time zone. Nothing is preset; the
 // server refuses to switch it on without an hour (sql/zella_report_schedules.sql).
-export const REPORT_HOURS = Array.from({ length: 24 }, (_, h) => [h, new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })]);
+export const REPORT_HOURS = Array.from({ length: 24 }, (_, h) => [h, wallClock(String(h))]);
 
 export const REPORT_ROLES = [["owner", "Owners"], ["admin", "Admins"], ["manager", "Managers"]];
 

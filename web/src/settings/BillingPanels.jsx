@@ -8,6 +8,7 @@ import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
 import "../billing.css";
 import { autoReloadChoices } from "./autoReload";
+import { formatInstant, screenZone } from "../lib/time.js";
 import { tierLabel } from "../lib/tiers.js";
 import { PACK_LIFETIME, PAYMENTS_OFF, documentTitle, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
 import { INVOICE_STATUS } from "../admin/billingRecords";
@@ -42,7 +43,8 @@ function NotOwner() {
   return <Card title="Billing is for the business owner" sub="Only the owner can see the plan, prices and usage balances. Ask them, or contact Zella Voice support." />;
 }
 
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "None");
+// the business's date (the screen's zone while a business is open), as its billing emails say it (F3, F14)
+const day = (iso) => (iso ? formatInstant(iso, screenZone(), { style: "date" }) : "None");
 
 function Meter({ used, included, over }) {
   const pct = included > 0 ? Math.min(100, Math.round((used / included) * 100)) : 0;

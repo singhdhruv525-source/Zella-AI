@@ -321,6 +321,24 @@ GROUPS = [
     }),
 ]
 
+# function -> one-line purpose, shown under its name. Optional: a function without one is listed as before.
+FUNCTION_PURPOSES = {
+    "zella_zone_place": "A zone's place name for people: 'America/Los_Angeles' is 'Los Angeles'.",
+    "zella_local_words": "A wall-clock time in words, American style: 'Feb 1, 2027 at 9:00 AM, Chicago time'.",
+    "zella_when_words": "An instant in words on a zone's clock (zella_local_words).",
+    "zella_offset_instant": "Reads an ISO time only when it carries Z or an offset; otherwise null (booking starts).",
+    "zella_wall_instants": "The instants whose wall-clock time in a zone falls in a range, split at the offset change.",
+    "zella_open_ranges": "The instants a business is open for the hours that start on the given local days (hours past "
+                         "midnight and closures included).",
+    "zella_auto_reload_spent": "What auto reload spent in the business's own calendar month (the monthly cap).",
+    "zella_appointment_timezone_trg": "Trigger: a new or moved appointment carries its business's current zone.",
+    "zella_business_timezone_follow_trg": "Trigger: a business's coming appointments follow its new zone.",
+    "zella_rate_limit_day": "A limit per business day, local midnight to local midnight (invitations).",
+    "zella_profile_timezone_trg": "Trigger: a person's display time zone must be a known zone (BAD_TIMEZONE).",
+    "zella_save_my_display_timezone": "The signed-in person saves their own display time zone (display only; null "
+                                      "follows the device).",
+}
+
 SQL = r"""
 with t as (
   select c.oid, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -513,7 +531,9 @@ def main():
             callers = [name for name, ok in (("anon", f["anon"]), ("signed in", f["auth"])) if ok]
             who = ", ".join(callers) if callers else "server only"
             kind = " (procedure)" if f["k"] == "p" else ""
-            w(f"| `{f['n']}({esc(f['a'])})`{kind} | {esc(f['r'] or '')} | {'yes' if f['sd'] else ''} | {who} |\n")
+            purpose = FUNCTION_PURPOSES.get(f["n"])
+            note = f"<br>{esc(purpose)}" if purpose else ""
+            w(f"| `{f['n']}({esc(f['a'])})`{kind}{note} | {esc(f['r'] or '')} | {'yes' if f['sd'] else ''} | {who} |\n")
         w("\n")
 
 

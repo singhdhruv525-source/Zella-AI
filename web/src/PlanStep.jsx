@@ -4,6 +4,7 @@ import { Alert, Field, Receipt, Tag } from "./ui/PopupParts";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
+import { formatInstant, viewerZone } from "./lib/time";
 import { decimalText, moneyText } from "./lib/money.js";
 import { TIERS, tierLabel } from "./lib/tiers.js";
 import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, pendingRequestText, percentToBp, planAcknowledgements, planSaveResult, readPlanPricing, replaceNeeded } from "./admin/planDiscount.js";
@@ -264,7 +265,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
           <div>
             <p className="bp-muted" style={{ marginBottom: 6 }}>Saved versions</p>
             <ul className="bp-versions">
-              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {tierLabel(v.tier)}, {money(v.price_cents)}</b><span>{new Date(v.saved_at).toLocaleDateString()}</span></li>)}
+              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {tierLabel(v.tier)}, {money(v.price_cents)}</b><span>{formatInstant(v.saved_at, viewerZone(), { style: "date" })}</span></li>)}
             </ul>
           </div>
         )}
