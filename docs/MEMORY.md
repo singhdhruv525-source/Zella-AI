@@ -485,8 +485,29 @@ most often needed:
   price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
   add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
   businesses (replaces D-06); a downloadable Zella Voice app on the App Store and Google Play, designed with the UXKIN
-  plugin from the owner's Stitch file. Open: D-58 (look), D-59 (how the app is built), D-60 (sign-in methods), D-61
-  (store accounts), D-62 (sign-up details). Rulebook `BIZ-9`, `UX-24` and `BIL-8` updated to match.
+  plugin from the owner's Stitch file, published in the United States only (REQ-MOB-16), with the platform admin
+  controlling app and self sign-up businesses (REQ-MOB-15). The same day: every discount needs the owner's or the
+  partner's approval; only they give a trial (any plan; 5 days, 20 minutes, 5 texts, 5 emails; card on the setup link;
+  charged when it ends unless cancelled); refunds within 24 hours (the setup fee and unused packs too if no work has
+  started; usage never); rollover for minutes only (P7); Spanish included; "Plus applicable sales tax"; profit only for
+  the owner and the partner; the Custom minimum is 10 users and (4 or more locations or 3,000 or more minutes) on the
+  business's real size, with a written "Why Custom"; upgrades include the setup fee difference and admins can change
+  plans too; add-ons v3 (§17.3); only add-on(s), one-time, 6-digit, 5-day and sign-in keep a hyphen (`BRD-6`). Open:
+  D-58 (look), D-59 (how the app is built), D-60 (sign-in methods), D-61 (store accounts), D-62 (sign-up details),
+  D-63 (failed-payment pause, 5 or 10 days) and D-47 (12-month price hold).
+- **Add-ons (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.3, §23.1f):** only add-ons that work today are offered at
+  launch; each other add-on has its own sellable switch, off by default, turned on by the owner once proven. Launch list:
+  extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced
+  spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call
+  intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if
+  not proven, inbound email assistant. Core call recordings ($19) can be bought but bill only once recording is switched
+  on after counsel approves consent; a purchase never switches recording on. On yearly plans add-ons bill monthly,
+  separately, the same day, at the monthly price. On an upgrade an included add-on is credited at once for the unused
+  part on the same prorated charge. Open: D-64 (downgrade and a lost paid add-on), D-65 (spend cap and fixed add-on
+  fees), D-66 (who buys add-ons in the CRM), D-67 (skipping the add-ons step), D-68 (counsel items).
+- **Standing order (owner, 4 Dec 2026):** every owner decision is recorded in `docs/ARCHITECTURE.md` §23.1f, in this
+  section, and in every section, rule or PRD row it affects, in the same pull request. Rulebook `BIZ-9`, `UX-24`, `BIL-8`,
+  `BIL-10` and `BRD-6` updated to match.
 - **Launch 22 industries with the launch gate (owner decision L7, 2 Dec 2026):** when the industry launch gate
   (`sql/zella_industry_launch_gate.sql`) is applied, every industry is launched except the six regulated ones (BIZ-8):
   legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until
@@ -605,8 +626,8 @@ most often needed:
     switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
-  owner or the owner's partner. Only they approve live switches, number orders, discounts above 10% and anything that
-  costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
+  owner or the owner's partner. Only they approve live switches, number orders, discounts (every discount since 4 Dec 2026; was above
+  10%) and anything that costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
   asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
   business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
@@ -786,7 +807,8 @@ most often needed:
     urgent billing emails also by text (REQ-BIL-09, REQ-BIL-28).
   - **Live usage (14 Nov 2026):** the CRM's usage must update within seconds of use (REQ-BIL-05); planned, not built:
     today it refreshes every minute.
-  - **No dashes or hyphens (14 Nov 2026):** now also in the rulebook (`BRD-6`).
+  - **No dashes or hyphens (14 Nov 2026):** now also in the rulebook (`BRD-6`); since 4 Dec 2026 the billing words
+    add-on, add-ons, one-time, 6-digit, 5-day and sign-in keep their hyphen.
   - **Website form bot check (18 Nov 2026):** added when the Zella Voice website is built, on before texting or
     calling form leads goes live (REQ-LEAD-02).
   - **Retention (18 Nov 2026):** fixed this file, which still said recordings 30 days; it is 90 days (§23.1c).
@@ -910,13 +932,14 @@ most often needed:
   of genuine opt-outs after a big email must never be refused), and the limit never stops an opt-out.
 
 - **Billing policy decided on 12 Nov 2026** (D-34 payment provider, now Stripe since 13 Nov 2026 because Zella Voice is a Wyoming LLC; D-41 policy, D-25 no pause): full text in
-  `docs/ARCHITECTURE.md` §17. Every plan is customised per business, with **no preset prices or values**: on the plan
-  page of Create Business the team picks the label (**Base** or **Pro**) and sets price, setup fee, caps and trial.
-  This is for the start; **standard published plans come later**, based on what businesses actually buy; 5-day trial (20 min, 5 texts, 5 emails, card at start); fixed pack
+  `docs/ARCHITECTURE.md` §17. ~~Every plan is customised per business, with no preset prices or values (Base or Pro
+  labels); standard published plans come later~~ **replaced on 4 Dec 2026:** ready plans Core, Nova and Apex from the
+  price list v11, Custom by approval (§17.0); 5-day trial (20 min, 5 texts, 5 emails, card at start); fixed pack
   prices. Allowances refresh each billing month: on monthly plans once that month's charge succeeds, on yearly plans (charged once a year, D-46) every month of the paid year with no monthly charge; unused minutes roll over for one month, capped at 20% of the plan's minutes (and 20% of each minutes pack's size); pack texts and emails don't roll over (D-42, 13 Nov 2026). At 100% of texts or emails only appointment confirmations and reminders continue, within an unbilled 5% buffer (D-43). At 100% of minutes the owner picks stop, auto-reload or pay as you go at the business's own per-minute rate (D-44). Open billing decisions: D-45 to D-51. Plans, balances, usage counting and the billing pages are built and tested on the isolated database but **not applied or deployed** (PR #59); payment collection (Stripe) is **not built**, and nothing is charged; real charges need the owner's
   approval. Never invent a price that isn't in §17.
 - United States only at launch (D-14). Lower-risk industries first; regulated industries after legal review (D-20).
-- Businesses are created by the Zella Voice team (D-06). No demo data in production.
+- Businesses are created by the Zella Voice team or sign themselves up in the app or on the website (D-06 replaced on
+  4 Dec 2026, `BIZ-9`, REQ-LC-03). No demo data in production.
 - Call recording is off until legal review. Retention: recordings and transcripts 90 days (owner, 18 Nov 2026,
   architecture §23.1c; the earlier proposal was recordings 30 days), message bodies 2 years, audit logs 7 years
   (D-13, D-27).
