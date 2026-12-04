@@ -28,8 +28,9 @@ Deno.test("every lifecycle action has a permission, and none shadows an existing
   assertEquals(LIFECYCLE_PERMISSIONS.setup_check_duplicates, "businesses.manage");
 });
 
-// The first setup save makes the draft with the creation key inside zella_setup_save_business (one transaction with
-// its marker and audit row); tests/setup_saves/run.sh checks that a retry with the same key returns the same business.
+// The first setup save makes the draft inside zella_setup_save_business (one transaction with its marker and audit row):
+// with the wizard's creation key, or without one (an older wizard) through the one argument draft function.
+// tests/setup_saves/run.sh checks both, and that a retry with the same key returns the same business unchanged.
 
 Deno.test("setup_check_duplicates lists matches and keeps only known match kinds", async () => {
   const calls: Call[] = [];

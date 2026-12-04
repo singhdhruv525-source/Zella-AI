@@ -24,6 +24,11 @@ insert into zella_setup_actor_known values
 do $$
 declare k record; v text;
 begin
+  -- the helper too: absent on a first apply, else exactly this file's own
+  if to_regprocedure('public.zella_request_actor()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_request_actor()'))) <> '83f00cffa7f7a3814f67b32920b950a8' then
+    raise exception 'VERSION_MISMATCH: public.zella_request_actor() is not the version this file makes';
+  end if;
   for k in select * from zella_setup_actor_known loop
     if to_regprocedure(k.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', k.sig; end if;
     v := md5(pg_get_functiondef(to_regprocedure(k.sig)));

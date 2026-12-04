@@ -27,9 +27,11 @@ flowchart LR
   ui -->|supabase.rpc as the admin| fn[zella_admin_plan_* ·<br/>zella_setup_plan_saved ·<br/>zella_business_readiness ·<br/>zella_business_voice_get]
 ```
 
-Every setup save runs with the **server key** (`adminClient`), not as the admin. So the database cannot check who
-the admin is for these writes; only the edge does (finding F1). The plan step and the readiness reads call the
-database directly as the admin.
+Every setup save is called with the **server key** (`adminClient`, the service client), never the admin's own token.
+Since PR #167 (owner decision, 3 Dec 2026) the nine saves are database functions that also receive the acting admin as
+`p_actor`: the edge checks the admin's session, businesses.manage and the two step sign in first, and the function
+re-checks `p_actor` by user id and writes the audit row in the save's own transaction. Before that, only the edge knew
+the admin (historical finding F1). The plan step and the readiness reads call the database directly as the admin.
 
 ## 2. Edge actions the wizard calls
 
@@ -87,7 +89,7 @@ functions; the edge gate covers the edge actions only.
 | R9 | Receptionist allow-lists (personality, capabilities, escalation triggers, transfer types) and the language undo when a voice is refused | `index.ts:755-960` | One `zella_admin_setup_save_receptionist` transaction: a refused voice rolls the languages back by itself |
 | R10 | Automations start-on-save status | `live.ts:33`, `index.ts:1065` | Move `savedStatus` into the database function that saves automations |
 | R11 | Spam setting ranges | `onboarding.ts:359-388` (the table has checks too) | Keep the table checks as the rule; the edge only clamps |
-| R12 | Setup saves run with the server key, so the database never sees which admin acted or checks their permission | every `setup_save_*` | Each step becomes a `zella_admin_setup_save_*` function called as the admin (starts with `zella_admin_require('businesses.manage')` and `zella_mfa_satisfied()`), writing its audit row in the same transaction (DB-13), as `document_decide` does |
+| R12 | Historical (built in PR #167): setup saves ran with the server key, so the database never saw which admin acted or checked their permission | every `setup_save_*` | Each step becomes a `zella_admin_setup_save_*` function called as the admin (starts with `zella_admin_require('businesses.manage')` and `zella_mfa_satisfied()`), writing its audit row in the same transaction (DB-13), as `document_decide` does |
 | R13 | The step order and which step to resume at | `web/src/wizardProgress.js` (`RESUME_STEP`) | Read `progress` and `goLive` from `zella_admin_setup_state` instead |
 
 ## 5. Speed at 1,000+ businesses (SCL-1)
@@ -96,7 +98,7 @@ functions; the edge gate covers the edge actions only.
 |---|---|---|---|
 | S1 | `dashboard_data` for the wizard's industry list (`OwnerDashboard.jsx:145`, `index.ts:3505`) | Reads every business, owner invitation and subscription, and runs due cancellations, to show the industries. Unbounded; PostgREST stops at 1,000 rows, so its counts are wrong past that | The builder reads the active industries only (`industries` with `is_active`, about 28 rows), through a small read; `dashboard_data` stays for older web apps (DB-6) |
 | S2 | `setup_load` (`index.ts:442`) | 15 queries over 10 sequential round trips (business; 5 at once; daily report; receptionist; its settings; industry key; 2 at once; documents and team; spam; hours), plus separate reads for the plan and readiness | **Built:** `zella_admin_setup_state(uuid)`, one read (section 7). Slowest of 20 calls among 1,000 businesses: 18 to 24 ms |
-| S3 | Each `setup_save_*` | About 8 to 14 sequential queries (business read, receptionist read, the write, `mergeSetupData` reads the business again, `advance`, provisioning begin and end, the audit row) | The per-step database functions of R12 make each save one transaction and one round trip |
+| S3 | Each `setup_save_*` | Historical (before PR #167): about 8 to 14 sequential queries (business read, receptionist read, the write, `mergeSetupData` reads the business again, `advance`, provisioning begin and end, the audit row) | Built: the save itself is one transaction and one round trip (`zella_setup_save_*`). The request still records provisioning progress around it (`trackSetup`), and the owner, integrations and receptionist saves run the live sync after it commits |
 | S4 | `setup_save_team` | Up to 50 sequential writes | R8 |
 | S5 | `setup_save_automations` industry rules | A select and a write per rule, in sequence | Part of R10's function |
 | S6 | `industryRuleList` for the "Other" industry (`index.ts:370`) | Reads every preset of every industry (bounded by the catalog, not by businesses) | Fine at 1,000 businesses; no change |
@@ -133,8 +135,8 @@ status, review_note, review_checks, created_at, reviewed_at }, guarded: true }`.
 `CHECKS_INCOMPLETE` (400), `REASON_REQUIRED` (400), `MFA_REQUIRED` (403), `NOT_ALLOWED` (403), `NOT_FOUND` (404).
 
 The audit row (`business.document_verified` or `_rejected`, with the checklist) is written by the database in the
-same transaction; the edge writes none. Before `sql/zella_admin_documents.sql` is applied, the same refusals come from
-the edge and the update only applies while the status is still the one seen.
+same transaction; the edge writes none. Before `sql/zella_admin_documents.sql` is applied, the edge refuses every
+decision with `NOT_INSTALLED` (503) and writes nothing: that migration is required before a decision can succeed.
 
 **Behavior change for today's web app:** the wizard's Mark verified sends no checklist, so it is now refused with
 `CHECKS_INCOMPLETE` until the owner step sends `checks`. Reject now needs a reason of 10 or more characters. The older
@@ -146,9 +148,11 @@ Tests: `web/supabase/functions/owner-provision-business/document_review_test.ts`
 
 `zella_admin_setup_state(p_business_id uuid)` in `sql/zella_admin_setup_state.sql`. A security definer function with
 `search_path = public` that starts with `zella_admin_require('businesses.view')` (the permission of `setup_load`) and
-`zella_mfa_satisfied()`. Stable: it writes nothing. Rollback `sql/rollback/zella_admin_setup_state_rollback.sql`.
-Tests `tests/admin_setup_state/run.sh`. The web app calls it as the admin:
-`supabase.rpc("zella_admin_setup_state", { p_business_id })`. No edge action is needed.
+checks the session is verified with a code itself (aal2; not through `zella_mfa_satisfied`, so a rollback of that
+helper can't weaken it). Stable: it writes nothing. Rollback `sql/rollback/zella_admin_setup_state_rollback.sql`.
+Tests `tests/admin_setup_state/run.sh`. Intended wiring (not built yet): the web app calls it as the admin,
+`supabase.rpc("zella_admin_setup_state", { p_business_id })`, with no edge action. Today the builder still loads setup
+through the edge action `setup_load`; that is the endpoint to look at for current loads.
 
 ```json
 {
@@ -199,8 +203,9 @@ to `owner_invite.ts` `setupProblems` must change this function too.
 
 ## 8. Findings
 
-- **F1** Setup saves run with the server key, so the database can't check the acting admin or write the audit row in
-  the same transaction; the audit row can be missing (BIZ-17 warns but keeps the change). R12.
+- **F1** Historical, fixed in PR #167: setup saves ran with the server key, so the database couldn't check the acting
+  admin or write the audit row in the same transaction. Now each save re-checks `p_actor` and writes its audit row in
+  its transaction; the service client still makes the call. R12.
 - **F2** `setup_load` is 15 queries over 10 round trips and returns `select *` of `businesses`, which includes the
   inbound email routing token, the creation key and the whole `setup_data` (PRV-1). The new read leaves them out.
 - **F3** The wizard's industry list comes from `dashboard_data`, which reads every business, invitation and
@@ -247,6 +252,9 @@ rules read it), so a status no longer says which steps were saved.
   says was saved, so its completed steps don't reopen. An early Phone save of a new draft still completes nothing else. A draft reopens at `resumeKey` (the first step not done, else Review) once the saved-plan check has answered (`planSettled`; until then the loading state stays), so a fully saved draft opens at Review, not Plan; an Edit button's step wins. Only the newest `setup_load` may change the screen.
 - **List label (`RESUME_AT`, from status only):** `owner_setup`, `industry_setup` and `ai_setup` name Phone and
   integrations. `communications_setup` is ambiguous (journey order: Phone saved; older order: everything through Phone
-  saved) and names AI receptionist, the earlier of the two.
+  saved) and names AI receptionist, the earlier of the two. Known disagreement (documented, not decided): a draft that
+  saved Business, Owner, Phone and integrations, then AI receptionist stays at `communications_setup` (the ladder only
+  moves forward), so the card names AI receptionist while the wizard, reading `saved_steps`, reopens at Hours and
+  services. Whether the card should read `saved_steps` is an open product choice for the owner.
 - `zella_admin_setup_state` returns `operations` and `integrations`, not the whole `setup_data`, so it doesn't carry
   `saved_steps` yet. Left unchanged.

@@ -4,6 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { SETUP_GROUPS } from "../src/wizard/groups.js";
+import { WIZARD_STEPS } from "../src/wizardProgress.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "CrmSetupStep.jsx", "IntegrationsStep.jsx",
@@ -113,10 +115,14 @@ test("empty states teach what will appear and how to add it (UX-11)", () => {
 test("the copy deck for the redesigned builder exists, has every part and follows the house style", () => {
   assert.ok(existsSync(deckPath), "docs/admin/SETUP_COPY_DECK.md");
   const deck = readFileSync(deckPath, "utf8");
-  for (const group of ["Business", "Owner", "Phone", "AI receptionist", "Test call", "Live"]) {
-    assert.match(deck, new RegExp(`^\\| ${group} \\|`, "m"), `group ${group}`);
-  }
-  for (const part of ["## Setup groups", "## Live preview", "## Progress", "3 of 6 done"]) assert.ok(deck.includes(part), part);
+  // the groups and steps the builder has (SETUP_GROUPS, WIZARD_STEPS), in its order; the test call and go live are proposals
+  const groups = SETUP_GROUPS.map((g) => g.name);
+  const table = deck.slice(deck.indexOf("## Setup groups"), deck.indexOf("### Help for each part"));
+  assert.deepEqual([...table.matchAll(/^\| ([^|]+?) \| [^|]*\|/gm)].map((m) => m[1]).filter((n) => n !== "Group" && !n.startsWith("-")), groups);
+  assert.match(deck, /Five groups/);
+  assert.doesNotMatch(deck, /Six groups|of 6 done|All 6 done/);
+  assert.match(deck, /Test call[^\n]*proposed, not built/);
+  for (const part of ["## Setup groups", "## Live preview", "## Progress", `3 of ${WIZARD_STEPS.length} done`]) assert.ok(deck.includes(part), part);
   houseBans(deck.replace(/`[^`]*`/g, ""), "SETUP_COPY_DECK.md");
   assert.doesNotMatch(deck.replace(/`[^`]*`/g, ""), /[A-Za-z] & [A-Za-z]/);
 });
