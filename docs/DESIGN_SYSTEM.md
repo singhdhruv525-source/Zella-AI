@@ -638,6 +638,12 @@ the browser hooks, `PhoneNav.jsx` the bar, panel, strip, toast, skeleton and swi
 scoped to `html.pn-phone`, which is only set under 768 wide, and reads the shared `--zella-*` tokens; no shared
 stylesheet changes, so tablets and desktops look exactly as before.
 
+**Phone design with UXKIN (owner, 4 Dec 2026, D-82):** every phone (small screen, 360 px) design decision starts
+from real app references in the UXKIN tools: `find_ui_references` for screens, `get_journey` for flows. The pull
+request names the references used. References are studied as patterns only, never copied: no other product's
+branding, icons or copy. This adds to `UX-21` and `UX-24`; the tokens on this page and the rulebook still apply
+(REQ-MOB-18).
+
 | Part | Look and behaviour |
 |---|---|
 | Top bar | One slim row, 56px. CRM: the business (tap to switch, as a sheet), search, the bell. Admin: the Zella Voice bars, the page name once its heading has scrolled away, search, the bell. Zella Voice: paper at 92% with blur; Glass: frosted. |
