@@ -7,6 +7,7 @@ import { LIVE_SYNC_WARNING, SAVE_FUNCTIONS, liveSync, setupSave } from "./setup_
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const A = "11111111-1111-4111-8111-111111111111";
+const ACTOR = "22222222-2222-4222-8222-222222222222";   // the signed in admin the server saves for
 
 function caller(answer: { data?: unknown; error?: { code?: string; message?: string; details?: string } | null }) {
   const calls: [string, unknown][] = [];
@@ -22,23 +23,24 @@ Deno.test("each of the nine saves has its one database function", () => {
   });
 });
 
-Deno.test("a save calls its function as the admin with the request context, and answers what it answered", async () => {
+Deno.test("a save calls its function as the server, naming the admin as p_actor, and answers what it answered", async () => {
   const c = caller({ data: { businessId: A, team: 2, added: 1, removed: 0 } });
-  const out = await setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: { team: [] } }, { ip: "203.0.113.7", user_agent: "t" }, InputError);
-  assertEquals(c.calls, [["zella_setup_save_team", { p_business_id: A, p_input: { team: [] }, p_context: { ip: "203.0.113.7", user_agent: "t" } }]]);
+  const out = await setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: { team: [] } }, { ip: "203.0.113.7", user_agent: "t" }, InputError, ACTOR);
+  assertEquals(c.calls, [["zella_setup_save_team", { p_actor: ACTOR, p_business_id: A, p_input: { team: [] }, p_context: { ip: "203.0.113.7", user_agent: "t" } }]]);
   assertEquals(out, { businessId: A, team: 2, added: 1, removed: 0 });
 });
 
 Deno.test("the database's refusals are answered in words with their stable code; nothing was saved", async () => {
   const cases: [string, number, RegExp][] = [
-    ["NOT_ALLOWED", 403, /businesses\.manage/], ["MFA_REQUIRED", 403, /authenticator app/], ["NOT_FOUND", 404, /Business not found/],
+    ["NOT_ALLOWED", 403, /businesses\.manage/], ["NOT_FOUND", 404, /Business not found/],   // MFA is checked by the function before any save (mfaGate)
     ["INDUSTRY_NOT_FOUND", 400, /industry is not available/], ["INDUSTRY_LOCKED", 409, /can't be changed after setup is finished/],
     ["INVITE_EMAIL_LOCKED", 409, /already sent to a different email/], ["INVITE_ELSEWHERE", 409, /pending invitation for another business/],
     ["NO_RECEPTIONIST", 409, /no AI receptionist/], ["INVALID_INPUT", 400, /wasn't valid/],
+    ["CREATION_KEY_USED", 409, /already used for a business that finished setup/],
   ];
   for (const [code, status, words] of cases) {
     const c = caller({ error: { code: "P0001", message: code } });
-    const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
     assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [status, code], code);
     assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
   }
@@ -46,23 +48,23 @@ Deno.test("the database's refusals are answered in words with their stable code;
 
 Deno.test("a plan's languages and a refused voice say why, from the refusal's detail", async () => {
   const plan = caller({ error: { code: "P0001", message: "PLAN_LANGUAGES", details: JSON.stringify({ allowance: 1, plan_languages: ["en-US"] }) } });
-  const e1 = await assertRejects(() => setupSave(plan.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+  const e1 = await assertRejects(() => setupSave(plan.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
   assertEquals(/This plan includes 1 language/.test(e1.message), true, e1.message);
   const voice = caller({ error: { code: "P0001", message: "VOICE_REFUSED", details: "UNKNOWN_VOICE" } });
-  const e2 = await assertRejects(() => setupSave(voice.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+  const e2 = await assertRejects(() => setupSave(voice.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
   assertEquals(e2.message, "Pick a voice from the list.");
 });
 
 Deno.test("before the database update the save is refused, never done the older way", async () => {
   const c = caller({ error: { code: "PGRST202", message: "Could not find the function" } });
-  const err = await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError), InputError);
+  const err = await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
   assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [503, "NOT_INSTALLED"]);
   assertEquals(/Nothing was saved/.test(err.message), true);
 });
 
 Deno.test("any other database error is thrown as it is (the function answers its generic words)", async () => {
   const c = caller({ error: { code: "XX000", message: "connection reset" } });
-  await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError), Error, "connection reset");
+  await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), Error, "connection reset");
 });
 
 Deno.test("the live sync runs after the save: its problems are only a warning with today's words", async () => {
@@ -92,3 +94,15 @@ Deno.test("the edge function writes no setup data, marker or audit row itself fo
     assertEquals(new RegExp(`^    ${action}: \\(r\\) =>`, "m").test(onboarding), false, `onboarding audited still writes ${action}`);
   }
 });
+
+Deno.test("the saves are called with the server's client after the function's own admin checks, never the admin's token", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(/const save: Save = \(name, args\) => setupSave\(adminClient, name, args, \{ ip: auditContext\.ip, user_agent: auditContext\.userAgent \}, InputError, user\.id\)/.test(index), true);
+  assertEquals(/setupSave\(callerClient/.test(index), false);
+  // the admin's session, permission and two step sign in are checked before any handler runs
+  const gate = index.indexOf("const gate = mfaGate(");
+  const permission = index.indexOf("const permission = permissionFor(action);");
+  const handlers = index.indexOf("const save: Save = ");
+  assertEquals(gate > 0 && permission > gate && handlers > permission, true);
+});
+
