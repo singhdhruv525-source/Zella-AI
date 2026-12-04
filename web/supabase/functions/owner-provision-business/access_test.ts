@@ -352,3 +352,13 @@ Deno.test("adminInvite checks readiness before inviteUserByEmail and reports a s
   assertEquals(fn.indexOf("accessChangesReady(") > 0 && fn.indexOf("accessChangesReady(") < fn.indexOf("inviteUserByEmail("), true);
   assertEquals(fn.includes("inviteSaveFailed(invited"), true);
 });
+
+import { projectAuditRow } from "./access.ts";
+Deno.test("audit rows: plan save snapshots only with billing.view, everything else unchanged", () => {
+  type Row = { id: string; action: string; old_data: unknown; new_data: unknown };
+  const plan: Row = { id: "1", action: "billing.plan_saved", old_data: { price_cents: 1 }, new_data: { price_cents: 2 } };
+  const other: Row = { id: "2", action: "staff_invited", old_data: null, new_data: { email: "a@example.com" } };
+  assertEquals(projectAuditRow(plan, false), { ...plan, old_data: null, new_data: null });
+  assertEquals(projectAuditRow(plan, true), plan);
+  assertEquals(projectAuditRow(other, false), other);
+});
