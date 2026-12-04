@@ -1,0 +1,816 @@
+-- Zella Voice: a business links its Google Business Profile only by its owner signing in to Google (owner decisions
+-- D-87 and D-90, 4 Dec 2026; plan docs/plans/2026-12-04-google-profile-sign-in.md, approved by the owner; replaces the
+-- approach of PR #212). Database part only (PR 1 of 4): no Google call, no secret, reviews_live stays off.
+--
+-- Why: review_sources held Google account and location numbers typed by an owner or admin, checked only for format,
+-- and Zella Voice's one Google login read and replied for every business. One business could enter another's location
+-- (NN-1, TEN-4, TEN-11). Now:
+--   * Who: only the business's active owner, with the two-step sign-in where they set it up, for an active business
+--     (D-90.1). Never admins, managers, staff, viewers or Zella Voice staff.
+--   * Sign-in state: oauth_states takes a new provider "google_profile" (zella_oauth_state_issue: one exact edit,
+--     archived first); the existing once, unexpired, same person, business and provider rule applies.
+--   * Token: google_profile_connections (one per business) keeps a hash of Google's account id, the Google email, the
+--     state and the name of a Vault secret; the refresh token is only in Vault (SEC-1, SEC-2).
+--   * Location list: google_profile_candidates, saved by the server from the owner's own token, 30 minutes; a pick can
+--     be linked only when Google verified the profile and the person is its owner or manager in Google (D-90.5).
+--   * One business per location: a unique index over verified links; a second business is refused
+--     (LOCATION_LINKED_ELSEWHERE, answered, not raised, so its audit row and the team's alert are kept) (TEN-5, TEN-10).
+--   * The worker (n8n Review Replies) fetches, posts and gets a token only for a verified link whose connection is
+--     connected, and posts a reply only to the location its review came from (reviews.google_location_id) (TEN-13).
+--   * Approved replies wait while Google is disconnected and post if the same profile is linked again; linking a
+--     different profile marks them "other_profile" at once; after google_reply_wait_days (7, owner decision) they are
+--     marked "google_disconnected" by the daily job; the approved words stay (D-90.3, AUT-4).
+--   * Old typed-in links stay, marked unverified and inert, with one audit row and one owner alert each; nothing is
+--     deleted. zella_review_source_save no longer takes typed numbers (USE_GOOGLE_SIGN_IN) and signed-in people lose it.
+--   * Audit rows never hold a token or a full email (DB-13); disconnect hands the token back once so the edge function
+--     can revoke it at Google; a failed revoke is audited and alerted.
+-- Changed in place (each archived in zella_function_archive first, and only from production's version, DB-3):
+--   zella_oauth_state_issue (production's 26d8f971..., or sql/zella_business_email_mailbox.sql's 3c293bb1..., which is
+--   built, not applied), zella_review_claim_fetch, zella_review_claim_posts, zella_review_work_waiting,
+--   zella_reviews_list, zella_review_decide, zella_review_ingest, zella_review_source_save, zella_run_scheduled_job and
+--   zella_run_schedule_group (the daily job zella_google_profile_expire_waiting added to both lists).
+-- Production md5s: taken from a copy built by tests/lib/build_live.sh, which matched production's fingerprint
+-- (sql/live/production.fingerprint, 256 of 256 groups) on 4 Dec 2026; confirm read only on production before applying.
+-- Safe to run twice. Runs only at read committed, under the schema change lock.
+-- Verify: tests/google_profile/run.sh. Rollback: sql/rollback/zella_google_profile_sign_in_rollback.sql (exact;
+-- refuses while reviews_live is on; keeps connections and links once anyone connected).
+begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md): read committed, then the project's schema change lock,
+-- before the version checks, so they read what any earlier change committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+-- ---------------------------------------------------------------- 0. everything is checked before anything changes
+do $$
+declare r record; v text;
+begin
+  if to_regclass('public.review_sources') is null or to_regclass('public.reviews') is null or to_regclass('public.oauth_states') is null
+     or to_regclass('public.zella_function_archive') is null or to_regclass('public.zella_migration_values') is null
+     or to_regprocedure('vault.create_secret(text,text,text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
+     or to_regprocedure('public.zella_admin_can(text)') is null or to_regprocedure('public.zella_can_manage(uuid)') is null
+     or to_regprocedure('public.zella_notify_owners(uuid,text,text,text,text,text)') is null
+     or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_reviews.sql, sql/zella_oauth_states.sql and sql/zella_model_defaults.sql first)';
+  end if;
+  for r in select * from (values
+      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0', '7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
+      ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037']),
+      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', 'ea16f0befd94d9982e3ee57f47ae5d51']),
+      ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
+      ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', 'a2aeb2397fbdf18a06be5a34c411848a']),
+      ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
+      ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59']),
+      ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd']),
+      ('public.zella_run_scheduled_job(text)',              array['d18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a']),
+      ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9'])) t(sig, ok) loop
+    if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
+    v := md5(pg_get_functiondef(r.sig::regprocedure));
+    if not (v = any (r.ok)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', r.sig, v; end if;
+  end loop;
+  foreach v in array array['public.google_profile_connections', 'public.google_profile_candidates'] loop
+    if to_regclass(v) is not null and obj_description(to_regclass(v), 'pg_class') is distinct from 'Zella Voice: Google profile sign-in v1 (sql/zella_google_profile_sign_in.sql)' then
+      raise exception 'VERSION_MISMATCH: a different % already exists', v;
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- 1. sign-in state for "google_profile"
+do $$
+declare v_def text;
+begin
+  v_def := (select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.oauth_states'::regclass and conname = 'oauth_states_provider_check');
+  if v_def is null then raise exception 'VERSION_MISMATCH: oauth_states_provider_check is missing'; end if;
+  if v_def like '%google_profile%' then return; end if;
+  insert into public.zella_migration_values (migration, key, value) values ('zella_google_profile_sign_in', 'oauth_states_provider_check', to_jsonb(v_def))
+    on conflict do nothing;
+  alter table public.oauth_states drop constraint oauth_states_provider_check;
+  if v_def like '%gmail%' then
+    alter table public.oauth_states add constraint oauth_states_provider_check check (provider in ('google', 'outlook', 'gmail', 'outlook_mail', 'google_profile'));
+  else
+    alter table public.oauth_states add constraint oauth_states_provider_check check (provider in ('google', 'outlook', 'google_profile'));
+  end if;
+end $$;
+
+do $$
+declare d text; n integer; a text; e text;
+  sig constant text := 'public.zella_oauth_state_issue(text,uuid,uuid,text,integer)';
+begin
+  d := pg_get_functiondef(sig::regprocedure);
+  if md5(d) in ('7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197') then return; end if;
+  if md5(d) = '26d8f9711f20f6cef0b889c5848cac16' then
+    a := $a$p_provider not in ('google', 'outlook')$a$; e := $w$p_provider not in ('google', 'outlook', 'google_profile')$w$;
+  else
+    a := $a$p_provider not in ('google', 'outlook', 'gmail', 'outlook_mail')$a$; e := $w$p_provider not in ('google', 'outlook', 'gmail', 'outlook_mail', 'google_profile')$w$;
+  end if;
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception 'VERSION_MISMATCH: % anchor found % times', sig, n; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_google_profile_sign_in', sig, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute replace(d, a, e);
+  if md5(pg_get_functiondef(sig::regprocedure)) not in ('7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197') then
+    raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', sig, md5(pg_get_functiondef(sig::regprocedure));
+  end if;
+end $$;
+comment on table public.oauth_states is 'Calendar, mailbox and Google profile sign ins started by calendar-connect, business-email and google-profile: single use, short lived, server only';
+
+-- ---------------------------------------------------------------- 2. connections and the location list
+create table if not exists public.google_profile_connections (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  google_subject_hash text not null check (google_subject_hash ~ '^[0-9a-f]{64}$'),
+  google_email text check (google_email is null or (length(google_email) <= 320 and google_email ~ '^[^@[:space:]]+@[^@[:space:]]+$')),
+  vault_secret_name text check (vault_secret_name is null or vault_secret_name ~ '^google_profile_[0-9a-f-]{36}$'),
+  scopes text check (scopes is null or length(scopes) <= 1000),
+  status text not null default 'connected' check (status in ('connected', 'needs_reconnect', 'disconnected')),
+  last_error text check (last_error is null or last_error in ('invalid_grant', 'unauthorized')),
+  connected_by uuid,
+  connected_at timestamptz not null default now(),
+  disconnected_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint google_profile_connections_one_per_business unique (business_id),
+  constraint google_profile_connections_business_id_key unique (business_id, id)
+);
+comment on table public.google_profile_connections is 'Zella Voice: Google profile sign-in v1 (sql/zella_google_profile_sign_in.sql)';
+alter table public.google_profile_connections enable row level security;
+revoke all on public.google_profile_connections from public, anon, authenticated;
+grant all on public.google_profile_connections to service_role;
+
+create table if not exists public.google_profile_candidates (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null,
+  connection_id uuid not null,
+  account_id text not null check (account_id ~ '^[0-9]{1,30}$'),
+  location_id text not null check (location_id ~ '^[0-9]{1,30}$'),
+  title text not null check (length(title) between 1 and 200),
+  address_line text check (address_line is null or length(address_line) <= 300),
+  google_verified boolean not null,
+  google_role text not null check (google_role in ('primary_owner', 'owner', 'manager', 'site_manager', 'other')),
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  constraint google_profile_candidates_connection_fkey foreign key (business_id, connection_id)
+    references public.google_profile_connections (business_id, id) on delete cascade,
+  constraint google_profile_candidates_one_location unique (connection_id, location_id)
+);
+comment on table public.google_profile_candidates is 'Zella Voice: Google profile sign-in v1 (sql/zella_google_profile_sign_in.sql)';
+create index if not exists google_profile_candidates_business_idx on public.google_profile_candidates (business_id, connection_id);
+alter table public.google_profile_candidates enable row level security;
+revoke all on public.google_profile_candidates from public, anon, authenticated;
+grant all on public.google_profile_candidates to service_role;
+-- the two-step sign-in policy every table with row security carries (sql/zella_mfa_policy_gap.sql); grants nothing itself
+do $$
+declare t text;
+begin
+  foreach t in array array['google_profile_connections', 'google_profile_candidates'] loop
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = 'zella_mfa_required') then
+      execute format('create policy zella_mfa_required on public.%I as restrictive for all to authenticated '
+                     'using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))', t);
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- 3. links and reviews
+alter table public.review_sources
+  add column if not exists verification text not null default 'unverified',
+  add column if not exists connection_id uuid,
+  add column if not exists verified_at timestamptz,
+  add column if not exists location_title text,
+  add column if not exists waiting_since timestamptz;
+alter table public.reviews add column if not exists google_location_id text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'review_sources_verification_check' and conrelid = 'public.review_sources'::regclass) then
+    alter table public.review_sources add constraint review_sources_verification_check check (verification in ('unverified', 'google_sign_in'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'review_sources_verified_connection_check' and conrelid = 'public.review_sources'::regclass) then
+    alter table public.review_sources add constraint review_sources_verified_connection_check check (verification <> 'google_sign_in' or connection_id is not null);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'review_sources_location_title_check' and conrelid = 'public.review_sources'::regclass) then
+    alter table public.review_sources add constraint review_sources_location_title_check check (location_title is null or length(location_title) <= 200);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'review_sources_connection_fkey' and conrelid = 'public.review_sources'::regclass) then
+    alter table public.review_sources add constraint review_sources_connection_fkey foreign key (business_id, connection_id)
+      references public.google_profile_connections (business_id, id) on delete set null (connection_id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reviews_google_location_id_check' and conrelid = 'public.reviews'::regclass) then
+    alter table public.reviews add constraint reviews_google_location_id_check check (google_location_id is null or google_location_id ~ '^[0-9]{1,30}$');
+  end if;
+end $$;
+create unique index if not exists review_sources_google_location_uq on public.review_sources (provider, location_id) where verification = 'google_sign_in';
+create index if not exists review_sources_connection_idx on public.review_sources (connection_id) where connection_id is not null;
+
+-- the location each Google review came from (existing ones: their business's link)
+update public.reviews r set google_location_id = s.location_id from public.review_sources s
+ where s.business_id = r.business_id and r.provider = 'google' and r.google_location_id is null;
+
+insert into public.platform_settings (key, value) values ('google_reply_wait_days', '7'::jsonb) on conflict (key) do nothing;
+
+-- ---------------------------------------------------------------- 4. new functions
+create or replace function public.zella_google_profile_mask_email(p_email text) returns text
+language sql immutable security definer set search_path = public as $fn$
+  select case when p_email is null or position('@' in p_email) < 2 then null
+              else left(p_email, 1) || '***@' || split_part(p_email, '@', 2) end
+$fn$;
+
+-- the business's active owner (D-90.1); server checks pass the person explicitly
+create or replace function public.zella_google_profile_owner_ok(p_user_id uuid, p_business_id uuid) returns boolean
+language sql stable security definer set search_path = public as $fn$
+  select p_user_id is not null and p_business_id is not null and exists (select 1 from public.business_members m
+    where m.business_id = p_business_id and m.user_id = p_user_id and m.status = 'active' and m.role = 'owner')
+$fn$;
+
+-- the location a business may use now: a verified link whose connection is connected; null otherwise
+create or replace function public.zella_google_profile_usable(p_business_id uuid) returns text
+language sql stable security definer set search_path = public as $fn$
+  select s.location_id from public.review_sources s
+    join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
+   where s.business_id = p_business_id and s.verification = 'google_sign_in'
+$fn$;
+
+create or replace function public.zella_google_profile_can_connect(p_business_id uuid) returns boolean
+language sql stable security definer set search_path = public as $fn$
+  select coalesce(auth.uid() is not null and public.zella_mfa_satisfied()
+    and public.zella_google_profile_owner_ok(auth.uid(), p_business_id)
+    and exists (select 1 from public.businesses b where b.id = p_business_id and b.suspended_at is null and b.cancelled_at is null), false)
+$fn$;
+
+-- server only (google-profile edge function, after zella_oauth_state_consume): store the token in Vault
+create or replace function public.zella_google_profile_connection_save(p_user_id uuid, p_business_id uuid, p_google_subject text,
+  p_google_email text, p_scopes text, p_refresh_token text) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare v_name text; v_secret uuid; v_id uuid; v_had boolean;
+begin
+  if not public.zella_google_profile_owner_ok(p_user_id, p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  if not exists (select 1 from public.businesses b where b.id = p_business_id and b.suspended_at is null and b.cancelled_at is null) then
+    raise exception 'BUSINESS_NOT_ACTIVE';
+  end if;
+  if coalesce(p_google_subject, '') !~ '^[A-Za-z0-9_.-]{1,255}$' or coalesce(length(p_refresh_token), 0) not between 10 and 4096
+     or (p_google_email is not null and (length(p_google_email) > 320 or p_google_email !~ '^[^@[:space:]]+@[^@[:space:]]+$')) then
+    raise exception 'BAD_REQUEST';
+  end if;
+  if not ('https://www.googleapis.com/auth/business.manage' = any (regexp_split_to_array(coalesce(p_scopes, ''), '[[:space:]]+'))) then
+    raise exception 'SCOPE_MISSING';
+  end if;
+  perform 1 from public.businesses where id = p_business_id for update;   -- one sign-in at a time per business
+  v_name := 'google_profile_' || p_business_id::text;
+  select id into v_secret from vault.secrets where name = v_name;
+  if v_secret is null then perform vault.create_secret(p_refresh_token, v_name, 'Google Business Profile refresh token');
+  else perform vault.update_secret(v_secret, p_refresh_token); end if;
+  v_had := exists (select 1 from public.google_profile_connections where business_id = p_business_id);
+  insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
+  values (p_business_id, encode(sha256(convert_to(p_google_subject, 'UTF8')), 'hex'), p_google_email, v_name, left(p_scopes, 1000), 'connected', p_user_id)
+  on conflict (business_id) do update set google_subject_hash = excluded.google_subject_hash, google_email = excluded.google_email,
+    vault_secret_name = excluded.vault_secret_name, scopes = excluded.scopes, status = 'connected', last_error = null,
+    connected_by = excluded.connected_by, connected_at = now(), disconnected_at = null, updated_at = now()
+  returning id into v_id;
+  -- every sign-in picks the profile again; until then approved replies wait (D-90.3)
+  update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
+         waiting_since = coalesce(waiting_since, now()), updated_at = now()
+   where business_id = p_business_id and verification = 'google_sign_in';
+  delete from public.google_profile_candidates where business_id = p_business_id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (p_business_id, p_user_id, 'google_profile.connected', 'google_profile_connection', v_id,
+          jsonb_build_object('google_email', public.zella_google_profile_mask_email(p_google_email), 'reconnect', v_had));
+  return jsonb_build_object('connection_id', v_id);
+end $fn$;
+
+-- the location list for the owner's page; the server (no signed-in person) may read it for the edge function's answer
+create or replace function public.zella_google_profile_candidates(p_business_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $fn$
+begin
+  if auth.uid() is not null then
+    if not public.zella_google_profile_owner_ok(auth.uid(), p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+    if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  elsif coalesce(auth.jwt() ->> 'role', '') in ('anon', 'authenticated') then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'address_line', x.address_line,
+                     'can_link', x.reason is null, 'reason', x.reason) order by x.title, x.id)
+    from (select c.id, c.title, c.address_line,
+                 case when not c.google_verified then 'not_verified'
+                      when c.google_role not in ('primary_owner', 'owner', 'manager') then 'google_role' end as reason
+            from public.google_profile_candidates c
+            join public.google_profile_connections k on k.business_id = c.business_id and k.id = c.connection_id and k.status = 'connected'
+           where c.business_id = p_business_id and c.expires_at > now()) x), '[]'::jsonb);
+end $fn$;
+
+-- server only: what Google listed for the owner's own token; bad items are dropped, at most 100, kept 30 minutes
+create or replace function public.zella_google_profile_candidates_save(p_user_id uuid, p_business_id uuid, p_items jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare v_conn uuid;
+begin
+  if not public.zella_google_profile_owner_ok(p_user_id, p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  select id into v_conn from public.google_profile_connections where business_id = p_business_id and status = 'connected';
+  if v_conn is null then raise exception 'NOT_CONNECTED'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' then raise exception 'BAD_REQUEST'; end if;
+  delete from public.google_profile_candidates where business_id = p_business_id;
+  insert into public.google_profile_candidates (business_id, connection_id, account_id, location_id, title, address_line, google_verified, google_role, expires_at)
+  select p_business_id, v_conn, e ->> 'account_id', e ->> 'location_id', trim(e ->> 'title'), nullif(left(trim(coalesce(e ->> 'address_line', '')), 300), ''),
+         (e ->> 'google_verified')::boolean,
+         case upper(coalesce(e ->> 'google_role', '')) when 'PRIMARY_OWNER' then 'primary_owner' when 'OWNER' then 'owner'
+              when 'MANAGER' then 'manager' when 'SITE_MANAGER' then 'site_manager' else 'other' end,
+         now() + interval '30 minutes'
+    from (select e from jsonb_array_elements(p_items) with ordinality as t(e, i) where jsonb_typeof(e) = 'object' order by i limit 100) x
+   where coalesce(e ->> 'account_id', '') ~ '^[0-9]{1,30}$' and coalesce(e ->> 'location_id', '') ~ '^[0-9]{1,30}$'
+     and length(trim(coalesce(e ->> 'title', ''))) between 1 and 200 and jsonb_typeof(e -> 'google_verified') = 'boolean'
+  on conflict (connection_id, location_id) do nothing;
+  return public.zella_google_profile_candidates(p_business_id);
+end $fn$;
+
+-- the owner picks one; answered (not raised) when the location is linked elsewhere so the audit row and alert stay
+create or replace function public.zella_google_profile_link(p_candidate_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare c public.google_profile_candidates; v_uid uuid := auth.uid(); v_conn public.google_profile_connections; v_other uuid; v_n integer;
+begin
+  select * into c from public.google_profile_candidates where id = p_candidate_id;
+  if v_uid is null or c.id is null or not public.zella_google_profile_owner_ok(v_uid, c.business_id) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  perform 1 from public.businesses b where b.id = c.business_id and b.suspended_at is null and b.cancelled_at is null for update;
+  if not found then raise exception 'BUSINESS_NOT_ACTIVE'; end if;
+  select * into v_conn from public.google_profile_connections where business_id = c.business_id;
+  if c.expires_at <= now() or v_conn.id is distinct from c.connection_id or v_conn.status <> 'connected' then raise exception 'CANDIDATE_EXPIRED'; end if;
+  if not c.google_verified then raise exception 'PROFILE_NOT_VERIFIED'; end if;
+  if c.google_role not in ('primary_owner', 'owner', 'manager') then raise exception 'GOOGLE_ROLE_NOT_ALLOWED'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_google_location:' || c.location_id, 0));
+  select business_id into v_other from public.review_sources
+   where provider = 'google' and location_id = c.location_id and verification = 'google_sign_in' and business_id <> c.business_id;
+  if v_other is not null then
+    perform public.zella_platform_alert('google_profile_linked_elsewhere', 'A Google profile is already linked to another business',
+      'Business ' || c.business_id || ' tried to link Google location ' || c.location_id || ', which business ' || v_other
+        || ' has linked. Check who owns it before changing either link.', 'warning', c.business_id, 'google_location:' || c.location_id,
+      jsonb_build_object('location_id', c.location_id, 'linked_business_id', v_other));
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+    values (c.business_id, v_uid, 'google_profile.link_refused', 'google_profile_connection', v_conn.id,
+            jsonb_build_object('reason', 'linked_elsewhere', 'location_id', c.location_id));
+    return jsonb_build_object('linked', false, 'code', 'LOCATION_LINKED_ELSEWHERE');
+  end if;
+  begin
+    insert into public.review_sources (business_id, provider, account_id, location_id, status, created_by, verification, connection_id,
+                                       verified_at, location_title, waiting_since, next_fetch_at)
+    values (c.business_id, 'google', c.account_id, c.location_id, 'active', v_uid, 'google_sign_in', v_conn.id, now(), c.title, null, now())
+    on conflict (business_id) do update set provider = 'google', account_id = excluded.account_id, location_id = excluded.location_id, status = 'active',
+      verification = 'google_sign_in', connection_id = excluded.connection_id, verified_at = now(), location_title = excluded.location_title,
+      waiting_since = null, last_error = null, consecutive_failures = 0, claimed_at = null, next_fetch_at = now(), updated_at = now();
+  exception when unique_violation then
+    raise exception 'LOCATION_LINKED_ELSEWHERE';
+  end;
+  -- replies approved for another profile never go to this one (D-90.3)
+  update public.reviews set status = 'failed', post_error = 'other_profile', updated_at = now()
+   where business_id = c.business_id and provider = 'google' and status = 'approved' and google_location_id is distinct from c.location_id;
+  get diagnostics v_n = row_count;
+  delete from public.google_profile_candidates where business_id = c.business_id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (c.business_id, v_uid, 'google_profile.linked', 'google_profile_connection', v_conn.id,
+          jsonb_build_object('account_id', c.account_id, 'location_id', c.location_id, 'title', c.title, 'google_role', c.google_role, 'not_posted', v_n));
+  return jsonb_build_object('linked', true, 'location_title', c.title, 'not_posted', v_n);
+end $fn$;
+
+-- server only: the owner disconnects; the token is handed back once so google-profile can revoke it at Google
+create or replace function public.zella_google_profile_disconnect(p_user_id uuid, p_business_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare v_conn public.google_profile_connections; v_token text;
+begin
+  if not public.zella_google_profile_owner_ok(p_user_id, p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  select * into v_conn from public.google_profile_connections where business_id = p_business_id for update;
+  if v_conn.id is null or v_conn.status = 'disconnected' then return jsonb_build_object('disconnected', true, 'token', null); end if;
+  if v_conn.vault_secret_name is not null then
+    select d.decrypted_secret into v_token from vault.decrypted_secrets d where d.name = v_conn.vault_secret_name limit 1;
+    delete from vault.secrets where name = v_conn.vault_secret_name;
+  end if;
+  update public.google_profile_connections set status = 'disconnected', disconnected_at = now(), vault_secret_name = null, last_error = null,
+         updated_at = now() where id = v_conn.id;
+  update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
+         waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
+  delete from public.google_profile_candidates where business_id = p_business_id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (p_business_id, p_user_id, 'google_profile.disconnected', 'google_profile_connection', v_conn.id,
+          jsonb_build_object('google_email', public.zella_google_profile_mask_email(v_conn.google_email)));
+  return jsonb_build_object('disconnected', true, 'token', v_token);
+end $fn$;
+
+-- server only: Google's answer to the revoke
+create or replace function public.zella_google_profile_revoke_result(p_business_id uuid, p_ok boolean) returns text
+language plpgsql security definer set search_path = public as $fn$
+begin
+  if p_business_id is null then raise exception 'BAD_REQUEST'; end if;
+  if not coalesce(p_ok, false) then
+    perform public.zella_platform_alert('google_profile_revoke_failed', 'Google did not confirm removing access',
+      'A business disconnected Google, and Google did not confirm the token was revoked. Zella Voice deleted its copy. Ask the owner to remove Zella Voice in their Google account settings.',
+      'warning', p_business_id, 'google_revoke:' || p_business_id, '{}'::jsonb);
+    insert into public.audit_logs (business_id, action, entity_type, new_data)
+    values (p_business_id, 'google_profile.revoke_failed', 'google_profile_connection', '{}'::jsonb);
+  end if;
+  return 'recorded';
+end $fn$;
+
+-- server only (n8n Review Replies): the token, only for a business whose fetch or post the worker holds right now
+create or replace function public.zella_google_profile_credentials(p_business_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $fn$
+declare v_name text; v_token text;
+begin
+  if not coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then raise exception 'NOT_ALLOWED'; end if;
+  select c.vault_secret_name into v_name from public.review_sources s
+    join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
+   where s.business_id = p_business_id and s.verification = 'google_sign_in' and s.status = 'active'
+     and ((s.claimed_at > now() - interval '10 minutes')
+          or exists (select 1 from public.reviews r where r.business_id = s.business_id and r.provider = 'google' and r.status = 'posting'
+                       and r.post_claimed_at > now() - interval '15 minutes' and r.google_location_id = s.location_id));
+  if v_name is not null then select d.decrypted_secret into v_token from vault.decrypted_secrets d where d.name = v_name limit 1; end if;
+  if v_token is null then raise exception 'NOT_ALLOWED'; end if;
+  return jsonb_build_object('refresh_token', v_token);
+end $fn$;
+
+-- server only: Google refused the token, or the profile is gone or no longer verified
+create or replace function public.zella_google_profile_refused(p_business_id uuid, p_reason text) returns text
+language plpgsql security definer set search_path = public as $fn$
+declare v_conn public.google_profile_connections;
+begin
+  if p_reason is null or p_reason not in ('invalid_grant', 'unauthorized', 'profile_missing', 'not_verified') then raise exception 'BAD_REQUEST'; end if;
+  select * into v_conn from public.google_profile_connections where business_id = p_business_id for update;
+  if v_conn.id is null then return 'no_connection'; end if;
+  if p_reason in ('invalid_grant', 'unauthorized') then
+    if v_conn.status <> 'connected' then return v_conn.status; end if;
+    update public.google_profile_connections set status = 'needs_reconnect', last_error = p_reason, updated_at = now() where id = v_conn.id;
+    update public.review_sources set claimed_at = null, waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
+    insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+    values (p_business_id, 'google_profile.token_refused', 'google_profile_connection', v_conn.id, jsonb_build_object('reason', p_reason));
+    begin
+      perform public.zella_notify_owners(p_business_id, 'google_profile_needs_reconnect', 'Connect Google again',
+        'Google stopped accepting Zella Voice''s sign-in for your Business Profile. Open Reviews and connect Google again. Approved replies wait until then.',
+        'warning', 'reviews');
+    exception when others then null; end;
+    return 'needs_reconnect';
+  end if;
+  update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
+         waiting_since = coalesce(waiting_since, now()), updated_at = now()
+   where business_id = p_business_id and verification = 'google_sign_in';
+  if not found then return 'not_linked'; end if;
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (p_business_id, 'google_profile.unlinked', 'google_profile_connection', v_conn.id, jsonb_build_object('reason', p_reason));
+  begin
+    perform public.zella_notify_owners(p_business_id, 'google_profile_unlinked', 'Choose your Google profile again',
+      'Google no longer lists your linked Business Profile as yours and verified. Open Reviews and connect Google again.', 'warning', 'reviews');
+  exception when others then null; end;
+  return 'unlinked';
+end $fn$;
+
+-- daily (zella_run_schedule_group('daily')): approved replies that can't post (D-90.3)
+create or replace function public.zella_google_profile_expire_waiting() returns integer
+language plpgsql security definer set search_path = public as $fn$
+declare v_days integer; v_other integer; v_old integer; b record;
+begin
+  v_days := (select case when jsonb_typeof(v) = 'number' then least(greatest((v #>> '{}')::numeric, 1), 90)::integer end
+               from (select public.zella_setting('google_reply_wait_days', '7'::jsonb) as v) x);
+  v_days := coalesce(v_days, 7);
+  create temporary table if not exists zella_gp_marked (business_id uuid, kind text) on commit drop;
+  -- another profile is linked and usable: the reply was for the old one
+  with m as (
+    update public.reviews r set status = 'failed', post_error = 'other_profile', updated_at = now()
+      from public.review_sources s join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
+     where s.business_id = r.business_id and s.verification = 'google_sign_in' and r.provider = 'google' and r.status = 'approved'
+       and r.google_location_id is distinct from s.location_id
+    returning r.business_id)
+  insert into zella_gp_marked select business_id, 'other_profile' from m;
+  get diagnostics v_other = row_count;
+  -- nothing usable for longer than the wait
+  with m as (
+    update public.reviews r set status = 'failed', post_error = 'google_disconnected', updated_at = now()
+     where r.provider = 'google' and r.status = 'approved' and public.zella_google_profile_usable(r.business_id) is null
+       and coalesce((select s.waiting_since from public.review_sources s where s.business_id = r.business_id), r.decided_at, r.updated_at)
+           <= now() - make_interval(days => v_days)
+    returning r.business_id)
+  insert into zella_gp_marked select business_id, 'google_disconnected' from m;
+  get diagnostics v_old = row_count;
+  for b in select business_id, count(*) as n from zella_gp_marked group by business_id loop
+    begin
+      perform public.zella_notify_owners(b.business_id, 'google_reply_not_posted', 'Replies not posted on Google',
+        b.n || case when b.n = 1 then ' approved reply was' else ' approved replies were' end
+          || ' not posted because Google was disconnected or a different profile was connected. Open Reviews to see them.', 'warning', 'reviews');
+    exception when others then null; end;
+  end loop;
+  delete from zella_gp_marked;
+  return v_other + v_old;
+end $fn$;
+
+-- the Reviews page: the connection and link, never a token (owner, admin, manager)
+create or replace function public.zella_google_profile_status(p_business_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $fn$
+declare c public.google_profile_connections; s public.review_sources;
+begin
+  if auth.uid() is null or not public.zella_can_manage(p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  select * into c from public.google_profile_connections where business_id = p_business_id;
+  select * into s from public.review_sources where business_id = p_business_id;
+  return jsonb_build_object(
+    'status', coalesce(c.status, 'not_connected'),
+    'google_email', public.zella_google_profile_mask_email(c.google_email),
+    'connected_at', c.connected_at, 'last_error', c.last_error,
+    'link', case when s.business_id is null then null else jsonb_build_object('title', s.location_title, 'verification', s.verification,
+              'verified_at', s.verified_at, 'waiting_since', s.waiting_since) end,
+    'waiting', (select count(*) from public.reviews r where r.business_id = p_business_id and r.provider = 'google' and r.status = 'approved'
+                  and r.google_location_id is distinct from public.zella_google_profile_usable(p_business_id)),
+    'can_connect', public.zella_google_profile_can_connect(p_business_id),
+    'live', coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false));
+end $fn$;
+
+-- the Zella Voice team, for a location linked to the wrong business (TEN-6): audited, with a reason
+create or replace function public.zella_admin_google_profile_unlink(p_business_id uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare v_loc text; v_reason text := trim(coalesce(p_reason, ''));
+begin
+  if auth.uid() is null or not public.zella_admin_can('integrations.manage') then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if length(v_reason) not between 3 and 500 then raise exception 'REASON_REQUIRED'; end if;
+  update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
+         waiting_since = coalesce(waiting_since, now()), updated_at = now()
+   where business_id = p_business_id and verification = 'google_sign_in'
+  returning location_id into v_loc;
+  if v_loc is null then return jsonb_build_object('unlinked', false); end if;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, old_data, new_data)
+  values (p_business_id, auth.uid(), 'google_profile.admin_unlinked', 'review_source', jsonb_build_object('location_id', v_loc),
+          jsonb_build_object('reason', v_reason));
+  begin
+    perform public.zella_notify_owners(p_business_id, 'google_profile_unlinked', 'Your Google profile was unlinked',
+      'The Zella Voice team unlinked your Google profile. Contact Zella Voice support for details, then connect Google again from Reviews.', 'warning', 'reviews');
+  exception when others then null; end;
+  return jsonb_build_object('unlinked', true);
+end $fn$;
+
+revoke all on function public.zella_google_profile_mask_email(text), public.zella_google_profile_owner_ok(uuid, uuid),
+  public.zella_google_profile_usable(uuid), public.zella_google_profile_can_connect(uuid),
+  public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text), public.zella_google_profile_candidates(uuid),
+  public.zella_google_profile_candidates_save(uuid, uuid, jsonb), public.zella_google_profile_link(uuid),
+  public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
+  public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text),
+  public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
+  public.zella_admin_google_profile_unlink(uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_candidates(uuid),
+  public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
+grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text), public.zella_google_profile_candidates(uuid),
+  public.zella_google_profile_candidates_save(uuid, uuid, jsonb), public.zella_google_profile_disconnect(uuid, uuid),
+  public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid),
+  public.zella_google_profile_refused(uuid, text), public.zella_google_profile_expire_waiting() to service_role;
+
+-- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
+do $m$
+declare r record; d text;
+begin
+  for r in select * from (values
+  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_claim_fetch(p_limit integer DEFAULT 10)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v jsonb;
+begin
+  if not coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then return '[]'::jsonb; end if;
+  -- only a link the owner verified by signing in to Google, with its connection still connected (D-87)
+  with c as (
+    update public.review_sources s set claimed_at = now()
+     where s.business_id in (select x.business_id from public.review_sources x join public.businesses b on b.id = x.business_id
+                              join public.google_profile_connections g on g.business_id = x.business_id and g.id = x.connection_id and g.status = 'connected'
+                              where x.status = 'active' and x.verification = 'google_sign_in' and x.next_fetch_at <= now()
+                                and (x.claimed_at is null or x.claimed_at < now() - interval '10 minutes')
+                                and b.suspended_at is null and b.cancelled_at is null
+                              order by x.next_fetch_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked)
+    returning s.business_id, s.account_id, s.location_id)
+  select coalesce(jsonb_agg(jsonb_build_object('business_id', business_id, 'account_id', account_id, 'location_id', location_id)), '[]'::jsonb) into v from c;
+  return v;
+end $function$
+$d$),
+  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', 'ea16f0befd94d9982e3ee57f47ae5d51', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_claim_posts(p_limit integer DEFAULT 10)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v jsonb;
+begin
+  if not coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then return '[]'::jsonb; end if;
+  -- a reply goes only to the verified, connected location its review came from (D-87, D-90.3)
+  with c as (
+    update public.reviews r set status = 'posting', post_claimed_at = now(), post_attempts = post_attempts + 1, updated_at = now()
+     where r.id in (select x.id from public.reviews x
+                     join public.review_sources s on s.business_id = x.business_id and s.status = 'active' and s.verification = 'google_sign_in'
+                                                  and s.location_id = x.google_location_id
+                     join public.google_profile_connections g on g.business_id = s.business_id and g.id = s.connection_id and g.status = 'connected'
+                     where x.provider = 'google' and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'))
+                     order by x.decided_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked)
+    returning r.id, r.business_id, r.external_id, r.reply)
+  select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply)), '[]'::jsonb) into v
+    from c join public.review_sources s on s.business_id = c.business_id;
+  return v;
+end $function$
+$d$),
+  ('public.zella_review_work_waiting()', '2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_work_waiting()
+ RETURNS integer
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select (case when coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then
+            (select count(*) from public.review_sources x
+               join public.google_profile_connections g on g.business_id = x.business_id and g.id = x.connection_id and g.status = 'connected'
+              where x.status = 'active' and x.verification = 'google_sign_in' and x.next_fetch_at <= now() and (x.claimed_at is null or x.claimed_at < now() - interval '10 minutes'))
+          + (select count(*) from public.reviews r
+               join public.review_sources s on s.business_id = r.business_id and s.status = 'active' and s.verification = 'google_sign_in' and s.location_id = r.google_location_id
+               join public.google_profile_connections g on g.business_id = s.business_id and g.id = s.connection_id and g.status = 'connected'
+              where r.provider = 'google' and ((r.status = 'approved' and r.post_attempts < 5) or (r.status = 'posting' and r.post_claimed_at < now() - interval '15 minutes')))
+          else 0 end
+        + case when coalesce(public.zella_setting('review_ai_live', 'false'::jsonb) = 'true'::jsonb, false) then
+            (select count(*) from public.reviews where status = 'drafted' and ai_status = 'pending' and ai_attempts < 3 and (ai_claimed_at is null or ai_claimed_at < now() - interval '10 minutes'))
+          else 0 end)::integer;
+$function$
+$d$),
+  ('public.zella_reviews_list(uuid,text)', 'e2786339cb0558569995b908ed0984e8', 'a2aeb2397fbdf18a06be5a34c411848a', $d$
+CREATE OR REPLACE FUNCTION public.zella_reviews_list(p_business_id uuid, p_status text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null or not public.zella_can_manage(p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  return jsonb_build_object(
+    'source', (select jsonb_build_object('provider', s.provider, 'account_id', s.account_id, 'location_id', s.location_id, 'status', s.status, 'last_fetched_at', s.last_fetched_at, 'last_error', s.last_error,
+                 'verification', s.verification, 'location_title', s.location_title, 'verified_at', s.verified_at)
+                 from public.review_sources s where s.business_id = p_business_id),
+    'live', coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false),
+    'ai_live', coalesce(public.zella_setting('review_ai_live', 'false'::jsonb) = 'true'::jsonb, false),
+    'counts', (select jsonb_build_object('to_reply', count(*) filter (where status = 'drafted'), 'total', count(*),
+                 'average', round(avg(rating)::numeric, 1)) from public.reviews where business_id = p_business_id),
+    'reviews', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'provider', r.provider, 'site', r.site, 'author_name', r.author_name, 'rating', r.rating,
+                   'body', r.body, 'reviewed_at', r.reviewed_at, 'status', r.status, 'draft', r.draft, 'draft_source', r.draft_source,
+                   'ai_status', r.ai_status, 'reply', r.reply, 'existing_reply', r.existing_reply, 'decided_at', r.decided_at, 'posted_at', r.posted_at,
+                   'post_error', r.post_error) order by (r.status = 'drafted') desc, r.reviewed_at desc)
+                  from (select * from public.reviews where business_id = p_business_id and (p_status is null or status = p_status)
+                         order by (status = 'drafted') desc, reviewed_at desc limit 200) r), '[]'::jsonb));
+end $function$
+$d$),
+  ('public.zella_review_decide(uuid,text,text)', '3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_decide(p_review_id uuid, p_action text, p_reply text DEFAULT NULL::text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare r public.reviews; v_reply text;
+begin
+  select * into r from public.reviews where id = p_review_id for update;
+  if r.id is null or auth.uid() is null or not public.zella_can_manage(r.business_id) then raise exception 'NOT_ALLOWED'; end if;
+  if p_action = 'approve' then
+    if r.status not in ('drafted', 'failed') then raise exception 'ALREADY_DECIDED'; end if;
+    v_reply := trim(regexp_replace(coalesce(p_reply, ''), '[\x01-\x09\x0B-\x1F\x7F]', '', 'g'));
+    if length(v_reply) < 2 or length(v_reply) > 4000 then raise exception 'REPLY_LENGTH'; end if;
+    if v_reply ~ '<[a-zA-Z/!]' then raise exception 'REPLY_TEXT'; end if;
+    update public.reviews set status = 'approved', reply = v_reply, decided_by = auth.uid(), decided_at = now(), post_error = null,
+           post_attempts = 0, updated_at = now() where id = r.id;
+    return case when r.provider = 'manual' then 'copy_and_post' when coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false)
+                 and exists (select 1 from public.review_sources s where s.business_id = r.business_id and s.status = 'active')
+                 and public.zella_google_profile_usable(r.business_id) = r.google_location_id then 'will_post' else 'waiting_for_google' end;
+  elsif p_action = 'skip' then
+    if r.status not in ('drafted', 'failed', 'approved') then raise exception 'ALREADY_DECIDED'; end if;
+    update public.reviews set status = 'skipped', decided_by = auth.uid(), decided_at = now(), updated_at = now() where id = r.id;
+    return 'skipped';
+  elsif p_action = 'reopen' then
+    if r.status not in ('skipped', 'approved', 'failed') then raise exception 'ALREADY_DECIDED'; end if;
+    update public.reviews set status = 'drafted', reply = null, decided_by = null, decided_at = null, updated_at = now() where id = r.id;
+    return 'reopened';
+  end if;
+  raise exception 'INVALID_ACTION';
+end $function$
+$d$),
+  ('public.zella_review_ingest(uuid,integer,jsonb)', '6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_ingest(p_business_id uuid, p_status_code integer, p_items jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare s public.review_sources; it jsonb; v_new integer := 0; v_seen integer := 0; v_rating integer; v_ext text; v_ins boolean;
+begin
+  select * into s from public.review_sources where business_id = p_business_id for update;
+  if s.business_id is null then return jsonb_build_object('ok', false, 'reason', 'no_source'); end if;
+  -- only a verified, connected link brings reviews in (D-87)
+  if public.zella_google_profile_usable(p_business_id) is distinct from s.location_id then
+    update public.review_sources set claimed_at = null, updated_at = now() where business_id = p_business_id;
+    return jsonb_build_object('ok', false, 'reason', 'not_verified');
+  end if;
+  if coalesce(p_status_code, 0) not between 200 and 299 or jsonb_typeof(p_items) <> 'array' then
+    update public.review_sources set claimed_at = null, consecutive_failures = consecutive_failures + 1,
+           last_error = left('Google answered ' || coalesce(p_status_code::text, 'nothing'), 200),
+           status = case when consecutive_failures + 1 >= 5 then 'error' else status end,
+           next_fetch_at = now() + least(interval '6 hours', interval '15 minutes' * power(2, least(consecutive_failures, 4))), updated_at = now()
+     where business_id = p_business_id;
+    if s.consecutive_failures + 1 = 5 then
+      begin
+        perform public.zella_notify_owners(p_business_id, 'reviews_disconnected', 'Google reviews stopped syncing',
+          'Zella Voice could not read your Google reviews 5 times in a row. Open Reviews and connect Google again if it asks you to.', 'warning', 'reviews');
+      exception when others then null; end;
+    end if;
+    return jsonb_build_object('ok', false, 'reason', 'fetch_failed');
+  end if;
+  for it in select * from jsonb_array_elements(p_items) limit 200 loop
+    v_ext := left(nullif(trim(coalesce(it ->> 'external_id', '')), ''), 300);
+    v_rating := case when (it ->> 'rating') ~ '^[1-5]$' then (it ->> 'rating')::integer end;
+    continue when v_ext is null or v_rating is null;
+    v_seen := v_seen + 1;
+    insert into public.reviews (business_id, provider, external_id, site, author_name, rating, body, reviewed_at, existing_reply, status, google_location_id)
+    values (p_business_id, 'google', v_ext, 'Google', nullif(left(trim(coalesce(it ->> 'author_name', '')), 120), ''), v_rating,
+            nullif(left(trim(coalesce(it ->> 'body', '')), 5000), ''),
+            coalesce(case when (it ->> 'reviewed_at') ~ '^\d{4}-\d{2}-\d{2}T' then (it ->> 'reviewed_at')::timestamptz end, now()),
+            nullif(left(trim(coalesce(it ->> 'existing_reply', '')), 4096), ''),
+            case when nullif(trim(coalesce(it ->> 'existing_reply', '')), '') is not null then 'replied_elsewhere' else 'drafted' end,
+            s.location_id)
+    on conflict (business_id, provider, external_id) do update
+       set body = excluded.body, rating = excluded.rating, author_name = excluded.author_name, existing_reply = excluded.existing_reply,
+           status = case when excluded.existing_reply is not null and public.reviews.status in ('drafted', 'failed') then 'replied_elsewhere' else public.reviews.status end,
+           updated_at = now()
+     where public.reviews.body is distinct from excluded.body or public.reviews.rating is distinct from excluded.rating
+        or public.reviews.existing_reply is distinct from excluded.existing_reply
+    returning (xmax = 0) into v_ins;
+    if coalesce(v_ins, false) then v_new := v_new + 1; end if;
+    v_ins := null;
+  end loop;
+  update public.review_sources set claimed_at = null, consecutive_failures = 0, last_error = null, status = 'active', last_fetched_at = now(),
+         next_fetch_at = now() + interval '6 hours', updated_at = now() where business_id = p_business_id;
+  return jsonb_build_object('ok', true, 'seen', v_seen, 'new', v_new);
+end $function$
+$d$),
+  ('public.zella_review_source_save(uuid,text,text,boolean)', '66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_source_save(p_business_id uuid, p_account_id text, p_location_id text, p_active boolean)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  -- typed Google numbers are no longer accepted: the owner links a profile by signing in to Google (D-87)
+  raise exception 'USE_GOOGLE_SIGN_IN';
+end $function$
+$d$)
+  ) t(sig, base, mine, def) loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    if md5(d) = r.mine then continue; end if;
+    if md5(d) <> r.base then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_google_profile_sign_in', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute r.def;
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine then
+      raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
+    end if;
+  end loop;
+end $m$;
+revoke execute on function public.zella_review_source_save(uuid, text, text, boolean) from authenticated;
+
+-- ---------------------------------------------------------------- 6. the daily job (ARC-5)
+do $$
+declare r record; d text; n integer;
+begin
+  for r in select * from (values
+    ('public.zella_run_scheduled_job(text)', 'd18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a',
+     $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due', $a$,
+     $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting', $e$),
+    ('public.zella_run_schedule_group(text)', 'da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9',
+     $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due']$a$,
+     $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting']$e$)) t(sig, base, mine, anchor, entry) loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    if md5(d) = r.mine then continue; end if;
+    if md5(d) <> r.base then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
+    n := (length(d) - length(replace(d, r.anchor, ''))) / length(r.anchor);
+    if n <> 1 then raise exception 'VERSION_MISMATCH: % anchor found % times', r.sig, n; end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_google_profile_sign_in', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute replace(d, r.anchor, r.entry);
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine then
+      raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- 7. old typed-in links: unverified and inert, owners told once
+do $$
+declare s record;
+begin
+  for s in select x.business_id, x.location_id from public.review_sources x
+            where x.verification = 'unverified' and x.connection_id is null
+              and not exists (select 1 from public.google_profile_connections c where c.business_id = x.business_id)
+              and not exists (select 1 from public.audit_logs a where a.business_id = x.business_id and a.action = 'google_profile.legacy_unverified') loop
+    update public.review_sources set waiting_since = coalesce(waiting_since, now()), claimed_at = null where business_id = s.business_id;
+    insert into public.audit_logs (business_id, action, entity_type, new_data)
+    values (s.business_id, 'google_profile.legacy_unverified', 'review_source', jsonb_build_object('location_id', s.location_id));
+    begin
+      perform public.zella_notify_owners(s.business_id, 'google_profile_unverified', 'Confirm your Google profile',
+        'Zella Voice now links a Google profile only after its owner signs in to Google. Open Reviews and connect Google to keep receiving reviews.',
+        'warning', 'reviews');
+    exception when others then null; end;
+  end loop;
+end $$;
+
+commit;
