@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_callback_scheduling_edit.sql on an isolated copy of production's schema (never production): the test fails
+# sql/zella_callback_scheduling_edit.sql on an isolated copy of production's schema before it (never production): the test fails
 # without the file and passes with it (applied twice); the rollback (twice) restores both functions and their grants
 # and production's structure exactly; both files refuse a function that drifted (VERSION_MISMATCH); the file applies
 # again after the rollback. The role and business cases are tests/security/callback_scheduling_test.sql.
@@ -8,7 +8,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_callback_edit_$$
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB"
+# the state just before this file: production now while it is not in sql/MANIFEST, and the state before it once it
+# is listed there after rollout, so the before, apply and rollback checks keep testing the change
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_callback_scheduling_edit
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_callback_scheduling_edit.sql"; RB="$REPO/sql/rollback/zella_callback_scheduling_edit_rollback.sql"
 T="$REPO/tests/security/callback_scheduling_test.sql"
