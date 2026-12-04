@@ -60,6 +60,7 @@ export function emptySetup() {
     onboardingStatus: "started",
     savedSteps: {},
     savedStepsFrom: null,
+    liveSyncPending: {},
   };
 }
 
@@ -212,6 +213,8 @@ export function fromServer(data, industries = []) {
   setup.savedSteps = setupData.saved_steps && typeof setupData.saved_steps === "object" ? setupData.saved_steps : {};
   // the ladder before the first marker (an older draft keeps what it says was saved)
   setup.savedStepsFrom = typeof setupData.saved_steps_from === "string" ? setupData.saved_steps_from : null;
+  // steps whose live receptionist update isn't confirmed yet (zella_setup_live_sync clears them once it reaches it)
+  setup.liveSyncPending = setupData.live_sync_pending && typeof setupData.live_sync_pending === "object" ? setupData.live_sync_pending : {};
   return setup;
 }
 

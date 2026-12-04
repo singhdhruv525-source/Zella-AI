@@ -2061,7 +2061,12 @@ there is no signed in user. The automation definitions are built in the edge and
 unchanged; one whose business went past the draft stage is refused (CREATION_KEY_USED). After the save commits,
 `zella_setup_live_sync` (server only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`,
 `zella_setup_fallback_patch`) and the language to the live receptionist; its problems are a warning, never a failed save.
-Prerequisites and deploy order: SCHEMA_STATUS.md.
+Owner decisions of 4 Dec 2026: the Phone save writes its spam settings in the same transaction and only then records
+the Phone marker (a spam save alone records it only once the Phone choices are saved), so a reopened draft never skips
+an unapplied spam setting; the owner, Phone and receptionist saves mark their step in `setup_data.live_sync_pending`,
+which a live sync with no warning clears, and the wizard says "Saved. The receptionist update isn't confirmed yet." while
+one is pending; the card on the Businesses list and the wizard reopen a draft at the same step (`savedResume`, read for
+the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_STATUS.md.
 
 ---
 

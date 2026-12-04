@@ -16,8 +16,9 @@ import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, chosenStage, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
-  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote,
+  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote, withResume,
 } from "./businessList";
+import { setupDone } from "./ownerFormat.js";
 import "./BusinessesPage.css";
 import { usePilotLocations } from "./business/locationsApi";
 import { deskLocations } from "./business/locations.js";
@@ -89,6 +90,17 @@ export function useBusinessList({ active, authorized, search }) {
       setList({ ...next, filtered: hasFilters(q, f), key });
       setError("");
       setLoadedAt(new Date());
+      // each draft's card names the step the wizard opens (owner decision, 4 Dec 2026): what the server saved, for this
+      // page's drafts in one read. Until it answers, or if it can't (an older server), the status ladder's guess stays.
+      const drafts = next.rows.filter((r) => !setupDone(r.onboarding_status) && !r.cancelled_at).map((r) => r.id);
+      if (drafts.length) {
+        rpc("zella_admin_setup_resume", { p_ids: drafts })
+          .then((answers) => {
+            if (mine !== epoch.current || req !== request.current) return;
+            setList((l) => (l && l.key === key ? { ...l, rows: withResume(l.rows, answers) } : l));
+          })
+          .catch((e) => console.error("Setup steps didn't load:", e));
+      }
     } catch (err) {
       if (mine !== epoch.current || req !== request.current) return;
       console.error("Businesses loading failed:", err);
@@ -347,7 +359,7 @@ function footerText({ list, loading, loadedAt, filtered, stats, stale }) {
 // One business in the desk's list: its industry badge, name, industry, its top problem, and its stage. chosen: shown in
 // the preview (aria-current); on a narrower screen choosing it opens the business.
 function DeskRow({ b, loc, chosen, onChoose }) {
-  const stage = stageCell(b);
+  const stage = stageCell(b, b.resume);
   const problems = problemSummary(b.problems);
   const top = problems.count ? (b.problems?.items?.[0]?.title ?? problems.label) : null;
   return (
@@ -357,6 +369,7 @@ function DeskRow({ b, loc, chosen, onChoose }) {
         <span className="sp-brow-text">
           <b>{b.name}</b>
           <small>{b.industry_name ?? "No industry"}{loc ? `, ${loc.countText}` : ""}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
+          {stage.note && <small className="sp-brow-next">{stage.note}</small>}
           {top && <small className="sp-brow-problem">{top}</small>}
         </span>
         {b.stage === "live" && !b.cancelling && loc?.notLive ? <Pill tone="warning">{loc.statusText}</Pill>

@@ -237,6 +237,12 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
+  reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
+  them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
+  records the Phone marker; `setup_data.live_sync_pending` keeps a step open until the live sync confirms it, and the
+  wizard header says so; the greeting rollback's undo row records `restored` and `skipped`, and none is written when
+  nothing was restored. Not changed: the Overview page's "Setups in progress" still names the step from the status.
 - **Setup saves are server only (owner decision, 3 Dec 2026, after a security review of PR #167):** no service role
   elevation inside a save. The saves are granted to the service role only; the edge checks the admin (session,
   businesses.manage, two step sign in) and passes their id as `p_actor`, which each save re-checks. Inner audit rows

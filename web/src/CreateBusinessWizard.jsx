@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, hasUnsavedChanges, planSettled, resumeKey, sameStep, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, hasUnsavedChanges, planSettled, sameStep, savedResume, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -30,7 +30,7 @@ import LocationsStep from "./wizard/LocationsStep";
 import { api as locationsApi } from "./business/locationsApi";
 import { showLocations } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
-import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
+import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
@@ -201,13 +201,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // not done, in the journey order, from what the server says was saved (setup_data.saved_steps). That last one also
   // needs the saved-plan check's answer, so it waits for it (planSettled): a fully saved draft opens at Review, not Plan.
   const [opening, setOpening] = useState(null);   // the loaded draft until its step is chosen
+  // The step setup reopens at, from what the server saved only: the Businesses card names the same one (savedResume,
+  // owner decision 4 Dec 2026). The rail and Review still show each step's own data checks.
+  const resumeOf = (s) => savedResume(STEPS, { status: s.onboardingStatus, savedSteps: s.savedSteps, savedFrom: s.savedStepsFrom, pending: s.liveSyncPending,
+    planSaved: planStatus?.state === "ok" && Boolean(planStatus.saved) });
   useEffect(() => {
     const next = opening;
     if (!next) return;
     const finished = ["testing", "ready", "active"].includes(next.onboardingStatus);
     if (STEP[startStep] === undefined && !finished && !planSettled(planStatus)) return;
     setOpening(null);
-    setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeKey(STEPS, progressOf(next))]) ?? 0);
+    setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeOf(next)]) ?? 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening, planStatus]);
 
@@ -257,12 +261,6 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const industry = industries.find((i) => i.id === setup.business.industryId);
   const config = onboardingFor(industry?.slug);
   const docsReady = docsReadyOf(setup);
-  // Each step's state from saved data (wizardProgress.js stepProgress): the rail, Review and where a draft reopens.
-  function progressOf(s, plan = planStatus) {
-    const cfg = onboardingFor(industries.find((i) => i.id === s.business.industryId)?.slug);
-    return stepProgress(STEPS, reviewRows({ ...s, planStatus: plan }, industries, cfg, docsReadyOf(s)).rows, s.onboardingStatus, savedKeys, s.savedSteps, s.savedStepsFrom);
-  }
-
   function validate() {
     const key = STEPS[step].key;
     if (key === "business") {
@@ -335,6 +333,19 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     return answer;
   };
 
+  // A save whose live receptionist update wasn't confirmed (liveSyncWarning) stays pending, so reopening comes back to
+  // its step; one whose update was confirmed clears it. The server keeps the same (setup_data.live_sync_pending).
+  function notePending(key, answer) {
+    const update = (s) => {
+      if (!s) return s;
+      const pending = { ...(s.liveSyncPending ?? {}) };
+      if (answer?.liveSyncWarning) pending[key] = new Date().toISOString(); else delete pending[key];
+      return { ...s, liveSyncPending: pending };
+    };
+    setSetup(update);
+    setSaved(update);
+  }
+
   async function saveCurrentStep() {
     const key = STEPS[step].key;
     // Add ons save from their own step (setup_save_addons); Locations adds each new location (zella_location_add)
@@ -403,7 +414,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       // the voice goes only when it differs from what this screen last saved, so a stale screen never puts back an
       // older voice over one chosen since (an explicit change, back to the default too, is always sent)
       const voiceChanged = voiceId !== (saved?.receptionist?.voiceId ?? "");
-      await write("setup_save_receptionist", {
+      notePending("receptionist", await write("setup_save_receptionist", {
         businessId,
         receptionist: {
           ...rest,
@@ -411,13 +422,13 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           faqs: r.faqs.filter((f) => f.question.trim() && f.answer.trim()),
           restrictions: r.restrictions.split("\n").map((line) => line.trim()).filter(Boolean),
         },
-      });
+      }));
       return;
     }
 
     if (key === "integrations") {
-      await write("setup_save_integrations", { businessId, integrations: setup.integrations });
-      if (setup.spamAvailable) await write("setup_save_spam", { businessId, spam: setup.spam });
+      // one Phone save: the choices and the spam settings together, so the step is never marked saved without its spam
+      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, ...(setup.spamAvailable ? { spam: setup.spam } : {}) }));
       return;
     }
 
@@ -596,8 +607,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
-  const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : savedWords(savedAt, now);
-  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeKey(STEPS, progress)]]?.label);
+  const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : liveUpdateWords(persisted.liveSyncPending) || savedWords(savedAt, now);
+  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted)]]?.label);
   const call = callPreview({
     greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
     servicesWord: termFor(terminology, "services"),

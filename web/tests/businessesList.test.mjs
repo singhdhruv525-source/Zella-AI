@@ -8,7 +8,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { STAGE_LABELS, businessState, stageLabel } from "../src/ownerFormat.js";
 import { RESUME_AT, WIZARD_STEPS, resumeStep } from "../src/wizardProgress.js";
 import {
-  EMPTY_FILTERS, hasFilters, isUnknownAction, formatRelative, lastCallLabel, legacyList, planCell, shortDate, stageCell, listRequest, ownerCell, planLabel, problemSummary,
+  EMPTY_FILTERS, withResume, hasFilters, isUnknownAction, formatRelative, lastCallLabel, legacyList, planCell, shortDate, stageCell, listRequest, ownerCell, planLabel, problemSummary,
   legacyFilters, legacyIgnores, readList, rowActions, subscriptionLabel, unavailableNote,
 } from "../src/businessList.js";
 
@@ -278,4 +278,21 @@ test("the list asks the database first, and businesses_list only when the functi
   assert.ok(b > a, "businesses_list comes after it");
   assert.match(page.slice(a, b), /functionMissing\(err\)/);
   assert.match(page, /noFunction\.current = true/);
+});
+
+test("the card names the step the wizard opens: the resume read through savedResume (owner decision, 4 Dec 2026)", () => {
+  const draft = { onboarding_status: "communications_setup" };
+  const resume = { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false };
+  assert.deepEqual(stageCell(draft, resume), { label: "Draft", tone: "warning", note: "Next: Hours and services" });
+  assert.equal(stageCell(draft, { ...resume, liveSyncPending: { receptionist: "t" } }).note, "Next: AI receptionist");
+  assert.equal(stageCell(draft).note, "Next: AI receptionist", "before the resume read answers: the status ladder's guess");
+});
+
+test("the list asks the resume read for its page's drafts and gives each card its answer; a failure keeps the status guess", () => {
+  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
+  assert.match(page, /const drafts = next\.rows\.filter\(\(r\) => !setupDone\(r\.onboarding_status\) && !r\.cancelled_at\)\.map\(\(r\) => r\.id\);/);
+  assert.match(page, /rpc\("zella_admin_setup_resume", \{ p_ids: drafts \}\)/);
+  assert.match(page, /const stage = stageCell\(b, b\.resume\);/);
+  assert.match(page, /\{stage\.note && <small className="sp-brow-next">\{stage\.note\}<\/small>\}/, "the card shows the step the wizard opens");
+  assert.equal(withResume([{ id: "a" }, { id: "b" }], [{ id: "a", status: "ai_setup" }]).map((r) => r.resume?.status ?? null).join(","), "ai_setup,");
 });

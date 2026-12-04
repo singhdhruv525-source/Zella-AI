@@ -13,6 +13,10 @@
 -- goes into the audit row. Each answers what the edge function answered before (BE-8). Refusals (DB-12): NOT_ALLOWED,
 -- NOT_FOUND, INDUSTRY_NOT_FOUND, CREATION_KEY_USED, INDUSTRY_LOCKED, INVITE_EMAIL_LOCKED, INVITE_ELSEWHERE, NO_RECEPTIONIST,
 -- PLAN_LANGUAGES (detail: the plan), VOICE_REFUSED (detail: the reason), INVALID_INPUT.
+-- The Phone save writes its spam settings in the same transaction when the request carries them, and only then records
+-- the Phone marker; a spam save alone records it only once the Phone choices are saved (owner decision, 4 Dec 2026).
+-- The owner, Phone and receptionist saves mark their step in setup_data.live_sync_pending; a live sync with no warning
+-- clears it, so a reopened draft goes back to a step whose live receptionist update isn't confirmed.
 -- After a save commits, the edge function calls zella_setup_live_sync(p_business_id) (server only): the transfer and
 -- fallback numbers (zella_setup_transfer_patch, zella_setup_fallback_patch: the only copy of that rule, moved here from
 -- setup_sync.ts) and the language reach the live receptionist. Its problems are answered as warnings, never errors, so
@@ -48,19 +52,20 @@ begin;
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_setup_save_authorize(uuid)": "98adef2a844c88a9d3b294312d7f7955",
+  "public.zella_setup_spam_write(uuid,jsonb,uuid)": "7e86bab18754dde5373039ffbf2a6a44",
   "public.zella_setup_save_mark(uuid,text,text)": "6ce34de12a5836927e2a1d9dd9c2360a",
-  "public.zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb)": "64f49e922747ecb53cab40b82c5f0937",
+  "public.zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb,text)": "cdc3252134929807546440dd50b204e8",
   "public.zella_setup_transfer_patch(text,text,text,text,text,text)": "04ec98a1e93a5708b48391ce48ad5476",
   "public.zella_setup_fallback_patch(text,text,text)": "5b7823a0df14c266d629f332b632a488",
   "public.zella_setup_automation_status(text,boolean,text,text,boolean,timestamp with time zone,timestamp with time zone,boolean)": "65c67f532bb7221f9343f9bc6a66ab01",
-  "public.zella_setup_live_sync(uuid)": "f8e2be04513879fdccc763f4b2291e59",
+  "public.zella_setup_live_sync(uuid)": "2f7a10c831d5b6b22d8354b10d633397",
   "public.zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)": "162976162241982e0547847de1e3f988",
-  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "8136623f895eeddb37c9869b532f2dbf",
+  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "0dba5b7832e76b72188726b96b2efdd7",
   "public.zella_setup_save_operations(uuid,uuid,jsonb,jsonb)": "e45c1bba3ccbbe1776b94e8d72c39a92",
   "public.zella_setup_save_team(uuid,uuid,jsonb,jsonb)": "b7e3e6d7f60cacf2a0485c1feea3eb77",
-  "public.zella_setup_save_receptionist(uuid,uuid,jsonb,jsonb)": "23d5ab43b9928dd7c81412cc4cc12c7f",
-  "public.zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)": "ebffe00d08fda3016f3655b5364c0ea4",
-  "public.zella_setup_save_spam(uuid,uuid,jsonb,jsonb)": "c0c1c2308b0c30c70ecf7cfe7f64a303",
+  "public.zella_setup_save_receptionist(uuid,uuid,jsonb,jsonb)": "229ea87210bc4f55d7db7eadd643b18c",
+  "public.zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)": "99103f12ec29da75ed41ee571f543854",
+  "public.zella_setup_save_spam(uuid,uuid,jsonb,jsonb)": "563ebaea6ca396ec1a832cc3ebaf6bff",
   "public.zella_setup_save_automations(uuid,uuid,jsonb,jsonb)": "34a812614a62d8b42f375dc23a498ec5",
   "public.zella_setup_save_terminology(uuid,uuid,jsonb,jsonb)": "76c008ab2dadbed361d7530b1f2b1586"
 }';
@@ -132,13 +137,23 @@ begin
 end $$;
 
 -- The end of every save, in its transaction: the ladder (p_ladder, null to leave it), the marker, the audit row.
+-- p_step null: no marker (the Phone choices saved without their spam settings). p_pending: the step whose live
+-- receptionist update is now pending (setup_data.live_sync_pending), until zella_setup_live_sync reaches it.
 create or replace function public.zella_setup_save_done(p_business_id uuid, p_step text, p_before text, p_ladder text,
-  p_actor uuid, p_action text, p_audit jsonb, p_context jsonb) returns void
+  p_actor uuid, p_action text, p_audit jsonb, p_context jsonb, p_pending text default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_ip inet;
 begin
   if p_ladder is not null then perform public.zella_advance_onboarding(p_business_id, p_ladder); end if;
-  perform public.zella_setup_save_mark(p_business_id, p_step, p_before);
+  if p_step is not null then perform public.zella_setup_save_mark(p_business_id, p_step, p_before); end if;
+  if p_pending is not null then
+    update public.businesses b
+       set setup_data = coalesce(b.setup_data, '{}'::jsonb) || jsonb_build_object('live_sync_pending',
+             (case when jsonb_typeof(b.setup_data -> 'live_sync_pending') = 'object' then b.setup_data -> 'live_sync_pending' else '{}'::jsonb end)
+             || jsonb_build_object(p_pending, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))),
+           updated_at = now()
+     where b.id = p_business_id;
+  end if;
   begin v_ip := nullif(p_context ->> 'ip', '')::inet; exception when others then v_ip := null; end;
   -- the IP and user agent come from the edge function's request: stored, and marked as reported by the client
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, ip_address, user_agent)
@@ -232,6 +247,11 @@ begin
       if v_lang ->> 'ok' = 'false' then v_warn := v_warn || ('language: ' || coalesce(v_lang ->> 'reason', 'refused')); end if;
     exception when others then v_warn := v_warn || ('language: ' || sqlerrm);
     end;
+  end if;
+  -- the live receptionist has everything saved: nothing is pending any more (a warning leaves it pending)
+  if cardinality(v_warn) = 0 then
+    update public.businesses set setup_data = setup_data - 'live_sync_pending', updated_at = now()
+     where id = p_business_id and setup_data ? 'live_sync_pending';
   end if;
   return jsonb_build_object('warnings', to_jsonb(v_warn));
 end $$;
@@ -351,7 +371,7 @@ begin
   perform public.zella_setup_save_done(p_business_id, 'owner', b.onboarding_status, 'owner_setup', v_actor, 'owner.saved',
     jsonb_build_object('entity_type', 'business_invitation',
       'old_data', jsonb_build_object('email', public.zella_admin_mask(v_inv.email), 'invitation_status', v_inv.status),
-      'new_data', jsonb_build_object('name', v_name, 'email', public.zella_admin_mask(v_email), 'email_changed', v_inv.email is distinct from v_email)), p_context);
+      'new_data', jsonb_build_object('name', v_name, 'email', public.zella_admin_mask(v_email), 'email_changed', v_inv.email is distinct from v_email)), p_context, 'owner');
   return jsonb_build_object('businessId', p_business_id);
 end $$;
 
@@ -516,7 +536,7 @@ begin
       'new_data', jsonb_build_object(
         'services', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'services') = 'array' then v_kb -> 'services' end), 0),
         'faqs', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'faqs') = 'array' then v_kb -> 'faqs' end), 0),
-        'personality', (select personality from public.ai_agent_configs where agent_id = v_agent), 'config_hash', v_hash_after)), p_context);
+        'personality', (select personality from public.ai_agent_configs where agent_id = v_agent), 'config_hash', v_hash_after)), p_context, 'receptionist');
   return jsonb_build_object('businessId', p_business_id,
     'services', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'services') = 'array' then v_kb -> 'services' end), 0),
     'faqs', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'faqs') = 'array' then v_kb -> 'faqs' end), 0),
@@ -527,7 +547,7 @@ end $$;
 -- { phone_mode, calendar, email, lead_sources } as the request gave them.
 create or replace function public.zella_setup_save_integrations(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_prior jsonb;
+declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_prior jsonb; v_spam jsonb; v_ip inet;
 begin
   if jsonb_typeof(p_input -> 'choices') is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
   select * into b from public.businesses where id = p_business_id for update;
@@ -535,37 +555,60 @@ begin
   v_prior := case when jsonb_typeof(b.setup_data -> 'integrations') = 'object' then b.setup_data -> 'integrations' else '{}'::jsonb end;
   update public.businesses set setup_data = coalesce(setup_data, '{}'::jsonb) || jsonb_build_object('integrations', p_input -> 'choices'), updated_at = now()
    where id = p_business_id;
-  perform public.zella_setup_save_done(p_business_id, 'integrations', b.onboarding_status, 'communications_setup', v_actor, 'integrations.preferences_updated',
+  -- its spam settings in the same transaction, when the request carries them: then the Phone step is complete (owner
+  -- decision, 4 Dec 2026); without them it gets no marker, and the spam save records it once it has run
+  if jsonb_typeof(p_input -> 'spam') = 'object' then
+    v_spam := public.zella_setup_spam_write(p_business_id, p_input -> 'spam', v_actor);
+    begin v_ip := nullif(p_context ->> 'ip', '')::inet; exception when others then v_ip := null; end;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data, ip_address, user_agent)
+    values (p_business_id, v_actor, 'spam.settings_updated', 'business', p_business_id,
+            v_spam || case when v_ip is not null or nullif(p_context ->> 'user_agent', '') is not null
+                           then jsonb_build_object('client_reported', jsonb_build_array('ip_address', 'user_agent')) else '{}'::jsonb end,
+            v_ip, left(nullif(p_context ->> 'user_agent', ''), 300));
+  end if;
+  perform public.zella_setup_save_done(p_business_id, case when v_spam is not null then 'integrations' end, b.onboarding_status, 'communications_setup', v_actor, 'integrations.preferences_updated',
     jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id,
       'old_data', jsonb_build_object('phone_mode', v_prior #> '{phone,mode}', 'calendar', v_prior -> 'calendar', 'email', v_prior -> 'email', 'lead_sources', v_prior -> 'lead_sources'),
       'new_data', (select jsonb_build_object('phone_mode', i #> '{phone,mode}', 'calendar', i -> 'calendar', 'email', i -> 'email', 'lead_sources', i -> 'lead_sources')
-                   from (select setup_data -> 'integrations' as i from public.businesses where id = p_business_id) x)), p_context);
+                   from (select setup_data -> 'integrations' as i from public.businesses where id = p_business_id) x)), p_context, 'integrations');
   return jsonb_build_object('businessId', p_business_id);
 end $$;
 
 -- Spam protection. p_input: the settings, clamped by the edge function to the table's own limits (one row per business).
-create or replace function public.zella_setup_save_spam(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+-- The spam settings row of a business (one per business), written for p_actor; answers the settings as saved, under the
+-- keys p_input gave. Used by the Phone save and the spam save, inside their transactions.
+create or replace function public.zella_setup_spam_write(p_business_id uuid, p_input jsonb, p_actor uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; s public.spam_settings; v_settings jsonb;
+declare s public.spam_settings; v_settings jsonb;
 begin
   if jsonb_typeof(p_input) is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
-  select * into b from public.businesses where id = p_business_id for update;
-  if not found then raise exception 'NOT_FOUND'; end if;
-  s := jsonb_populate_record(null::public.spam_settings, p_input || jsonb_build_object('business_id', p_business_id, 'updated_by', v_actor, 'updated_at', now()));
+  s := jsonb_populate_record(null::public.spam_settings, p_input || jsonb_build_object('business_id', p_business_id, 'updated_by', p_actor, 'updated_at', now()));
   insert into public.spam_settings (business_id, enabled, call_screening, ai_spam_handling, repeat_call_limit, repeat_window_minutes, sms_monitoring,
     sms_flood_limit, email_monitoring, email_flood_limit, booking_protection, booking_daily_limit, auto_restrict, notify_high_risk, updated_at, updated_by)
   values (p_business_id, s.enabled, s.call_screening, s.ai_spam_handling, s.repeat_call_limit, s.repeat_window_minutes, s.sms_monitoring,
-    s.sms_flood_limit, s.email_monitoring, s.email_flood_limit, s.booking_protection, s.booking_daily_limit, s.auto_restrict, s.notify_high_risk, now(), v_actor)
+    s.sms_flood_limit, s.email_monitoring, s.email_flood_limit, s.booking_protection, s.booking_daily_limit, s.auto_restrict, s.notify_high_risk, now(), p_actor)
   on conflict (business_id) do update set enabled = excluded.enabled, call_screening = excluded.call_screening, ai_spam_handling = excluded.ai_spam_handling,
     repeat_call_limit = excluded.repeat_call_limit, repeat_window_minutes = excluded.repeat_window_minutes, sms_monitoring = excluded.sms_monitoring,
     sms_flood_limit = excluded.sms_flood_limit, email_monitoring = excluded.email_monitoring, email_flood_limit = excluded.email_flood_limit,
     booking_protection = excluded.booking_protection, booking_daily_limit = excluded.booking_daily_limit, auto_restrict = excluded.auto_restrict,
     notify_high_risk = excluded.notify_high_risk, updated_at = excluded.updated_at, updated_by = excluded.updated_by;
-  -- the settings as saved, under the keys the request gave (as the edge function answered before)
   select jsonb_object_agg(k, to_jsonb(x) -> k) into v_settings from public.spam_settings x, jsonb_object_keys(p_input) k
    where x.business_id = p_business_id and to_jsonb(x) ? k;
-  perform public.zella_setup_save_done(p_business_id, 'integrations', b.onboarding_status, null, v_actor, 'spam.settings_updated',
-    jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id, 'new_data', v_settings), p_context);
+  return v_settings;
+end $$;
+
+-- Spam protection on its own (an older wizard's second Phone call). The Phone marker only when the Phone choices are
+-- saved too (owner decision, 4 Dec 2026): a spam save before them records none.
+create or replace function public.zella_setup_save_spam(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_settings jsonb;
+begin
+  if jsonb_typeof(p_input) is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
+  select * into b from public.businesses where id = p_business_id for update;
+  if not found then raise exception 'NOT_FOUND'; end if;
+  v_settings := public.zella_setup_spam_write(p_business_id, p_input, v_actor);
+  perform public.zella_setup_save_done(p_business_id, case when b.setup_data ? 'integrations' then 'integrations' end, b.onboarding_status, null, v_actor,
+    'spam.settings_updated', jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id, 'new_data', v_settings), p_context);
   return jsonb_build_object('businessId', p_business_id, 'saved', true, 'settings', v_settings);
 end $$;
 
@@ -686,8 +729,8 @@ end $$;
 do $$
 declare s text;
 begin
-  for s in select unnest(array['zella_setup_save_authorize(uuid)', 'zella_setup_save_mark(uuid,text,text)',
-           'zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb)', 'zella_setup_transfer_patch(text,text,text,text,text,text)',
+  for s in select unnest(array['zella_setup_save_authorize(uuid)', 'zella_setup_save_mark(uuid,text,text)', 'zella_setup_spam_write(uuid,jsonb,uuid)',
+           'zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb,text)', 'zella_setup_transfer_patch(text,text,text,text,text,text)',
            'zella_setup_fallback_patch(text,text,text)',
            'zella_setup_automation_status(text,boolean,text,text,boolean,timestamp with time zone,timestamp with time zone,boolean)',
            'zella_setup_live_sync(uuid)']) loop
