@@ -5,6 +5,7 @@ import { Field, Pill } from "./BusinessUI";
 import { Empty, Notice, friendly, orThrow, useLoad } from "./BusinessShared";
 import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
+import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -49,7 +50,7 @@ function Editor({ agent, base, onSaved }) {
   const [form, setForm] = useState({
     system_prompt: base.system_prompt ?? "", personality: base.personality ?? "", tone: base.tone ?? "",
     transfer_enabled: rules.transfer_enabled !== false && Boolean(rules.transfer_number), transfer_number: rules.transfer_number ?? "",
-    after_hours_mode: rules.after_hours_mode ?? "take_message", emergency_enabled: true,
+    after_hours_mode: rules.after_hours_mode ?? "take_message", emergency_enabled: rules.emergency_enabled !== false,
     triggers: Array.isArray(rules.triggers) ? rules.triggers.filter((t) => t !== "emergency") : DEFAULT_HANDOVER,
     restrictions: (Array.isArray(base.knowledge_base?.restrictions) ? base.knowledge_base.restrictions : []).join("\n"),
     booking_notes: base.appointment_rules?.notes ?? "",
@@ -60,6 +61,9 @@ function Editor({ agent, base, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null); // { versionId, errors }
   const [problem, setProblem] = useState("");
+  // how the server handles emergencies (UX-1): "always" once sql/zella_tool_policy_shared.sql is applied, "setting"
+  // before (or after its rollback), "unknown" when it couldn't be asked, null while asking
+  const emergencyPolicy = useEmergencyPolicy();
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e });
 
   async function saveAndCheck(event) {
@@ -76,7 +80,9 @@ function Editor({ agent, base, onSaved }) {
         system_prompt: form.system_prompt.trim(), personality: form.personality.trim() || null, tone: form.tone.trim() || null,
         escalation_rules: {
           ...rules, transfer_enabled: form.transfer_enabled, transfer_number: form.transfer_enabled ? form.transfer_number : rules.transfer_number ?? null,
-          after_hours_mode: form.after_hours_mode, emergency_enabled: form.emergency_enabled,
+          after_hours_mode: form.after_hours_mode,
+          // written only while the business's setting still decides; otherwise the stored value passes through untouched
+          ...(emergencyPolicy === "setting" ? { emergency_enabled: form.emergency_enabled } : {}),
           triggers: form.triggers,
         },
         knowledge_base: { ...(base.knowledge_base ?? {}), restrictions: form.restrictions.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 50) },
@@ -128,12 +134,17 @@ function Editor({ agent, base, onSaved }) {
           {form.transfer_enabled && (
             <Field label="Pass calls to" bare full><PhoneField value={form.transfer_number} onChange={set("transfer_number")} label="Transfer number" /></Field>
           )}
-          {/* AI-4 (owner, 4 Dec 2026): emergencies are always urgent; no business setting turns that off (sql/zella_tool_policy_shared.sql) */}
-          <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>
+          {emergencyPolicy === "setting" && (
+            <label className="ba-check full"><input type="checkbox" checked={form.emergency_enabled} onChange={set("emergency_enabled")} /><span>Treat emergencies as urgent (flag the call and alert the owners at once)</span></label>
+          )}
+          {/* AI-4 (owner, 4 Dec 2026): said only when the server says so (zella_emergencies_always_on) */}
+          {emergencyPolicy === "always" && <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>}
+          {emergencyPolicy === "unknown" && <p className="ba-muted full">How emergencies are handled couldn't be checked right now, so that setting isn't shown. Try again later.</p>}
+          {emergencyPolicy === null && <p className="ba-muted full">Checking how emergencies are handled…</p>}
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">
               <legend>Pass a call to a person only when</legend>
-              <p className="ba-muted">Zella Voice checks this on every call: other calls get a message or a callback instead. Emergencies follow the setting above.</p>
+              <p className="ba-muted">Zella Voice checks this on every call: other calls get a message or a callback instead. {emergencyPolicy === "always" ? "Emergencies are always passed on as urgent." : "Emergencies follow the setting above."}</p>
               {HANDOVER.map(([k, label]) => (
                 <label key={k} className="ba-check"><input type="checkbox" checked={form.triggers.includes(k)}
                   onChange={(e) => setForm({ ...form, triggers: e.target.checked ? [...form.triggers, k] : form.triggers.filter((t) => t !== k) })} /><span>{label}</span></label>

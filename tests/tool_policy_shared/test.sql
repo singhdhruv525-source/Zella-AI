@@ -11,6 +11,23 @@ insert into public.ai_agents (id, business_id, name, agent_type, is_default) val
 insert into public.ai_agent_configs (agent_id, business_id, business_context, escalation_rules) values
   ('f3000000-0000-0000-0000-00000000000a', 'f2000000-0000-0000-0000-00000000000a', '{"disabled_tools": ["take_message", "transfer_to_human", "report_emergency"]}', '{"emergency_enabled": false}'),
   ('f3000000-0000-0000-0000-00000000000b', 'f2000000-0000-0000-0000-00000000000b', '{}', '{}');
+insert into public.businesses (id, name) values
+  ('f2000000-0000-0000-0000-00000000000c', 'Screened C'), ('f2000000-0000-0000-0000-00000000000d', 'Setup off D'),
+  ('f2000000-0000-0000-0000-00000000000e', 'No scheduling E'), ('f2000000-0000-0000-0000-00000000000f', 'Control F');
+insert into public.ai_agents (id, business_id, name, agent_type, is_default) values
+  ('f3000000-0000-0000-0000-00000000000c', 'f2000000-0000-0000-0000-00000000000c', 'Receptionist', 'receptionist', true),
+  ('f3000000-0000-0000-0000-00000000000d', 'f2000000-0000-0000-0000-00000000000d', 'Receptionist', 'receptionist', true),
+  ('f3000000-0000-0000-0000-00000000000e', 'f2000000-0000-0000-0000-00000000000e', 'Receptionist', 'receptionist', true),
+  ('f3000000-0000-0000-0000-00000000000f', 'f2000000-0000-0000-0000-00000000000f', 'Receptionist', 'receptionist', true);
+insert into public.ai_agent_configs (agent_id, business_id, business_context, appointment_rules) values
+  ('f3000000-0000-0000-0000-00000000000c', 'f2000000-0000-0000-0000-00000000000c', '{"disabled_tools": ["take_message", "transfer_to_human"]}', '{}'),
+  ('f3000000-0000-0000-0000-00000000000d', 'f2000000-0000-0000-0000-00000000000d', '{}', '{"can_book": false}'),
+  ('f3000000-0000-0000-0000-00000000000e', 'f2000000-0000-0000-0000-00000000000e', '{}', '{}'),
+  ('f3000000-0000-0000-0000-00000000000f', 'f2000000-0000-0000-0000-00000000000f', '{}', '{}');
+insert into public.business_capabilities (business_id, capability, enabled) values ('f2000000-0000-0000-0000-00000000000e', 'scheduling', false);
+insert into public.spam_list_entries (business_id, list, channel, value_type, value, reason) values
+  ('f2000000-0000-0000-0000-00000000000c', 'block', 'call', 'phone', public.zella_digits('+15555550177'), 'Test block');
+
 do $$
 declare r jsonb; n integer;
 begin
@@ -30,14 +47,42 @@ begin
   select count(*) into n from public.call_messages where business_id = 'f2000000-0000-0000-0000-00000000000a';
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000a', 'message', '{"phone": "+15555550100", "message": "Call me"}');
   assert r ->> 'status' = 'not_available' and r ->> 'say' = 'This business does not use that. Offer to take a message instead.', 'legacy message A: ' || r::text;
-  r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"phone": "+15555550100"}');
-  assert r ->> 'status' = 'not_available', 'legacy transfer A: ' || r::text;
+  -- a transfer the business switched off goes the base way: the call is set up and marked for a person, and a high
+  -- priority callback is queued for a caller with a number (never a dead end)
+  r := public.zella_ai_voice('zt-call-a1', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"phone": "+15555550100", "caller_number": "+15555550100", "reason": "customer_requests_human"}');
+  assert r ->> 'status' = 'no_one_available', 'legacy transfer A: ' || r::text;
+  assert exists (select 1 from public.calls where external_call_id = 'zt-call-a1' and business_id = 'f2000000-0000-0000-0000-00000000000a'
+                   and needs_human and transfer_status = 'no_one_available'), 'the call was not set up and marked for a person';
+  assert exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a1'
+                   and b.reason = 'needs_human' and b.priority in ('high', 'urgent')), 'no high priority callback for the transfer';
   assert (select count(*) from public.call_messages where business_id = 'f2000000-0000-0000-0000-00000000000a') = n, 'a refused action wrote a message';
 
   -- the legacy emergency action is never refused: it records the emergency
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000a', 'emergency', '{"phone": "+15555550100", "summary": "Water everywhere"}');
   assert coalesce(r ->> 'status', '') not in ('not_available', 'not_enabled'), 'legacy emergency refused: ' || r::text;
   assert exists (select 1 from public.call_messages where business_id = 'f2000000-0000-0000-0000-00000000000a' and kind = 'emergency' and message = 'Water everywhere'), 'the emergency was not recorded';
+
+  -- the caller screening decision still wins over the business's policy (C switched messages and transfers off, and
+  -- this caller is blocked): "end the call", never "offer a message"
+  r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000c', 'message', '{"caller_number": "+15555550177", "phone": "+15555550177", "message": "Call me"}');
+  assert r ->> 'status' = 'screened', 'screening lost to the policy (message): ' || r::text;
+  r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000c', 'transfer', '{"caller_number": "+15555550177", "phone": "+15555550177"}');
+  assert r ->> 'status' = 'screened', 'screening lost to the policy (transfer): ' || r::text;
+
+  -- the parts of the Brain's check that #228 missed: setup turned bookings off (D) and no scheduling (E) are refused
+  -- with nothing written; the same request for F, which has both, is not refused by the policy
+  select count(*) into n from public.appointments where business_id in ('f2000000-0000-0000-0000-00000000000d', 'f2000000-0000-0000-0000-00000000000e');
+  r := public.zella_ai_tool(null, 'f2000000-0000-0000-0000-00000000000d', 'book_appointment', '{"caller_number": "+15555550102", "start": "2027-01-04T10:00:00-05:00"}', 'zt-book-d');
+  assert r ->> 'status' = 'not_available' and r ->> 'say' like 'The team handles bookings%', 'setup off D: ' || r::text;
+  r := public.zella_ai_tool(null, 'f2000000-0000-0000-0000-00000000000e', 'book_appointment', '{"caller_number": "+15555550103", "start": "2027-01-04T10:00:00-05:00"}', 'zt-book-e');
+  assert r ->> 'status' = 'not_available' and r ->> 'say' like 'This business does not take bookings by phone%', 'no scheduling E: ' || r::text;
+  assert (select count(*) from public.appointments where business_id in ('f2000000-0000-0000-0000-00000000000d', 'f2000000-0000-0000-0000-00000000000e')) = n, 'a refused booking wrote something';
+  assert public.zella_tool_refusal('f2000000-0000-0000-0000-00000000000f', 'book_appointment') is null, 'control F refused';
+  assert public.zella_tool_refusal('f2000000-0000-0000-0000-00000000000f', 'check_availability') is null, 'control F refused availability';
+  assert public.zella_tool_refusal('f2000000-0000-0000-0000-00000000000d', 'cancel_appointment') is null, 'D''s cancel was refused though only booking is off';
+
+  -- the screens ask the server whether emergencies are always on
+  assert public.zella_emergencies_always_on(), 'the server does not say emergencies are always on';
 
   -- B's message goes through
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000b', 'message', '{"phone": "+15555550101", "message": "Call me"}');
@@ -49,6 +94,8 @@ set local role authenticated;
 do $$ begin
   begin perform public.zella_tool_refusal('f2000000-0000-0000-0000-00000000000a', 'take_message'); raise exception 'a browser called the policy';
   exception when insufficient_privilege then null; end;
+  -- the screens may ask whether emergencies are always on (it says nothing about any business)
+  assert public.zella_emergencies_always_on(), 'a signed in person can''t ask';
 end $$;
 reset role;
 select 'PASS one tool policy for the Brain and the legacy actions; emergencies never refused, not even by turning emergency handling off; other business unaffected';

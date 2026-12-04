@@ -123,3 +123,21 @@ makes waits: nobody approves their own request (R1).
 
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
+
+## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
+
+The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
+the screens honest (UX-1, NN-11). Each step needs the owner's approval (`NN-4`), and the evaluation set runs before
+step 2 (AI-15).
+
+1. Deploy the web app (it can go first). Until the migration is applied, `zella_emergencies_always_on` doesn't exist:
+   the receptionist settings keep showing the "Treat emergencies as urgent" switch and save it as today, and the
+   settings summary says On or Off from it. Nothing about emergencies changes.
+2. Apply `sql/zella_tool_policy_shared.sql`. From then on emergencies are always recorded and alerted; the screens ask
+   the server, show "always urgent", and the editor stops writing `emergency_enabled` (a stored value is kept as it is).
+   Verify: `select public.zella_emergencies_always_on();` returns true, and
+   `select public.zella_tool_refusal(id, 'report_emergency') from public.businesses limit 5;` returns only nulls.
+3. Rollback, if needed: `sql/rollback/zella_tool_policy_shared_rollback.sql`. It drops `zella_emergencies_always_on`,
+   so the screens show the switch again and the business's stored setting decides again, matching what the server then
+   does. The web app can stay; no data needs changing either way.
+

@@ -11,12 +11,16 @@
 --      there is one implementation (ARC-7). It answers null when the tool may be used, otherwise the refusal
 --      ({ok: false, status: not_available, say}). report_emergency is always allowed, whatever the business's settings.
 --   2. zella_ai_tool calls it in place of its three inline checks; nothing else changes.
---   3. zella_ai_voice: the legacy message and transfer actions ask it (as take_message and transfer_to_human) before
---      anything is written; the emergency and rules actions are never refused by it.
+--   3. zella_ai_voice: the legacy message and transfer actions ask it (as take_message and transfer_to_human) after the
+--      call row is set up and after caller screening, which still wins ("end the call" for a screened caller). A
+--      refused message writes nothing; a refused transfer goes the base way: the call is marked for a person and a high
+--      priority callback is queued for a caller with a number. The emergency and rules actions are never refused by it.
 --   4. zella_ai_voice's emergency action (also the Brain's report_emergency, which calls it) no longer depends on the
 --      business setting escalation_rules.emergency_enabled: an emergency is always recorded, the owners alerted and an
 --      urgent callback created (AI-4, owner 4 Dec 2026). The rules action's "use action emergency" line no longer
---      depends on it either. The CRM receptionist settings show emergencies as always on.
+--      depends on it either.
+--   5. zella_emergencies_always_on(): true, for signed in users; the CRM screens show "always on" only when it answers,
+--      so they say what the server does before this file is applied, after it, and after its rollback (UX-1, NN-11).
 -- VERSION GUARD (DB-3): both functions must be production's version (md5s below) or this file's; the helper absent
 -- or this file's. Otherwise VERSION_MISMATCH and nothing changes. Both are archived first.
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; server only (the voice webhooks and the Brain).
@@ -37,7 +41,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', '852305f8db75fc13b42a40cecc6b3ad1'),
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', '2449ae64096a44420452bda5a39d8581')) v(sig, prod, mine) loop
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', '1dbfc6343b0c7ac1ea6a9fa3d011e19e')) v(sig, prod, mine) loop
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if h is null or h not in (f.prod, f.mine) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
     if h = f.prod then
@@ -48,6 +52,10 @@ begin
   if to_regprocedure('public.zella_tool_refusal(uuid,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_tool_refusal(uuid,text)'))) <> 'c7e41d16e3cb1bd89edd9436d34a730d' then
     raise exception 'VERSION_MISMATCH: a different zella_tool_refusal(uuid,text) already exists';
+  end if;
+  if to_regprocedure('public.zella_emergencies_always_on()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_emergencies_always_on()'))) <> 'db42a9faaea3d96ebdbb6cd6af751d18' then
+    raise exception 'VERSION_MISMATCH: a different zella_emergencies_always_on() already exists';
   end if;
 end $$;
 
@@ -76,6 +84,14 @@ begin
 end $function$;
 revoke all on function public.zella_tool_refusal(uuid, text) from public, anon, authenticated;
 grant execute on function public.zella_tool_refusal(uuid, text) to service_role;
+
+-- what the screens ask (UX-1): with this file applied, emergencies are always on; the function exists only while it is
+-- (the rollback drops it, and the screens then show the business's own emergency setting again). It says nothing about
+-- any business.
+create or replace function public.zella_emergencies_always_on() returns boolean
+language sql stable set search_path = '' as $$ select true $$;
+revoke all on function public.zella_emergencies_always_on() from public, anon;
+grant execute on function public.zella_emergencies_always_on() to authenticated, service_role;
 
 do $$
 declare d text;
@@ -135,20 +151,24 @@ $old$, $new$  -- the business's tool policy, one place for the Brain and the leg
 $new$);
   end if;
   d := pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure);
-  if md5(d) <> '2449ae64096a44420452bda5a39d8581' then
-    if (length(d) - length(replace(d, $old$  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
-$old$, ''))) / length($old$  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
+  if md5(d) <> '1dbfc6343b0c7ac1ea6a9fa3d011e19e' then
+    if (length(d) - length(replace(d, $old$  if p_action = 'rules' then
+$old$, ''))) / length($old$  if p_action = 'rules' then
 $old$) <> 1 then
       raise exception 'VERSION_MISMATCH: zella_ai_voice does not have a part this file changes exactly once';
     end if;
-    d := replace(d, $old$  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
-$old$, $new$  -- zella_tool_policy_shared: the legacy call_rules actions follow the same tool policy as the Brain (emergencies are
-  -- never refused: zella_tool_refusal always allows report_emergency)
-  if p_action in ('message', 'transfer') and public.zella_tool_refusal(v_biz, case p_action when 'message' then 'take_message' else 'transfer_to_human' end) is not null then
-    return public.zella_tool_refusal(v_biz, case p_action when 'message' then 'take_message' else 'transfer_to_human' end);
+    d := replace(d, $old$  if p_action = 'rules' then
+$old$, $new$  -- zella_tool_policy_shared: the legacy actions follow the Brain's tool policy, after the call is set up and after the
+  -- caller screening above (which wins). A refused message writes nothing; a refused transfer goes the base way (nobody
+  -- available: the call is marked for a person and a high priority callback is queued). Emergencies are never refused.
+  if p_action = 'message' and public.zella_tool_refusal(v_biz, 'take_message') is not null then
+    return public.zella_tool_refusal(v_biz, 'take_message');
+  end if;
+  if p_action = 'transfer' and public.zella_tool_refusal(v_biz, 'transfer_to_human') is not null then
+    v_transfer_on := false;
   end if;
 
-  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
+  if p_action = 'rules' then
 $new$);
     if (length(d) - length(replace(d, $old$    if not v_em_on then
       return jsonb_build_object('ok', true, 'status', 'not_enabled', 'say', 'Emergency handling is not set up. Take a message instead and say the team will be told.');
@@ -171,7 +191,7 @@ $new$);
     execute d;
   end if;
   if md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure)) <> '852305f8db75fc13b42a40cecc6b3ad1'
-     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> '2449ae64096a44420452bda5a39d8581' then
+     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> '1dbfc6343b0c7ac1ea6a9fa3d011e19e' then
     raise exception 'PATCH_FAILED: zella_ai_tool or zella_ai_voice is not this file''s version';
   end if;
 end $$;
