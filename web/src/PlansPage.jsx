@@ -22,12 +22,14 @@ import PriceDraft from "./admin/PriceDraft";
 import { SECTION_KEYS } from "./admin/priceList.js";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
+import { formatInstant, viewerZone } from "./lib/time";
 import { isUnknownAction } from "./businessList.js";
 import { addLeaveGuard } from "./router";
 import { NOT_BUILT, keyedAnswer, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
-const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+// in the viewer's own zone, labelled (AA23)
+const clock = (d) => formatInstant(d, viewerZone(), { style: "time", label: true });
 
 // One empty value, in the muted style every table and drawer uses: a few words, never a blank cell or "None".
 function EmptyValue({ label = "Not set" }) {

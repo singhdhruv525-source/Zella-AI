@@ -16,9 +16,10 @@ import { chipMove } from "./plans.js";
 import TopTabs from "../ui/TopTabs";
 import { PlanArt } from "./PlansHome";
 import { ALL, NOT_BUILT, PRICE_RAIL, allPlans, planChips, planFacts, planIdentity, railHints, readPriceList, sectionFromHash, sectionHead } from "./priceList.js";
+import { viewerZone } from "../lib/time";
 
 const RAIL_WIDE = "(min-width: 900px)";
-const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const clock = (d) => d.toLocaleTimeString("en-US", { timeZone: viewerZone(), hour: "numeric", minute: "2-digit" });
 const readHash = () => { try { return sectionFromHash(window.location.hash); } catch { return "summary"; } };
 
 function Value({ r }) {

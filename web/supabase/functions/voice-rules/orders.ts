@@ -51,13 +51,19 @@ export function assess(order: Json, callerNumber: string | null, email: string |
 }
 export const callerMatches = (order: Json, callerNumber: string | null, email: string | null) => assess(order, callerNumber, email).level !== "none";
 
-const day = (iso: unknown) => (typeof iso === "string" ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }) : "");
+// The day as the business counts it (DB-10): its own time zone from zella_store_lookup_begin, else the platform default.
+export const DEFAULT_TIME_ZONE = "America/New_York";
+const zone = (tz: unknown) => {
+  if (typeof tz !== "string" || !tz) return DEFAULT_TIME_ZONE;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz; } catch { return DEFAULT_TIME_ZONE; }
+};
+const day = (iso: unknown, tz: string) => (typeof iso === "string" ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: tz }) : "");
 const shipped = (o: OrderShape) => o.displayFulfillmentStatus === "FULFILLED" ? "has shipped" : o.displayFulfillmentStatus === "PARTIALLY_FULFILLED" ? "has partly shipped" : "hasn't shipped yet";
 const TRUSTED = " If they want tracking details, offer to take a message so the team sends them to the phone number or email on the order (never anywhere else). For anything else (address, items, payment, refunds, changes), take a message for the team.";
 
 // What the assistant may say at each level. Returned fields are the only order facts the assistant ever receives.
-export function disclosure(order: Json, level: Level): { say: string; facts: Json } | null {
-  const o = order as OrderShape;
+export function disclosure(order: Json, level: Level, timeZone?: unknown): { say: string; facts: Json } | null {
+  const o = order as OrderShape; const tz = zone(timeZone);
   if (level === "none") return null;
   if (level === "recipient") {
     const s = o.cancelledAt ? "hasn't shipped" : shipped(o);   // a recipient isn't told about a cancellation: that is the buyer's
@@ -66,8 +72,8 @@ export function disclosure(order: Json, level: Level): { say: string; facts: Jso
   const state = o.cancelledAt ? "was cancelled" : shipped(o);
   if (level === "one_factor") return { say: `Order ${o.name} ${state}.${TRUSTED}`, facts: { order: o.name, state } };
   const carrier = o.cancelledAt ? null : (o.fulfillments ?? []).flatMap((f) => f.trackingInfo ?? []).map((t) => t?.company).find(Boolean) ?? null;
-  return { say: `Order ${o.name} was placed on ${day(o.createdAt)} and ${state}${carrier ? `, with ${carrier}` : ""}.${TRUSTED}`,
-    facts: { order: o.name, state, placed: day(o.createdAt), carrier } };
+  return { say: `Order ${o.name} was placed on ${day(o.createdAt, tz)} and ${state}${carrier ? `, with ${carrier}` : ""}.${TRUSTED}`,
+    facts: { order: o.name, state, placed: day(o.createdAt, tz), carrier } };
 }
 
 // Lookups that didn't match (no order, or no check matched), counted by zella_store_lookup_context; past any limit no
@@ -129,7 +135,7 @@ export async function lookupOrder(rpc: Rpc, businessId: string | null, providerC
   // the caller's number is the phone network's, never what is said (the assistant can't pass one: vapi-brain-tools.js)
   const caller = typeof c.caller_number === "string" ? c.caller_number : typeof args.caller_number === "string" ? args.caller_number : null;
   const a = order ? assess(order, caller, typeof args.email === "string" ? args.email : null) : null;
-  const d = order && a ? disclosure(order, a.level) : null;
+  const d = order && a ? disclosure(order, a.level, c.timezone) : null;
   if (!order || !a || !d) {   // not found and not matching: the same answer, so order numbers can't be probed
     if (!await log(order ? "unverified" : "not_found", false)) return LIMITED;
     return UNVERIFIED;

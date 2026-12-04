@@ -9,6 +9,7 @@ import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
 import MissingDocuments from "./MissingDocuments";
+import { formatInstant, viewerZone } from "./lib/time";
 import { CHECKS, checksComplete, decideError, listOutdated } from "./admin/verification.js";
 
 // Every business's verification documents in one place: the business registration and the owner's photo ID
@@ -28,7 +29,7 @@ const STATUS = {
   rejected: ["danger", "Rejected"],
 };
 const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
-const when = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "None");
+const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "None");   // the viewer's zone, labelled (AA23)
 
 export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   const [status, setStatus] = useState("pending_review");

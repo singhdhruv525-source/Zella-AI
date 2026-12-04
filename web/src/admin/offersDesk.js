@@ -7,6 +7,7 @@
 
 import { moneyText } from "../lib/money.js";
 import { bpText, percentToBp } from "./planDiscount.js";
+import { viewerZone } from "../lib/time.js";
 
 const count = (n) => Number(n || 0).toLocaleString("en-US");
 // an offer's dates are calendar dates in the offer's own time zone (its start and end are set there), not the viewer's;
@@ -18,7 +19,7 @@ const date = (iso, year = true, timeZone = undefined) => {
   try {
     return d.toLocaleDateString("en-US", timeZone ? { ...opts, timeZone } : opts);
   } catch {
-    return d.toLocaleDateString("en-US", opts);
+    return d.toLocaleDateString("en-US", { ...opts, timeZone: viewerZone() });
   }
 };
 

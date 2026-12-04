@@ -18,7 +18,7 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
 
 | Choice | What happens at each renewal | Where they can pay |
 |---|---|---|
-| **Auto-debit on** (default) | the saved card is charged automatically on the renewal date; the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
+| **Auto-debit on** (default) | a payment on the saved card is attempted automatically after the plan renews (Stripe can take about an hour, so no charge date or time is promised); the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
 | **Auto-debit off** | an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
 
 - The switch is in **Settings › Billing › Payment method**; only the owner (or a billing admin) can change it, and the
@@ -40,8 +40,8 @@ can turn it off in Settings › Billing › Emails).
 | # | Email | When it is sent | Main content | M/O |
 |---|---|---|---|---|
 | A1 | Welcome — payment received | first invoice paid | plan, amount, period, invoice PDF, what happens next | M |
-| A2 | Trial started | card saved, trial begins | trial end date, amount and date of the first charge, how to cancel | M |
-| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "we will charge card ending 4242 $X on <date>"; **payment needed**: no working card → "add a card" link | M |
+| A2 | Trial started | card saved, trial begins | trial end date, amount and date of the first charge, how to cancel; **auto-debit off** (send_invoice): the invoice for $X is emailed on the trial end date, never a card charge (owner decision, 4 Dec 2026) | M |
+| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "we will charge card ending 4242 $X on <date>"; **payment needed**: no working card → "add a card" link; **auto-debit off** (send_invoice): "we will email your invoice for $X", never a card charge (owner decision, 4 Dec 2026) | M |
 | A4 | Trial converted — paid | first charge after the trial succeeds | same as the Paid email (C3) | M |
 | A5 | Trial ended without payment | trial end with no working card | service paused, "add a card to continue" | M |
 | A6 | Setup fee charged | the setup fee is paid (with the first invoice or later for a trial business) | amount, what it covers, receipt | M |
@@ -108,7 +108,7 @@ can turn it off in Settings › Billing › Emails).
 |---|---|---|---|---|
 | F1 | 80% of minutes used | allowance reaches 80% | used / included, days left, options (pack, upgrade, pay-as-you-go) | O |
 | F2 | Minutes used up | allowance reaches 100% | what happens now (pay-as-you-go rate or packs), monthly spending limit | M |
-| F3 | Pack purchased | pack paid | receipt (C2) + new balance | M |
+| F3 | Pack purchased | pack paid | receipt (C2: pack, amount, card, the purchase date on the business's clock) + new balance | M |
 | F4 | Auto-reload charged | auto-reload succeeds | receipt (C2), monthly cap and how much is left | M |
 | F5 | Auto-reload failed | auto-reload charge fails | reason, "update card" link, what happens to calls | M |
 | F6 | Spending limit reached | the monthly limit stops new pay-as-you-go | limit, how to raise it | M |

@@ -17,6 +17,17 @@ DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+# one run at a time per database: a lock file per name (held until this script ends) around every check, drop and
+# build, so a template still being rebuilt (stamped only at the end) is waited for, never dropped as a plain target.
+# Taken in name order, so two runs never wait on each other.
+LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
+for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
+  exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
+done
+# a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
+if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]]; then
+  echo "build_live: $DB is a template of other tests; choose another target database" >&2; exit 1
+fi
 
 mapfile -t FILES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
 if [ -n "$UNTIL" ]; then

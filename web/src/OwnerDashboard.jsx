@@ -29,6 +29,8 @@ import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
+import { applyProfileZone, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
+import { useZones } from "./lib/useZones";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
 import { STAGE_OPTIONS } from "./businessList";
 import { navigate, segments, usePath } from "./router";
@@ -118,6 +120,7 @@ const loadAdminAccess = () => callOwnerFunction("me_admin");
 const pathFor = (label) => NAVIGATION.find((n) => n.label === label)?.path ?? "/";
 
 export default function OwnerDashboard({ onSignOut }) {
+  useZones();   // times on screen follow the profile's zone once it loads (AA23)
   const path = usePath();
   // Permissions first: nothing below loads or shows protected data before they have (see the note further down).
   const { access, retry: retryAccess } = useAdminAccess(loadAdminAccess, supabase.auth);
@@ -166,6 +169,20 @@ export default function OwnerDashboard({ onSignOut }) {
       if (epoch === industryEpoch.current && request === industryRequest.current) setLoadingIndustries(false);
     }
   }, []);
+
+  // The admin has no business clock: its times are the person's own zone (their profile's, else the device's),
+  // labelled (owner decision AA23).
+  useEffect(() => {
+    if (!authorized) return undefined;
+    let live = true;
+    // an earlier account's zone (module state survives signing out) is dropped: the device's until this profile loads,
+    // and a zone saved while the request is out is newer than its answer (display only, nothing stored changes)
+    setScreenZone(null);
+    setViewerZone(null);
+    const asked = viewerRevision();
+    supabase.rpc("zella_my_profile").then(({ data }) => { if (live && data) applyProfileZone(asked, data.display_timezone); });
+    return () => { live = false; };
+  }, [authorized]);
 
   // Signed out, switching account or re-checking access: drop what was loaded for the earlier session.
   useEffect(() => {

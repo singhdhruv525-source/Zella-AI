@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRAFT_DELETE_ROLES, nextRedrawMs, requestWaitHours, since } from "../src/businessLifecycle.js";
+import { setViewerZone } from "../src/lib/time.js";
 
 const NOW = Date.parse("2026-11-16T12:00:00Z");
 
@@ -9,6 +10,9 @@ test("only a Zella Voice owner and a super admin may delete a draft", () => {
 });
 
 test("since says how long ago a draft last changed, in words", () => {
+  // the viewer's calendar days (their profile's zone, else the device's; AA23), pinned so the answer is the same on
+  // every machine
+  setViewerZone("UTC");
   assert.equal(since("2026-11-16T08:00:00Z", NOW), "Today");
   assert.equal(since("2026-11-15T08:00:00Z", NOW), "Yesterday");
   assert.equal(since("2026-10-16T11:00:00Z", NOW), "31 days ago");
@@ -16,10 +20,13 @@ test("since says how long ago a draft last changed, in words", () => {
   assert.equal(since(null, NOW), "Not known");
   assert.equal(since("not a date", NOW), "Not known");
   // by calendar day in the viewer's time zone, not 24 hour blocks: 23:30 seen at 00:30 is yesterday
-  const late = new Date(2026, 10, 18, 23, 30).toISOString(), justAfter = new Date(2026, 10, 19, 0, 30).getTime();
+  // a viewer in Chicago: 23:30 on the 18th (05:30Z) seen at 00:30 on the 19th (06:30Z)
+  setViewerZone("America/Chicago");
+  const late = "2026-11-19T05:30:00Z", justAfter = Date.parse("2026-11-19T06:30:00Z");
   assert.equal(since(late, justAfter), "Yesterday");
-  assert.equal(since(new Date(2026, 10, 19, 0, 5).toISOString(), justAfter), "Today");
-  assert.equal(since(new Date(2026, 10, 17, 1, 0).toISOString(), new Date(2026, 10, 19, 23, 0).getTime()), "2 days ago");
+  assert.equal(since("2026-11-19T06:05:00Z", justAfter), "Today");
+  assert.equal(since("2026-11-17T07:00:00Z", Date.parse("2026-11-20T05:00:00Z")), "2 days ago");
+  setViewerZone(null);
 });
 
 test("retention state: past, kept, or no date", async () => {

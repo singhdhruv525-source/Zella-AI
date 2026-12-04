@@ -634,16 +634,20 @@ export const EMAILS = [
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
     // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
-    summary: { text: d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
+    // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
+    summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `Nothing is charged today. On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
       : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
       tiles: [["Trial ends", d.trialEnd], ["First charge", d.amount, null, true]] },
-    button: d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
-    summary: { text: d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
+    // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
+    summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
       : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
-    button: d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.amount}`, headline: "Your plan is active",
     summary: { text: "Your trial is over and your first payment went through. Thank you.", tiles: [["Paid", d.amount, null, true], ["Card", `ending ${d.card}`]] },

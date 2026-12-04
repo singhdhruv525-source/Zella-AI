@@ -6,7 +6,7 @@ const TRIES = [[1, "1 try"], [2, "2 tries"], [3, "3 tries"]];
 
 export const AUTOMATION_OPTIONS = {
   appointment_reminder: [
-    { key: "hours_before", label: "Remind them", kind: "chips", options: [[48, "2 days before"], [24, "1 day before"], [4, "4 hours before"], [2, "2 hours before"], [1, "1 hour before"], [0.5, "30 minutes before"], [0.25, "15 minutes before"]] },
+    { key: "hours_before", label: "Remind them", kind: "chips", max: 3, options: [[48, "2 days before"], [24, "1 day before"], [4, "4 hours before"], [2, "2 hours before"], [1, "1 hour before"], [0.5, "30 minutes before"], [0.25, "15 minutes before"]] },
     // Sent by text. AI reminder calls aren't built, so they aren't offered; an automation saved with them before is held
     // until the owner chooses text, email or off (sql/zella_channel_review.sql) - never switched to text silently.
   ],
@@ -59,4 +59,22 @@ export function hoursList(value, fallback = [24]) {
   const list = (Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value])
     .map(Number).filter((n) => Number.isFinite(n) && n > 0);
   return list.length ? list : fallback;
+}
+
+// At most 3 reminder times (owner decision T1, 1 Dec 2026; the database refuses more, sql/zella_reminder_times.sql).
+export const MAX_REMINDER_TIMES = 3;
+export const REMINDER_LIMIT_HINT = `Up to ${MAX_REMINDER_TIMES} reminder times`;
+
+// One reminder chip: chosen or not, and disabled once the limit is reached (a chosen one can always be cleared).
+export function reminderChip(picked, value, max = MAX_REMINDER_TIMES) {
+  const on = picked.includes(value);
+  const full = !on && picked.length >= max;
+  return { picked: on, disabled: full, hint: full ? REMINDER_LIMIT_HINT : "" };
+}
+
+// The list after ticking or clearing one time; never more than the limit, never a time twice.
+export function toggleReminderTime(picked, value, on, max = MAX_REMINDER_TIMES) {
+  if (!on) return picked.filter((x) => x !== value);
+  if (picked.includes(value) || picked.length >= max) return picked;
+  return [...picked, value];
 }

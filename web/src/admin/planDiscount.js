@@ -5,6 +5,7 @@
 // the server's answer. Pure: web/tests/planDiscount.test.mjs.
 
 import { moneyText } from "../lib/money.js";
+import { viewerZone } from "../lib/time.js";
 
 export const DISCOUNT_NOTE = "The discount applies to the plan fee only, never the setup fee, usage, packs or add ons.";
 const BAD = "Enter a percent from 0 to 100.";
@@ -44,7 +45,7 @@ export function readPlanPricing(answer) {
 const per = (interval) => (interval === "yearly" ? " a year" : " a month");
 const day = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" });
 };
 
 // [label, value] rows: every number is the server's
@@ -84,7 +85,7 @@ export function pendingRequestText(info) {
   const v = r.values ?? {};
   const price = Number.isSafeInteger(v.price_cents) ? `${moneyText(v.price_cents, "USD")} ${v.billing_interval === "yearly" ? "a year" : "a month"}` : "an amount not shown";
   const d = new Date(r.requested_at);
-  const when = Number.isNaN(d.getTime()) ? "" : ` on ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+  const when = Number.isNaN(d.getTime()) ? "" : ` on ${d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" })}`;
   return `A Custom price of ${price}, asked for by ${r.requested_by?.email || "an admin"}${when}, is waiting for approval.`;
 }
 // a new Custom price replaces the one waiting only once the admin confirmed it (owner decision, 4 Dec 2026)

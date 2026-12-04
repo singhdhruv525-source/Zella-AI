@@ -11,6 +11,7 @@ import { moneyText } from "../lib/money.js";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { addGate, addGuardText, addResultOf, addUnknownWords, errorWords, hoursText, outcomeUnknown, pauseLines, planName, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
+import { screenZone } from "../lib/time";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
@@ -191,7 +192,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
         <Tag tone="w">Sent for approval</Tag>
         <p className="zp-p">One approval is enough. Nothing is added or charged until then, and payments are off.</p>
         <Box title="What happens next"><Timeline label="What happens next">
-          <TimelineItem state="done" title="Sent for approval" note={sent.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} tag={<Tag tone="ok">Done</Tag>} />
+          <TimelineItem state="done" title="Sent for approval" note={sent.at.toLocaleTimeString("en-US", { timeZone: screenZone(), hour: "numeric", minute: "2-digit" })} tag={<Tag tone="ok">Done</Tag>} />
           <TimelineItem state="now" icon="person" title="The owner or the partner decides" note="It shows on the Locations list" tag={<Tag tone="c">Waiting</Tag>} />
           <TimelineItem icon="store" title={`${Nm} is added as setting up`} note="Then its number is chosen and its go live checks start" />
         </Timeline></Box>

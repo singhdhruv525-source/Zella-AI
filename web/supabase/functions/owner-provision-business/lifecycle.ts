@@ -392,7 +392,14 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     if (dError) throw dError;
     const missing = missingDocuments((docs ?? []) as { kind: string; status: string }[]);
     if (!missing.length) throw new InputError("This business has every required document.", 409);
-    const tooSoon = (at: string) => new InputError(`Documents were already requested ${at} UTC. Ask again after ${DOCUMENT_REQUEST_COOLDOWN_HOURS} hours.`, 429);
+    // "2026-11-19 00:10" (UTC, from the database) -> "Nov 19, 2026 at 12:10 AM UTC", American style and labelled (AA27, F22)
+    const utcWords = (at: string) => {
+      const d = new Date(at.replace(" ", "T") + ":00Z");
+      if (Number.isNaN(d.getTime())) return at;
+      const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleString("en-US", { timeZone: "UTC", ...o }).replace(/\s+/g, " ");
+      return `${f({ month: "short", day: "numeric", year: "numeric" })} at ${f({ hour: "numeric", minute: "2-digit" })} UTC`;
+    };
+    const tooSoon = (at: string) => new InputError(`Documents were already requested ${utcWords(at)}. Ask again after ${DOCUMENT_REQUEST_COOLDOWN_HOURS} hours.`, 429);
     const { data: invite } = await admin.from("business_invitations").select("email, status").eq("business_id", businessId).eq("role", "owner")
       .in("status", ["pending", "sent", "accepted"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
     const inv = invite as { email?: string; status?: string } | null;

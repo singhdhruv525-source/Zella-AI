@@ -7,12 +7,13 @@
 import { amountText, moneyText } from "../lib/money.js";
 import { tierLabel } from "../lib/tiers.js";
 import { bpText } from "../admin/planDiscount.js";
+import { screenZone } from "../lib/time.js";
 
 const whole = (m) => amountText(m, { whole: true });
 const isAmount = (m) => m && typeof m === "object" && Number.isSafeInteger(m.amount_minor);
 const date = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric", year: "numeric" });
 };
 
 // E8: multi-location isn't sold at launch

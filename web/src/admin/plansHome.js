@@ -9,11 +9,12 @@ import { amountText, moneyText } from "../lib/money.js";
 import { TIERS, tierLabel } from "../lib/tiers.js";
 import { bpText } from "./planDiscount.js";
 import { planFacts } from "./priceList.js";
+import { viewerZone } from "../lib/time.js";
 
 const count = (n) => n.toLocaleString("en-US");
 const day = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" });
 };
 const isAmount = (m) => m && typeof m === "object" && Number.isSafeInteger(m.amount_minor);
 

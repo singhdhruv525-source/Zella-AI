@@ -4,13 +4,14 @@ import { Pill } from "./OwnerOverview";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
 import { documentRequestNotice, nextRedrawMs, requestWaitHours } from "./businessLifecycle";
+import { formatInstant, viewerZone } from "./lib/time";
 
 // Verification > Missing documents (UI-11): businesses that haven't sent a required document yet, including ones
 // already live ("Live without documents"), and Request documents. The request is audited; the email to the owner (S4)
 // is queued in the platform outbox when it is installed and goes out only once email sending is live.
 
 const KIND = { business_registration: "Business registration", owner_identity: "Owner's photo ID" };
-const when = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
+const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "Never");   // the viewer's zone, labelled (AA23)
 
 export default function MissingDocuments({ onOpenBusiness, refreshKey = 0 }) {
   const [data, setData] = useState(null);

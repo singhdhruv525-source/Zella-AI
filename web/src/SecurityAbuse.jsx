@@ -6,6 +6,7 @@ import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
+import { formatInstant, viewerZone } from "./lib/time";
 import { Popup, Saving } from "./ui/Popup";
 import { Alert, Box, Field, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem, What } from "./ui/PopupParts";
 import { tagTone } from "./ui/popupLogic.js";
@@ -51,7 +52,7 @@ const POLICY = [
   ]],
 ];
 const TABS = [["overview", "Overview"], ["incidents", "Incidents"], ["coverage", "Protection by business"], ["policy", "Platform defaults"], ["rules", "Global block rules"], ["automation", "Automation"]];
-const when = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Not recorded");
+const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "Not recorded");   // the viewer's zone, labelled (AA23)
 
 function NotSetUp() {
   return (

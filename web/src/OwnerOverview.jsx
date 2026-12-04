@@ -17,6 +17,7 @@ import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
 import HappeningNow from "./admin/spaces/HappeningNow.jsx";
+import { formatInstant, viewerZone } from "./lib/time";
 import LocationsOverview from "./business/LocationsOverview.jsx";
 import { usePilotLocations } from "./business/locationsApi";
 
@@ -70,11 +71,9 @@ function readState(r, needs) {
 // After a failed refresh the last good answer stays on screen; this says so in that panel (null otherwise).
 function staleNote(r) {
   if (r.status !== "stale") return null;
-  const at = r.lastOk ? r.lastOk.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "earlier";
+  const at = r.lastOk ? formatInstant(r.lastOk, viewerZone(), { style: "time", label: true }) : "earlier";
   return `The latest refresh failed. Showing what loaded at ${at}.`;
 }
-
-const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "UTC"; } })();
 
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
 // (the server refuses the writes anyway).
@@ -166,7 +165,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <LoadNotice r={r} what="the overview" />
 
-      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
+      <GreetingBand date={shownAt} timeZone={viewerZone()} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
 
       <div className="owner-stat-grid owner-stat-grid--five sp-kpis">
         <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />

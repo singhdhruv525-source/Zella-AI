@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./OwnerDashboard.css";
 import "./OwnerPages.css";
 import { supabase } from "./supabase";
+import { formatWords, isZone, viewerZone } from "./lib/time";
 
 // Page opened from the "continue my plan" email. The owner isn't signed in;
 // the signed token in the link identifies the business and cancellation.
@@ -23,10 +24,9 @@ async function callContinue(token, action) {
   return data;
 }
 
-function formatDay(value) {
-  return new Date(value).toLocaleDateString(undefined, {
-    weekday: "long", month: "long", day: "numeric", year: "numeric",
-  });
+// on the business's clock, the place named (F10, AA27); the viewer's own zone, named, when the server didn't say
+function formatDay(value, zone) {
+  return formatWords(value, isZone(zone) ? zone : viewerZone());
 }
 
 const MESSAGES = {
@@ -106,7 +106,7 @@ export default function ContinuePlan() {
             <div className="owner-eyebrow">Your Zella Voice plan</div>
             <h1>Keep {state.businessName} running?</h1>
             <p>
-              Your plan is set to end on <strong>{formatDay(state.cancelAt)}</strong>. After that, your AI
+              Your plan is set to end on <strong>{formatDay(state.cancelAt, state.timeZone)}</strong>. After that, your AI
               receptionist stops answering calls and automations stop.
             </p>
             {error && <div className="owner-form-error">{error}</div>}

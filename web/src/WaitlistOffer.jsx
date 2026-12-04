@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./OwnerDashboard.css";
 import "./OwnerPages.css";
 import { supabase } from "./supabase";
+import { yourTime, zoneAbbr } from "./lib/time";
 
 // Page opened from the "Book it here" link in a waitlist text (/w/<code>).
 // The customer isn't signed in. The private code identifies one offer, and the calendar
@@ -19,7 +20,15 @@ async function call(token, action) {
 
 const fmt = (value, tz, options) => new Intl.DateTimeFormat("en-US", { timeZone: tz, ...options }).format(new Date(value));
 const longDay = (value, tz) => fmt(value, tz, { weekday: "long", month: "long", day: "numeric" });
-const clock = (value, tz) => fmt(value, tz, { hour: "numeric", minute: "2-digit" });
+const plainClock = (value, tz) => fmt(value, tz, { hour: "numeric", minute: "2-digit" });
+// A customer may live in another zone than the business: when this device's clock reads differently, the time names the
+// business's zone and adds the customer's own ("10:00 AM ET (7:00 AM your time)"), so nobody arrives three hours late
+// (date and time zone review, F1). The business's zone is named either way ("10:00 AM ET").
+const clock = (value, tz) => {
+  const mine = yourTime(value, tz);
+  const labelled = `${plainClock(value, tz)} ${zoneAbbr(tz, new Date(value))}`;
+  return mine ? `${labelled} (${mine})` : labelled;
+};
 
 const PROBLEMS = {
   invalid: { title: "This link isn't valid", body: "Please open the full link from your message, or contact the business." },
