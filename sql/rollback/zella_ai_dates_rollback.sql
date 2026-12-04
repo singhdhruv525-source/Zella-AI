@@ -1,41 +1,57 @@
 -- Undoes sql/zella_ai_dates.sql: puts back zella_brain_prompt, zella_ai_booking and zella_ai_manage_booking exactly as
--- they were, and drops zella_zone_place, zella_local_words, zella_when_words and zella_offset_instant. Refuses
+-- they were, and drops zella_zone_place, zella_local_words, zella_utc_offset, zella_when_words and
+-- zella_offset_instant. Refuses
 -- (ROLLBACK_DRIFT) when a function has changed since, or while a later date file that uses the words helpers is
 -- applied (roll those back first). No row is changed (DB-4). Safe to run twice.
 begin;
 
 do $$
 begin
-  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'zella_(when|local)_words|zella_zone_place|zella_offset_instant'
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'zella_(when|local)_words|zella_zone_place|zella_offset_instant|zella_utc_offset'
               and proname not in ('zella_brain_prompt', 'zella_ai_booking', 'zella_ai_manage_booking', 'zella_when_words', 'zella_local_words')) then
     raise exception 'DEPENDENT_FIRST: roll back the later date and time zone files first';
   end if;
 end $$;
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_brain_prompt(uuid)": "6aac0e92976d52543935ef60d43b52fe",
-    "public.zella_ai_booking(text,uuid,text,jsonb)": "067d813794dc0d538f54742ce2f8daaf",
+    "public.zella_ai_booking(text,uuid,text,jsonb)": "a05e2ec578332c80b10e4fcf20dd4ed3",
     "public.zella_ai_manage_booking(text,uuid,text,jsonb)": "995a3e78d1ab4e1fa88f2cd1566d5f94"
 }';
   added constant jsonb := '{
-    "public.zella_zone_place(text)": "c41b9dbe912c4408b3d38d8ad9eb3c14",
+    "public.zella_zone_place(text)": "fe20e99c0ec2505ff4de8a0353688575",
     "public.zella_local_words(timestamp without time zone,text,boolean)": "4fa38ff9c268923d5e17608257b2a9af",
-    "public.zella_when_words(timestamp with time zone,text,boolean)": "278d2eb9c7e493d9dacff524e4262815",
+    "public.zella_utc_offset(timestamp with time zone,text)": "36a654ebaaa73bc9d525d2725bd102a5",
+    "public.zella_when_words(timestamp with time zone,text,boolean)": "0c22ab07e537fe9d3303d86969a3f7fe",
     "public.zella_offset_instant(text)": "344ff3f4532116808409a3e7b2a07205"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_brain_prompt(uuid)', '87466ed3ae42a7f4767fbcae7de238c0'), ('public.zella_ai_booking(text,uuid,text,jsonb)', '3241f334d1adcdbad549a465e3c57e6e'), ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', '4e44bde81572948e1df7dc516f1c8e14')) r(sig, before) where r.sig = s) then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced ->> s then n_after := n_after + 1;
+    elsif v = (select r.before from (values ('public.zella_brain_prompt(uuid)', '87466ed3ae42a7f4767fbcae7de238c0'), ('public.zella_ai_booking(text,uuid,text,jsonb)', '3241f334d1adcdbad549a465e3c57e6e'), ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', '4e44bde81572948e1df7dc516f1c8e14')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state is accepted: this migration applied (every function its own, every helper there), or already
+  -- rolled back (every function the earlier one, no helper left); anything in between is refused before any change
+  if n_after > 0 and n_before > 0 then
+    raise exception 'ROLLBACK_DRIFT: some functions are this migration''s and some are the earlier versions';
+  end if;
+  if n_before = 3 and n_added > 0 and 3 > 0 then
+    raise exception 'ROLLBACK_DRIFT: a helper of this migration is installed but its functions are the earlier versions';
+  end if;
+  if n_after = 3 and n_added < 5 and 3 > 0 then
+    raise exception 'ROLLBACK_DRIFT: this migration is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- restored: public.zella_brain_prompt(uuid)
@@ -335,6 +351,7 @@ end $function$;
 
 drop function if exists public.zella_offset_instant(text);
 drop function if exists public.zella_when_words(timestamptz, text, boolean);
+drop function if exists public.zella_utc_offset(timestamptz, text);
 drop function if exists public.zella_local_words(timestamp, text, boolean);
 drop function if exists public.zella_zone_place(text);
 

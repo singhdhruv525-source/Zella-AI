@@ -13,13 +13,27 @@ HEADER = r"""
 --   zella_save_my_display_timezone(p_zone)   the signed-in person sets or clears their own (NOT_SIGNED_IN, BAD_TIMEZONE)
 -- Replaced (must be exactly production's version, or this file's; else VERSION_MISMATCH and nothing changes, DB-3):
 -- zella_my_profile. Who: signed-in people for their own row only (TEN-4: identity from the session, never an argument).
--- Additive; no row rewritten (DB-5, DB-6). Safe to run twice. Verify: select public.zella_my_profile() as a person.
+-- Additive; no row rewritten (DB-5, DB-6). Safe to run twice; a reapply stops (VERSION_MISMATCH) and changes nothing
+-- when profiles.display_timezone is there but not a nullable text column without a default, or when a trigger named
+-- zella_profile_timezone_check is there with another definition: it never takes over what it didn't make. Verify: select public.zella_my_profile() as a person.
 -- Needs the owner's approval before it is applied to production (NN-4). Until it is, the web app follows the device's
 -- zone and says so. Rollback: sql/rollback/zella_display_timezone_rollback.sql (keeps the column, with its values,
 -- once anyone has set a zone; DB-4). Tests: tests/datetime/run.sh.
 """
 ADDED_SIGS = ['public.zella_profile_timezone_trg()', 'public.zella_save_my_display_timezone(text)']
 ADDED = r"""
+-- a column or trigger of these names that this file didn't make is never taken over
+do $$
+begin
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.profiles'::regclass and a.attname = 'display_timezone' and not a.attisdropped
+              and (a.atttypid <> 'text'::regtype or a.attnotnull or a.atthasdef)) then
+    raise exception 'VERSION_MISMATCH: profiles.display_timezone already exists and is not a nullable text column without a default';
+  end if;
+  if exists (select 1 from pg_trigger t where t.tgrelid = 'public.profiles'::regclass and t.tgname = 'zella_profile_timezone_check'
+              and (t.tgenabled <> 'O' or pg_get_triggerdef(t.oid) !~ '^CREATE TRIGGER zella_profile_timezone_check BEFORE INSERT OR UPDATE OF display_timezone ON public\.profiles FOR EACH ROW EXECUTE FUNCTION (public\.)?zella_profile_timezone_trg\(\)$')) then
+    raise exception 'VERSION_MISMATCH: a different trigger zella_profile_timezone_check already exists';
+  end if;
+end $$;
 alter table public.profiles add column if not exists display_timezone text;
 comment on column public.profiles.display_timezone is
   'Display only (owner decision AA23): "your time" beside a business time, and admin times. Never decides a day, a total, a picked date or opening hours.';
@@ -43,8 +57,9 @@ declare v text := nullif(trim(coalesce(p_zone, '')), '');
 begin
   if auth.uid() is null then raise exception 'NOT_SIGNED_IN'; end if;
   if v is not null and (length(v) > 64 or not exists (select 1 from pg_timezone_names where name = v)) then raise exception 'BAD_TIMEZONE'; end if;
-  update public.profiles set display_timezone = v, updated_at = now() where id = auth.uid();
-  if not found then insert into public.profiles (id, display_timezone) values (auth.uid(), v); end if;
+  -- one statement: two first saves at once (no profile row yet) can't both insert
+  insert into public.profiles (id, display_timezone) values (auth.uid(), v)
+  on conflict (id) do update set display_timezone = excluded.display_timezone, updated_at = now();
   return jsonb_build_object('display_timezone', v);
 end $$;
 """

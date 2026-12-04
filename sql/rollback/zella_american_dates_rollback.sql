@@ -4,12 +4,12 @@ begin;
 
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_milestone_save(uuid,uuid,text,date,text,uuid,text)": "37ade4e67006e984d387d157235f0f72",
     "public.zella_milestone_done(uuid,boolean,date)": "3305b5ceec651630416ccdaf2b996917",
     "public.zella_check_business_moments(timestamp with time zone)": "0132af980dcbffe1113dba0e491b4ea3",
-    "public.zella_stripe_dispute_record(billing_events,jsonb)": "cc9d9a92323e10167f041f872992e7e0"
+    "public.zella_stripe_dispute_record(billing_events,jsonb)": "13cec3701637e80f78b3fb9b9214dc39"
 }';
   added constant jsonb := '{
 
@@ -17,15 +17,29 @@ declare s text;
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_milestone_save(uuid,uuid,text,date,text,uuid,text)', '5adaddfd409687d7185a71eabc4e73cd'), ('public.zella_milestone_done(uuid,boolean,date)', '60b2c02c31976ceeaa908fb29541e9a7'), ('public.zella_check_business_moments(timestamp with time zone)', '665eca7ef72705674ec3f329b3812741'), ('public.zella_stripe_dispute_record(billing_events,jsonb)', '76437d76896444c4f72afe8a05966ea9')) r(sig, before) where r.sig = s) then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced ->> s then n_after := n_after + 1;
+    elsif v = (select r.before from (values ('public.zella_milestone_save(uuid,uuid,text,date,text,uuid,text)', '5adaddfd409687d7185a71eabc4e73cd'), ('public.zella_milestone_done(uuid,boolean,date)', '60b2c02c31976ceeaa908fb29541e9a7'), ('public.zella_check_business_moments(timestamp with time zone)', '665eca7ef72705674ec3f329b3812741'), ('public.zella_stripe_dispute_record(billing_events,jsonb)', '76437d76896444c4f72afe8a05966ea9')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state is accepted: this migration applied (every function its own, every helper there), or already
+  -- rolled back (every function the earlier one, no helper left); anything in between is refused before any change
+  if n_after > 0 and n_before > 0 then
+    raise exception 'ROLLBACK_DRIFT: some functions are this migration''s and some are the earlier versions';
+  end if;
+  if n_before = 4 and n_added > 0 and 4 > 0 then
+    raise exception 'ROLLBACK_DRIFT: a helper of this migration is installed but its functions are the earlier versions';
+  end if;
+  if n_after = 4 and n_added < 0 and 4 > 0 then
+    raise exception 'ROLLBACK_DRIFT: this migration is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- restored: public.zella_milestone_save(uuid,uuid,text,date,text,uuid,text)

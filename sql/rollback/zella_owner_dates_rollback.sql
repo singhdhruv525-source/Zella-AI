@@ -5,15 +5,15 @@ begin;
 
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_decide_time_off(uuid,boolean)": "08598ad6b90bf4eb23f8c7d036979901",
     "public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)": "dcd8dc80805c75a9f2ab6df452baaf94",
     "public.zella_add_lead_note(uuid,text)": "92d95c61ca200ec5508e986de0abd0a2",
-    "public.zella_report_build(uuid,text,timestamp with time zone)": "3c9c62fd0a6ee3539b51d0becaf2449a",
+    "public.zella_report_build(uuid,text,timestamp with time zone)": "ae95b974d08f19558b11366b3c0ba804",
     "public.zella_post_team_summaries()": "bd7caec0580347a594bf56df05743e11",
-    "public.zella_table_board(uuid,timestamp with time zone)": "5b53e793ffaed7c0d5cac6e9d1f53187",
-    "public.zella_order_lookup_report(uuid,integer)": "81f8a0971afcb7f89a4f5ab6f63aecc0"
+    "public.zella_table_board(uuid,timestamp with time zone)": "d155244e5cffcfd1cbebab9343b143b6",
+    "public.zella_order_lookup_report(uuid,integer)": "21032c358d2269a7e7d091867d083821"
 }';
   added constant jsonb := '{
 
@@ -21,15 +21,29 @@ declare s text;
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_decide_time_off(uuid,boolean)', '2cdb807f2fa95ae26db1b3634265fddd'), ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '28b4fdb96a486818eab38e79c04462ca'), ('public.zella_add_lead_note(uuid,text)', 'c78c9070bba7739aa9b1cf8857889fdb'), ('public.zella_report_build(uuid,text,timestamp with time zone)', 'd3ee17d0a80bb8fd6874bcf75e76d47d'), ('public.zella_post_team_summaries()', '4cf5f193c0f98f306e06656f3383e652'), ('public.zella_table_board(uuid,timestamp with time zone)', '98ec8c26e251f06aba16b3484a3a0610'), ('public.zella_order_lookup_report(uuid,integer)', '880e3e75b6ae9c54810ab2441e22ca1e')) r(sig, before) where r.sig = s) then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced ->> s then n_after := n_after + 1;
+    elsif v = (select r.before from (values ('public.zella_decide_time_off(uuid,boolean)', '2cdb807f2fa95ae26db1b3634265fddd'), ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '28b4fdb96a486818eab38e79c04462ca'), ('public.zella_add_lead_note(uuid,text)', 'c78c9070bba7739aa9b1cf8857889fdb'), ('public.zella_report_build(uuid,text,timestamp with time zone)', 'd3ee17d0a80bb8fd6874bcf75e76d47d'), ('public.zella_post_team_summaries()', '4cf5f193c0f98f306e06656f3383e652'), ('public.zella_table_board(uuid,timestamp with time zone)', '98ec8c26e251f06aba16b3484a3a0610'), ('public.zella_order_lookup_report(uuid,integer)', '880e3e75b6ae9c54810ab2441e22ca1e')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state is accepted: this migration applied (every function its own, every helper there), or already
+  -- rolled back (every function the earlier one, no helper left); anything in between is refused before any change
+  if n_after > 0 and n_before > 0 then
+    raise exception 'ROLLBACK_DRIFT: some functions are this migration''s and some are the earlier versions';
+  end if;
+  if n_before = 7 and n_added > 0 and 7 > 0 then
+    raise exception 'ROLLBACK_DRIFT: a helper of this migration is installed but its functions are the earlier versions';
+  end if;
+  if n_after = 7 and n_added < 0 and 7 > 0 then
+    raise exception 'ROLLBACK_DRIFT: this migration is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- restored: public.zella_decide_time_off(uuid,boolean)

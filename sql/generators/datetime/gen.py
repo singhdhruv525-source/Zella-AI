@@ -6,31 +6,47 @@ function bodies are read from an ISOLATED database that holds production's state
 (sql/zella_customer_timezone, zella_reminder_times, zella_usage_month, zella_contact_window, zella_business_clock) and
 the earlier files of this list; each edit is an exact text replacement that must match once. The md5 of every function
 before and after is measured by applying the new bodies to a throwaway copy (zdt_gen_tmp_<pid>_<random>, one per run,
-dropped when the measuring ends, also on failure), so the guard and the rollback carry real values. Isolated server
-only (QA-1). Test: python3 tests/datetime/gen_test.py (no database).
+dropped when the measuring ends, also on failure; a copy that could not be dropped is named on stderr), so the guard
+and the rollback carry real values. Each predecessor's text and md5 are read in one query, so the rollback restores
+exactly the definition its guard accepts. One run at a time per checkout (a lock file outside the repository, keyed
+by its path): a second run waits, so a migration and its rollback always come from the same run. Each file is written
+beside its target and renamed into place only after the migration, from this run's own file, has been applied to the
+base. psql gets the isolated server through -h; PGHOSTADDR and PGSERVICE are removed from its environment so nothing
+inherited can send it to another server. Isolated server only (QA-1). Test: python3 tests/datetime/gen_test.py (no
+database).
 
   python3 sql/generators/datetime/gen.py <base database>     writes sql/<name>.sql and sql/rollback/<name>_rollback.sql
 """
-import importlib.util, os, re, secrets, subprocess, sys
+import fcntl, hashlib, importlib.util, os, re, secrets, subprocess, sys, tempfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 HOST, PORT = '/var/lib/postgresql/zella-sec', '55433'
 
 
+# libpq takes PGHOSTADDR (and a PGSERVICE entry's hostaddr) over -h: an inherited one would send the SQL elsewhere
+UNSAFE_ENV = ('PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE')
+
+
+def child_env():
+    return {k: v for k, v in os.environ.items() if k not in UNSAFE_ENV}
+
+
 def psql(db, sql=None, file=None, check=True):
     cmd = ['psql', '-h', HOST, '-p', PORT, '-U', 'postgres', '-qtAX', '-v', 'ON_ERROR_STOP=1', '-d', db]
     cmd += ['-f', file] if file else ['-c', sql]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, env=child_env())
     if check and r.returncode != 0:
         raise SystemExit(f'psql failed on {db}: {r.stderr.strip()[:2000]}')
-    return r.stdout
+    return r.stdout if check else r
 
 
 def fdef(db, sig):
-    out = psql(db, f"select pg_get_functiondef(to_regprocedure('{sig}'))")
-    if not out.strip():
+    """(md5, text) of one function, read in one query, so the two always describe the same definition"""
+    out = psql(db, f"select md5(d) || '|' || d from (select pg_get_functiondef(to_regprocedure('{sig}')) d) x")
+    h, _, text = out.partition('|')
+    if not re.fullmatch(r'[0-9a-f]{32}', h) or not text.strip():
         raise SystemExit(f'{sig} is missing in {db}')
-    return out.rstrip('\n')
+    return h, text.rstrip('\n')
 
 
 def md5(db, sig):
@@ -49,8 +65,37 @@ def recreate(src, dst):
 
 
 def drop_scratch(name):
+    """drops this run's copy; a failure is named on stderr and never hides the error that ended the run"""
     psql('postgres', f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}' and pid <> pg_backend_pid()", check=False)
-    psql('postgres', f'drop database if exists "{name}"', check=False)
+    try:
+        r = psql('postgres', f'drop database if exists "{name}"', check=False)
+        failed = r.returncode != 0
+        why = (r.stderr or '').strip()[:500]
+    except Exception as e:   # psql itself could not run
+        failed, why = True, str(e)[:500]
+    if failed:
+        print(f'WARNING: the scratch database {name} could not be dropped ({why}); drop it by hand', file=sys.stderr)
+    return not failed
+
+
+def lock_checkout(blocking=True):
+    """one generation run at a time per checkout; held until the process ends (returns the open lock file)"""
+    key = hashlib.md5(REPO.encode()).hexdigest()[:16]
+    f = open(os.path.join(tempfile.gettempdir(), f'zella-datetime-gen-{key}.lock'), 'w')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+    except BlockingIOError:
+        f.close()
+        raise SystemExit(f'another datetime generation run is using {REPO}; wait for it to finish')
+    return f
+
+
+def write_pending(path, text):
+    """writes text beside path under this run's own name; os.replace puts it in place later"""
+    tmp = f'{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp'
+    with open(tmp, 'w') as f:
+        f.write(text)
+    return tmp
 
 
 def edit(text, edits, sig):
@@ -72,13 +117,14 @@ def build(spec, base):
     name = spec.NAME
     # this run's own throwaway copy (two runs on the same server never measure each other's), dropped however it ends
     tmp = f'{SCRATCH}_{os.getpid()}_{secrets.token_hex(4)}'
-    befores = {s: fdef(base, s) for s, _ in spec.REPLACED}
+    read = {s: fdef(base, s) for s, _ in spec.REPLACED}
+    befores = {s: read[s][1] for s in read}
+    before_md5 = {s: read[s][0] for s in read}   # the md5 of exactly the text the rollback restores
     afters = {s: edit(befores[s], e, s) for s, e in spec.REPLACED}
     # measure: apply to the throwaway copy without the guard
     try:
         recreate(base, tmp)
         psql(tmp, 'begin; ' + spec.ADDED + '\n' + '\n'.join(body(afters[s]) for s, _ in spec.REPLACED) + '\n' + spec.AFTER + '\ncommit;')
-        before_md5 = {s: md5(base, s) for s, _ in spec.REPLACED}
         after_md5 = {s: md5(tmp, s) for s, _ in spec.REPLACED}
         added_md5 = {s: md5(tmp, s) for s in spec.ADDED_SIGS}
     finally:
@@ -117,12 +163,13 @@ end $$;
     for s, _ in spec.REPLACED:
         parts += [f'-- ---- replaced: public.{s.split("public.", 1)[-1]}', body(afters[s]), '']
     parts += [spec.AFTER.strip('\n'), '', 'commit;', '']
-    open(os.path.join(REPO, 'sql', name + '.sql'), 'w').write('\n'.join(parts))
+    mig_path = os.path.join(REPO, 'sql', name + '.sql')
+    mig_tmp = write_pending(mig_path, '\n'.join(parts))
 
     rb_replaced = ',\n'.join(f'    "{s}": "{after_md5[s]}"' for s, _ in spec.REPLACED)
     rb_before = ', '.join(f"('{s}', '{before_md5[s]}')" for s, _ in spec.REPLACED)
     rguard = f"""do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{{
 {rb_replaced}
 }}';
@@ -132,24 +179,46 @@ declare s text;
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values {rb_before}) r(sig, before) where r.sig = s) then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced ->> s then n_after := n_after + 1;
+    elsif v = (select r.before from (values {rb_before}) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state is accepted: this migration applied (every function its own, every helper there), or already
+  -- rolled back (every function the earlier one, no helper left); anything in between is refused before any change
+  if n_after > 0 and n_before > 0 then
+    raise exception 'ROLLBACK_DRIFT: some functions are this migration''s and some are the earlier versions';
+  end if;
+  if n_before = {len(spec.REPLACED)} and n_added > 0 and {len(spec.REPLACED)} > 0 then
+    raise exception 'ROLLBACK_DRIFT: a helper of this migration is installed but its functions are the earlier versions';
+  end if;
+  if n_after = {len(spec.REPLACED)} and n_added < {len(spec.ADDED_SIGS)} and {len(spec.REPLACED)} > 0 then
+    raise exception 'ROLLBACK_DRIFT: this migration is applied but a helper of it is missing';
+  end if;
 end $$;
 """ if spec.REPLACED or spec.ADDED_SIGS else ''
     rparts = [spec.ROLLBACK_HEADER.strip('\n'), 'begin;', '', spec.ROLLBACK_FIRST.strip('\n'), rguard]
     for s, _ in spec.REPLACED:
         rparts += [f'-- ---- restored: public.{s.split("public.", 1)[-1]}', body(befores[s]), '']
     rparts += [spec.ROLLBACK.strip('\n'), '', 'commit;', '']
-    open(os.path.join(REPO, 'sql', 'rollback', name + '_rollback.sql'), 'w').write('\n'.join(rparts))
-    # advance the base: the real file, with its guard
-    psql(base, file=os.path.join(REPO, 'sql', name + '.sql'))
+    rb_path = os.path.join(REPO, 'sql', 'rollback', name + '_rollback.sql')
+    rb_tmp = write_pending(rb_path, '\n'.join(rparts))
+    try:
+        # advance the base: this run's own migration, with its guard; only then both files go in place, together
+        psql(base, file=mig_tmp)
+        os.replace(mig_tmp, mig_path)
+        os.replace(rb_tmp, rb_path)
+    finally:
+        for t in (mig_tmp, rb_tmp):
+            if os.path.exists(t):
+                os.remove(t)
     print(f'{name}: {len(spec.REPLACED)} replaced, {len(spec.ADDED_SIGS)} added')
 
 
@@ -171,6 +240,7 @@ if __name__ == '__main__':
         raise SystemExit(f'{SCRATCH}_... names are the scratch copies; pick another base database')
     here = os.path.dirname(os.path.abspath(__file__))
     only = sys.argv[2:]
+    held = lock_checkout()   # one run at a time in this checkout, until this process ends
     for f in sorted(os.listdir(here)):
         if re.match(r'^\d\d_.*\.py$', f):
             m = load(os.path.join(here, f))

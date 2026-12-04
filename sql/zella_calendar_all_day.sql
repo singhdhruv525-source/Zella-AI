@@ -5,6 +5,11 @@
 -- ("2027-03-15" to "2027-03-16"); the database turns them into the business's midnights with zella_business_moment
 -- (zella_subject_time_zone, the one zone lookup): 23 hours on 14 Mar 2027, 25 hours on 7 Nov 2027. An event in the
 -- old shape (all_day with UTC midnights, from an n8n not yet updated) is read as its day the same way.
+-- A business's all-day blocks are its old zone's midnights until its calendars are read again, so when the business's
+-- time zone changes, the trigger zella_business_timezone_calendar marks its active calendar connections due for a
+-- refresh at once (zella_calendar_changed, as a calendar change does); the next pull writes the new zone's midnights.
+--   zella_calendar_timezone_refresh_trg()   that trigger's function, server only (SEC-7). A reapply stops
+--                                           (VERSION_MISMATCH) when a different trigger of that name is there.
 -- Replaced (must be exactly the version of sql/zella_review_sql_fixes.sql, or this file's; else VERSION_MISMATCH
 -- and nothing changes, DB-3): zella_replace_calendar_busy. Timed events are kept exactly as before.
 -- Who: no grant changes. Trust boundary: zella_replace_calendar_busy runs as its owner and checks no membership; it
@@ -15,7 +20,7 @@
 -- blocked_times row starts at the business's local midnight. Needs the owner's approval before it is applied to
 -- production (NN-4); calendar sync is switched off (calendar_sync_live). Ship n8n/src/calendar-pull-map.js with it.
 -- Rollback: sql/rollback/zella_calendar_all_day_rollback.sql (rows already stored are not changed; the next refresh
--- rewrites them). Tests: tests/datetime/run.sh, n8n/test.mjs.
+-- rewrites them; the trigger and its function are dropped). Tests: tests/datetime/run.sh, n8n/test.mjs.
 begin;
 
 do $$
@@ -27,7 +32,7 @@ declare s text;
     ]
 }';
   added constant jsonb := '{
-
+    "public.zella_calendar_timezone_refresh_trg()": "1f59e1dd770a20d15ff69585c88c0c55"
 }';
 begin
   if to_regprocedure('public.zella_business_moment(uuid,timestamp without time zone,uuid)') is null then
@@ -46,7 +51,24 @@ begin
   end loop;
 end $$;
 
-
+-- ---- a business's time zone changes: its all-day blocks were the old zone's midnights, so its calendars are read
+-- again now (each active connection due at once, as zella_calendar_changed marks a calendar change)
+do $$
+begin
+  if exists (select 1 from pg_trigger t where t.tgrelid = 'public.businesses'::regclass and t.tgname = 'zella_business_timezone_calendar'
+              and (t.tgenabled <> 'O' or pg_get_triggerdef(t.oid) !~ '^CREATE TRIGGER zella_business_timezone_calendar AFTER UPDATE OF timezone ON public\.businesses FOR EACH ROW WHEN \(\(new\.timezone IS DISTINCT FROM old\.timezone\)\) EXECUTE FUNCTION (public\.)?zella_calendar_timezone_refresh_trg\(\)$')) then
+    raise exception 'VERSION_MISMATCH: a different trigger zella_business_timezone_calendar already exists';
+  end if;
+end $$;
+create or replace function public.zella_calendar_timezone_refresh_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.zella_calendar_changed(c.id) from public.calendar_connections c where c.business_id = new.id and c.status = 'active';
+  return null;
+end $$;
+drop trigger if exists zella_business_timezone_calendar on public.businesses;
+create trigger zella_business_timezone_calendar after update of timezone on public.businesses
+  for each row when (new.timezone is distinct from old.timezone) execute function public.zella_calendar_timezone_refresh_trg();
 
 -- ---- replaced: public.zella_replace_calendar_busy(uuid,jsonb)
 CREATE OR REPLACE FUNCTION public.zella_replace_calendar_busy(p_connection_id uuid, p_events jsonb)
@@ -84,6 +106,6 @@ begin
   return n;
 end $function$;
 
-
+revoke all on function public.zella_calendar_timezone_refresh_trg() from public, anon, authenticated;
 
 commit;

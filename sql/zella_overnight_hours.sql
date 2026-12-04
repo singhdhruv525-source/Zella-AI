@@ -5,10 +5,11 @@
 --
 --   business_hours: the check closes > opens becomes closes <> opens (business_hours_not_empty). A closing time
 --     earlier than the opening time means the next morning; 23:59 means midnight (the 24/7 rows "00:00 to 23:59").
---   zella_open_ranges(business, from_day, to_day)   the instants the business is open, for the hours that START on
+--   zella_open_ranges(business, from_day, to_day)   (a signed-in caller must be a member or an active admin:
+--     NOT_ALLOWED) the instants the business is open, for the hours that START on
 --     those local days, as one tstzmultirange: weekly rows, overnight rows into the next day, a closure day's special
 --     hours instead of its own rows (several on one day all apply: the latest opening to the earliest closing; any
---     closed-all-day closure wins, and closed all day is none). Owner decision, 3 Dec 2026: hours belong to the day
+--     closed-all-day closure wins, and closed all day is none). The days are counted as dates, whatever the session's zone. Owner decision, 3 Dec 2026: hours belong to the day
 --     they start on, so a closure closes that day's own hours and the night before still runs past midnight into it
 --     (Friday 18:00 to 02:00 is open at 01:30 on a closed Saturday). Adjacent ranges join, so 24/7 is one range. Every
 --     day in the window is read.
@@ -56,7 +57,7 @@ declare s text;
 }';
   added constant jsonb := '{
     "public.zella_wall_instants(tsrange,text)": "14d43f26b5fda7ec23aef8e7835f62c6",
-    "public.zella_open_ranges(uuid,date,date)": "eee15b0dffec5d0d116e9c5861bc9d26"
+    "public.zella_open_ranges(uuid,date,date)": "0aec856860af8009415bc7dfbbae7bd8"
 }';
 begin
   if to_regprocedure('public.zella_offset_instant(text)') is null then
@@ -108,8 +109,17 @@ end $$;
 -- Owner decision (3 Dec 2026): hours belong to the day they start on. A closure day's own hours are replaced by its
 -- special hours (closed all day: none), and the night before still runs past midnight into it.
 create or replace function public.zella_open_ranges(p_business uuid, p_from date, p_to date) returns tstzmultirange
-language sql stable security definer set search_path = public as $$
-  with days as (select g::date d from generate_series(p_from, p_to, interval '1 day') g),
+language plpgsql stable security definer set search_path = public as $$
+declare v tstzmultirange;
+begin
+  -- it reads one business's hours: a signed-in caller must be a member of it or an active Zella Voice admin (TEN-3,
+  -- SEC-5); its callers check first too, and server calls (no session) pass
+  if auth.uid() is not null and not public.zella_is_member(p_business) and public.zella_admin_role() is null then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  -- whole days counted from p_from (date + integer), never a timestamptz series in the session's zone, which skips
+  -- past a midnight that zone doesn't have and then misses the last day
+  with days as (select p_from + i d from generate_series(0, p_to - p_from) i),
   -- a closure day: closed all day when any closure of it is, else the special hours of every closure of it together
   -- (the latest opening to the earliest closing; none left is closed)
   closed as (
@@ -123,14 +133,15 @@ language sql stable security definer set search_path = public as $$
      where not exists (select 1 from closed x where x.d = d.d)
     union all
     select d, opens, closes from closed where not full_day and opens < closes)
-  select coalesce(range_agg(i), '{}'::tstzmultirange)
+  select coalesce(range_agg(i), '{}'::tstzmultirange) into v
     from rows r
    cross join lateral unnest(public.zella_wall_instants(tsrange(r.d + r.o,
            case when r.cl >= time '23:59' then (r.d + 1)::timestamp     -- 23:59 is midnight (the 24/7 rows)
                 when r.cl <= r.o then (r.d + 1) + r.cl                  -- past midnight: the next morning
                 else r.d + r.cl end),
          (select coalesce(b.timezone, 'America/New_York') from public.businesses b where b.id = p_business))) i;
-$$;
+  return v;
+end $$;
 
 -- ---- replaced: public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)
 CREATE OR REPLACE FUNCTION public.zella_available_slots(p_business_id uuid, p_from timestamp with time zone DEFAULT now(), p_to timestamp with time zone DEFAULT (now() + '7 days'::interval), p_duration_minutes integer DEFAULT 30, p_staff_id uuid DEFAULT NULL::uuid, p_step_minutes integer DEFAULT 30, p_limit integer DEFAULT 12, p_ignore_appointment uuid DEFAULT NULL::uuid)

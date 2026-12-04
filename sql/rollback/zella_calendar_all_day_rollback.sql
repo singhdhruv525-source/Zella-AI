@@ -1,29 +1,44 @@
--- Undoes sql/zella_calendar_all_day.sql: puts back zella_replace_calendar_busy exactly as it was. Refuses
+-- Undoes sql/zella_calendar_all_day.sql: puts back zella_replace_calendar_busy exactly as it was, and drops the trigger
+-- zella_business_timezone_calendar and its function (connections already marked due stay due). Refuses
 -- (ROLLBACK_DRIFT) when it has changed since. Busy times already stored stay as they are (DB-4); roll back
 -- n8n/src/calendar-pull-map.js first, so the old function gets the old shape. Safe to run twice.
 begin;
 
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_replace_calendar_busy(uuid,jsonb)": "9e725ecae924947e7943a63bc9b97ace"
 }';
   added constant jsonb := '{
-
+    "public.zella_calendar_timezone_refresh_trg()": "1f59e1dd770a20d15ff69585c88c0c55"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_replace_calendar_busy(uuid,jsonb)', '0dcce697a56d6c3848fa78be5dac7a0c')) r(sig, before) where r.sig = s) then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced ->> s then n_after := n_after + 1;
+    elsif v = (select r.before from (values ('public.zella_replace_calendar_busy(uuid,jsonb)', '0dcce697a56d6c3848fa78be5dac7a0c')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state is accepted: this migration applied (every function its own, every helper there), or already
+  -- rolled back (every function the earlier one, no helper left); anything in between is refused before any change
+  if n_after > 0 and n_before > 0 then
+    raise exception 'ROLLBACK_DRIFT: some functions are this migration''s and some are the earlier versions';
+  end if;
+  if n_before = 1 and n_added > 0 and 1 > 0 then
+    raise exception 'ROLLBACK_DRIFT: a helper of this migration is installed but its functions are the earlier versions';
+  end if;
+  if n_after = 1 and n_added < 1 and 1 > 0 then
+    raise exception 'ROLLBACK_DRIFT: this migration is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- restored: public.zella_replace_calendar_busy(uuid,jsonb)
@@ -54,6 +69,7 @@ begin
   return n;
 end $function$;
 
-
+drop trigger if exists zella_business_timezone_calendar on public.businesses;
+drop function if exists public.zella_calendar_timezone_refresh_trg();
 
 commit;

@@ -10,13 +10,16 @@ HEADER = r"""
 --       export on 1 January found the data purged at 18:00 on 31 December.
 -- F8 (AI caps on the business's month) is already done by sql/zella_business_clock.sql; tests/datetime/run.sh checks it.
 --
---   zella_auto_reload_spent(business)   what auto reload bought (pending or granted) since the business's month
---                                       started (zella_business_month), the one count both callers use (ARC-7)
+--   zella_auto_reload_spent(business, at)   what auto reload bought (pending or granted) since the business's month
+--                                       started (zella_business_month; at defaults to now), the one count both
+--                                       callers use (ARC-7). The month starts at its first instant: a month-start
+--                                       midnight that happens twice (Havana, 1 Nov 2037) counts from the first one
 -- Replaced (each must be exactly production's version, or this file's; else VERSION_MISMATCH and nothing changes,
 -- DB-3), dates in words with zella_when_words on the business's zone (zella_subject_time_zone), American style:
 --   zella_billing_email_subscription_trg, zella_billing_email_sweep   trialEnd, renewDate: "Dec 31, 2026 at 7:00 PM,
 --                                       Los Angeles time" (a payment is attempted after it)
---   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026", date "Dec 31, 2026"
+--   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026" (across New Year both years: "Dec 31, 2026 to
+--                                       Jan 31, 2027"), date "Dec 31, 2026"
 --   zella_billing_email_pack_trg        date "Dec 31, 2026"
 --   zella_stripe_on_customer_subscription_trial_will_end, zella_stripe_on_payment_intent_succeeded   the notices
 --   zella_billing_maybe_reload, zella_call_gate   the cap counts the business's month; the cap alert key too
@@ -31,14 +34,18 @@ HEADER = r"""
 """
 NEEDS = [('public.zella_when_words(timestamptz,text,boolean)', 'sql/zella_ai_dates.sql'),
          ('public.zella_business_month(uuid,timestamptz)', 'sql/zella_usage_month.sql')]
-ADDED_SIGS = ['public.zella_auto_reload_spent(uuid)']
+ADDED_SIGS = ['public.zella_auto_reload_spent(uuid,timestamp with time zone)']
 ADDED = r"""
 -- ---- what auto reload spent in the business's own month (F7): one count for the cap check and the call gate
-create or replace function public.zella_auto_reload_spent(p_business uuid) returns bigint
+create or replace function public.zella_auto_reload_spent(p_business uuid, p_at timestamptz default now()) returns bigint
 language sql stable security definer set search_path = public as $$
-  select coalesce(sum(p.price_cents), 0)::bigint from public.pack_purchases p
-   where p.business_id = p_business and p.source = 'auto_reload' and p.status in ('pending', 'granted')
-     and p.purchased_at >= (public.zella_business_month(p_business, now())).month_start;
+  -- a purchase counts when its business date is in this month: zella_business_month's start is the later of a
+  -- repeated midnight, so the first one (04:00Z on 1 Nov 2037 in Havana) would be lost; the bound a day earlier only
+  -- lets the index narrow the rows
+  select coalesce(sum(p.price_cents), 0)::bigint
+    from (select (public.zella_business_month(p_business, p_at)).month_start s, public.zella_subject_time_zone(p_business, null) tz) m
+    join public.pack_purchases p on p.business_id = p_business and p.source = 'auto_reload' and p.status in ('pending', 'granted')
+     and p.purchased_at >= m.s - interval '1 day' and (p.purchased_at at time zone m.tz)::date >= (m.s at time zone m.tz)::date;
 $$;
 """
 TZ = "public.zella_subject_time_zone(new.business_id, null)"
@@ -55,7 +62,10 @@ REPLACED = [
     ]),
     ('public.zella_billing_email_invoice_trg()', [
         ("to_char(new.period_start at time zone 'UTC', 'FMDD Mon') || ' to ' || to_char(new.period_end at time zone 'UTC', 'FMDD Mon YYYY')",
-         f"to_char(new.period_start at time zone {TZ}, 'Mon FMDD') || ' to ' || public.zella_when_words(new.period_end, {TZ}, false)"),
+         # a period across New Year names both years ("Dec 31, 2026 to Jan 31, 2027"), on the business's clock
+         f"case when to_char(new.period_start at time zone {TZ}, 'YYYY') = to_char(new.period_end at time zone {TZ}, 'YYYY')\n"
+         f"                    then to_char(new.period_start at time zone {TZ}, 'Mon FMDD') else public.zella_when_words(new.period_start, {TZ}, false) end\n"
+         f"                    || ' to ' || public.zella_when_words(new.period_end, {TZ}, false)"),
         ("'date', to_char(coalesce(new.paid_at, now()) at time zone 'UTC', 'FMDD Mon YYYY')",
          f"'date', public.zella_when_words(coalesce(new.paid_at, now()), {TZ}, false)"),
     ]),
@@ -96,7 +106,7 @@ REPLACED = [
     ]),
 ]
 AFTER = r"""
-revoke all on function public.zella_auto_reload_spent(uuid) from public, anon, authenticated;
+revoke all on function public.zella_auto_reload_spent(uuid, timestamptz) from public, anon, authenticated;
 """
 ROLLBACK_HEADER = r"""
 -- Undoes sql/zella_money_dates.sql: puts back the eleven functions exactly as they were and drops
@@ -104,5 +114,5 @@ ROLLBACK_HEADER = r"""
 -- written keep their words; no row is changed (DB-4). Safe to run twice.
 """
 ROLLBACK = r"""
-drop function if exists public.zella_auto_reload_spent(uuid);
+drop function if exists public.zella_auto_reload_spent(uuid, timestamptz);
 """

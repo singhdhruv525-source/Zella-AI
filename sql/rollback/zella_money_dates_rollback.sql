@@ -5,11 +5,11 @@ begin;
 
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_billing_email_subscription_trg()": "183d20f3e2e40f871f2cd7157afdc3f6",
     "public.zella_billing_email_sweep()": "c8553276ff00920e89d63d8b0a2e4808",
-    "public.zella_billing_email_invoice_trg()": "e8f69174baa96d4952dd8436f7677acc",
+    "public.zella_billing_email_invoice_trg()": "4b18d280fc772a461e9ab07043e79097",
     "public.zella_billing_email_pack_trg()": "63041b605f88d25466496474025b72f3",
     "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": "0717f083e0b4d5582b60d9c85bce58bf",
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": "edc1aaf10f605283dd3784da84a9db79",
@@ -20,20 +20,34 @@ declare s text;
     "public.zella_business_lifecycle_trigger()": "5a129578475b36b8ac893073f4cf6123"
 }';
   added constant jsonb := '{
-    "public.zella_auto_reload_spent(uuid)": "6d205ff1cd97282130b7d230fcccd349"
+    "public.zella_auto_reload_spent(uuid,timestamp with time zone)": "4ece93082a3edcb481ac1559d3029adb"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_billing_email_subscription_trg()', '6129b20726a9fa4e7a24940582a5943b'), ('public.zella_billing_email_sweep()', '262f5799f88c3da0aa51004a712431ae'), ('public.zella_billing_email_invoice_trg()', 'cc75a8987f19e2ae96c066395b79af45'), ('public.zella_billing_email_pack_trg()', '160bccec10e7dd48cdd6997409cb7f38'), ('public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)', '4117094051bffaf3c64c131a44216db6'), ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', 'e7a39b17547fe5eefda25aa12c7fc0d2'), ('public.zella_billing_maybe_reload(uuid,text)', 'b6b17e578427352f918fb5c324c70448'), ('public.zella_call_gate(uuid)', '90a0a69e06ec14294b9eb83a4dd1da34'), ('public.zella_apply_scheduled_cancellations()', '1c5a21d4fbfc984c835990c67a64961b'), ('public.zella_admin_business_deletion_confirm(uuid,text)', 'b9a57d8ab2ade1f0c4e96565441ee050'), ('public.zella_business_lifecycle_trigger()', '4de90db6bf860d84e15d45516a4256a6')) r(sig, before) where r.sig = s) then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced ->> s then n_after := n_after + 1;
+    elsif v = (select r.before from (values ('public.zella_billing_email_subscription_trg()', '6129b20726a9fa4e7a24940582a5943b'), ('public.zella_billing_email_sweep()', '262f5799f88c3da0aa51004a712431ae'), ('public.zella_billing_email_invoice_trg()', 'cc75a8987f19e2ae96c066395b79af45'), ('public.zella_billing_email_pack_trg()', '160bccec10e7dd48cdd6997409cb7f38'), ('public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)', '4117094051bffaf3c64c131a44216db6'), ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', 'e7a39b17547fe5eefda25aa12c7fc0d2'), ('public.zella_billing_maybe_reload(uuid,text)', 'b6b17e578427352f918fb5c324c70448'), ('public.zella_call_gate(uuid)', '90a0a69e06ec14294b9eb83a4dd1da34'), ('public.zella_apply_scheduled_cancellations()', '1c5a21d4fbfc984c835990c67a64961b'), ('public.zella_admin_business_deletion_confirm(uuid,text)', 'b9a57d8ab2ade1f0c4e96565441ee050'), ('public.zella_business_lifecycle_trigger()', '4de90db6bf860d84e15d45516a4256a6')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state is accepted: this migration applied (every function its own, every helper there), or already
+  -- rolled back (every function the earlier one, no helper left); anything in between is refused before any change
+  if n_after > 0 and n_before > 0 then
+    raise exception 'ROLLBACK_DRIFT: some functions are this migration''s and some are the earlier versions';
+  end if;
+  if n_before = 11 and n_added > 0 and 11 > 0 then
+    raise exception 'ROLLBACK_DRIFT: a helper of this migration is installed but its functions are the earlier versions';
+  end if;
+  if n_after = 11 and n_added < 1 and 11 > 0 then
+    raise exception 'ROLLBACK_DRIFT: this migration is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- restored: public.zella_billing_email_subscription_trg()
@@ -370,6 +384,6 @@ begin
   return new;
 end $function$;
 
-drop function if exists public.zella_auto_reload_spent(uuid);
+drop function if exists public.zella_auto_reload_spent(uuid, timestamptz);
 
 commit;

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Checks sql/generators/datetime/gen.py without a database (no psql is run; the calls are recorded):
-each run measures in its own scratch copy, never a shared name, and drops only that copy, also when the run fails.
+each run measures in its own scratch copy, never a shared name, and drops only that copy, also when the run fails; a
+copy that could not be dropped is named; a predecessor's text and md5 come from one read; the migration applied to
+the base is this run's own file, and the migration and rollback go in place together; one run at a time per
+checkout; psql never inherits PGHOSTADDR or PGSERVICE.
   python3 tests/datetime/gen_test.py
 """
-import importlib.util, os, sys, types, unittest
+import contextlib, importlib.util, io, os, subprocess, tempfile, types, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN = os.path.join(HERE, '..', '..', 'sql', 'generators', 'datetime', 'gen.py')
+BEFORE_MD5 = 'c' * 32
 
 
 def load():
@@ -21,32 +25,59 @@ def fake_spec(name='zella_fake'):
                                  AFTER='', NEEDS=[], HEADER='-- h', ROLLBACK_HEADER='-- r', ROLLBACK_FIRST='', ROLLBACK='')
 
 
-class ScratchDatabase(unittest.TestCase):
-    def run_build(self, fail_on=None):
+class Harness(unittest.TestCase):
+    def setUp(self):
+        self.repo = tempfile.TemporaryDirectory()
+        os.makedirs(os.path.join(self.repo.name, 'sql', 'rollback'))
+
+    def tearDown(self):
+        self.repo.cleanup()
+
+    def path(self, *p):
+        return os.path.join(self.repo.name, 'sql', *p)
+
+    def read(self, *p):
+        with open(self.path(*p)) as f:
+            return f.read()
+
+    def write(self, text, *p):
+        with open(self.path(*p), 'w') as f:
+            f.write(text)
+
+    def run_build(self, fail_on=None, drop_fails=False):
         g = load()
-        calls = []
+        g.REPO = self.repo.name
+        calls, applied = [], []
         def psql(db, sql=None, file=None, check=True):
             calls.append((db, sql or file))
-            if fail_on and fail_on(db, sql or ''):
+            if file:
+                with open(file) as f:
+                    applied.append((db, file, f.read()))
+            if fail_on and fail_on(db, sql or file or ''):
                 raise SystemExit('psql failed (test)')
-            if sql and 'pg_get_functiondef(to_regprocedure' in sql and 'md5' not in sql:
-                return 'select old\n'
+            if sql and sql.startswith('drop database') and drop_fails:
+                return types.SimpleNamespace(returncode=1, stdout='', stderr='database is being accessed by other users')
+            if not check:
+                return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+            if sql and "md5(d) || '|' || d" in sql:
+                return f'{BEFORE_MD5}|select old\n'
             if sql and 'md5(' in sql:
                 return ('a' if db == 'zbase' else 'b') * 32 + '\n'
             return ''
         g.psql = psql
-        written = []
-        g.open = lambda path, mode='r': types.SimpleNamespace(write=lambda text: written.append(path))
-        return g, calls
+        return g, calls, applied
 
+
+class ScratchDatabase(Harness):
     def scratch_names(self, calls):
         return sorted({c[1].split('"')[1] for c in calls if c[0] == 'postgres' and c[1] and c[1].startswith('create database')})
 
     def test_each_run_has_its_own_scratch_copy(self):
         names = []
         for _ in range(2):
-            g, calls = self.run_build()
-            g.build(fake_spec(), 'zbase')
+            g, calls, _ = self.run_build()
+            with contextlib.redirect_stdout(io.StringIO()):
+                g.build(fake_spec(), 'zbase')
             names += self.scratch_names(calls)
             self.assertTrue(any(c[1] == f'drop database if exists "{self.scratch_names(calls)[0]}"' for c in calls), 'the copy is dropped')
         self.assertEqual(len(names), 2)
@@ -54,7 +85,7 @@ class ScratchDatabase(unittest.TestCase):
         self.assertNotIn('zdt_gen_tmp', names)
 
     def test_a_failed_run_drops_only_its_own_copy(self):
-        g, calls = self.run_build(fail_on=lambda db, sql: db != 'postgres' and db != 'zbase' and sql.startswith('begin;'))
+        g, calls, _ = self.run_build(fail_on=lambda db, sql: db != 'postgres' and db != 'zbase' and sql.startswith('begin;'))
         with self.assertRaises(SystemExit):
             g.build(fake_spec(), 'zbase')
         made = self.scratch_names(calls)
@@ -64,6 +95,104 @@ class ScratchDatabase(unittest.TestCase):
         drops = [c[1] for c in calls if c[0] == 'postgres' and c[1].startswith('drop database')]
         self.assertTrue(all(made[0] in d for d in drops), 'no other database is dropped')
 
+    def test_a_copy_that_could_not_be_dropped_is_named_and_the_first_error_kept(self):
+        g, calls, _ = self.run_build(fail_on=lambda db, sql: db != 'postgres' and db != 'zbase' and sql.startswith('begin;'), drop_fails=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            g.build(fake_spec(), 'zbase')
+        made = self.scratch_names(calls)[0]
+        self.assertEqual(str(raised.exception), 'psql failed (test)', 'the measuring error is the one raised')
+        self.assertIn(made, err.getvalue())
+        self.assertIn('could not be dropped', err.getvalue())
+
+    def test_a_dropped_copy_says_nothing(self):
+        g, _, _ = self.run_build()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            g.build(fake_spec(), 'zbase')
+        self.assertEqual(err.getvalue(), '')
+
+
+class OneRun(Harness):
+    def test_the_rollback_restores_the_text_whose_md5_its_guard_accepts(self):
+        g, calls, _ = self.run_build()
+        with contextlib.redirect_stdout(io.StringIO()):
+            g.build(fake_spec(), 'zbase')
+        mig, rb = self.read('zella_fake.sql'), self.read('rollback', 'zella_fake_rollback.sql')
+        self.assertIn(f'"{BEFORE_MD5}"', mig, 'the forward guard accepts the md5 read with the text')
+        self.assertIn(f"('public.f(uuid)', '{BEFORE_MD5}')", rb, 'the rollback guard accepts the same md5')
+        self.assertIn('select old;', rb, 'and the rollback restores that text')
+        self.assertFalse([c for c in calls if c[0] == 'zbase' and c[1] and c[1].startswith('select md5(pg_get_functiondef')],
+                         'no second, separate read of the base md5')
+
+    def test_the_base_gets_this_runs_own_migration_and_both_files_go_in_place_together(self):
+        g, calls, applied = self.run_build()
+        with contextlib.redirect_stdout(io.StringIO()):
+            g.build(fake_spec(), 'zbase')
+        base = [a for a in applied if a[0] == 'zbase']
+        self.assertEqual(len(base), 1)
+        self.assertNotEqual(base[0][1], self.path('zella_fake.sql'), 'never the shared path another run can overwrite')
+        self.assertEqual(base[0][2], self.read('zella_fake.sql'), 'what was applied is what is in place')
+        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'], 'no file of this run is left over')
+        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+
+    def test_a_migration_the_base_refuses_leaves_the_files_as_they_were(self):
+        self.write('-- before\n', 'zella_fake.sql')
+        self.write('-- rollback before\n', 'rollback', 'zella_fake_rollback.sql')
+        g, _, _ = self.run_build(fail_on=lambda db, f: db == 'zbase' and f.endswith('.tmp'))
+        with self.assertRaises(SystemExit):
+            g.build(fake_spec(), 'zbase')
+        self.assertEqual(self.read('zella_fake.sql'), '-- before\n')
+        self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- rollback before\n')
+        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
+        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+
+    def test_one_run_at_a_time_per_checkout(self):
+        g = load()
+        g.REPO = self.repo.name
+        held = g.lock_checkout()
+        try:
+            other = load()
+            other.REPO = self.repo.name
+            with self.assertRaises(SystemExit) as raised:
+                other.lock_checkout(blocking=False)
+            self.assertIn('another datetime generation run', str(raised.exception))
+            elsewhere = load()
+            elsewhere.REPO = self.repo.name + '-other-checkout'
+            elsewhere.lock_checkout(blocking=False).close()   # another checkout is not held up
+        finally:
+            held.close()
+        again = load()
+        again.REPO = self.repo.name
+        again.lock_checkout(blocking=False).close()           # free once the first run ends
+
+
+class Environment(unittest.TestCase):
+    def test_psql_never_inherits_a_host_address_or_service(self):
+        g = load()
+        seen = {}
+        real = subprocess.run
+        def fake_run(cmd, **kw):
+            seen.update(cmd=cmd, env=kw.get('env'))
+            return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+        keys = ('PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGCONNECT_TIMEOUT')
+        saved = {k: os.environ.get(k) for k in keys}
+        os.environ.update(PGHOSTADDR='192.0.2.10', PGSERVICE='elsewhere', PGSERVICEFILE='/nonexistent/pg_service.conf', PGCONNECT_TIMEOUT='5')
+        subprocess.run = fake_run
+        try:
+            g.psql('zbase', 'select 1')
+        finally:
+            subprocess.run = real
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.assertIsNotNone(seen['env'], 'psql gets an explicit environment')
+        for k in ('PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE'):
+            self.assertNotIn(k, seen['env'])
+        self.assertEqual(seen['env'].get('PGCONNECT_TIMEOUT'), '5', 'everything else is kept')
+        self.assertEqual(seen['cmd'][seen['cmd'].index('-h') + 1], g.HOST, 'the isolated server comes from -h')
 
 
 if __name__ == '__main__':

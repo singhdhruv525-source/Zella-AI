@@ -8,13 +8,16 @@
 --       export on 1 January found the data purged at 18:00 on 31 December.
 -- F8 (AI caps on the business's month) is already done by sql/zella_business_clock.sql; tests/datetime/run.sh checks it.
 --
---   zella_auto_reload_spent(business)   what auto reload bought (pending or granted) since the business's month
---                                       started (zella_business_month), the one count both callers use (ARC-7)
+--   zella_auto_reload_spent(business, at)   what auto reload bought (pending or granted) since the business's month
+--                                       started (zella_business_month; at defaults to now), the one count both
+--                                       callers use (ARC-7). The month starts at its first instant: a month-start
+--                                       midnight that happens twice (Havana, 1 Nov 2037) counts from the first one
 -- Replaced (each must be exactly production's version, or this file's; else VERSION_MISMATCH and nothing changes,
 -- DB-3), dates in words with zella_when_words on the business's zone (zella_subject_time_zone), American style:
 --   zella_billing_email_subscription_trg, zella_billing_email_sweep   trialEnd, renewDate: "Dec 31, 2026 at 7:00 PM,
 --                                       Los Angeles time" (a payment is attempted after it)
---   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026", date "Dec 31, 2026"
+--   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026" (across New Year both years: "Dec 31, 2026 to
+--                                       Jan 31, 2027"), date "Dec 31, 2026"
 --   zella_billing_email_pack_trg        date "Dec 31, 2026"
 --   zella_stripe_on_customer_subscription_trial_will_end, zella_stripe_on_payment_intent_succeeded   the notices
 --   zella_billing_maybe_reload, zella_call_gate   the cap counts the business's month; the cap alert key too
@@ -41,7 +44,7 @@ declare s text;
     ],
     "public.zella_billing_email_invoice_trg()": [
         "cc75a8987f19e2ae96c066395b79af45",
-        "e8f69174baa96d4952dd8436f7677acc"
+        "4b18d280fc772a461e9ab07043e79097"
     ],
     "public.zella_billing_email_pack_trg()": [
         "160bccec10e7dd48cdd6997409cb7f38",
@@ -77,7 +80,7 @@ declare s text;
     ]
 }';
   added constant jsonb := '{
-    "public.zella_auto_reload_spent(uuid)": "6d205ff1cd97282130b7d230fcccd349"
+    "public.zella_auto_reload_spent(uuid,timestamp with time zone)": "4ece93082a3edcb481ac1559d3029adb"
 }';
 begin
   if to_regprocedure('public.zella_when_words(timestamptz,text,boolean)') is null then
@@ -100,11 +103,15 @@ begin
 end $$;
 
 -- ---- what auto reload spent in the business's own month (F7): one count for the cap check and the call gate
-create or replace function public.zella_auto_reload_spent(p_business uuid) returns bigint
+create or replace function public.zella_auto_reload_spent(p_business uuid, p_at timestamptz default now()) returns bigint
 language sql stable security definer set search_path = public as $$
-  select coalesce(sum(p.price_cents), 0)::bigint from public.pack_purchases p
-   where p.business_id = p_business and p.source = 'auto_reload' and p.status in ('pending', 'granted')
-     and p.purchased_at >= (public.zella_business_month(p_business, now())).month_start;
+  -- a purchase counts when its business date is in this month: zella_business_month's start is the later of a
+  -- repeated midnight, so the first one (04:00Z on 1 Nov 2037 in Havana) would be lost; the bound a day earlier only
+  -- lets the index narrow the rows
+  select coalesce(sum(p.price_cents), 0)::bigint
+    from (select (public.zella_business_month(p_business, p_at)).month_start s, public.zella_subject_time_zone(p_business, null) tz) m
+    join public.pack_purchases p on p.business_id = p_business and p.source = 'auto_reload' and p.status in ('pending', 'granted')
+     and p.purchased_at >= m.s - interval '1 day' and (p.purchased_at at time zone m.tz)::date >= (m.s at time zone m.tz)::date;
 $$;
 
 -- ---- replaced: public.zella_billing_email_subscription_trg()
@@ -166,7 +173,9 @@ declare d jsonb;
 begin
   if tg_op = 'UPDATE' and new.status is not distinct from old.status then return null; end if;
   d := jsonb_strip_nulls(jsonb_build_object('invoice', new.number, 'total', public.zella_usd_text(new.total_minor), 'amount', public.zella_usd_text(coalesce(nullif(new.amount_paid_minor, 0), new.total_minor)),
-         'period', case when new.period_start is not null then to_char(new.period_start at time zone public.zella_subject_time_zone(new.business_id, null), 'Mon FMDD') || ' to ' || public.zella_when_words(new.period_end, public.zella_subject_time_zone(new.business_id, null), false) end,
+         'period', case when new.period_start is not null then case when to_char(new.period_start at time zone public.zella_subject_time_zone(new.business_id, null), 'YYYY') = to_char(new.period_end at time zone public.zella_subject_time_zone(new.business_id, null), 'YYYY')
+                    then to_char(new.period_start at time zone public.zella_subject_time_zone(new.business_id, null), 'Mon FMDD') else public.zella_when_words(new.period_start, public.zella_subject_time_zone(new.business_id, null), false) end
+                    || ' to ' || public.zella_when_words(new.period_end, public.zella_subject_time_zone(new.business_id, null), false) end,
          'date', public.zella_when_words(coalesce(new.paid_at, now()), public.zella_subject_time_zone(new.business_id, null), false),
          'lines', (select jsonb_agg(jsonb_build_array(coalesce(l ->> 'description', 'Plan'), public.zella_usd_text((l ->> 'amount')::bigint))) from jsonb_array_elements(new.lines) l)));
   if new.status = 'open' and (tg_op = 'INSERT' or old.status = 'draft') then
@@ -439,6 +448,6 @@ begin
   return new;
 end $function$;
 
-revoke all on function public.zella_auto_reload_spent(uuid) from public, anon, authenticated;
+revoke all on function public.zella_auto_reload_spent(uuid, timestamptz) from public, anon, authenticated;
 
 commit;
