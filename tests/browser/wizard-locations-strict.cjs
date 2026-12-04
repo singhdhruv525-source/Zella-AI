@@ -15,12 +15,14 @@ const check = (n, ok, x = "") => out.push(`${ok ? "PASS" : "FAIL"} ${n}${x !== "
 
 async function lostSave(b, requestsFail) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
-  let lost = false, delayUntil = 0;   // Locations reads asked for before delayUntil (the wizard's own, at load) are held
+  // Locations reads asked for while holdLoad is on (the wizard's own, at load, however long the load takes) are held, so
+  // the waiting state is there to check on a slow machine too (a fixed 4 s window missed reads asked at 5 s)
+  let lost = false, holdLoad = false;
   await ctx.route((u) => ["http:", "https:"].includes(u.protocol), async (r) => {
     const req = r.request(), u = new URL(req.url());
     if (u.hostname !== "zlocal.supabase.co") return ["localhost", "127.0.0.1"].includes(u.hostname) ? r.continue() : r.fulfill({ status: 200, body: "" });
     if (u.pathname.endsWith("/rpc/zella_location_add_with_number")) { lost = true; return r.abort("connectionreset"); }
-    if (Date.now() < delayUntil && u.pathname.endsWith("/rpc/zella_location_allowance")) await new Promise((res) => setTimeout(res, DELAY_ALLOWANCE));
+    if (holdLoad && u.pathname.endsWith("/rpc/zella_location_allowance")) await new Promise((res) => setTimeout(res, DELAY_ALLOWANCE));
     if (lost && u.pathname.endsWith("/rpc/zella_location_requests")) {
       await new Promise((res) => setTimeout(res, 600));   // a read that takes a moment, so the checking state shows
       return requestsFail ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "TEST_FAILURE", code: "XX000" }) })
@@ -38,12 +40,13 @@ async function lostSave(b, requestsFail) {
   await p.fill('input[type="password"]', "Test-pass-1"); await p.click('button[type="submit"]'); await p.waitForTimeout(3000);
   check("development build runs in StrictMode", await p.evaluate(() => Boolean(document.querySelector("script[src*='@vite/client']"))));
   // the address names Locations: while its read runs the wizard says it is opening Locations, with no step form to edit
-  delayUntil = Date.now() + 4000;
+  holdLoad = true;
   await p.goto(`${APP}/businesses/${BIZ}/setup/locations`); await p.locator('nav[aria-label="Setup steps"]').waitFor(); await p.waitForTimeout(1500);
   const tagW = requestsFail ? "second" : "first";
   check(`${tagW} load: while the Locations read runs, the wizard says it is opening Locations`, (await p.locator('[role="status"]', { hasText: "Opening Locations…" }).count()) === 1);
   check(`${tagW} load: no editable step form while it waits`, (await p.locator(".wiz-main input:not([disabled]), .wiz-main select:not([disabled]), .wiz-main textarea:not([disabled])").count()) === 0,
     `${await p.locator(".wiz-main input:not([disabled])").count()} inputs`);
+  holdLoad = false;   // reads asked from here on answer at once
   // then the wizard opens it (and stays on it), never its resume step, whichever read ends first
   await p.waitForTimeout(DELAY_ALLOWANCE + 1500);
   const opened = await p.locator('nav[aria-label="Setup steps"] [aria-current="step"]').textContent().catch(() => "");
