@@ -19,7 +19,7 @@ insert into public.platform_settings (key, value) values ('sms_live', 'false'), 
 do $$
 declare
   A constant uuid := 'e6000000-0000-0000-0000-00000000000a'; B constant uuid := 'e6000000-0000-0000-0000-00000000000b';
-  r jsonb; v_id uuid; v_id2 uuid; n integer;
+  r jsonb; v_id uuid; v_id2 uuid; v_id3 uuid; n integer;
 begin
   -- 1. switch off: the alert is recorded as a dry run with the reason, nothing is queued or sent
   insert into public.staff_notifications (business_id, kind, severity, title) values (A, 'transfer_failures', 'urgent', 'Transfer failed') returning id into v_id;
@@ -39,6 +39,18 @@ begin
   assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id2) = 'dry_run:sms_live_off',
     'switched off after marking: ' || (select coalesce(sms_status, 'null') || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id2);
   assert (select count(*) from public.sms_messages where business_id in (A, B)) = 0, 'switched off after marking: a text was queued';
+
+  -- the same through the real path: no worker is woken while the switch is off, so the dispatcher (the database's
+  -- every minute job) records the waiting alert as a dry run itself, and never wakes the Staff Texts workflow
+  update public.platform_settings set value = 'true' where key = 'sms_live';
+  insert into public.staff_notifications (business_id, kind, severity, title) values (B, 'transfer_failures', 'urgent', 'Waiting at switch off') returning id into v_id3;
+  assert (select sms_status from public.staff_notifications where id = v_id3) = 'pending', 'dispatcher case: not marked pending';
+  update public.platform_settings set value = 'false' where key = 'sms_live';
+  perform public.zella_dispatch_n8n();
+  assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id3) = 'dry_run:sms_live_off',
+    'dispatcher with the switch off: ' || (select coalesce(sms_status, 'null') || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id3);
+  assert (select count(*) from public.sms_messages where business_id in (A, B)) = 0, 'dispatcher with the switch off: a text was queued';
+  assert not exists (select 1 from public.n8n_dispatch_state where workflow = 'staff-sms' and last_triggered_at is not null), 'dispatcher woke Staff Texts while off';
 
   -- no sender number: also a dry run, with its own reason
   update public.platform_settings set value = 'true' where key = 'sms_live';
@@ -99,9 +111,39 @@ begin
   assert r = '[]'::jsonb, 'an old emergency was texted ' || r::text;
   assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id) = 'skipped:emergency_not_texted', 'old emergency';
 
+  -- ... also while texting is off: the old emergency is skipped as an emergency, never recorded as a dry run, and an
+  -- ordinary alert waiting beside it is still a dry run (claim and dispatcher)
+  update public.staff_notifications set sms_status = 'pending', sms_reason = null where id = v_id;
+  insert into public.staff_notifications (business_id, kind, severity, title) values (A, 'transfer_failures', 'urgent', 'Beside the emergency') returning id into v_id2;
+  assert (select sms_status from public.staff_notifications where id = v_id2) = 'pending', 'ordinary alert beside the emergency: not pending';
+  update public.platform_settings set value = 'false' where key = 'sms_live';
+  r := public.zella_claim_staff_sms(10);
+  assert r = '[]'::jsonb, 'switch off: an old emergency was handed out ' || r::text;
+  assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id) = 'skipped:emergency_not_texted',
+    'old emergency, switch off: ' || (select coalesce(sms_status, 'null') || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id);
+  assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id2) = 'dry_run:sms_live_off', 'ordinary alert beside the emergency, switch off';
+  update public.staff_notifications set sms_status = 'pending', sms_reason = null where id in (v_id, v_id2);
+  perform public.zella_dispatch_n8n();
+  assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id) = 'skipped:emergency_not_texted', 'old emergency, switch off, dispatcher';
+  assert (select sms_status || ':' || coalesce(sms_reason, '-') from public.staff_notifications where id = v_id2) = 'dry_run:sms_live_off', 'ordinary alert, switch off, dispatcher';
+  assert (select count(*) from public.sms_messages where business_id in (A, B)) = n, 'switch off: a text was queued for an old emergency';
+  update public.platform_settings set value = 'true' where key = 'sms_live';
+
   -- 6. other alerts keep today's rules: an info notice is not marked for a text
   insert into public.staff_notifications (business_id, kind, severity, title) values (A, 'customer_reply', 'info', 'Info') returning id into v_id;
   assert (select sms_status from public.staff_notifications where id = v_id) is null, 'info marked';
+
+  -- a failure while recording dry runs raises one grouped alert and never stops the dispatcher (AUT-5, REL-3)
+  update public.platform_settings set value = 'false' where key = 'sms_live';
+  alter table public.staff_notifications add constraint ztest_no_dry_run check (sms_status is distinct from 'dry_run') not valid;
+  update public.staff_notifications set sms_status = 'pending', sms_reason = null where id = v_id2;
+  r := public.zella_dispatch_n8n();
+  assert r is not null, 'the dispatcher stopped';
+  assert (select sms_status from public.staff_notifications where id = v_id2) = 'pending', 'failed recording changed the row';
+  assert exists (select 1 from public.platform_alerts where kind = 'scheduler_failed' and dedupe_key = 'staff_sms_dry_run' and status = 'open'),
+    'no alert for the failed recording';
+  alter table public.staff_notifications drop constraint ztest_no_dry_run;
+  update public.platform_settings set value = 'true' where key = 'sms_live';
 
   -- server only
   assert not has_function_privilege('authenticated', 'public.zella_claim_staff_sms(integer)', 'execute'), 'claim callable by members';

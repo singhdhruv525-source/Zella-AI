@@ -13,6 +13,11 @@ fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
 echo "PASS the test fails without the migration"
 before=$(fp)
+# one schema change at a time: the file and the rollback refuse anything but read committed, and nothing changes
+if PGOPTIONS='-c default_transaction_isolation=serializable' "${P[@]}" -f "$F" > /dev/null 2>&1; then echo "FAIL the file ran at serializable"; exit 1; fi
+if PGOPTIONS='-c default_transaction_isolation=serializable' "${P[@]}" -f "$RB" > /dev/null 2>&1; then echo "FAIL the rollback ran at serializable"; exit 1; fi
+[ "$(fp)" = "$before" ] || { echo "FAIL a refused run changed something"; exit 1; }
+echo "PASS the file and the rollback run only at read committed"
 "${P[@]}" -f "$F"; "${P[@]}" -f "$F"
 "${P[@]}" -f "$HERE/test.sql"
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
@@ -33,7 +38,7 @@ echo "PASS the rollback keeps recorded rows (dry run becomes skipped, reason kep
 # a changed function stops the rollback, and nothing changes
 "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_mark_staff_sms()'::regprocedure), 'v_off text;', 'v_off text; -- changed'); end \$\$"
 if "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>/dev/null; then echo "FAIL the rollback ran over a changed function"; exit 1; fi
-[ "$("${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_staff_sms_dry_run'")" = "2" ] || { echo "FAIL the refused rollback changed something"; exit 1; }
+[ "$("${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_staff_sms_dry_run'")" = "3" ] || { echo "FAIL the refused rollback changed something"; exit 1; }
 echo "PASS a changed function stops the rollback and nothing changes"
 if "${P[@]}" -f "$F" > /dev/null 2>&1; then echo "FAIL the file applied over a changed function"; exit 1; fi
 echo "PASS a changed function stops the file (VERSION_MISMATCH)"
