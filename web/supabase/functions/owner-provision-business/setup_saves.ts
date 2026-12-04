@@ -36,6 +36,7 @@ const REFUSALS: Record<string, [string, number]> = {
   INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
+const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";
 export const LIVE_SYNC_WARNING = "Saved. Some answers didn't reach the live receptionist yet; save this step again or check Settings.";
 
 // The audit row's request details, from the function's own request context (never caller-written values: index.ts).
@@ -45,9 +46,17 @@ export type SaveContext = { ip?: string | null; user_agent?: string | null };
 export async function setupSave(server: SupabaseClient, action: string, args: Json, context: SaveContext, InputError: InputErrorClass, actor: string): Promise<Json> {
   const fn = SAVE_FUNCTIONS[action];
   if (!fn) throw new InputError("Unknown action", 400);
-  const { data, error } = await server.rpc(fn, { p_actor: actor, ...args, p_context: context });
-  if (!error) return (data ?? {}) as Json;
   const coded = (code: string, message: string, status: number) => Object.assign(new InputError(message, status), { code });
+  // a lost answer (the request or its reply didn't make it: no database error code) may have committed, so it is never
+  // called rolled back (UX-2, NN-11); the admin reloads to see what was saved
+  const unconfirmed = () => coded("SAVE_UNCONFIRMED", SAVE_UNCONFIRMED, 503);
+  let answer;
+  try { answer = await server.rpc(fn, { p_actor: actor, ...args, p_context: context }); } catch (e) {
+    console.error(`Setup save ${action}: no answer`, e instanceof Error ? e.message : String(e));
+    throw unconfirmed();
+  }
+  const { data, error } = answer;
+  if (!error) return (data ?? {}) as Json;
   if (error.code === "PGRST202") throw coded("NOT_INSTALLED", NOT_INSTALLED, 503);
   const message = String(error.message ?? "");
   if (message.startsWith("PLAN_LANGUAGES")) {
@@ -61,6 +70,11 @@ export async function setupSave(server: SupabaseClient, action: string, args: Js
   }
   const code = Object.keys(REFUSALS).find((c) => message === c || message.startsWith(`${c}:`) || message.startsWith(`${c} `));
   if (code) throw coded(code, REFUSALS[code][0], REFUSALS[code][1]);
+  // only a database error (a five character SQLSTATE) proves the transaction rolled back
+  if (!/^[0-9A-Z]{5}$/.test(String(error.code ?? ""))) {
+    console.error(`Setup save ${action}: answer lost`, error.code, message);
+    throw unconfirmed();
+  }
   // anything else: the transaction rolled back. The database's own text (relation and constraint names) stays in the
   // server log; the error the function answers and records for the step says nothing internal (CWE-209)
   console.error(`Setup save ${action} failed`, error.code, message);

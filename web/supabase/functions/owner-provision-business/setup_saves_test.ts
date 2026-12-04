@@ -133,3 +133,21 @@ Deno.test("the Phone save carries its spam settings, cleaned like the spam save'
   assertEquals(/\.\.\.\(fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
 });
 
+
+// #167 4794912789, #182 4794949679: a save whose answer was lost (a transport failure: no database error code) may have
+// committed, so it is never called rolled back; a database refusal (a five character SQLSTATE) still is
+Deno.test("a lost answer is 'could not be confirmed', never 'Nothing was saved'; a database error still says nothing was saved", async () => {
+  for (const lost of [{ code: "", message: "TypeError: fetch failed" }, { message: "FetchError: network" }]) {
+    const c = caller({ error: lost });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+    assertEquals((err as Error).message, "The save couldn't be confirmed. Reload the page to check what was saved before you try again.");
+    assertEquals((err as unknown as { code: string }).code, "SAVE_UNCONFIRMED");
+    assertEquals((err as Error).message.includes("Nothing was saved"), false);
+  }
+  const thrown = { client: { rpc: async () => { throw new TypeError("fetch failed"); } } as unknown as SupabaseClient };
+  const e2 = await assertRejects(() => setupSave(thrown.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+  assertEquals((e2 as unknown as { code: string }).code, "SAVE_UNCONFIRMED");
+  const refused = caller({ error: { code: "P0001", message: "some_unlisted_failure" } });
+  const e3 = await assertRejects(() => setupSave(refused.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+  assertEquals((e3 as Error).message, "The setup save failed. Nothing was saved.");
+});

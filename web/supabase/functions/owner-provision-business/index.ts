@@ -1,6 +1,6 @@
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, FinishError, appUrlUsable, finishSetupWith } from "./owner_invite.ts";
-import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice } from "./setup_sync.ts";
+import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
 import { withCors } from "../_shared/cors.ts";
 import { readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
@@ -686,11 +686,8 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
       can_cancel: capabilities.includes("cancel_appointments"),
       notes: text(input.bookingNotes, 2000),
     },
-    voice_config: {
-      greeting: text(input.greeting, 500),
-      language: wizardLanguage,
-      voice_id: voice.voiceId || null,
-    },
+    // the voice only when it changed: the database merges voice_config, so an unchanged save keeps the stored voice
+    voice_config: voiceConfigOf(text(input.greeting, 500), wizardLanguage, voice),
     // the languages first (the plan decides), then the voice; a refusal of either rolls the whole save back
     language: typeof input.language === "string" ? wizardLanguage : null,
     greeting: text(input.greeting, 500) || null,
@@ -3293,8 +3290,9 @@ Deno.serve(withCors(async (req: Request) => {
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
-      // SET-ONB-RETRY: setup steps are recorded. A setup save writes its data, its saved-step marker and its audit row
-      // in its own database transaction (setup_saves.ts), so nothing here writes them.
+      // SET-ONB-RETRY: setup steps are recorded (not the early automations on/off save, which moves no progress). A setup
+      // save writes its data, its saved-step marker and its audit row in its own database transaction (setup_saves.ts),
+      // so nothing here writes them.
       const result = await trackSetup(adminClient, action, fields, handler);
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from

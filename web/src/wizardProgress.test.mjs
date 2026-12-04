@@ -169,3 +169,54 @@ test("savedResume: the first step not saved in the journey order, from the marke
   assert.equal(at("automation_setup", all, { planSaved: true, pending: { receptionist: "t" } }), "receptionist");
   assert.equal(at("automation_setup", all, { planSaved: true, pending: { integrations: "t" } }), "integrations", "even an optional step");
 });
+
+// #167 4794912776: a step whose live receptionist update isn't confirmed (setup_data.live_sync_pending) is not done in
+// the shared progress either, the same as savedResume reopens it
+test("a step with a pending live update is not done in the rail, Review or the go-live count", () => {
+  const marked = { business: "t", owner: "t", operations: "t", receptionist: "t", integrations: "t" };
+  const ok = rows({ operations: { ok: true } });
+  assert.equal(stepProgress(STEPS, ok, "communications_setup", new Set(), marked).integrations, "done");
+  const p = stepProgress(STEPS, ok, "communications_setup", new Set(), marked, null, { integrations: "t" });
+  assert.equal(p.integrations, "todo", "pending: to do, even though the step is optional");
+  assert.equal(p.receptionist, "done", "only the pending step");
+  assert.equal(stepProgress(STEPS, ok, "communications_setup", new Set(["integrations"]), marked, null, { integrations: "t" }).integrations, "todo",
+    "a save in this session with a warning stays pending too");
+});
+
+// #182 4794949651: with markers, Hours and services is done only with its own marker (or the ladder kept before the
+// first marker), the same rule savedResume uses, so the rail and where setup reopens agree
+test("Hours and services needs its marker on a draft with markers, as savedResume does", async () => {
+  const { savedResume } = await import("./wizardProgress.js");
+  const ok = rows({ operations: { ok: true } });
+  const noOps = { business: "t", owner: "t", receptionist: "t" };
+  assert.equal(stepProgress(STEPS, ok, "ai_setup", new Set(), noOps).operations, "todo");
+  assert.equal(savedResume(STEPS, { status: "ai_setup", savedSteps: noOps }), "operations");
+  assert.equal(stepProgress(STEPS, ok, "ai_setup", new Set(), { ...noOps, operations: "t" }).operations, "done");
+  assert.equal(stepProgress(STEPS, ok, "ai_setup", new Set(), noOps, "industry_setup").operations, "done", "the ladder before the first marker");
+  assert.equal(stepProgress(STEPS, ok, "ai_setup", new Set(["operations"]), noOps).operations, "done", "saved in this session");
+  assert.equal(stepProgress(STEPS, rows(), "ai_setup", new Set(), { ...noOps, operations: "t" }).operations, "todo", "a marker without the data");
+});
+
+// #167 4794912783: the preview's next step counts this session's confirmed saves (the server records the same marker), and
+// a draft without markers keeps its ladder as the server would when the first marker is added
+test("resumeInputs: this session's saves count as saved for where setup goes next", async () => {
+  const { resumeInputs, savedResume } = await import("./wizardProgress.js");
+  const s = { onboardingStatus: "automation_setup", savedSteps: { business: "t", owner: "t", operations: "t", receptionist: "t", integrations: "t" }, savedStepsFrom: null, liveSyncPending: {} };
+  assert.equal(savedResume(STEPS, resumeInputs(s, new Set(), null)), "automations");
+  assert.equal(savedResume(STEPS, resumeInputs(s, new Set(["automations"]), null)), "review");
+  const older = { onboardingStatus: "communications_setup", savedSteps: {}, savedStepsFrom: null, liveSyncPending: {} };
+  assert.equal(savedResume(STEPS, resumeInputs(older, new Set(["automations"]), null)), "review", "an older draft's ladder stays");
+  assert.deepEqual(resumeInputs(older, new Set(["automations"]), null).savedFrom, "communications_setup");
+  // a pending live update still wins
+  assert.equal(savedResume(STEPS, resumeInputs({ ...s, liveSyncPending: { receptionist: "t" } }, new Set(["automations"]), null)), "receptionist");
+  assert.equal(resumeInputs(s, new Set(), { state: "ok", saved: true }).planSaved, true);
+});
+
+// #167 4794912765, #182 4794949630: the snapshot a save commits keeps the live update result noted for that save
+test("committedSnapshot keeps the pending entries the save just noted", async () => {
+  const { committedSnapshot } = await import("./wizardProgress.js");
+  const onScreen = { a: 1, liveSyncPending: {} };
+  assert.deepEqual(committedSnapshot(onScreen, { a: 0, liveSyncPending: { receptionist: "t" } }), { a: 1, liveSyncPending: { receptionist: "t" } });
+  assert.deepEqual(committedSnapshot({ a: 1, liveSyncPending: { receptionist: "t" } }, { a: 0, liveSyncPending: {} }), { a: 1, liveSyncPending: {} }, "a confirmed update clears it");
+  assert.deepEqual(committedSnapshot(onScreen, null), onScreen);
+});
