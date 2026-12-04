@@ -341,6 +341,10 @@ function RoleMatrix({ data, reload, canEdit }) {
       {asking && (
         <GuardDialog title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
           onConfirm={async ({ reason }) => {
+            // the form changed under it (a role approved meanwhile) or has nothing left to ask: nothing is sent and the
+            // unsent changes are kept until the person resolves it (review 6182355085)
+            if (stale) throw Object.assign(new Error("These permissions changed since you started editing. Nothing was asked. Discard your changes to see the current ones, then edit again."), { handled: true });
+            if (!changed.length) throw Object.assign(new Error("There are no changes left to ask for. Nothing was asked."), { handled: true });
             // one request per role; a role already asked for leaves the form, so trying again sends only the rest
             const done = [];
             for (const r of changed) {
@@ -610,7 +614,7 @@ export function AiProviders() {
             {!(health?.providers ?? []).length && <p className="zs-muted">No provider health checks have run yet (they run once provider checks are switched on).</p>}
           </Card>
           {/* E4: chosen from the owner's allowed list, applied after a passing evaluation and an owner's approval */}
-          <AiModelGate />
+          <AiModelGate onChanged={state.reload} />
           <Needs title="Usage, costs and errors per AI provider aren't collected yet." have="AI tool calls and their results are recorded per business." />
         </>
       );

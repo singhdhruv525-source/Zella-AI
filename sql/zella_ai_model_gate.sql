@@ -36,9 +36,9 @@ declare
     "public.zella_ai_model_choice_add(uuid,text,text,text)": "dbcb8f4231e766cc61336068a8565e76",
     "public.zella_ai_model_eval_record(text,text,boolean,integer,integer,text)": "d73b835c2040761348a41dba888b683c",
     "public.zella_ai_model_request(uuid,text,text,text)": "8f682fddee67c6da34162f84946ae4c9",
-    "public.zella_ai_model_decide(uuid,uuid,boolean,text)": "3a129f0186c885b66ca074e8182ff1a9",
+    "public.zella_ai_model_decide(uuid,uuid,boolean,text)": "a9e5296218c65e32741ea9c76684b4fb",
     "public.zella_ai_model_cancel(uuid,uuid)": "dcb9fd71e2cd6824574ed012f04085ba",
-    "public.zella_ai_model_overview(uuid)": "fc11b518769aef14092b8df3d36502e2"
+    "public.zella_ai_model_overview(uuid)": "f98fd30b664c327880e96277a88ebede"
   }';
 begin
   if to_regprocedure('public.zella_actor_role(uuid)') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
@@ -90,10 +90,14 @@ create table if not exists public.ai_model_eval_runs (
   failed integer not null check (failed >= 0 and failed <= cases),
   detail text check (detail is null or length(detail) <= 1000),
   recorded_at timestamptz not null default now(),
+  -- the order the runs were recorded in: two runs in one transaction share recorded_at (now()), so "latest" is by seq,
+  -- never by a random id (review 6182355085)
+  seq bigint generated always as identity,
   constraint ai_model_eval_runs_pass check (not passed or failed = 0)
 );
+alter table public.ai_model_eval_runs add column if not exists seq bigint generated always as identity;
 comment on table public.ai_model_eval_runs is 'Zella Voice evaluation results per AI model setting and value, from the server''s evaluation runner (sql/zella_ai_model_gate.sql)';
-create index if not exists ai_model_eval_runs_latest_idx on public.ai_model_eval_runs (setting_key, value, recorded_at desc);
+create index if not exists ai_model_eval_runs_latest_idx on public.ai_model_eval_runs (setting_key, value, seq desc);
 alter table public.ai_model_eval_runs enable row level security;
 revoke all on table public.ai_model_eval_runs from public, anon, authenticated, service_role;
 grant select on table public.ai_model_eval_runs to service_role;
@@ -208,7 +212,7 @@ begin
     return jsonb_build_object('id', r.id, 'status', 'rejected');
   end if;
   if not exists (select 1 from public.ai_model_choices where setting_key = r.setting_key and value = r.value) then raise exception 'NOT_IN_ALLOWED_LIST'; end if;
-  select * into e from public.ai_model_eval_runs where setting_key = r.setting_key and value = r.value order by recorded_at desc, id desc limit 1;
+  select * into e from public.ai_model_eval_runs where setting_key = r.setting_key and value = r.value order by seq desc limit 1;
   if e.id is null or not e.passed then raise exception 'NEEDS_PASSING_EVAL'; end if;
   select value into v_before from public.platform_settings where key = r.setting_key for update;
   insert into public.platform_settings (key, value, updated_at) values (r.setting_key, to_jsonb(r.value), now())
@@ -245,14 +249,14 @@ begin
     'settings', (select jsonb_agg(jsonb_build_object('key', k.key, 'value', s.value, 'updated_at', s.updated_at,
         'choices', coalesce((select jsonb_agg(jsonb_build_object('value', c.value, 'added_at', c.added_at,
             'eval_state', coalesce((select case when e.passed then 'passed' else 'failed' end from public.ai_model_eval_runs e
-                                     where e.setting_key = c.setting_key and e.value = c.value order by e.recorded_at desc, e.id desc limit 1), 'none'),
+                                     where e.setting_key = c.setting_key and e.value = c.value order by e.seq desc limit 1), 'none'),
             'eval_at', (select max(e.recorded_at) from public.ai_model_eval_runs e where e.setting_key = c.setting_key and e.value = c.value))
           order by c.added_at, c.value) from public.ai_model_choices c where c.setting_key = k.key), '[]'::jsonb)) order by k.n)
       from unnest(public.zella_ai_model_keys()) with ordinality k(key, n) left join public.platform_settings s on s.key = k.key),
     'requests', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'key', r.setting_key, 'value', r.value, 'previous', r.previous, 'reason', r.reason,
         'status', case when r.status = 'requested' and r.expires_at < now() then 'expired' else r.status end,
         'eval_state', coalesce((select case when e.passed then 'passed' else 'failed' end from public.ai_model_eval_runs e
-                                 where e.setting_key = r.setting_key and e.value = r.value order by e.recorded_at desc, e.id desc limit 1), 'none'),
+                                 where e.setting_key = r.setting_key and e.value = r.value order by e.seq desc limit 1), 'none'),
         'requested_by_email', (select u.email from auth.users u where u.id = r.requested_by),
         'decided_by_email', (select u.email from auth.users u where u.id = r.decided_by), 'decision_reason', r.decision_reason,
         'created_at', r.created_at, 'decided_at', r.decided_at, 'expires_at', r.expires_at, 'mine', r.requested_by = p_actor,

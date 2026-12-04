@@ -165,7 +165,14 @@ Deno.test("the approvers read admits exactly whom the database admits: security.
   const other = db(() => ({ data: true }));
   assertEquals(await approverMayAct(other.admin, "live_switch_off", "x"), false);
   assertEquals(other.calls.length, 0);
-  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list"]);
+  // owner decision (4 Dec 2026): the owner and the partner decide live switches and access requests whatever their
+  // role, as the database admits them (zella_live_switch_decide, zella_access_decide)
+  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide"]);
+  for (const a of ["live_switch_decide", "access_request_decide"]) {
+    const d2 = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
+    assertEquals(await approverMayAct(d2.admin, a, "partner-without-the-permission"), true);
+    assertEquals(await approverMayAct(db(() => ({ data: false })).admin, a, "someone-else"), false);
+  }
   // the access request list admits the owner and the partner too, as zella_access_requests does
   assertEquals(SAFETY_PERMISSIONS.access_requests_list, "security.view");
   const list = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
