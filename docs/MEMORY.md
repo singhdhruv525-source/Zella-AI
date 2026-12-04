@@ -213,6 +213,37 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Each setup save is one database transaction (owner decision, 3 Dec 2026, PR #167):** the wizard's nine saves are
+  `zella_setup_save_*` functions (`sql/zella_setup_saves.sql`, built, not applied): data, saved-step marker and audit row
+  commit together or not at all; the edge's partial-save path (`step_not_recorded`) is gone. The live sync runs after the
+  commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
+  database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
+  `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
+  reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
+  them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
+  records the Phone marker; `setup_data.live_sync_pending` keeps a step open until the live sync confirms it, and the
+  wizard header says so; the greeting rollback's undo row records `restored` and `skipped`, and none is written when
+  nothing was restored. The Overview page's "Setups in progress" names the same next step as the Setups page (owner
+  decision, 4 Dec 2026: the same read and words, `nextStepNote`), and both say when that read is checking or failed.
+- **Setup saves are server only (owner decision, 3 Dec 2026, after a security review of PR #167):** no service role
+  elevation inside a save. The saves are granted to the service role only; the edge checks the admin (session,
+  businesses.manage, two step sign in) and passes their id as `p_actor`, which each save re-checks. Inner audit rows
+  (privileged changes, report schedule, knowledge, language changes) name the admin through `zella.actor` (`sql/zella_setup_actor.sql`). Audit rows say what was saved; the IP and user
+  agent are marked as client reported. A used creation key of a business past the draft stage is refused.
+  **Deploy order (dependencies first; each migration refuses with VERSION_MISMATCH if what it expects is missing):**
+  1. the prerequisites, verified against production's definitions: `zella_report_schedules.sql`, the knowledge files
+  (`zella_knowledge_live.sql`, `zella_knowledge_learning.sql`), `zella_setup_enforcement.sql` then
+  `zella_admin_languages.sql`, the privileged audit trigger (`zella_review_sql_fixes.sql`), `zella_business_creation_key.sql`,
+  `zella_replace_business_hours.sql`, `zella_cartesia_voices.sql`, `zella_usage_enforcement.sql` (whether each is in
+  production was not checked here); 2. `sql/zella_setup_actor.sql` (it expects production's exact versions of the five
+  writers it changes); 3. `sql/zella_setup_saves.sql`; 4. `sql/zella_admin_documents.sql` and its prerequisites (the
+  document decisions: without it this edge refuses every Verify and Reject with `NOT_INSTALLED`, so document review is
+  unavailable until it is applied); 5. the web app (it sends the document checklist and the team's client keys); 6. deploy
+  `owner-provision-business`. Rollback: first let `live_sync_pending` drain (or list the businesses that still have it:
+  the rollback removes the function that retries and confirms that work, so a pending routing or language update is
+  then reconciled by hand), deploy the previous `owner-provision-business`, then
+  `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the

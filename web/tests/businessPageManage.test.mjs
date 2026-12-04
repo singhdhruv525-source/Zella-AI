@@ -30,7 +30,8 @@ test("the shell reads the step from the address and the wizard opens at it", () 
   assert.match(dash, /startStep=\{wizard\.step\}/);
   assert.match(dash, /onOpenSetup=\{\(id, step\) => setWizard\(\{ businessId: id, step \}\)\}/);
   const wizard = src("CreateBusinessWizard.jsx");
-  assert.match(wizard, /setStep\(STEP\[startStep\] \?\? RESUME_STEP\[next\.onboardingStatus\] \?\? 0\)/);
+  // the Edit button's step wins; otherwise a draft reopens where its saved steps say (journey order, 1 Dec 2026)
+  assert.match(wizard, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeOf\(next\)\]\) \?\? 0\)/);
 });
 
 test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {

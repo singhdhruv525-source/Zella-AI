@@ -1774,8 +1774,11 @@ part reports `available: false` on its own when its table or function is missing
 (`old_data`) and after (`new_data`). A business's contact fields are recorded by name only (`contact_fields_changed`)
 and people's emails masked. Receptionist edits record `config_hash` before and after (what calls got; edits apply to
 the next call, COM-04 option B). The before values travel to the audit builder on a Symbol key, which JSON leaves out,
-so they never reach the browser. A failed audit write never undoes the action (it has already happened): it raises an
-urgent `audit_write_failed` platform alert (deduplicated per action) and the response carries `auditWarning`.
+so they never reach the browser. The nine setup saves are different: each writes its audit row in its own database
+transaction, so a failed audit write rolls the data and the saved-step marker back with it (nothing is saved, no
+`auditWarning`). For the actions that still audit from the edge after acting (the lifecycle actions and the rest), a
+failed audit write never undoes the action (it has already happened): it raises an urgent `audit_write_failed` platform
+alert (deduplicated per action) and the response carries `auditWarning`.
 Suspensions, reactivations and cancellations are also recorded by the database trigger `zella_audit_privileged` on the
 businesses row, so they are never unrecorded.
 
@@ -1794,7 +1797,17 @@ and reason are stored with the decision and the `business.document_verified` or 
 after, no file contents) is written in the same transaction (DB-13). A rejected required document still counts as a
 failed identity check on the owner's onboarding step (`zella_onboarding_document_rejected`). The edge actions
 `documents_page` and `document_decide` (`owner-provision-business/platform.ts`) call both as the admin; the older
-`documents_queue` and `document_review` stay for older web apps (DB-6). "Ask for a new copy" is the existing
+`documents_queue` and `document_review` stay for older web apps (DB-6). `document_review` (the setup wizard's owner
+step, `onboarding.ts`) keeps its request and answer shape but decides through `zella_admin_document_decide` too, as the
+admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
+read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
+(CHECKS_INCOMPLETE) and the database writes the audit row. What still works for an older web app: a reject with a
+reason of 10 to 500 characters; its Verify, which sends no checks, is refused (CHECKS_INCOMPLETE) until it is updated.
+The edge never writes a decision itself: until the function
+is applied, `document_review` is refused (NOT_INSTALLED, 503, nothing changed), so the status, reviewer, checklist and
+audit row are only ever written together in that one transaction, every decision replaces the checklist (a decision
+without one clears it), and a decision whose audit write failed rolled back with it and can simply be sent again (I8;
+owner decision on PR #167). "Ask for a new copy" is the existing
 `document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
 once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
 applied.
@@ -1870,6 +1883,50 @@ flowchart TD
 | Provider readiness | Numbers, calendar and lead sources are each checked, with a clear "not set up yet" state. |
 | Test call and message readiness | Part of the activation tests before go-live. |
 | Plan & billing (step 11) | The plan, price, setup fee, allowances, caps and trial chosen here are what the owner sees after creating their password, before paying (REQ-BIL-29). Recording and transcripts are chosen here too (REQ-BIL-48). Safeguards: profit warning, sensible limits and a review screen before the invite (REQ-BIL-55–57). Built (not deployed) as the wizard's **Plan & pricing** step (step 9 of today's 10-step wizard, which combines some of the steps above); `owner-provision-business` refuses to finish setup and invite the owner without a saved plan. |
+
+**Setup state in one read (Setup builder, admin redesign screen 3):** `zella_admin_setup_state(p_business_id)`
+(`sql/zella_admin_setup_state.sql`; businesses.view, the permission of `setup_load`, and a two step sign in) returns
+every step's saved values, the progress (onboarding status and provisioning steps), whether a plan is saved (no
+prices), the readiness ladder (`zella_business_readiness`) and the go-live checks `setup_finish` makes from saved data,
+in one read that writes nothing. It never returns file paths, the inbound email token or the creation key. `setup_load`
+stays for older web apps (DB-6). The go-live checks are still decided in the edge when setup is finished
+(`owner_invite.ts`); until `setup_finish` reads them from the database, both must change together (ARC-7). The map of
+every setup action, its permission, audit and where its rules live is `docs/admin/SETUP_BACKEND_MAP.md`. Built, not
+applied.
+
+**Each setup save is one transaction, server only (owner decisions, 3 Dec 2026):** the wizard's nine saves
+(business, owner, operations, team, receptionist, integrations, spam, automations, terminology) are database functions
+(`sql/zella_setup_saves.sql`: `zella_setup_save_*`), granted to the service role only. The edge function checks the
+admin's own session, businesses.manage and the two step sign in (MFA is enforced there), then calls the save with the
+service key, naming the admin as `p_actor`. The save re-checks that `p_actor` is an active platform admin with
+businesses.manage (by user id, fail closed), locks the business row, writes the step's data, merges only its own marker
+into `businesses.setup_data.saved_steps` and writes its audit row, all in one transaction: a failure anywhere leaves
+nothing saved. The audit row says what was saved: read back from the rows for the terminology, integrations,
+automations, receptionist and spam saves; for the business save, the after values are the cleaned request fields it
+just wrote (contact fields named only), and the before values come from the locked row. The request's IP and user agent are
+stored marked as client reported. The request's claims are never changed: the functions a save calls see the server,
+as when the edge function called them itself. For the inner audit writers the save sets the transaction local setting
+`zella.actor` (cleared before it returns); `sql/zella_setup_actor.sql` makes `zella_audit_privileged`,
+`zella_set_report_schedule`, `zella_setup_language_apply` and the knowledge version and item writers fall back to it (`zella_request_actor()`) when
+there is no signed in user. The automation definitions are built in the edge and the switch
+`ZELLA_AUTOMATIONS_START_ON_SAVE` is passed in; the save checks them (a real true or false; each action only a type) and
+`zella_setup_automation_status` decides each status (BIZ-07). A creation key whose business is still a draft returns it
+unchanged; one whose business went past the draft stage is refused (CREATION_KEY_USED). After the save commits,
+`zella_setup_live_sync` (server only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`,
+`zella_setup_fallback_patch`) and the language to the live receptionist; its problems are a warning, never a failed save.
+Review fixes (PR #167 and #182 reviews, 4 Dec 2026): a transfer number is setup's own only while it still equals
+`transfer_number_from_setup` (a number changed in admin call routing is never replaced); the Phone choices without
+their spam settings neither record a marker nor move the ladder; a team member is matched by its id (as a UUID, never
+named twice) or by the client key the wizard gave a new member (`setup_data.team_keys`), never by name and email; a
+revoked owner invitation is left as it is; the Business save names a changed website without its URL; a save whose
+answer was lost is reported as not confirmed (`SAVE_UNCONFIRMED`), never as rolled back; and the early automations
+on/off save records no setup step.
+Owner decisions of 4 Dec 2026: the Phone save writes its spam settings in the same transaction and only then records
+the Phone marker (a spam save alone records it only once the Phone choices are saved), so a reopened draft never skips
+an unapplied spam setting; the owner, Phone and receptionist saves mark their step in `setup_data.live_sync_pending`,
+which a live sync with no warning clears, and the wizard says "Saved. The receptionist update isn't confirmed yet." while
+one is pending; the card on the Businesses list and the wizard reopen a draft at the same step (`savedResume`, read for
+the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_STATUS.md.
 
 ---
 
@@ -2192,7 +2249,7 @@ Knowledge, Automations, Reports, Team, Settings.
 |---|---|---|
 | Retention of call recordings and transcripts (D-13, D-27) | **90 days**, deleted automatically; the UI, the docs and the privacy policy say the same. The job is real and scheduled, behind the purge switch, off. | `sql/zella_privacy_retention.sql` |
 | Privacy policy and terms | Drafted for owner and legal review, naming every processor; linked from both sign in pages; the owner accepts both during onboarding (recorded server side). | `sql/zella_privacy_retention.sql`, `/privacy`, `/terms` |
-| AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. | `sql/zella_call_disclosure.sql` |
+| AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. Each industry's own default greeting (the one the setup wizard fills in) keeps its opening and closing words and names "the Zella Voice AI receptionist" (for example "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you today?"), never "I'm Zella" (NN-12; `sql/zella_greeting_brand.sql`, built, not applied). | `sql/zella_call_disclosure.sql`, `sql/zella_greeting_brand.sql` |
 | Account deletion (REQ-PRV-01) | The owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
 
 ### 23.2 Still open

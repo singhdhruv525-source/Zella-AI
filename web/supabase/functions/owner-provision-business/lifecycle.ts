@@ -59,17 +59,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type RpcResult = { data: { business_id?: string; existing?: boolean } | null; error: { code?: string; message: string } | null };
 
-// BIZ-14: creates the draft with the wizard's creation key, so the same key always gives the same business
-// (sql/zella_business_creation_key.sql). Before that migration is applied the two argument function doesn't exist
-// (PGRST202), and the draft is made the old way, so either deploy order works.
-export async function createDraft(admin: SupabaseClient, values: Json, creationKey: string): Promise<RpcResult> {
-  if (creationKey) {
-    const keyed = await admin.rpc("zella_create_business_draft", { p_fields: values, p_creation_key: creationKey }) as RpcResult;
-    if (keyed.error?.code !== "PGRST202") return keyed;
-  }
-  return await admin.rpc("zella_create_business_draft", { p_fields: values }) as RpcResult;
-}
-
 // BIZ-13b default (owner can change): a draft with no change for this many days is Abandoned. The platform setting
 // draft_abandon_days (editable on Settings, Operational rules) overrides it. Nothing is ever deleted automatically: a
 // person uses Delete draft.
@@ -235,7 +224,9 @@ async function beginAttempt(admin: SupabaseClient, businessId: string, step: str
 }
 
 export async function trackSetup<T>(admin: SupabaseClient, action: string, fields: Json, run: () => Promise<T>): Promise<T> {
-  const step = SETUP_STEPS[action];
+  // the early on/off automations save doesn't move setup progress, so it records no step: Automations is never marked
+  // done before its own save (#182 4794949660)
+  const step = action === "setup_save_automations" && fields.early === true ? undefined : SETUP_STEPS[action];
   if (!step) return await run();
   const given = typeof fields.businessId === "string" && UUID.test(fields.businessId) ? fields.businessId : null;
   const attempt = given ? await beginAttempt(admin, given, step) : null;

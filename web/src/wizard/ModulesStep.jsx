@@ -35,7 +35,7 @@ export function ModulesStep({ modules, onChange }) {
     return (
       <Section title="Modules">
         <div className="owner-empty-state">
-          <strong>No modules are configured for this industry yet</strong>
+          <strong>This industry has no modules yet</strong>
           <p>Add modules to the industry in Industry configuration, then return here.</p>
         </div>
       </Section>
@@ -45,7 +45,7 @@ export function ModulesStep({ modules, onChange }) {
   return (
     <Section
       title="Modules"
-      description="Choose which parts of the CRM this business gets. Modules a selected feature needs are turned on automatically."
+      description="Choose which parts of the CRM this business gets. Modules a selected feature needs are switched on automatically."
       aside={<Badge>{modules.filter((m) => m.enabled).length} of {modules.length} on</Badge>}
     >
       <div className="wiz-module-grid">

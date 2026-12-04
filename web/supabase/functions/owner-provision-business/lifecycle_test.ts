@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DRAFT_ABANDON_DAYS_DEFAULT, LIFECYCLE_PERMISSIONS, createDraft, draftAges, latestAuditAt, lifecycleHandlers, trackSetup, type LifecycleKit } from "./lifecycle.ts";
+import { DRAFT_ABANDON_DAYS_DEFAULT, LIFECYCLE_PERMISSIONS, draftAges, latestAuditAt, lifecycleHandlers, trackSetup, type LifecycleKit } from "./lifecycle.ts";
 import { PERMISSIONS } from "./settings.ts";
 import { ONBOARDING_PERMISSIONS } from "./onboarding.ts";
 import { PLATFORM_PERMISSIONS } from "./platform.ts";
@@ -28,33 +28,9 @@ Deno.test("every lifecycle action has a permission, and none shadows an existing
   assertEquals(LIFECYCLE_PERMISSIONS.setup_check_duplicates, "businesses.manage");
 });
 
-Deno.test("createDraft sends the creation key, so a retry gets the business the first try made", async () => {
-  const calls: Call[] = [];
-  const admin = rpcAdmin(() => ({ data: { business_id: BIZ, existing: true }, error: null }), calls);
-  const r = await createDraft(admin, { name: "Glow" }, KEY);
-  assertEquals(r.data, { business_id: BIZ, existing: true });
-  assertEquals(calls, [{ fn: "zella_create_business_draft", args: { p_fields: { name: "Glow" }, p_creation_key: KEY } }]);
-});
-
-Deno.test("createDraft falls back to the old function before the migration, and without a key", async () => {
-  const calls: Call[] = [];
-  const admin = rpcAdmin((c) => "p_creation_key" in c.args
-    ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } }
-    : { data: { business_id: BIZ }, error: null }, calls);
-  assertEquals((await createDraft(admin, { name: "Glow" }, KEY)).data, { business_id: BIZ });
-  assertEquals(calls.map((c) => Object.keys(c.args)), [["p_fields", "p_creation_key"], ["p_fields"]]);
-  calls.length = 0;
-  await createDraft(admin, { name: "Glow" }, "");
-  assertEquals(calls.map((c) => Object.keys(c.args)), [["p_fields"]]);
-});
-
-Deno.test("createDraft passes other errors through without retrying the old way", async () => {
-  const calls: Call[] = [];
-  const admin = rpcAdmin(() => ({ data: null, error: { code: "P0001", message: "INDUSTRY_NOT_FOUND" } }), calls);
-  const r = await createDraft(admin, {}, KEY);
-  assertEquals(r.error?.message, "INDUSTRY_NOT_FOUND");
-  assertEquals(calls.length, 1);
-});
+// The first setup save makes the draft inside zella_setup_save_business (one transaction with its marker and audit row):
+// with the wizard's creation key, or without one (an older wizard) through the one argument draft function.
+// tests/setup_saves/run.sh checks both, and that a retry with the same key returns the same business unchanged.
 
 Deno.test("setup_check_duplicates lists matches and keeps only known match kinds", async () => {
   const calls: Call[] = [];
@@ -586,4 +562,16 @@ Deno.test("latestAuditAt: one batched read per 500 businesses, the newest per bu
   assertEquals([...(await latestAuditAt(legacy, [A])).entries()], [[A, "2026-11-17T00:00:00Z"]]);
   const down = { rpc: async () => ({ data: null, error: { code: "57014", message: "timeout" } }) } as unknown as SupabaseClient;
   await assertRejects(() => latestAuditAt(down, [A]));
+});
+
+// #182 4794949660: the early on/off automations save (early: true) doesn't move setup progress, so it records no step
+// either: Automations is never marked done before its own save
+Deno.test("trackSetup records nothing for the early automations save; the step's own save is recorded", async () => {
+  const early = trackAdmin(null, { db: true });
+  await trackSetup(early.admin, "setup_save_automations", { businessId: A, early: true }, async () => ({ businessId: A }));
+  assertEquals(early.state.marks, 0);
+  assertEquals(early.state.ends, []);
+  const real = trackAdmin(null, { db: true });
+  await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
+  assertEquals(real.state.marks, 1);
 });

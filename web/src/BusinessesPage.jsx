@@ -16,8 +16,9 @@ import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, chosenStage, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
-  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote,
+  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote, withResume, markResume,
 } from "./businessList";
+import { setupDone } from "./ownerFormat.js";
 import "./BusinessesPage.css";
 
 const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -83,9 +84,26 @@ export function useBusinessList({ active, authorized, search }) {
       }
       if (mine !== epoch.current || req !== request.current) return;
       // what this answer was asked for (not what is typed now), and the search and filters it is a page of
-      setList({ ...next, filtered: hasFilters(q, f), key });
+      const drafts = next.rows.filter((r) => !setupDone(r.onboarding_status) && !r.cancelled_at).map((r) => r.id);
+      // the drafts' next steps say they are being checked until the resume read answers (markResume)
+      setList({ ...next, rows: markResume(next.rows, drafts, "loading"), filtered: hasFilters(q, f), key });
       setError("");
       setLoadedAt(new Date());
+      // each draft's card names the step the wizard opens (owner decision, 4 Dec 2026): what the server saved, for this
+      // page's drafts in one read. Until it answers, or if it can't (an older server), the status ladder's guess stays.
+      if (drafts.length) {
+        rpc("zella_admin_setup_resume", { p_ids: drafts })
+          .then((answers) => {
+            if (mine !== epoch.current || req !== request.current) return;
+            setList((l) => (l && l.key === key ? { ...l, rows: withResume(l.rows, answers) } : l));
+          })
+          .catch((e) => {
+            console.error("Setup steps didn't load:", e);
+            // said on each card, never the status ladder's guess shown as the answer (UX-1)
+            if (mine !== epoch.current || req !== request.current) return;
+            setList((l) => (l && l.key === key ? { ...l, rows: markResume(l.rows, drafts, "failed") } : l));
+          });
+      }
     } catch (err) {
       if (mine !== epoch.current || req !== request.current) return;
       console.error("Businesses loading failed:", err);
@@ -337,7 +355,7 @@ function footerText({ list, loading, loadedAt, filtered, stats, stale }) {
 // One business in the desk's list: its industry badge, name, industry, its top problem, and its stage. chosen: shown in
 // the preview (aria-current); on a narrower screen choosing it opens the business.
 function DeskRow({ b, chosen, onChoose }) {
-  const stage = stageCell(b);
+  const stage = stageCell(b, b.resume);
   const problems = problemSummary(b.problems);
   const top = problems.count ? (b.problems?.items?.[0]?.title ?? problems.label) : null;
   return (
@@ -347,6 +365,7 @@ function DeskRow({ b, chosen, onChoose }) {
         <span className="sp-brow-text">
           <b>{b.name}</b>
           <small>{b.industry_name ?? "No industry"}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
+          {stage.note && <small className="sp-brow-next">{stage.note}</small>}
           {top && <small className="sp-brow-problem">{top}</small>}
         </span>
         {b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}

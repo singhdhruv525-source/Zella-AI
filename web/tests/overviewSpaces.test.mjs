@@ -82,3 +82,22 @@ test("review fixes: unsaved colors are guarded like the rest of the industry for
   // Discard and reload throws the colors draft away too (a fresh editor)
   assert.match(page, /key=\{`identity-\$\{selected\.id\}-\$\{identityReset\}`\}/);
 });
+
+// Owner decision (4 Dec 2026): the Overview's Setups in progress list names the same next step as the Setups page, from
+// the same read (zella_admin_setup_resume) and the same words (nextStepNote, savedResume)
+test("Overview: each setup in progress names the step the wizard opens, as the Setups page does", async () => {
+  const { resumeFor, nextStepNote } = await import("../src/businessList.js");
+  const answer = { id: "a", status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false };
+  const read = { key: "a,b", byId: { a: answer }, failed: false };
+  assert.equal(resumeFor(read, "a,b", "a"), answer);
+  assert.equal(resumeFor(read, "a,b", "b"), "failed", "answered without this draft: not available, never guessed");
+  assert.equal(resumeFor(read, "a,b,c", "a"), "loading", "an answer for another list is not this one's");
+  assert.equal(resumeFor({ key: "a,b", byId: {}, failed: true }, "a,b", "a"), "failed");
+  assert.equal(resumeFor(null, "a", "a"), "loading");
+  assert.equal(nextStepNote("communications_setup", resumeFor(read, "a,b", "a")), "Next: Hours and services");
+  const page = src("OwnerOverview.jsx");
+  assert.match(page, /rpc\("zella_admin_setup_resume", \{ p_ids: ids \}\)/);
+  assert.match(page, /<span className="op-next">\{nextStepNote\(b\.status, resumeFor\(resume, idsKey, b\.id\)\)\}<\/span>/);
+  // one next step only: the stage word for a draft is "Draft", never the status ladder's own "next step" beside it
+  assert.match(page, /<span>\{b\.industry\}, \{setupDone\(b\.status\) \? stageLabel\(b\.status\) : "Draft"\}, updated \{timeAgo\(b\.updatedAt\)\}<\/span>/);
+});
