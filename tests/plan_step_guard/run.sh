@@ -1,0 +1,255 @@
+#!/bin/bash
+# The plan step (sql/zella_plan_step_guard.sql): the Stripe guard merged into the catalog-locked plan functions, the
+# plan step's one server read, and the owner decisions of 4 Dec 2026 (trial, every discount approved, costs for
+# approvers only, Custom below the minimum with a written reason).
+# Isolated server only (tests/lib/build_live.sh and tests/lib/isolated_guard.sh); never production (QA-1). Every email,
+# id and reason below is fake (SEC-4). Nothing calls Stripe: "Stripe" subscriptions are plain rows.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZT_DB:-zplan_step}
+. "$REPO/tests/lib/isolated_guard.sh"
+for d in "$DB" "${DB}_rb" "${DB}_wv"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
+PP=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+CHAIN=(zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_offer_payment_confirm zella_plan_discount_rule
+       zella_plan_catalog_lock zella_plans_offers_reads zella_discount_controls zella_pricing_versions)
+F="$REPO/sql/zella_plan_step_guard.sql"; RB="$REPO/sql/rollback/zella_plan_step_guard_rollback.sql"
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+build() { "$REPO/tests/lib/build_live.sh" "$1" || { echo "FAIL build $1"; exit 1; }; }
+chain() { local f; for f in "${CHAIN[@]}"; do "${PP[@]}" -d "$1" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }; done; }
+# the structure the app owns (every public function body, column, trigger, policy, index; sql/live/fingerprint.sql)
+fp() { "${PP[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+snap() { "${PP[@]}" -d "$1" -c "select md5(string_agg(x, '|' order by x)) from (
+    select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+    union all select 'archive:' || migration || signature || definition_md5 from public.zella_function_archive
+    union all select 'policy:' || case when to_regclass('public.billing_discount_policy') is not null
+               then query_to_xml('select approval_above_bp from public.billing_discount_policy', false, false, '')::text end
+    union all select 'default:' || coalesce(column_default, '') from information_schema.columns
+               where table_schema = 'public' and table_name = 'billing_discount_policy' and column_name = 'approval_above_bp') s" || echo "snapshot-failed-$RANDOM"; }
+# the first error of a file, or nothing when it ran cleanly (a file that can't be read is an error too)
+err() { local o; o=$("${PP[@]}" -d "$1" -f "$2" 2>&1) && return 0; echo "$o" | grep -m1 -E 'ERROR|No such file' | sed -E 's/.*ERROR: +//' | grep . || echo "failed"; }
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1. The wrong prior version: production as it is (no catalog lock), and a plan_get changed by hand
+# ---------------------------------------------------------------------------------------------------------------
+build "${DB}_wv"
+S0=$(snap "${DB}_wv")
+[[ "$(err "${DB}_wv" "$F")" == VERSION_MISMATCH* ]] && [ "$(snap "${DB}_wv")" = "$S0" ] \
+  && ok "refuses production as it is (no catalog lock): VERSION_MISMATCH, nothing changed" || bad "applied without the catalog lock"
+chain "${DB}_wv"
+"${PP[@]}" -d "${DB}_wv" -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_admin_plan_get(uuid)'::regprocedure), 'one business''s plan', 'one business''s plan (edited)'); end \$\$" > /dev/null 2>&1
+"${PP[@]}" -d "${DB}_wv" -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_admin_plan_get(uuid)'::regprocedure), 'jsonb_build_object(''can_edit''', 'jsonb_build_object( ''can_edit'''); end \$\$" > /dev/null
+S1=$(snap "${DB}_wv")
+[[ "$(err "${DB}_wv" "$F")" == VERSION_MISMATCH* ]] && [ "$(snap "${DB}_wv")" = "$S1" ] \
+  && ok "refuses a zella_admin_plan_get it wasn't written for: VERSION_MISMATCH, nothing changed" || bad "applied on a drifted plan_get"
+"${PP[@]}" -d postgres -c "drop database if exists ${DB}_wv" > /dev/null
+
+# ---------------------------------------------------------------------------------------------------------------
+# 2. The whole chain, applied and rolled back newest first, back to production exactly
+# ---------------------------------------------------------------------------------------------------------------
+build "${DB}_rb"
+PROD=$(fp "${DB}_rb")
+chain "${DB}_rb"
+"${PP[@]}" -d "${DB}_rb" -f "$F" > /dev/null 2>&1 || bad "apply on the chain: $(err "${DB}_rb" "$F")"
+rbok=1
+for f in zella_plan_step_guard $(printf '%s\n' "${CHAIN[@]}" | tac); do
+  o=$(err "${DB}_rb" "$REPO/sql/rollback/${f}_rollback.sql"); [ -z "$o" ] || { bad "rollback $f: $o"; rbok=0; break; }
+done
+[ $rbok = 1 ] && [ "$(fp "${DB}_rb")" = "$PROD" ] && ok "full chain rolled back newest first: production's fingerprint exactly" || bad "full chain rollback differs from production"
+"${PP[@]}" -d postgres -c "drop database if exists ${DB}_rb" > /dev/null
+
+# ---------------------------------------------------------------------------------------------------------------
+# 3. Rehearsal on the chain: apply, twice, roll back, twice, re-apply; the old guard and the catalog lock rollback
+# ---------------------------------------------------------------------------------------------------------------
+build "$DB"; chain "$DB"
+P=("${PP[@]}" -d "$DB"); q() { "${P[@]}" -c "$1"; }
+B=$(snap "$DB")
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $(err "$DB" "$F")"; echo "$passes passed, $fails failed"; exit 1; }
+A=$(snap "$DB")
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap "$DB")" = "$A" ] && ok "applies twice with no change (DB-2)" || bad "second apply"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap "$DB")" = "$B" ] && ok "rollback restores the functions, the archive and the discount policy exactly (DB-4)" || bad "rollback: $(err "$DB" "$RB")"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap "$DB")" = "$B" ] && ok "rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap "$DB")" = "$A" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+[[ "$B" =~ ^[0-9a-f]{32}$ && "$A" =~ ^[0-9a-f]{32}$ && "$A" != "$B" ]] || bad "snapshot failed: $B / $A"
+[[ "$(err "$DB" "$REPO/sql/zella_stripe_plan_guard.sql")" == VERSION_MISMATCH* ]] && [ "$(snap "$DB")" = "$A" ] \
+  && ok "the superseded zella_stripe_plan_guard.sql refuses on top (VERSION_MISMATCH), nothing changed" || bad "old guard applied on top"
+[[ "$(err "$DB" "$REPO/sql/rollback/zella_plan_catalog_lock_rollback.sql")" == ROLLBACK_DRIFT* ]] && [ "$(snap "$DB")" = "$A" ] \
+  && ok "the catalog lock rollback refuses while this file is applied (newest first)" || bad "catalog lock rolled back under this file"
+# a function changed after this file: its rollback refuses rather than overwrite it
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate(jsonb)'::regprocedure), 'declare r jsonb;', 'declare r jsonb; /* hand edit */'); end \$\$" > /dev/null
+[[ "$(err "$DB" "$RB")" == ROLLBACK_DRIFT* ]] && ok "rollback refuses a function changed after it (ROLLBACK_DRIFT)" || bad "rollback over a drifted function"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate(jsonb)'::regprocedure), 'declare r jsonb; /* hand edit */', 'declare r jsonb;'); end \$\$" > /dev/null
+[ "$(snap "$DB")" = "$A" ] || bad "could not undo the hand edit"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 4. People and businesses (fake)
+# ---------------------------------------------------------------------------------------------------------------
+U=c9400000-0000-0000-0000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@example.com',now()), ('${U}2','partner@example.com',now()),
+   ('${U}3','billing@example.com',now()), ('${U}4','bizowner@example.com',now()), ('${U}5','reader@example.com',now()),
+   ('${U}6','support@example.com',now()), ('${U}7','billing2@example.com',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','billing_admin'), ('${U}3','billing_admin'),
+   ('${U}5','read_only_admin'), ('${U}6','support_admin'), ('${U}7','billing_admin')" > /dev/null
+q "delete from public.platform_role_permissions where role in ('billing_admin','read_only_admin','support_admin');
+   insert into public.platform_role_permissions (role, permission) values ('billing_admin','billing.view'), ('billing_admin','billing.manage'),
+   ('read_only_admin','billing.view'), ('support_admin','businesses.view')" > /dev/null
+# the partner: the approver the owner chose (zella_can_approve: the approvals.decide grant)
+q "insert into public.platform_admin_grants (user_id, grant_key, granted_by) values ('${U}2','approvals.decide','${U}1')" > /dev/null
+as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+mk() { q "insert into public.businesses (name, onboarding_status) values ('$1', 'active') returning id" | head -1; }
+BA=$(mk 'Test Step Alpha'); BB=$(mk 'Test Step Beta'); BS=$(mk 'Test Step Stripe'); BC=$(mk 'Test Step Gamma'); BD=$(mk 'Test Step Delta')
+BE=$(mk 'Test Step Epsilon'); BT=$(mk 'Test Step Trial'); BL=$(mk 'Test Step Lang')
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}4','owner','active')" > /dev/null
+q "insert into public.subscriptions (business_id, status, provider, external_subscription_id) values ('$BS','active','stripe','sub_test_1')" > /dev/null
+
+CORE='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
+NOVA='{"tier":"nova","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
+# Custom: 12 users and 5 locations (meets the minimum); SMALL: 3 users, 1 location, 500 minutes (below it)
+CUST='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":300000,"setup_fee_cents":199900,"minutes":5000,"texts":4000,"emails":10000,"team_seats":12,"phone_numbers":2,"locations":5}'
+SMALL='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":500,"texts":1000,"emails":2000,"team_seats":3,"phone_numbers":1,"locations":1}'
+BYMIN='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":3000,"texts":1000,"emails":2000,"team_seats":2,"phone_numbers":1,"locations":1}'
+NOACK='{}'
+COSTKEYS='monthly_cost_cents|margin_percent|target_margin_percent|margin_after_discount|costs_not_configured|below_target_margin|overage_below_cost'
+
+# ---------------------------------------------------------------------------------------------------------------
+# 5. The read (zella_admin_plan_get): one answer, no business rules left to the screen
+# ---------------------------------------------------------------------------------------------------------------
+G=$(as 3 "select public.zella_admin_plan_get('$BA')")
+[ "$(echo "$G" | jq -r '.stripe_managed')" = false ] && [ "$(echo "$G" | jq -r '.read_only_reason')" = null ] && [ "$(echo "$G" | jq -r '.can_edit')" = true ] \
+  && ok "billing admin: can_edit, not Stripe managed, no read only reason" || bad "read basics: $(echo "$G" | jq -c '{can_edit,stripe_managed,read_only_reason}')"
+[ "$(echo "$G" | jq -r '.options.plans | map(.tier) | join(",")')" = "core,nova,apex" ] && [ "$(echo "$G" | jq -r '.options.catalog_version')" = v11 ] \
+  && ok "options: Core, Nova and Apex from price list v11" || bad "options: $(echo "$G" | jq -c .options)"
+[ "$(echo "$G" | jq -r '[.options.plans[0].monthly.price_cents, .options.plans[0].monthly.setup_fee_cents, .options.plans[0].monthly.minutes, .options.plans[1].yearly.price_cents, .options.plans[2].monthly.price_cents] | join(",")')" = "23900,19900,200,499000,109900" ] \
+  && ok "prices and limits come from the evaluator (Core 239.00 + 199.00 setup, 200 min; Nova 4,990.00 a year; Apex 1,099.00)" || bad "prices: $(echo "$G" | jq -c '.options.plans[0]')"
+[ "$(echo "$G" | jq -r '[.options.custom.from.monthly_price_cents, .options.custom.from.yearly_price_cents, .options.custom.from.setup_fee_cents, .options.custom.needs_approval, .options.custom.eligibility.min_users, .options.custom.eligibility.min_locations, .options.custom.eligibility.min_minutes] | join(",")')" = "249900,2499000,199900,true,10,4,3000" ] \
+  && ok "Custom: from prices, needs approval, the minimum (10 users and 4 locations, or 3,000 minutes)" || bad "custom options: $(echo "$G" | jq -c .options.custom)"
+[ "$(echo "$G" | jq -r '.options.custom.defaults.minutes')" = 4000 ] && ok "Custom defaults from the price list" || bad "custom defaults"
+[ "$(echo "$G" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "false,false,false" ] \
+  && ok "billing admin: no trial switch, no costs, not an approver" || bad "flags: $(echo "$G" | jq -c '{can_set_trial,costs_visible,can_approve}')"
+echo "$G" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a billing admin" || ok "no cost or margin field in the read for a billing admin"
+[ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'can_set_trial'")" = true ] && [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = true ] \
+  && ok "owner: trial switch and costs" || bad "owner flags"
+[ "$(as 2 "select public.zella_admin_plan_get('$BA') -> 'can_set_trial'")" = true ] && [ "$(as 2 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = true ] \
+  && ok "partner (the owner's chosen approver): trial switch and costs" || bad "partner flags"
+GS=$(as 3 "select public.zella_admin_plan_get('$BS')")
+[ "$(echo "$GS" | jq -r '[.stripe_managed, .read_only_reason] | join(",")')" = "true,stripe_managed" ] && ok "Stripe business: stripe_managed, read only reason stripe_managed" || bad "stripe read: $(echo "$GS" | jq -c '{stripe_managed,read_only_reason}')"
+[ "$(as 5 "select public.zella_admin_plan_get('$BA') ->> 'read_only_reason'")" = no_permission ] && ok "read-only admin: read only reason no_permission" || bad "reader reason"
+[ "$(as 4 "select public.zella_admin_plan_get('$BA')")" = NOT_ALLOWED ] && ok "a business's own owner (not staff) is refused NOT_ALLOWED" || bad "member read"
+[ "$(as 6 "select public.zella_admin_plan_get('$BA')")" = NOT_ALLOWED ] && ok "staff without billing.view are refused" || bad "support read"
+
+# the evaluator: costs only for approvers
+E3=$(as 3 "select public.zella_plan_evaluate('$CUST')"); E2=$(as 2 "select public.zella_plan_evaluate('$CUST')")
+echo "$E3" | grep -Eq "$COSTKEYS" && bad "evaluate gives a billing admin costs" || ok "evaluate: no cost for a billing admin (costs_visible $(echo "$E3" | jq -r .costs_visible))"
+[ "$(echo "$E2" | jq -r .costs_visible)" = true ] && echo "$E2" | jq -e '.estimate | has("monthly_cost_cents")' > /dev/null && ok "evaluate: the partner sees the cost estimate" || bad "partner evaluate: $E2"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 6. Saving: roles, the price list lock, retries, Stripe
+# ---------------------------------------------------------------------------------------------------------------
+[ "$(as 5 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-read-0001')")" = NOT_ALLOWED ] && ok "read-only admin can't save" || bad "reader save"
+[ "$(as 4 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-memb-0001')")" = NOT_ALLOWED ] && ok "a business member can't save" || bad "member save"
+TYPED='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":100}'
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$TYPED', '{}', 'key-type-0001')")" = PRICE_LOCKED ] && ok "a typed Core price is refused PRICE_LOCKED" || bad "typed price"
+R1=$(as 3 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-core-0001') ->> 'result'")
+R2=$(as 3 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-core-0001') ->> 'result'")
+[ "$R1/$R2" = "saved/duplicate" ] && [ "$(q "select count(*) from business_plans where business_id = '$BA'")" = 1 ] \
+  && ok "Core saved at its list price; the retry answers duplicate with one version (BE-4)" || bad "save/retry $R1/$R2"
+[ "$(q "select price_cents || ',' || setup_fee_cents || ',' || catalog_version from business_plans where business_id = '$BA'")" = "23900,19900,v11" ] && ok "the saved version holds the price list's values" || bad "saved values"
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{}', 'key-core-0001')")" = IDEMPOTENCY_CONFLICT ] && ok "same key, another plan: IDEMPOTENCY_CONFLICT" || bad "conflict"
+[ "$(as 3 "select public.zella_admin_plan_get('$BA') -> 'versions' -> 0 ->> 'id'")" = "$(q "select id from business_plans where business_id = '$BA'")" ] && ok "versions carry their id" || bad "version id"
+[ "$(as 3 "select public.zella_admin_plan_save('$BS', '$CORE', '{}', 'key-strp-0001')")" = STRIPE_PLAN_MANAGED ] && ok "a Stripe-billed business: save refused STRIPE_PLAN_MANAGED" || bad "stripe save"
+[ "$(as 3 "select public.zella_admin_plan_save('$BS', '$CUST', '{}', 'key-strp-0002')")" = STRIPE_PLAN_MANAGED ] && ok "a Stripe-billed business: Custom request refused" || bad "stripe custom"
+
+# Spanish has no price: the same plan with English and Spanish costs the same
+L1=$(as 3 "select public.zella_plan_evaluate('{\"tier\":\"core\",\"billing_interval\":\"monthly\",\"languages\":[\"en\"],\"trial_enabled\":false}') -> 'values'")
+L2=$(as 3 "select public.zella_plan_evaluate('{\"tier\":\"core\",\"billing_interval\":\"monthly\",\"languages\":[\"en\",\"es\"],\"trial_enabled\":false}') -> 'values'")
+[ "$(echo "$L1" | jq -c 'del(.languages)')" = "$(echo "$L2" | jq -c 'del(.languages)')" ] && ok "English and Spanish: the same price, setup fee and limits as English only" || bad "language price: $L1 / $L2"
+as 3 "select public.zella_admin_plan_save('$BL', '{\"tier\":\"core\",\"billing_interval\":\"monthly\",\"languages\":[\"en\",\"es\"],\"trial_enabled\":false}', '{}', 'key-lang-0001')" > /dev/null
+[ "$(q "select price_cents || ',' || setup_fee_cents from business_plans where business_id = '$BL'")" = "23900,19900" ] && ok "a saved English and Spanish Core plan is charged the Core price" || bad "saved language price"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 7. Trial: off by default; only the owner or the partner turns it on
+# ---------------------------------------------------------------------------------------------------------------
+CORE_T='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enabled":true}'
+[ "$(q "select (public.zella_plan_evaluate_internal('$CORE') -> 'values' ->> 'trial_enabled')")" = false ] && ok "no plan includes a trial" || bad "trial default"
+[ "$(as 3 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00001')")" = TRIAL_OWNER_ONLY ] && ok "billing admin turning a trial on: TRIAL_OWNER_ONLY" || bad "trial by billing admin"
+CUST_T=$(echo "$CUST" | jq -c '.trial_enabled = true')
+[ "$(as 3 "select public.zella_admin_plan_save('$BT', '$CUST_T', '{}', 'key-tri-00002')")" = TRIAL_OWNER_ONLY ] && ok "billing admin asking for Custom with a trial: TRIAL_OWNER_ONLY" || bad "custom trial by billing admin"
+[ "$(q "select count(*) from business_plans where business_id = '$BT'")/$(q "select count(*) from custom_plan_requests where business_id = '$BT'")" = 0/0 ] && ok "nothing saved by the refused trials" || bad "refused trial saved"
+[ "$(as 2 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00003') ->> 'result'")" = saved ] && ok "the partner turns a trial on" || bad "partner trial"
+# a trial the owner or partner turned on is kept by a later save; only turning one on is theirs
+NOVA_T='{"tier":"nova","billing_interval":"monthly","languages":["en"],"trial_enabled":true}'
+[ "$(as 3 "select public.zella_admin_plan_save('$BT', '$NOVA_T', '{}', 'key-tri-00004') ->> 'result'")" = saved ] && ok "billing admin may keep a trial already on" || bad "keep trial"
+as 3 "select public.zella_admin_plan_save('$BT', '$CORE', '{}', 'key-tri-00005')" > /dev/null
+[ "$(as 3 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00006')")" = TRIAL_OWNER_ONLY ] && ok "after it was turned off, turning it on again is the owner's or partner's" || bad "trial back on"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 8. Custom: a request with no effect until an approver approves; below the minimum only with a written reason
+# ---------------------------------------------------------------------------------------------------------------
+LIM0=$(q "select public.zella_plan_limits('$BA')::text"); CUR0=$(q "select (public.zella_billing_plan_current('$BA')).id")
+CR=$(as 3 "select public.zella_admin_plan_save('$BA', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-cust-0001')")
+[ "$(echo "$CR" | jq -r .result)" = pending_approval ] && ok "Custom becomes a request (pending_approval)" || bad "custom: $CR"
+RA=$(echo "$CR" | jq -r .request_id)
+[ "$(q "select count(*) from business_plans where business_id = '$BA'")" = 1 ] && [ "$(q "select (public.zella_billing_plan_current('$BA')).id")" = "$CUR0" ] \
+  && [ "$(q "select public.zella_plan_limits('$BA')::text")" = "$LIM0" ] && ok "while it waits: no new version, the plan in force and its limits unchanged" || bad "pending request had an effect"
+[ "$(as 3 "select public.zella_admin_plan_get('$BA') -> 'custom_request' ->> 'status'")" = pending ] && ok "the read shows the request as pending" || bad "custom_request"
+[ "$(as 3 "select public.zella_admin_custom_plan_decide('$RA','approve',null)")" = APPROVER_ONLY ] && ok "a billing admin who isn't an approver: APPROVER_ONLY" || bad "approver only"
+# below the minimum
+[ "$(as 3 "select public.zella_admin_plan_save('$BB', '$SMALL', '$NOACK', 'key-smal-0001')")" = CUSTOM_REASON_REQUIRED ] && ok "Custom below the minimum without a reason: CUSTOM_REASON_REQUIRED" || bad "below minimum no reason"
+[ "$(as 3 "select public.zella_admin_plan_save('$BB', '$SMALL', '{\"custom_below_minimum\": \"no\"}', 'key-smal-0002')")" = CUSTOM_REASON_REQUIRED ] && ok "a reason shorter than 5 characters is no reason" || bad "short reason"
+[ "$(q "select count(*) from custom_plan_requests where business_id = '$BB'")" = 0 ] && ok "nothing saved by the refused requests" || bad "refused request saved"
+[ "$(as 3 "select public.zella_plan_evaluate('$SMALL') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "evaluate warns custom_below_minimum, so the screen asks for the reason" || bad "warning missing"
+[ "$(as 3 "select public.zella_plan_evaluate('$BYMIN') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "3,000 minutes meets the minimum" || bad "minutes rule"
+[ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "12 users and 5 locations meet the minimum" || bad "users rule"
+SR=$(as 3 "select public.zella_admin_plan_save('$BB', '$SMALL', '{\"custom_below_minimum\": \"Fake: a long-standing partner deal\"}', 'key-smal-0003')")
+RB_ID=$(echo "$SR" | jq -r .request_id)
+[ "$(echo "$SR" | jq -r .result)" = pending_approval ] && ok "with a written reason it becomes a request" || bad "below minimum with reason: $SR"
+[ "$(q "select a ->> 'reason' from custom_plan_requests c, jsonb_array_elements(c.acknowledged_warnings) a where c.id = '$RB_ID' and a ->> 'code' = 'custom_below_minimum'")" = "Fake: a long-standing partner deal" ] && ok "the reason is kept on the request" || bad "reason on request"
+[ "$(q "select new_data ->> 'below_minimum_reason' from audit_logs where action = 'billing.custom_plan_requested' and entity_id = '$RB_ID'")" = "Fake: a long-standing partner deal" ] && ok "the reason is in the audit record" || bad "reason in audit"
+[ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail.below_minimum_reason')" = "Fake: a long-standing partner deal" ] && ok "the approver sees the reason in the approvals list" || bad "reason for approver"
+[ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' ->> 'below_minimum_reason'")" = "Fake: a long-standing partner deal" ] && ok "the plan step shows the reason with the waiting request" || bad "reason in read"
+echo "$(as 3 "select public.zella_admin_approvals_page('{}')")" | grep -Eq "$COSTKEYS" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
+
+# a request id from business B can't touch business A
+RA_BEFORE=$(q "select status from custom_plan_requests where id = '$RA'")
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$CUST', '{\"minutes_high\": \"Fake reason for a test\", \"replace_pending_request\": \"$RB_ID\"}', 'key-cust-0002')")" = PENDING_REQUEST_EXISTS ] \
+  && [ "$(q "select status from custom_plan_requests where id = '$RB_ID'")" = pending ] && [ "$(q "select status from custom_plan_requests where id = '$RA'")" = "$RA_BEFORE" ] \
+  && ok "replacing with business B's request id on business A: PENDING_REQUEST_EXISTS, both requests untouched" || bad "cross business replace"
+[ "$(as 2 "select public.zella_admin_custom_plan_decide('$RB_ID','approve','Fake approval') ->> 'business_id'")" = "$BB" ] \
+  && [ "$(q "select count(*) from business_plans where business_id = '$BA'")" = 1 ] && [ "$(q "select (public.zella_billing_plan_current('$BA')).tier")" = core ] \
+  && [ "$(q "select (public.zella_billing_plan_current('$BB')).tier")" = custom ] && ok "approving B's request changes B only; A keeps Core" || bad "cross business approve"
+[ "$(q "select count(*) from business_plans where business_id = '$BB' and acknowledged_warnings @> '[{\"code\": \"custom_below_minimum\"}]'")" = 1 ] && ok "the approved version keeps the reason" || bad "reason on version"
+
+# a ready plan saved after a request withdraws it
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{}', 'key-nova-0001') ->> 'withdrawn_request_id'")" = "$RA" ] \
+  && [ "$(q "select status from custom_plan_requests where id = '$RA'")" = withdrawn ] && ok "saving Nova withdraws the waiting Custom request" || bad "withdraw"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RA','approve',null)")" = NOT_PENDING ] && ok "the withdrawn request can't be approved later" || bad "approve withdrawn"
+[ "$(as 3 "select public.zella_admin_plan_get('$BA') -> 'custom_request' ->> 'status'")" = withdrawn ] && ok "the read shows the newest request as withdrawn" || bad "withdrawn read"
+
+# approved after Stripe started: refused
+RC=$(as 3 "select public.zella_admin_plan_save('$BC', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-cust-gamm') ->> 'request_id'")
+q "insert into public.subscriptions (business_id, status, provider, external_subscription_id) values ('$BC','active','stripe','sub_test_2')" > /dev/null
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RC','approve',null)")" = STRIPE_PLAN_MANAGED ] && [ "$(q "select count(*) from business_plans where business_id = '$BC'")" = 0 ] \
+  && ok "a request approved after Stripe started billing is refused, nothing saved" || bad "decide stripe"
+# the requester can't approve their own; the partner approves the owner's
+RD=$(as 1 "select public.zella_admin_plan_save('$BD', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-cust-delt') ->> 'request_id'")
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RD','approve',null)")" = SECOND_PERSON_REQUIRED ] && ok "the owner can't approve their own request" || bad "self approve"
+[ "$(as 2 "select public.zella_admin_custom_plan_decide('$RD','approve',null) ->> 'status'")" = approved ] && ok "the partner approves the owner's request" || bad "partner approve"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 9. Discounts: every plan-fee discount waits for the owner or the partner
+# ---------------------------------------------------------------------------------------------------------------
+[ "$(q "select approval_above_bp from billing_discount_policy")" = 0 ] && ok "the discount rule: approval above 0%, so every discount" || bad "policy value"
+as 3 "select public.zella_admin_plan_save('$BE', '$CORE', '{}', 'key-epsi-0001')" > /dev/null
+D=$(as 3 "select public.zella_admin_plan_discount_set('$BE', 500, 'key-disc-0001')")
+[ "$(echo "$D" | jq -r '.approval.status')" = pending ] && ok "a 5% discount waits for approval" || bad "5% discount: $D"
+[ "$(q "select (public.zella_plan_effective_price('$BE') ->> 'amount_minor')")" = 23900 ] && ok "until approved, the fee stays the list price" || bad "pending discount applied"
+[ "$(as 1 "select public.zella_admin_discount_policy_save('{\"approval_above_bp\": 1000}')")" = INVALID_INPUT ] && ok "the threshold can't be raised again (INVALID_INPUT)" || bad "policy raise"
+[ "$(as 3 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve',null)")" = APPROVER_ONLY ] && ok "a billing admin can't approve a discount" || bad "discount approver"
+[ "$(as 2 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve','Fake approval') ->> 'status'")" = approved ] \
+  && [ "$(q "select (public.zella_plan_effective_price('$BE') ->> 'amount_minor')")" = 22705 ] && ok "approved by the partner, the fee is 5% off (239.00 to 227.05)" || bad "approved discount"
+
+echo "$passes passed, $fails failed"
+"${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
+[ $fails = 0 ]

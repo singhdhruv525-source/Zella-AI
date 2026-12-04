@@ -1,0 +1,64 @@
+-- Rollback of sql/zella_plan_step_guard.sql: puts zella_plan_evaluate_internal, zella_plan_evaluate,
+-- zella_admin_plan_save, zella_admin_plan_get, zella_admin_custom_plan_decide, zella_admin_approvals_page and
+-- zella_admin_discount_policy_save back exactly as archived, drops zella_plan_step_options, and restores the discount
+-- threshold (value and column default) that was in force before. Keeps every plan version, Custom request (with its
+-- reason) and discount approval: nothing is deleted (DB-4); a discount entered meanwhile keeps waiting for its approver.
+-- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the one it replaced, if an archived
+-- original is missing, or if the threshold was changed since (it can only be 0 while that file is applied).
+-- Roll back the web app that reads stripe_managed first: without that answer the plan step is read only. Run before
+-- rolling back sql/zella_pricing_versions.sql and the rest of the Plans and offers chain (newest first). Safe to run twice.
+begin;
+
+do $$
+declare s text; d text; a jsonb;
+  -- [the version before that file, that file's version]
+  known constant jsonb := '{
+    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "135d9911489d01ed9e5da3641ef2a782"],
+    "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "3c0bd9206ad9d1dc16eeaef82cb01a16"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "3e6196de5be504c24d1b7cc1d03cc499"],
+    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f2e38d987661cf7867a22053b01d6350"],
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
+    "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "e7888533b7380a9b31807a7354002c2b"],
+    "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"]
+  }';
+begin
+  if to_regclass('public.zella_function_archive') is null then return; end if;
+  -- every check first, then every change
+  for s in select jsonb_object_keys(known) loop
+    if to_regprocedure(s) is null or md5(pg_get_functiondef(s::regprocedure)) not in (known -> s ->> 0, known -> s ->> 1) then
+      raise exception 'ROLLBACK_DRIFT: % is not the version zella_plan_step_guard.sql made', s;
+    end if;
+    if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 and not exists (select 1 from public.zella_function_archive
+         where migration = 'zella_plan_step_guard' and signature = s and definition_md5 = known -> s ->> 0) then
+      raise exception 'ROLLBACK_DRIFT: the archived % is missing', s;
+    end if;
+  end loop;
+  if to_regprocedure('public.zella_plan_step_options()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_options()'))) <> 'bc3f16c224b0dfa9d5adf6504d7bcb54' then
+    raise exception 'ROLLBACK_DRIFT: zella_plan_step_options changed after zella_plan_step_guard.sql made it';
+  end if;
+  select definition::jsonb into a from public.zella_function_archive
+   where migration = 'zella_plan_step_guard' and signature = 'data:billing_discount_policy.approval_above_bp';
+  if a is not null and (select approval_above_bp from public.billing_discount_policy where id) <> 0 then
+    raise exception 'ROLLBACK_DRIFT: the discount threshold changed after zella_plan_step_guard.sql set it to 0';
+  end if;
+
+  for s in select jsonb_object_keys(known) loop
+    if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 0 then continue; end if;
+    select definition into d from public.zella_function_archive
+     where migration = 'zella_plan_step_guard' and signature = s and definition_md5 = known -> s ->> 0;
+    execute d;
+    if md5(pg_get_functiondef(s::regprocedure)) <> known -> s ->> 0 then raise exception 'ROLLBACK_FAILED: %', s; end if;
+  end loop;
+  if a is not null then
+    update public.billing_discount_policy set approval_above_bp = (a ->> 'value')::int where id;
+    if a ->> 'default' is not null then
+      execute format('alter table public.billing_discount_policy alter column approval_above_bp set default %s', (a ->> 'default')::int);
+    end if;
+  end if;
+  delete from public.zella_function_archive where migration = 'zella_plan_step_guard';
+end $$;
+
+drop function if exists public.zella_plan_step_options();
+
+commit;

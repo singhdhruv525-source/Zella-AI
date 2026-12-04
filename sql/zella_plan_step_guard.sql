@@ -1,0 +1,267 @@
+-- Zella Voice: the Create Business plan step, finished (owner approval of the plan step design and owner decisions of
+-- 4 Dec 2026; REQ-BIL-01, ARCHITECTURE §17.1a, §23.1f; BIL-1, BIZ-7, NN-6, ARC-7, SEC-18, DB-3, DB-13).
+-- Purpose:
+--   1. The Stripe guard, merged. sql/zella_stripe_plan_guard.sql (built, never applied) and sql/zella_plan_catalog_lock.sql
+--      refuse each other in either order (each pins the version of zella_admin_plan_save and zella_admin_plan_get it
+--      replaces). This file supersedes the guard: on the catalog-locked functions, zella_admin_plan_save refuses a new
+--      plan version or Custom request while the business has a Stripe subscription that isn't cancelled or expired
+--      (STRIPE_PLAN_MANAGED; checked after the retry checks, so a retry of a save already made still answers duplicate),
+--      and zella_admin_custom_plan_decide refuses to approve one then too (Stripe may have started after the request).
+--   2. The plan step's one read: zella_admin_plan_get adds stripe_managed, read_only_reason (no_permission,
+--      stripe_managed or null), can_set_trial, options (zella_plan_step_options: Core, Nova and Apex, monthly and yearly,
+--      priced by zella_plan_evaluate_internal itself, so what is shown is exactly what is saved; Custom's from prices,
+--      defaults, minimum and needs_approval), custom_request (the newest request with its status and the written reason
+--      when below the minimum), and each version's id (supersedes sql/zella_admin_plan_version_ids.sql on the
+--      business-manage branches).
+--   3. Owner decisions of 4 Dec 2026:
+--      - Trial: no plan includes one (trial_enabled defaults to false); only an approver turns a trial on, on any plan
+--        (TRIAL_OWNER_ONLY for anyone else). A trial already on in the plan in force may be kept by a later save.
+--      - Discounts: every plan-fee discount waits for an approver: billing_discount_policy.approval_above_bp becomes 0
+--        (default 0), and zella_admin_discount_policy_save accepts only 0 (INVALID_INPUT otherwise). The value before
+--        is kept in zella_function_archive for the rollback.
+--      - Profit check: costs and margins only for approvers (costs_visible) in zella_plan_evaluate,
+--        zella_admin_plan_get, zella_admin_plan_save and zella_admin_approvals_page (was: the Zella Voice owner only).
+--      - Custom below the minimum: the minimum is (at least eligibility_min_users users AND eligibility_min_locations
+--        locations) OR at least eligibility_min_minutes minutes a month (price list v11: 10, 4, 3,000). Below it,
+--        zella_plan_evaluate_internal warns custom_below_minimum; the save needs a written reason (5 to 500 characters,
+--        acknowledgement custom_below_minimum) or refuses CUSTOM_REASON_REQUIRED. The reason is kept on the request
+--        (acknowledged_warnings), in its audit record (below_minimum_reason), on the approved plan version, in the
+--        approvers' list (detail.below_minimum_reason) and in the plan step's read.
+--      - Who approves Custom prices, discounts and trials: one rule, zella_can_approve (a Zella Voice owner, or the
+--        admin the owner granted approvals.decide). sql/zella_platform_approvers.sql (the partner) is built, not
+--        applied; when it is, zella_can_approve should ask it, so all three follow at once (ARC-7).
+--      - Spanish has no price: nothing here or in the price list prices a language (tested).
+-- Dependencies: sql/zella_pricing_v11.sql ... sql/zella_pricing_versions.sql (docs/admin/DEPLOY_ORDER.md, Plans and
+-- offers steps 1 to 9; built, not applied: apply them first). This is step 9a.
+-- Who can do what after it: billing.manage saves Core, Nova and Apex from the price list and asks for Custom; only an
+-- approver turns a trial on, approves a Custom price or a discount (never their own), and sees costs; billing.view reads.
+-- Business members get nothing new.
+-- Version guard (DB-3): each function changed must be the version zella_plan_catalog_lock.sql / zella_plan_discount_rule.sql
+-- left (md5 below) or exactly this file's; the function it makes absent or this file's. Otherwise VERSION_MISMATCH and
+-- nothing changes. Safe to run twice (DB-2).
+-- Verify: tests/plan_step_guard/run.sh. Rollback: sql/rollback/zella_plan_step_guard_rollback.sql (restores every function
+-- and the discount threshold exactly; keeps every request, plan version and discount, DB-4).
+-- Needs the owner's approval before it is applied to production (NN-4). Nothing here calls Stripe or charges anyone.
+begin;
+
+create or replace function pg_temp.zella_plan_step_swap(p_sig text, p_md5 text, p_old text, p_new text) returns void
+language plpgsql as $$
+declare d text := pg_get_functiondef(p_sig::regprocedure);
+begin
+  if position(p_new in d) > 0 then return; end if;
+  if md5(d) <> p_md5 and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_plan_step_guard'
+                                       and a.signature = p_sig and a.definition_md5 = p_md5) then
+    raise exception 'VERSION_MISMATCH: % is not a version this file was written for', p_sig;
+  end if;
+  if (length(d) - length(replace(d, p_old, ''))) / length(p_old) <> 1 then raise exception 'VERSION_MISMATCH: % block not found once', p_sig; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_plan_step_guard', p_sig, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute replace(d, p_old, p_new);
+end $$;
+
+do $$
+declare s text;
+  -- [the version this file was written against, this file's version]
+  changed constant jsonb := '{
+    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "135d9911489d01ed9e5da3641ef2a782"],
+    "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "3c0bd9206ad9d1dc16eeaef82cb01a16"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "3e6196de5be504c24d1b7cc1d03cc499"],
+    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f2e38d987661cf7867a22053b01d6350"],
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
+    "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "e7888533b7380a9b31807a7354002c2b"],
+    "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"]
+  }';
+  owned constant jsonb := '{"public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54"}';
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regclass('public.custom_plan_requests') is null
+     or to_regclass('public.billing_discount_policy') is null or to_regprocedure('public.zella_admin_pricing_publish(text,text,timestamp with time zone,text,text)') is null then
+    raise exception 'VERSION_MISMATCH: apply the Plans and offers files 1 to 9 first (docs/admin/DEPLOY_ORDER.md)';
+  end if;
+  for s in select jsonb_object_keys(changed) loop
+    if md5(pg_get_functiondef(s::regprocedure)) not in (changed -> s ->> 0, changed -> s ->> 1) then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
+    end if;
+  end loop;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. Every plan-fee discount waits for an approver (the threshold before is kept for the rollback)
+-- ---------------------------------------------------------------------------------------------------------------
+insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+select 'zella_plan_step_guard', 'data:billing_discount_policy.approval_above_bp',
+       jsonb_build_object('value', p.approval_above_bp,
+                          'default', (select column_default from information_schema.columns where table_schema = 'public'
+                                       and table_name = 'billing_discount_policy' and column_name = 'approval_above_bp'))::text,
+       md5(p.approval_above_bp::text)
+  from public.billing_discount_policy p where p.id
+on conflict (migration, signature) do nothing;
+update public.billing_discount_policy set approval_above_bp = 0 where id and approval_above_bp <> 0;
+alter table public.billing_discount_policy alter column approval_above_bp set default 0;
+select pg_temp.zella_plan_step_swap('public.zella_admin_discount_policy_save(jsonb)', '1d0158d5e78d19293b4b42633c3d6d0a',
+  $o$"approval_above_bp": [0, 10000]$o$,
+  $n$"approval_above_bp": [0, 0]$n$);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. Custom below the minimum: a caution the save turns into a required reason
+-- ---------------------------------------------------------------------------------------------------------------
+select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate_internal(jsonb)', '4471415fa820f2989957f50521a6d2f5',
+$o$  if (v ->> 'minutes')::numeric > (s ->> 'max_minutes_warning')::numeric then
+$o$, $n$  -- zella_plan_step_guard (owner, 4 Dec 2026): Custom below the minimum, (users AND locations) OR minutes, needs a
+  -- written reason; a minimum missing from the price list counts as not met (fails closed)
+  if v ->> 'tier' = 'custom' then
+    select jsonb_object_agg(limit_key, value) into lim from public.pricing_plan_limits
+     where catalog_version = cv and plan_code = pp.plan_code and limit_key in ('eligibility_min_users', 'eligibility_min_locations', 'eligibility_min_minutes');
+    if not coalesce(((v ->> 'team_seats')::bigint >= (lim ->> 'eligibility_min_users')::bigint
+                     and (v ->> 'locations')::bigint >= (lim ->> 'eligibility_min_locations')::bigint)
+                    or (v ->> 'minutes')::bigint >= (lim ->> 'eligibility_min_minutes')::bigint, false) then
+      w := w || jsonb_build_object('code', 'custom_below_minimum', 'level', 'caution', 'minimum', jsonb_build_object(
+        'min_users', lim -> 'eligibility_min_users', 'min_locations', lim -> 'eligibility_min_locations', 'min_minutes', lim -> 'eligibility_min_minutes'));
+    end if;
+  end if;
+  if (v ->> 'minutes')::numeric > (s ->> 'max_minutes_warning')::numeric then
+$n$);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. Costs and margins for approvers only (the owner and the partner)
+-- ---------------------------------------------------------------------------------------------------------------
+select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate(jsonb)', '5600b52b78fae899728f2b7ec97b22d8',
+  $o$  if auth.uid() is null or public.zella_is_zella_owner() then$o$,
+  $n$  if auth.uid() is null or public.zella_can_approve() /* zella_plan_step_guard: costs for approvers only */ then$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 'e1fc20f4c526a7c089919d8db004019b',
+  $o$v_owner boolean := public.zella_is_zella_owner();$o$,
+  $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: costs for approvers only */$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 'e1fc20f4c526a7c089919d8db004019b',
+  $o$           (c.plan_values - 'contact_limits') || case when v_owner then jsonb_build_object('estimate', c.estimate) else '{}'::jsonb end$o$,
+  $n$           (c.plan_values - 'contact_limits') || case when v_owner then jsonb_build_object('estimate', c.estimate) else '{}'::jsonb end
+           || jsonb_build_object('below_minimum_reason', (select a ->> 'reason' from jsonb_array_elements(c.acknowledged_warnings) a
+                                                          where a ->> 'code' = 'custom_below_minimum' limit 1))$n$);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. Saving: costs for approvers, Stripe, trial, the reason below the minimum
+-- ---------------------------------------------------------------------------------------------------------------
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+  $o$v_owner boolean := public.zella_is_zella_owner();$o$,
+  $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: an approver (costs, trial) */$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+$o$  prev := null; cr := null;
+$o$, $n$  prev := null; cr := null;
+  -- zella_plan_step_guard: a business paying through Stripe gets plan changes only through Stripe. Serialized with
+  -- subscription creation and status changes (row locks), after the retry checks above
+  perform 1 from public.businesses where id = p_business_id for update;
+  perform 1 from public.subscriptions where business_id = p_business_id for update;
+  if exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then
+    raise exception 'STRIPE_PLAN_MANAGED';
+  end if;
+  -- zella_plan_step_guard (owner, 4 Dec 2026): no plan includes a trial; only an approver turns one on (one already on
+  -- in the plan in force may be kept)
+  if coalesce(p_values ->> 'trial_enabled', '') = 'true' and not v_owner
+     and not coalesce((public.zella_billing_plan_current(p_business_id)).trial_enabled, false) then
+    raise exception 'TRIAL_OWNER_ONLY';
+  end if;
+$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+$o$      raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
+$o$, $n$      if x ->> 'code' = 'custom_below_minimum' then raise exception 'CUSTOM_REASON_REQUIRED'; end if;   -- zella_plan_step_guard
+      raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
+$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+  $o$jsonb_build_object('values', v, 'acknowledged_warnings',$o$,
+  $n$jsonb_build_object('values', v, 'below_minimum_reason', (select a ->> 'reason' from jsonb_array_elements(acks) a
+                                                              where a ->> 'code' = 'custom_below_minimum' limit 1), 'acknowledged_warnings',$n$);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 5. Approving a Custom price: never a local plan version Stripe would not bill
+-- ---------------------------------------------------------------------------------------------------------------
+select pg_temp.zella_plan_step_swap('public.zella_admin_custom_plan_decide(uuid,text,text)', '165fca3d1e636f76ff5651154a3cb00b',
+$o$  if v_to = 'approved' then
+$o$, $n$  if v_to = 'approved' then
+    -- zella_plan_step_guard: Stripe may have started billing after the request
+    perform 1 from public.subscriptions where business_id = c.business_id for update;
+    if exists (select 1 from public.subscriptions where business_id = c.business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then
+      raise exception 'STRIPE_PLAN_MANAGED';
+    end if;
+$n$);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. The plan step's read
+-- ---------------------------------------------------------------------------------------------------------------
+-- the choices on the current price list, priced by the evaluator the save uses (ARC-7). Server only: read through
+-- zella_admin_plan_get. Holds no cost.
+create or replace function public.zella_plan_step_options() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cv text; t text; i text; r jsonb; plans jsonb := '[]'; one jsonb; cu public.pricing_plans; lim jsonb;
+begin
+  select version into cv from public.pricing_catalog_versions where is_current;
+  if cv is null then return jsonb_build_object('catalog_version', null, 'currency', 'USD', 'plans', '[]'::jsonb, 'custom', null); end if;
+  foreach t in array array['core', 'nova', 'apex'] loop
+    one := jsonb_build_object('tier', t, 'name', initcap(t));
+    foreach i in array array['monthly', 'yearly'] loop
+      r := public.zella_plan_evaluate_internal(jsonb_build_object('tier', t, 'billing_interval', i, 'languages', '["en"]'::jsonb, 'trial_enabled', false));
+      one := one || jsonb_build_object(i, case when (r ->> 'ok')::boolean then
+        (r -> 'values') - 'tier' - 'billing_interval' - 'languages' - 'trial_enabled' - 'contact_limits' - 'catalog_version' end);
+    end loop;
+    plans := plans || one;
+  end loop;
+  select * into cu from public.pricing_plans where catalog_version = cv and tier = 'custom';
+  select jsonb_object_agg(limit_key, case when unlimited then null else to_jsonb(value) end) into lim
+    from public.pricing_plan_limits where catalog_version = cv and plan_code = cu.plan_code;
+  return jsonb_build_object('catalog_version', cv, 'currency', 'USD', 'plans', plans,
+    'custom', case when cu.plan_code is not null then jsonb_build_object(
+      'needs_approval', true,
+      'from', jsonb_build_object('monthly_price_cents', cu.monthly_price_cents, 'yearly_price_cents', cu.monthly_price_cents * 10,
+                                 'setup_fee_cents', cu.setup_fee_cents),
+      'defaults', jsonb_build_object('minutes', lim -> 'minutes', 'texts', lim -> 'texts', 'emails', lim -> 'emails',
+                                     'team_seats', coalesce(nullif(lim -> 'users', 'null'::jsonb), '1000'::jsonb),
+                                     'phone_numbers', lim -> 'phone_numbers_included', 'locations', lim -> 'locations_included'),
+      'eligibility', jsonb_build_object('min_users', lim -> 'eligibility_min_users', 'min_locations', lim -> 'eligibility_min_locations',
+                                        'min_minutes', lim -> 'eligibility_min_minutes', 'rule', '(min_users and min_locations) or min_minutes')) end);
+end $$;
+revoke all on function public.zella_plan_step_options() from public, anon, authenticated;
+grant execute on function public.zella_plan_step_options() to service_role;
+
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee782ea52c23eee80b8efb94aaf3f',
+  $o$v_owner boolean := public.zella_is_zella_owner();$o$,
+  $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: an approver (costs, trial) */$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee782ea52c23eee80b8efb94aaf3f',
+  $o$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'), 'costs_visible', v_owner,$o$,
+  $n$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'), 'costs_visible', v_owner,
+    -- zella_plan_step_guard: why the step is read only, the choices, the trial switch and the newest Custom request
+    'stripe_managed', exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')),
+    'read_only_reason', case when not public.zella_admin_can('billing.manage') then 'no_permission'
+      when exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then 'stripe_managed' end,
+    'can_set_trial', v_owner and public.zella_admin_can('billing.manage'),
+    'options', public.zella_plan_step_options(),
+    'custom_request', (select jsonb_build_object('id', c.id, 'status', c.status, 'requested_at', c.requested_at, 'decided_at', c.decided_at,
+        'note', c.note, 'values', c.plan_values - 'contact_limits' - 'estimate',
+        'below_minimum_reason', (select a ->> 'reason' from jsonb_array_elements(c.acknowledged_warnings) a where a ->> 'code' = 'custom_below_minimum' limit 1))
+      from public.custom_plan_requests c where c.business_id = p_business_id order by c.requested_at desc, c.id desc limit 1),$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee782ea52c23eee80b8efb94aaf3f',
+  $o$jsonb_agg(jsonb_build_object('version', v.version,$o$,
+  $n$jsonb_agg(jsonb_build_object('id', v.id, 'version', v.version,$n$);
+
+-- every function is exactly this file's version
+do $$
+declare s text;
+  made constant jsonb := '{
+    "public.zella_plan_evaluate_internal(jsonb)": "135d9911489d01ed9e5da3641ef2a782",
+    "public.zella_plan_evaluate(jsonb)": "3c0bd9206ad9d1dc16eeaef82cb01a16",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "3e6196de5be504c24d1b7cc1d03cc499",
+    "public.zella_admin_plan_get(uuid)": "f2e38d987661cf7867a22053b01d6350",
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": "37cd83179a54cc9c9a64df765e903727",
+    "public.zella_admin_approvals_page(jsonb)": "e7888533b7380a9b31807a7354002c2b",
+    "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
+    "public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54"
+  }';
+begin
+  for s in select jsonb_object_keys(made) loop
+    if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version', s; end if;
+  end loop;
+  if (select approval_above_bp from public.billing_discount_policy where id) <> 0 then raise exception 'PATCH_FAILED: discount threshold'; end if;
+end $$;
+
+commit;
