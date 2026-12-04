@@ -252,3 +252,9 @@ D5 without a fallback number and M1 (the read only stage, waiting: the stage doe
 "Zella Voice LLC" (with a non breaking space in "Zella Voice"). The postal address is not given yet, so it is left
 out; it is the optional platform setting `legal_postal_address` and appears in every footer and document once it is
 set. **Go live item:** set `legal_postal_address` before `email_live` is switched on.
+
+**Emails queued while email was off are never sent (owner decision, 4 Dec 2026, "Don't send old ones").** While
+`email_live` is off, every email (billing ones included) finishes as a dry run when its claim runs. One still waiting
+when email is switched on is not sent either: it finishes as a dry run with the reason "Queued before email was
+switched on" (`sql/zella_email_switch_on_cutoff.sql`, built, not applied). Only emails created after the switch-on are
+sent.
