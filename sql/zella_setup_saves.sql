@@ -55,17 +55,17 @@ declare s text; known constant jsonb := '{
   "public.zella_setup_spam_write(uuid,jsonb,uuid)": "7e86bab18754dde5373039ffbf2a6a44",
   "public.zella_setup_save_mark(uuid,text,text)": "6ce34de12a5836927e2a1d9dd9c2360a",
   "public.zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb,text)": "cdc3252134929807546440dd50b204e8",
-  "public.zella_setup_transfer_patch(text,text,text,text,text,text)": "04ec98a1e93a5708b48391ce48ad5476",
+  "public.zella_setup_transfer_patch(text,text,text,text,text,text)": "49f65ae95d4f25aa7ec9a0e357eda10c",
   "public.zella_setup_fallback_patch(text,text,text)": "5b7823a0df14c266d629f332b632a488",
   "public.zella_setup_automation_status(text,boolean,text,text,boolean,timestamp with time zone,timestamp with time zone,boolean)": "65c67f532bb7221f9343f9bc6a66ab01",
-  "public.zella_setup_live_sync(uuid)": "2f7a10c831d5b6b22d8354b10d633397",
-  "public.zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)": "162976162241982e0547847de1e3f988",
-  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "0dba5b7832e76b72188726b96b2efdd7",
+  "public.zella_setup_live_sync(uuid)": "c795bc0a87606628bc9f66276c226f8a",
+  "public.zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)": "ac9bc046f557b87537d2e3126b354e29",
+  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "ef9ba5645acc3187c2e822596075fca3",
   "public.zella_setup_save_operations(uuid,uuid,jsonb,jsonb)": "e45c1bba3ccbbe1776b94e8d72c39a92",
-  "public.zella_setup_save_team(uuid,uuid,jsonb,jsonb)": "b7e3e6d7f60cacf2a0485c1feea3eb77",
+  "public.zella_setup_save_team(uuid,uuid,jsonb,jsonb)": "a35631a984a4d95995a3470b5c9efa78",
   "public.zella_setup_save_receptionist(uuid,uuid,jsonb,jsonb)": "229ea87210bc4f55d7db7eadd643b18c",
-  "public.zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)": "99103f12ec29da75ed41ee571f543854",
-  "public.zella_setup_save_spam(uuid,uuid,jsonb,jsonb)": "563ebaea6ca396ec1a832cc3ebaf6bff",
+  "public.zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)": "b852610139b04c7654962b3a979e1a28",
+  "public.zella_setup_save_spam(uuid,uuid,jsonb,jsonb)": "cc8dd3a2df0019f24b40ad3a6d2eb039",
   "public.zella_setup_save_automations(uuid,uuid,jsonb,jsonb)": "34a812614a62d8b42f375dc23a498ec5",
   "public.zella_setup_save_terminology(uuid,uuid,jsonb,jsonb)": "76c008ab2dadbed361d7530b1f2b1586"
 }';
@@ -180,7 +180,7 @@ begin
   v_pick := coalesce(nullif(btrim(coalesce(p_transfer_phone, '')), ''), nullif(btrim(coalesce(p_integrations_number, '')), ''),
                      case when p_transfer_type = 'owner' then nullif(btrim(coalesce(p_owner_phone, '')), '') end);
   if v_pick is not distinct from v_current then return null; end if;
-  return jsonb_build_object('transfer_number', v_pick, 'transfer_number_source', 'setup');
+  return jsonb_build_object('transfer_number', v_pick, 'transfer_number_source', 'setup', 'transfer_number_from_setup', v_pick);
 end $$;
 
 -- REQ-BIL-34 fallback number (moved from setup_sync.ts fallbackPatch): setup's number in E.164 goes into the
@@ -233,7 +233,12 @@ begin
   v_rules := coalesce(c.escalation_rules, '{}'::jsonb);
   begin
     v_patch := public.zella_setup_transfer_patch(v_rules #>> '{transfer_to,type}', v_rules #>> '{transfer_to,phone}',
-      b.setup_data #>> '{integrations,transfer_number}', b.setup_data #>> '{owner,phone}', v_rules ->> 'transfer_number', v_rules ->> 'transfer_number_source');
+      b.setup_data #>> '{integrations,transfer_number}', b.setup_data #>> '{owner,phone}', v_rules ->> 'transfer_number',
+      -- setup's own only while the number is still exactly the one setup wrote: admin call routing changes the number and
+      -- leaves the source, so a number changed there is never replaced (4794949688); an older row with no record of
+      -- what setup wrote is kept too
+      case when v_rules ->> 'transfer_number_source' = 'setup' and v_rules ->> 'transfer_number' is not distinct from v_rules ->> 'transfer_number_from_setup'
+           then 'setup' else 'call_routing' end);
     v_fb := public.zella_setup_fallback_patch(b.setup_data #>> '{integrations,fallback_number}', v_rules ->> 'fallback_number', v_rules ->> 'fallback_number_from_setup');
     if v_patch is not null or v_fb is not null then
       update public.ai_agent_configs set escalation_rules = v_rules || coalesce(v_patch, '{}'::jsonb) || coalesce(v_fb, '{}'::jsonb), updated_at = now() where id = c.id;
@@ -266,7 +271,8 @@ declare
   v_actor uuid := public.zella_setup_save_authorize(p_actor);
   v_id uuid := p_business_id; v_before text; b public.businesses; v_draft jsonb; v_industry uuid; v_changed boolean;
   v_old jsonb := '{}'; v_new jsonb := '{}'; v_contacts text[] := '{}'; k text; v_was jsonb; v_now jsonb;
-  v_contact constant text[] := array['email', 'phone', 'address_line_1', 'address_line_2', 'postal_code'];
+  -- named only in the audit, never their values (DB-13, PRV-2); the website too, since a URL can carry credentials (CWE-532)
+  v_contact constant text[] := array['email', 'phone', 'website', 'address_line_1', 'address_line_2', 'postal_code'];
   v_cols constant text[] := array['name', 'legal_name', 'industry_id', 'email', 'phone', 'website', 'address_line_1', 'address_line_2',
                                   'city', 'state', 'postal_code', 'country', 'timezone'];
 begin
@@ -350,8 +356,9 @@ begin
   if v_name is null or v_email is null then raise exception 'INVALID_INPUT'; end if;
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
+  -- a revoked invitation is left as it is: the save then makes a new pending one
   select id, email, status into v_inv from public.business_invitations
-   where business_id = p_business_id and role = 'owner' order by created_at desc limit 1 for update;
+   where business_id = p_business_id and role = 'owner' and status <> 'revoked' order by created_at desc limit 1 for update;
   if found and v_inv.status in ('sent', 'accepted') and v_inv.email is distinct from v_email then raise exception 'INVITE_EMAIL_LOCKED'; end if;
   -- one owner email at a time across businesses: a second save for the same email waits here, then sees the first
   perform pg_advisory_xact_lock(hashtextextended('zella_owner_invite:' || v_email, 0));
@@ -420,8 +427,8 @@ create or replace function public.zella_setup_save_team(p_actor uuid, p_business
 language plpgsql security definer set search_path = public as $$
 declare
   v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; m jsonb; n int := 0; v_id uuid;
-  v_kept uuid[] := '{}'; v_reserved uuid[]; v_added int := 0; v_removed int; v_working jsonb := '{}'; v_has_hours boolean; d int; v_day text; h record;
-  v_colors jsonb := coalesce(p_input -> 'colors', '[]'::jsonb);
+  v_kept uuid[] := '{}'; v_reserved uuid[] := '{}'; v_named uuid[] := '{}'; v_added int := 0; v_removed int; v_working jsonb := '{}'; v_has_hours boolean;
+  d int; v_day text; h record; v_colors jsonb := coalesce(p_input -> 'colors', '[]'::jsonb); v_key text; v_keys jsonb; v_new_keys jsonb := '{}'; v_try uuid;
 begin
   if jsonb_typeof(p_input -> 'team') is distinct from 'array' or jsonb_array_length(p_input -> 'team') > 50
      or jsonb_typeof(p_input -> 'days') is distinct from 'array' or jsonb_array_length(p_input -> 'days') <> 7
@@ -437,21 +444,37 @@ begin
     v_working := v_working || jsonb_build_object(v_day, case when h.start is null then jsonb_build_object('on', false)
                    else jsonb_build_object('on', true, 'start', to_char(h.start, 'HH24:MI'), 'end', to_char(h.finish, 'HH24:MI')) end);
   end loop;
-  -- every id the request names for one of this business's active members is that entry's own: an entry without an id
-  -- is never matched to it
+  -- each entry's id is read once, as a UUID (any letter case): an id named twice is refused; every id that names one of
+  -- this business's active members is that entry's own, so no other entry takes that row (4794912719, 4794912724)
+  for m in select x from jsonb_array_elements(p_input -> 'team') x loop
+    continue when nullif(btrim(coalesce(m ->> 'name', '')), '') is null;
+    v_try := null;
+    begin v_try := nullif(m ->> 'id', '')::uuid; exception when others then v_try := null; end;
+    if v_try is not null then
+      if v_try = any (v_named) then raise exception 'INVALID_INPUT' using detail = 'a team member is named twice'; end if;
+      v_named := v_named || v_try;
+    end if;
+    if nullif(m ->> 'key', '') is not null then
+      begin perform (m ->> 'key')::uuid; exception when others then raise exception 'INVALID_INPUT' using detail = 'a team key is not a UUID'; end;
+    end if;
+  end loop;
   select coalesce(array_agg(s.id), '{}') into v_reserved from public.staff_members s
-   where s.business_id = p_business_id and s.is_active
-     and s.id::text in (select x ->> 'id' from jsonb_array_elements(p_input -> 'team') x where nullif(btrim(coalesce(x ->> 'name', '')), '') is not null);
+   where s.business_id = p_business_id and s.is_active and s.id = any (v_named);
+  -- a new member is known again only by the client key it was first saved with (setup_data.team_keys), never by its name
+  -- and email: a retry whose first answer was lost finds its row; a different person with the same name is a new member
+  v_keys := case when jsonb_typeof(b.setup_data -> 'team_keys') = 'object' then b.setup_data -> 'team_keys' else '{}'::jsonb end;
   for m in select x from jsonb_array_elements(p_input -> 'team') x loop
     continue when nullif(btrim(coalesce(m ->> 'name', '')), '') is null;
     v_id := null;
     begin v_id := nullif(m ->> 'id', '')::uuid; exception when others then v_id := null; end;
-    -- a request without the member's id (a retry whose first answer was lost) finds them by name and email
+    v_key := lower(nullif(m ->> 'key', ''));
     if v_id is null or not exists (select 1 from public.staff_members where id = v_id and business_id = p_business_id and is_active) then
-      select id into v_id from public.staff_members
-       where business_id = p_business_id and is_active and id <> all (v_kept) and id <> all (v_reserved) and lower(name) = lower(m ->> 'name')
-         and coalesce(lower(email), '') = coalesce(lower(nullif(m ->> 'email', '')), '')
-       order by sort_order, created_at limit 1;
+      v_id := null;
+      if v_key is not null and v_keys ? v_key then
+        begin v_try := (v_keys ->> v_key)::uuid; exception when others then v_try := null; end;
+        select id into v_id from public.staff_members
+         where id = v_try and business_id = p_business_id and is_active and id <> all (v_kept) and id <> all (v_reserved);
+      end if;
     end if;
     if v_id is not null then
       update public.staff_members set name = m ->> 'name', title = nullif(m ->> 'title', ''), phone = nullif(m ->> 'phone', ''),
@@ -466,8 +489,15 @@ begin
       v_kept := v_kept || v_id;
       v_added := v_added + 1;
     end if;
+    if v_key is not null then v_new_keys := v_new_keys || jsonb_build_object(v_key, v_id); end if;
     n := n + 1;
   end loop;
+  -- the keys of the members still on the team (an earlier key of a member named by id this time stays), for a retry;
+  -- a removed member's key goes, so the map stays the size of the team
+  v_new_keys := coalesce((select jsonb_object_agg(k.key, k.value) from jsonb_each_text(v_keys) k
+                           where k.value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and k.value::uuid = any (v_kept)), '{}'::jsonb) || v_new_keys;
+  update public.businesses set setup_data = coalesce(setup_data, '{}'::jsonb) || jsonb_build_object('team_keys', v_new_keys), updated_at = now()
+   where id = p_business_id;
   update public.staff_members set is_active = false, updated_at = now()
    where business_id = p_business_id and is_active and id <> all (v_kept);
   get diagnostics v_removed = row_count;
@@ -566,7 +596,10 @@ begin
                            then jsonb_build_object('client_reported', jsonb_build_array('ip_address', 'user_agent')) else '{}'::jsonb end,
             v_ip, left(nullif(p_context ->> 'user_agent', ''), 300));
   end if;
-  perform public.zella_setup_save_done(p_business_id, case when v_spam is not null then 'integrations' end, b.onboarding_status, 'communications_setup', v_actor, 'integrations.preferences_updated',
+  -- choices alone record no marker and leave the ladder (4794949543): communications_setup would read as the receptionist
+  -- saved on resume; the spam save that completes Phone moves it
+  perform public.zella_setup_save_done(p_business_id, case when v_spam is not null then 'integrations' end, b.onboarding_status,
+    case when v_spam is not null then 'communications_setup' end, v_actor, 'integrations.preferences_updated',
     jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id,
       'old_data', jsonb_build_object('phone_mode', v_prior #> '{phone,mode}', 'calendar', v_prior -> 'calendar', 'email', v_prior -> 'email', 'lead_sources', v_prior -> 'lead_sources'),
       'new_data', (select jsonb_build_object('phone_mode', i #> '{phone,mode}', 'calendar', i -> 'calendar', 'email', i -> 'email', 'lead_sources', i -> 'lead_sources')
@@ -607,7 +640,8 @@ begin
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   v_settings := public.zella_setup_spam_write(p_business_id, p_input, v_actor);
-  perform public.zella_setup_save_done(p_business_id, case when b.setup_data ? 'integrations' then 'integrations' end, b.onboarding_status, null, v_actor,
+  perform public.zella_setup_save_done(p_business_id, case when b.setup_data ? 'integrations' then 'integrations' end, b.onboarding_status,
+    case when b.setup_data ? 'integrations' then 'communications_setup' end, v_actor,
     'spam.settings_updated', jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id, 'new_data', v_settings), p_context);
   return jsonb_build_object('businessId', p_business_id, 'saved', true, 'settings', v_settings);
 end $$;

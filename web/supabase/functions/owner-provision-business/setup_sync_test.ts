@@ -50,3 +50,12 @@ Deno.test("a wizard voice must speak the language chosen in the same save (check
   assertEquals(voiceFitsLanguage({}, "es-US"), true);   // multilingual (ElevenLabs): always
   assertEquals(voiceFitsLanguage(null, "en-US"), true);
 });
+
+// #167 4794912735: an unchanged voice is not sent at all, so a save never writes back the voice it read before an
+// explicit voice choice committed in between (the database's merge keeps the stored one)
+Deno.test("voice_config carries voice_id only when the voice changed", async () => {
+  const { voiceConfigOf } = await import("./setup_sync.ts");
+  assertEquals(voiceConfigOf("Hi", "en-US", { voiceId: "marissa", changed: false }), { greeting: "Hi", language: "en-US" });
+  assertEquals(voiceConfigOf("Hi", "en-US", { voiceId: "f786b574-daa5-4673-aa0c-cbe3e8534c02", changed: true }), { greeting: "Hi", language: "en-US", voice_id: "f786b574-daa5-4673-aa0c-cbe3e8534c02" });
+  assertEquals(voiceConfigOf("Hi", "en-US", { voiceId: "", changed: true }), { greeting: "Hi", language: "en-US", voice_id: null });   // back to the default
+});

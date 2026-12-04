@@ -162,7 +162,10 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       const s = obj(item);
       const email = text(s.email, 254).toLowerCase();
       if (email && !kit.EMAIL_RE.test(email)) throw new InputError(`Enter a valid email for ${text(s.name, 80) || "each team member"}`);
-      return { id: text(s.id, 64), name: text(s.name, 120), title: text(s.title, 80), phone: kit.optionalPhone(s.phone, "team member phone"), email };
+      // the client key the wizard gave a new member, so a retry of it is the same member (never matched by name and email)
+      const key = text(s.key, 64);
+      if (key && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError("Reload the page and try again. Nothing was saved.");
+      return { id: text(s.id, 64), key, name: text(s.name, 120), title: text(s.title, 80), phone: kit.optionalPhone(s.phone, "team member phone"), email };
     }).filter((s) => s.name);
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched

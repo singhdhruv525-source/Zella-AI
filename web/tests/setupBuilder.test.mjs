@@ -328,7 +328,7 @@ test("saved steps come from the server, and a draft reopens at the first step no
   const data = src("wizard/setupData.js");
   assert.match(data, /setup\.savedSteps = setupData\.saved_steps && typeof setupData\.saved_steps === "object" \? setupData\.saved_steps : \{\};/);
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom\)/);
+  assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom, persisted\.liveSyncPending\)/);
   assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
   assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeOf\(next\)\]\) \?\? 0\)/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
@@ -339,7 +339,7 @@ test("the preview's next step is the step the wizard opens at, not the status la
   // a finished setup keeps its own words
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
-    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeOf\(persisted\)\]\]\?\.label\)/);
+    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeOf\(persisted, savedKeys\)\]\]\?\.label\)/);
 });
 
 test("a loaded draft picks its step only after the saved-plan check answers, and an older load never lands last", () => {
@@ -375,7 +375,7 @@ test("only a refusal the server answered is Not saved; a gateway error or a lost
 
 test("the wizard opens where the Businesses card says, and says when the live receptionist update isn't confirmed (owner decision, 4 Dec 2026)", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /const resumeOf = \(s\) => savedResume\(STEPS, \{ status: s\.onboardingStatus, savedSteps: s\.savedSteps, savedFrom: s\.savedStepsFrom, pending: s\.liveSyncPending,\n\s+planSaved: planStatus\?\.state === "ok" && Boolean\(planStatus\.saved\) \}\);/);
+  assert.match(wiz, /const resumeOf = \(s, keys = new Set\(\)\) => savedResume\(STEPS, resumeInputs\(s, keys, planStatus\)\);/);
   // one Phone save writes the choices and the spam settings together; no separate spam call
   assert.match(wiz, /await write\("setup_save_integrations", \{ businessId, integrations: setup\.integrations, \.\.\.\(setup\.spamAvailable \? \{ spam: setup\.spam \} : \{\}\) \}\)/);
   assert.doesNotMatch(wiz, /write\("setup_save_spam"/);
@@ -387,4 +387,13 @@ test("the wizard opens where the Businesses card says, and says when the live re
   assert.equal(liveUpdateWords({}), "");
   assert.equal(liveUpdateWords({ receptionist: "t" }), "Saved. The receptionist update isn't confirmed yet.");
   assert.equal(liveUpdateWords(null), "");
+});
+
+// #182 4794949531: a new team member gets a client key when it is added, and the team save sends it, so a retry of that
+// save is the same member (never matched by name and email)
+test("a new team member carries a client key into the team save", () => {
+  const step = src("wizard/TeamStep.jsx");
+  assert.match(step, /onChange\(\[\.\.\.value, \{ id: "", key: newMemberKey\(\), name: "", title: "", phone: "", email: "" \}\]\)/);
+  assert.match(src("wizard/setupData.js"), /export const newMemberKey = \(\) => /);
+  assert.match(src("CreateBusinessWizard.jsx"), /write\("setup_save_team", \{ businessId, team: setup\.team\.filter\(\(m\) => m\.name\.trim\(\)\) \}\)/);
 });

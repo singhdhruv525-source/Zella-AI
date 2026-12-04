@@ -112,6 +112,18 @@ RUNS=$(q "select count(*) from public.audit_logs where action = 'receptionist.gr
   && ok "the rollback restores the rows of every run not undone yet (run 1's receptionist, run 2's language row)" || bad "two runs: runs=$RUNS $(bg "$BM") / $(lg "$BM")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
+# run 1 changes both greetings, then the language row is put back and run 2 changes only it: each row is counted once
+# by its final outcome, so the undo says restored 2, skipped 0, with no "left as it is" notice (#182 4794949514)
+BN=$(mk 'Draft Both Then Language' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "update public.business_languages set greeting = $(lit "$OLD_DENTAL") where business_id = '$BN'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1
+OUT=$("${P[@]}" -f "$RB" 2>&1); RC=$?
+UNDO=$(q "select (new_data ->> 'restored') || '/' || (new_data ->> 'skipped') from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BN' order by created_at desc limit 1")
+[ $RC = 0 ] && [ "$(bg "$BN")|$(lg "$BN")" = "$OLD_DENTAL|$OLD_DENTAL" ] && [ "$UNDO" = 2/0 ] && ! grep -q "$BN.*language row" <<< "$OUT" \
+  && ok "two runs over the same language row: the undo counts each row once (restored 2, skipped 0) and names nothing as left" || bad "row counts: $UNDO / $(grep "$BN" <<< "$OUT")"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+
 # a draft the migration changed that has gone live since: the rollback leaves its live assistant as it is (NN-3), names
 # it in a notice for the owner and records no undo for it, so it stays eligible if the owner later approves
 BL=$(mk 'Draft Then Live' ai_setup false "$OLD_DENTAL")
@@ -159,12 +171,22 @@ q "update public.industry_configurations c set terminology = jsonb_set(c.termino
    from public.industries i where i.id = c.industry_id and i.slug = 'dental'" > /dev/null   # back to the old default for the checks below
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
-# a draft going live while the migration runs: the migration waits for the activation and then leaves it (NN-3)
+# a draft going live while the migration runs: the migration waits for the activation and then leaves it (NN-3). A
+# deterministic barrier (4794912742): a controller session holds an advisory lock; the activation updates the row, then
+# waits for that lock; the migration is then seen waiting for the row before the controller lets the activation commit.
+# A step that doesn't happen in time fails the check, never passes it.
 BX=$(mk 'Draft Going Live' ai_setup false "$OLD_DENTAL")
-"${P[@]}" -c "begin; update public.businesses set onboarding_status = 'active', is_active = true where id = '$BX'; select pg_sleep(2); commit;" > /dev/null 2>&1 &
-ACT=$!; for _ in $(seq 50); do [ "$(q "select count(*) from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'businesses' and l.mode = 'RowExclusiveLock' and l.pid <> pg_backend_pid()")" != 0 ] && break; done
-"${P[@]}" -f "$F" > /dev/null 2>&1; MIG=$?; wait "$ACT"
-[ $MIG = 0 ] && [ "$(bg "$BX")|$(lg "$BX")" = "$OLD_DENTAL|$OLD_DENTAL" ] && ok "a business activated while the migration runs keeps its greeting (the migration waits, then sees it live)" || bad "activated during the migration: $(bg "$BX")"
+seen() { local n; for n in $(seq 200); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and $1")" -ge 1 ] && return 0; sleep 0.05; done; return 1; }
+"${P[@]}" -c "select pg_advisory_lock(7780); select pg_sleep(120)" > /dev/null 2>&1 &
+CTL=$!; seen "query like '%pg_advisory_lock(7780)%' and wait_event = 'PgSleep'"; S0=$?
+"${P[@]}" -c "begin; update public.businesses set onboarding_status = 'active', is_active = true where id = '$BX'; select pg_advisory_xact_lock(7780); commit;" > /dev/null 2>&1 &
+ACT=$!; seen "wait_event = 'advisory' and query like '%onboarding_status = ''active''%'"; S1=$?
+"${P[@]}" -f "$F" > /dev/null 2>&1 &
+MIGP=$!; seen "wait_event_type = 'Lock' and wait_event <> 'advisory' and query like '%zella_greeting_brand%'"; S2=$?
+q "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query like '%pg_advisory_lock(7780)%' and query not like '%pg_terminate_backend%'" > /dev/null
+wait "$ACT"; ACTRC=$?; wait "$MIGP"; MIG=$?; wait "$CTL" 2>/dev/null
+[ $S0 = 0 ] && [ $S1 = 0 ] && [ $S2 = 0 ] && [ $ACTRC = 0 ] && [ $MIG = 0 ] && [ "$(bg "$BX")|$(lg "$BX")" = "$OLD_DENTAL|$OLD_DENTAL" ] \
+  && ok "a business activated while the migration runs keeps its greeting (the migration is seen waiting, then sees it live)" || bad "activated during the migration: barrier $S0/$S1/$S2 rc $ACTRC/$MIG $(bg "$BX")"
 
 # the not-yet-applied Hotels seed now writes the new wording
 "${P[@]}" -f "$REPO/sql/zella_industry_hotels.sql" > /dev/null 2>&1

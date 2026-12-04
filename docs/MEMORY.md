@@ -224,7 +224,8 @@ most often needed:
   them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
   records the Phone marker; `setup_data.live_sync_pending` keeps a step open until the live sync confirms it, and the
   wizard header says so; the greeting rollback's undo row records `restored` and `skipped`, and none is written when
-  nothing was restored. Not changed: the Overview page's "Setups in progress" still names the step from the status.
+  nothing was restored. The Overview page's "Setups in progress" names the same next step as the Setups page (owner
+  decision, 4 Dec 2026: the same read and words, `nextStepNote`), and both say when that read is checking or failed.
 - **Setup saves are server only (owner decision, 3 Dec 2026, after a security review of PR #167):** no service role
   elevation inside a save. The saves are granted to the service role only; the edge checks the admin (session,
   businesses.manage, two step sign in) and passes their id as `p_actor`, which each save re-checks. Inner audit rows
@@ -236,7 +237,12 @@ most often needed:
   `zella_admin_languages.sql`, the privileged audit trigger (`zella_review_sql_fixes.sql`), `zella_business_creation_key.sql`,
   `zella_replace_business_hours.sql`, `zella_cartesia_voices.sql`, `zella_usage_enforcement.sql` (whether each is in
   production was not checked here); 2. `sql/zella_setup_actor.sql` (it expects production's exact versions of the five
-  writers it changes); 3. `sql/zella_setup_saves.sql`; 4. deploy `owner-provision-business`. Rollback: deploy the previous `owner-provision-business` first, then
+  writers it changes); 3. `sql/zella_setup_saves.sql`; 4. `sql/zella_admin_documents.sql` and its prerequisites (the
+  document decisions: without it this edge refuses every Verify and Reject with `NOT_INSTALLED`, so document review is
+  unavailable until it is applied); 5. the web app (it sends the document checklist and the team's client keys); 6. deploy
+  `owner-provision-business`. Rollback: first let `live_sync_pending` drain (or list the businesses that still have it:
+  the rollback removes the function that retries and confirms that work, so a pending routing or language update is
+  then reconciled by hand), deploy the previous `owner-provision-business`, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are

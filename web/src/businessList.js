@@ -170,22 +170,37 @@ export function withResume(rows, answers) {
   return rows.map((r) => (byId.has(r.id) ? { ...r, resume: byId.get(r.id) } : r));
 }
 
+// Rows of a page with the drafts asked for (ids) marked "loading" or "failed" while their resume read runs or after it
+// failed; a row that already has an answer keeps it.
+export function markResume(rows, ids, state) {
+  const asked = new Set(ids);
+  return rows.map((r) => (asked.has(r.id) && (r.resume === undefined || typeof r.resume === "string") ? { ...r, resume: state } : r));
+}
+
+// A draft's next step in words, the same on the Setups page and the Overview: from zella_admin_setup_resume through
+// savedResume (owner decision 4 Dec 2026), the step the wizard opens. resume: the answer; "loading" while it runs;
+// "failed" when it couldn't be read (said, never guessed, UX-1); null when it wasn't asked (the status ladder's guess).
+export function nextStepNote(status, resume = null) {
+  const words = (t) => String(t ?? "").replace(/ & /g, " and ");
+  if (resume === "loading") return "Next step: checking…";
+  if (resume === "failed") return "Next step not available. Open setup to see it.";
+  const next = resume && typeof resume === "object"
+    ? WIZARD_STEPS.find((s) => s.key === savedResume(WIZARD_STEPS, { status: resume.status ?? status, savedSteps: resume.savedSteps,
+        savedFrom: resume.savedFrom, pending: resume.liveSyncPending, planSaved: resume.planSaved }))
+    : resumeStep(status);
+  return `Next: ${words(next?.label)}`;
+}
+
 // The Stage cell: a one word badge, with what comes next on a quiet line below ("Draft", "Next: Hours and services").
-// resume: the business's answer from zella_admin_setup_resume. The next step is then the one the wizard opens
-// (savedResume, owner decision 4 Dec 2026); before it answers, the status ladder's guess.
+// resume: as nextStepNote takes it.
 export function stageCell(b, resume = null) {
   const state = businessState(b);
-  const words = (t) => String(t ?? "").replace(/ & /g, " and ");
   if (state.key === "cancelled" || state.key === "suspended") return { label: state.label, tone: state.tone, note: "" };
   const draft = state.key === "draft";
   const label = draft ? "Draft" : stageLabel(b.onboarding_status);
   const tone = draft ? "warning" : state.tone;
   if (state.cancelling) return { label, tone: "warning", note: `Cancels ${formatDate(b.cancel_at)}` };
-  const next = resume
-    ? WIZARD_STEPS.find((s) => s.key === savedResume(WIZARD_STEPS, { status: resume.status ?? b.onboarding_status, savedSteps: resume.savedSteps,
-        savedFrom: resume.savedFrom, pending: resume.liveSyncPending, planSaved: resume.planSaved }))
-    : resumeStep(b.onboarding_status);
-  return { label, tone, note: draft ? `Next: ${words(next?.label)}` : "" };
+  return { label, tone, note: draft ? nextStepNote(b.onboarding_status, resume) : "" };
 }
 
 // The Plan cell: "Pro, v2" with the billing interval, or a neutral "No plan" badge. The subscription badge shows only
@@ -291,4 +306,11 @@ export function chosenStage(f) {
 // says why (UX-1). null when every chip has its count.
 export function stageChipsNote(stats) {
   return stageChips(stats).every((c) => c.count !== null) ? null : "Some counts aren't available right now.";
+}
+
+// A draft's resume answer from a read of a list of drafts (read: { key, byId, failed } for the ids it asked, as
+// "id,id"): "loading" until the read for this list answers; "failed" when it failed or answered without this draft.
+export function resumeFor(read, idsKey, id) {
+  if (!read || read.key !== idsKey) return "loading";
+  return read.byId?.[id] ?? "failed";
 }

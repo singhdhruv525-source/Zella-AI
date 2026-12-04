@@ -285,11 +285,27 @@ test("the card names the step the wizard opens: the resume read through savedRes
   assert.equal(stageCell(draft).note, "Next: AI receptionist", "before the resume read answers: the status ladder's guess");
 });
 
-test("the list asks the resume read for its page's drafts and gives each card its answer; a failure keeps the status guess", () => {
+test("the list asks the resume read for its page's drafts and gives each card its answer; until then it says it is checking, and a failure says the step is unavailable", () => {
   const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
   assert.match(page, /const drafts = next\.rows\.filter\(\(r\) => !setupDone\(r\.onboarding_status\) && !r\.cancelled_at\)\.map\(\(r\) => r\.id\);/);
   assert.match(page, /rpc\("zella_admin_setup_resume", \{ p_ids: drafts \}\)/);
   assert.match(page, /const stage = stageCell\(b, b\.resume\);/);
   assert.match(page, /\{stage\.note && <small className="sp-brow-next">\{stage\.note\}<\/small>\}/, "the card shows the step the wizard opens");
   assert.equal(withResume([{ id: "a" }, { id: "b" }], [{ id: "a", status: "ai_setup" }]).map((r) => r.resume?.status ?? null).join(","), "ai_setup,");
+});
+
+// #182 4794949622: while the resume read runs the card says it is checking, and a failed read says the next step isn't
+// available, never the status ladder's guess shown as the answer (UX-1)
+import { markResume, nextStepNote } from "../src/businessList.js";
+test("the next step while the resume read runs, and when it fails", () => {
+  const draft = { onboarding_status: "communications_setup" };
+  assert.equal(stageCell(draft, "loading").note, "Next step: checking…");
+  assert.equal(stageCell(draft, "failed").note, "Next step not available. Open setup to see it.");
+  assert.equal(nextStepNote("communications_setup", "failed"), "Next step not available. Open setup to see it.");
+  assert.equal(nextStepNote("communications_setup", { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false }), "Next: Hours and services");
+  const rows = markResume([{ id: "a" }, { id: "b", resume: { status: "ai_setup" } }, { id: "c" }], ["a", "b"], "failed");
+  assert.deepEqual(rows.map((r) => r.resume ?? null), ["failed", { status: "ai_setup" }, null], "only the drafts asked for, never over an answer");
+  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
+  assert.match(page, /rows: markResume\(next\.rows, drafts, "loading"\)/);
+  assert.match(page, /setList\(\(l\) => \(l && l\.key === key \? \{ \.\.\.l, rows: markResume\(l\.rows, drafts, "failed"\) \} : l\)\);/);
 });

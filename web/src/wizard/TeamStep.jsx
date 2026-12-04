@@ -4,7 +4,7 @@ import { EmailField, PhoneField } from "../formFields";
 import { Icon } from "../BusinessUI";
 import { Badge, Field, Section, Toggle } from "./fields";
 import { REPORT_HOURS, REPORT_ROLES } from "./options";
-import { termFor } from "./setupData";
+import { newMemberKey, termFor } from "./setupData";
 
 export function TeamStep({ value, onChange, config, terminology, showErrors }) {
   const staffWord = termFor(terminology, "staff");
@@ -35,7 +35,7 @@ export function TeamStep({ value, onChange, config, terminology, showErrors }) {
             <button type="button" className="wiz-link-danger" onClick={() => onChange(value.filter((_, n) => n !== i))}>Remove</button>
           </div>
         ))}
-        <button type="button" className="owner-secondary-button" disabled={value.length >= 50} onClick={() => { if (value.length < 50) onChange([...value, { id: "", name: "", title: "", phone: "", email: "" }]); }}>
+        <button type="button" className="owner-secondary-button" disabled={value.length >= 50} onClick={() => { if (value.length < 50) onChange([...value, { id: "", key: newMemberKey(), name: "", title: "", phone: "", email: "" }]); }}>
           <Icon name="add" size="sm" />Add {staffWord.toLowerCase()}
         </button>
       </div>
