@@ -589,6 +589,11 @@ most often needed:
   turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
   calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
   change is reviewed separately.
+- **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
+  first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
+  email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
+  the messaging-safety work. The two messaging-safety migrations (`zella_contact_window` and `zella_live_switches`) are
+  combined so both rules apply, in a separate careful PR (in progress). Every apply still needs the owner's approval.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
