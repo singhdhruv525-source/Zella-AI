@@ -19,8 +19,10 @@ begin
     -- between this check and the drop
     lock table public.retention_purge_runs in share row exclusive mode;
     lock table public.business_purge_notices in access exclusive mode;
-    execute 'select exists (select 1 from public.business_purge_notices where to_email is not null)' into d;
-    if d then raise exception 'ROLLBACK_BLOCKED: a data deletion notice is still waiting to be sent'; end if;
+    -- any notice, finished ones included: a finished notice is the record that the deletion notice went (or why it
+    -- didn't), so it is never dropped (DB-4)
+    execute 'select exists (select 1 from public.business_purge_notices)' into d;
+    if d then raise exception 'ROLLBACK_BLOCKED: data deletion notices exist (waiting or finished); roll forward instead'; end if;
   end if;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then

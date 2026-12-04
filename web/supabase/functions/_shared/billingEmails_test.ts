@@ -129,3 +129,11 @@ Deno.test("the extra location and number emails render strictly from the databas
   }
   assert(render("E12", facts.E12).text.includes("Nothing is refunded"));
 });
+
+Deno.test("A2 with no card known never speaks of a saved card: it asks for one (review of #188)", () => {
+  const m = render("A2", { hasCard: false, amount: "$299.00", trialEnd: "Feb 1, 2027" });
+  assert(!/card you saved|saved card|we will charge/i.test(m.text), m.text);
+  assert(/Add a card/.test(m.text), m.text);
+  const card = render("A2", { hasCard: true, card: "4242", cardBrand: "Visa", amount: "$299.00", trialEnd: "Feb 1, 2027" });
+  assert(/we will charge your Visa ending 4242 \$299\.00 on Feb 1, 2027/.test(card.text), card.text);
+});

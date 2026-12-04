@@ -9,8 +9,8 @@ do $$
 declare f record; d text; a text;
   owned constant jsonb := '{
     "public.zella_book_anyway_trg()": "989fddc335723ec900422140d2f2f226",
-    "public.zella_book_anyway_record()": "c09b493ea28db8732f2475d4468eb3a7",
-    "public.zella_book_anyway_set(uuid,boolean,text)": "d0b5a22608d0ed175b114aee75ab81fb",
+    "public.zella_book_anyway_record()": "a596dc57378d49452c34df8f067b1265",
+    "public.zella_book_anyway_set(uuid,boolean,text)": "0a25f99aab623b3ccc8918ebedd96dcb",
     "public.zella_book_anyway_uses(uuid,integer)": "6e50b73c275df862c6882ab7c8903949"
   }';
 begin
@@ -27,7 +27,7 @@ begin
   end if;
   d := pg_get_functiondef('public.zella_reservation_sync()'::regprocedure);
   if md5(d) <> '9492cb62782b0f2dc0cfb4b142d5ecc2' then
-    if md5(d) <> 'b1b4c59382c31ecd1908e0d22c3f9653' then raise exception 'ROLLBACK_DRIFT: zella_reservation_sync is neither version'; end if;
+    if md5(d) <> '2fa1c008ed42fcf3e8d4c07ae8829fe9' then raise exception 'ROLLBACK_DRIFT: zella_reservation_sync is neither version'; end if;
     select definition into a from public.zella_function_archive where migration = 'zella_location_book_anyway' and signature = 'public.zella_reservation_sync()'
        and definition_md5 = '9492cb62782b0f2dc0cfb4b142d5ecc2';
     if a is null then raise exception 'ROLLBACK_DRIFT: the archived zella_reservation_sync is missing'; end if;

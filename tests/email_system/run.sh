@@ -16,7 +16,10 @@ for b in "$BA" "$BB"; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/nul
 member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null; MSA=$(member "$BA" "${U}04" staff); member "$BA" "${U}05" viewer > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
-q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+# payments are stubbed on in this isolated copy: zella_payments_live answers true for the run and is put back at the
+# end; the payments_live flag itself is never switched on (NN-3)
+PL_DEF=$(q "select pg_get_functiondef('public.zella_payments_live()'::regprocedure)")
+q "create or replace function public.zella_payments_live() returns boolean language sql stable security definer set search_path = public as \$\$ select true \$\$" > /dev/null
 M=zella_email_must
 
 # ---- apply, again, rollback, again, apply
@@ -227,4 +230,7 @@ srv "select public.zella_queue_platform_email('$BA', 'M24', 'email:M24:voice:tes
 
 # ---- rollback is refused once Must emails are queued; it works on a clean copy (apply_cycle above)
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once Must or usage emails are in the queue (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
+q "$PL_DEF" > /dev/null
+[ "$(q "select coalesce((select value::text from public.platform_settings where key = 'payments_live'), 'unset')")" != true ] && [ "$(q "select public.zella_payments_live()")" = f ] \
+  && ok "the test never switches payments_live on (the lookup was stubbed and is put back)" || bad "payments_live"
 loc_done

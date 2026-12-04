@@ -86,7 +86,8 @@ export function renderDocument(doc, o = {}) {
   let meta, body;
   if (kind === "receipt") {
     meta = biz + from + row("Date", f.date) + status("Paid", "good", [f.card ? `${f.card}, through Stripe` : null, f.paymentRef ? `Payment reference ${f.paymentRef}` : null]);
-    const amount = money(f.amountCents), total = money(isCents(f.totalCents) ? f.totalCents : f.amountCents);
+    // the total paid only from its own stored cents: a subtotal is never shown as what was paid
+    const amount = money(f.amountCents), total = isCents(f.totalCents) ? money(f.totalCents) : null;
     body = `<h2>Items</h2><table><tr><th>Description</th><th class="r">Quantity</th><th class="r">Unit price</th><th class="r">Amount</th></tr>`
       + `<tr><td>${tx(f.item)}${f.detail ? `<small>${tx(f.detail)}</small>` : ""}</td><td class="r">${tx(f.quantity ?? "1")}</td><td class="r">${tx(money(f.unitCents) ?? amount ?? "")}</td><td class="r">${tx(amount ?? "")}</td></tr></table>`
       + `<div class="tot">${amount ? `<div><span>Subtotal</span><span>${amount}</span></div>` : ""}${money(f.taxCents) ? `<div><span>Tax</span><span>${money(f.taxCents)}</span></div>` : ""}`

@@ -59,6 +59,12 @@ begin
   for s in select jsonb_object_keys(known) loop
     d := md5(pg_get_functiondef(s::regprocedure));
     if d <> known -> s ->> 0 and d <> known -> s ->> 1 then raise exception 'ROLLBACK_DRIFT: % is not a known version', s; end if;
+    -- the original that will be put back must be the version this file replaced, checked before anything changes (the
+    -- archive is kept when it isn't)
+    if d = known -> s ->> 1 and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_location_number_billing' and a.signature = s
+                                               and a.definition_md5 = known -> s ->> 0 and md5(a.definition) = known -> s ->> 0) then
+      raise exception 'ROLLBACK_DRIFT: the archived % is missing or not the version zella_location_number_billing.sql replaced', s;
+    end if;
   end loop;
   for s in select jsonb_object_keys(renamed) loop
     if to_regprocedure('public.' || (renamed -> s ->> 0) || substring(s from '\(.*\)$')) is not null then

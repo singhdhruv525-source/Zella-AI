@@ -8,7 +8,7 @@ declare f record; v boolean;
     "public.zella_staff_locations_set(uuid,uuid[],text)": "da32edbabf1dee781ce7ecd869a86a93",
     "public.zella_location_period_next(date,time,time,text,timestamptz)": "122f85c7afda98439505cf34409aebde",
     "public.zella_location_local_first(timestamp,text,timestamptz)": "ed5f3760072469e123cca6afc600419d",
-    "public.zella_location_open_at(uuid,timestamptz)": "7598555b503afae202badca64100b7d4",
+    "public.zella_location_open_at(uuid,timestamptz)": "a7e63b4e6093957f9c52c4bc7721fc0c",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
     "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",

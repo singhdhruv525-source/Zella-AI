@@ -38,7 +38,7 @@ declare s text;
   }';
   owned constant jsonb := '{
     "public.zella_document_create(uuid,text,text,jsonb)": "1071761f16ca4a8c447a0509a6bc88de",
-    "public.zella_document_email_trg()": "5742b6373bcbf5a0097345056781874e",
+    "public.zella_document_email_trg()": "2eed35de4bc1e045acb86e38e8a4e1b5",
     "public.zella_document_link_new(uuid)": "b5c104da9a9995667d53bb8cb86cd18d",
     "public.zella_document_link_url(uuid,uuid)": "f4c3aac23891995b06ccca854f31f13e",
     "public.zella_document_open(uuid,text)": "79459c70c0c306bf5acb88ffa1f049de"
@@ -193,7 +193,9 @@ begin
       select jsonb_agg(jsonb_build_object('phone', public.zella_location_phone_text(n.e164), 'holdUntil', public.zella_business_time_text(new.business_id, k.held_until, false))
                        order by k.held_until, n.e164) into v_holds
         from public.location_number_holds k join public.business_phone_numbers n on n.id = k.number_id where k.location_id = l.id and k.status = 'held';
-      select max(e.price_cents) into v_line from public.billing_extra_lines e where e.location_id = l.id and e.business_id = l.business_id and e.status in ('active', 'ending');
+      -- the location's own fee (its extra location line), never an extra number's line at the same location
+      select max(e.price_cents) into v_line from public.billing_extra_lines e
+       where e.location_id = l.id and e.business_id = l.business_id and e.kind = 'extra_location' and e.status in ('active', 'ending');
       v_doc := public.zella_document_create(new.business_id, 'location_change', 'location_closed:' || l.id, jsonb_strip_nulls(jsonb_build_object(
         'location', l.name, 'change', 'closed', 'effective', public.zella_business_time_text(new.business_id, coalesce(l.closed_at, now()), true),
         'requestedBy', public.zella_email_person(new.business_id, auth.uid()), 'phone', public.zella_location_phone_text(h.phone),
