@@ -2,7 +2,8 @@
 -- (zella_admin_mfa_verify, zella_admin_mfa_remove), zella_admin_mfa_guard_trg(), zella_authorize_admin_mfa_add and the
 -- server only admin_mfa_permits table (short lived permits only, never customer data). After it, an admin can again add
 -- an authenticator through Supabase Auth without a fresh code from an existing one.
--- Each object must be absent or exactly the migration's version, otherwise ROLLBACK_DRIFT and nothing changes.
+-- Each object (the permits table's definition too) must be absent or exactly the migration's version, otherwise
+-- ROLLBACK_DRIFT and nothing changes.
 -- Safe to run twice. Roll the web app and owner-provision-business back first (their me_mfa_authorize_add calls the
 -- function dropped here). Run with sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -22,6 +23,19 @@ begin
     ((tgname = 'zella_admin_mfa_verify' and md5(pg_get_triggerdef(oid)) <> 'af78994a1ee911a3bc6bad6386a32c59')
       or (tgname = 'zella_admin_mfa_remove' and md5(pg_get_triggerdef(oid)) <> '4f1593899ecf5b87c5d78ad49cf99d48'))) then
     raise exception 'ROLLBACK_DRIFT: an admin MFA factor trigger has changed since the migration';
+  end if;
+  -- the permits table must be exactly the migration's (columns, defaults, constraints, indexes, row security):
+  -- a table changed since (for example a column added) is never dropped with what it gained
+  if to_regclass('public.admin_mfa_permits') is not null then
+    if md5(concat_ws('|',
+       (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull || ':' || coalesce(pg_get_expr(d.adbin, d.adrelid), ''), ',' order by a.attnum)
+          from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+         where a.attrelid = 'public.admin_mfa_permits'::regclass and a.attnum > 0 and not a.attisdropped),
+       (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = 'public.admin_mfa_permits'::regclass),
+       (select string_agg(indexrelid::regclass::text, ',' order by indexrelid::regclass::text) from pg_index where indrelid = 'public.admin_mfa_permits'::regclass),
+       (select relrowsecurity::text from pg_class where oid = 'public.admin_mfa_permits'::regclass))) <> '860ff31fcc35361b4259fd6a1a7545d9' then
+      raise exception 'ROLLBACK_DRIFT: admin_mfa_permits has changed since the migration';
+    end if;
   end if;
 end $$;
 drop trigger if exists zella_admin_mfa_remove on auth.mfa_factors;

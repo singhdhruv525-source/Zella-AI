@@ -24,4 +24,13 @@ left=$("${P[@]}" -d "$DB" -c "select (select count(*) from pg_trigger where tgna
   + (to_regprocedure('public.zella_authorize_admin_mfa_add(uuid,uuid,timestamptz)') is not null)::int")
 [ "$left" = 0 ] || { echo "FAIL: the rollback left $left objects behind" >&2; exit 1; }
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
-echo "PASS admin MFA enrollment guard, rollback and re-apply"
+# a changed permits table (here a column added later) makes the rollback refuse and keep it (DB-4)
+"${P[@]}" -d "$DB" -c "alter table public.admin_mfa_permits add column proof_method text"
+out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" 2>&1) && { echo "FAIL: the rollback dropped a changed permits table" >&2; exit 1; }
+[[ "$out" == *ROLLBACK_DRIFT* ]] || { echo "FAIL: expected ROLLBACK_DRIFT, got: $out" >&2; exit 1; }
+[ "$("${P[@]}" -d "$DB" -c "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'admin_mfa_permits' and column_name = 'proof_method'")" = 1 ] \
+  || { echo "FAIL: the refused rollback changed the table" >&2; exit 1; }
+"${P[@]}" -d "$DB" -c "alter table public.admin_mfa_permits drop column proof_method"
+"${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
+"${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
+echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table stops the rollback"

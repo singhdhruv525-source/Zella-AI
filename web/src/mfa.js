@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
 import { gateState } from "./mfaGate.js";
+import { pendingFactorAction } from "./mfaPending.js";
 
 // Two-step sign-in with an authenticator app (Supabase Auth TOTP factors).
 // After the password, people who set it up must enter a 6-digit code before
@@ -163,6 +164,11 @@ async function recordAdminMfaAdded(factorId, owner) {
       dropPending(owner, factorId);
       return true;
     }
+    // only a verified authenticator can be confirmed; one never verified (a refused or abandoned set up) or gone
+    // leaves the list instead of being retried for ever (mfaPending.js)
+    const { data: mine, error: listError } = await supabase.auth.mfa.listFactors();
+    if (listError) throw listError;
+    if (pendingFactorAction(factorId, mine?.all) === "drop") { dropPending(owner, factorId); return true; }
     const done = await adminAction("me_mfa_added", { factorId });
     if (done?.factorId !== factorId) throw new Error("the server did not confirm the entry");
     if (!(await sameAccount())) throw new Error("another account signed in meanwhile");
