@@ -491,3 +491,121 @@ test("the requests waiting for approval: a read in progress says so, and only th
   const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
   assert.match(step, /Checking requests waiting for approval…/);
 });
+
+// review 6176877194 (PR #189): the same behavior as PR #184's fixes, so the two branches agree
+import { collectPages, holdTarget, addGate, addGuardText, addUnknownWords, readChecked, outcomeUnknown } from "../src/business/locations.js";
+import { readFileSync as readSrc189 } from "node:fs";
+const src189 = (f) => readSrc189(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("Arizona keeps its own time: Phoenix differs from Denver during daylight time (as on #184)", () => {
+  assert.equal(zoneDiffers("America/Phoenix", "America/Denver"), true);
+  assert.equal(zoneDiffers("US/Arizona", "America/Phoenix"), false);
+  assert.equal(zoneDiffers("America/Detroit", "America/New_York"), false, "equivalent cities still group");
+  assert.equal(zoneWord("America/Phoenix"), "Arizona time");
+  assert.equal(zoneAbbr("America/Phoenix"), "MST");
+  assert.equal(zoneWord("America/Denver"), "Mountain time");
+});
+
+test("the list reads every page until the server's total, and a short or missing answer is a failed read (as on #184)", async () => {
+  const all = Array.from({ length: 230 }, (_, k) => ({ id: `l${k}` }));
+  const calls = [];
+  const page = async (limit, offset) => { calls.push([limit, offset]); return { business_id: "b", total: all.length, all_locations: all.length, items: all.slice(offset, offset + limit) }; };
+  const r = await collectPages(page);
+  assert.equal(r.items.length, 230);
+  assert.deepEqual(calls, [[100, 0], [100, 100], [100, 200]]);
+  await assert.rejects(collectPages(async () => null), { code: "BAD_RESPONSE" });
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 500, items: offset < 200 ? all.slice(offset, offset + limit) : [] })), { code: "LIST_INCOMPLETE" });
+  for (const total of [undefined, null, "", "many", -1, false, " "]) {
+    await assert.rejects(collectPages(async () => ({ total, items: [{ id: "a" }] })), { code: "LIST_INCOMPLETE" }, JSON.stringify(total));
+  }
+  assert.deepEqual((await collectPages(async () => ({ total: 0, items: [] }))).items, []);
+  assert.match(src189("business/locationsApi.js"), /list: \(b\) => collectPages\(\(limit, offset\) => locRpc\("zella_locations_list", \{ p_business: b, p_limit: limit, p_offset: offset \}\)\)/);
+});
+
+test("the number hold's Move to starts on an option the select lists (as on #184)", () => {
+  assert.equal(holdTarget([{ id: "m", is_main: true }, { id: "b", is_main: false }]), "b");
+  assert.equal(holdTarget([{ id: "m", is_main: true }]), "m");
+  assert.equal(holdTarget([]), "");
+  assert.match(src189("business/LocationsTab.jsx"), /useState\(holdTarget\(open\)\)/);
+});
+
+test("close screen: callbacks alone still choose a destination (as on #184)", () => {
+  assert.match(src189("business/LocationClose.jsx"), /!bookings\.length && <>\{destSelect\}/);
+});
+
+test("Add location: a lost answer is Not confirmed, Add waits for a checked list, and the guard never says nothing was sent (as on #184)", () => {
+  assert.equal(outcomeUnknown("network"), true);
+  assert.equal(outcomeUnknown("LOCATION_NAME_TAKEN"), false);
+  assert.deepEqual(addGate(null), { canAdd: true, note: "", retry: false });
+  assert.equal(addGate("checking").canAdd, false);
+  assert.deepEqual(addGate("failed"), { canAdd: false, note: "The Locations list couldn't be checked. Try again before adding.", retry: true });
+  assert.match(addGuardText(true), /may already have been added or sent/);
+  assert.match(addGuardText(false), /Nothing was sent\./);
+  assert.match(addUnknownWords(true), /refreshed: check it before trying again/);
+  assert.match(addUnknownWords(false), /couldn't be refreshed either/);
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: [] } }), true);
+  assert.equal(readChecked({ list: { items: [] }, requests: null }), false);
+  const pop = src189("business/LocationPopups.jsx"), tab = src189("business/LocationsTab.jsx"), apiSrc = src189("business/locationsApi.js");
+  assert.match(pop, /check = null, setCheck = /);
+  assert.match(pop, /text: addGuardText\(check !== null\)/);
+  assert.match(pop, /title=\{err\.unknown \? "Not confirmed" : "Not sent"\}/);
+  assert.match(pop, /\$\{err\.unknown \? "Not confirmed" : "Not sent"\}\. See the note above\./);
+  assert.match(tab, /check=\{locs\.addCheck \?\? null\} setCheck=\{locs\.setAddCheck\}/);
+  assert.match(apiSrc, /return readChecked\(\{ list, requests \}\);/);
+  assert.match(apiSrc, /addCheck, setAddCheck/);
+});
+
+test("Overview: a kept list of fewer than 2 locations whose refresh failed says so with Try again (as on #184)", () => {
+  const ov = src189("business/LocationsOverview.jsx");
+  assert.match(ov, /if \(!c && s\?\.pilot && s\.list && s\.error\)[\s\S]{0,400}Couldn't refresh the Locations pilot's list\./);
+  assert.ok(ov.indexOf("Couldn't refresh the Locations pilot's list.") < ov.indexOf("if (!c) return null;"), "before the card-less return");
+});
+
+test("one location's page says when the list couldn't refresh, with Try again, like the list does", () => {
+  const tab = src189("business/LocationsTab.jsx");
+  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
+  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
+});
+
+// review 6176877194 (major): a Locations eligibility refresh that fails keeps the last confirmed answer, and a confirmed
+// "no" never removes a Locations step that holds unsaved forms (React would drop them without asking)
+import { locationsAfterRead, locationsStepShown, locationsNotice } from "../src/business/locations.js";
+
+test("the wizard's Locations step: a failed refresh keeps the last confirmed answer and says so", () => {
+  const start = { confirmed: null, failed: false, hold: false };
+  const on = locationsAfterRead(start, "on", false);
+  assert.deepEqual(on, { confirmed: "on", failed: false, hold: false });
+  assert.equal(locationsStepShown(on, false), true);
+  // a refresh that fails, even with forms open: the step stays, the failure is said
+  const failedAfterOn = locationsAfterRead(on, "unavailable", true);
+  assert.deepEqual(failedAfterOn, { confirmed: "on", failed: true, hold: false });
+  assert.equal(locationsStepShown(failedAfterOn, true), true);
+  assert.match(locationsNotice(failedAfterOn, true), /Couldn't check again[\s\S]*stays as it was last checked/);
+  // a first read that fails: no step (never a guess), said with Try again
+  const firstFail = locationsAfterRead(start, "unavailable", false);
+  assert.equal(locationsStepShown(firstFail, false), false);
+  assert.match(locationsNotice(firstFail, false), /isn't shown/);
+  // a confirmed "no" while the step holds unsaved forms: the step stays until they are saved or discarded
+  const offDirty = locationsAfterRead(on, "off", true);
+  assert.deepEqual(offDirty, { confirmed: "off", failed: false, hold: true });
+  assert.equal(locationsStepShown(offDirty, true), true);
+  assert.match(locationsNotice(offDirty, true), /can no longer have more than one location[\s\S]*Save or discard/);
+  assert.equal(locationsStepShown(offDirty, false), false, "once clean, the step goes");
+  // a confirmed "no" with nothing unsaved: the step goes, quietly
+  const offClean = locationsAfterRead(on, "off", false);
+  assert.equal(locationsStepShown(offClean, false), false);
+  assert.equal(locationsNotice(offClean, false), "");
+  const wiz = readSrc189(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(wiz, /locationsAfterRead\(x, st, locationsDirtyRef\.current\)/);
+  assert.match(wiz, /locationsAfterRead\(x, "unavailable", locationsDirtyRef\.current\)/);
+  assert.match(wiz, /const locationsOn = locationsStepShown\(locElig, locationsDirty\);/);
+});
+
+// review 6176877194: Save and continue clears the wizard's Locations unsaved flag itself, before the step changes, so a
+// step that unmounts before its effect runs never leaves Review saying there are unsaved changes
+test("a saved Locations step tells the wizard it has nothing unsaved in the save itself", () => {
+  const step = readSrc189(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  const save = step.slice(step.indexOf("saveRef.current = async () => {"), step.indexOf("return () => { saveRef.current = null; };"));
+  assert.match(save, /setForms\(\[\]\); setReason\(""\); onDirty\?\.\(false\);/);
+  assert.match(step, /\}, \[saveRef, forms, reason, businessId, load, readRequests, onDirty\]\);/);
+});

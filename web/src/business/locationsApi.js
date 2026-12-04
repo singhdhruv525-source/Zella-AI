@@ -5,6 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
+import { collectPages, readChecked } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -19,7 +20,8 @@ export async function locRpc(name, args = {}) {
 
 export const api = {
   allowance: (b) => locRpc("zella_location_allowance", { p_business: b }),
-  list: (b) => locRpc("zella_locations_list", { p_business: b, p_limit: 50, p_offset: 0 }),
+  // every page (the server returns at most 100 a call); a missing answer is a failed read (collectPages, locations.js)
+  list: (b) => collectPages((limit, offset) => locRpc("zella_locations_list", { p_business: b, p_limit: limit, p_offset: offset })),
   settings: (l) => locRpc("zella_location_settings", { p_location: l }),
   goLive: (l) => locRpc("zella_location_go_live_state", { p_location: l }),
   holds: (b) => locRpc("zella_location_number_holds", { p_business: b }),
@@ -51,7 +53,9 @@ export const api = {
 };
 
 // The business's allowance and locations, read together. A reload that fails keeps what was shown with a "stale" note
-// (UX-1): status is loading, ready, error (nothing to show) or stale (last data plus the time it failed).
+// (UX-1): status is loading, ready, error (nothing to show) or stale (last data plus the time it failed). reload()
+// settles to true only when the list and the paid location requests were both read (readChecked), else false, so a caller
+// can say whether the list was checked.
 export function useLocations(businessId) {
   const [s, setS] = useState({ status: "loading", allowance: null, list: null, holds: null, requests: null, at: null, failedAt: null, error: "" });
   const live = useRef(true);
@@ -67,12 +71,17 @@ export function useLocations(businessId) {
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
       const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
       if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
+      return readChecked({ list, requests });   // false when the requests read failed: a paid add can't be checked
     } catch (e) {
       if (current()) setS((x) => (x.list ? { ...x, status: "stale", failedAt: Date.now(), error: e.code } : { ...x, status: "error", error: e.code }));
+      return false;
     }
   }, [businessId]);
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
-  return { ...s, reload: load };
+  // Add location's gate after an unknown outcome (addGate), kept with the page's read so closing and opening the panel
+  // again keeps it until the list has been checked
+  const [addCheck, setAddCheck] = useState(null);
+  return { ...s, reload: load, addCheck, setAddCheck };
 }
 
 // Per location reads for the cards and the detail: go-live state and settings, each with its own failure (a card whose

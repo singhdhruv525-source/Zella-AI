@@ -28,7 +28,7 @@ import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
 import AddonsStep from "./wizard/AddonsStep";
 import LocationsStep from "./wizard/LocationsStep";
 import { api as locationsApi } from "./business/locationsApi";
-import { locationsStepState } from "./business/locations.js";
+import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
@@ -52,7 +52,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [stepAt, setStepAt] = useState({ index: 0, steps: null });   // an index, and the steps it was chosen in
   // Locations is a step only when the server says this business can have more than one (business/locations.js); the
   // steps are worked out here, so every index below is into the steps this wizard shows
-  const [locationsOn, setLocationsOn] = useState(false);
+  // the last confirmed answer, whether the latest read failed, and a step kept for its unsaved forms (locationsAfterRead)
+  const [locElig, setLocElig] = useState({ confirmed: null, failed: false, hold: false });
+  const [locationsDirty, setLocationsDirty] = useState(false);
+  const locationsDirtyRef = useRef(false);
+  locationsDirtyRef.current = locationsDirty;
+  const locationsOn = locationsStepShown(locElig, locationsDirty);
   const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
   const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
   // the step on screen, resolved in this render from the steps it was chosen in: when Locations comes or goes it stays
@@ -62,7 +67,6 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   if (stepAt.steps && stepAt.steps !== STEPS) setStepAt({ index: step, steps: STEPS });
   const RESUME_STEP = useMemo(() => Object.fromEntries(Object.entries(RESUME_AT).map(([st, key]) => [st, STEP[key]])), [STEP]);
   const [addonsDirty, setAddonsDirty] = useState(false);
-  const [locationsDirty, setLocationsDirty] = useState(false);
   const locationsSave = useRef(null);
   const [loading, setLoading] = useState(Boolean(initialBusinessId));
   const [saving, setSaving] = useState(false);
@@ -106,15 +110,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // whether this business can have more than one location: the server's allowance and list (read only; a failed or
   // missing read, or one answered without its facts, leaves the step out, never a guess, and says so with Try again:
   // never shown as a one location answer; only a valid answer that it doesn't apply hides it quietly)
-  const [locationsReadFailed, setLocationsReadFailed] = useState(false);
   const [locationsTry, setLocationsTry] = useState(0);
   const [locationsKnown, setLocationsKnown] = useState(false);   // the first Locations read has settled, either way
   useEffect(() => {
-    if (!businessId) { setLocationsOn(false); setLocationsReadFailed(false); setLocationsKnown(true); return undefined; }
+    if (!businessId) { setLocElig({ confirmed: "off", failed: false, hold: false }); setLocationsKnown(true); return undefined; }
     let on = true;
     Promise.all([locationsApi.allowance(businessId), locationsApi.list(businessId).catch(() => null)])
-      .then(([a, l]) => { if (on) { const st = locationsStepState(a, l); setLocationsOn(st === "on"); setLocationsReadFailed(st === "unavailable"); setLocationsKnown(true); } },
-        () => { if (on) { setLocationsOn(false); setLocationsReadFailed(true); setLocationsKnown(true); } });
+      // a failed read keeps the last confirmed answer; a confirmed "no" keeps a step that holds unsaved forms
+      .then(([a, l]) => { if (on) { const st = locationsStepState(a, l); setLocElig((x) => locationsAfterRead(x, st, locationsDirtyRef.current)); setLocationsKnown(true); } },
+        () => { if (on) { setLocElig((x) => locationsAfterRead(x, "unavailable", locationsDirtyRef.current)); setLocationsKnown(true); } });
     return () => { on = false; };
   }, [businessId, planStatus?.version, locationsTry]);
 
@@ -645,9 +649,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         }}
       />
 
-      {locationsReadFailed && <div className="owner-form-error" role="alert">
-        Couldn't check whether this business can have more than one location, so the Locations step isn't shown. Nothing was changed.{" "}
-        <button type="button" className="owner-secondary-button" onClick={() => setLocationsTry((t) => t + 1)}>Try again</button>
+      {locationsNotice(locElig, locationsDirty) && <div className="owner-form-error" role="alert">
+        {locationsNotice(locElig, locationsDirty)}
+        {locElig.failed && <>{" "}<button type="button" className="owner-secondary-button" onClick={() => setLocationsTry((t) => t + 1)}>Try again</button></>}
       </div>}
 
       {industryError && <div className="owner-form-error" role="alert">

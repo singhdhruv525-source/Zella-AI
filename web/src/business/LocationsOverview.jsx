@@ -26,6 +26,15 @@ export default function LocationsOverview({ s, onOpenBusiness }) {
       </section>
     );
   }
+  // the last good list had fewer than 2 open locations and a refresh failed: say so, never a silent card-less page
+  if (!c && s?.pilot && s.list && s.error) {
+    return (
+      <section className="lc-scard" aria-labelledby="lc-ov-title">
+        <div className="lc-scard-h"><h2 id="lc-ov-title" className="lc-title2">Locations</h2></div>
+        <p className="lc-errline" role="status">Couldn't refresh the Locations pilot's list. {retry}</p>
+      </section>
+    );
+  }
   if (!c) return null;
   return (
     <section className="lc-scard" aria-labelledby="lc-ov-title">

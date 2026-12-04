@@ -46,6 +46,27 @@ export function locationsStepState(allowance, list) {
   return count && switchOk && mostOk ? "off" : "unavailable";
 }
 
+// The wizard's Locations eligibility after a read: st is locationsStepState's answer, or "unavailable" for a read that
+// failed. A failed read keeps the last confirmed answer (failed: true, said on screen), never hiding a step it showed;
+// a confirmed "off" while the step holds unsaved forms keeps the step (hold) until they are saved or discarded, so they
+// are never dropped without asking (UX-5). prev and the result: { confirmed: "on" | "off" | null, failed, hold }.
+export function locationsAfterRead(prev, st, dirty) {
+  if (st === "on") return { confirmed: "on", failed: false, hold: false };
+  if (st === "off") return { confirmed: "off", failed: false, hold: prev?.confirmed === "on" && Boolean(dirty) };
+  return { confirmed: prev?.confirmed ?? null, failed: true, hold: Boolean(prev?.hold) };
+}
+export const locationsStepShown = (s, dirty) => s?.confirmed === "on" || (Boolean(s?.hold) && Boolean(dirty));
+// what the wizard says about it: "" when there is nothing to say
+export function locationsNotice(s, dirty) {
+  if (s?.failed) {
+    return locationsStepShown(s, dirty)
+      ? "Couldn't check again whether this business can have more than one location. The Locations step stays as it was last checked. Nothing was changed."
+      : "Couldn't check whether this business can have more than one location, so the Locations step isn't shown. Nothing was changed.";
+  }
+  if (s?.confirmed === "off" && locationsStepShown(s, dirty)) return "This business can no longer have more than one location. Save or discard what you entered on Locations; the step then goes.";
+  return "";
+}
+
 // The rail's hint beside Locations: a warning when one is not live, a quiet "1 of 3" when the plan allows more, none
 // when all are live or nothing was read.
 export function railHint(allowance, items) {
@@ -103,7 +124,9 @@ export function addMode(al, canManage) {
 const ZONES = [
   [/^America\/(New_York|Detroit|Toronto|Indiana\/(?!Knox$|Tell_City$)|Kentucky\/)|^US\/Eastern/, "Eastern time", "ET"],
   [/^America\/(Chicago|Winnipeg|Menominee|North_Dakota\/|Indiana\/(Knox|Tell_City))|^US\/Central/, "Central time", "CT"],
-  [/^America\/(Denver|Boise|Phoenix|Edmonton)|^US\/(Mountain|Arizona)/, "Mountain time", "MT"],
+  // Arizona keeps standard time all year, so it differs from Denver from March to November
+  [/^America\/Phoenix|^US\/Arizona/, "Arizona time", "MST"],
+  [/^America\/(Denver|Boise|Edmonton)|^US\/Mountain/, "Mountain time", "MT"],
   [/^America\/(Los_Angeles|Vancouver)|^US\/Pacific/, "Pacific time", "PT"],
   [/^America\/(Anchorage|Juneau|Sitka|Nome)|^US\/Alaska/, "Alaska time", "AKT"],
   [/^Pacific\/Honolulu|^US\/Hawaii/, "Hawaii time", "HT"],
@@ -274,11 +297,13 @@ const ERR = {
   NUMBER_ALREADY_ORDERED: "This location's new number is already ordered.",
   NO_NEW_NUMBER_CHOSEN: "Choose a new Zella Voice number for this location first.",
 };
+// A reply that never came back: the server may have done it (UX-10). Never "Nothing was changed" for these.
+export const outcomeUnknown = (code) => /failed to fetch|network|timed out/i.test(String(code ?? ""));
 export function errorWords(code, terms = {}) {
   const c = String(code ?? "").trim();
   if (!c) return "That didn't work. Nothing was changed.";
   // the answer was lost, not refused: a change may have been saved before it, so never say nothing changed (UX-2)
-  if (/failed to fetch|network|timed out/i.test(c)) return "Couldn't reach the server, so we can't confirm what happened. Refresh to check before trying again.";
+  if (outcomeUnknown(c)) return "Couldn't reach the server, so we can't confirm what happened. Refresh to check before trying again.";
   if (c === "FUTURE_BOOKINGS") return `It still has future ${terms.appointments ?? "appointments"}. Move or cancel them first. Nothing was changed.`;
   if (/could not find the function|PGRST202/i.test(c)) return "This needs the latest Zella Voice update. Nothing was changed.";
   if (ERR[c]) return `${ERR[c]} Nothing was changed.`;
@@ -541,3 +566,58 @@ export function closeMoveWords(r, toName, terms) {
   if (n("drafts")) text += " The messages are drafts for a person to approve.";
   return text;
 }
+
+// The number hold's Move to: the first open location that isn't main, else the first one the select lists
+export const holdTarget = (open) => (open ?? []).find((l) => !l.is_main)?.id ?? (open ?? [])[0]?.id ?? "";
+
+// zella_location_add_with_number's answer: added or sent for approval, and nothing else counts as done
+export function addResultOf(r) {
+  const res = r?.result;
+  if (res !== "added" && res !== "requested") return { ok: false, requested: false };
+  return { ok: true, requested: res === "requested", number: r?.number && typeof r.number === "object" ? r.number : undefined };
+}
+
+// Every page of zella_locations_list (the server returns at most 100 a call), until the items cover the server's total,
+// so no open location is left out. A missing or malformed page, an empty page before the total is reached, or more pages
+// than the safety cap (maxPages) is a failed read, never a short list shown as complete (UX-1). fetchPage(limit, offset)
+// returns one page.
+export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
+  const fail = (code) => Object.assign(new Error(code), { code });
+  const items = [];
+  let first = null;
+  for (let n = 0; ; n += 1) {
+    if (n >= maxPages) throw fail("LIST_TOO_LONG");
+    const r = await fetchPage(page, n * page);
+    if (!r || typeof r !== "object" || !Array.isArray(r.items)) throw fail("BAD_RESPONSE");
+    first ??= r;
+    items.push(...r.items);
+    // a missing, null or non-numeric total can't say the list is complete: a failed read, never a short success
+    // only a number, or a string holding one (booleans and blank strings would read as 0)
+    const total = typeof r.total === "number" ? r.total : typeof r.total === "string" && r.total.trim() !== "" ? Number(r.total) : NaN;
+    if (!Number.isFinite(total) || total < 0) throw fail("LIST_INCOMPLETE");
+    if (items.length >= total) break;
+    if (!r.items.length) throw fail("LIST_INCOMPLETE");
+  }
+  return { ...first, items, limit: items.length, offset: 0 };
+}
+
+// Add location when the outcome isn't known: whether the list could be read again to check
+export const addUnknownWords = (refreshed) => refreshed
+  ? "The server's answer couldn't be confirmed, so it may have been added or sent. The Locations list is refreshed: check it before trying again."
+  : "The server's answer couldn't be confirmed, so it may have been added or sent, and the Locations list couldn't be refreshed either. Check the list before trying again.";
+
+// useLocations().reload(): checked only when the list and the paid location requests were both read, so a paid add
+// whose answer was lost can be seen (a refusal or failure of the requests read leaves it unchecked)
+export const readChecked = ({ list, requests }) => Array.isArray(list?.items) && Array.isArray(requests?.items);
+
+// Add location after an unknown outcome: Add stays unavailable until the list has been read again and checked; a failed
+// read offers Try again for the read, never Add (check: null nothing unknown, "checking", "failed" or "ok")
+export function addGate(check) {
+  if (check === "checking") return { canAdd: false, note: "Checking the Locations list", retry: false };
+  if (check === "failed") return { canAdd: false, note: "The Locations list couldn't be checked. Try again before adding.", retry: true };
+  return { canAdd: true, note: "", retry: false };
+}
+// the leave guard's line: after an unknown outcome it may already have been added or sent
+export const addGuardText = (unknown) => (unknown
+  ? "What you entered here will be lost. It may already have been added or sent: check the Locations list."
+  : "What you entered here will be lost. Nothing was sent.");

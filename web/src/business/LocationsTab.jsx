@@ -16,6 +16,7 @@ import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
   goLiveView, nextStepView, textingWord, weekRows, weekdayIn, errorWords, termsOf, cardRows, holdLine, 
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
+  holdTarget,
 } from "./locations.js";
 import "./locations.css";
 
@@ -204,7 +205,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
         </div>
       </details>
       {adding && <AddLocationPopup businessId={businessId} b={b} al={al} main={main} open={open} reads={reads} terms={terms}
-        onClose={() => setAdding(false)} onDone={() => locs.reload()} />}
+        onClose={() => setAdding(false)} onDone={() => locs.reload()} check={locs.addCheck ?? null} setCheck={locs.setAddCheck} />}
       {cancelReq && <LocConfirm title={`Cancel the request for ${cancelReq.name}?`} lines={["Nothing was added or charged for it. Canceling ends the request."]} button="Cancel request"
         terms={terms} onClose={() => setCancelReq(null)} onRun={(r) => api.cancelRequest(cancelReq.id, r)}
         onDone={() => { setCancelReq(null); setNotice(`Request for ${cancelReq.name} canceled. Nothing was added or charged.`); locs.reload(); }} />}
@@ -216,7 +217,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
 
 function HoldDialog({ h, open, terms, onClose, onDone }) {
   const [choice, setChoice] = useState("keep");
-  const [target, setTarget] = useState(open.find((l) => !l.is_main)?.id ?? "");
+  const [target, setTarget] = useState(holdTarget(open));
   const words = { keep: "kept as an extra number on the main location", move: "moved", release: "marked to be released" };
   return (
     <LocConfirm title={`${formatPhone(h.e164)}: keep, move or release?`} lines={["The 30 days are over. Only the business's owner chooses: say who asked, in the reason."]}
@@ -347,6 +348,10 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     <div className="lc-stack">
       <button type="button" className="op-back lc-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Locations</button>
       {notice && <div className="lc-toast" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      {/* the name, state and number here come from the list: a refresh of it that failed is said here too (UX-1) */}
+      {locs.status === "stale" && (
+        <div className="lc-warnline" role="status">Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}. <button type="button" className="lc-link" onClick={refresh}>Try again</button></div>
+      )}
       <div className={`lc-hero is-${st}`}>
         <div>
           <span className="lc-eye">Location</span>

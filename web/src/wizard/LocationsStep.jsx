@@ -72,11 +72,12 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
         if (r.lost) readRequests();
         throw new Error(addFailureWords(r, errorWords));
       }
-      setForms([]); setReason(""); setRequests({ status: "unread" }); load();
+      // the wizard hears it now: the step change may unmount this step before the forms effect runs
+      setForms([]); setReason(""); onDirty?.(false); setRequests({ status: "unread" }); load();
       return true;
     };
     return () => { saveRef.current = null; };
-  }, [saveRef, forms, reason, businessId, load, readRequests]);
+  }, [saveRef, forms, reason, businessId, load, readRequests, onDirty]);
 
   if (err && !al) return <div className="owner-form-error" role="alert">Locations didn't load. {err} <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>;
   if (!al || !list) return <p className="lc-muted" role="status">Loading locations…</p>;

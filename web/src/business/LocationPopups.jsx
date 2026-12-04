@@ -10,7 +10,7 @@ import { Icon } from "../BusinessUI";
 import { moneyText } from "../lib/money.js";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
-import { errorWords, hoursText, pauseLines, planName, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
+import { addGate, addGuardText, addResultOf, addUnknownWords, errorWords, hoursText, outcomeUnknown, pauseLines, planName, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
@@ -84,7 +84,9 @@ const TITLES = [["Name and place", "Where callers will find it."], ["Settings", 
 // Add a location (LO1, LO2, LO5, AA1, AA3; Direction A): the steps on the left, the card it will become and how a
 // call will sound on the right, as you type. The cost and whether it is included or paid are the server's allowance;
 // the add itself is zella_location_add_with_number, which decides included, paid request or refused.
-export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, onClose, onDone }) {
+// check and setCheck: the gate after an unknown outcome (addGate), held by the page (useLocations) so closing and
+// opening this panel again never makes Add available before the list was checked
+export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, onClose, onDone, check = null, setCheck = () => {} }) {
   const mainTz = main?.time_zone ?? b.timezone ?? "America/New_York";
   const [i, setI] = useState(0);
   const [f, setF] = useState({ name: "", line1: "", city: "", state: "", postal: "", zone: mainTz, copy: "", num: "new", fwd: "", reason: "" });
@@ -114,14 +116,27 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   const todayText = Array.isArray(srcValue("hours")) ? hoursText(srcValue("hours"), weekdayIn(f.zone)) : "";
   const address = { line1: f.line1.trim(), city: f.city.trim() || undefined, state: f.state.trim() || undefined, postal_code: f.postal.trim() || undefined, country: "US" };
 
+  // after an unknown outcome: the list is read again, and Add waits until that read is checked (addGate)
+  const gate = addGate(check);
+  async function recheck() {
+    setCheck("checking");
+    const ok = (await onDone()) === true;
+    setCheck(ok ? "ok" : "failed");
+    setErr({ text: addUnknownWords(ok), field: "", unknown: true });
+  }
   async function submit() {
+    if (!gate.canAdd) return;
     if (f.reason.trim().length < 3) { setErr({ text: "Add what the business asked for. Nothing was sent.", field: "reason" }); return; }
     setBusy(true); setErr({ text: "", field: "" });
     try {
       const r = await api.addWithNumber(businessId, name, f.zone, address, f.copy || null, f.num, f.num === "forward" ? f.fwd.trim() : null, f.reason.trim());
-      setSent({ requested: r?.result === "requested", number: r?.number, at: new Date() });
+      const out = addResultOf(r);
+      // an answer that is neither added nor requested: the outcome isn't known, so read the list again (addGate)
+      if (!out.ok) { await recheck(); return; }
       onDone();
+      setSent({ requested: out.requested, number: out.number, at: new Date() });
     } catch (e) {
+      if (outcomeUnknown(e.code)) { await recheck(); return; }
       const t = errorWords(e.code, terms);
       setErr({ text: t, field: e.code === "LOCATION_NAME_TAKEN" || e.code === "NAME_REQUIRED" ? "name" : "" });
     } finally { setBusy(false); }
@@ -137,8 +152,10 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     primary = <button type="button" className="zp-btn" aria-disabled={off || undefined} onClick={() => !off && go(i + 1)}>Continue</button>;
   } else {
     if (busy) why = paid ? "Sending. Keep this panel open." : "Adding. Keep this panel open.";
-    else if (err.text) { why = err.field === "reason" ? "Add what the business asked for." : "Not sent. See the note above."; bad = true; }
-    primary = <button type="button" className="zp-btn" onClick={submit} disabled={busy}>{busy ? <Saving>{paid ? "Sending" : "Adding"}</Saving> : paid ? "Send for approval" : "Add location"}</button>;
+    else if (check === "checking") why = gate.note;
+    else if (err.text) { why = err.field === "reason" ? "Add what the business asked for." : `${err.unknown ? "Not confirmed" : "Not sent"}. See the note above.`; bad = true; }
+    primary = gate.retry ? <button type="button" className="zp-btn" onClick={recheck} disabled={busy}>Try again</button>
+      : <button type="button" className="zp-btn" onClick={submit} disabled={busy || !gate.canAdd}>{busy ? <Saving>{paid ? "Sending" : "Adding"}</Saving> : paid ? "Send for approval" : "Add location"}</button>;
   }
 
   const preview = (
@@ -236,7 +253,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     const names = open.map((l) => l.name);
     body = (
       <div className="zp-fg">
-        {err.text && err.field !== "reason" && <Alert tone="d" title="Not sent">{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
+        {err.text && err.field !== "reason" && <Alert tone="d" title={err.unknown ? "Not confirmed" : "Not sent"}>{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
         <div className="lc-sum"><Minis>
           <Mini tint="biz" label="Name" value={Nm} />
           <Mini tint="biz" label="Address" value={`${f.line1.trim() || "Not entered"}${f.city.trim() ? `, ${f.city.trim()}` : ""}`} />
@@ -282,7 +299,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
 
   return (
     <Popup size="wide" tint="biz" icon="storefront" eyebrow={bizEyebrow(b, al)} title="Add a location" steps={sent ? null : STEPS} step={i} onStep={go}
-      preview={preview} busy={busy} dirty={dirty} onClose={onClose} guard={{ title: "Leave without adding?", text: "What you entered here will be lost. Nothing was sent.",
+      preview={preview} busy={busy} dirty={dirty} onClose={onClose} guard={{ title: "Leave without adding?", text: addGuardText(check !== null),
         rows: <IconRows><IconRow icon="store" label="Location" value={Nm} /><IconRow icon="location_on" label="Address" value={f.line1.trim() || "Not entered yet"} /></IconRows> }}
       footer={<>
         {i > 0 && !sent ? <button type="button" className="zp-btn ghost" onClick={() => go(i - 1)} disabled={busy}>Back</button> : <span />}

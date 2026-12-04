@@ -209,7 +209,7 @@ const views = [];   // [file, path-or-fn] for screenshots
       pages += row || 1;
     }
     check("settings: 14 categories as tabs, 53 pages in the page rows", nCats === 14 && pages === 53, `${nCats} categories, ${pages} pages`);
-    check("settings: the open page is aria-current in its row", (await p.locator('.zt-sub a[aria-current="page"]').count()) <= 1);
+    check("settings: the open page is aria-current in its row", (await p.locator('.zt-sub a[aria-current="page"]').count()) === 1);
     await p.locator('.zt-band input[aria-label="Search settings"]').fill("password");
     await p.waitForTimeout(300);
     check("settings: the search in the header still finds pages", (await p.locator(".zs-results-box .zs-results button").count()) >= 1);

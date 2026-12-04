@@ -197,3 +197,13 @@ test("the band never clips Manage or a picker: its decoration is a clipped layer
   assert.doesNotMatch(band, /overflow: hidden/);
   assert.match(css, /\.zt-deco \{[^}]*overflow: hidden;/);
 });
+
+// review 6176877194: with New industry open, choosing the industry that was open before goes back to it (its draft
+// kept), never leaves the New industry form on screen; another industry still asks first when something is unsaved
+test("Industries: picking the industry that was open before closes New industry and keeps its draft", () => {
+  const page = src("IndustryConfiguration.jsx");
+  const sel = page.slice(page.indexOf("function select(id) {"), page.indexOf("function discardAndSwitch()"));
+  assert.match(sel, /if \(id === selectedId\) \{\n\s+if \(creating\) \{ setCreating\(false\); setNotice\(""\); setError\(""\); \}\n\s+return;\n\s+\}/);
+  assert.ok(sel.indexOf("if (id === selectedId)") < sel.indexOf("if (unsaved)"), "the same industry needs no unsaved question: its draft stays");
+  assert.match(sel, /if \(unsaved\) \{\n\s+setPendingReload\(false\);\n\s+setPendingId\(id\);/);
+});

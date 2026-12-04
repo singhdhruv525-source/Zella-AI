@@ -187,7 +187,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       {preview && tiles.callbacks === 0 && <p className="lc-muted">None.</p>}
       {preview && tiles.callbacks > 0 && <>
         <p>They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
-        {!bookings.length && <><Reason value={moveReason} onChange={setMoveReason} />
+        {!bookings.length && <>{destSelect}<Reason value={moveReason} onChange={setMoveReason} />
           <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(false)}>Move them to {toName}</button></div></>}
       </>}</div>
   </>;

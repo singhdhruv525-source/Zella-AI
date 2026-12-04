@@ -76,7 +76,8 @@ test("review fixes: unsaved colors are guarded like the rest of the industry for
   assert.match(page, /<IdentityEditor [^>]*onDirtyChange=\{setIdentityDirty\}/);
   assert.match(page, /const unsaved = dirty \|\| identityDirty;/);
   // switching industry and Try again ask first when only the colors changed
-  assert.match(page, /function select\(id\) \{\s*if \(id === selectedId\) return;\s*if \(unsaved\) \{/);
+  // (the same industry returns early, closing New industry if it is open: review 6176877194)
+  assert.match(page, /function select\(id\) \{[^{}]*if \(id === selectedId\) \{\n\s+if \(creating\) \{[^{}]*\}\n\s+return;\n\s+\}\n\s+if \(unsaved\) \{/);
   assert.match(page, /function retry\(\) \{\s*if \(unsaved\) \{/);
   assert.match(page, /\{pendingReload && unsaved && \(/);
   // Discard and reload throws the colors draft away too (a fresh editor)

@@ -238,7 +238,11 @@ export default function IndustryConfiguration() {
   const unsaved = dirty || identityDirty;
 
   function select(id) {
-    if (id === selectedId) return;
+    // the industry that was open before New industry: go back to it, its draft as it was
+    if (id === selectedId) {
+      if (creating) { setCreating(false); setNotice(""); setError(""); }
+      return;
+    }
     if (unsaved) {
       setPendingReload(false);
       setPendingId(id);
