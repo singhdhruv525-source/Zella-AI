@@ -24,7 +24,8 @@ begin
       or (tgname = 'zella_admin_mfa_remove' and md5(pg_get_triggerdef(oid)) <> '4f1593899ecf5b87c5d78ad49cf99d48'))) then
     raise exception 'ROLLBACK_DRIFT: an admin MFA factor trigger has changed since the migration';
   end if;
-  -- the permits table must be exactly the migration's (columns, defaults, constraints, indexes, row security):
+  -- the permits table must be exactly the migration's (columns, defaults, constraints, index definitions, row security
+    -- and whether it is forced, policies):
   -- a table changed since (for example a column added) is never dropped with what it gained
   if to_regclass('public.admin_mfa_permits') is not null then
     if md5(concat_ws('|',
@@ -32,8 +33,10 @@ begin
           from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
          where a.attrelid = 'public.admin_mfa_permits'::regclass and a.attnum > 0 and not a.attisdropped),
        (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = 'public.admin_mfa_permits'::regclass),
-       (select string_agg(indexrelid::regclass::text, ',' order by indexrelid::regclass::text) from pg_index where indrelid = 'public.admin_mfa_permits'::regclass),
-       (select relrowsecurity::text from pg_class where oid = 'public.admin_mfa_permits'::regclass))) <> '860ff31fcc35361b4259fd6a1a7545d9' then
+       (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = 'public.admin_mfa_permits'::regclass),
+       (select relrowsecurity::text || ':' || relforcerowsecurity::text from pg_class where oid = 'public.admin_mfa_permits'::regclass),
+       (select string_agg(polname || ':' || polcmd::text || ':' || polpermissive::text || ':' || polroles::text || ':' || coalesce(pg_get_expr(polqual, polrelid), '')
+                          || ':' || coalesce(pg_get_expr(polwithcheck, polrelid), ''), ',' order by polname) from pg_policy where polrelid = 'public.admin_mfa_permits'::regclass))) <> '65f99182b50ed3ef8bae3320012d241b' then
       raise exception 'ROLLBACK_DRIFT: admin_mfa_permits has changed since the migration';
     end if;
   end if;

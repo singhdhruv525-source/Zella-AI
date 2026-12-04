@@ -31,6 +31,18 @@ out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollb
 [ "$("${P[@]}" -d "$DB" -c "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'admin_mfa_permits' and column_name = 'proof_method'")" = 1 ] \
   || { echo "FAIL: the refused rollback changed the table" >&2; exit 1; }
 "${P[@]}" -d "$DB" -c "alter table public.admin_mfa_permits drop column proof_method"
+# so do forced row security, an index changed under the same name, and an added policy
+while IFS='|' read -r change undo what; do
+  "${P[@]}" -d "$DB" -c "$change"
+  out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" 2>&1) && { echo "FAIL: the rollback dropped a table with $what" >&2; exit 1; }
+  [[ "$out" == *ROLLBACK_DRIFT* ]] || { echo "FAIL: $what: expected ROLLBACK_DRIFT, got: $out" >&2; exit 1; }
+  [ "$("${P[@]}" -d "$DB" -c "select to_regclass('public.admin_mfa_permits') is not null")" = t ] || { echo "FAIL: $what: the table is gone" >&2; exit 1; }
+  "${P[@]}" -d "$DB" -c "$undo"
+done <<'CHANGES'
+alter table public.admin_mfa_permits force row level security|alter table public.admin_mfa_permits no force row level security|forced row security
+alter index public.admin_mfa_permits_pkey set (fillfactor = 50)|alter index public.admin_mfa_permits_pkey reset (fillfactor)|an index changed under the same name
+create policy zt_added on public.admin_mfa_permits for select to authenticated using (true)|drop policy zt_added on public.admin_mfa_permits|an added policy
+CHANGES
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
-echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table stops the rollback"
+echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table (column, forced row security, index, policy) stops the rollback"
