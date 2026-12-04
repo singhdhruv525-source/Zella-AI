@@ -1,50 +1,77 @@
--- Zella Voice: release requests expire on their own while number ordering is off (owner decision, 3 Dec 2026; PR #169
--- review, architecture finding 1; ARC-5, SCL-2, DB-13).
+-- Zella Voice: release requests expire on their own while number ordering isn't live (owner decisions of 3 Dec 2026;
+-- PR #169 review, architecture findings; ARC-5, SCL-2, DB-13).
 -- Purpose: a release request that no one decides holds its number, because zella_number_assign_guard refuses any
--- assignment of a number with an open release. While ordering is off nobody can approve it (number_order_decide and the
--- claim refuse), so the hold could last for ever. Now:
---   zella_number_release_expire_due(p_limit): while number_orders_enabled isn't true, closes release requests still
+-- assignment of a number with an open release. While ordering isn't live nobody can approve it (number_order_decide and
+-- the claim refuse), so the hold could last for ever. Ordering is live only when the switch number_orders_enabled is on
+-- AND both provider keys (Telnyx, Vapi) are set. The keys are edge secrets the database can't read, so:
+--   zella_number_orders_report_connection(p_connected) (server only): owner-provision-business reports whether both keys
+--     are set whenever it reads its configuration (the providers overview and every number request, including the one
+--     that creates a hold). It keeps it in the platform setting number_orders_connected, written only when it changes
+--     (answers true when it changed). The setting starts false: not reported is not live.
+--   zella_number_release_expire_due(p_limit): while ordering isn't live (the switch off, or the keys not reported set),
+--     closes release requests still
 --     'requested' 7 days after they were made (the same 7 days as location_requests and platform_access_requests,
 --     which also wait for a second person) as 'cancelled', with no person as decider, the decision reason
---     "Expired: not decided within 7 days while number ordering was off." and one telephony.number_order_expired audit
+--     "Expired: not decided within 7 days while number ordering wasn't live." and one telephony.number_order_expired audit
 --     row each (on the order's business, or the platform when it has none). At most p_limit (1 to 1,000; under 1 or null
 --     does nothing), oldest first, each locked (FOR UPDATE SKIP LOCKED), so overlapping runs never close or audit one
---     twice. Purchases, newer requests and decided orders are never touched; while ordering is on nothing expires
+--     twice. Purchases, newer requests and decided orders are never touched; while ordering is live nothing expires
 --     (an owner decides). Returns how many it closed. The number is free again at once.
 --   the pg_cron job zella_number_release_expiry, hourly at minute 41, one batch of 100. It is created switched OFF:
 --     nothing runs in production until the owner switches it on (cron.alter_job(job_id, active := true)). Re-running
 --     this file never switches it off again.
 -- Who: only the server (service_role) runs the function; signed in people (platform admins and business members) and
 -- signed out callers can't (SEC-7).
--- Version guard (DB-3): the function absent or exactly this file's version, and number_orders as
+-- Version guard (DB-3): each function absent or exactly this file's version, and number_orders as
 -- sql/zella_number_orders.sql made it; otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Verify: tests/number_release_expiry/run.sh; select jobname, schedule, active from cron.job where jobname =
 -- 'zella_number_release_expiry'; (active false). Rollback: sql/rollback/zella_number_release_expiry_rollback.sql (drops
--- the function and the job; keeps every order and audit row). Needs the owner's approval before it is applied to
+-- both functions, the job and the number_orders_connected setting this file added; keeps every order and audit row). Needs the owner's approval before it is applied to
 -- production, and again to switch the job on.
 begin;
 
 do $$
-declare f constant text := 'public.zella_number_release_expire_due(integer)';
+declare f constant text := 'public.zella_number_release_expire_due(integer)'; r constant text := 'public.zella_number_orders_report_connection(boolean)';
 begin
   if to_regclass('public.number_orders') is null or to_regclass('public.audit_logs') is null or to_regclass('public.platform_settings') is null
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'idempotency_key') then
     raise exception 'VERSION_MISMATCH: number_orders (sql/zella_number_orders.sql) is missing';
   end if;
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'a7981aba2eb011c154779d1029e7f218' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '9defd079f2e94a348daacf92d419818d' then
     raise exception 'VERSION_MISMATCH: a different % already exists', f;
   end if;
+  if to_regprocedure(r) is not null and md5(pg_get_functiondef(to_regprocedure(r))) <> 'cb4cd71495794c3b0c0ba7ce0c6393e6' then
+    raise exception 'VERSION_MISMATCH: a different % already exists', r;
+  end if;
 end $$;
+
+-- not reported is not live; a value the server already reported is kept
+insert into public.platform_settings (key, value) values ('number_orders_connected', 'false'::jsonb) on conflict (key) do nothing;
+
+create or replace function public.zella_number_orders_report_connection(p_connected boolean) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v jsonb := to_jsonb(coalesce(p_connected, false));
+begin
+  update public.platform_settings set value = v, updated_at = now() where key = 'number_orders_connected' and value is distinct from v;
+  if found then return true; end if;
+  insert into public.platform_settings (key, value) values ('number_orders_connected', v) on conflict (key) do nothing;
+  return found;
+end $$;
+revoke all on function public.zella_number_orders_report_connection(boolean) from public, anon, authenticated;
+grant execute on function public.zella_number_orders_report_connection(boolean) to service_role;
 
 create or replace function public.zella_number_release_expire_due(p_limit integer) returns integer
 language plpgsql security definer set search_path = public as $$
 declare
-  v_reason constant text := 'Expired: not decided within 7 days while number ordering was off.';
+  v_reason constant text := 'Expired: not decided within 7 days while number ordering wasn''t live.';
   v_ids uuid[];
 begin
   if p_limit is null or p_limit < 1 then return 0; end if;
-  -- while ordering is on, an owner decides; nothing expires
-  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then return 0; end if;
+  -- while ordering is live (the switch on and both provider keys reported set), an owner decides; nothing expires
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false)
+     and coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_connected'), false) then
+    return 0;
+  end if;
   select coalesce(array_agg(id), '{}') into v_ids
     from (select id from public.number_orders
            where kind = 'release' and status = 'requested' and created_at <= now() - interval '7 days'

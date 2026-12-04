@@ -16,12 +16,19 @@
 --     shared rate limits (TOO_MANY_INVITES), the plan's seats (TEAM_LIMIT_REACHED, from zella_team_capacity_trg). Audit
 --     staff_invited (email, role, reason, by platform_admin). Answer { id, business_id, email, role, status, expires_at }.
 --     Nothing is sent here: the edge action member_invite sends the email next, as staff-invite does.
---   zella_admin_staff_invite_finalize(invitation, auth user, existing account) (businesses.manage): after the email went
---     out, the same checks and answers as zella_staff_invite_finalize ('sent', NOT_FOUND, CLOSED, EXPIRED, NOT_ALLOWED
---     for an owner invitation, BUSINESS_CLOSED, EMAIL_MISMATCH, ALREADY_MEMBER), for a platform admin instead of a
---     member. Audit staff_invitation.sent.
--- Who: signed in platform admins with businesses.manage and a two step sign in (zella_admin_require,
--- zella_mfa_satisfied); business members never pass; not callable signed out (SEC-5, SEC-6, SEC-9).
+--   zella_admin_staff_invite_finalize(actor, invitation, auth user, existing account): SERVER ONLY (owner decision of 3
+--     Dec 2026, PR #169 review). The staff-invite sender (platform admin mode) calls it with the service key right after
+--     the gated email actually went out, naming the admin it acts for; the actor is checked again here by user id (an
+--     active platform admin who is a Zella Voice owner, a super admin or holds businesses.manage; the pattern of
+--     zella_setup_save_authorize, PR #167), and a signed in caller is refused, so no session can mark an invitation sent
+--     without a send. The edge checked that admin's session and two step sign in first. While invitation emails are
+--     off (auth_invite_emails_live not true, or missing) the gated sender sends nothing, so it answers SWITCH_OFF and
+--     records nothing. Otherwise the same checks and answers as zella_staff_invite_finalize ('sent', NOT_FOUND, CLOSED,
+--     EXPIRED, NOT_ALLOWED for an owner invitation, BUSINESS_CLOSED, EMAIL_MISMATCH, ALREADY_MEMBER). Audit
+--     staff_invitation.sent, by the actor.
+-- Who: the role change and the invitation: signed in platform admins with businesses.manage and a two step sign in
+-- (zella_admin_require, zella_mfa_satisfied); business members never pass; not callable signed out (SEC-5, SEC-6,
+-- SEC-9). The finalizer: service_role only (SEC-7).
 -- Codes (DB-12): NOT_ALLOWED, MFA_REQUIRED, INVALID_ROLE, REASON_REQUIRED, NOT_FOUND, NOT_ACTIVE, STALE, NO_CHANGE,
 -- OWNER_CHANGE_NOT_ALLOWED, LAST_OWNER, OWNER_INVITE_NOT_HERE, BAD_EMAIL, BUSINESS_CLOSED, ALREADY_A_MEMBER,
 -- ALREADY_INVITED, TOO_MANY_INVITES, TEAM_LIMIT_REACHED.
@@ -37,7 +44,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_admin_member_set_role(uuid,uuid,text,text,text)": "79b039016d804c1378242431124df535",
     "public.zella_admin_staff_invite(uuid,text,text,text,text)": "5a41a85b0400cd1c97d08f7c3889426f",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,boolean)": "66718d9234ee70e72df6b06c9f1cba56"
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ea57bc813e776777d3298d8b5472b916"
   }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
@@ -119,12 +126,23 @@ begin
   return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'email', i.email, 'role', i.role, 'status', i.status, 'expires_at', i.expires_at);
 end $$;
 
-create or replace function public.zella_admin_staff_invite_finalize(p_invitation_id uuid, p_auth_user_id uuid, p_existing_account boolean)
+create or replace function public.zella_admin_staff_invite_finalize(p_actor uuid, p_invitation_id uuid, p_auth_user_id uuid, p_existing_account boolean)
 returns text language plpgsql security definer set search_path = public as $$
-declare v_actor uuid; i public.business_invitations; v_email text;
+declare v_actor uuid; v_role text; i public.business_invitations; v_email text;
 begin
-  v_actor := public.zella_admin_require('businesses.manage');
-  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  -- the server only, acting for an admin it verified; checked again here by user id, failing closed
+  if auth.uid() is not null then raise exception 'NOT_ALLOWED'; end if;
+  select pa.role into v_role from public.platform_admins pa where pa.user_id = p_actor and pa.is_active;
+  if p_actor is null or v_role is null
+     or not (v_role in ('zella_owner', 'super_admin')
+             or exists (select 1 from public.platform_role_permissions r where r.role = v_role and r.permission = 'businesses.manage')) then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  v_actor := p_actor;
+  -- "sent" only after a real send: the gated sender sends nothing while invitation emails are off
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then
+    return 'SWITCH_OFF';
+  end if;
   select * into i from public.business_invitations where id = p_invitation_id for update;
   if not found then return 'NOT_FOUND'; end if;
   if i.role = 'owner' then return 'NOT_ALLOWED'; end if;
@@ -143,9 +161,12 @@ begin
   return 'sent';
 end $$;
 
-revoke all on function public.zella_admin_member_set_role(uuid, uuid, text, text, text), public.zella_admin_staff_invite(uuid, text, text, text, text),
-  public.zella_admin_staff_invite_finalize(uuid, uuid, boolean) from public, anon;
-grant execute on function public.zella_admin_member_set_role(uuid, uuid, text, text, text), public.zella_admin_staff_invite(uuid, text, text, text, text),
-  public.zella_admin_staff_invite_finalize(uuid, uuid, boolean) to authenticated, service_role;
+revoke all on function public.zella_admin_member_set_role(uuid, uuid, text, text, text), public.zella_admin_staff_invite(uuid, text, text, text, text)
+  from public, anon;
+grant execute on function public.zella_admin_member_set_role(uuid, uuid, text, text, text), public.zella_admin_staff_invite(uuid, text, text, text, text)
+  to authenticated, service_role;
+-- the finalizer: the server only (owner decision of 3 Dec 2026)
+revoke all on function public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean) to service_role;
 
 commit;

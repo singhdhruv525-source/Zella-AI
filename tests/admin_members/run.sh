@@ -91,13 +91,32 @@ q "insert into public.business_plans (business_id, version, tier, billing_interv
    values ('$BB', 'active', 'monthly', 'manual', now() - interval '3 days', now() + interval '27 days')" > /dev/null
 [ "$(invite 3 $BB third@members.test staff)" = TEAM_LIMIT_REACHED ] && ok "an invitation over the plan's seats is refused" || bad "seats"
 
-# ---- finalize (after the email went out): fin <admin> <invitation> <auth user digit> [aal]
-fin() { as "$1" "select public.zella_admin_staff_invite_finalize('$2', '${U}$3', false)" "${4:-aal2}"; }
-[ "$(fin 2 $IID 7)" = NOT_ALLOWED ] && ok "businesses.view can't finish an invitation" || bad "view finalize"
-[ "$(fin 3 $IID 7 aal1)" = MFA_REQUIRED ] && ok "finishing needs two step sign in" || bad "finalize aal1"
+# ---- finalize (after the email went out). Owner decision of 3 Dec 2026 (PR #169 review): server only. The edge calls
+# it with the service key right after the gated sender sent the email, naming the admin it acts for (p_actor), which is
+# checked again here by user id (the zella_setup_save_authorize pattern of PR #167). A signed in session can't call it.
+# fin <actor digit> <invitation> <auth user digit>
+srv() { "${P[@]}" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep . | head -1; }
+fin() { srv "select public.zella_admin_staff_invite_finalize('${U}$1', '$2', '${U}$3', false)"; }
+[[ "$(as 3 "select public.zella_admin_staff_invite_finalize('${U}3', '$IID', '${U}7', false)")" == permission* ]] \
+  && [ "$(q "select status from public.business_invitations where id = '$IID'")" = pending ] && ok "a signed in admin can't mark an invitation sent (server only)" || bad "session finalize"
+[[ "$(as 1 "select public.zella_admin_staff_invite_finalize('${U}1', '$IID', '${U}7', false)")" == permission* ]] && ok "not even a Zella Voice owner's session" || bad "owner session finalize"
+[[ "$(anon "select public.zella_admin_staff_invite_finalize('${U}3', '$IID', '${U}7', false)")" == *"permission denied"* ]] && ok "signed out callers can't call it" || bad "anon finalize"
+[ "$(q "select count(*) from pg_proc where proname = 'zella_admin_staff_invite_finalize' and pronamespace = 'public'::regnamespace")" = 1 ] \
+  && [ "$(q "select has_function_privilege('authenticated', 'public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)', 'execute')")" = f ] \
+  && ok "one finalizer, not executable by signed in users" || bad "grants"
+[ "$(fin 2 $IID 7)" = NOT_ALLOWED ] && ok "acting for businesses.view only is refused" || bad "view finalize"
+[ "$(fin 4 $IID 7)" = NOT_ALLOWED ] && ok "acting for a business member (no platform role) is refused" || bad "member finalize"
+[ "$(srv "select public.zella_admin_staff_invite_finalize(null, '$IID', '${U}7', false)")" = NOT_ALLOWED ] && ok "no actor is refused (fails closed)" || bad "null actor"
+# "sent" only after a real send: while invitation emails are off the gated sender sends nothing, so nothing is sent
+[ "$(fin 3 $IID 7)" = SWITCH_OFF ] && [ "$(q "select status from public.business_invitations where id = '$IID'")" = pending ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$IID'")" = 0 ] \
+  && ok "while invitation emails are off (or the switch isn't there), nothing can be marked sent" || bad "switch off finalize"
+q "insert into public.platform_settings (key, value) values ('auth_invite_emails_live', 'false') on conflict (key) do update set value = 'false'" > /dev/null
+[ "$(fin 3 $IID 7)" = SWITCH_OFF ] && ok "with the switch off, still refused" || bad "switch false finalize"
+q "update public.platform_settings set value = 'true' where key = 'auth_invite_emails_live'" > /dev/null
 [ "$(fin 3 $IID 6)" = EMAIL_MISMATCH ] && ok "an account with another email can't take the invitation" || bad "email mismatch"
 [ "$(fin 3 $IID 7)" = sent ] && [ "$(q "select status || ' ' || auth_user_id from public.business_invitations where id = '$IID'")" = "sent ${U}7" ] && ok "the invitation is sent and tied to the account that owns the email" || bad "finalize"
-[ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$IID' and user_id = '${U}3'")" = 1 ] && ok "sending is audited" || bad "sent audit"
+[ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$IID' and user_id = '${U}3'")" = 1 ] && ok "sending is audited, by the admin it acted for" || bad "sent audit"
 OWN=$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, expires_at) values ('$BA', 'boss@members.test', 'Boss', '${U}1', 'owner', now() + interval '7 days') returning id" | head -1)
 [ "$(fin 1 $OWN 7)" = NOT_ALLOWED ] && ok "an owner invitation isn't finished here" || bad "owner finalize"
 q "update public.business_invitations set expires_at = now() - interval '1 minute' where id = '$B1'" > /dev/null
@@ -111,7 +130,7 @@ q "update public.business_invitations set status = 'revoked' where id = '$B1'" >
 [ "$(q "select count(*) from public.business_invitations where business_id in ('$BA','$BB')")" = 3 ] && [ "$(role $BA 5)" = owner ] && ok "rollback keeps every member and invitation as they are" || bad "rollback changed data"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies again after the rollback" || bad "re-apply"
-q "create or replace function public.zella_admin_staff_invite_finalize(p_invitation_id uuid, p_auth_user_id uuid, p_existing_account boolean) returns text language sql as \$\$ select 'x' \$\$" > /dev/null
+q "create or replace function public.zella_admin_staff_invite_finalize(p_actor uuid, p_invitation_id uuid, p_auth_user_id uuid, p_existing_account boolean) returns text language sql as \$\$ select 'x' \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 3 ] && ok "a changed function stops the rollback, nothing dropped" || bad "rollback drift"
 

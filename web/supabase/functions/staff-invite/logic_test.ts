@@ -239,3 +239,21 @@ Deno.test("the switch is asked only for a request that passed every check (no dr
     assertEquals([r.status >= 400, asked], [true, 0], JSON.stringify(inv));
   }
 });
+
+// Owner decision of 3 Dec 2026 (PR #169 review): "sent" is recorded only after a real send. The finalizer runs only after
+// the email call returned, and a finalizer that answers SWITCH_OFF (the switch went off during the send) is said as
+// "the email went out but the invitation couldn't be updated", never as sent.
+Deno.test("the invitation is marked sent only after the email call returned, and SWITCH_OFF is never reported as sent", async () => {
+  const order: string[] = [];
+  const f = fake({ inviteNewUser: async () => { order.push("email"); return { id: "u-new", email: "new@example.com" } as never; },
+    finalize: async () => { order.push("finalize"); return "sent"; } });
+  const ok = await sendInvitation(f.deps, OWNER, "i1", "platform_admin");
+  assertEquals([ok.status, ok.body.sent, order], [200, true, ["email", "finalize"]]);
+  const fails: string[] = [];
+  const failing = fake({ inviteNewUser: async () => { throw new Error("auth down"); }, finalize: async () => { fails.push("finalize"); return "sent"; } });
+  const bad = await sendInvitation(failing.deps, OWNER, "i1", "platform_admin");
+  assertEquals([bad.status >= 400, fails], [true, []]);
+  const off = fake({ finalize: async () => "SWITCH_OFF" });
+  const r = await sendInvitation(off.deps, OWNER, "i1", "platform_admin");
+  assertEquals([r.status, r.body.code, r.body.emailSent], [409, "SWITCH_OFF", true]);
+});

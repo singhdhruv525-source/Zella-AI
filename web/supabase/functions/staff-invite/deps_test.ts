@@ -15,11 +15,13 @@ Deno.test("member mode finishes with the server key and the member as actor (unc
   assertEquals(log, ['server:zella_staff_invite_finalize:{"p_invitation_id":"i1","p_actor":"u-owner","p_auth_user_id":"u-new","p_existing_account":false}']);
 });
 
-Deno.test("platform admin mode finishes as the caller, so the database checks businesses.manage and two step sign in", async () => {
+// Owner decision of 3 Dec 2026 (PR #169 review): the platform finalizer is server only. It is called with the server key,
+// naming the admin it acts for (checked again in the database by user id); the session never calls it.
+Deno.test("platform admin mode finishes with the server key and the verified admin as actor, never as the session", async () => {
   const log: string[] = [];
   const d = invitationDeps({ admin: client("server", log), caller: client("caller", log), publicClient: client("public", log), appUrl: "https://app.example.test", mode: "platform_admin" });
   assertEquals(await d.finalize("i1", "u-platform", "u-new", true), "sent");
-  assertEquals(log, ['caller:zella_admin_staff_invite_finalize:{"p_invitation_id":"i1","p_auth_user_id":"u-new","p_existing_account":true}']);
+  assertEquals(log, ['server:zella_admin_staff_invite_finalize:{"p_actor":"u-platform","p_invitation_id":"i1","p_auth_user_id":"u-new","p_existing_account":true}']);
 });
 
 Deno.test("both modes ask the database's two step rule as the caller", async () => {

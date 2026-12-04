@@ -47,12 +47,15 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   EMAIL_MISMATCH: [409, "The account for this email address changed meanwhile. Please try again."],
   ALREADY_MEMBER: [409, "That person is already on your team."],
   NOT_FOUND: [404, "Invitation not found"],
+  // the switch went off while this email was being sent: it may have gone out, but it isn't marked sent
+  SWITCH_OFF: [409, "Invitation emails were switched off while this one was being sent, so it wasn't marked as sent. Check the invitation before sending it again."],
 };
 
 // mode "member": a business owner or admin in the business app (this function's own endpoint).
 // mode "platform_admin": a Zella Voice admin from the admin's business page (owner-provision-business member_invite).
-// The caller isn't a member there; deps.finalize is zella_admin_staff_invite_finalize run as the caller, which checks
-// businesses.manage and two step sign in in the database. Every other check below applies to both.
+// The caller isn't a member there; deps.finalize is zella_admin_staff_invite_finalize, server only, naming the caller it
+// acts for (checked again by id in the database, after this function checked the caller's two step sign in). Every
+// other check below applies to both.
 export type InviteMode = "member" | "platform_admin";
 
 export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: InviteMode = "member"): Promise<Result> {

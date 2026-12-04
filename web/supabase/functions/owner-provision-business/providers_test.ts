@@ -39,6 +39,7 @@ const env = (over: Record<string, string> = {}) => {
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
 function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = {}) {
   const calls: [string, Json][] = [];
+  const reports: Json[] = [];   // zella_number_orders_report_connection, kept apart from the order calls
   const orders = new Map<string, Json>();
   const admin = {
     from: (table: string) => ({ select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => {
@@ -46,6 +47,7 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = 
       return { data: orders.get(v) ?? null, error: null };
     }, limit: async () => ({ data: table === "business_phone_numbers" && (opts.assigned ?? []).includes(v) ? [{ id: "bpn_1" }] : [], error: null }) }) }) }),
     rpc: async (fn: string, args: Json) => {
+      if (fn === "zella_number_orders_report_connection") { reports.push(args); return { data: true, error: null }; }
       calls.push([fn, args]);
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
@@ -68,7 +70,7 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = 
       return { data: { ...o }, error: null };
     },
   } as unknown as SupabaseClient;
-  return { admin, calls, orders };
+  return { admin, calls, orders, reports };
 }
 const run = (d: ReturnType<typeof db>, action: string, fields: Json, role = "zella_owner", e = env(), timeoutMs = 2000) =>
   providerHandlers(d.admin, fields, kit, "admin-user", role, { env: e, fetch: onlyFake, timeoutMs }).handlers[action]();
@@ -326,6 +328,27 @@ Deno.test("canceling an approved order: claimed, sent or too short reasons come 
     assertEquals((err as InputError).status, status, code);
     assert((err as InputError).message.includes(words), `${code}: ${(err as InputError).message}`);
   }
+});
+
+// Owner decision of 3 Dec 2026 (second review): the database expires a release hold while ordering isn't live, and the
+// provider keys are edge secrets, so the edge reports whether both are set whenever it reads its configuration.
+Deno.test("the overview and every request report to the database whether both provider keys are set", async () => {
+  for (const [e, want] of [[env(), true], [env({ TELNYX_API_KEY: "" }), false], [env({ VAPI_API_KEY: "" }), false]] as const) {
+    reset(); const d = db();
+    await run(d, "provider_overview", {}, "zella_owner", e);
+    assertEquals(d.reports, [{ p_connected: want }]);
+    await run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Not used", confirm: "RELEASE", key: KEY }, "platform_operations", e);
+    assertEquals(d.reports, [{ p_connected: want }, { p_connected: want }]);
+    assertEquals(d.calls.map(([f]) => f).filter((f) => f !== "zella_number_orders_list"), ["zella_number_order_request"]);
+    assertEquals(seen, []);
+  }
+  // a report that fails never blocks the request (the expiry then treats ordering as not live, the safe side)
+  reset(); const d = db();
+  const admin = d.admin as unknown as { rpc: (fn: string, args: Json) => Promise<unknown> };
+  const real = admin.rpc;
+  admin.rpc = async (fn, args) => fn === "zella_number_orders_report_connection" ? { data: null, error: { message: "down" } } : real(fn, args);
+  const r = await run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Not used", confirm: "RELEASE", key: KEY }, "platform_operations") as { order: Json };
+  assertEquals(r.order.status, "requested");
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

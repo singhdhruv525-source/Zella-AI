@@ -131,6 +131,13 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return data?.value === true;
   };
 
+  // Whether both provider keys are set is an edge secret the database can't see; it is reported so the database's
+  // release-hold expiry knows when ordering isn't live (owner decision of 3 Dec 2026; sql/zella_number_release_expiry.sql).
+  // Only a change is written. A report that fails never blocks the request: the expiry then reads "not live".
+  const reportConnected = async () => {
+    try { await admin.rpc("zella_number_orders_report_connection", { p_connected: connected }); } catch { /* the safe side */ }
+  };
+
   // Refused, and nothing sent, unless both keys are set and the owner switched orders on.
   const requireLive = async () => {
     if (!connected) throw new InputError(NOT_CONNECTED, 409);
@@ -157,6 +164,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
 
   const provider_overview = async () => {
+    await reportConnected();
     const orders = await rpc("zella_number_orders_list", { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
@@ -191,6 +199,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const key = text(fields.key, 40);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
     // recorded whether or not ordering is on (A4); nothing here calls a provider
+    await reportConnected();
     const isOn = await enabled();
     const live = connected && isOn;
     const order = await rpc("zella_number_order_request", {

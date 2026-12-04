@@ -1,11 +1,16 @@
--- Rollback of sql/zella_number_release_expiry.sql: drops zella_number_release_expire_due and the
--- zella_number_release_expiry job. Every order (including those it closed) and every audit row stays (DB-4).
--- Refuses (ROLLBACK_DRIFT) if the function isn't exactly that file's version. Safe to run twice.
+-- Rollback of sql/zella_number_release_expiry.sql: drops zella_number_release_expire_due,
+-- zella_number_orders_report_connection, the zella_number_release_expiry job and the number_orders_connected setting
+-- (a status the server reports, no customer data). Roll back owner-provision-business first or with it: without the
+-- function its report fails and is ignored. Every order (including those it closed) and every audit row stays (DB-4).
+-- Refuses (ROLLBACK_DRIFT) if a function isn't exactly that file's version. Safe to run twice.
 begin;
 do $$
-declare f constant text := 'public.zella_number_release_expire_due(integer)';
+declare f constant text := 'public.zella_number_release_expire_due(integer)'; r constant text := 'public.zella_number_orders_report_connection(boolean)';
 begin
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'a7981aba2eb011c154779d1029e7f218' then
+  if to_regprocedure(r) is not null and md5(pg_get_functiondef(to_regprocedure(r))) <> 'cb4cd71495794c3b0c0ba7ce0c6393e6' then
+    raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_release_expiry.sql made', r;
+  end if;
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '9defd079f2e94a348daacf92d419818d' then
     raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_release_expiry.sql made', f;
   end if;
   if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_number_release_expiry') then
@@ -13,4 +18,6 @@ begin
   end if;
 end $$;
 drop function if exists public.zella_number_release_expire_due(integer);
+drop function if exists public.zella_number_orders_report_connection(boolean);
+delete from public.platform_settings where key = 'number_orders_connected';
 commit;

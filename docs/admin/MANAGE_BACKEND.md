@@ -92,11 +92,15 @@ Answer:
   for an answer with `order.id`, `order.repeated` and `ordering.live`; anything else says it isn't known whether the
   request was recorded, and the dialog stays open with the same key.
 - Approving with `number_order_decide` while ordering is off is refused (409, "Number orders are switched off...").
-- **Release requests expire on their own while ordering is off** (owner decision of 3 Dec 2026;
+- **Release requests expire on their own while ordering isn't live** (owner decisions of 3 Dec 2026;
   `sql/zella_number_release_expiry.sql`). A release request holds its number (no business can be given it), and while
-  ordering is off no one can approve it. `zella_number_release_expire_due` closes a release request still waiting 7 days
-  after it was made, only while `number_orders_enabled` is off, as `cancelled` with the reason "Expired: not decided
-  within 7 days while number ordering was off." and no person as decider, audited `telephony.number_order_expired`.
+  ordering isn't live no one can approve it. Ordering is live only when `number_orders_enabled` is on **and** both
+  provider keys are set. The keys are edge secrets, so `owner-provision-business` reports them
+  (`zella_number_orders_report_connection`, server only) on the providers overview and every number request; the
+  database keeps the report as `number_orders_connected` (starts false; a failed report reads as not live).
+  `zella_number_release_expire_due` closes a release request still waiting 7 days after it was made while ordering isn't
+  live (the switch off, or a key missing with the switch on), as `cancelled` with the reason "Expired: not decided
+  within 7 days while number ordering wasn't live." and no person as decider, audited `telephony.number_order_expired`.
   7 days is the period `location_requests` and `platform_access_requests` already use for a request that waits for a
   second person. It runs from the database job `zella_number_release_expiry` (hourly, 100 at a time), which is created
   switched off: switching it on is a separate owner approval.
@@ -207,7 +211,11 @@ The database writes the invitation with the business app's rules:
 - Shares the business app's rate limits.
 - Counts against the plan's seats.
 
-Then the email is sent through the one staff-invite path, in its platform admin mode.
+Then the email is sent through the one staff-invite path, in its platform admin mode. The invitation is marked
+`sent` only by `zella_admin_staff_invite_finalize`, which is server only (owner decision of 3 Dec 2026): the sender
+calls it with the service key right after the gated email actually went out, naming the admin it acts for, whom the
+database checks again by user id. No signed in session can call it, and while invitation emails are off it answers
+`SWITCH_OFF` and records nothing.
 
 Answer:
 ```json
@@ -462,28 +470,55 @@ day you already have."
    Then `zella_admin_staff_invite_manage.sql`, `zella_number_order_cancel_approved.sql` and
    `zella_number_release_expiry.sql` (owner decisions of 3 Dec 2026). They don't depend on each other. The expiry job
    is created switched off.
-2. Deploy `owner-provision-business` and `staff-invite` together, **before** `zella_invite_emails_switch.sql` is
+2. **Pause invitation emails for the deploy window** (owner decision of 3 Dec 2026). Production has no invitation
+   email switch yet (`auth_invite_emails_live` arrives with step 4), so the pause is the one control every sender
+   already obeys: before any invitation email, today's `staff-invite` and the new senders ask `zella_rate_limit` for the
+   key `invite-email:business:<business>:3600` (`staff-invite/logic.ts` `SEND_LIMITS`, 30 an hour) and send nothing
+   when it is refused ("Too many invitation emails were sent from this workspace. Try again later."). The hold fills
+   that counter for every business for this hour and the next two; invitations are still saved, and can be sent again
+   after the release. A business created during the window isn't held: don't create businesses during it.
+   ```sql
+   -- invite-email pause: hold (the owner's approval; production data only, no code change; safe to run twice)
+   insert into public.rate_limits (key, window_start, hits)
+   select 'invite-email:business:' || b.id::text || ':3600', to_timestamp((floor(extract(epoch from now()) / 3600) + g) * 3600), 1000
+     from public.businesses b cross join generate_series(0, 2) g
+   on conflict (key, window_start) do update set hits = greatest(public.rate_limits.hits, 1000);
+   ```
+   Check it: `select public.zella_rate_limit('invite-email:business:<a business id>:3600', 30, 3600);` answers false.
+   `tests/invite_cutover_pause/run.sh` runs these two blocks, exactly as written here, on an isolated database.
+   **Drain before step 3.** A `staff-invite` request that passed its limit check just before the hold can still send.
+   Supabase's documented limits (supabase.com/docs/guides/functions/limits) give a request idle timeout of 150 seconds
+   and a longer worker wall clock limit (400 seconds on paid plans), so wait **10 minutes** after the hold: that covers
+   the longest a request can still be running, with margin. Then check the `staff-invite` invocation logs (Edge
+   Functions, staff-invite, Logs) show no request that started before the hold and is still open; if the logs can't
+   show that, the 10 minutes alone is the drain.
+3. Deploy `owner-provision-business` and `staff-invite` together, **before** `zella_invite_emails_switch.sql` is
    applied. They share `staff-invite/deps.ts`. Until the migration lands, both new senders find no
    `zella_invite_email_gate` and fail closed: the invitation is saved, the answer is `NOT_INSTALLED`, and no email is
-   sent (`staff-invite/deps_test.ts` and `logic_test.ts` test this for both modes). This is the control for the
-   cutover: from the moment the new versions serve, no sender can email without asking the gate. Until then the
-   previous `staff-invite` is still serving and sends invitation emails exactly as production does today; that is
-   the window, and it ends when the deploy finishes, not when the migration is applied. Wait until the deploy has
-   finished and requests already in flight on the previous version have had time to end (a minute is plenty for a
-   function that times out at the platform limit), then go on.
-   While this step's functions run without the migration, team invitations are saved without an email, in the
-   business app too. Keep the gap short.
-3. Apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
+   sent (`staff-invite/deps_test.ts` and `logic_test.ts` test this for both modes). With the hold from step 2 in place,
+   the previous `staff-invite`, still serving until the deploy finishes, sends nothing either. **Drain again before step
+   4:** after the deploy finishes, wait 10 minutes (the same justification as in step 2: 150 seconds idle timeout, 400
+   seconds wall clock, plus margin) and check the `owner-provision-business` and `staff-invite` invocation logs: where
+   they show the function's version, none may come from the previous version in the last 10 minutes; where they
+   don't, the 10 minutes alone is the drain. Only then apply step 4. The hold stays on through both drains, so nothing is sent while you wait.
+4. Apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
    as off). From then on the senders record a dry run instead of `NOT_INSTALLED`, and still send nothing. Leave
    `auth_invite_emails_live` off.
-4. Deploy the web app with the new screens (after the plan guard in step 1).
-5. Separate owner decisions, each its own approval, not part of this deploy: switch `auth_invite_emails_live` on
+5. Release the hold. From now on the switch, which is off, is what keeps invitation emails from going out.
+   ```sql
+   -- invite-email pause: release (removes exactly the hold's rows; safe to run twice)
+   delete from public.rate_limits where key like 'invite-email:business:%:3600' and hits >= 1000;
+   ```
+6. Deploy the web app with the new screens (after the plan guard in step 1).
+7. Separate owner decisions, each its own approval, not part of this deploy: switch `auth_invite_emails_live` on
    (Settings, Email, Invitation emails, owner only, audited as `platform.setting_updated`), and switch the
    `zella_number_release_expiry` job on (`cron.alter_job(job_id, active := true)`).
 
-Rolling back the senders: deploying the previous `staff-invite` again gives back a sender that never asks the switch,
-so it sends whatever `auth_invite_emails_live` says. Roll the senders back only together with
-`zella_invite_emails_switch_rollback.sql`, and say so when the rollback is approved (owner note).
+**Rolling the senders back is tied to rolling the switch back.** The previous `staff-invite` never asks the switch, so
+it would send whatever `auth_invite_emails_live` says. Roll them back as one approved procedure: apply the hold
+(step 2), deploy the previous `owner-provision-business` and `staff-invite`, apply
+`sql/rollback/zella_invite_emails_switch_rollback.sql`, then release the hold (step 5). Never roll back only one of
+the senders, or only the switch.
 
 Rollbacks: `sql/rollback/zella_admin_*_rollback.sql`. Roll the edge function back with the numbers rollback:
 without the function, `number_assign` answers `NOT_INSTALLED`.

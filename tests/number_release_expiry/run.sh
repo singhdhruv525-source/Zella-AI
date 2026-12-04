@@ -22,7 +22,7 @@ F="$REPO/sql/zella_number_release_expiry.sql"; RB="$REPO/sql/rollback/zella_numb
 U=ce000000-0000-0000-0000-00000000000
 . "$REPO/tests/lib/admin_as.sh"
 FN='zella_number_release_expire_due(integer)'
-fn() { q "select count(*) from pg_proc where oid = to_regprocedure('public.$FN')"; }
+fn() { q "select count(*) from pg_proc where oid in (to_regprocedure('public.$FN'), to_regprocedure('public.zella_number_orders_report_connection(boolean)'))"; }
 job() { q "select coalesce((select active::text || '|' || schedule || '|' || command from cron.job where jobname = 'zella_number_release_expiry'), 'none')"; }
 # people: 1 operations (telephony.manage), 2 a Zella Voice owner, 3 business A's owner (a member, no platform role)
 OPS=${U}1; OWN=${U}2; MEM=${U}3
@@ -53,7 +53,7 @@ q "update public.number_orders set updated_at = now() - interval '9 days' where 
 [ "$(srv "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15550107001', 'active')")" = NUMBER_RELEASE_OPEN ] \
   && ok "before: the held number can't be assigned" || bad "before: hold"
 
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fn)" = 1 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fn)" = 2 ] && ok "applies (two functions)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 M1=$(q "select md5(pg_get_functiondef('public.$FN'::regprocedure))")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select md5(pg_get_functiondef('public.$FN'::regprocedure))")" = "$M1" ] \
   && [ "$(q "select count(*) from cron.job where jobname = 'zella_number_release_expiry'")" = 1 ] && ok "applies again (idempotent, one job)" || bad "second apply"
@@ -64,18 +64,28 @@ M1=$(q "select md5(pg_get_functiondef('public.$FN'::regprocedure))")
 [[ "$(as 3 "select public.zella_number_release_expire_due(10)")" == permission* ]] && ok "a business's owner can't run it" || bad "member ran it"
 [[ "$(anon "select public.zella_number_release_expire_due(10)")" == *"permission denied"* ]] && ok "signed out callers can't run it" || bad "anon ran it"
 
-# nothing expires while ordering is on (then an owner decides as usual)
+# Ordering is live only when the switch is on AND the server reported both provider keys set (owner decision of 3 Dec
+# 2026, second review): the keys are edge secrets, so the edge reports them (zella_number_orders_report_connection,
+# server only). Live: nothing expires (an owner decides as usual). Switch on but keys missing, or not yet reported: the
+# hold expires like with the switch off.
+conn() { q "select coalesce((select value::text from public.platform_settings where key = 'number_orders_connected'), 'none')"; }
+[ "$(conn)" = false ] && ok "the connection starts as not reported live (false)" || bad "connection start: $(conn)"
+[[ "$(as 2 "select public.zella_number_orders_report_connection(true)")" == permission* ]] && [[ "$(anon "select public.zella_number_orders_report_connection(true)")" == *"permission denied"* ]] \
+  && ok "only the server reports the connection" || bad "report grants"
 q "update public.platform_settings set value = 'true' where key = 'number_orders_enabled'" > /dev/null
-[ "$(srv "select public.zella_number_release_expire_due(100)")" = 0 ] && [ "$(st "$R_OLD")" = requested ] && ok "while ordering is on nothing expires" || bad "expired while on"
-q "update public.platform_settings set value = 'false' where key = 'number_orders_enabled'" > /dev/null
+[ "$(srv "select public.zella_number_orders_report_connection(true)")" = t ] && [ "$(conn)" = true ] && ok "the server reports both keys set" || bad "report true"
+[ "$(srv "select public.zella_number_orders_report_connection(true)")" = f ] && ok "an unchanged report writes nothing" || bad "report again"
+[ "$(srv "select public.zella_number_release_expire_due(100)")" = 0 ] && [ "$(st "$R_OLD")" = requested ] && ok "with the switch on and the keys set, nothing expires" || bad "expired while live"
+[ "$(srv "select public.zella_number_orders_report_connection(false)")" = t ] && [ "$(conn)" = false ] && ok "the server reports a key missing" || bad "report false"
 
 [ "$(srv "select public.zella_number_release_expire_due(0)")" = 0 ] && [ "$(srv "select public.zella_number_release_expire_due(null)")" = 0 ] && ok "a limit under 1 does nothing" || bad "zero limit"
 [ "$(srv "select public.zella_number_release_expire_due(1)")" = 1 ] && [ "$(st "$R_OLD_B")" = cancelled ] && [ "$(st "$R_OLD")" = requested ] \
-  && ok "one batch closes at most its limit, oldest first" || bad "batch limit: $(st "$R_OLD_B") $(st "$R_OLD")"
+  && ok "switch on but a key missing: the hold expires; one batch closes at most its limit, oldest first" || bad "batch limit: $(st "$R_OLD_B") $(st "$R_OLD")"
 [ "$(srv "select public.zella_number_release_expire_due(100)")" = 1 ] && [ "$(st "$R_OLD")" = cancelled ] && ok "the next batch closes the rest" || bad "second batch"
 [ "$(st "$R_NEW")$(st "$P_OLD")$(st "$R_DEC")" = "requestedrequestedapproved" ] && ok "newer releases, purchases and decided orders are untouched" || bad "others: $(st "$R_NEW") $(st "$P_OLD") $(st "$R_DEC")"
 [ "$(srv "select public.zella_number_release_expire_due(100)")" = 0 ] && ok "a second run finds nothing (never twice)" || bad "rerun"
-[ "$(q "select decision_reason || '|' || (decided_by is null)::text from public.number_orders where id = '$R_OLD'")" = "Expired: not decided within 7 days while number ordering was off.|true" ] \
+q "update public.platform_settings set value = 'false' where key = 'number_orders_enabled'" > /dev/null
+[ "$(q "select decision_reason || '|' || (decided_by is null)::text from public.number_orders where id = '$R_OLD'")" = "Expired: not decided within 7 days while number ordering wasn't live.|true" ] \
   && ok "the order says why, and no person decided it" || bad "reason: $(q "select decision_reason from public.number_orders where id = '$R_OLD'")"
 [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_expired' and entity_type = 'number_order' and user_id is null
        and old_data ->> 'status' = 'requested' and new_data ->> 'status' = 'cancelled' and (new_data ->> 'after_days')::int = 7")" = 2 ] \
@@ -90,7 +100,7 @@ q "update public.platform_settings set value = 'false' where key = 'number_order
 q "update cron.job set active = true where jobname = 'zella_number_release_expiry'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [[ "$(job)" == true\|* ]] && ok "a re-run never switches the owner's job off" || bad "re-run reset the job: $(job)"
 ROWS=$(q "select count(*) from public.number_orders"); AUD=$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_expired'")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && [ "$(job)" = none ] && ok "rollback removes the function and the job" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && [ "$(job)" = none ] && [ "$(conn)" = none ] && ok "rollback removes both functions, the job and the reported connection" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.number_orders")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_expired'")" = "$AUD" ] \
   && ok "rollback keeps every order and audit row" || bad "rollback rows"

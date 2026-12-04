@@ -51,12 +51,12 @@ test("an approved order that wasn't claimed is offered Cancel to any Zella Voice
 
 test("a release request that expired says so, with no person as decider", async () => {
   const { decidedBy, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
-  assert.equal(EXPIRED_REASON, "Expired: not decided within 7 days while number ordering was off.");
+  assert.equal(EXPIRED_REASON, "Expired: not decided within 7 days while number ordering wasn't live.");
   assert.equal(decidedBy({ status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON }), "Expired after 7 days");
   assert.equal(decidedBy({ status: "cancelled", decided_by_email: "owner@example.com", decision_reason: "Wrong number" }), "owner@example.com");
   assert.equal(decidedBy({ status: "approved", decided_by_email: null, decision_reason: "x" }), "Unknown");
   const sql = readFileSync(new URL("../../sql/zella_number_release_expiry.sql", import.meta.url), "utf8");
-  assert.ok(sql.includes(`'${EXPIRED_REASON}'`), "the page and the database use the same words");
+  assert.ok(sql.includes(`'${EXPIRED_REASON.replace(/'/g, "''")}'`), "the page and the database use the same words (SQL doubles the apostrophe)");
 });
 
 test("a cancel of an approved order is reported only from an answer that names this order as cancelled", async () => {

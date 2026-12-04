@@ -2,7 +2,7 @@
 // or admin) and by owner-provision-business member_invite (a Zella Voice admin), so the invitation email is sent one
 // way only (ARC-7). The two differ only in how the invitation is finished:
 //   mode "member": zella_staff_invite_finalize with the server key (the caller's membership is checked there);
-//   mode "platform_admin": zella_admin_staff_invite_finalize as the caller (businesses.manage and two step sign in).
+//   mode "platform_admin": zella_admin_staff_invite_finalize, server only, with the admin as p_actor (checked by id).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AuthUser, Deps, InviteMode } from "./logic.ts";
 
@@ -62,7 +62,8 @@ export function invitationDeps(o: { admin: SupabaseClient; caller: SupabaseClien
       if (error) throw new Error(error.message);
     },
     finalize: (invitationId, actorId, userId, existing) => o.mode === "platform_admin"
-      ? rpcText(caller, "zella_admin_staff_invite_finalize", { p_invitation_id: invitationId, p_auth_user_id: userId, p_existing_account: existing })
+      // server only (owner decision of 3 Dec 2026): the server key, naming the admin this acts for (checked again by id)
+      ? rpcText(admin, "zella_admin_staff_invite_finalize", { p_actor: actorId, p_invitation_id: invitationId, p_auth_user_id: userId, p_existing_account: existing })
       : rpcText(admin, "zella_staff_invite_finalize", { p_invitation_id: invitationId, p_actor: actorId, p_auth_user_id: userId, p_existing_account: existing }),
     fail: (invitationId, error) => rpcText(admin, "zella_staff_invite_fail", { p_invitation_id: invitationId, p_error: error.slice(0, 300) }),
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",

@@ -675,7 +675,8 @@ most often needed:
   `@coderabbitai review` to start the first review.
 - **PR #169 review architecture findings (owner, 3 Dec 2026):** four decisions, built on `claude/business-manage-ui`
   (the manage backend's branch has no PR of its own and is fully merged there), not applied:
-  1. A number release request that no one decided expires on its own while number ordering is off: after 7 days (the
+  1. A number release request that no one decided expires on its own while number ordering isn't live (the switch off,
+     or a provider key missing with the switch on: second review, same day): after 7 days (the
      period `location_requests` and `platform_access_requests` use for a request that waits for a second person), by
      the database job `zella_number_release_expiry`, audited, which frees the number it held. The job is created
      switched off; switching it on is a separate approval (`sql/zella_number_release_expiry.sql`).
@@ -688,6 +689,17 @@ most often needed:
   4. `auth_invite_emails_live` joins the owner's platform settings (Settings, Email, Invitation emails; owner only,
      audited), off by default; Both invitation senders are deployed before `zella_invite_emails_switch.sql` and fail closed until it lands (second review of 3 Dec 2026: the two can't be one atomic step, and the previous sender keeps sending until its replacement is deployed).
      Nothing was switched on.
+- **PR #169 second review architecture findings (owner, 3 Dec 2026):** three more decisions, built on
+  `claude/business-manage-ui`, not applied:
+  1. The platform staff invitation finalizer (`zella_admin_staff_invite_finalize`) is server only: the sender calls it
+     with the service key right after the gated email went out, naming the admin, whom the database checks again by
+     user id (the server-actor pattern of PR #167). No signed in session can mark an invitation sent, and while
+     invitation emails are off it answers SWITCH_OFF.
+  2. A number release hold expires when ordering isn't live: the switch off, or a provider key missing with the switch
+     on. The edge reports the keys (`zella_number_orders_report_connection`, kept as `number_orders_connected`).
+  3. Invitation emails are paused for the cutover deploy by holding every business's invitation email limit (the one
+     control today's sender already obeys), and rolling the senders back is one procedure with rolling the switch back
+     (`docs/admin/MANAGE_BACKEND.md`, deploy order). Documented only; nothing was run against production.
 
 Waiting on the owner:
 
