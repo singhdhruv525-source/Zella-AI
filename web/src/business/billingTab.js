@@ -63,13 +63,12 @@ export function attentionView({ bill, owed = [], disputes = [], zone }) {
   for (const i of owed) {
     const date = zonedText(i.at, zone);
     const n = i.number ? `Bill ${i.number}` : "A bill";
-    if (i.state === "payment_failed") problems.push({ key: `i:${i.id}`, tone: "danger", icon: "credit_card", title: `${n} declined: ${usdCents(i.total_minor)}`, text: `Stripe declined the payment${date ? ` on ${date}` : ""}.` });
+    if (i.state === "payment_failed") problems.push({ key: `i:${i.id}`, tone: "danger", icon: "credit_card", reminder: true, title: `${n} declined: ${usdCents(i.total_minor)}`, text: `Stripe declined the payment${date ? ` on ${date}` : ""}.` });
     else if (i.state === "open") problems.push({ key: `i:${i.id}`, tone: "warning", icon: "receipt_long", title: `${n} not paid yet: ${usdCents(i.total_minor)}`, text: `Billed${date ? ` ${date}` : ""}, not paid yet.` });
   }
   const c = bill?.card;
   if (c && c.has_card === false) problems.push({ key: "card", tone: "warning", icon: "credit_card", reminder: true, title: "No card on file", text: "The business owner adds a card in Billing settings. Stripe can't take the next bill without one." });
-  else if (c?.expired) problems.push({ key: "card", tone: "danger", icon: "credit_card", reminder: true, title: `Card expired: ${c.words}`, text: `It expired ${c.expires}. The business owner updates the card in Billing settings.` });
-  else if (c?.expires_this_month) problems.push({ key: "card", tone: "warning", icon: "credit_card", reminder: true, title: `Card expires this month: ${c.words}`, text: `It expires ${c.expires}. The business owner updates the card in Billing settings.` });
+  // the card is brand and last 4 only (NN-9): no expiry is kept, so none is read or shown
   for (const d of disputes.filter((x) => x.outcome === "open")) {
     problems.push({ key: `d:${d.id}`, tone: "warning", icon: "gavel", stripe: true, title: `Dispute: ${usdCents(d.amount_minor)}`,
       text: `${d.respond_by_text ? `Respond in Stripe by ${d.respond_by_text}${d.days_left != null ? ` (${plural(d.days_left, "day")} left)` : ""}.` : "Respond in Stripe."} Until it's settled, Stripe holds the money.` });
@@ -218,9 +217,10 @@ export function timelineRow(e, zone) {
 
 // ---------- the card reminder ----------
 export function reminderText(result, { last } = {}) {
-  if (result?.sent === true) return `Sent. The business owner gets the "update your card" email.${result.last_sent_text ? ` Last sent ${result.last_sent_text}.` : ""}`;
-  if (result?.sent === false) return `Not sent: a reminder already went today${result.last_sent_text ? `, ${result.last_sent_text}` : ""}. At most one a day.`;
-  return `At most once a day.${last ? ` Last sent ${last}.` : ""}`;
+  // zella_admin_card_reminder queues the email; the outbox delivers it later, so the words say queued (NN-11, UX-2)
+  if (result?.queued === true) return `Queued. The business owner gets the "update your card" email from the email queue.${result.last_queued_text ? ` Last queued ${result.last_queued_text}.` : ""}`;
+  if (result?.queued === false) return `Not queued: one was already queued today${result.last_queued_text ? `, ${result.last_queued_text}` : ""}. At most one a day.`;
+  return `At most once a day.${last ? ` Last queued ${last}.` : ""}`;
 }
 
 // ---------- owner only costs (O3) ----------

@@ -54,7 +54,7 @@ const bill = {
   lines: [{ line_id: "l1", kind: "extra_location", what: "Extra location: Bayview", price_minor: 3900, since: "2026-11-20T10:00:00Z", ends_at: null },
     { line_id: "l2", kind: "extra_phone_number", what: "Extra number for Bayview", price_minor: 1500, since: "2026-11-20T10:00:00Z", ends_at: "2027-01-01T05:00:00Z" }],
   monthly_total_minor: 50310,
-  card: { has_card: true, words: "Visa ending 4242", expires: "12/2026", expired: false, expires_this_month: true },
+  card: { has_card: true, brand: "Visa", words: "Visa ending 4242" },
   extras_open: { total: 3, items: [
     { kind: "extra_location", request_id: "r1", what: "Extra location: Riverside", state: "requested", price_minor: 3900, requested_at: "2026-12-02T15:05:00Z", requested_as: "platform_admin", can_decide: true },
     { kind: "extra_phone_number", line_id: "l3", what: "Extra number for Main", state: "requested", price_minor: 1500, requested_at: "2026-12-01T20:40:00Z", requested_as: "business_owner", can_decide: false },
@@ -67,18 +67,20 @@ test("Needs attention: owed bills, card, disputes, a Stripe price that differs, 
   const disputes = [{ id: "d1", amount_minor: 50310, outcome: "open", respond_by_text: "Dec 9, 2026 at 6:00 PM, New York time", days_left: 7 },
     { id: "d2", amount_minor: 100, outcome: "won" }];
   const a = attentionView({ bill, owed, disputes, zone: Z });
-  assert.deepEqual(a.problems.map((p) => p.title), ["Bill ZV-2026-0501 declined: $518.10", "Card expires this month: Visa ending 4242", "Dispute: $503.10"]);
-  assert.equal(a.problems[2].text, "Respond in Stripe by Dec 9, 2026 at 6:00 PM, New York time (7 days left). Until it's settled, Stripe holds the money.");
-  assert.equal(a.problems[1].reminder, true);
+  assert.deepEqual(a.problems.map((p) => p.title), ["Bill ZV-2026-0501 declined: $518.10", "Dispute: $503.10"]);
+  assert.equal(a.problems[1].text, "Respond in Stripe by Dec 9, 2026 at 6:00 PM, New York time (7 days left). Until it's settled, Stripe holds the money.");
+  // a declined bill offers the "update your card" reminder; the card itself is brand and last 4 only (NN-9), no expiry
+  assert.deepEqual(a.problems.map((p) => Boolean(p.reminder)), [true, false]);
   assert.deepEqual(a.decide.map((d) => [d.title, d.canDecide, d.who]), [["Extra location: Riverside: $39.00 a month", true, ""],
     ["Extra number for Main: $15.00 a month", false, "Only the owner or the partner decides this."]]);
   assert.deepEqual(a.waiting.map((w) => w.title), ["Extra location: Southside, $37.74 to confirm"]);
-  assert.equal(a.count, 6);
+  assert.equal(a.count, 5);
   const b2 = { ...bill, card: { has_card: false, words: "No card on file" }, stripe_price: { stripe_minor: 49900, expected_minor: 44910, match: false }, extras_open: { total: 0, items: [] } };
   const a2 = attentionView({ bill: b2, owed: [], disputes: [], zone: Z });
   assert.deepEqual(a2.problems.map((p) => [p.title, p.text]), [["No card on file", "The business owner adds a card in Billing settings. Stripe can't take the next bill without one."],
     ["Stripe bills a different plan price", "Stripe bills $499.00 a month; the plan after its discount is $449.10."]]);
-  assert.equal(attentionView({ bill: { ...bill, card: { ...bill.card, expires_this_month: false, expired: true } }, owed: [], disputes: [], zone: Z }).problems[0].title, "Card expired: Visa ending 4242");
+  // expiry fields are never read, even if a read sent them: brand and last 4 only (NN-9)
+  assert.deepEqual(attentionView({ bill: { ...bill, card: { ...bill.card, expires: "12/2026", expired: true, expires_this_month: true } }, owed: [], disputes: [], zone: Z }).problems, []);
 });
 
 test("the monthly bill: the server's plan, discount, lines and total; After is Stripe's preview", () => {
@@ -158,8 +160,8 @@ test("extras rows: what, a short line, and the state in words", () => {
 });
 
 test("the timeline: what happened in words, who acted as a role (B4)", () => {
-  assert.deepEqual(timelineRow({ source: "audit", what: "billing.card_reminder_sent", by: "Billing Admin", at: "2026-12-01T14:20:00Z" }, Z),
-    { what: "Sent the business owner a card reminder", by: "Billing Admin", when: "Dec 1, 2026 at 9:20 AM", tone: "" });
+  assert.deepEqual(timelineRow({ source: "audit", what: "billing.card_reminder_queued", by: "Billing Admin", at: "2026-12-01T14:20:00Z" }, Z),
+    { what: "Queued a card reminder email to the business owner", by: "Billing Admin", when: "Dec 1, 2026 at 9:20 AM", tone: "" });
   assert.deepEqual(timelineRow({ source: "stripe", what: "invoice.payment_failed", by: "Stripe", outcome: "processed", at: "2026-12-01T11:02:00Z" }, Z),
     { what: "Payment failed", by: "Stripe", when: "Dec 1, 2026 at 6:02 AM", tone: "bad" });
   assert.equal(timelineRow({ source: "stripe", what: "invoice.paid", by: "Stripe", at: "2026-12-01T11:02:00Z" }, Z).tone, "good");
@@ -167,9 +169,11 @@ test("the timeline: what happened in words, who acted as a role (B4)", () => {
 });
 
 test("the card reminder: the server's answer and its once a day refusal, in words", () => {
-  assert.equal(reminderText({ sent: true, last_sent_text: "Dec 2, 2026 at 10:15 AM, New York time" }), "Sent. The business owner gets the \"update your card\" email. Last sent Dec 2, 2026 at 10:15 AM, New York time.");
-  assert.equal(reminderText({ sent: false, last_sent_text: "Dec 2, 2026 at 9:20 AM, New York time" }), "Not sent: a reminder already went today, Dec 2, 2026 at 9:20 AM, New York time. At most one a day.");
-  assert.equal(reminderText(null, { last: "Dec 1, 2026 at 9:20 AM, New York time" }), "At most once a day. Last sent Dec 1, 2026 at 9:20 AM, New York time.");
+  // the server queues the email; delivery happens later, so the words say queued, never sent (NN-11, UX-2)
+  assert.equal(reminderText({ queued: true, last_queued_text: "Dec 2, 2026 at 10:15 AM, New York time" }), "Queued. The business owner gets the \"update your card\" email from the email queue. Last queued Dec 2, 2026 at 10:15 AM, New York time.");
+  assert.equal(reminderText({ queued: false, last_queued_text: "Dec 2, 2026 at 9:20 AM, New York time" }), "Not queued: one was already queued today, Dec 2, 2026 at 9:20 AM, New York time. At most one a day.");
+  assert.equal(reminderText({ sent: true, last_sent_text: "x" }), "At most once a day.");
+  assert.equal(reminderText(null, { last: "Dec 1, 2026 at 9:20 AM, New York time" }), "At most once a day. Last queued Dec 1, 2026 at 9:20 AM, New York time.");
   assert.equal(reminderText(null, {}), "At most once a day.");
 });
 
