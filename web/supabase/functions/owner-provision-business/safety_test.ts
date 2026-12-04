@@ -140,7 +140,7 @@ Deno.test("the owner's partner and asking to stop (sql/zella_platform_approvers.
   d = db(() => ({ data: "dismissed" }));
   assertEquals(await run(d, "live_switch_stop_dismiss", { id: ID, reason: "Checked, fine" }), { status: "dismissed" });
   // the database's refusals become words, with their status
-  for (const [code, _status] of [["APPROVER_REQUIRED", 403], ["PARTNER_NOT_SET", 409], ["ALREADY_APPROVED", 409], ["PARTNER_IS_OWNER", 400], ["ALREADY_OFF", 409]] as const) {
+  for (const [code, status] of [["APPROVER_REQUIRED", 403], ["PARTNER_NOT_SET", 409], ["ALREADY_APPROVED", 409], ["PARTNER_IS_OWNER", 400], ["ALREADY_OFF", 409]] as const) {
     const e = await assertRejects(() => run(db(() => ({ error: `${code}: refused` })), "live_switch_off", { key: "sms_live", confirm: "OFF", reason: "Wrong texts" }), InputError);
     // the status the test expects, not the map's own: a changed status in SAFETY_REFUSALS fails here
     assertEquals((e as InputError).status, status, code);
