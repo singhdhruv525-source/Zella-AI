@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ageTone, ageWords, CHECKS, checksComplete, decideError, kindLabel, previewKind } from "../src/admin/verification.js";
+import { ageTone, ageWords, CHECKS, checksComplete, decidedWords, decideError, kindLabel, previewKind } from "../src/admin/verification.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -127,6 +127,17 @@ test("M2, M3, M5: Refresh reaches Missing documents; no claimed reload; a broken
   assert.match(d, /<MissingDocuments key=\{refreshKey\}/);
   assert.match(d, /onError=\{\(\) => setView\(\{ url: "", error: "failed", loading: false \}\)\}/);
   for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.doesNotMatch(decideError({ code }), /been reloaded|has been reloaded/, code);
+});
+
+test("a decision says what the server recorded: a first approval is never shown as verified (NN-11, owner decision B3)", () => {
+  const doc = { kind: "owner_identity", business_name: "Smile Dental" };
+  assert.equal(decidedWords("verify", { status: "verified" }, doc), "Verified: Owner's photo ID for Smile Dental.");
+  assert.equal(decidedWords("reject", { status: "rejected" }, doc), "Rejected: Owner's photo ID for Smile Dental.");
+  assert.equal(decidedWords("verify", { status: "pending_review", awaiting_second_review: true }, doc),
+    "First approval recorded: Owner's photo ID for Smile Dental. A different Zella Voice admin must verify it too.");
+  assert.match(decideError({ code: "SECOND_PERSON_REQUIRED" }), /another Zella Voice admin must review it\. Nothing was changed\./);
+  assert.match(decideError({ code: "SECOND_REVIEWER_REQUIRED" }), /different Zella Voice admin.*Nothing was changed\./);
+  assert.match(src("admin/VerificationDesk.jsx"), /decidedWords\(decision, answer, doc\)/);
 });
 
 test("both Verification pages show the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {

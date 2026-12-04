@@ -42,7 +42,17 @@ const REFUSAL = {
   MFA_REQUIRED: "Sign in again with two step sign in, then try again. Nothing was changed.",
   NOT_FOUND: "This document no longer exists. Nothing was changed.",
   INVALID_INPUT: "That decision couldn't be read. Nothing was changed. Try again.",
+  SECOND_PERSON_REQUIRED: "You uploaded this document, so another Zella Voice admin must review it. Nothing was changed.",
+  SECOND_REVIEWER_REQUIRED: "You gave this document its first approval. A different Zella Voice admin must give the second. Nothing was changed.",
+  REVIEWER_REQUIRED: "The decision couldn't be tied to you. Sign in again, then try again. Nothing was changed.",
 };
+// What a decision did, from the server's answer (UX-2, NN-11): a regulated industry's first approval leaves the
+// document waiting for a second admin (sql/zella_document_second_person.sql), so it is never called verified.
+export function decidedWords(decision, answer, doc) {
+  const what = `${kindLabel(doc?.kind)} for ${doc?.business_name}`;
+  if (answer?.awaiting_second_review) return `First approval recorded: ${what}. A different Zella Voice admin must verify it too.`;
+  return `${decision === "verify" ? "Verified" : "Rejected"}: ${what}.`;
+}
 // The answer to a decision was lost (no connection, or the server failed before it answered): the decision may or may
 // not have been saved, so the words claim neither (NN-11). A refusal has a code or a 4xx status and changed nothing.
 export const outcomeUnknown = (e) => !e?.code && !(typeof e?.status === "number" && e.status < 500);
