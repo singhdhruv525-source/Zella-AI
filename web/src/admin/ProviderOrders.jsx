@@ -3,6 +3,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
+import { isPlatformOwner } from "../lib/platformOwner.js";
 
 // AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
 // at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
@@ -16,7 +17,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   const data = useLoad(() => callOwnerFunction("provider_overview"), []);
   const [dialog, setDialog] = useState(null);
   const manage = can(me, "telephony.manage");
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   const o = data.data;
   const blocked = ordersBlocked(o);
   const done = (m) => { say(m); data.reload(); };

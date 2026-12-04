@@ -6,6 +6,7 @@ import PurgeRuns from "./PurgeRuns";
 import BusinessPurge from "./BusinessPurge";
 import AccountDeletions from "./AccountDeletions";
 import BusinessPicker from "./BusinessPicker";
+import { isPlatformOwner } from "../../lib/platformOwner.js";
 
 // Settings > Security and privacy > Data retention: a period per kind of data, legal holds, and a dry run of what a
 // purge would remove (owner-provision-business retention.ts, sql/zella_data_retention.sql). Every period is the
@@ -19,7 +20,7 @@ export default function DataRetention({ me }) {
   const [dialog, setDialog] = useState(null);
   const [preview, setPreview] = useState(null);
   const [runsKey, setRunsKey] = useState(0);
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   const manage = Boolean(me?.permissions?.includes("security.manage"));
   async function dryRun(dataClass) {
     setPreview({ dataClass, loading: true });

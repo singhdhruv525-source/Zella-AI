@@ -3,6 +3,7 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Field, LoadState, Pill, Table, useAsync, when } from "../SettingsKit";
 import { classLabel } from "./retentionLabels";
 import { RUN_STATUS, runActions } from "./purgeRuns";
+import { isPlatformOwner } from "../../lib/platformOwner.js";
 
 // Data retention > Purge runs: ask for a run of what the dry run lists, two people approve it (one a Zella Voice
 // owner), and one of them runs it with "PURGE <rows>" typed (owner-provision-business retention.ts,
@@ -15,7 +16,7 @@ export default function PurgeRuns({ me, policies, purgeEnabled, you }) {
   const [dialog, setDialog] = useState(null);
   const manage = Boolean(me?.permissions?.includes("security.manage"));
   const approved = policies.filter((p) => p.legal_status === "approved" && p.data_class !== "cancelled_business");
-  const ctx = { you, owner: me?.role === "zella_owner", manage, purgeEnabled };
+  const ctx = { you, owner: isPlatformOwner(me), manage, purgeEnabled };
   return (
     <LoadState state={state}>{(runs) => (
       <Card title="Purge runs" sub="Each run removes exactly the rows listed when it was asked for. Two people approve it, one of them a Zella Voice owner."
