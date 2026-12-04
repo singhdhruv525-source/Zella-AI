@@ -242,11 +242,13 @@ most often needed:
   businesses.manage, two step sign in) and passes their id as `p_actor`, which each save re-checks. Inner audit rows
   (privileged changes, report schedule, knowledge, language changes) name the admin through `zella.actor` (`sql/zella_setup_actor.sql`). Audit rows say what was saved; the IP and user
   agent are marked as client reported. A used creation key of a business past the draft stage is refused.
-  **Deploy order:** `sql/zella_setup_actor.sql`, then the prerequisites named in the saves migration's header if any is missing (it refuses otherwise:
-  `zella_admin_mfa.sql`, `zella_business_creation_key.sql`, `zella_replace_business_hours.sql`, `zella_setup_enforcement.sql`
-  then `zella_admin_languages.sql`, `zella_cartesia_voices.sql`, `zella_report_schedules.sql`, `zella_usage_enforcement.sql`;
-  whether each is in production was not checked here), then `sql/zella_setup_saves.sql`, then deploy
-  `owner-provision-business`. Rollback: deploy the previous `owner-provision-business` first, then
+  **Deploy order (dependencies first; each migration refuses with VERSION_MISMATCH if what it expects is missing):**
+  1. the prerequisites, verified against production's definitions: `zella_report_schedules.sql`, the knowledge files
+  (`zella_knowledge_live.sql`, `zella_knowledge_learning.sql`), `zella_setup_enforcement.sql` then
+  `zella_admin_languages.sql`, the privileged audit trigger (`zella_review_sql_fixes.sql`), `zella_business_creation_key.sql`,
+  `zella_replace_business_hours.sql`, `zella_cartesia_voices.sql`, `zella_usage_enforcement.sql` (whether each is in
+  production was not checked here); 2. `sql/zella_setup_actor.sql` (it expects production's exact versions of the five
+  writers it changes); 3. `sql/zella_setup_saves.sql`; 4. deploy `owner-provision-business`. Rollback: deploy the previous `owner-provision-business` first, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are

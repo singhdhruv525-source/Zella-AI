@@ -30,7 +30,7 @@ import LocationsStep from "./wizard/LocationsStep";
 import { api as locationsApi } from "./business/locationsApi";
 import { showLocations } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
-import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle } from "./wizard/groups";
+import { agreedRows, doneCount, finishBlockers, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
@@ -66,8 +66,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
-  // false, or why the last save failed: "refused" (the server answered: the header says "Not saved") or "unconfirmed"
-  // (no answer came back, so it may have gone through: "Save not confirmed")
+  // false, or why the last save failed (groups.js saveOutcome): "refused" ("Not saved"), "unconfirmed" ("Save not
+  // confirmed": it may have gone through) or "partial" ("Partly saved")
   const [saveFailed, setSaveFailed] = useState(false);
   const errorRef = useRef(null);
   const focusError = useRef(false); // a failed Save moves focus to its message
@@ -186,6 +186,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setSaved(next);
     if (jump) setOpening(next);
     return next;
+  }
+
+  // The documents again from the server, nothing else: a review refused because someone decided first shows their
+  // decision, and the rest of the screen (unsaved fields included) stays as it is
+  async function refreshDocuments() {
+    const data = await callOwnerFunction("setup_load", { businessId });
+    const documents = Array.isArray(data?.documents) ? data.documents : [];
+    setSetup((s) => ({ ...s, documents }));
+    setSaved((s) => (s ? { ...s, documents } : s));
   }
 
   // Where a loaded draft opens. An Edit button's step wins; a finished setup opens at Review; a draft at its first step
@@ -451,8 +460,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       after();
     } catch (err) {
       focusError.current = true;
-      setSaveFailed(err?.status ? "refused" : "unconfirmed");
-      setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !err?.status }));
+      const outcome = saveOutcome(err, wrote.current);
+      setSaveFailed(outcome);
+      setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !refusedAnswer(err) }));
     } finally {
       busy.current = false;
       setSaving(false);
@@ -586,7 +596,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
-  const headerSaved = saving ? "Saving…" : saveFailed === "unconfirmed" ? "Save not confirmed" : saveFailed ? "Not saved" : savedWords(savedAt, now);
+  const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : savedWords(savedAt, now);
   const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeKey(STEPS, progress)]]?.label);
   const call = callPreview({
     greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
@@ -682,7 +692,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "owner" && (
               <>
                 <OwnerStep value={setup.owner} onChange={update("owner")} invitation={setup.invitation} showErrors={showErrors} />
-                <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} />
+                <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} onRefresh={refreshDocuments} />
               </>
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
