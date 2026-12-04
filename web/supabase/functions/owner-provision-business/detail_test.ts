@@ -198,6 +198,7 @@ Deno.test("the partner (D-80): me_admin and the dispatcher give the owner's perm
     assertEquals([...me.permissions].sort(), [...owner].sort(), role);
     assertEquals([...owner].sort(), [...ownerRole].sort(), role);
     assertEquals([me.platform_owner, me.role], [true, role]);   // the flag says owner; the role stays what it is
+    assertEquals((me as unknown as { roleLabel: string }).roleLabel, "Zella Voice owner", role);   // and it reads as an owner
     // and an admin of the same role who isn't an owner keeps only the role's grants
     const other = await settingsHandlers(client, {}, { userId: "v", role, platformOwner: false, aal: "aal2", mfa: true }, kit as never).handlers.me_admin() as { permissions: string[]; platform_owner: boolean };
     assertEquals([[...other.permissions].sort(), other.platform_owner], [[...(GRANTS[role] ?? [])].sort(), false], role);

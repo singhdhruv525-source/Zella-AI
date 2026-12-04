@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isPlatformOwner, mayDeleteDraft } from "./lib/platformOwner.js";
+import { adminRoleLabel, isPlatformOwner, mayDeleteDraft } from "./lib/platformOwner.js";
 import { describeAccessRequest, ownerChangeChoices } from "./copy/adminRoles.js";
 
 // the flag, and only the flag: fails closed on anything else
@@ -22,6 +22,15 @@ assert.equal(mayDeleteDraft({ role: "super_admin", platform_owner: false }), tru
 assert.equal(mayDeleteDraft({ role: "billing_admin", platform_owner: false }), false);
 assert.equal(mayDeleteDraft({ role: "zella_owner" }), false);
 assert.equal(mayDeleteDraft(null), false);
+
+// the role label an admin sees for themselves (sidebar card, avatar, settings): either owner reads "Zella Voice owner"
+assert.equal(adminRoleLabel({ role: "security_admin", roleLabel: "Security admin", platform_owner: true }), "Zella Voice owner");
+assert.equal(adminRoleLabel({ role: "zella_owner", roleLabel: "Zella Voice owner", platform_owner: true }), "Zella Voice owner");
+assert.equal(adminRoleLabel({ role: "security_admin", roleLabel: "Security admin", platform_owner: false }), "Security admin");
+assert.equal(adminRoleLabel({ role: "billing_admin" }), "Billing admin");
+assert.equal(adminRoleLabel(null), null);
+// no screen shows me.roleLabel directly: it goes through adminRoleLabel
+for (const f of ["OwnerDashboard.jsx", "SettingsPage.jsx"]) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /me\??\.roleLabel/, f);
 
 // asking the other owner to remove or change an owner: the choices for each kind of owner row
 const values = (a) => ownerChangeChoices(a).map((c) => c.value);

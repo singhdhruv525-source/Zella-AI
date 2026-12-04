@@ -45,3 +45,7 @@
   .us-fresh-actions { width: 100%; }
   .us-fresh-field { flex: 1 1 140px; }
 }
+
+/* A row's actions (Ask to make owner, Remove access, Ask to remove or change): side by side with a gap, wrapping when
+   the column is narrow, never running together */
+.us-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-2) var(--zella-space-4); }

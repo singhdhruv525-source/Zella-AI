@@ -177,7 +177,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
         : ctx.role === "super_admin" ? PERMISSION_CATALOG.map(([p]) => p)
         : ((check(await admin.from("platform_role_permissions").select("permission").eq("role", ctx.role)) ?? []) as { permission: string }[]).map((r) => r.permission);
       // platform_owner: the server's flag the web app reads for every owner-only screen (it never decides from the role)
-      return { role: ctx.role, roleLabel: ROLE_LABELS[ctx.role] ?? ctx.role, platform_owner: isOwner, permissions: perms, mfa: ctx.mfa, aal: ctx.aal };
+      return { role: ctx.role, roleLabel: isOwner ? ROLE_LABELS.zella_owner : ROLE_LABELS[ctx.role] ?? ctx.role, platform_owner: isOwner, permissions: perms, mfa: ctx.mfa, aal: ctx.aal };
     },
 
     roles_get: async () => {

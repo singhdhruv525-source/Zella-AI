@@ -266,8 +266,8 @@ export default function UsersAccess() {
                   <td>
                     {a.platform_owner === true && a.is_active ? (
                       // either Zella Voice owner: their role and their place change only through the other owner (D-80)
-                      // the partner's own role first; the owner role account's label already says it
-                      <>{ROLE_LABELS[a.role] !== ROLE_LABELS.zella_owner && <>{ROLE_LABELS[a.role] ?? a.role} </>}<Pill tone="info">Zella Voice owner</Pill></>
+                      // either Zella Voice owner shows as one, whatever the stored role (the server's flag, D-80)
+                      <Pill tone="info">{ROLE_LABELS.zella_owner}</Pill>
                     ) : isOwner && !a.isYou && a.is_active ? (
                       <select
                         className="us-role"
@@ -297,6 +297,8 @@ export default function UsersAccess() {
                   <td>{a.last_sign_in_at ? timeAgo(a.last_sign_in_at) : "Never"}</td>
                   <td>{formatDate(a.created_at)}</td>
                   <td>
+                    {/* the row's actions sit side by side with a gap, wrapping on a narrow screen (UsersAccess.css .us-actions) */}
+                    <div className="us-actions">
                     {isOwner && a.is_active && a.platform_owner === true && (
                       <button type="button" className="op-link us-action" disabled={busy}
                         onClick={() => setOwnerChange({ admin: a, change: ownerChangeChoices(a)[0]?.value ?? "" })}>
@@ -342,6 +344,7 @@ export default function UsersAccess() {
                         {a.is_active ? "Remove access" : "Restore access"}
                       </button>
                     )}
+                    </div>
                   </td>
                 </tr>
               ))}
