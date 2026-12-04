@@ -71,8 +71,30 @@ function authFake(factors: Record<string, { id: string; status: string; friendly
 }
 
 Deno.test("the self service actions are for every active admin and only their own account", () => {
-  assertEquals(SELF_ACTIONS, ["me_mfa_added", "me_mfa_remove", "me_password_change"]);
+  assertEquals(SELF_ACTIONS, ["me_mfa_added", "me_mfa_authorize_add", "me_mfa_remove", "me_password_change"]);
   for (const a of SELF_ACTIONS) assertEquals(ACCESS_PERMISSIONS[a], "self");
+});
+
+Deno.test("me_mfa_authorize_add asks the database for a permit only with a fresh code, for the caller's own pending authenticator", async () => {
+  const calls: unknown[] = [];
+  const db = (data: unknown, error: unknown = null) => ({ rpc: async (fn: string, a: unknown) => { calls.push([fn, a]); return { data, error }; } } as unknown as SupabaseClient);
+  const at = Date.UTC(2026, 11, 4, 12, 0, 0) / 1000;
+  // no fresh code in the token: refused before the database is asked
+  let refused = await accessHandlers(db(true), { factorId: F2 }, "me", kit, null, null).handlers.me_mfa_authorize_add().catch((e: InputError) => e) as InputError;
+  assertEquals([refused instanceof InputError, refused.status, calls.length], [true, 403, 0]);
+  // a malformed id: refused before the database is asked
+  refused = await accessHandlers(db(true), { factorId: "x" }, "me", kit, null, at).handlers.me_mfa_authorize_add().catch((e: InputError) => e) as InputError;
+  assertEquals([refused instanceof InputError, calls.length], [true, 0]);
+  // the database says no (not the caller's, not pending, no verified authenticator, expired): refused with words
+  refused = await accessHandlers(db(false), { factorId: F2 }, "me", kit, null, at).handlers.me_mfa_authorize_add().catch((e: InputError) => e) as InputError;
+  assertEquals([refused instanceof InputError, refused.status], [true, 403]);
+  // a database error is passed on, never treated as approval
+  refused = await accessHandlers(db(null, { message: "boom" }), { factorId: F2 }, "me", kit, null, at).handlers.me_mfa_authorize_add().catch((e: InputError) => e) as InputError;
+  assertEquals(refused instanceof InputError, false);
+  // approved: the caller's own id from the session and the code's expiry, never values from the request
+  calls.length = 0;
+  assertEquals(await accessHandlers(db(true), { factorId: F2, userId: "someone-else" }, "me", kit, null, at).handlers.me_mfa_authorize_add(), { factorId: F2 });
+  assertEquals(calls, [["zella_authorize_admin_mfa_add", { p_user_id: "me", p_factor_id: F2, p_expires_at: "2026-12-04T12:00:00.000Z" }]]);
 });
 
 Deno.test("me_mfa_added records only a verified authenticator that is really the caller's", async () => {

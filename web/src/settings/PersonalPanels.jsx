@@ -234,6 +234,7 @@ function MfaCard({ required: requiredByPage = false }) {
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState(null);
   const [removeCode, setRemoveCode] = useState("");
+  const [existingCode, setExistingCode] = useState("");
   const step = async (fn) => {
     setBusy(true);
     setError("");
@@ -261,8 +262,20 @@ function MfaCard({ required: requiredByPage = false }) {
             </Banner>
           )}
           {required && <p className="zs-muted">Every Zella Voice admin needs two step sign in. To change phones, add the new authenticator first, then remove the old one.</p>}
-          {(!s.enrolled || (required && s.factors.length < 3)) && !setup && <button type="button" className="zs-btn primary" style={{ marginTop: 12 }} disabled={busy}
-            onClick={() => step(async () => setSetup(await startMfaEnrollment()))}>{s.enrolled ? "Add another authenticator app" : "Set up an authenticator app"}</button>}
+          {!setup && required && s.enrolled && s.factors.length < 3 && (
+            <div className="zs-grid">
+              <Field label="Code from your existing authenticator app">
+                <input inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={existingCode} onChange={(e) => setExistingCode(e.target.value)} />
+              </Field>
+            </div>
+          )}
+          {(!s.enrolled || (required && s.factors.length < 3)) && !setup && <button type="button" className="zs-btn primary" style={{ marginTop: 12 }}
+            disabled={busy || (s.enrolled && !/^\d{6}$/.test(existingCode.replace(/\s/g, "")))}
+            onClick={() => step(async () => {
+              const proof = s.enrolled ? existingCode : null;
+              setExistingCode("");
+              setSetup(await startMfaEnrollment(proof));
+            })}>{s.enrolled ? "Add another authenticator app" : "Set up an authenticator app"}</button>}
           {setup && (
             <div style={{ marginTop: 12 }}>
               <p className="zs-muted">Scan this with your authenticator app, or type the key in by hand. Then enter the six digit code it shows.</p>

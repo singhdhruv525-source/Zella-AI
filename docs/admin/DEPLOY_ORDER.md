@@ -124,15 +124,32 @@ makes waits: nobody approves their own request (R1).
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
+## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
+
+`sql/zella_calendar_link_guard.sql` stops signed in members from setting an appointment's calendar event id or
+changing its id or business, from the moment it is applied. It doesn't look at event ids already stored. Each step
+needs the owner's approval (`NN-4`):
+
+1. Read only, before applying: run `tests/calendar_link_guard/pre_apply_check.sql` on production. It returns three
+   counts and nothing else: appointments with an event id, those whose event id no finished calendar sync recorded,
+   and how many businesses they belong to. Zero means every stored link came from calendar sync. Above zero, a person
+   looks at those appointments (with the business, through the audited admin tools) before calendar sync is switched
+   on for them; the count alone is not proof of misuse. Nothing is changed by the check.
+2. Apply `sql/zella_calendar_link_guard.sql`. Verify: `select tgname from pg_trigger where tgname = 'zella_appointment_link_guard';`
+3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
+   changed since).
+
 ## Resolution notes left by earlier erasures (branch `claude/erased-notes-cleanup`, 4 Dec 2026)
 
 Built, not applied. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
 `DEC-1`). Owner approved building it on 4 Dec 2026.
 
-1. `sql/zella_erase_customer_resolution_note.sql` (PR #215): future erasures scrub `customer_requests.resolution_note`.
+1. `sql/zella_erase_customer_resolution_note.sql` (PR #215, merged; built, not applied): future erasures scrub
+   `customer_requests.resolution_note`.
 2. `sql/zella_erased_notes_cleanup.sql`: the owner only dry run and clean up for customers erased before step 1. It
    refuses to run until step 1 is applied (`VERSION_MISMATCH`); it works with or without
-   `sql/zella_customer_erasure_hold.sql` (PR #223). Applying it changes no data.
+   `sql/zella_customer_erasure_hold.sql` (PR #223, merged on 4 Dec 2026; built, not applied). Applying it changes no
+   data.
 3. A separate owner action, not a deploy: signed in as a Zella Voice owner, run
    `zella_admin_erased_notes_dry_run()`, take the backup of the affected column written in the file's header (it holds
    the notes, so it goes only to the owner's encrypted backup store), then run
@@ -148,7 +165,8 @@ Built, not applied. Each step needs the owner's approval on its own, with a back
 Rollback, newest first:
 
 1. `sql/rollback/zella_erased_notes_cleanup_rollback.sql` (drops the four functions only; cleared notes stay cleared).
-2. Only if `sql/zella_customer_erasure_hold.sql` (PR #223) is applied: `sql/rollback/zella_customer_erasure_hold_rollback.sql`
-   first. #215's rollback accepts only #215's version of `zella_erase_customer` and stops with `ROLLBACK_DRIFT`
-   (changing nothing) while #223 is on top of it. If #223 is not applied, skip this step.
+2. Only if `sql/zella_customer_erasure_hold.sql` (PR #223, merged on 4 Dec 2026) has been applied to production:
+   `sql/rollback/zella_customer_erasure_hold_rollback.sql` first. #215's rollback accepts only #215's version of
+   `zella_erase_customer` and stops with `ROLLBACK_DRIFT` (changing nothing) while #223 is on top of it. If #223's file
+   is not applied, skip this step.
 3. `sql/rollback/zella_erase_customer_resolution_note_rollback.sql` (#215), if needed.
