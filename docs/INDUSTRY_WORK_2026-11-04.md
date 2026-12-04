@@ -172,7 +172,7 @@ The owner journey (section 5) checks these for all 28. Industry specifics:
 | 2 | `sql/zella_staff_add_lead.sql` | 1 | Add lead through the lead pipeline | — | drop function |
 | 3 | `sql/zella_call_content_privacy.sql` | — | Transcripts and recordings closed on the table; `calls_view` by role | — | `grant select on public.calls to authenticated;` then recreate `calls_view` from `sql/baseline/06_views.sql` |
 | 4 | `sql/zella_capabilities.sql` | 1 | Capability defaults for 28 industries; `business_capabilities`; refusal of bookings, check-ins and waitlist; navigation includes capabilities | industries written | drop trigger `zella_capability_appointment`; restore `zella_set_attendance`, `zella_join_waitlist` and `zella_workspace_navigation` from `sql/baseline/05_functions_*.sql`; the table can stay |
-| 5 | `sql/zella_record_links_secrets.sql` | 4 | Links, private fields, capacity; replaces `zella_crm_write_record` and `zella_crm_clean_data`; patches `zella_save_record_type` | private values moved | see "rollback for private values" below, then restore the three functions from the baseline |
+| 5 | `sql/zella_record_links_secrets.sql` | 4 | Links, private fields, capacity; replaces `zella_crm_write_record` and `zella_crm_clean_data`; patches `zella_save_record_type` | private values moved | see "Industry rollback" below |
 | 6 | `sql/zella_money.sql` | 1, 4 | New tables and functions only | — | drop the functions; keep the tables if anything was recorded |
 | 7 | `sql/zella_presets_v2.sql` | 4, 5 | Presets for all 28 industries; upgrades every active business | presets changed, titles renamed, businesses checked, types added or upgraded, private values moved | restore `industry_crm_presets` from the backup; switch off the new types; added fields can stay (fields can't be removed once they may hold data) |
 | 8 | `sql/zella_automation_presets_v2.sql` | 7 | 15 starter automations (tasks only) | — | `delete from industry_automation_presets where name in (...)` (names in the file) |
@@ -193,19 +193,17 @@ Staging (`tests/staging/run.sh`) applies all 15 in order, twice. It checks that 
 
 The launch workflow test (`tests/workflows/salon_launch.mjs`) passes 48/48 on the result.
 
-**Tested rollback (5 Nov).** `sql/rollback/industry_2026_11_04_rollback.sql` undoes all ten in one transaction.
-- It is generated from a staging before/after pair and tested by `tests/staging/run.sh`.
-- It returns schema and every row to the pre-deploy state.
-- After customers have used the new features, it keeps what they recorded: private values go back into records, and money and capability choices stay in renamed tables.
-- It refuses to run without the backups above.
-- The per-file rollback notes in the table remain as a guide.
+<!-- coderabbit-ai-generated:v1 -->
 
-**Rollback for private values (manual, if needed).** This puts the values back into record data before going back:
-```sql
-update crm_records r set data = r.data || s.v
-  from (select record_id, jsonb_object_agg(field_key, value) v from crm_record_secrets group by record_id) s
- where s.record_id = r.id;
-```
+<!-- coderabbit-ai-generated-section:v1:3e57470a49b72809b837fc61ff01ed4110ac5ec9cedfff5f489eff70c09ef117 -->
+
+**Industry rollback.** `sql/rollback/industry_2026_11_04_rollback.sql` runs as one transaction and requires the pre-deploy backups. It is generated from a staging before/after pair and exercised by `tests/staging/run.sh`.
+
+The rollback restores the previous public schema and ordinary data. Private values stay in `zella_industry_rollback.crm_record_secrets`, including values moved during deployment or saved later. The app cannot read them during rollback. Money and capability choices stay in renamed tables.
+
+Use the group rollback for private values. See [Rollback files](../sql/rollback/README.md) for recovery guidance.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **After applying:**
 1. Deploy the web app the usual way. It's safe to ship before or after the migrations: pages that need them say so or stay hidden. No edge function changes are needed.

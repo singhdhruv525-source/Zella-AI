@@ -152,8 +152,16 @@ happens or none of it does (`tests/rollback_runner/run.sh` checks every file has
   2. Note any later edits.
   3. Restore only if those edits can be lost or re-entered, then re-apply them after the restore.
   4. Leave a business whose later changes must be kept unrestored, and agree the next step with its owner.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5df4c043eca78679d9cd8e777bf2952eaaac7c3bf79f47c8ef6a5d2b8ab28919 -->
+
 - `zella_batch3_pagination_rollback.sql`: roll the web app back first (the Batch 3 screens call these functions).
 - `industry_2026_11_04_rollback.sql`: needs the pre-deploy backups (see above).
+
+Private record values are retained in `zella_industry_rollback.crm_record_secrets` when the industry rollback runs. Record and business deletions still cascade to the archive. The app cannot read the archive, and redeploying does not import it. After redeploy, have a database operator review record and field references and reconcile archived versions with any current values before importing into the protected table. Keep the archive out of API schemas and exports.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Run a rollback in one of two ways:
 

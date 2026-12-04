@@ -1,14 +1,14 @@
 -- ---------- data (hand-written; included at the top of industry_2026_11_04_rollback.sql) ----------
 -- Puts data back the way it was before the ten industry migrations of 4 Nov 2026, without losing anything recorded
 -- since:
---   * private values (access codes, member IDs ...) go back into their records' data, as they were before;
+--   * private values (access codes, member IDs ...) are kept in a database-only archive, outside record data;
 --   * industry presets and every business's record types come back from the backups taken before deploying
 --     (backup_20261104_presets, backup_20261104_types; see docs/INDUSTRY_WORK_2026-11-04.md section 4). The rollback
 --     refuses to run without them;
 --   * record types added by the deploy are removed when they hold no records; with records they stay;
 --   * capability defaults, the staff transcript opt-in and the new starter automations are removed;
---   * the new tables (capability choices, private values, money) are dropped when empty, otherwise kept under
---     "<name>_rolled_back_20261104" so nothing recorded is lost. Private values are emptied once copied back.
+--   * the other new tables (capability choices, money) are dropped when empty, otherwise kept under
+--     "<name>_rolled_back_20261104" so nothing recorded is lost.
 -- Audit log rows written since are kept.
 
 do $$ begin
@@ -22,31 +22,29 @@ create or replace function pg_temp.zella_rb_retire_table(p_table text) returns v
 declare v_has boolean;
 begin
   if to_regclass('public.' || p_table) is null then return; end if;
+  if p_table = 'crm_record_secrets' then
+    lock table public.crm_record_secrets in access exclusive mode;
+  end if;
   execute format('select exists (select 1 from public.%I)', p_table) into v_has;
-  if v_has then execute format('alter table public.%I rename to %I', p_table, p_table || '_rolled_back_20261104');
+  if v_has and p_table = 'crm_record_secrets' then
+    -- Keep the archive outside public: the business export discovers public tables by business_id.
+    create schema if not exists zella_industry_rollback;
+    revoke all on schema zella_industry_rollback from public, anon, authenticated, service_role;
+    create table if not exists zella_industry_rollback.crm_record_secrets (
+      like public.crm_record_secrets including defaults,
+      foreign key (record_id) references public.crm_records(id) on delete cascade,
+      foreign key (business_id) references public.businesses(id) on delete cascade
+    );
+    alter table zella_industry_rollback.crm_record_secrets enable row level security;
+    revoke all on zella_industry_rollback.crm_record_secrets from public, anon, authenticated, service_role;
+    -- Append so a later rollback preserves both generations, even for the same record and field.
+    insert into zella_industry_rollback.crm_record_secrets
+      (record_id, business_id, field_key, value, updated_by, updated_at)
+      select record_id, business_id, field_key, value, updated_by, updated_at from public.crm_record_secrets;
+    drop table public.crm_record_secrets;
+  elsif v_has then execute format('alter table public.%I rename to %I', p_table, p_table || '_rolled_back_20261104');
   else execute format('drop table public.%I cascade', p_table); end if;
 end $f$;
-
--- 1. Copy only missing keys in object data, for the same business. Existing keys (including
--- nulls and values of a different type) win; non-object data and conflicting secrets stay archived.
-do $$ begin
-  if to_regclass('public.crm_record_secrets') is not null then
-    lock table public.crm_record_secrets, public.crm_records in share row exclusive mode;
-    with copied as (
-      update public.crm_records r set data = r.data || s.v
-      from (select s.record_id, s.business_id, jsonb_object_agg(s.field_key, s.value) v
-        from public.crm_record_secrets s join public.crm_records r
-          on r.id = s.record_id and r.business_id = s.business_id
-        where jsonb_typeof(r.data) = 'object' and not r.data ? s.field_key
-        group by s.record_id, s.business_id) s
-      where r.id = s.record_id and r.business_id = s.business_id
-      returning r.id, r.business_id, s.v
-    )
-    delete from public.crm_record_secrets s using copied c
-      where s.record_id = c.id and s.business_id = c.business_id
-        and c.v ? s.field_key and c.v -> s.field_key = to_jsonb(s.value);
-  end if;
-end $$;
 
 -- 2. the 15 starter automations added by zella_automation_presets_v2.sql (and copies installed but never run).
 --    Runs before the presets are restored: zella_industry_key_for() reads the presets, so this must see the

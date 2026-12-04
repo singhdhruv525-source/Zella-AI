@@ -202,12 +202,18 @@ connected yet". **Deploy the web app after the database and functions.**
 - Postgres 17 itself.
 - Browser checks of every industry's screens. Industry screens were swept earlier; new screens were checked for salon, cleaning and e-commerce.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:495f2a71143973760120a14e23774c78cf1e9cbdeb4b2bb5d2c49d881d14be80 -->
+
 **Rollback tests: which writes survive**
-- **Exact rollback** (no use after deploy): schema and every row return to the pre-deploy snapshot. Functions, grants, policies, triggers, views, tables, columns and data were all compared.
+- **Rollback without new writes:** the previous public schema and ordinary data are restored. Private values moved during deployment stay outside record JSON.
 - **Rollback after use** (the old schema comes back, new data is retained):
-  - an access code saved after deploy goes back into the record's data;
+  - protected values, including access codes saved after deploy, stay in the database-only archive;
   - an invoice and a capability choice stay in `*_rolled_back_20261104` tables;
   - an Outlook calendar connection, with its Vault key, stays in `calendar_connections_outlook_rolled_back_20261104`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Files:**
   - the bucket and every stored object are kept;
   - the file list table is renamed, not dropped, when it has rows;

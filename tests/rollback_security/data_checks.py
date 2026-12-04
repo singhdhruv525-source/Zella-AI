@@ -10,16 +10,53 @@ def run(sql):
     r=subprocess.run(P+['-d','zrbdata'],input=sql,text=True,capture_output=True)
     if r.returncode: raise AssertionError(r.stderr)
 part=(ROOT/'sql/rollback/industry_data_part.sql').read_text()
-run('''create table crm_records(id int, business_id int, data jsonb);
-create table crm_record_secrets(record_id int,business_id int,field_key text,value text);
+retire=part[part.index('create or replace function pg_temp.zella_rb_retire_table'):part.index('-- 2. the 15 starter')]
+secrets_ddl='''create table crm_record_secrets(
+  record_id int references crm_records, business_id int references businesses,
+  field_key text, value text, updated_by uuid, updated_at timestamptz default now()
+);
+grant select on crm_record_secrets to service_role;
+'''
+archive='''select pg_temp.zella_rb_retire_table('crm_record_secrets');'''
+run('''begin;
+create table crm_records(id int primary key, business_id int, data jsonb);
+create table businesses(id int primary key);
+insert into businesses values (1);
 insert into crm_records values (1,1,'{"existing":42}'),(2,1,'[]');
-insert into crm_record_secrets values (1,1,'new','secret'),(1,1,'existing','different'),(1,2,'foreign','secret'),(2,1,'array','secret'),(99,1,'orphan','secret');
-'''+part[part.index('-- 1. private') if '-- 1. private' in part else part.index('-- 1. Copy'):part.index('-- 2. the 15 starter')]+'''
+grant select on crm_records to authenticated;
+'''+retire+secrets_ddl+'''
+insert into crm_record_secrets(record_id,business_id,field_key,value)
+values (1,1,'new','secret'),(1,1,'existing','different'),(2,1,'array','secret');
+'''+archive+'''
+set local role authenticated;
 do $$ begin
- assert (select data='{"existing":42,"new":"secret"}'::jsonb from crm_records where id=1);
+ assert (select data='{"existing":42}'::jsonb from crm_records where id=1);
  assert (select data='[]'::jsonb from crm_records where id=2);
- assert (select count(*)=4 from crm_record_secrets);
-end $$;''')
+ begin
+   perform value from zella_industry_rollback.crm_record_secrets;
+   raise exception 'authenticated can read the archive';
+ exception when insufficient_privilege then null;
+ end;
+end $$;
+reset role;
+'''+secrets_ddl+'''
+insert into crm_record_secrets(record_id,business_id,field_key,value) values (1,1,'new','later secret');
+'''+archive+'''
+do $$ begin
+ assert to_regclass('public.crm_record_secrets') is null;
+ assert (select array_agg(value order by value)=array['different','later secret','secret','secret']
+           from zella_industry_rollback.crm_record_secrets);
+ assert not has_schema_privilege('anon','zella_industry_rollback','usage');
+ assert not has_schema_privilege('service_role','zella_industry_rollback','usage');
+ assert not has_table_privilege('service_role','zella_industry_rollback.crm_record_secrets','select');
+end $$;
+savepoint test_cascade;
+delete from crm_records where id=2;
+do $$ begin
+ assert not exists (select from zella_industry_rollback.crm_record_secrets where record_id=2);
+end $$;
+rollback to savepoint test_cascade;
+commit;''')
 # Restore deleted presets and types with newly introduced NOT NULL defaults.
 tables=(ROOT/'sql/baseline/01_tables.sql').read_text()
 def ddl(name):
@@ -55,8 +92,9 @@ do $$ begin
  assert (select t.id <> b.id and t.singular=b.singular from crm_record_types t join backup_20261104_types b using(business_id,key) where t.key='collision');
 end $$;''')
 run('''create table industry_automation_presets(industry_key text,name text,description text,trigger_type text,trigger_config jsonb);
-create table businesses(id int, industry_key text);
-insert into businesses values (1,'legal'),(2,'dental');
+alter table businesses add industry_key text;
+update businesses set industry_key='legal' where id=1;
+insert into businesses values (2,'dental');
 create function zella_industry_key_for(int) returns text language sql as $$ select industry_key from businesses where id=$1 $$;
 create table automations(id int,business_id int default 1,name text,description text default 'Starter',trigger_type text,trigger_config jsonb,created_by uuid,status text default 'active',actions jsonb default '[]',conditions jsonb default '{}');
 create table industry_automation_runs(automation_id int);

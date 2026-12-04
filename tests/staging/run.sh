@@ -31,7 +31,7 @@ $PSQL -d zstg -f "$HERE/seed.sql" > "$OUT/seed.log" 2>&1 || { echo "seed failed"
 pass "staging built: production schema, production reference data, synthetic businesses ($(grep -o 'staging seed.*' "$OUT/seed.log"))"
 
 # 2. before
-# a frozen copy is "before"; the rollback must bring the database back to exactly this
+# A frozen copy is "before"; public state must match except for the protected values.
 psql -h $H -p $PT -U postgres -qX -c "drop database if exists zstg_before" -c "create database zstg_before template zstg" > /dev/null 2>&1
 $PSQL -d zstg_before -f "$HERE/snapshot.sql" > "$OUT/before.json"
 $PSQL -d zstg -c "create table public.backup_20261104_presets as select * from public.industry_crm_presets;
@@ -65,9 +65,35 @@ psql -h $H -p $PT -U postgres -qX -c "drop database if exists zstg_rb" -c "creat
 out=$($PSQL -d zstg_rb -f "$REPO/sql/rollback/industry_2026_11_04_rollback.sql" 2>&1) || fail "rollback: $(echo "$out" | grep -m2 ERROR)"
 $PSQL -d zstg_rb -c "drop table public.backup_20261104_presets, public.backup_20261104_types, public.backup_20261104_records" > /dev/null
 $PSQL -d zstg_rb -f "$HERE/snapshot.sql" > "$OUT/rolled_back.json"
-python3 -I - "$OUT/before.json" "$OUT/rolled_back.json" <<'EOF' && pass "rollback returns schema and data exactly to before (functions, grants, policies, triggers, views, tables, columns, every row)" || fail "rollback differs from before (see above)"
+# Compare every archived row with the active table before rollback, and reconstruct only for the fingerprint.
+hash_secrets="select md5(coalesce(string_agg(to_jsonb(s)::text, '|' order by record_id, field_key), '')) from"
+expected=$($PSQL -d zstg -c "$hash_secrets public.crm_record_secrets s") || fail "read deployed secrets fingerprint"
+archive_exists=$($PSQL -d zstg_rb -c "select to_regclass('zella_industry_rollback.crm_record_secrets') is not null")
+record_hash=''
+if [ "$archive_exists" = t ]; then
+  archived=$($PSQL -d zstg_rb -c "$hash_secrets zella_industry_rollback.crm_record_secrets s")
+  record_hash=$($PSQL -d zstg_rb -c "select md5(coalesce(string_agg(x, '|' order by x), '')) from (
+    select (jsonb_set(to_jsonb(r) - 'updated_at', '{data}', r.data || coalesce((
+      select jsonb_object_agg(s.field_key, s.value) from zella_industry_rollback.crm_record_secrets s
+      where s.record_id = r.id and s.business_id = r.business_id), '{}')))::text x from public.crm_records r
+    ) q") || fail "reconstruct record fingerprint"
+  absent=$($PSQL -d zstg_rb -c "select not exists (
+    select from zella_industry_rollback.crm_record_secrets s join public.crm_records r
+    on s.record_id = r.id and s.business_id = r.business_id where r.data ? s.field_key
+  )")
+  [ "$absent" = t ] || fail "archived field is still in record JSON"
+elif [ "$archive_exists" = f ]; then
+  archived=d41d8cd98f00b204e9800998ecf8427e
+else
+  fail "check whether the archive exists"
+  archived=''
+fi
+[ "$expected" = "$archived" ] && pass "all protected rows archived unchanged" || fail "archive differs from deployed secrets"
+python3 -I - "$OUT/before.json" "$OUT/rolled_back.json" "$record_hash" <<'EOF' && pass "rollback restores public schema and data, with protected values still outside record JSON" || fail "rollback differs from before (see above)"
 import json, sys
-a, b = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+a, b = (json.load(open(path)) for path in sys.argv[1:3])
+if sys.argv[3]:
+    b["data"]["crm_records"] = sys.argv[3]
 bad = []
 for part in ("schema", "data"):
     for k in sorted(set(a[part]) | set(b[part])):
@@ -87,12 +113,31 @@ select public.zella_calendar_connect_provider(md5('stg-s-plumbing')::uuid, 'outl
 SQL
 ) || fail "using the new features: $(echo "$out" | grep -m1 ERROR)"
 out=$($PSQL -d zstg_used -f "$REPO/sql/rollback/industry_2026_11_04_rollback.sql" 2>&1) || fail "rollback after use: $(echo "$out" | grep -m1 ERROR)"
-r=$($PSQL -d zstg_used -c "select (select data ->> 'access' from public.crm_records where business_id = md5('stg-s-plumbing')::uuid and type_key = 'properties' and title = 'Property 1')
+r=$($PSQL -d zstg_used -c "select (select not (r.data ? 'access') and exists (
+    select from zella_industry_rollback.crm_record_secrets s
+    where s.record_id = r.id and s.business_id = r.business_id and s.field_key = 'access' and s.value = 'New code 9876')
+  from public.crm_records r where business_id = md5('stg-s-plumbing')::uuid and type_key = 'properties' and title = 'Property 1')
   || '|' || (select count(*) from public.customer_charges_rolled_back_20261104) || '|' || (select count(*) from public.business_capabilities_rolled_back_20261104)
   || '|' || (to_regclass('public.crm_record_secrets') is null)
   || '|' || (select count(*) from public.calendar_connections_outlook_rolled_back_20261104) || '|' || (select count(*) from vault.secrets where name = 'zella_cal_outlook_' || md5('stg-s-plumbing')::uuid)
   || '|' || (select pg_get_constraintdef(oid) from pg_constraint where conname = 'calendar_connections_provider_check')")
-[ "$r" = "New code 9876|1|1|true|1|1|CHECK ((provider = 'google'::text))" ] && pass "rollback after use keeps what customers recorded: the new access code back in the record, invoice, capability choice and Outlook calendar connection (with its key) kept" || fail "rollback after use: $r"
+[ "$r" = "true|1|1|true|1|1|CHECK ((provider = 'google'::text))" ] && pass "rollback after use keeps what customers recorded: the new access code in the private archive, invoice, capability choice and Outlook calendar connection (with its key) kept" || fail "rollback after use: $r"
+
+out=$($PSQL -d zstg_used 2>&1 <<'SQL'
+set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', md5('stg-s-plumbing-viewer')::uuid, 'role', 'authenticated', 'aal', 'aal1')::text, false);
+do $$ begin
+  assert (select not (data ? 'access') from public.crm_records
+    where business_id = md5('stg-s-plumbing')::uuid and type_key = 'properties' and title = 'Property 1'),
+    'viewer must still see the record without the code';
+  begin
+    perform value from zella_industry_rollback.crm_record_secrets;
+    raise exception 'viewer can read the archive';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+SQL
+) && pass "viewer can read ordinary record data but cannot read archived values" || fail "viewer access after rollback: $(echo "$out" | grep -m1 ERROR)"
 
 # rollback without backups is refused
 out=$($PSQL -d zstg_before -f "$REPO/sql/rollback/industry_2026_11_04_rollback.sql" 2>&1) && fail "rollback ran without backups" || { echo "$out" | grep -q ROLLBACK_NEEDS_BACKUPS && pass "rollback refuses to run without the pre-deploy backups" || fail "rollback without backups: $(echo "$out" | grep -m1 ERROR)"; }
