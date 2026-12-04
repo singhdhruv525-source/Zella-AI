@@ -18,7 +18,7 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
 
 | Choice | What happens at each renewal | Where they can pay |
 |---|---|---|
-| **Auto-debit on** (default) | the saved card is charged automatically on the renewal date; the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
+| **Auto-debit on** (default) | a payment on the saved card is attempted automatically after the plan renews (Stripe can take about an hour, so no charge date or time is promised); the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
 | **Auto-debit off** | an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
 
 - The switch is in **Settings › Billing › Payment method**; only the owner (or a billing admin) can change it, and the
@@ -40,8 +40,8 @@ can turn it off in Settings › Billing › Emails).
 | # | Email | When it is sent | Main content | M/O |
 |---|---|---|---|---|
 | A1 | Welcome — payment received | first invoice paid | plan, amount, period, invoice PDF, what happens next | M |
-| A2 | Trial started | card saved, trial begins | trial end date, amount and date of the first charge, how to cancel | M |
-| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "we will charge card ending 4242 $X on <date>"; **payment needed**: no working card → "add a card" link | M |
+| A2 | Trial started | card saved, trial begins | trial end date, amount of the first charge (a payment is attempted after the trial ends; no charge date is promised), how to cancel | M |
+| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "your trial ends on <date and time>. After that we'll try to charge card ending 4242 $X" (the trial end is exact; Stripe attempts the payment after it, so no charge time is promised and a payment that fails is never called charged); **payment needed**: no working card → "add a card" link | M |
 | A4 | Trial converted — paid | first charge after the trial succeeds | same as the Paid email (C3) | M |
 | A5 | Trial ended without payment | trial end with no working card | service paused, "add a card to continue" | M |
 | A6 | Setup fee charged | the setup fee is paid (with the first invoice or later for a trial business) | amount, what it covers, receipt | M |
@@ -50,7 +50,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| B1 | Your plan renews on <date> | scheduled by our worker from the subscription's period end: 3 days before each renewal; **yearly plans also 7 days before** | plan, period, estimated amount (plan + expected pay-as-you-go), and **one of three**: auto-debit on → "we will charge card ending 4242, nothing to do"; auto-debit off → "your invoice will be due on <date>, pay by the link or in the app"; payment needed (auto-debit on but no card or last charge failed) → "pay now / update card" | M |
+| B1 | Your plan renews on <date> | scheduled by our worker from the subscription's period end: 3 days before each renewal; **yearly plans also 7 days before** | plan, period, estimated amount (plan + expected pay-as-you-go), and **one of three**: auto-debit on → "after that we'll try to charge card ending 4242, nothing to do"; auto-debit off → "your invoice will be due on <date>, pay by the link or in the app"; payment needed (auto-debit on but no card or last charge failed) → "pay now / update card" | M |
 | B2 | Card expiring soon (held pending owner decision: rewrite without card expiry, rely on Stripe's own expiring card email, or remove) | Pending: the card's expiry is not stored (R59) | Pending | M, unless disabled because the owner chose Stripe's own expiring card email |
 | B3 | No card on file | auto-debit is on and the saved card was removed or is unusable | "add a card before <next renewal>" | M |
 | B4 | Price change notice | 30 days before a plan's price changes for this business | old and new price, from which renewal, how to change plan or cancel | M |
@@ -60,7 +60,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card a payment will be attempted on (no charge date or time is promised: Stripe can attempt it as soon as the invoice is issued); auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
@@ -100,7 +100,7 @@ can turn it off in Settings › Billing › Emails).
 |---|---|---|---|---|
 | F1 | 80% of minutes used | allowance reaches 80% | used / included, days left, options (pack, upgrade, pay-as-you-go) | O |
 | F2 | Minutes used up | allowance reaches 100% | what happens now (pay-as-you-go rate or packs), monthly spending limit | M |
-| F3 | Pack purchased | pack paid | receipt (C2) + new balance | M |
+| F3 | Pack purchased | pack paid | receipt (C2: pack, amount, card, the purchase date on the business's clock) + new balance | M |
 | F4 | Auto-reload charged | auto-reload succeeds | receipt (C2), monthly cap and how much is left | M |
 | F5 | Auto-reload failed | auto-reload charge fails | reason, "update card" link, what happens to calls | M |
 | F6 | Spending limit reached | the monthly limit stops new pay-as-you-go | limit, how to raise it | M |

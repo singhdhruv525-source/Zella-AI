@@ -7,6 +7,7 @@
 import { businessState, setupDone, formatDate, formatDateTime, stageLabel } from "./ownerFormat.js";
 import { resumeStep } from "./wizardProgress.js";
 import { humanize } from "./copy/labels.js";
+import { formatInstant, viewerZone, zoneDay } from "./lib/time.js";
 
 export const STAGE_OPTIONS = [
   ["draft", "Draft"],
@@ -160,8 +161,8 @@ export function shortDate(value, now = new Date()) {
   if (!value) return "";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
-  const opts = d.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" };
-  return d.toLocaleDateString(undefined, opts);
+  const zone = viewerZone();   // the platform admin: the person's own zone (AA23)
+  return formatInstant(d, zone, { style: zoneDay(d, zone).slice(0, 4) === zoneDay(now, zone).slice(0, 4) ? "monthDay" : "date" });
 }
 
 // The Stage cell: a one word badge, with what comes next on a quiet line below ("Draft", "Next: Hours and services").

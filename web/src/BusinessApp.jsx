@@ -1,4 +1,6 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
+import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
@@ -117,6 +119,7 @@ function Blocked({ workspace, onSignOut, signOutError }) {
  * failed checks show an unavailable or stale-count notice with a retry action.
  */
 function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackName, onSignOut, signOutError, onReload, base = "/app", navPreview, invites }) {
+  useZones();   // times on screen follow the profile's zone once it loads (AA23)
   const path = usePath();
   const route = readPage(path, base);
   const page = route.key;
@@ -171,11 +174,19 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   useEffect(() => {
     if (navPreview) return undefined;
     let live = true;
+    // an earlier account's zone (module state survives signing out) is dropped: the device's until this profile loads,
+    // also when the profile can't be read. The reset counts as a change, so the revision is taken after it; a zone
+    // saved while this request is out (Settings > Your time zone) is newer and the answer doesn't replace it
+    setViewerZone(null);
+    const asked = viewerRevision();
     supabase.rpc("zella_my_profile").then(({ data }) => {
       if (live && data) setMyName([data.first_name, data.last_name].filter(Boolean).join(" "));
+      if (live && data) applyProfileZone(asked, data.display_timezone);   // display only: "your time" beside business times (AA23)
     });
     return () => { live = false; };
   }, [navPreview]);
+  // settings, billing and history show this business's clock, labelled (AA23, F14)
+  useEffect(() => { setScreenZone(workspace.timezone); return () => setScreenZone(null); }, [workspace.timezone]);
   const agent = receptionistState(workspace);
   const isOwner = workspace.role === "owner";
   const maintenance = maintenanceText(usePlatformInfo());
@@ -512,7 +523,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
             <div className="ba-banner" role="status" data-attention={attentionState.status}>
               <span>
                 {attentionState.status === "stale"
-                  ? <>Couldn&apos;t refresh the callers waiting for a person. Showing the last count{attentionState.checkedAt ? ` from ${attentionState.checkedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}.</>
+                  ? <>Couldn&apos;t refresh the callers waiting for a person. Showing the last count{attentionState.checkedAt ? ` from ${formatInstant(attentionState.checkedAt, workspace.timezone, { style: "time", label: true })}` : ""}.</>
                   : <>Couldn&apos;t check whether any callers are waiting for a person.</>}
               </span>
               <button type="button" className="ba-btn sm" onClick={countAttention}>Try again</button>

@@ -4,6 +4,7 @@ import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { formatTime } from "./businessTime";
 import { Empty, Notice, PageHead, Segment, explain, useLoad } from "./BusinessShared";
 import { FloorPlan, autoPlace } from "./FloorPlan";
+import { wallClock } from "./lib/time";
 
 /* Tables: the live seating board for businesses with "Tables and seating" on (sql/zella_tables.sql).
    Everything here comes from the database's own engine: zella_table_board for what each table is doing now and
@@ -49,7 +50,7 @@ function instantAt(date, hhmm, tz) {
   };
   return new Date(guess.getTime() - offset(new Date(guess.getTime() - offset(guess))));   // twice, so daylight-saving days are right
 }
-const clock = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+const clock = (hhmm) => wallClock(hhmm);
 const minutesSince = (iso) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
 
 async function servicesFor(workspace, date) {
@@ -217,7 +218,8 @@ export function TablesPage({ workspace, refreshKey, onNotice, onBook }) {
             <aside className="tb-side">
               {current && (
                 <TablePanel t={current} tz={tz} today={data.today} canEdit={canEdit} working={working}
-                  reservations={(data.reservations ?? []).filter((r) => r.tables.includes(current.name) && !["completed", "no_show"].includes(r.status))}
+                  // the day's list, plus a booking just past midnight that makes this table Reserved now (after_midnight)
+                  reservations={[...(data.reservations ?? []), ...(data.after_midnight ?? [])].filter((r) => r.tables.includes(current.name) && !["completed", "no_show"].includes(r.status))}
                   onClose={() => setSelected(null)}
                   onSeat={(id) => act("seat", { appointment_id: id }, "Seated.")}
                   onWalkIn={() => setModal({ kind: "walk_in", tableId: current.id })}

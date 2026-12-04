@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Pill, personName } from "./BusinessUI";
 import { Empty, Notice, friendly, loadPeople, orThrow, useLoad } from "./BusinessShared";
 import { formatDay } from "./businessTime";
+import { zoneDay } from "./lib/time";
 
 // Customer data requests: a customer asks to see, correct, stop the use of, or
 // erase their information (sql/zella_data_rights.sql). Managers log them; an
@@ -84,7 +85,7 @@ function RequestRow({ request, person, workspace, onDone, onNotice, onOpenPerson
     setBusy(false);
     if (error) return setProblem(say(error));
     if (request.kind === "export") {
-      download(`customer-data-${(who || "customer").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`, data);
+      download(`customer-data-${(who || "customer").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${zoneDay(new Date(), workspace.timezone)}.json`, data);
       onNotice?.("The file is downloaded. Send it to the customer securely, then delete your copy.");
     } else {
       onNotice?.(request.kind === "erase" ? `${who}'s information was erased.` : "Marked as done.");
