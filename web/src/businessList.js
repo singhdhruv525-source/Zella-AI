@@ -5,8 +5,9 @@
 // action"; then, and only then, the page falls back to dashboard_data (one unpaged list, filtered here, with no plans,
 // problems or last calls). Any other error is shown as an error, never as a shorter list.
 import { businessState, setupDone, formatDate, formatDateTime, stageLabel } from "./ownerFormat.js";
-import { resumeStep } from "./wizardProgress.js";
+import { WIZARD_STEPS, resumeStep, savedResume } from "./wizardProgress.js";
 import { humanize } from "./copy/labels.js";
+import { TIERS, tierLabel } from "./lib/tiers.js";
 
 export const STAGE_OPTIONS = [
   ["draft", "Draft"],
@@ -18,7 +19,7 @@ export const STAGE_OPTIONS = [
   ["suspended", "Suspended"],
   ["cancelled", "Canceled"],
 ];
-export const PLAN_OPTIONS = [["pro", "Pro"], ["base", "Base"], ["none", "Without a plan"]];
+export const PLAN_OPTIONS = [...TIERS, ["none", "No plan"]];
 export const SORT_OPTIONS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name, A to Z"], ["problems", "Most problems"]];
 export const PAGE_SIZE = 25;
 export const EMPTY_FILTERS = { industryId: "", stage: "", plan: "", problem: false, sort: "newest" };
@@ -39,6 +40,10 @@ export function listRequest(search, f, page) {
   return out;
 }
 
+// A server without zella_admin_businesses_page (sql/zella_admin_businesses_page.sql not applied yet): PostgREST answers
+// PGRST202. rpc() (admin/adminOps.jsx) rewords the message but keeps the code; a raw error keeps the message.
+export const functionMissing = (error) => error?.code === "PGRST202" || /could not find the function/i.test(String(error?.message ?? ""));
+
 // The old deployed function refuses an action it doesn't know with 400 {error: "Unknown action"} and no code.
 export const isUnknownAction = (error) => error?.status === 400 && error?.message === "Unknown action";
 
@@ -46,7 +51,7 @@ export const isUnknownAction = (error) => error?.status === 400 && error?.messag
 export function readList(data) {
   // industries is always sent (an empty list is a real answer); a missing one is unreadable, never "no industries".
   if (!data || !Array.isArray(data.rows) || typeof data.total !== "number" || !Array.isArray(data.industries)) {
-    throw new Error("The server's answer couldn't be read. Try again.");
+    throw new Error("Businesses didn't load. Try again.");
   }
   return {
     mode: "server",
@@ -63,7 +68,7 @@ export function readList(data) {
 // Plans, problems and last calls are unknown (undefined), so they read "Not available", never "none".
 export function legacyList(data, search, f, page) {
   // as with readList, a missing industry list is unreadable, never "no industries"
-  if (!data || !Array.isArray(data.businesses) || !Array.isArray(data.industries)) throw new Error("The server's answer couldn't be read. Try again.");
+  if (!data || !Array.isArray(data.businesses) || !Array.isArray(data.industries)) throw new Error("Businesses didn't load. Try again.");
   const industries = data.industries;
   const nameOf = new Map(industries.map((i) => [i.id, i.name]));
   const all = data.businesses.map((b) => {
@@ -105,13 +110,12 @@ export function legacyList(data, search, f, page) {
   };
 }
 
-const TIER = { base: "Base", pro: "Pro" };
 
-// "Pro, v2" or "No plan saved". undefined means the plan couldn't be looked up.
+// "Pro, v2" or "No plan". undefined means the plan couldn't be looked up.
 export function planLabel(plan) {
   if (plan === undefined) return "Not available";
-  if (!plan) return "No plan saved";
-  const tier = TIER[plan.tier] ?? humanize(plan.tier);
+  if (!plan) return "No plan";
+  const tier = tierLabel(plan.tier) || humanize(plan.tier);
   return plan.version ? `${tier}, v${plan.version}` : tier;
 }
 
@@ -160,16 +164,43 @@ export function shortDate(value, now = new Date()) {
   return d.toLocaleDateString(undefined, opts);
 }
 
-// The Stage cell: a one word badge, with what comes next on a quiet line below ("Draft", "Next: Hours and services").
-export function stageCell(b) {
-  const state = businessState(b);
+// A page's rows with each draft's answer from zella_admin_setup_resume (answers: an array of { id, ... }).
+export function withResume(rows, answers) {
+  const byId = new Map((Array.isArray(answers) ? answers : []).map((a) => [a.id, a]));
+  return rows.map((r) => (byId.has(r.id) ? { ...r, resume: byId.get(r.id) } : r));
+}
+
+// Rows of a page with the drafts asked for (ids) marked "loading" or "failed" while their resume read runs or after it
+// failed; a row that already has an answer keeps it.
+export function markResume(rows, ids, state) {
+  const asked = new Set(ids);
+  return rows.map((r) => (asked.has(r.id) && (r.resume === undefined || typeof r.resume === "string") ? { ...r, resume: state } : r));
+}
+
+// A draft's next step in words, the same on the Setups page and the Overview: from zella_admin_setup_resume through
+// savedResume (owner decision 4 Dec 2026), the step the wizard opens. resume: the answer; "loading" while it runs;
+// "failed" when it couldn't be read (said, never guessed, UX-1); null when it wasn't asked (the status ladder's guess).
+export function nextStepNote(status, resume = null) {
   const words = (t) => String(t ?? "").replace(/ & /g, " and ");
+  if (resume === "loading") return "Next step: checking…";
+  if (resume === "failed") return "Next step not available. Open setup to see it.";
+  const next = resume && typeof resume === "object"
+    ? WIZARD_STEPS.find((s) => s.key === savedResume(WIZARD_STEPS, { status: resume.status ?? status, savedSteps: resume.savedSteps,
+        savedFrom: resume.savedFrom, pending: resume.liveSyncPending, planSaved: resume.planSaved }))
+    : resumeStep(status);
+  return `Next: ${words(next?.label)}`;
+}
+
+// The Stage cell: a one word badge, with what comes next on a quiet line below ("Draft", "Next: Hours and services").
+// resume: as nextStepNote takes it.
+export function stageCell(b, resume = null) {
+  const state = businessState(b);
   if (state.key === "cancelled" || state.key === "suspended") return { label: state.label, tone: state.tone, note: "" };
   const draft = state.key === "draft";
   const label = draft ? "Draft" : stageLabel(b.onboarding_status);
   const tone = draft ? "warning" : state.tone;
   if (state.cancelling) return { label, tone: "warning", note: `Cancels ${formatDate(b.cancel_at)}` };
-  return { label, tone, note: draft ? `Next: ${words(resumeStep(b.onboarding_status)?.label)}` : "" };
+  return { label, tone, note: draft ? nextStepNote(b.onboarding_status, resume) : "" };
 }
 
 // The Plan cell: "Pro, v2" with the billing interval, or a neutral "No plan" badge. The subscription badge shows only
@@ -210,4 +241,76 @@ export function rowActions(row, canManage) {
   const finished = row.setupDone ?? setupDone(row.onboarding_status);
   const setup = canManage && row.stage !== "cancelled" ? (finished ? "Edit setup" : "Continue setup") : null;
   return { main: setup && !finished ? "setup" : "view", setup };
+}
+
+const countOk = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const n = (v) => v.toLocaleString("en-US");
+
+// The Businesses page's summary line from real counts: "16 businesses, 12 live." A count that wasn't read is left out
+// (never shown as 0); with no total there is no sentence.
+export function listSummary(stats) {
+  if (!countOk(stats?.totalBusinesses)) return "";
+  const total = `${n(stats.totalBusinesses)} ${stats.totalBusinesses === 1 ? "business" : "businesses"}`;
+  return countOk(stats.live) ? `${total}, ${n(stats.live)} live.` : `${total}.`;
+}
+
+// The page's own Needs you chips: what waits for a person here, each with the filter that shows it (null: no filter
+// exists for it, so the chip only says the count). A count of 0 or one that wasn't read shows no chip.
+export function pageNeeds(stats) {
+  const rows = [
+    { kind: "problems", label: "With a problem", count: stats?.withProblems, filter: { problem: true, sort: "problems" } },
+    { kind: "drafts", label: "Drafts to finish", count: stats?.drafts, filter: { stage: "draft" } },
+    { kind: "invitations", label: "Owner invitations waiting", count: stats?.pendingInvitations, filter: null },
+  ];
+  return rows.filter((r) => countOk(r.count) && r.count > 0);
+}
+
+// Each chip's state for the page: pressed when its filter is on (undefined for a chip with no filter), and what
+// pressing it sets next: the filter, or clearing it when it is already on.
+export function pageNeedsChips(rows, filters) {
+  return rows.map((r) => {
+    if (!r.filter) return { ...r, pressed: undefined, next: null };
+    const on = r.kind === "problems" ? Boolean(filters?.problem) : filters?.stage === r.filter.stage;
+    return { ...r, pressed: on, next: on ? (r.kind === "problems" ? { problem: false } : { stage: "" }) : r.filter };
+  });
+}
+
+// What Needs you says when one of its counts wasn't read (an older server, or problems unavailable): never that
+// nothing is waiting (UX-1). null when all three counts are there.
+export function pageNeedsStatus(stats) {
+  const all = ["withProblems", "drafts", "pendingInvitations"].every((k) => countOk(stats?.[k]));
+  return all ? null : "Some counts aren't available right now.";
+}
+
+// The desk's stage chips (owner decision 1 Dec 2026, "Desk with preview"): each with its count from the list's stats
+// and the filter it sets. A count that wasn't read is null (shown as no number, never 0).
+export function stageChips(stats) {
+  const c = (k) => (countOk(stats?.[k]) ? stats[k] : null);
+  return [
+    { key: "all", label: "All", count: c("totalBusinesses"), filter: { stage: "", problem: false } },
+    { key: "draft", label: "Setting up", count: c("drafts"), filter: { stage: "draft", problem: false } },
+    { key: "complete", label: "Ready to go live", count: c("complete"), filter: { stage: "complete", problem: false } },
+    { key: "live", label: "Live", count: c("live"), filter: { stage: "live", problem: false } },
+    { key: "need", label: "Need you", count: c("withProblems"), filter: { stage: "", problem: true } },
+  ];
+}
+
+// Which stage chip is on for these filters; null when another stage is chosen in More filters (suspended and so on).
+export function chosenStage(f) {
+  if (f?.problem) return f.stage ? null : "need";
+  if (!f?.stage) return "all";
+  return ["draft", "complete", "live"].includes(f.stage) ? f.stage : null;
+}
+
+// The desk's note when a stage chip's count wasn't read (an older server): each chip then shows no number, and this
+// says why (UX-1). null when every chip has its count.
+export function stageChipsNote(stats) {
+  return stageChips(stats).every((c) => c.count !== null) ? null : "Some counts aren't available right now.";
+}
+
+// A draft's resume answer from a read of a list of drafts (read: { key, byId, failed } for the ids it asked, as
+// "id,id"): "loading" until the read for this list answers; "failed" when it failed or answered without this draft.
+export function resumeFor(read, idsKey, id) {
+  if (!read || read.key !== idsKey) return "loading";
+  return read.byId?.[id] ?? "failed";
 }

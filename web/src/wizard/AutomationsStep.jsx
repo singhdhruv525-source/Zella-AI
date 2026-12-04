@@ -44,8 +44,8 @@ function AutomationSwitchesStep({ value, onChange, terminology, industryName, ru
       <Section
         title="Automations"
         description={industryName
-          ? `Switched on for you, the usual ones for ${industryName}. Turn any on or off. You can fine tune each one later.`
-          : "Turn each automation on or off. You can fine tune each one later."}
+          ? `The usual ones for ${industryName} are switched on. Turn any on or off, and fine tune each one below.`
+          : "Turn each automation on or off, and fine tune each one below."}
         aside={
           <div className="wiz-switch-all">
             <button type="button" className="wiz-link" onClick={() => setAll(true)}>Turn all on</button>
@@ -83,7 +83,7 @@ function AutomationSwitchesStep({ value, onChange, terminology, industryName, ru
         {madeFor.length > 0 && (
           <>
             <h4 className="wiz-group-title">Made for {industryName || "this business"}</h4>
-            <p className="wiz-hint">These follow your {industryName ? industryName.toLowerCase() : "industry"} records and customers, such as a status change or a service coming due.</p>
+            <p className="wiz-hint">These follow this business's {industryName ? industryName.toLowerCase() : "industry"} records and customers, such as a status change or a service coming due.</p>
             <div className="wiz-automation-list">{madeFor.map(ruleCard)}</div>
           </>
         )}
@@ -140,7 +140,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     },
     {
       type: "appointment_confirmation",
-      title: "Confirmation & check in",
+      title: "Confirmation and check in",
       description: `Ask customers to confirm their ${appt}.`,
       body: (
         <label className="wiz-inline">
@@ -150,8 +150,8 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     },
     {
       type: "no_show_follow_up",
-      title: "no show follow up",
-      description: `Reach out when someone misses their ${appt} and offer to rebook.`,
+      title: "No show follow up",
+      description: `Contact customers who miss their ${appt} and offer to rebook.`,
       body: (
         <label className="wiz-inline">
           After <AutoSelect item={value.no_show_follow_up} onSet={(k, v) => setSetting("no_show_follow_up", k, v)} setting="minutes_after" options={[[10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]]} /> by
@@ -162,7 +162,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     {
       type: "missed_call_follow_up",
       title: "Missed call recovery",
-      description: "Call back anyone whose call was missed.",
+      description: "Call back callers who didn't get through, unless the call was already handled or the business's contact rules say no.",
       body: (
         <>
           <label className="wiz-inline">
@@ -221,7 +221,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     {
       type: "lead_reactivation",
       title: "Win back quiet customers",
-      description: "Reach out to people you haven't heard from in a while.",
+      description: "Message customers you haven't heard from in a while. Only those who agreed to marketing messages get one.",
       body: (
         <label className="wiz-inline">
           After <AutoSelect item={value.lead_reactivation} onSet={(k, v) => setSetting("lead_reactivation", k, v)} setting="days_inactive" options={[[14, "2 weeks"], [30, "30 days"], [60, "60 days"], [90, "90 days"]]} /> without contact, by <AutoSelect item={value.lead_reactivation} onSet={(k, v) => setSetting("lead_reactivation", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
@@ -258,7 +258,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
         </div>
       )}
       <div className="wiz-note">
-        Automations are saved as <strong>paused</strong> and start running through n8n only when this business
+        Automations are saved as <strong>paused</strong> and start running only when this business
         goes live. Wording uses this business's terms ({appts}).
       </div>
       <div className="wiz-automation-list">

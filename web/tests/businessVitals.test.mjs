@@ -12,7 +12,7 @@ test("owner: the active owner member first, then the invitation, then none", () 
 });
 
 test("plan, number and calls never show a made-up value", () => {
-  assert.equal(planTile({}).value, "Not sent");
+  assert.equal(planTile({}).value, "Not available");
   assert.equal(planTile({ plan: { available: false } }).value, "Not available");
   assert.equal(planTile({ plan: { available: true, plan: null } }).value, "No plan");
   assert.deepEqual(planTile({ plan: { available: true, plan: { tier: "growth", billing_interval: "monthly", version: 3 } } }), { label: "Plan", value: "Growth", note: "Monthly, version 3" });

@@ -1,0 +1,101 @@
+#!/bin/bash
+# Plan limits read from each business's own saved plan, with or without a subscription, and never "unlimited"
+# (sql/zella_plan_limits_closed.sql; SEC-9, BIL-8, TEN-7):
+#   team seats (invitations), phone numbers (activation and moving a number to another business) and languages (which
+#   ones, not only how many). A business with no saved plan has no plan-based seat or number limit (BIL-8) and is held
+#   to English and Spanish (E2); zella_plan_limit_state says so (no_plan, limit null).
+# Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZT_DB:-zella_plansbe}
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1"; }
+e() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+F="$REPO/sql/zella_plan_limits_closed.sql"; RB="$REPO/sql/rollback/zella_plan_limits_closed_rollback.sql"
+SIGS="'public.zella_entitlement_allows(uuid,text,numeric)','public.zella_phone_capacity_trg()','public.zella_language_plan_info(uuid)','public.zella_language_allowance(uuid)','public.zella_business_language_plan(uuid)'"
+fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) || ':' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_phone_capacity_trg') || ':' || (to_regprocedure('public.zella_plan_limit_state(uuid)') is not null) from unnest(array[$SIGS]) s"; }
+ORIG=$(fp)
+
+# apply, again, roll back (exactly what was there), again, apply again
+"${P[@]}" -f "$F" > /dev/null && [ "$(fp)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+NEW=$(fp)
+"${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"
+"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the five functions and the trigger exactly, and drops the new read" || bad "rollback: $(fp)"
+"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
+[ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_plan_limits_closed'")" = 0 ] && ok "rollback clears its archive rows" || bad "archive left"
+"${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
+
+# businesses (fake): A plan of its own (2 seats, 1 number, Spanish only), NO subscription; B no plan, no subscription;
+# C plan of its own (5 seats, 2 numbers, English and Spanish), no subscription; D a shared plan subscription (2 languages)
+mk() { q "insert into public.businesses (name, onboarding_status) values ('$1', 'active') returning id" | head -1; }
+BA=$(mk 'Limits Alpha'); BB=$(mk 'Limits Beta'); BC=$(mk 'Limits Gamma'); BD=$(mk 'Limits Delta'); BX=$(mk 'Limits Echo')
+plan() { q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash)
+            values ('$1', 1, 'base', 'monthly', 100, 10, 10, 10, $2, $3, 1, array[$4], 'limits-key-$1', 'h')" > /dev/null; }
+plan "$BA" 2 1 "'es'"; plan "$BC" 5 2 "'en','es'"
+SH=$(q "insert into public.plans (name, slug, limits) values ('Limits shared', 'limits-shared', '{\"languages\": \"2\", \"team_members\": 3}') returning id" | head -1)
+SHB=$(q "insert into public.plans (name, slug, limits) values ('Limits shared bad', 'limits-shared-bad', '{\"languages\": \"lots\"}') returning id" | head -1)
+q "insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end) values ('$BD', '$SH', 'active', now() - interval '1 day', now() + interval '29 days'),
+   ('$BX', '$SHB', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+[ "$(q "select count(*) from public.subscriptions where business_id in ('$BA','$BB','$BC')")" = 0 ] && ok "A, B and C have no subscription" || bad "setup"
+U=c7000000-0000-0000-0000-00000000000
+q "insert into auth.users (id, email) select ('${U}' || g)::uuid, 'member' || g || '@limits.test' from generate_series(1, 8) g" > /dev/null
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}1','owner','active'),
+   ('$BC','${U}2','owner','active'), ('$BC','${U}3','staff','active'), ('$BC','${U}4','staff','active'), ('$BC','${U}5','staff','active')" > /dev/null
+inv() { e "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$1', '$3@limits.test', 'Fake Person', '${U}1', '$2') returning 'ok'"; }
+
+# ---- team seats
+[ "$(inv "$BA" staff s1)" = ok ] && ok "seats: A (2 seats, 1 member) may invite one more, without a subscription" || bad "A first invite: $(inv "$BA" staff s1b)"
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}6','staff','active')" > /dev/null
+[ "$(inv "$BA" staff s2)" = TEAM_LIMIT_REACHED ] && ok "seats: A at 2 of 2 is refused with no subscription (was allowed before: fail open)" || bad "A over seats: $(inv "$BA" staff s2)"
+[ "$(inv "$BA" owner s3)" = ok ] && ok "seats: an owner invitation is never counted (unchanged)" || bad "owner invite"
+[ "$(inv "$BB" staff s4)" = ok ] && ok "seats: B with no saved plan can still add a seat (BIL-8: no plan-based limit)" || bad "B no plan: $(inv "$BB" staff s4)"
+[ "$(inv "$BC" staff s5)" = ok ] && ok "cross-tenant: C (5 seats, 4 members) isn't counted with A's members" || bad "C invite: $(inv "$BC" staff s5)"
+[ "$(inv "$BD" staff s6)" = ok ] && ok "seats: a shared plan subscription keeps its shared plan's limit" || bad "D invite: $(inv "$BD" staff s6)"
+[ "$(inv "$BX" staff s7)" = ok ] && ok "seats: a shared plan without a seats value sets no limit (as before)" || bad "X invite: $(inv "$BX" staff s7)"
+
+# ---- phone numbers
+num() { e "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning 'ok'"; }
+[ "$(num "$BA" +15555550101 active)" = ok ] && ok "numbers: A's first active number" || bad "A first number: $(num "$BA" +15555550191 active)"
+[ "$(num "$BA" +15555550102 active)" = PHONE_NUMBER_LIMIT_REACHED ] && ok "numbers: A's second active number is refused with no subscription" || bad "A second number: $(num "$BA" +15555550102 active)"
+[ "$(num "$BA" +15555550103 paused)" = ok ] && ok "numbers: a paused number isn't counted" || bad "inactive number"
+[ "$(e "update public.business_phone_numbers set status = 'active' where e164 = '+15555550103' returning 'ok'")" = PHONE_NUMBER_LIMIT_REACHED ] && ok "numbers: activating it is refused" || bad "activate over limit"
+[ "$(num "$BB" +15555550104 active)" = ok ] && ok "numbers: B with no saved plan can still add a number (BIL-8)" || bad "B number: $(num "$BB" +15555550104 active)"
+[ "$(num "$BC" +15555550105 active)" = ok ] && [ "$(num "$BC" +15555550106 active)" = ok ] && ok "numbers: C has two of its own" || bad "C numbers"
+[ "$(e "update public.business_phone_numbers set business_id = '$BC' where e164 = '+15555550101' returning 'ok'")" = PHONE_NUMBER_LIMIT_REACHED ] \
+  && ok "cross-tenant: moving A's active number to C (at its limit) is refused (was a bypass)" || bad "move number: $(e "update public.business_phone_numbers set business_id = '$BC' where e164 = '+15555550101' returning 'ok'")"
+[ "$(q "select business_id from public.business_phone_numbers where e164 = '+15555550101'")" = "$BA" ] && ok "the refused move changed nothing" || bad "move changed"
+[ "$(e "update public.business_phone_numbers set label = 'Front desk' where e164 = '+15555550101' returning 'ok'")" = ok ] && ok "numbers: editing a label is never refused" || bad "label edit"
+
+# ---- languages: which ones, not only how many
+ref() { q "select coalesce(public.zella_language_plan_refusal('$1', '$2', $3), 'ok')"; }
+[ "$(ref "$BA" es "'{}'")" = ok ] && [ "$(ref "$BA" en-US "'{}'")" = PLAN_LANGUAGES ] && ok "languages: A (Spanish only, no subscription) may use Spanish, not English" || bad "A languages: $(ref "$BA" en-US "'{}'")"
+[ "$(ref "$BC" en-US "'{es}'")" = ok ] && [ "$(ref "$BC" hi "'{}'")" = PLAN_LANGUAGES ] && ok "languages: C (English and Spanish) can't use Hindi, though it is one language" || bad "C hindi: $(ref "$BC" hi "'{}'")"
+[ "$(ref "$BB" es "'{en-US}'")" = ok ] && [ "$(ref "$BB" fr "'{}'")" = PLAN_LANGUAGES ] && ok "languages: B (no plan) is held to English and Spanish (E2), never any language" || bad "B languages: $(ref "$BB" fr "'{}'")"
+[ "$(ref "$BD" en-US "'{es}'")" = ok ] && [ "$(ref "$BD" hi "'{}'")" = PLAN_LANGUAGES ] && ok "languages: a shared plan allowing 2 still means English and Spanish only" || bad "D hindi: $(ref "$BD" hi "'{}'")"
+[ "$(ref "$BX" es "'{}'")" = PLAN_LANGUAGES ] && [ "$(ref "$BX" en-US "'{}'")" = ok ] && ok "languages: a shared plan with an unreadable value is English only (fails closed)" || bad "X bad value: $(ref "$BX" es "'{}'")"
+[ "$(q "select public.zella_language_allowance('$BA')")/$(q "select public.zella_language_allowance('$BB')")/$(q "select public.zella_language_allowance('$BC')")" = 1/2/2 ] \
+  && ok "allowance without a subscription: A 1, B 2 (E2), C 2 (never null, which meant unlimited)" || bad "allowance: $(q "select public.zella_language_allowance('$BA')")/$(q "select public.zella_language_allowance('$BB')")"
+q "insert into public.business_languages (business_id, primary_language, extra_languages) values ('$BA', 'es', '{en-US}'), ('$BC', 'en-US', '{hi,es}')" > /dev/null
+[ "$(q "select public.zella_business_language_plan('$BA') ->> 'languages'")" = '["Spanish"]' ] && ok "at call time A speaks only the plan's Spanish (English stored earlier is dropped)" || bad "A call languages: $(q "select public.zella_business_language_plan('$BA')")"
+[ "$(q "select public.zella_business_language_plan('$BC') ->> 'languages'")" = '["English (US)", "Spanish"]' ] && ok "at call time C drops Hindi, keeps Spanish" || bad "C call languages: $(q "select public.zella_business_language_plan('$BC') ->> 'languages'")"
+[ "$("${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}2','role','authenticated')::text, true); set local role authenticated; select public.zella_language_allowance('$BA'); commit;" 2>&1 | grep -c NOT_ALLOWED)" = 1 ] \
+  && ok "cross-tenant: C's owner can't read A's allowance (NOT_ALLOWED, unchanged)" || bad "allowance cross-tenant"
+
+# ---- what is enforced, visible to screens (never a number that isn't enforced)
+st() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','$1','role','authenticated')::text, true); set local role authenticated; select public.zella_plan_limit_state('$2'); commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep . | head -1; }
+SA=$(st "${U}1" "$BA"); SB=$(q "select public.zella_plan_limit_state('$BB')" 2>&1 | head -1)
+[ "$(echo "$SA" | jq -c '[.status, .plan_version, .team_seats.limit, .phone_numbers.limit, .languages.allowed]')" = '["plan",1,2,1,["es"]]' ] && ok "limit state: A shows its own plan's limits" || bad "A state: $SA"
+SB=$(st "${U}1" "$BB" 2>/dev/null); [ "$SB" = NOT_ALLOWED ] && ok "cross-tenant: A's owner can't read B's limit state" || bad "B state cross-tenant: $SB"
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BB','${U}7','owner','active')" > /dev/null
+SB=$(st "${U}7" "$BB")
+[ "$(echo "$SB" | jq -c '[.status, .team_seats.limit, .phone_numbers.limit, .languages.limit, .languages.allowed]')" = '["no_plan",null,null,2,["en","es"]]' ] && ok "limit state: B says no_plan with limit null (no number shown), languages English and Spanish" || bad "B state: $SB"
+[ "$(st "${U}8" "$BA")" = NOT_ALLOWED ] && ok "limit state: a signed in stranger is refused" || bad "stranger state"
+
+# ---- drift
+q "create or replace function public.zella_phone_capacity_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
+[ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+echo "$fails failed"; [ $fails -eq 0 ]

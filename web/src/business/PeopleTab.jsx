@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import ActionDialog from "./ActionDialog";
 import { resendAt } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
 export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
@@ -41,7 +41,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         // from the status this page showed and when it was read: the server refuses a change made from a stale page
         run: call("member_set_status", { userId: m.user_id, status: m.status === "active" ? "suspended" : "active", expected: m.status, seenAt: data.readAt }), onDone: done("Member access updated.") }
     : { title: "Reset this member's two step sign in?", body: "Their authenticator is removed and they set a new one up at their next sign in. Do this only after the identity check (call back the business's number on record).",
-        button: "Reset two step", danger: true, reason: { min: 10, max: 300 }, needsCheck: true,
+        button: "Reset two step sign in", danger: true, reason: { min: 10, max: 300 }, needsCheck: true,
         run: (reason) => callOwnerFunction("member_mfa_reset", { businessId, userId: m.user_id, reason, identityChecked: true }),
         onDone: async (r) => { setChecked(false); await done("Two step sign in reset.")(r); } };
   const [checked, setChecked] = useState(false);
@@ -56,12 +56,12 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         </div>
       )}
       {d && (
-        <ActionDialog title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
+        <ActionConfirm title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
           onRun={d.run} onDone={d.onDone} onClose={() => { setDialog(null); setChecked(false); }}>
           {d.needsCheck && (
             <label className="bd-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> I checked who is asking, as the identity check says</label>
           )}
-        </ActionDialog>
+        </ActionConfirm>
       )}
       <Card title="Members" description="People with access to this business's workspace.">
         {data.members.length ? (
@@ -85,7 +85,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                         {["active", "suspended"].includes(m.status) && (
                           <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog(memberDialog(m, "status"))}>{m.status === "active" ? "Deactivate" : "Reactivate"}</button>
                         )}
-                        {m.two_step === true && <button type="button" className="owner-secondary-button op-small" onClick={() => { setChecked(false); setDialog(memberDialog(m, "mfa")); }}>Reset two step</button>}
+                        {m.two_step === true && <button type="button" className="owner-secondary-button op-small" onClick={() => { setChecked(false); setDialog(memberDialog(m, "mfa")); }}>Reset two step sign in</button>}
                       </td>
                     )}
                   </tr>
@@ -130,7 +130,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     </td>
                     <td>{formatDateTime(i.invited_at)}</td>
                     <td>{formatDate(i.expires_at)}</td>
-                    <td className="op-muted">{i.last_error || "No problems"}</td>
+                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Resend invitation to try again." : "No problems"}</td>
                   </tr>
                 ))}
               </tbody>

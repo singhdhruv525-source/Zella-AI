@@ -40,6 +40,7 @@ Deno.serve(async (req: Request) => {
     canSend: resendKey.length > 0,
     appUrl: Deno.env.get("ZELLA_APP_URL") ?? null,
     supportEmail: await setting("support_email"),
+    legalAddress: await setting("legal_postal_address"),
   });
   console.log(JSON.stringify({ platform_emails: stats }));   // counts only, never addresses or content
   return json(stats);

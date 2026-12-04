@@ -1,10 +1,15 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { EmailField, PhoneField, TimeZoneSelect, UrlField } from "../formFields";
+import IndustryBadge from "../admin/spaces/IndustryBadge.jsx";
+import { identityOf } from "../admin/spaces/identity.js";
 import { Field, Section } from "./fields";
 import { COUNTRIES } from "./options";
 
 export function BusinessStep({ value, onChange, industries, isExisting, locked, showErrors }) {
+  const chosen = industries.find((i) => i.id === value.industryId) ?? null;
+  // how the business will show in the admin's lists: its initials in its industry's colors
+  const shownName = String(value.name ?? "").trim() || "New business";
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
 
   return (
@@ -12,7 +17,8 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
       <Section title="Business details" description="The basics Zella Voice uses across the CRM and the AI receptionist.">
         <div className="owner-form-grid">
           <Field label="Business name" required>
-            <input value={value.name} onChange={set("name")} placeholder="e.g. Sunshine Dental Clinic" />
+            <input value={value.name} onChange={set("name")} placeholder="For example, Sunshine Dental Clinic"
+              aria-invalid={showErrors && !value.name.trim()} aria-describedby={showErrors && !value.name.trim() ? "wiz-error" : undefined} />
           </Field>
           <Field label="Legal name" hint="If different from the business name">
             <input value={value.legalName} onChange={set("legalName")} />
@@ -20,16 +26,23 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
           <Field
             label="Industry"
             required
-            hint={isExisting && !locked ? "Changing the industry resets terminology and modules." : locked ? "Locked after setup is finished." : undefined}
+            hint={isExisting && !locked ? "Changing the industry resets the CRM words and modules." : locked ? "Can't be changed after setup is finished." : undefined}
           >
-            <select value={value.industryId} onChange={set("industryId")} disabled={locked}>
-              <option value="">{industries.length ? "Select industry" : "No industries available"}</option>
+            <select value={value.industryId} onChange={set("industryId")} disabled={locked}
+              aria-invalid={showErrors && !value.industryId} aria-describedby={showErrors && !value.industryId ? "wiz-error" : undefined}>
+              <option value="">{industries.length ? "Select an industry" : "No industries available"}</option>
               {industries.map((industry) => (
                 <option key={industry.id} value={industry.id}>{industry.name}</option>
               ))}
             </select>
+            {chosen && (
+              <span className="sp-wiz-industry">
+                <IndustryBadge identity={identityOf(chosen)} name={shownName} />
+                <span><b>{shownName}</b>, {chosen.name}</span>
+              </span>
+            )}
           </Field>
-          <Field label="Timezone" required bare>
+          <Field label="Time zone" required bare>
             <TimeZoneSelect label="Time zone" value={value.timezone} onChange={(timezone) => onChange({ ...value, timezone })} />
           </Field>
           <Field label="Business email" bare>
@@ -54,7 +67,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
           </Field>
           <Field label="City"><input value={value.city} onChange={set("city")} /></Field>
           <Field label="State"><input value={value.state} onChange={set("state")} /></Field>
-          <Field label="ZIP / postal code"><input value={value.postalCode} onChange={set("postalCode")} /></Field>
+          <Field label="ZIP code"><input value={value.postalCode} onChange={set("postalCode")} /></Field>
           <Field label="Country">
             <select value={value.country} onChange={set("country")}>
               {COUNTRIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}

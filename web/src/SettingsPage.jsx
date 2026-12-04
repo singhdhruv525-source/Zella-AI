@@ -54,18 +54,10 @@ function registry() {
       page("calling-usage", "Calling usage", () => <AdminCallingUsage />, "calling minutes usage ledger reconciliation threshold retry discrepancy"),
       page("config", "Billing configuration", (c) => <P.BillingConfig me={c.me} />, "stripe grace retry tax"),
     ] },
-    { key: "ai", label: "AI", icon: "ai", items: [
-      page("providers", "AI provider configuration", (c) => <P.AiProviders me={c.me} />, "model anthropic vapi health"),
-      page("configuration", "AI receptionist configuration", (c) => <P.AgentConfiguration onNavigate={c.onNavigate} />, "instructions defaults versions"),
-      page("testing", "AI testing and evaluation", () => <P.AiTesting />, "eval test accuracy"),
-      page("guardrails", "AI safety and guardrails", () => <P.AiGuardrails />, "safety handoff injection"),
-    ] },
-    { key: "voice", label: "Voice and numbers", icon: "voice", items: [
-      page("providers", "Telephony providers", () => <P.TelephonyProviders />, "telnyx twilio vapi"),
-      page("numbers", "Phone number management", (c) => <P.PhoneNumbers me={c.me} />, "assign reassign release"),
-      page("usage", "Voice usage", () => <P.VoiceUsage />, "minutes calls cost"),
-      page("costs", "Voice cost configuration", (c) => <P.VoiceCosts me={c.me} />, "pricing rate per minute"),
-      page("limits", "Usage limits", () => <P.UsageLimits />, "top up spending limit"),
+    // AI and phone (owner decision AP1): Settings keeps only the provider keys, shown as added or not added. Everything
+    // else moved to the AI and phone area (settings/moved.js sends the old addresses there).
+    { key: "ai", label: "AI and phone", icon: "ai", items: [
+      page("keys", "Provider keys", () => <P.ProviderKeys />, "vapi telnyx key secret voice phone ai"),
     ] },
     { key: "comms", label: "Texts and email", icon: "comms", items: [
       page("sms", "SMS configuration", (c) => <P.SmsConfig me={c.me} />, "text telnyx sender opt out"),
@@ -149,6 +141,6 @@ export default function SettingsPage({ section, sub, ...handlers }) {
   return (
     <SettingsWorkspace
       description={`Signed in as ${me.roleLabel}${me.mfa ? ", with two step sign in" : ""}`}
-      registry={REGISTRY} category={section} item={sub} base="/settings" go={navigate} Icon={Glyph} context={context} />
+      registry={REGISTRY} category={section} item={sub} base="/settings" go={navigate} Icon={Glyph} context={context} layout="tabs" />
   );
 }

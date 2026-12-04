@@ -1,0 +1,123 @@
+#!/bin/bash
+# The owner edits the price list (sql/zella_pricing_versions.sql; owner decision O5): a draft copied from the current
+# version, edits audited before and after, a review of every change and the businesses per plan, publish for new
+# businesses only (default) or move everyone with a 30 day notice record after the 12 month hold (records only), a
+# scheduled publish run by the offers job, rollback as a new forward publish, history, and roles.
+# Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4); nothing calls Stripe
+# and nothing is sent.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZT_DB:-zella_pobe}
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1"; }
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_offer_payment_confirm zella_plan_discount_rule zella_plan_catalog_lock zella_plans_offers_reads zella_discount_controls; do
+  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
+done
+F="$REPO/sql/zella_pricing_versions.sql"; RB="$REPO/sql/rollback/zella_pricing_versions_rollback.sql"
+snap() { q "select md5(string_agg(x, '|' order by x)) from (
+    select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+    union all select table_name || '.' || column_name from information_schema.columns where table_schema = 'public' and table_name like 'pric%'
+    union all select conname from pg_constraint where conrelid = 'public.pricing_catalog_versions'::regclass
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s"; }
+BEFORE=$(snap)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+AFTER=$(snap)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again with no change (DB-2)" || bad "second apply"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback restores both functions, the columns and the table exactly (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+[ "$(q "select status || ':' || is_current from public.pricing_catalog_versions where version = 'v11'")" = "published:true" ] && ok "v11 reads as the published, current version" || bad "v11 status"
+
+U=c9500000-0000-0000-0000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@ver.test',now()), ('${U}3','billing@ver.test',now()), ('${U}4','bizowner@ver.test',now()), ('${U}5','reader@ver.test',now())" > /dev/null
+q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}3','billing_admin'), ('${U}5','read_only_admin')" > /dev/null
+q "delete from public.platform_role_permissions where role in ('billing_admin','read_only_admin');
+   insert into public.platform_role_permissions (role, permission) values ('billing_admin','billing.view'), ('billing_admin','billing.manage'), ('read_only_admin','billing.view')" > /dev/null
+as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', '${AAL:-aal2}')::text, true);
+  set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+mk() { q "insert into public.businesses (name, onboarding_status) values ('$1', 'active') returning id" | head -1; }
+save() { as 3 "select public.zella_admin_plan_save('$1', '{\"tier\": \"$2\", \"billing_interval\": \"monthly\", \"languages\": [\"en\"], \"trial_enabled\": false}', '{}', 'ver-key-$1-$3') ->> 'result'"; }
+BA=$(mk 'Test Ver Alpha'); BB=$(mk 'Test Ver Beta'); BC=$(mk 'Test Ver Gamma')
+save "$BA" core 1 > /dev/null; save "$BB" nova 1 > /dev/null; save "$BC" core 1 > /dev/null
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}4','owner','active')" > /dev/null
+
+# ---- draft
+[ "$(as 3 "select public.zella_admin_pricing_draft_create(null)")" = OWNER_ONLY ] && ok "wrong role: a billing admin can't open a draft" || bad "billing draft"
+[ "$(AAL=aal1 as 1 "select public.zella_admin_pricing_draft_create(null)")" = MFA_REQUIRED ] && ok "the owner needs a two step sign in" || bad "mfa"
+[ "$(as 1 "select public.zella_admin_pricing_draft_create('Fake: spring prices') ->> 'version'")" = v12 ] && ok "the owner opens draft v12, copied from v11" || bad "draft create"
+[ "$(q "select (select count(*) from public.pricing_plan_limits where catalog_version = 'v12') = (select count(*) from public.pricing_plan_limits where catalog_version = 'v11')
+          and (select count(*) from public.pricing_addons where catalog_version = 'v12') = (select count(*) from public.pricing_addons where catalog_version = 'v11')")" = t ] \
+  && ok "every catalog row is copied" || bad "copy"
+[ "$(as 1 "select public.zella_admin_pricing_draft_create(null)")" = DRAFT_EXISTS ] && ok "one draft at a time" || bad "two drafts"
+[ "$(as 1 "select public.zella_admin_pricing_draft_save('v12', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 24900, \"limits\": {\"minutes\": 250}}}}') ->> 'changed'")" = 2 ] \
+  && ok "the owner changes Core's fee and minutes in the draft" || bad "draft save"
+[ "$(q "select old_data ->> 'plan_core.monthly_price_cents' || '>' || (new_data ->> 'plan_core.monthly_price_cents') || ',' || (old_data ->> 'plan_core.minutes') || '>' || (new_data ->> 'plan_core.minutes') || ':' || user_id
+          from public.audit_logs where action = 'pricing.draft_changed'")" = "23900>24900,200>250:${U}1" ] && ok "the edit is audited with the person, before and after" || bad "draft audit"
+[ "$(as 1 "select public.zella_admin_pricing_draft_save('v12', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": -1}}}')")" = INVALID_INPUT ] \
+  && [ "$(as 1 "select public.zella_admin_pricing_draft_save('v12', '{\"plans\": {\"plan_core\": {\"limits\": {\"not_a_limit\": 1}}}}')")" = INVALID_INPUT ] && ok "bad values and unknown limits are refused" || bad "draft input"
+[ "$(as 1 "select public.zella_admin_pricing_draft_save('v11', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 1}}}')")" = NOT_DRAFT ] && ok "a published version can't be edited" || bad "edit v11"
+[ "$(q "update public.pricing_plans set monthly_price_cents = 1 where catalog_version = 'v11'" 2>&1 | grep -o IMMUTABLE | head -1)" = IMMUTABLE ] && ok "v11's rows stay frozen even for the server" || bad "v11 frozen"
+[ "$(q "update public.business_plan_discounts set percent_bp = 1 where false" 2>&1; q "select 1")" = 1 ] && ok "(discounts keep their own guard)" || bad "discount guard"
+
+# ---- review
+RV=$(as 5 "select public.zella_admin_pricing_review('v12')")
+echo "$RV" | python3 -c "
+import json,sys; r=json.load(sys.stdin)
+ch={(c['plan_code'],c['field']):(c['old'],c['new']) for c in r['changes']}
+assert ch[('plan_core','monthly_price_cents')]==(23900,24900) and ch[('plan_core','minutes')]==(200,250) and len(ch)==2, ch
+assert r['businesses_by_plan']=={'core':2,'nova':1}, r['businesses_by_plan']
+assert all(v==0 for v in r['other_rows_changed'].values())
+" 2>/dev/null && ok "review: every change old to new, and the businesses on each plan" || bad "review: $RV"
+
+# ---- publish
+[ "$(as 1 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v11')")" = CONFIRM_MISMATCH ] && ok "publishing needs the version typed again (SEC-18)" || bad "confirm"
+[ "$(as 3 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v12')")" = OWNER_ONLY ] && ok "only the owner publishes" || bad "billing publish"
+[ "$(as 1 "select public.zella_admin_pricing_publish('v12', null, null, 'v12') ->> 'status'")" = published ] && ok "published for new businesses only (the default)" || bad "publish"
+[ "$(q "select string_agg(version || ':' || status, ',' order by version) from public.pricing_catalog_versions")" = "v11:superseded,v12:published" ] && ok "v11 superseded, v12 current" || bad "statuses"
+[ "$(q "select count(*) from public.price_change_notices")" = 0 ] && [ "$(q "select price_cents from public.business_plans where business_id = '$BA' order by version desc limit 1")" = 23900 ] \
+  && ok "existing businesses keep their price; no notice" || bad "new only kept"
+BN=$(mk 'Test Ver New'); save "$BN" core 1 > /dev/null
+[ "$(q "select price_cents || ':' || minutes || ':' || catalog_version from public.business_plans where business_id = '$BN'")" = "24900:250:v12" ] && ok "a new business gets the new price at once" || bad "new business price"
+[ "$(as 5 "select public.zella_admin_business_pricing_page('{\"search\": \"test ver alpha\"}') #> '{rows,0,differences}'")" = '["older_price_list", "price", "limits"]' ] \
+  && ok "the business on the old price shows as differing from the price list, with why" || bad "differs after publish"
+[ "$(q "select count(*) from public.audit_logs where action = 'pricing.version_published' and user_id = '${U}1' and new_data ->> 'current_version' = 'v12' and old_data ->> 'current_version' = 'v11'")" = 1 ] \
+  && ok "the publish is audited with the person, before and after" || bad "publish audit"
+
+# ---- move everyone, on a schedule
+as 1 "select public.zella_admin_pricing_draft_create(null)" > /dev/null
+as 1 "select public.zella_admin_pricing_draft_save('v13', '{\"plans\": {\"plan_nova\": {\"monthly_price_cents\": 51900}}}')" > /dev/null
+[ "$(as 1 "select public.zella_admin_pricing_publish('v13', 'move_all', now() + interval '2 days', 'v13') ->> 'status'")" = scheduled ] && ok "a publish can be scheduled" || bad "schedule"
+q "select public.zella_offers_tick('manual')" > /dev/null
+[ "$(q "select status from public.pricing_catalog_versions where version = 'v13'")" = scheduled ] && ok "not before its date" || bad "early publish"
+q "set zella.pricing_lifecycle = 'on'; update public.pricing_catalog_versions set scheduled_for = now() - interval '1 minute' where version = 'v13'" > /dev/null
+q "select public.zella_offers_tick('manual')" > /dev/null
+[ "$(q "select status from public.pricing_catalog_versions where version = 'v13'")" = published ] && ok "the offers job publishes it when due" || bad "due publish"
+NT=$(q "select tier || ':' || old_price_minor || '>' || new_price_minor || ':' || (effective_at >= notice_recorded_at + interval '30 days') || ':' || (hold_until > now() + interval '11 months') || ':' || status
+        from public.price_change_notices where business_id = '$BB'")
+[ "$NT" = "nova:49900>51900:true:true:scheduled" ] && ok "move everyone: a notice per business whose price changes, 30 days or more, after the 12 month hold" || bad "notice: $NT"
+[ "$(q "select count(*) from public.price_change_notices")" = 3 ] && [ "$(q "select count(*) from public.price_change_notices where business_id = '$BN'")" = 0 ] \
+  && ok "every business whose price differs from v13 gets one (the two Core businesses on v11 too); the one already on v13's price doesn't" || bad "notice count"
+[ "$(q "select price_cents from public.business_plans where business_id = '$BB' order by version desc limit 1")" = 49900 ] && ok "notices are records only: no plan is changed now and nothing is sent (NN-3)" || bad "moved now"
+
+# ---- roll back as a forward publish
+[ "$(as 1 "select public.zella_admin_pricing_restore('v12', 'v12') ->> 'notices_cancelled'")" = 3 ] && ok "restoring v12 cancels v13's scheduled notices" || bad "restore"
+[ "$(q "select string_agg(version || ':' || status || ':' || coalesce(based_on, '-'), ',' order by substr(version, 2)::int) from public.pricing_catalog_versions")" = "v11:superseded:-,v12:superseded:v11,v13:superseded:v12,v14:published:v12" ] \
+  && ok "a rollback is a new version (v14, from v12), published forward; history kept" || bad "restore versions: $(q "select string_agg(version || ':' || status || ':' || coalesce(based_on, '-'), ',' order by substr(version, 2)::int) from public.pricing_catalog_versions")"
+[ "$(q "select monthly_price_cents from public.pricing_plans where catalog_version = 'v14' and plan_code = 'plan_nova'")" = 49900 ] && ok "v14 has v12's prices" || bad "v14 prices"
+HS=$(as 5 "select public.zella_admin_pricing_history()")
+echo "$HS" | python3 -c "
+import json,sys; r=json.load(sys.stdin)['versions']
+assert [v['version'] for v in r]==['v14','v13','v12','v11'] and r[1]['scope']=='move_all' and r[1]['notices']['cancelled']==3 and r[0]['published_by']['email']=='owner@ver.test'
+" && ok "history: each version, who published it, its scope and notices" || bad "history: $HS"
+as 1 "select public.zella_admin_pricing_draft_create(null)" > /dev/null
+[ "$(as 1 "select public.zella_admin_pricing_draft_discard('v15') ->> 'discarded'")" = true ] && [ "$(q "select count(*) from public.pricing_plans where catalog_version = 'v15'")" = 0 ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'pricing.draft_discarded'")" = 1 ] && ok "a draft can be discarded (audited)" || bad "discard"
+[ "$(as 4 "select public.zella_admin_pricing_history()")" = NOT_ALLOWED ] && ok "a business owner can't read the price list history" || bad "member"
+
+out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses once versions or notices exist" || bad "rollback with data: $out"
+echo "$passes passed, $fails failed"
+[ "$fails" = 0 ]

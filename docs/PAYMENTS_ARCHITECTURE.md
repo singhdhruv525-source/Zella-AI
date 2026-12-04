@@ -504,6 +504,148 @@ exactly as previewed. A preview is valid for 15 minutes. Confirming later, or af
 Price, period or pending update), requires a fresh preview. `proration_date` is among the parameters a
 `pending_if_incomplete` update accepts; check it again against Stripe's pending-updates list when step 4 is built.
 
+### 6.6a Paid extra locations and numbers (AA24; built, switched off, `sql/zella_location_number_billing.sql`)
+
+The plan upgrade's pattern (§6.6), for a line of its own on the same subscription: "Extra location" ($39 a month, $20 on
+Custom) and "Extra number" ($15 a month; a location's own number is included). Prices come from the price list
+(`pricing_addon_plans`), integer cents. One Stripe Price per business, kind and amount (key
+`price:<kind>:<business>:<cents>`); one subscription item per Price, quantity = the business's active lines of it.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as Owner or partner (AA1)
+  actor BO as Business owner (TEN-9)
+  participant DB as Postgres
+  participant WK as billing-worker
+  participant ST as Stripe
+  A->>DB: approve (zella_location_request_decide · zella_extra_line_decide)
+  Note over DB: line "approved": waiting for payment, pay_by = +7 days · nothing created or counted · payments off: dry run
+  DB->>WK: outbox extra_price (once per Price) · extra_preview (items: quantity + 1, always_invoice, proration_date T)
+  WK->>ST: POST /v1/prices · POST /v1/invoices/create_preview
+  ST-->>DB: total → line "previewed" (15 minutes) · email E10
+  BO->>DB: zella_owner_extra_line_confirm (code verified session; the subscription still as previewed)
+  DB->>WK: outbox extra_update (key extra:<line>:<T>)
+  WK->>ST: POST /v1/subscriptions/:id (same items, always_invoice, proration_date T, pending_if_incomplete)
+  alt invoice.paid (subscription_update)
+    ST->>DB: total = preview, every line this line's Price of this business → "active" · location created · email E11
+  else payment failed / bank check not finished
+    ST->>DB: "payment_failed" PAYMENT_FAILED / PAYMENT_NEEDS_ACTION · nothing added · D1 / D2
+    BO->>DB: retry (POST /v1/invoices/:id/pay, key extra_pay:<line>:<n>) or cancel (POST /v1/invoices/:id/void)
+  else pending update dropped by Stripe
+    ST->>DB: PAYMENT_NOT_COMPLETED · a fresh amount may follow (zella_owner_extra_line_refresh)
+  end
+  Note over DB: pay_by passed: NOT_PAID, invoice voided, email E13 (zella_extra_line_expire_due, hourly)
+  Note over DB: paid after that: refunded (billing_refunds kind error, refund:<id>), item put back, urgent alert
+  BO->>DB: close the location / zella_extra_number_release → "ending" at the period end · quantity down, proration none · E12
+```
+
+**The owner's money rules of 3 Dec 2026 (R1 to R8, `sql/zella_extra_line_money_rules.sql` and
+`sql/zella_extra_number_capacity.sql`, built, not applied; `tests/extra_line_money_rules/run.sh` with the fake Stripe
+flow):**
+- R1 **One key per payment attempt.** Every start and every refresh of a line's Stripe side is a new attempt with its own
+  key `<line id>:<n>` (`attempt_key`, `attempt_no`) and no invoice bound yet. The update sends it as the subscription's
+  metadata `zella_extra_attempt`, so Stripe's invoice for it carries it (`parent.subscription_details.metadata`). The
+  grant, the failed payment handlers and the update's answer find the line by that key, never by the Price alone; only
+  the current key is granted. An earlier attempt's paid invoice is refunded (the current attempt is left as it is, and a
+  person checks the item at Stripe); an update invoice with no key is quarantined. Check that Stripe keeps `metadata` on
+  a `pending_if_incomplete` update when step 4 is built, as for `proration_date` above.
+- R2 **Cancel while the update is on its way** stays allowed. An invoice that arrives for a cancelled line (the update's
+  answer, or a failed payment event) is voided at once (`extra_void`, key `extra_void:<line>:<invoice>`); a payment for
+  it is refunded (`LATE_PAYMENT_REFUNDED`).
+- R3 **The confirm names the quote** the owner saw (`quote`, the preview's proration time, read as `quote_id`); another
+  quote is refused `QUOTE_CHANGED` and nothing is sent; the same quote again changes nothing.
+- R4 **Automatic payment off** (Stripe's `collection_method` is not `charge_automatically`, kept on the subscription by
+  `zella_stripe_on_customer_subscription_updated`): no quote is asked for. An approved line waits with reason
+  `AUTO_DEBIT_OFF`; refresh and confirm refuse `AUTO_DEBIT_OFF`. Unknown counts as on (Checkout always charges
+  automatically).
+- R5 **A void Stripe refuses** (`zella_stripe_failed_extra_void`): the line goes to `cancelled` with reason `VOID_FAILED`
+  and an urgent alert (`billing_extra_void_failed`) tells an admin to void the invoice by hand in Stripe. A payment that
+  still arrives is refunded.
+- R6 **Late payment:** the grant compares Stripe's `status_transitions.paid_at` with `pay_by`. On time: granted, even when
+  the event arrives after `pay_by`. Late: withdrawn `NOT_PAID` with E13 and refunded, as the hourly sweep does. No paid
+  time: quarantined.
+- R7 **Release during a scheduled downgrade:** the release also sends the schedule both phases again
+  (`extra_schedule`, key `extra_schedule:<line>:<change>`, `proration_behavior: none`) with the extras still active, so
+  the next phase can't bring the released one back. Both this and the downgrade itself build the phases with
+  `zella_extra_schedule_phases` (ARC-7). A refusal raises `billing_extra_schedule_failed`.
+- R8 **A paid extra number raises the number limit:** `zella_entitlement_allows(business, 'phone_numbers')` (the check of
+  `sql/zella_plan_limits_closed.sql`) adds the business's paid extra numbers in force (active, or ending before its end,
+  `zella_extra_numbers_paid`) to the plan's; `zella_plan_limit_state` shows the same sum.
+
+| Status | Shown to the owner as | Reason codes |
+|---|---|---|
+| `requested` | waiting for approval (numbers) | |
+| `approved`, `preparing`, `previewed`, `confirmed`, `payment_failed` | waiting for payment | `PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`, `PAYMENT_NOT_COMPLETED`, `STRIPE_REFUSED` |
+| `active` | on your plan | |
+| `ending` → `ended` | ends on the period end | |
+| `cancelling` → `cancelled` | canceled, nothing added | `CANCELLED_BY_OWNER`, `NOT_PAID`, `LATE_PAYMENT_REFUNDED`, `LOCATION_NOT_CREATED`, `VOID_FAILED` |
+| `dry_run`, `rejected` | not added | |
+
+Binding (§6.0a): the router `zella_stripe_grant_subscription_update` sends an update invoice with an extra Price of
+this business to `zella_stripe_grant_extra_line`, anything else to the plan change grant (unchanged). Monthly bills:
+`zella_stripe_bind_lines` accepts an extra Price of this business at its amount and never more units than lines sold
+and not ended (BIL-4). A downgrade schedule keeps the extra items in both phases. Failed monthly bills follow §6.3 for
+the whole account (BIL-6); a live call is never cut (BIL-5).
+
+**Admin and Payments reads (`sql/zella_billing_admin_reads.sql`).** `zella_admin_business_billing(business)` gives one
+business's plan, extra lines (kind, unit price, quantity, ending), monthly total, card and every paid extra request with
+its state (`requested` = waiting for the owner or the partner, `waiting_for_confirm` = the business owner,
+`waiting_for_payment`, `failed` + reason code, `added`, `expired` = not paid in 7 days, nothing added, `declined`,
+`cancelled`, `dry_run`) and `can_decide` (the owner or the partner, never on their own request).
+`zella_admin_billing_payments(business, state, limit, offset)` is the Payments list: invoices with their lines, plus
+`waiting_for_payment` and `expired_nothing_added`, newest first, at most 200 a page. `zella_owner_billing_card(business)`
+gives the business owner's card for the confirm card: "Visa ending 4242", or "No card on file" (brand and last 4 only).
+
+**Billing tab reads (`sql/zella_billing_tab_reads.sql`).** `zella_admin_business_billing(business, limit, offset)`,
+`zella_admin_billing_next_bill(business)` (and the billing-api action `next_bill_preview`: `POST /v1/invoices/create_preview`
+for our customer and subscription, key `next_bill:<subscription>:<minute>`, no money moves, never while `payments_live`
+is false; `lines_truncated` when Stripe's `lines.has_more` was true), `zella_admin_billing_payments(business, state, limit, offset)` with owed and in dispute totals and documents,
+`zella_admin_document_link(document, reason)`, `zella_admin_disputes(business, limit)`, `zella_admin_billing_timeline(business,
+limit, offset)`, `zella_billing_overview(business)` with packs, rollover and spend, `zella_admin_card_reminder(business,
+reason)` (queues the card email; reports "queued", never "sent") and the owner and partner only `zella_owner_billing_costs(business, periods)`.
+
+**The business owner's confirm screen (CRM, built on the screens only, `web/src/settings/BillingPanels.jsx`; look approved separately).** RPCs, all for the business owner
+only (`zella_onboarding_authorize`: active owner, two step sign in; confirm, retry, refresh and cancel need a code
+verified session): `zella_owner_extra_lines(business)` (read), `zella_owner_extra_line_confirm(business, line, quote)`,
+`zella_owner_extra_line_refresh(business, line)`, `zella_owner_extra_line_retry(business, line)`,
+`zella_owner_extra_line_cancel(business, line)`; numbers released with `zella_extra_number_release(line, reason)`.
+The read returns `{business_id, currency, time_zone, payments_live, plan_monthly_minor, extras_monthly_minor, items[]}`,
+each item `{line_id, kind, what, location_id, stage, status, reason_code, monthly_price_minor, amount_today_minor,
+quote_id, confirm_by, pay_by, ends_at, pay_url, can_confirm, can_refresh, can_retry, can_cancel, created_at}`, and the
+read also gives `auto_debit_on`. The screen passes the `quote_id` it showed back to confirm; `QUOTE_CHANGED` means
+another tab asked for a new amount (show the new one). `AUTO_DEBIT_OFF` (a reason code, and a refusal of refresh and
+confirm) is worded "Turn on automatic payment to add an extra." `VOID_FAILED` is worded like a cancel (nothing was
+added). The screen must show:
+1. what it is ("Extra location: Bayside", "Extra number for Main") and that a person at Zella Voice approved it;
+2. Stripe's exact amount charged today (`amount_today_minor`, "for the rest of this billing period"), then the monthly
+   price ("$39.00 a month on each bill") and the new monthly total (plan + extras + this line);
+3. "Nothing is charged until you confirm", the confirm-by time (`confirm_by`) on the business's clock with the zone named,
+   and the last day to pay (`pay_by`, 7 days);
+4. one primary action, Confirm (only when `can_confirm`), disabled while working (UX-4); "Get a new amount" when
+   `can_refresh`; Pay again when `can_retry`; Finish with your bank (`pay_url`) for `PAYMENT_NEEDS_ACTION`; Cancel when
+   `can_cancel`, saying nothing was added;
+5. every status in words, never only a colour (UX-14): waiting for payment, on your plan, ends on <date>, canceled, with
+   each reason code in plain words (the card was declined, your bank needs you to confirm, the payment was not
+   completed, nothing was added because it wasn't paid by <date>);
+6. success only after the server confirms (UX-2): after Confirm, "Confirmed. We'll add it when the payment goes
+   through", and "Added" only once `stage` is active;
+7. for an ending line: "Ends on <date>. Nothing is refunded for the days left";
+8. a business admin or anyone else gets no screen (the read refuses: NOT_ALLOWED).
+
+**The screens (branch claude/billing-screens; words in `web/src/lib/extraLines.js`, tested in
+`web/tests/extraLines.test.mjs`; screenshots in `docs/admin/screenshots/billing/`).** Only additions inside the three
+existing screens. CRM, Current plan: a "Please confirm a charge" card per previewed line with the card from
+`zella_owner_billing_card`, a card for each line that needs the owner (pay again, finish with the bank, get a new
+amount), the extra lines and monthly total on the plan card, the other lines with what happens next, and Documents
+(`zella_owner_invoices` with Stripe's PDF, and our own `business_documents` opened through `zella_document_link_new`).
+Admin, a business's Billing tab (`web/src/business/BillingExtras.jsx`): "On each monthly bill" and every paid extra
+with its state from `zella_admin_business_billing`; approve and decline in the pop-up only where its `can_decide`
+allows. Admin, Payments: a Paid extras tab with the requests waiting for a decision and `zella_admin_billing_payments`
+(state filter including "Waiting for payment" and "Expired, nothing added", invoice lines, pages of 50). **Still not
+built:** the admin's receipt or confirmation column (our documents are readable only by the business's own owners,
+admins and managers; there is no admin read), shown as "Not built yet".
+
 ### 6.7 Refund request with server-side eligibility (`REQ-BIL-38`…`45`)
 
 ```mermaid
@@ -792,6 +934,12 @@ Rules:
 
 **Built (lane F, switched off, `sql/zella_stripe_invoices.sql`):** `invoice.created`, `invoice.finalized` and `invoice.voided` record the fetched invoice; `invoice.deleted` follows the §16.5 rule (our draft only, else held). Admins read them on Plans & subscriptions, Payments (`web/src/admin/BillingRecords.jsx`, invoices, refunds with the owner's decision, disputes); owners through `zella_owner_invoices`. The invoice, receipt and payment emails are queued by the billing emails step.
 
+**One queue, true facts (2 Dec 2026, built, not applied).** Billing and location emails share one intent queue, claim
+and worker (`sql/zella_email_intents_one_queue.sql`, `_shared/billingEmails.ts`). Billing emails name the card only
+from Stripe's brand and last 4 (`hasCard`), date everything on the business's own clock in American style, give the
+bank's own decline reason, and add D8, D9, E10 to E15 (`sql/zella_billing_email_fixes.sql`,
+`sql/zella_location_number_billing.sql`; `docs/BILLING_EMAILS.md`).
+
 ### 6.8 Disputes (chargebacks)
 
 ```mermaid
@@ -987,6 +1135,12 @@ stateDiagram-v2
 | Credit for a correction to billed usage | one negative invoice item on the next renewal draft, or a reduced yearly pay-as-you-go PaymentIntent; after the subscription ended, a refund (§6.7) | `credit:<renewal invoice id>`; the PaymentIntent's own `payg:<period id>`; `refund:<refund id>` | one ledger credit per correcting row (`credit:<row id>`), split into allocation lines (`credit:<row id>:<charge id>`), each consumed once, returned to open if the renewal invoice that claimed it is voided unpaid; a yearly charge reduced to zero is `settled_by_credit`, one below Stripe's minimum is carried (`carry:<period id>`) or written off (`writeoff:<period id>`) | the invoice's lines, the PaymentIntent, refunds per original payment (each line once); a charge's funding (payment + consumed lines) |
 | Final invoices after a cancel | invoice item + `POST /v1/invoices` + finalize + pay | `final:<period id>:<main\|late>:<item\|invoice\|finalize\|pay>` | unique (period, kind) | invoices by `metadata.final_kind` |
 | Upgrade | `POST /v1/subscriptions/:id` | `upgrade:<change id>` | one pending change per subscription | subscription `pending_update`, latest invoice |
+| Extra line Price | `POST /v1/prices` | `price:<kind>:<business>:<cents>` | one per business, kind and amount | prices by `metadata.business_id` and `metadata.kind` |
+| Extra line preview | `POST /v1/invoices/create_preview` | `extra_preview:<line>:<proration time>` | one change in flight per business | (a read: repeat) |
+| Extra line added | `POST /v1/subscriptions/:id` | `extra:<line>:<proration time>` | one change in flight per business | subscription `pending_update`, latest invoice |
+| Extra line paid again | `POST /v1/invoices/:id/pay` | `extra_pay:<line>:<attempt>` | one open per line | the invoice |
+| Extra line withdrawn | `POST /v1/invoices/:id/void` | `extra_void:<line>` | one per line | the invoice |
+| Extra line ended / put back | `POST /v1/subscriptions/:id` (quantity, proration none) | `extra_end:<line>`, `extra_revert:<line>` | one per line | the subscription's items |
 | Downgrade | `POST /v1/subscription_schedules` | `downgrade:<change id>` | one scheduled change per subscription | the subscription's schedule |
 | Cancel / continue | `POST /v1/subscriptions/:id` | `cancel:<subscription id>:<desired version>:<attempt>` | one outbox row per subscription; latest choice wins | fetch the subscription |
 | Trial cancel now | `DELETE /v1/subscriptions/:id` | `cancelnow:<subscription id>` | — | fetch the subscription |

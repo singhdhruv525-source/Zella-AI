@@ -75,11 +75,11 @@ const secondFactor = () => k.sql(`insert into auth.mfa_factors (id, user_id, fac
     // remove one of two, with a new code
     const removed = audits("admin.mfa_removed");
     await p.locator(".zs-savebar", { hasText: "Old phone" }).locator('button:has-text("Remove")').click();
-    await p.waitForSelector(".zs-dialog");
-    await p.fill('.zs-dialog input[autocomplete="one-time-code"]', "123456");
+    await p.waitForSelector(".zp-dialog");
+    await p.fill('.zp-dialog input[autocomplete="one-time-code"]', "123456");
     await p.waitForTimeout(500); await p.screenshot({ path: path.join(SHOTS, `remove-confirm-${tag}.png`) });
-    await p.click('.zs-dialog button:has-text("Remove")');
-    await p.waitForSelector(".zs-dialog", { state: "detached" });
+    await p.click('.zp-dialog button:has-text("Remove")');
+    await p.waitForSelector(".zp-dialog", { state: "detached" });
     const survivor = k.sql(`select coalesce(string_agg(id::text, ','), '') from auth.mfa_factors where user_id = '${uid()}' and status = 'verified'`);
     k.check(`${tag}: removing one of two authenticators works, keeps the original one and is audited`, factors() === 1 && survivor === only && audits("admin.mfa_removed") === removed + 1, `${factors()} left (${survivor}, original ${only}), audit ${audits("admin.mfa_removed")}`);
     const last = p.locator(".zs-savebar", { hasText: "Required for admins" });

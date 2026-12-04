@@ -31,7 +31,7 @@ test("every email renders with no gaps, no dashes, no emoji", () => {
       assert.doesNotMatch(t.replace(/https:\/\/\S+/g, "").replace(/\S+@\S+/g, ""), /[A-Za-z]-[A-Za-z]/, `${e.code} hyphen: ${t}`);
       assert.doesNotMatch(t, /\p{Extended_Pictographic}/u, `${e.code} emoji`);
     }
-    assert.match(r.html, /Zella Voice/);
+    assert.match(r.html, /Zella&nbsp;Voice/);
     assert.match(r.text, e.mandatory ? /always sent/ : /turn this email off/);
   }
 });
@@ -83,8 +83,10 @@ test("emails about a change say which way it went", () => {
 test("strict mode (the sender): a missing fact stops the email instead of using a sample value", () => {
   assert.throws(() => renderEmail("C3", { business: "B", role: "owner" }, { strict: true }), /MISSING_FIELD:C3:/);
   const n = renderEmail("N1", { business: "Glow Studio", role: "admin", title: "A task is late", severity: "warning" }, { strict: true });
-  assert.equal(n.subject, "A task is late");
-  assert.doesNotMatch(n.html + n.text, /Maple Street Dental|support@example\.com|Open Zella Voice/);
+  // N1 never carries the notification's own title or text (COM-5, PRV-3): a neutral subject from its kind or severity
+  assert.equal(n.subject, "Something needs a look");
+  assert.doesNotMatch(n.html + n.text, /A task is late|Harbor Hair Studio|support@example\.com/);
+  assert.doesNotMatch(n.html, /<a href="https/, "no button without the app's address");
   assert.match(n.text, /an admin of Glow Studio/);
   assert.match(n.text, /Questions\? Reply to this email\./);
   const u = renderEmail("N1", { business: "B", role: "owner", title: "Emergency", severity: "urgent", mandatory: true, appUrl: "https://app.example.com", pagePath: "/calls" }, { strict: true });

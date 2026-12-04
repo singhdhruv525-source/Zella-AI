@@ -253,6 +253,7 @@
 .op-check-dot.ok { background: var(--status-success-bg); color: var(--status-success); }
 .op-check-dot.missing { background: var(--status-danger-bg); color: var(--status-danger); }
 .op-check-dot.later { background: var(--bg-surface-subdued); color: var(--text-muted); }
+.op-check-dot.todo { background: var(--bg-surface-alt); color: var(--text-muted); border: 1px solid var(--border-subtle); }
 
 .op-tag-list {
   display: flex;
@@ -1288,9 +1289,9 @@
 .bd-vital dt { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
 .bd-vital dd { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .bd-vital strong { font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bd-vital-note { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-vital-note { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 .bd-vital--warning { border-color: var(--status-warning-bg); }
-.bd-vital--warning dt::after { content: " · needs action"; color: var(--status-warning); }
+.bd-vital--warning dt::after { content: ", needs action"; color: var(--status-warning); }
 .bd-vital-bar { display: block; height: 6px; border-radius: 999px; background: var(--border-subtle); overflow: hidden; }
 .bd-vital-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--status-success); }
 @media (max-width: 1200px) { .bd-vitals { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -1299,3 +1300,10 @@
   .bd-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bd-badge { width: 44px; height: 44px; font-size: 16px; border-radius: 12px; }
 }
+
+/* Document page (/documents, DocumentPage.jsx): the printable page in a frame, and one button to print it */
+.doc-page { min-height: 100vh; background: var(--zella-bg); display: flex; flex-direction: column; }
+.doc-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-3); padding: var(--zella-space-3) var(--zella-space-4); border-bottom: 1px solid var(--zella-border); background: var(--zella-card); color: var(--zella-text-2); }
+.doc-print { min-height: 44px; padding: 0 var(--zella-space-4); border-radius: var(--zella-radius-md); border: 0; background: var(--zella-primary); color: var(--zella-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.doc-print:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+.doc-frame { flex: 1; width: 100%; min-height: 80vh; border: 0; background: var(--zella-bg); }

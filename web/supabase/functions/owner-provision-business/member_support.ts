@@ -17,7 +17,7 @@ export function reasonProblem(reason: string): string | null {
 
 // Why a member's status can't change to `next`, or null when it can. The business must always keep one active owner.
 export function statusProblem(members: Member[], userId: string, next: string): { message: string; status: number } | null {
-  if (!(MEMBER_STATUSES as readonly string[]).includes(next)) return { message: "Choose active or suspended", status: 400 };
+  if (!(MEMBER_STATUSES as readonly string[]).includes(next)) return { message: "Choose Deactivate or Reactivate.", status: 400 };
   const member = members.find((m) => m.user_id === userId);
   if (!member) return { message: "This person isn't a member of this business", status: 404 };
   if (member.status === next) return { message: next === "active" ? "This member is already active" : "This member is already deactivated", status: 409 };
