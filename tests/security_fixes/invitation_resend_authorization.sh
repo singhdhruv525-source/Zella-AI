@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Test the resend policy and exact rollback on an isolated copy of each supported schema version.
+# Test the resend policy and exact rollback on an isolated copy of each supported schema version (never production):
+# the cases fail without the file; the file applies twice; the rollback (twice, through sql/rollback/run.sh) restores the
+# function and its grants exactly; the file and the rollback refuse a drifted function.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zsec_invitation_resend
-trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
-bash "$REPO/tests/lib/build_live.sh" "$DB"
+DB=zpr_invitation_resend_$$   # one database per run, dropped at the end, so overlapping runs never share one
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
-P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+bash "$REPO/tests/lib/build_live.sh" "$DB"
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/$1.sql"; }
+rollback() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_invitation_resend_authorization_rollback.sql" \
+  -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 state() {
   "${P[@]}" -c "select pg_get_functiondef(oid), proacl, proowner from pg_proc
                 where oid = 'public.zella_resend_invitation(uuid)'::regprocedure"
 }
+FN="'public.zella_resend_invitation(uuid)'::regprocedure"
+# drift: someone changed the function's body since (one extra statement); restore: put the saved definition back
+drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($FN), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
+pg_def() { "${P[@]}" -c "select pg_get_functiondef($FN)"; }
+restore() { printf '%s;\n' "$1" | "${P[@]}" -f - > /dev/null; }
 
-check() {
-  local before after
-  before=$(state)
-  apply zella_invitation_resend_authorization
-  after=$(state)
-  apply zella_invitation_resend_authorization
-  [[ "$(state)" == "$after" ]]
+cases() {
   "${P[@]}" <<'SQL'
 begin;
 -- The schema-only fixture has no plan data. Keep the real role checks and rate limit functions.
@@ -91,15 +94,34 @@ begin
 end $$;
 rollback;
 SQL
-  apply rollback/zella_invitation_resend_authorization_rollback
-  apply rollback/zella_invitation_resend_authorization_rollback
-  [[ "$(state)" == "$before" ]]
-  echo "PASS resend permissions, idempotence and exact rollback"
 }
 
-check
+check() {
+  local before after def out
+  before=$(state)
+  if cases > /dev/null 2>&1; then echo "FAIL the cases passed without the migration"; exit 1; fi
+  def=$(pg_def); drift
+  if out=$(apply zella_invitation_resend_authorization 2>&1); then echo "FAIL the migration applied over a drifted function"; exit 1; fi
+  [[ "$out" == *VERSION_MISMATCH* ]]
+  restore "$def"; [[ "$(state)" == "$before" ]]
+  apply zella_invitation_resend_authorization
+  after=$(state)
+  apply zella_invitation_resend_authorization
+  [[ "$(state)" == "$after" ]]
+  cases
+  def=$(pg_def); drift
+  if out=$(rollback 2>&1); then echo "FAIL the rollback ran over a drifted function"; exit 1; fi
+  [[ "$out" == *ROLLBACK_DRIFT* ]]
+  restore "$def"; [[ "$(state)" == "$after" ]]
+  rollback
+  rollback
+  [[ "$(state)" == "$before" ]]
+  echo "PASS resend permissions (fail without the file), idempotence, exact rollback and drift refused on $1"
+}
+
+check "production's schema"
 # Match the date cosmetics test suite's pending prerequisites.
 for migration in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock zella_ai_dates zella_date_cosmetics; do
   apply "$migration"
 done
-check
+check "the date cosmetics version"
