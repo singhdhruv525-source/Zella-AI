@@ -49,7 +49,7 @@ function Editor({ agent, base, onSaved }) {
   const [form, setForm] = useState({
     system_prompt: base.system_prompt ?? "", personality: base.personality ?? "", tone: base.tone ?? "",
     transfer_enabled: rules.transfer_enabled !== false && Boolean(rules.transfer_number), transfer_number: rules.transfer_number ?? "",
-    after_hours_mode: rules.after_hours_mode ?? "take_message", emergency_enabled: rules.emergency_enabled !== false,
+    after_hours_mode: rules.after_hours_mode ?? "take_message", emergency_enabled: true,
     triggers: Array.isArray(rules.triggers) ? rules.triggers.filter((t) => t !== "emergency") : DEFAULT_HANDOVER,
     restrictions: (Array.isArray(base.knowledge_base?.restrictions) ? base.knowledge_base.restrictions : []).join("\n"),
     booking_notes: base.appointment_rules?.notes ?? "",
@@ -128,7 +128,8 @@ function Editor({ agent, base, onSaved }) {
           {form.transfer_enabled && (
             <Field label="Pass calls to" bare full><PhoneField value={form.transfer_number} onChange={set("transfer_number")} label="Transfer number" /></Field>
           )}
-          <label className="ba-check full"><input type="checkbox" checked={form.emergency_enabled} onChange={set("emergency_enabled")} /><span>Treat emergencies as urgent (flag the call and alert the owners at once)</span></label>
+          {/* AI-4 (owner, 4 Dec 2026): emergencies are always urgent; no business setting turns that off (sql/zella_tool_policy_shared.sql) */}
+          <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">
               <legend>Pass a call to a person only when</legend>

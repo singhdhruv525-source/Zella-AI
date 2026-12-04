@@ -1,0 +1,179 @@
+-- Zella Voice: one tool policy for the Brain and the legacy voice actions, and emergencies are never turned off
+-- (owner decisions, 4 Dec 2026; replaces CodeRabbit PR #228; ARC-7, AI-4).
+--
+-- WHY: zella_ai_tool (the Brain's tools) refuses a tool the business switched off (ai_agent_configs disabled_tools),
+-- a tool setup has turned off (zella_setup_disabled_tools) and bookings without the scheduling capability. The legacy
+-- call_rules actions in zella_ai_voice (message, transfer) skipped that policy, so a business that switched off
+-- messages or transfers still got them through the older path. And the policy itself let a business switch off
+-- report_emergency, which AI-4 forbids: emergencies always reach emergency services and the on call alert.
+-- WHAT:
+--   1. zella_tool_refusal(p_business, p_tool): the Brain's existing checks, moved here unchanged (the same words), so
+--      there is one implementation (ARC-7). It answers null when the tool may be used, otherwise the refusal
+--      ({ok: false, status: not_available, say}). report_emergency is always allowed, whatever the business's settings.
+--   2. zella_ai_tool calls it in place of its three inline checks; nothing else changes.
+--   3. zella_ai_voice: the legacy message and transfer actions ask it (as take_message and transfer_to_human) before
+--      anything is written; the emergency and rules actions are never refused by it.
+--   4. zella_ai_voice's emergency action (also the Brain's report_emergency, which calls it) no longer depends on the
+--      business setting escalation_rules.emergency_enabled: an emergency is always recorded, the owners alerted and an
+--      urgent callback created (AI-4, owner 4 Dec 2026). The rules action's "use action emergency" line no longer
+--      depends on it either. The CRM receptionist settings show emergencies as always on.
+-- VERSION GUARD (DB-3): both functions must be production's version (md5s below) or this file's; the helper absent
+-- or this file's. Otherwise VERSION_MISMATCH and nothing changes. Both are archived first.
+-- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; server only (the voice webhooks and the Brain).
+-- VERIFY: select public.zella_tool_refusal(<business>, 'report_emergency');  -- null for every business
+-- TESTS: tests/tool_policy_shared/run.sh (isolated local test database only).
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_tool_policy_shared_rollback.sql restores both functions exactly and drops
+-- the helper. DEPLOY: database only; it changes what the live receptionist may do, so the owner approves it and the
+-- evaluation set runs first (AI-15, NN-4).
+-- Rules: AI-4, AI-11, AI-15, ARC-2, ARC-7, NN-6, SEC-22, DB-1 to DB-4, QA-3.
+begin;
+
+do $$
+declare f record; h text;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_setup_disabled_tools(uuid)') is null
+     or to_regprocedure('public.zella_capability_on(uuid,text)') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  for f in select * from (values
+      ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', '852305f8db75fc13b42a40cecc6b3ad1'),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', '2449ae64096a44420452bda5a39d8581')) v(sig, prod, mine) loop
+    h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
+    if h is null or h not in (f.prod, f.mine) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
+    if h = f.prod then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_tool_policy_shared', f.sig, pg_get_functiondef(to_regprocedure(f.sig)), h) on conflict (migration, signature) do nothing;
+    end if;
+  end loop;
+  if to_regprocedure('public.zella_tool_refusal(uuid,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_tool_refusal(uuid,text)'))) <> 'c7e41d16e3cb1bd89edd9436d34a730d' then
+    raise exception 'VERSION_MISMATCH: a different zella_tool_refusal(uuid,text) already exists';
+  end if;
+end $$;
+
+create or replace function public.zella_tool_refusal(p_business uuid, p_tool text) returns jsonb
+language plpgsql stable security definer set search_path = public as $function$
+declare v_biz uuid := p_business; v_disabled jsonb;
+begin
+  -- AI-4: an emergency is never refused by a business's settings
+  if p_tool = 'report_emergency' then return null; end if;
+  select coalesce(c.business_context -> 'disabled_tools', '[]'::jsonb) into v_disabled
+    from public.ai_agents a join public.ai_agent_configs c on c.agent_id = a.id where a.business_id = v_biz and a.is_default limit 1;
+  if v_disabled is not null and jsonb_typeof(v_disabled) = 'array' and v_disabled ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not use that. Offer to take a message instead.');
+  end if;
+  /* zella_setup_enforcement_tools */
+  if public.zella_setup_disabled_tools(v_biz) ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', case when p_tool in ('check_availability', 'book_appointment')
+      then 'The team handles bookings for this business. Offer to take a message so they can arrange a time.'
+      else 'The team handles changes to appointments. Offer to take a message so they can help.' end);
+  end if;
+  /* zella_ai_caller_fixes_scheduling */
+  if p_tool in ('check_availability', 'book_appointment', 'reschedule_appointment') and not public.zella_capability_on(v_biz, 'scheduling') then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not take bookings by phone. Offer to take a message for the team instead.');
+  end if;
+  return null;
+end $function$;
+revoke all on function public.zella_tool_refusal(uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_tool_refusal(uuid, text) to service_role;
+
+do $$
+declare d text;
+begin
+  d := pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure);
+  if md5(d) <> '852305f8db75fc13b42a40cecc6b3ad1' then
+    if (length(d) - length(replace(d, $old$  select coalesce(c.business_context -> 'disabled_tools', '[]'::jsonb) into v_disabled
+    from public.ai_agents a join public.ai_agent_configs c on c.agent_id = a.id where a.business_id = v_biz and a.is_default limit 1;
+  if v_disabled is not null and jsonb_typeof(v_disabled) = 'array' and v_disabled ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not use that. Offer to take a message instead.');
+  end if;
+  /* zella_setup_enforcement_tools */
+  if public.zella_setup_disabled_tools(v_biz) ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', case when p_tool in ('check_availability', 'book_appointment')
+      then 'The team handles bookings for this business. Offer to take a message so they can arrange a time.'
+      else 'The team handles changes to appointments. Offer to take a message so they can help.' end);
+  end if;
+  /* zella_ai_caller_fixes_scheduling */
+  if p_tool in ('check_availability', 'book_appointment', 'reschedule_appointment') and not public.zella_capability_on(v_biz, 'scheduling') then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not take bookings by phone. Offer to take a message for the team instead.');
+  end if;
+$old$, ''))) / length($old$  select coalesce(c.business_context -> 'disabled_tools', '[]'::jsonb) into v_disabled
+    from public.ai_agents a join public.ai_agent_configs c on c.agent_id = a.id where a.business_id = v_biz and a.is_default limit 1;
+  if v_disabled is not null and jsonb_typeof(v_disabled) = 'array' and v_disabled ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not use that. Offer to take a message instead.');
+  end if;
+  /* zella_setup_enforcement_tools */
+  if public.zella_setup_disabled_tools(v_biz) ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', case when p_tool in ('check_availability', 'book_appointment')
+      then 'The team handles bookings for this business. Offer to take a message so they can arrange a time.'
+      else 'The team handles changes to appointments. Offer to take a message so they can help.' end);
+  end if;
+  /* zella_ai_caller_fixes_scheduling */
+  if p_tool in ('check_availability', 'book_appointment', 'reschedule_appointment') and not public.zella_capability_on(v_biz, 'scheduling') then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not take bookings by phone. Offer to take a message for the team instead.');
+  end if;
+$old$) <> 1 then
+      raise exception 'VERSION_MISMATCH: zella_ai_tool does not have the tool policy block exactly once';
+    end if;
+    execute replace(d, $old$  select coalesce(c.business_context -> 'disabled_tools', '[]'::jsonb) into v_disabled
+    from public.ai_agents a join public.ai_agent_configs c on c.agent_id = a.id where a.business_id = v_biz and a.is_default limit 1;
+  if v_disabled is not null and jsonb_typeof(v_disabled) = 'array' and v_disabled ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not use that. Offer to take a message instead.');
+  end if;
+  /* zella_setup_enforcement_tools */
+  if public.zella_setup_disabled_tools(v_biz) ? p_tool then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', case when p_tool in ('check_availability', 'book_appointment')
+      then 'The team handles bookings for this business. Offer to take a message so they can arrange a time.'
+      else 'The team handles changes to appointments. Offer to take a message so they can help.' end);
+  end if;
+  /* zella_ai_caller_fixes_scheduling */
+  if p_tool in ('check_availability', 'book_appointment', 'reschedule_appointment') and not public.zella_capability_on(v_biz, 'scheduling') then
+    return jsonb_build_object('ok', false, 'status', 'not_available', 'say', 'This business does not take bookings by phone. Offer to take a message for the team instead.');
+  end if;
+$old$, $new$  -- the business's tool policy, one place for the Brain and the legacy call_rules actions (zella_tool_policy_shared)
+  if public.zella_tool_refusal(v_biz, p_tool) is not null then return public.zella_tool_refusal(v_biz, p_tool); end if;
+$new$);
+  end if;
+  d := pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure);
+  if md5(d) <> '2449ae64096a44420452bda5a39d8581' then
+    if (length(d) - length(replace(d, $old$  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
+$old$, ''))) / length($old$  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
+$old$) <> 1 then
+      raise exception 'VERSION_MISMATCH: zella_ai_voice does not have a part this file changes exactly once';
+    end if;
+    d := replace(d, $old$  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
+$old$, $new$  -- zella_tool_policy_shared: the legacy call_rules actions follow the same tool policy as the Brain (emergencies are
+  -- never refused: zella_tool_refusal always allows report_emergency)
+  if p_action in ('message', 'transfer') and public.zella_tool_refusal(v_biz, case p_action when 'message' then 'take_message' else 'transfer_to_human' end) is not null then
+    return public.zella_tool_refusal(v_biz, case p_action when 'message' then 'take_message' else 'transfer_to_human' end);
+  end if;
+
+  if v_call.id is null and nullif(p_provider_call_id, '') is not null then
+$new$);
+    if (length(d) - length(replace(d, $old$    if not v_em_on then
+      return jsonb_build_object('ok', true, 'status', 'not_enabled', 'say', 'Emergency handling is not set up. Take a message instead and say the team will be told.');
+    end if;
+$old$, ''))) / length($old$    if not v_em_on then
+      return jsonb_build_object('ok', true, 'status', 'not_enabled', 'say', 'Emergency handling is not set up. Take a message instead and say the team will be told.');
+    end if;
+$old$) <> 1 then
+      raise exception 'VERSION_MISMATCH: zella_ai_voice does not have a part this file changes exactly once';
+    end if;
+    d := replace(d, $old$    if not v_em_on then
+      return jsonb_build_object('ok', true, 'status', 'not_enabled', 'say', 'Emergency handling is not set up. Take a message instead and say the team will be told.');
+    end if;
+$old$, $new$    -- zella_tool_policy_shared: AI-4, an emergency is always recorded and alerted; no business setting turns it off
+$new$);
+    if (length(d) - length(replace(d, $old$case when v_em_on and cardinality(v_keywords) > 0 then$old$, ''))) / length($old$case when v_em_on and cardinality(v_keywords) > 0 then$old$) <> 1 then
+      raise exception 'VERSION_MISMATCH: zella_ai_voice does not have a part this file changes exactly once';
+    end if;
+    d := replace(d, $old$case when v_em_on and cardinality(v_keywords) > 0 then$old$, $new$case when cardinality(v_keywords) > 0 then$new$);
+    execute d;
+  end if;
+  if md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure)) <> '852305f8db75fc13b42a40cecc6b3ad1'
+     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> '2449ae64096a44420452bda5a39d8581' then
+    raise exception 'PATCH_FAILED: zella_ai_tool or zella_ai_voice is not this file''s version';
+  end if;
+end $$;
+
+commit;

@@ -1,0 +1,28 @@
+-- Undoes sql/zella_tool_policy_shared.sql exactly: zella_ai_tool and zella_ai_voice come back from
+-- zella_function_archive (production's md5s) with their grants, and zella_tool_refusal is dropped. After it a business
+-- can again switch off report_emergency for the Brain, and the legacy message and transfer actions skip the policy.
+-- Each must be the migration's version or already production's, otherwise ROLLBACK_DRIFT and nothing changes. Safe to
+-- run twice. Run with sql/rollback/run.sh, with the owner's approval (it changes what the live receptionist may do).
+begin;
+do $$
+declare f record; h text; a text;
+begin
+  if to_regprocedure('public.zella_tool_refusal(uuid,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_tool_refusal(uuid,text)'))) <> 'c7e41d16e3cb1bd89edd9436d34a730d' then
+    raise exception 'ROLLBACK_DRIFT: zella_tool_refusal(uuid,text) has changed since the migration';
+  end if;
+  for f in select * from (values
+      ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', '852305f8db75fc13b42a40cecc6b3ad1'),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', '2449ae64096a44420452bda5a39d8581')) v(sig, prod, mine) loop
+    h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
+    if h = f.prod then continue; end if;
+    if h is distinct from f.mine then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', f.sig, h; end if;
+    select definition into a from public.zella_function_archive where migration = 'zella_tool_policy_shared' and signature = f.sig;
+    if a is null or md5(a) <> f.prod then raise exception 'ROLLBACK_DRIFT: the archived % is missing or changed', f.sig; end if;
+    execute a;
+    if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.prod then raise exception 'ROLLBACK_DRIFT: % was not restored exactly', f.sig; end if;
+  end loop;
+  drop function if exists public.zella_tool_refusal(uuid, text);
+  delete from public.zella_function_archive where migration = 'zella_tool_policy_shared';
+end $$;
+commit;

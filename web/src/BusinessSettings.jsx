@@ -382,7 +382,7 @@ function ConfigFacts({ w, onGo, pick }) {
 const callHandling = (r) => [["After hours", { take_message: "Takes a message and creates a callback", book_only: "Only books appointments", info_only: "Only answers questions" }[r.after_hours_mode] ?? "Takes a message"],
   ["Passing calls to a person", r.transfer_enabled === false || !r.transfer_number ? "Off" : `To ${r.transfer_number}${r.transfer_open_hours_only ? " during opening hours" : ""}`],
   ["Questions it can't answer", "Says it doesn't know, offers a callback, and logs the question for Knowledge"], ["Missed calls", "Become callbacks automatically"]];
-const escalation = (r) => [["Emergencies", r.emergency_enabled === false ? "Off" : "Flags the call, alerts the owners at once, creates an urgent callback"],
+const escalation = (r) => [["Emergencies", "Always on: flags the call, alerts the owners at once, creates an urgent callback"],
   ["Fallback number", r.fallback_number ?? "Not set"], ["Failed transfer", "Takes a message and creates a callback; never says it connected you"], ["Nobody available", "Creates a callback for the team"]];
 
 function Booking({ w, onGo }) {
