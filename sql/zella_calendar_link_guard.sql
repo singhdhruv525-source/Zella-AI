@@ -14,6 +14,9 @@
 -- Refused with CALENDAR_LINK_SERVER_ONLY (SQLSTATE 42501). Every other column is untouched, new columns included.
 -- Calendar sync (zella_finish_calendar_sync, server only) keeps saving the event id. No rows change. The live n8n
 -- calendar workflow is not changed.
+-- SCOPE: it covers member writes from the moment it is applied. Event ids already stored are not reviewed or changed;
+-- before applying, run the read only check tests/calendar_link_guard/pre_apply_check.sql on production (counts only) and
+-- have a person look at any appointment it counts (docs/admin/DEPLOY_ORDER.md).
 -- NOT COVERED: an id chosen by the client for a brand new appointment (the column default fills it before any trigger
 -- runs). It can only be a new, globally unique id, never another business's appointment.
 -- VERSION GUARD (DB-3): the function and trigger absent or exactly this file's; otherwise VERSION_MISMATCH.
