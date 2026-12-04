@@ -18,7 +18,9 @@ function Pay({ phase, s }) {
     );
   }
   if (phase === "error") return <div className="ps-nothing"><b>Prices aren't loaded.</b><p>Totals show once the price list loads.</p></div>;
+  if (phase === "nolist") return <div className="ps-nothing"><b>No price list yet.</b><p>Totals show once the Zella Voice owner publishes one.</p></div>;
   if (!s.amounts) {
+    if (!s.nothing) return null;
     return (
       <>
         {s.title && <div className="ps-sum-plan"><span>{s.title}</span></div>}
@@ -47,7 +49,7 @@ function Profit({ m }) {
   return (
     <div className="ps-sec" aria-live="polite">
       <div className="ps-profit-head"><h3>Profit check</h3><Icon name="lock" /></div>
-      <p className="ps-small" style={{ marginTop: 2 }}>Only you and the partner see this.</p>
+      <p className="ps-small" style={{ marginTop: 2 }}>Only approvers see this.</p>
       <div className="ps-profit">
         <span className={`ps-chip ${m.tone}`}>{m.word}</span>
         {Number.isFinite(m.pct) ? <span>Estimated margin <strong>{m.pct}%</strong></span> : <span className="ps-small" style={{ margin: 0 }}>{m.note}</span>}

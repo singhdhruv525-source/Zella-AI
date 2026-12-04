@@ -3,7 +3,7 @@
 // minimum, a written reason is required (the approver sees it); the server checks the minimum and refuses without it.
 import { useId } from "react";
 import { Icon } from "../Icon";
-import { customHints, eligibilityView } from "./planModel.js";
+import { customHints } from "./planModel.js";
 
 function Field({ id, label, value, onChange, prefix, suffix, hint, readOnly, invalid, mode = "numeric" }) {
   return (
@@ -43,14 +43,13 @@ function StatusBand({ view, editing, canChange, onChange }) {
   );
 }
 
-export function CustomForm({ businessName, form, setForm, interval, options, status, editing, readOnly, canChange, onChange, errors, below, values, reasonRef, reasonError }) {
+export function CustomForm({ businessName, form, setForm, interval, options, status, editing, readOnly, canChange, onChange, errors, below, belowText, actuals, reasonRef, reasonError }) {
   const id = useId();
   const ro = readOnly || (status.status === "waiting" && !editing) || (status.status === "approved" && !editing);
   const yearly = interval === "yearly";
   const hints = customHints(options?.custom, interval, options?.currency);
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const bad = (k) => errors.includes(k);
-  const elig = eligibilityView(options?.custom?.eligibility, values);
   const f = (k, label, extra = {}) => <Field id={`${id}-${k}`} label={label} value={form[k]} onChange={set(k)} readOnly={ro} invalid={bad(k)} {...extra} />;
   return (
     <section className="ps-card" aria-labelledby={`${id}-h`}>
@@ -62,6 +61,29 @@ export function CustomForm({ businessName, form, setForm, interval, options, sta
       </div>
       <StatusBand view={status} editing={editing} canChange={canChange} onChange={onChange} />
 
+      <fieldset>
+        <legend>How big is this business?</legend>
+        <div className="ps-grid">
+          {f("bizUsers", "Users", { suffix: "users", hint: "People who will use Zella Voice." })}
+          {f("bizLocations", "Locations", { suffix: "locations" })}
+          {f("bizMinutes", "Expected AI minutes a month", { suffix: "minutes" })}
+        </div>
+        <p className="ps-hint">{actuals ? "Filled in from this business's setup. " : ""}The Custom minimum is checked against these figures.</p>
+      </fieldset>
+      {below && (
+        <>
+          <div className="ps-minline" role="status">
+            <Icon name="warning" />
+            <div>{belowText}</div>
+          </div>
+          <div className="ps-f" style={{ marginTop: 12 }}>
+            <label htmlFor={`${id}-below`}>Why Custom below the minimum <span style={{ fontWeight: 400, color: "var(--zella-text-secondary)" }}>(required)</span></label>
+            <textarea id={`${id}-below`} ref={reasonRef} value={form.below} readOnly={ro} maxLength={500} aria-invalid={reasonError || undefined}
+              aria-describedby={`${id}-below-h`} onChange={(e) => set("below")(e.target.value)} />
+            <small id={`${id}-below-h`} className={reasonError ? "is-bad" : ""}>{reasonError ? "Write at least 5 characters. The approver sees this reason." : "The approver sees this reason."}</small>
+          </div>
+        </>
+      )}
       <fieldset>
         <legend>Price</legend>
         <div className="ps-grid">
@@ -92,20 +114,6 @@ export function CustomForm({ businessName, form, setForm, interval, options, sta
         </div>
       </fieldset>
 
-      {below && (
-        <>
-          <div className="ps-minline" role="status">
-            <Icon name="warning" />
-            <div>{elig?.below ? elig.text : "Below the Custom minimum."}</div>
-          </div>
-          <div className="ps-f" style={{ marginTop: 12 }}>
-            <label htmlFor={`${id}-below`}>Why Custom below the minimum <span style={{ fontWeight: 400, color: "var(--zella-text-secondary)" }}>(required)</span></label>
-            <textarea id={`${id}-below`} ref={reasonRef} value={form.below} readOnly={ro} maxLength={500} aria-invalid={reasonError || undefined}
-              aria-describedby={`${id}-below-h`} onChange={(e) => set("below")(e.target.value)} />
-            <small id={`${id}-below-h`} className={reasonError ? "is-bad" : ""}>{reasonError ? "Write at least 5 characters. The approver sees this reason." : "The approver sees this reason."}</small>
-          </div>
-        </>
-      )}
       {status.replaced && <ul className="ps-history" aria-label="Earlier requests"><li>{status.replaced}</li></ul>}
     </section>
   );

@@ -4,7 +4,7 @@
 // a disabled button here is a courtesy, never the rule. Pure, no I/O: web/tests/planStep.test.mjs.
 
 import { moneyText, decimalText } from "../lib/money.js";
-import { addDays, formatCalendarDate, formatInstant, viewerZone } from "../lib/time.js";
+import { formatInstant, viewerZone } from "../lib/time.js";
 import { TIERS, tierLabel } from "../lib/tiers.js";
 import { bpText } from "../admin/planDiscount.js";
 
@@ -70,8 +70,20 @@ export function readPlanInfo(raw) {
     customRequest: raw.custom_request ?? null,
     versions: Array.isArray(raw.versions) ? raw.versions : [],
     options: readOptions(raw.options),
+    // the business's real size today ({ users, locations }, a count may be null), to prefill the Custom form's size
+    actuals: raw.business_actuals && typeof raw.business_actuals === "object" ? raw.business_actuals : null,
+    // "ok"; "none" when no price list is published (the server answers an empty list); "broken" when it is incomplete
+    priceList: readOptions(raw.options) ? "ok" : noPriceList(raw.options) ? "none" : "broken",
   };
 }
+
+const noPriceList = (o) => !o || o.catalog_version === null || o.catalog_version === undefined || (Array.isArray(o.plans) && o.plans.length === 0);
+
+// the step's identity: a new plan version or a new or decided Custom request starts the step again from the server
+export const stepKey = (info) => `${info?.plan?.version ?? ""}:${info?.customRequest?.id ?? ""}:${info?.customRequest?.status ?? ""}`;
+
+// saving Core, Nova or Apex withdraws a waiting Custom request on the server: the admin confirms it first
+export const needsWithdrawConfirm = (info, tier) => Boolean(info?.pending?.id) && READY.includes(tier);
 
 // the saved plan was priced from an older list than the one on screen
 export const priceListChanged = (info) => Boolean(info?.plan?.catalog_version && info?.options?.catalogVersion && info.plan.catalog_version !== info.options.catalogVersion);
@@ -104,6 +116,18 @@ export function cardView(options, tier, interval) {
   const cur = options.currency;
   return { price: wholeMoney(o.price_cents, cur), per: per(interval), setup: `${wholeMoney(o.setup_fee_cents, cur)} setup fee, once`, limits: limitLines(o) };
 }
+
+// A tier's yearly saving from the server's own prices: "2 months free" only when the year is exactly ten months,
+// otherwise the real saving against twelve months, or nothing when there is none
+export function yearlyNote(options, tier) {
+  const t = options?.plans?.[tier];
+  const m = t?.monthly?.price_cents, y = t?.yearly?.price_cents;
+  if (!isInt(m) || !isInt(y)) return "";
+  if (y === m * 10) return "2 months free";
+  return y < m * 12 ? `Saves ${moneyText(m * 12 - y, options.currency)} a year` : "";
+}
+// the Billing choice's note: "2 months free" only when it is true of every ready plan
+export const billingNote = (options) => (READY.every((k) => yearlyNote(options, k) === "2 months free") ? "2 months free" : "");
 
 // "For 10 or more users and 4 or more locations, or 3,000 or more minutes a month."
 export function minimumText(e) {
@@ -179,7 +203,7 @@ const NOTHING = {
   declined: { title: "Declined. Nothing is due.", text: "Change the terms and send them again." },
 };
 
-// state: { options, tier, interval, trial, trialDays, today ("YYYY-MM-DD" in the viewer's zone), languages, discount,
+// state: { options, tier, interval, trial, trialDays, languages, discount,
 // customStatus, customValues (an approved Custom plan's saved terms) }
 export function summaryView(st) {
   const interval = st.interval === "yearly" ? "yearly" : "monthly";
@@ -192,7 +216,7 @@ export function summaryView(st) {
   const o = custom ? st.customValues : st.options?.plans?.[st.tier]?.[interval];
   if (!o || !isInt(o.price_cents) || !isInt(o.setup_fee_cents)) return none("none");
   const $ = (c) => moneyText(c, cur);
-  const d = st.discount && !custom ? st.discount : null;
+  const d = st.discount ?? null;
   const off = d?.matches ? d.minor : 0;
   const amounts = { planFee: o.price_cents, discount: off, after: o.price_cents - off, setup: o.setup_fee_cents };
   amounts.first = amounts.setup + amounts.after;
@@ -209,8 +233,9 @@ export function summaryView(st) {
   const then = `Then ${$(amounts.after)} ${unit}.`;
   let total;
   if (st.trial) {
-    const end = isInt(st.trialDays) && st.today ? formatCalendarDate(addDays(st.today, st.trialDays), "date") : "";
-    total = { label: "Due today", amount: $(0), lines: [`Charged ${end ? `on ${end}, ` : ""}when the trial ends: ${$(amounts.first)}`, `That is the setup fee plus the ${first}. ${then}`] };
+    // no date: the trial starts when the owner signs up, which hasn't happened yet
+    const trial = isInt(st.trialDays) ? `the ${st.trialDays} day trial` : "the trial";
+    total = { label: "Due when the owner signs up", amount: $(0), lines: [`Then ${$(amounts.first)} when ${trial} ends, unless they cancel.`, `That is the setup fee plus the ${first}. ${then}`] };
   } else {
     total = { label: "Due when the owner finishes setup", amount: $(amounts.first), lines: [`The setup fee plus the ${first}. ${then}`] };
   }
@@ -224,7 +249,7 @@ export function phoneBarView(s, { tier, interval, trial } = {}) {
   if (!s.amounts) return { what: tier === "custom" ? "Custom plan" : tierLabel(tier), amount: BAR_WORD[s.nothingKey] ?? BAR_WORD.none };
   const $ = (c) => moneyText(c, s.currency);
   return { what: `${tierLabel(tier)}, ${interval === "yearly" ? "yearly" : "monthly"}${trial ? ", trial on" : ""}`,
-    amount: trial ? `${$(0)} today` : `${$(s.amounts.after)} ${per(interval)}` };
+    amount: trial ? `${$(0)} at sign up` : `${$(s.amounts.after)} ${per(interval)}` };
 }
 
 // ---------- the profit check (the owner and the partner only) ----------
@@ -243,20 +268,24 @@ export function marginView(check, { current, checking = false, target = null } =
 
 // ---------- the Custom form ----------
 
-const EMPTY_CUSTOM = { price: "", setup: "", rate: "", minutes: "", texts: "", emails: "", users: "", noLimit: false, locations: "", numbers: "", below: "" };
+const EMPTY_CUSTOM = { price: "", setup: "", rate: "", minutes: "", texts: "", emails: "", users: "", noLimit: false, locations: "", numbers: "", below: "",
+  bizUsers: "", bizLocations: "", bizMinutes: "" };
 const intText = (v) => (isInt(v) ? String(v) : "");
 const centsText = (v) => (isInt(v) ? decimalText(v, "USD") : "");
 
 // a saved or waiting request's values (or the price list's Custom defaults) as the form's text; below: the request's
-// written reason for being below the minimum
-export function customFormFrom(values, defaults, below = "") {
+// written reason for being below the minimum; actuals: the business's real size from the server (options.custom
+// business_actuals), to prefill "How big is this business?" (owner decision, 4 Dec 2026)
+export function customFormFrom(values, defaults, below = "", actuals = null) {
   const v = values ?? defaults ?? {};
   const seats = isInt(v.team_seats) ? v.team_seats : null;
   return { ...EMPTY_CUSTOM,
     price: values ? centsText(v.price_cents) : "", setup: values ? centsText(v.setup_fee_cents) : "", rate: centsText(v.overage_cents_per_minute),
     minutes: intText(v.minutes), texts: intText(v.texts), emails: intText(v.emails),
     users: seats !== null && seats < UNLIMITED_SEATS ? String(seats) : "", noLimit: seats !== null && seats >= UNLIMITED_SEATS,
-    locations: intText(v.locations), numbers: intText(v.phone_numbers), below: typeof below === "string" ? below : "" };
+    locations: intText(v.locations), numbers: intText(v.phone_numbers), below: typeof below === "string" ? below : "",
+    bizUsers: intText(values ? v.business_users : actuals?.users), bizLocations: intText(values ? v.business_locations : actuals?.locations),
+    bizMinutes: intText(values ? v.business_minutes_per_month : actuals?.minutes_per_month) };
 }
 
 // "2,900.50" -> 290050, read as text so no floating point rounding; NaN when it isn't an amount
@@ -269,7 +298,13 @@ export function dollarsToCents(v) {
 const wholeNumber = (v) => { const t = String(v ?? "").trim().replace(/,/g, ""); return /^\d+$/.test(t) ? Number(t) : NaN; };
 
 const MONEY_FIELDS = { price: "price_cents", setup: "setup_fee_cents", rate: "overage_cents_per_minute" };
-const COUNT_FIELDS = { minutes: "minutes", texts: "texts", emails: "emails", users: "team_seats", locations: "locations", numbers: "phone_numbers" };
+const COUNT_FIELDS = { minutes: "minutes", texts: "texts", emails: "emails", users: "team_seats", locations: "locations", numbers: "phone_numbers",
+  bizUsers: "business_users", bizLocations: "business_locations", bizMinutes: "business_minutes_per_month" };
+
+// the business's real size, which the Custom minimum is checked against (never the allowances typed for the plan)
+export function sizeOf(f) {
+  return { team_seats: wholeNumber(f.bizUsers), locations: wholeNumber(f.bizLocations), minutes: wholeNumber(f.bizMinutes) };
+}
 
 // the fields that can't be read as numbers (the server checks everything else)
 export function customFormErrors(f) {
@@ -304,7 +339,9 @@ export function saveAcknowledgements({ below = false, reason = "", warnings = {}
 
 // whether these Custom terms are below the minimum: the server's warning when its answer is for exactly these values,
 // otherwise the price list's rule, so the reason field shows while the server is asked
-export function belowMinimum({ check, current, eligibility, values }) {
+export function belowMinimum({ check, current, eligibility, values, forcedKey = null, key = null }) {
+  // the server refused exactly these terms for a missing reason (CUSTOM_REASON_REQUIRED): below, until the terms change
+  if (forcedKey !== null && forcedKey === key) return true;
   if (current && check && check.ok !== undefined && !check.failed) return (check.warnings ?? []).some((w) => w.code === BELOW_MINIMUM);
   return Boolean(eligibilityView(eligibility, values)?.below);
 }
@@ -317,9 +354,13 @@ export function discountSaveWords(answer) {
   return { waiting: false, text };
 }
 
-// Core, Nova and Apex send only the admin's choices; the server fills in every price and limit from the price list.
-export function readySavePayload({ tier, interval, languages, trial }) {
-  return { tier, billing_interval: interval, languages: [...languages].sort(), trial_enabled: Boolean(trial) };
+// Core, Nova and Apex send the admin's choices and the two prices the card showed: the server fills in every limit
+// from the price list and refuses prices that no longer match it (PRICE_LOCKED: the list changed while the page was open).
+export function readySavePayload({ tier, interval, languages, trial }, options) {
+  const o = options?.plans?.[tier]?.[interval];
+  const out = { tier, billing_interval: interval, languages: [...languages].sort(), trial_enabled: Boolean(trial) };
+  if (o) { out.price_cents = o.price_cents; out.setup_fee_cents = o.setup_fee_cents; }
+  return out;
 }
 
 // "Below the Custom minimum. Custom is for ... These terms have 8 users, 3 locations and 2,500 minutes."
@@ -328,9 +369,25 @@ export function eligibilityView(e, v) {
   if (!min || !v || ![v.team_seats, v.locations, v.minutes].every(isInt)) return null;
   const big = (v.team_seats >= e.min_users && v.locations >= e.min_locations) || v.minutes >= e.min_minutes;
   if (big) return { below: false, text: "" };
-  const users = v.team_seats >= UNLIMITED_SEATS ? "no limit on users" : plural(v.team_seats, "user", "users");
-  return { below: true, text: `Below the Custom minimum. Custom is ${min.charAt(0).toLowerCase()}${min.slice(1)} These terms have ${users}, ${plural(v.locations, "location", "locations")} and ${plural(v.minutes, "minute", "minutes")}.` };
+  return { below: true, text: belowText(min, v.team_seats, v.locations, v.minutes) };
 }
+
+const belowText = (min, users, locations, minutes) => `Below the Custom minimum. Custom is ${min.charAt(0).toLowerCase()}${min.slice(1)} This business has ${plural(users, "user", "users")}, ${plural(locations, "location", "locations")} and ${plural(minutes, "minute", "minutes")} a month.`;
+
+// The below minimum message: the server's own figures when its answer is for exactly these values (the warning's
+// business_size counts the greater of the stated and the real size), otherwise the price list's rule with the figures typed
+export function belowMinimumText({ check, current, eligibility, size }) {
+  const w = current && check && !check.failed ? (check.warnings ?? []).find((x) => x.code === BELOW_MINIMUM) : null;
+  const b = w?.business_size, m = w?.minimum;
+  if (b && m && [b.users, b.locations, b.minutes_per_month].every(isInt)) {
+    const min = minimumText(m);
+    if (min) return belowText(min, b.users, b.locations, b.minutes_per_month);
+  }
+  return eligibilityView(eligibility, size)?.text || "Below the Custom minimum.";
+}
+
+// the live check's body: the save's body plus the business, so the server counts its real size (never business_actuals)
+export const evaluatePayload = (body, businessId) => (body ? { ...body, business_id: businessId } : null);
 
 // ---------- Custom status ----------
 
@@ -366,6 +423,7 @@ export function primaryAction({ phase, readOnly = false, tier = "", dirty = fals
   const next = `Continue to ${String(nextLabel).toLowerCase()}`;
   if (phase === "loading") return { ...save, disabled: true, why: "Waiting for the price list." };
   if (phase === "error") return { ...save, disabled: true, why: "Prices didn't load. Try again above." };
+  if (phase === "nolist") return { ...save, disabled: true, why: "No price list is published yet." };
   if (readOnly) return { label: next, phone: next, disabled: false, why: "" };
   if (!tier) return { ...save, disabled: true, why: "Choose a plan first." };
   if (tier === "custom") {
@@ -381,7 +439,8 @@ export function primaryAction({ phase, readOnly = false, tier = "", dirty = fals
 
 const FIELD_TEXT = { tier: "plan", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "AI minutes", texts: "texts",
   emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "free trial",
-  overage_cents_per_minute: "extra minute rate" };
+  overage_cents_per_minute: "extra minute rate", business_users: "business's users", business_locations: "business's locations",
+  business_minutes_per_month: "business's AI minutes per month" };
 export const WARNING_TEXT = {
   loss: "This plan loses money.",
   below_target_margin: "The estimated margin is below the target.",
@@ -407,7 +466,7 @@ export function refusalView(error, status) {
   const r = (text, kind = "refused", extra = {}) => ({ kind, code, text, ...extra });
   switch (code) {
     case "NOT_ALLOWED": return r("Changing a plan needs billing permission. Nothing was saved.");
-    case "PRICE_LOCKED": return r("Core, Nova and Apex prices come from the price list and can't be changed here. Nothing was saved. Reload to see the current prices.");
+    case "PRICE_LOCKED": return r("The price list changed. Review the new prices before saving.", "pricechanged");
     case "INVALID_PLAN": {
       const bad = list(details);
       if (bad.includes("catalog") || bad.includes("catalog_version")) return r("The price list changed. Nothing was saved. Review the new prices, then save again.", "pricechanged");
@@ -442,6 +501,8 @@ export function saveResultView(data) {
   if (data?.result === "duplicate" && data.request_id) {
     if (data.status === "approved") return { state: "saved", text: "This Custom plan was already approved." };
     if (data.status === "pending") return pending;
+    if (data.status === "declined") return { state: "declined", text: "That request was declined. Change the terms and send them again." };
+    if (data.status === "withdrawn") return { state: "declined", text: "That request was withdrawn. Send the terms again to ask for approval." };
     return { state: "unknown", text: LOST };
   }
   if (data?.result === "duplicate" && v !== null) return { state: "saved", text: `Version ${v} was already saved.` };

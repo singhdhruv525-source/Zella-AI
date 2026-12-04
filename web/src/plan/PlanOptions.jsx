@@ -12,7 +12,7 @@ import { discountSaveWords, trialView } from "./planModel.js";
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-export function PlanOptions({ businessId, tier, trial, onTrial, languages, onLanguages, canTrial, readOnly, settings, canEditDiscount, onPricing }) {
+export function PlanOptions({ businessId, trial, onTrial, languages, onLanguages, canTrial, readOnly, settings, canEditDiscount, onPricing }) {
   const id = useId();
   const t = trialView({ canTrial, readOnly, settings });
   // a trial already on in the saved plan may be kept by someone who can't turn one on; nobody else changes it
@@ -56,9 +56,7 @@ export function PlanOptions({ businessId, tier, trial, onTrial, languages, onLan
       <div className="ps-opt">
         <div className="ps-opt-txt">
           <b id={`${id}-disc`}>Discount on the plan fee</b>
-          {tier === "custom"
-            ? <p>Custom plans have no discount. Agree the price above instead.</p>
-            : <DiscountCard businessId={businessId} canEdit={canEditDiscount && !readOnly} labelId={`${id}-disc`} onPricing={onPricing} />}
+          <DiscountCard businessId={businessId} canEdit={canEditDiscount && !readOnly} labelId={`${id}-disc`} onPricing={onPricing} />
         </div>
       </div>
     </section>

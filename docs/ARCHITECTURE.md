@@ -1982,18 +1982,29 @@ database (`NN-6`); the page only displays their results.
 **The plan step screen (owner-approved design v2 and owner decisions of 4 Dec 2026; `web/src/PlanStep.jsx`, `web/src/plan/`).**
 This supersedes the hand typed form and the separate review screen for Core, Nova and Apex. The step reads one answer,
 `zella_admin_plan_get` (`options`, `read_only_reason`, `can_set_trial`, `custom_request`, `sql/zella_plan_step_guard.sql`).
-- **Core, Nova and Apex** are radio cards filled from `options`. There are no price inputs. The save sends only `tier`,
-  `billing_interval`, `languages` and `trial_enabled`; the server fills in every price.
+- **Core, Nova and Apex** are radio cards filled from `options`. There are no price inputs.
+  - The save sends `tier`, `billing_interval`, `languages`, `trial_enabled`, and the `price_cents` and
+    `setup_fee_cents` the card showed. The server fills in every limit.
+  - If the price list changed while the page was open, the server refuses with `PRICE_LOCKED`. The step then shows
+    "The price list changed" and reloads the list.
+  - Saving one of these while a Custom request waits withdraws that request, so the step asks first.
+  - "2 months free" shows only when the yearly price is exactly ten months; otherwise it shows the real saving, or
+    nothing.
 - **Custom** is a form below the cards, sent as a request the owner or the partner approves.
+  - The minimum is checked against the business's real size, in a "How big is this business?" group (owner decision,
+    4 Dec 2026). It is prefilled from `options.custom.business_actuals` and sent as `business_users`,
+    `business_locations` and `business_minutes_per_month`.
   - Below the minimum, it needs a written reason (acknowledgement `custom_below_minimum`).
   - A request already waiting is replaced only after an alert dialog (`replace_pending_request`).
 - **The summary** works out what the owner pays from the server's prices, in integer cents (setup fee plus the first
   month or year).
-  - With a trial: due today $0.00, then what is charged when the trial ends.
+  - With a trial: $0 when the owner signs up, then the amount when the trial ends, unless they cancel. No date is shown,
+    because the trial starts at sign up.
   - "Plus sales tax where it applies" sits under every total.
   - The profit check shows only when `costs_visible` is true.
 - **Free trial:** off by default. The switch is editable only when `can_set_trial` is true.
-- **Discounts:** every discount waits for approval, and the card says so.
+- **Discounts:** every discount, Custom included, waits for approval, and the card says so.
+- **No current price list:** "No price list is published yet. Tell the Zella Voice owner."
 - **Read only:** each `read_only_reason` has its own banner.
 - **Refusals:** every refusal is in words. `MFA_REQUIRED` opens a step up check and resends the same request with the
   same key. A lost answer says "We couldn't confirm the save. Reload to see what was saved."

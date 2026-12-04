@@ -74,7 +74,7 @@ test("a ready plan card reads the price list: whole dollars, a missing limit sho
 
 test("summary amounts in cents: setup fee plus the first month, or the first year; trial lines; tax under every total", () => {
   const o = readPlanInfo(RAW).options;
-  const base = { options: o, tier: "nova", interval: "monthly", trial: false, trialDays: 5, today: "2026-12-04", languages: ["en"], discount: null };
+  const base = { options: o, tier: "nova", interval: "monthly", trial: false, trialDays: 5, languages: ["en"], discount: null };
   const s = summaryView(base);
   assert.equal(s.title, "Nova, billed monthly");
   assert.equal(s.amounts.planFee, 49900);
@@ -87,9 +87,8 @@ test("summary amounts in cents: setup fee plus the first month, or the first yea
 
   const t = summaryView({ ...base, interval: "yearly", trial: true, languages: ["en", "es"] });
   assert.equal(t.amounts.first, 499000 + 34900);
-  assert.equal(t.total.label, "Due today");
+  assert.equal(t.total.label, "Due when the owner signs up");
   assert.equal(t.total.amount, "$0.00");
-  assert.deepEqual(t.total.lines, ["Charged on Dec 9, 2026, when the trial ends: $5,339.00", "That is the setup fee plus the first year. Then $4,990.00 a year."]);
   assert.ok(t.rows.some((r) => r.label === "Billed once a year"));
   assert.ok(t.rows.some((r) => r.label === "English and Spanish" && r.value === "Included"));
   assert.equal(t.total.tax, "Plus sales tax where it applies.");
@@ -146,7 +145,7 @@ test("the Custom minimum: the card's line and the form's check, from the server'
   assert.equal(minimumText(null), "");
   const below = eligibilityView(e, { team_seats: 8, locations: 3, minutes: 2500 });
   assert.equal(below.below, true);
-  assert.equal(below.text, "Below the Custom minimum. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes a month. These terms have 8 users, 3 locations and 2,500 minutes.");
+  assert.equal(below.text, "Below the Custom minimum. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes a month. This business has 8 users, 3 locations and 2,500 minutes a month.");
   assert.equal(eligibilityView(e, { team_seats: 12, locations: 4, minutes: 100 }).below, false);
   assert.equal(eligibilityView(e, { team_seats: 1, locations: 1, minutes: 3000 }).below, false);
   assert.equal(eligibilityView(e, { team_seats: 1, locations: 1, minutes: NaN }), null);
@@ -156,7 +155,7 @@ test("the Custom minimum: the card's line and the form's check, from the server'
 test("every refusal in plain words, with what to do next; a lost answer never says saved or not saved", () => {
   const r = (message, details = null) => refusalView({ message, code: "P0001", details });
   assert.equal(r("NOT_ALLOWED").text, "Changing a plan needs billing permission. Nothing was saved.");
-  assert.match(r("PRICE_LOCKED").text, /come from the price list.*Nothing was saved/);
+  assert.equal(r("PRICE_LOCKED").kind, "pricechanged");
   assert.match(r("INVALID_PLAN", '["minutes"]').text, /AI minutes.*Nothing was saved/);
   assert.equal(r("INVALID_PLAN", '["catalog"]').kind, "pricechanged");
   assert.match(r("BELOW_FROM_PRICE").text, /below the Custom starting price/);
@@ -196,10 +195,11 @@ test("save results: saved, duplicate and pending_approval each say what happened
 });
 
 test("Core, Nova and Apex send only their choices; the server fills in the prices", () => {
-  const p = readySavePayload({ tier: "nova", interval: "yearly", languages: ["es", "en"], trial: false });
-  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "languages", "tier", "trial_enabled"]);
+  const p = readySavePayload({ tier: "nova", interval: "yearly", languages: ["es", "en"], trial: false }, readPlanInfo(RAW).options);
+  // the choices, plus the two prices the card showed so a changed list is refused (PRICE_LOCKED); never limits
+  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"]);
   assert.deepEqual(p.languages, ["en", "es"]);
-  assert.equal("price_cents" in p, false);
+  assert.equal("minutes" in p, false);
 });
 
 test("the Custom form: typed text to whole cents, no limit is the column's 1,000, the below minimum reason as its acknowledgement", () => {
@@ -207,11 +207,12 @@ test("the Custom form: typed text to whole cents, no limit is the column's 1,000
   assert.equal(f.minutes, "3000");
   assert.equal(f.price, "");
   assert.equal(f.noLimit, true);
-  const filled = { ...f, price: "2,900", setup: "1999", rate: "0.30", users: "8", noLimit: false, locations: "3", numbers: "3", minutes: "2500", below: "A fourth opens soon" };
+  const filled = { ...f, price: "2,900", setup: "1999", rate: "0.30", users: "8", noLimit: false, locations: "3", numbers: "3", minutes: "2500", below: "A fourth opens soon",
+    bizUsers: "8", bizLocations: "3", bizMinutes: "2500" };
   assert.deepEqual(customFormErrors(filled), []);
   const v = customSavePayload(filled, { interval: "monthly", languages: ["en"], trial: false });
-  assert.deepEqual(Object.keys(v).sort(), ["billing_interval", "emails", "languages", "locations", "minutes", "overage_cents_per_minute", "phone_numbers",
-    "price_cents", "setup_fee_cents", "team_seats", "texts", "tier", "trial_enabled"]);
+  assert.deepEqual(Object.keys(v).sort(), ["billing_interval", "business_locations", "business_minutes_per_month", "business_users", "emails", "languages",
+    "locations", "minutes", "overage_cents_per_minute", "phone_numbers", "price_cents", "setup_fee_cents", "team_seats", "texts", "tier", "trial_enabled"]);
   assert.equal(v.tier, "custom");
   assert.equal(v.price_cents, 290000);
   assert.equal(v.setup_fee_cents, 199900);
@@ -303,8 +304,8 @@ test("small words: languages, the phone bar, the discount for the summary, a cha
   assert.equal(priceListChanged({ plan: { catalog_version: "v11" }, options: { catalogVersion: "v11" } }), false);
   assert.equal(priceListChanged({ plan: null, options: { catalogVersion: "v11" } }), false);
   const o = readPlanInfo(RAW).options;
-  const s = summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, trialDays: 5, today: "2026-12-04", languages: ["en"] });
-  assert.deepEqual(phoneBarView(s, { tier: "nova", interval: "monthly", trial: true }), { what: "Nova, monthly, trial on", amount: "$0.00 today" });
+  const s = summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, trialDays: 5, languages: ["en"] });
+  assert.deepEqual(phoneBarView(s, { tier: "nova", interval: "monthly", trial: true }), { what: "Nova, monthly, trial on", amount: "$0.00 at sign up" });
   assert.deepEqual(phoneBarView(summaryView({ options: o, tier: "custom", customStatus: "draft", interval: "monthly" }), { tier: "custom" }), { what: "Custom plan", amount: "Not sent yet" });
 });
 
@@ -328,4 +329,159 @@ test("Custom hints from the price list's from prices, and the price list's name"
   assert.equal(priceListLabel("v11"), "Price list v11");
   assert.equal(priceListLabel(11), "Price list v11");
   assert.equal(priceListLabel(null), "");
+});
+
+// ---------- review fixes (4 Dec 2026) ----------
+import { yearlyNote, billingNote, needsWithdrawConfirm, stepKey } from "../src/plan/planModel.js";
+
+test("R1 the trial lines name no date and no today: $0 when the owner signs up, then the amount when the trial ends", () => {
+  const o = readPlanInfo(RAW).options;
+  const t = summaryView({ options: o, tier: "nova", interval: "yearly", trial: true, trialDays: 5, languages: ["en"] });
+  assert.equal(t.total.label, "Due when the owner signs up");
+  assert.equal(t.total.amount, "$0.00");
+  assert.deepEqual(t.total.lines, ["Then $5,339.00 when the 5 day trial ends, unless they cancel.", "That is the setup fee plus the first year. Then $4,990.00 a year."]);
+  assert.ok(!t.total.lines.join(" ").match(/today|Dec|2026/));
+  // no trial length from the server: no number is made up
+  assert.equal(summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, languages: ["en"] }).total.lines[0], "Then $848.00 when the trial ends, unless they cancel.");
+  assert.equal(summaryView({ options: o, tier: "nova", interval: "monthly", trial: false, languages: ["en"] }).total.label, "Due when the owner finishes setup");
+  const bar = phoneBarView(summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, languages: ["en"] }), { tier: "nova", interval: "monthly", trial: true });
+  assert.equal(bar.amount, "$0.00 at sign up");
+  assert.doesNotMatch(src("PlanStep.jsx"), /zoneDay|today/);
+});
+
+test("R2 a ready plan also sends the prices the card showed, so a changed price list is refused, and PRICE_LOCKED reads as a changed list", () => {
+  const o = readPlanInfo(RAW).options;
+  const p = readySavePayload({ tier: "nova", interval: "yearly", languages: ["en"], trial: false }, o);
+  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"]);
+  assert.equal(p.price_cents, 499000);
+  assert.equal(p.setup_fee_cents, 34900);
+  const v = refusalView({ message: "PRICE_LOCKED", code: "P0001", details: '["price_cents"]' });
+  assert.equal(v.kind, "pricechanged");
+  assert.equal(v.text, "The price list changed. Review the new prices before saving.");
+});
+
+test("R3 saving Core, Nova or Apex while a Custom request waits asks first (the server withdraws it)", () => {
+  const info = { pending: { id: "r9" } };
+  assert.equal(needsWithdrawConfirm(info, "nova"), true);
+  assert.equal(needsWithdrawConfirm(info, "custom"), false);
+  assert.equal(needsWithdrawConfirm({ pending: null }, "nova"), false);
+  assert.match(src("plan/PlanDialogs.jsx"), /This withdraws the Custom request waiting for approval\. Nothing has been saved yet\./);
+});
+
+test("R4 '2 months free' only when the server's yearly price is exactly ten months; otherwise the real saving, or nothing", () => {
+  const o = readPlanInfo(RAW).options;
+  assert.equal(yearlyNote(o, "nova"), "2 months free");
+  const odd = structuredClone(o); odd.plans.nova.yearly.price_cents = 538920;   // 12 x 49900 = 598800, saves 59880
+  assert.equal(yearlyNote(odd, "nova"), "Saves $598.80 a year");
+  const none = structuredClone(o); none.plans.nova.yearly.price_cents = 598800;
+  assert.equal(yearlyNote(none, "nova"), "");
+  assert.equal(billingNote(o), "2 months free");
+  assert.equal(billingNote(odd), "");
+  assert.doesNotMatch(src("plan/PlanCards.jsx"), />2 months free</);
+});
+
+test("R5 the step starts again from a reloaded request, so it isn't left unsaved after sending", () => {
+  const a = stepKey({ plan: null, customRequest: null });
+  const b = stepKey({ plan: null, customRequest: { id: "r2", status: "pending" } });
+  assert.notEqual(a, b);
+  assert.notEqual(b, stepKey({ plan: null, customRequest: { id: "r2", status: "declined" } }));
+  assert.equal(stepKey({ plan: { version: 3 }, customRequest: null }), "3::");
+});
+
+test("R6 no current price list is its own state, never 'check your connection'", () => {
+  const i = readPlanInfo({ ...RAW, options: { catalog_version: null, currency: "USD", plans: [], custom: null } });
+  assert.equal(i.options, null);
+  assert.equal(i.priceList, "none");
+  assert.equal(readPlanInfo({ ...RAW, options: { ...OPTIONS, plans: [] } }).priceList, "none");
+  assert.equal(readPlanInfo(RAW).priceList, "ok");
+  const broken = structuredClone(OPTIONS); delete broken.plans[1].yearly.price_cents;
+  assert.equal(readPlanInfo({ ...RAW, options: broken }).priceList, "broken");
+  assert.equal(primaryAction({ phase: "nolist" }).why, "No price list is published yet.");
+  assert.match(src("plan/PlanCards.jsx"), /No price list is published yet\. Tell the Zella Voice owner\./);
+});
+
+test("R7 a repeated save of a declined request says it was declined", () => {
+  const d = saveResultView({ result: "duplicate", request_id: "r1", status: "declined" });
+  assert.equal(d.state, "declined");
+  assert.equal(d.text, "That request was declined. Change the terms and send them again.");
+  assert.equal(saveResultView({ result: "duplicate", request_id: "r1", status: "withdrawn" }).text, "That request was withdrawn. Send the terms again to ask for approval.");
+});
+
+test("R8 the server's 'reason required' holds only for the terms it refused", () => {
+  const e = OPTIONS.custom.eligibility;
+  const big = { team_seats: 20, locations: 9, minutes: 9000 };
+  assert.equal(belowMinimum({ check: null, current: false, eligibility: e, values: big, forcedKey: "k1", key: "k1" }), true);
+  assert.equal(belowMinimum({ check: null, current: false, eligibility: e, values: big, forcedKey: "k1", key: "k2" }), false);
+});
+
+test("R9, R10 profit check wording; the discount card isn't removed on Custom (not an owner decision yet)", () => {
+  assert.match(src("plan/PlanSummary.jsx"), /Only approvers see this\./);
+  assert.doesNotMatch(src("plan/PlanSummary.jsx"), /Only you and the partner see this/);
+  assert.doesNotMatch(src("plan/PlanOptions.jsx"), /Custom plans have no discount/);
+});
+
+// ---------- owner decision, 4 Dec 2026: the Custom minimum is checked against the business's real size ----------
+import { sizeOf } from "../src/plan/planModel.js";
+
+test("O2 the business's size is its own group, prefilled from the server's actuals, sent with the request and used for the minimum", () => {
+  const custom = { ...OPTIONS.custom, business_actuals: { users: 8, locations: 3 } };
+  const f = customFormFrom(null, custom.defaults, "", custom.business_actuals);
+  assert.equal(f.bizUsers, "8");
+  assert.equal(f.bizLocations, "3");
+  assert.equal(f.bizMinutes, "");
+  // the allowances keep the price list's defaults; the size is separate
+  assert.equal(f.minutes, "3000");
+  const filled = { ...f, price: "2900", setup: "1999", bizMinutes: "2500", users: "", noLimit: true };
+  const v = customSavePayload(filled, { interval: "monthly", languages: ["en"], trial: false });
+  assert.equal(v.business_users, 8);
+  assert.equal(v.business_locations, 3);
+  assert.equal(v.business_minutes_per_month, 2500);
+  assert.equal(v.team_seats, 1000);
+  // the minimum reads the size, never the allowances (1,000 users allowed is not 1,000 users)
+  const size = sizeOf(filled);
+  assert.deepEqual(size, { team_seats: 8, locations: 3, minutes: 2500 });
+  const e = eligibilityView(custom.eligibility, size);
+  assert.equal(e.below, true);
+  assert.match(e.text, /This business has 8 users, 3 locations and 2,500 minutes a month\.$/);
+  assert.equal(belowMinimum({ check: null, current: false, eligibility: custom.eligibility, values: size }), true);
+  // every size field is a whole number; a missing one is marked
+  assert.deepEqual(customFormErrors({ ...filled, bizMinutes: "" }), ["bizMinutes"]);
+  // a saved request reads its size back
+  const back = customFormFrom({ ...CUSTOM_BACK, business_users: 12, business_locations: 4, business_minutes_per_month: 900 }, null, "", null);
+  assert.deepEqual([back.bizUsers, back.bizLocations, back.bizMinutes], ["12", "4", "900"]);
+});
+const CUSTOM_BACK = { price_cents: 290000, setup_fee_cents: 199900, minutes: 2500, texts: 2000, emails: 8000, team_seats: 1000, locations: 3, phone_numbers: 3 };
+
+// ---------- the final size contract (backend c73d15b0) ----------
+import { belowMinimumText, evaluatePayload } from "../src/plan/planModel.js";
+
+test("C1 the actuals come from plan_get's top level business_actuals; a null count prefills nothing", () => {
+  const i = readPlanInfo({ ...RAW, business_actuals: { users: 8, locations: null } });
+  assert.deepEqual(i.actuals, { users: 8, locations: null });
+  const f = customFormFrom(null, OPTIONS.custom.defaults, "", i.actuals);
+  assert.equal(f.bizUsers, "8");
+  assert.equal(f.bizLocations, "");
+  assert.equal(readPlanInfo(RAW).actuals, null);
+});
+
+test("C2 the live check sends business_id; the save never does, and nobody sends business_actuals", () => {
+  const body = { tier: "custom", business_users: 8 };
+  assert.deepEqual(evaluatePayload(body, "b1"), { tier: "custom", business_users: 8, business_id: "b1" });
+  assert.equal(evaluatePayload(null, "b1"), null);
+  assert.equal("business_actuals" in customSavePayload(customFormFrom(null, OPTIONS.custom.defaults, "", { users: 8, locations: 3 }), { interval: "monthly", languages: ["en"], trial: false }), false);
+  assert.match(src("PlanStep.jsx"), /evaluatePayload\(/);
+});
+
+test("C3 the below minimum message uses the server's business_size and minimum when its answer is current", () => {
+  const check = { ok: true, warnings: [{ code: "custom_below_minimum", business_size: { users: 9, locations: 3, minutes_per_month: 2500 }, minimum: { min_users: 10, min_locations: 4, min_minutes: 3000 } }] };
+  assert.equal(belowMinimumText({ check, current: true, eligibility: OPTIONS.custom.eligibility, size: { team_seats: 8, locations: 3, minutes: 2500 } }),
+    "Below the Custom minimum. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes a month. This business has 9 users, 3 locations and 2,500 minutes a month.");
+  // before the server answers: the price list's rule with the figures typed
+  assert.match(belowMinimumText({ check: null, current: false, eligibility: OPTIONS.custom.eligibility, size: { team_seats: 8, locations: 3, minutes: 2500 } }), /This business has 8 users/);
+  assert.equal(belowMinimumText({ check: null, current: false, eligibility: null, size: {} }), "Below the Custom minimum.");
+});
+
+test("C4 a size the server refuses reads in plain words", () => {
+  assert.match(refusalView({ message: "INVALID_PLAN", code: "P0001", details: '["business_users","business_minutes_per_month"]' }).text,
+    /Check the business's users, business's AI minutes per month\. Nothing was saved\./);
 });

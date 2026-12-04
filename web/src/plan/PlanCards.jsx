@@ -4,7 +4,7 @@
 // Previous and Next.
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../Icon";
-import { PLAN_KEYS, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
+import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel, yearlyNote } from "./planModel.js";
 import { tierLabel } from "../lib/tiers.js";
 
 // arrow keys for a radio group: the index to select, or null
@@ -36,7 +36,7 @@ function useRadios(values, value, onPick, disabled) {
   return { props, refs };
 }
 
-export function BillingChoice({ value, onPick, disabled }) {
+export function BillingChoice({ value, onPick, disabled, note = "" }) {
   const id = useId();
   const { props } = useRadios(["monthly", "yearly"], value, onPick, disabled);
   return (
@@ -44,7 +44,7 @@ export function BillingChoice({ value, onPick, disabled }) {
       <span className="ps-label" id={`${id}-l`}>Billing</span>
       <div className="ps-seg" role="radiogroup" aria-labelledby={`${id}-l`}>
         <button type="button" {...props("monthly", 0)}>Monthly</button>
-        <button type="button" {...props("yearly", 1)}>Yearly <span className="ps-save">2 months free</span></button>
+        <button type="button" {...props("yearly", 1)}>Yearly{note && <span className="ps-save">{note}</span>}</button>
       </div>
       {value === "yearly" && <p className="ps-hint">Billed once a year. Minutes, texts and emails still refresh every month.</p>}
     </>
@@ -103,7 +103,13 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
         <li><Icon name="check" />CRM, in every plan</li>
       </ul>
 
-      {phase === "error" ? (
+      {phase === "nolist" ? (
+        <div className="ps-banner caution" role="alert" style={{ marginTop: 16 }}>
+          <Icon name="warning" />
+          <div><b>No price list is published yet. Tell the Zella Voice owner.</b><p>Plans can't be chosen until there is one. Nothing was saved.</p></div>
+          {onRetry && <button type="button" className="ps-btn" onClick={onRetry}>Check again</button>}
+        </div>
+      ) : phase === "error" ? (
         <div className="ps-banner bad" role="alert" style={{ marginTop: 16 }}>
           <Icon name="warning" />
           <div><b>The price list didn't load.</b><p>Nothing was saved. Check your connection, then try again.</p></div>
@@ -111,7 +117,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
         </div>
       ) : (
         <>
-          <BillingChoice value={interval} onPick={onInterval} disabled={disabled || phase === "loading"} />
+          <BillingChoice value={interval} onPick={onInterval} disabled={disabled || phase === "loading"} note={options ? billingNote(options) : ""} />
           <span className="ps-label" id={`${id}-p`}>Plan</span>
           {phase === "loading" ? (
             <>
@@ -136,11 +142,12 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                     );
                   }
                   const c = cardView(options, k, interval);
+                  const saving = interval === "yearly" ? yearlyNote(options, k) : "";
                   return (
                     <div key={k} className="ps-plan" {...props(k, i)}>
                       {head}
                       <div className="ps-price">{c.price}</div>
-                      <div className="ps-per">{c.per}{interval === "yearly" && <span className="ps-chip good">2 months free</span>}</div>
+                      <div className="ps-per">{c.per}{saving && <span className="ps-chip good">{saving}</span>}</div>
                       {interval === "yearly" && <div className="ps-per">Billed once a year</div>}
                       <div className="ps-setup">{c.setup}</div>
                       <Limits lines={c.limits} />

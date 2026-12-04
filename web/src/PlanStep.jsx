@@ -2,17 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import { Icon } from "./Icon";
-import { formatInstant, viewerZone, zoneDay } from "./lib/time";
+import { formatInstant, viewerZone } from "./lib/time";
 import { tierLabel } from "./lib/tiers.js";
 import {
-  PLAN_KEYS, belowMinimum, customFormErrors, customFormFrom, customSavePayload, customStatusView, customValuesOf, discountForSummary,
-  marginView, phoneBarView, priceListChanged, primaryAction, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
+  PLAN_KEYS, belowMinimum, belowMinimumText, customFormErrors, customFormFrom, customSavePayload, customStatusView, discountForSummary,
+  evaluatePayload, marginView, needsWithdrawConfirm, sizeOf, phoneBarView, priceListChanged, primaryAction, stepKey, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
 } from "./plan/planModel.js";
 import { PlanCards } from "./plan/PlanCards";
 import { CustomForm } from "./plan/CustomForm";
 import { PlanOptions } from "./plan/PlanOptions";
 import { PhoneBar, PlanSummary } from "./plan/PlanSummary";
-import { MfaDialog, ReplaceDialog, WarningDialog } from "./plan/PlanDialogs";
+import { MfaDialog, ReplaceDialog, WarningDialog, WithdrawDialog } from "./plan/PlanDialogs";
 import "./plan/planStep.css";
 
 // Create Business > Plan and pricing (owner-approved design v2; owner decisions of 4 Dec 2026; ARCHITECTURE §17.1a,
@@ -42,7 +42,7 @@ function Frame({ phase, onReload }) {
         <div className="ps-col"><PlanCards phase={phase} tier="" interval="monthly" onTier={() => {}} onInterval={() => {}} disabled onRetry={onReload} /></div>
         <PlanSummary phase={phase} s={{ amounts: null }} action={action} onAction={() => {}} />
       </div>
-      <PhoneBar bar={{ what: "Plan", amount: phase === "loading" ? "Loading prices…" : "Prices not loaded" }} action={action} onAction={() => {}} />
+      <PhoneBar bar={{ what: "Plan", amount: { loading: "Loading prices…", nolist: "No price list yet" }[phase] ?? "Prices not loaded" }} action={action} onAction={() => {}} />
     </div>
   );
 }
@@ -60,6 +60,7 @@ function Banner({ tone = "neutral", icon, title, children, action = null, role =
 export default function PlanStep(props) {
   const { info: raw, loadError, onReload, onContinue, nextLabel } = props;
   const info = useMemo(() => (raw ? readPlanInfo(raw) : null), [raw]);
+  if (!loadError && info && !info.denied && info.priceList === "none") return <Frame phase="nolist" onReload={onReload} />;
   if (loadError || (info && !info.denied && !info.options)) return <Frame phase="error" onReload={onReload} />;
   if (!info) return <Frame phase="loading" />;
   if (info.denied) {
@@ -71,7 +72,8 @@ export default function PlanStep(props) {
       </div>
     );
   }
-  return <PlanStepBody key={info.plan?.version ?? "new"} {...props} info={info} />;
+  // a new plan version or a new or decided Custom request starts the step again from what the server now holds
+  return <PlanStepBody key={stepKey(info)} {...props} info={info} />;
 }
 
 const langsOf = (l) => (Array.isArray(l) && l.length ? [...l].sort() : ["en"]);
@@ -94,7 +96,7 @@ function startCustom(info) {
   const r = info.customRequest;
   if (r && (r.status === "pending" || r.status === "declined") && r.values) return customFormFrom(r.values, null, r.below_minimum_reason ?? "");
   if (info.plan?.tier === "custom") return customFormFrom(info.plan, null, r?.status === "approved" ? r.below_minimum_reason ?? "" : "");
-  return customFormFrom(null, info.options?.custom?.defaults, "");
+  return customFormFrom(null, info.options?.custom?.defaults, "", info.actuals);
 }
 
 function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onReload, onContinue, nextLabel = "Add ons", billingHref }) {
@@ -111,9 +113,8 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const [dialog, setDialog] = useState(null);     // { type: "replace" | "mfa" | "warning", ... }
   const [showErrors, setShowErrors] = useState(false);
   const [reasonError, setReasonError] = useState(false);
-  const [forceBelow, setForceBelow] = useState(false);
+  const [forcedKey, setForcedKey] = useState(null);   // the terms the server refused for a missing reason
   const [changedAt, setChangedAt] = useState("");
-  const [today] = useState(() => zoneDay(new Date(), viewerZone()));   // the trial end is counted from today, in the viewer's zone
   const held = useRef(null);       // { json, key }: one idempotency key per request body (BE-4)
   const last = useRef(null);       // { payload, acks }: the save a dialog continues
   const reasonRef = useRef(null);
@@ -123,12 +124,11 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const { tier, interval, languages, trial } = choice;
   const isCustom = tier === "custom";
   const status = customStatusView({ customRequest: info.customRequest, pending: info.pending });
-  const customValues = customValuesOf(form);
   const formEditable = !readOnly && (status.status === "draft" || status.status === "declined" || editing);
 
-  // the body the server is asked about and sent: Core, Nova and Apex only the choices, Custom every value
-  const payload = useMemo(() => (tier === "custom" ? customSavePayload(form, { interval, languages, trial }) : tier ? readySavePayload(choice) : null),
-    [tier, form, interval, languages, trial, choice]);
+  // the body the server is asked about and sent: Core, Nova and Apex the choices and the prices shown, Custom every value
+  const payload = useMemo(() => (tier === "custom" ? customSavePayload(form, { interval, languages, trial }) : tier ? readySavePayload(choice, info.options) : null),
+    [tier, form, interval, languages, trial, choice, info.options]);
   const payloadKey = useMemo(() => JSON.stringify(payload, (k, v) => (typeof v === "number" && Number.isNaN(v) ? null : v)), [payload]);
 
   const dirty = JSON.stringify(choice) !== JSON.stringify(start) || (isCustom && formEditable && JSON.stringify(form) !== JSON.stringify(startForm));
@@ -142,18 +142,18 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     const n = ++seq.current;
     const t = setTimeout(async () => {
       setChecking(true);
-      const { data, error } = await supabase.rpc("zella_plan_evaluate", { p_values: JSON.parse(payloadKey) }).then((r) => r, (e) => ({ error: e }));
+      const { data, error } = await supabase.rpc("zella_plan_evaluate", { p_values: evaluatePayload(JSON.parse(payloadKey), businessId) }).then((r) => r, (e) => ({ error: e }));
       if (n !== seq.current) return;
       setChecking(false);
       setCheck(error ? { failed: friendlyError(error), forValues: payloadKey } : { ...data, forValues: payloadKey });
     }, 350);
     return () => clearTimeout(t);
-  }, [payloadKey, wantCheck]);
+  }, [payloadKey, wantCheck, businessId]);
   const current = Boolean(check) && check.forValues === payloadKey;
-  const below = isCustom && (forceBelow || belowMinimum({ check, current, eligibility: info.options.custom.eligibility, values: customValues }));
+  const below = isCustom && belowMinimum({ check, current, eligibility: info.options.custom.eligibility, values: sizeOf(form), forcedKey, key: payloadKey });
 
   const approvedValues = info.plan?.tier === "custom" ? info.plan : info.customRequest?.status === "approved" ? info.customRequest.values : null;
-  const s = summaryView({ options: info.options, tier, interval, trial, trialDays: info.settings.trial_days, today, languages,
+  const s = summaryView({ options: info.options, tier, interval, trial, trialDays: info.settings.trial_days, languages,
     discount: discountForSummary(pricing, tier, interval), customStatus: isCustom && editing ? "draft" : status.status, customValues: approvedValues });
   const margin = marginView(check, { current, checking, target: info.settings.target_margin_percent ?? null });
   const action = primaryAction({ phase: "ready", readOnly, tier, dirty, hasPlan: Boolean(info.plan), customStatus: status.status, editing, nextLabel });
@@ -179,6 +179,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     const data = res.data;
     const r = saveResultView(data);
     if (r.state === "unknown") { setSaid({ kind: "lost", text: r.text }); return; }
+    if (r.state === "declined") { held.current = null; setDialog(null); setSaid({ kind: "refused", text: r.text }); onReload?.(); return; }
     held.current = null; last.current = null; setDialog(null);
     setSaid({ kind: "done", text: r.text });
     if (r.state === "saved") { onSaved?.(); onContinue?.(true); return; }
@@ -193,14 +194,20 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     if (v.kind === "warning") { setDialog({ type: "warning", code: v.code }); return; }
     setDialog(null);
     if (v.kind === "pricechanged") { setChangedAt(formatInstant(new Date(), viewerZone(), { style: "time" })); onReload?.(); }
-    if (v.kind === "reason") { setForceBelow(true); setReasonError(true); setTimeout(() => reasonRef.current?.focus(), 0); }
+    if (v.kind === "reason") { setForcedKey(payloadKey); setReasonError(true); setTimeout(() => reasonRef.current?.focus(), 0); }
     setSaid({ kind: v.kind === "lost" ? "lost" : "refused", text: v.text, reload: RELOAD_AFTER.includes(v.code) });
   }
 
   function onAction() {
     if (action.disabled || busy) return;
     if (action.label === `Continue to ${nextLabel.toLowerCase()}`) { onContinue?.(false); return; }
-    if (!isCustom) { send(readySavePayload(choice), {}); return; }
+    if (!isCustom) {
+      const body = readySavePayload(choice, info.options);
+      // the server withdraws a waiting Custom request when a ready plan is saved: asked first, never silently
+      if (needsWithdrawConfirm(info, tier)) { last.current = { payload: body, acks: {} }; setDialog({ type: "withdraw" }); return; }
+      send(body, {});
+      return;
+    }
     if (customFormErrors(form).length) { setShowErrors(true); setSaid({ kind: "refused", text: "Check the fields marked in red. Nothing was sent." }); return; }
     if (below && form.below.trim().length < 5) {
       setReasonError(true); reasonRef.current?.focus();
@@ -241,9 +248,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
           {isCustom && (
             <CustomForm businessName={businessName} form={form} setForm={(f) => { setSaid(null); setForm(f); }} interval={interval} options={info.options} status={status}
               editing={editing} readOnly={!formEditable} canChange={!readOnly} onChange={() => setEditing(true)} errors={showErrors ? customFormErrors(form) : []}
-              below={below} values={customValues} reasonRef={reasonRef} reasonError={reasonError} />
+              below={below} belowText={belowMinimumText({ check, current, eligibility: info.options.custom.eligibility, size: sizeOf(form) })} actuals={info.actuals} reasonRef={reasonRef} reasonError={reasonError} />
           )}
-          <PlanOptions businessId={businessId} tier={tier} trial={trial} onTrial={(on) => pick({ trial: on })} languages={languages} onLanguages={(l) => pick({ languages: l })}
+          <PlanOptions businessId={businessId} trial={trial} onTrial={(on) => pick({ trial: on })} languages={languages} onLanguages={(l) => pick({ languages: l })}
             canTrial={info.canTrial} readOnly={readOnly} settings={info.settings} canEditDiscount={info.canEdit} onPricing={setPricing} />
         </div>
         <PlanSummary phase="ready" s={s} margin={margin} costsVisible={info.costsVisible} plan={info.plan} versions={info.versions} dirty={dirty}
@@ -256,6 +263,10 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
         <ReplaceDialog sent={sentWhen(info.pending?.requested_at)} busy={busy}
           onKeep={() => { setDialog(null); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was sent." }); }}
           onReplace={() => last.current && send(last.current.payload, saveAcknowledgements({ below, reason: form.below, warnings: last.current.acks, replaceId: dialog.id }))} />
+      )}
+      {dialog?.type === "withdraw" && (
+        <WithdrawDialog plan={tierLabel(tier)} busy={busy} onKeep={() => { setDialog(null); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was saved." }); }}
+          onSave={() => last.current && send(last.current.payload, last.current.acks)} />
       )}
       {dialog?.type === "mfa" && (
         <MfaDialog onCancel={cancelled} onVerified={async () => { setDialog(null); if (last.current) await send(last.current.payload, last.current.acks); }} />

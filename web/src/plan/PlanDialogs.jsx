@@ -20,6 +20,20 @@ export function ReplaceDialog({ sent, busy, onKeep, onReplace }) {
   );
 }
 
+// saving Core, Nova or Apex withdraws the Custom request that is waiting (the server does it, audited): asked first
+export function WithdrawDialog({ plan, busy, onKeep, onSave }) {
+  return (
+    <Popup size="dialog" tint="calm" icon="swap_horiz" role="alertdialog" title="Withdraw the waiting Custom request?" busy={busy} scrimCloses={false} onClose={onKeep}
+      footer={<>
+        <button type="button" className="zp-btn ghost" data-safe disabled={busy} onClick={onKeep}>Keep the waiting request</button>
+        <span className="zp-sp" />
+        <button type="button" className="zp-btn" disabled={busy} onClick={onSave}>{busy ? <Saving /> : `Save ${plan} and withdraw it`}</button>
+      </>}>
+      <p className="zp-p">This withdraws the Custom request waiting for approval. Nothing has been saved yet.</p>
+    </Popup>
+  );
+}
+
 export function MfaDialog({ onCancel, onVerified }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
