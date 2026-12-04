@@ -3,13 +3,15 @@
 -- saved-step marker and its audit row: a failure in between left part of a step saved, and the marker could be missing.
 -- Now each save is one security definer function that authorizes first, writes the step's data, records the step's
 -- marker (merging only its own key into businesses.setup_data.saved_steps) and writes the audit row, all or nothing:
---   zella_setup_save_business(p_business_id, p_values, p_creation_key, p_context)   (p_business_id null: the first save
---                                                    makes the draft, one business per creation key, BIZ-14)
+--   zella_setup_save_business(p_actor, p_business_id, p_values, p_creation_key, p_context)   (p_business_id null: the
+--                                   first save makes the draft, one business per creation key, BIZ-14; a retry with the
+--                                   key of a draft returns it unchanged; a key of a business past the draft stage is
+--                                   refused, CREATION_KEY_USED)
 --   zella_setup_save_owner / _operations / _team / _receptionist / _integrations / _spam / _automations / _terminology
---                                                   (p_business_id, p_input, p_context)
+--                                   (p_actor, p_business_id, p_input, p_context)
 -- p_input is what the edge function validated and built from the wizard's request (BE-1); p_context { ip, user_agent }
 -- goes into the audit row. Each answers what the edge function answered before (BE-8). Refusals (DB-12): NOT_ALLOWED,
--- MFA_REQUIRED, NOT_FOUND, INDUSTRY_NOT_FOUND, INDUSTRY_LOCKED, INVITE_EMAIL_LOCKED, INVITE_ELSEWHERE, NO_RECEPTIONIST,
+-- NOT_FOUND, INDUSTRY_NOT_FOUND, CREATION_KEY_USED, INDUSTRY_LOCKED, INVITE_EMAIL_LOCKED, INVITE_ELSEWHERE, NO_RECEPTIONIST,
 -- PLAN_LANGUAGES (detail: the plan), VOICE_REFUSED (detail: the reason), INVALID_INPUT.
 -- After a save commits, the edge function calls zella_setup_live_sync(p_business_id) (server only): the transfer and
 -- fallback numbers (zella_setup_transfer_patch, zella_setup_fallback_patch: the only copy of that rule, moved here from
@@ -17,12 +19,18 @@
 -- a save that committed is never reported as failed.
 -- zella_setup_automation_status(...) is the automation status rule (BIZ-07, moved here from live.ts savedStatus); the
 -- edge function passes the switch ZELLA_AUTOMATIONS_START_ON_SAVE in as start_on_save (the switch itself is unchanged).
--- Who: signed in platform admins with businesses.manage and a two step sign in (zella_admin_require, the admin version of
--- zella_mfa_satisfied; TEN-3, SEC-5, SEC-9). Once authorized, each save writes as the server (the request's JWT claims
--- are set to the service role for the rest of its transaction), so the functions it calls behave exactly as when the
--- edge function called them with the service role; the audit row names the admin.
+-- Who: the server only (owner decision, 3 Dec 2026: server-only setup saves). The saves are granted to service_role,
+-- never to signed in users. The edge function (owner-provision-business setup_saves.ts) first checks the admin's own
+-- session, businesses.manage and the two step sign in (MFA is enforced there, as before this pull request), then calls
+-- the save with the service key and the admin's user id as p_actor. Each save re-checks p_actor by user id, failing
+-- closed: an active platform admin whose role is zella_owner or super_admin or carries businesses.manage (TEN-3, SEC-5,
+-- SEC-9). Nothing changes the request's claims: the functions a save calls see the server, as when the edge function
+-- called them itself. The save sets the transaction local setting zella.actor = p_actor and clears it before it returns,
+-- so the inner audit writers name the admin (sql/zella_setup_actor.sql). Each save's own audit row says what was saved
+-- (read from the rows after the write, never from the request), with the request's IP and user agent marked as reported
+-- by the client.
 -- Prerequisites (applied in order before this file; the apply stops with VERSION_MISMATCH if one is missing):
---   zella_admin_require, zella_mfa_satisfied from sql/zella_admin_mfa.sql, zella_advance_onboarding,
+--   zella_request_actor (sql/zella_setup_actor.sql, applied just before this file), zella_advance_onboarding,
 --   zella_create_business_draft(jsonb) and (jsonb, uuid) from sql/zella_business_creation_key.sql,
 --   zella_change_business_industry, zella_replace_business_hours (sql/zella_replace_business_hours.sql),
 --   zella_setup_language_apply with its PLAN_LANGUAGES answer (sql/zella_setup_enforcement.sql then
@@ -39,26 +47,25 @@ begin;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_setup_save_authorize()": "329cae941549fd0bd8060c8023280200",
-  "public.zella_setup_save_as_server()": "a2c16effc30ee4df65c43a4ce56281f5",
+  "public.zella_setup_save_authorize(uuid)": "98adef2a844c88a9d3b294312d7f7955",
   "public.zella_setup_save_mark(uuid,text,text)": "6ce34de12a5836927e2a1d9dd9c2360a",
-  "public.zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb)": "9f23f4fbc26993305135c6bc425a68a5",
+  "public.zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb)": "64f49e922747ecb53cab40b82c5f0937",
   "public.zella_setup_transfer_patch(text,text,text,text,text,text)": "04ec98a1e93a5708b48391ce48ad5476",
   "public.zella_setup_fallback_patch(text,text,text)": "5b7823a0df14c266d629f332b632a488",
   "public.zella_setup_automation_status(text,boolean,text,text,boolean,timestamp with time zone,timestamp with time zone,boolean)": "65c67f532bb7221f9343f9bc6a66ab01",
   "public.zella_setup_live_sync(uuid)": "32e3bb69e2ce38cb5b41aa89333e24c7",
-  "public.zella_setup_save_business(uuid,jsonb,uuid,jsonb)": "d0b1012624b6b3f6d249f0b59b154711",
-  "public.zella_setup_save_owner(uuid,jsonb,jsonb)": "66c18b530af126d269f321cbbee00ea8",
-  "public.zella_setup_save_operations(uuid,jsonb,jsonb)": "4f6d501c1d234401e7800123a8aeccec",
-  "public.zella_setup_save_team(uuid,jsonb,jsonb)": "06240085dc0426a225c4d4fa5278142a",
-  "public.zella_setup_save_receptionist(uuid,jsonb,jsonb)": "58d82906cb9f859436dd91a0a259f129",
-  "public.zella_setup_save_integrations(uuid,jsonb,jsonb)": "614ee06c40d6a5aaf26bb7fa0d4d2bfa",
-  "public.zella_setup_save_spam(uuid,jsonb,jsonb)": "f14fd734cb672562bdbd8ac4e9ff8b44",
-  "public.zella_setup_save_automations(uuid,jsonb,jsonb)": "f299f8204ae1aab996571d6eafefc1a2",
-  "public.zella_setup_save_terminology(uuid,jsonb,jsonb)": "de2ffef734c1e464c76cdb9ff025e954"
+  "public.zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)": "df3fcb53812e62a9aae196151f73f46a",
+  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "257727beac5eb7cc3802b44b129b4451",
+  "public.zella_setup_save_operations(uuid,uuid,jsonb,jsonb)": "e45c1bba3ccbbe1776b94e8d72c39a92",
+  "public.zella_setup_save_team(uuid,uuid,jsonb,jsonb)": "9b269701b29a9567b9821709dfda0643",
+  "public.zella_setup_save_receptionist(uuid,uuid,jsonb,jsonb)": "23d5ab43b9928dd7c81412cc4cc12c7f",
+  "public.zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)": "ebffe00d08fda3016f3655b5364c0ea4",
+  "public.zella_setup_save_spam(uuid,uuid,jsonb,jsonb)": "c0c1c2308b0c30c70ecf7cfe7f64a303",
+  "public.zella_setup_save_automations(uuid,uuid,jsonb,jsonb)": "34a812614a62d8b42f375dc23a498ec5",
+  "public.zella_setup_save_terminology(uuid,uuid,jsonb,jsonb)": "76c008ab2dadbed361d7530b1f2b1586"
 }';
 begin
-  if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
+  if to_regprocedure('public.zella_request_actor()') is null
      or to_regprocedure('public.zella_advance_onboarding(uuid,text)') is null
      or to_regprocedure('public.zella_create_business_draft(jsonb)') is null or to_regprocedure('public.zella_create_business_draft(jsonb,uuid)') is null
      or to_regprocedure('public.zella_change_business_industry(uuid,uuid)') is null or to_regprocedure('public.zella_replace_business_hours(uuid,jsonb)') is null
@@ -70,11 +77,11 @@ begin
      or to_regclass('public.business_report_schedules') is null or to_regclass('public.business_languages') is null then
     raise exception 'VERSION_MISMATCH: a prerequisite of the setup saves is missing (see this file''s header)';
   end if;
-  if position('platform_admins' in (select prosrc from pg_proc where oid = 'public.zella_mfa_satisfied()'::regprocedure)) = 0 then
-    raise exception 'VERSION_MISMATCH: a prerequisite: zella_mfa_satisfied does not require a verified second step for admins (needs sql/zella_admin_mfa.sql)';
-  end if;
   if position('PLAN_LANGUAGES' in (select prosrc from pg_proc where oid = 'public.zella_setup_language_apply(uuid,text,text)'::regprocedure)) = 0 then
     raise exception 'VERSION_MISMATCH: a prerequisite: zella_setup_language_apply does not check the plan (needs sql/zella_admin_languages.sql)';
+  end if;
+  if to_regprocedure('public.zella_setup_save_as_server()') is not null or to_regprocedure('public.zella_setup_save_spam(uuid,jsonb,jsonb)') is not null then
+    raise exception 'VERSION_MISMATCH: an earlier draft of the setup saves is applied; roll it back first';
   end if;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> known ->> s then
@@ -85,24 +92,23 @@ end $$;
 
 -- ---------------------------------------------------------------- shared steps (server only)
 
--- The caller: a signed in platform admin with businesses.manage and a two step sign in. Returns their id.
-create or replace function public.zella_setup_save_authorize() returns uuid
-language plpgsql stable security definer set search_path = public as $$
-declare v_actor uuid;
-begin
-  v_actor := public.zella_admin_require('businesses.manage');
-  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
-  return v_actor;
-end $$;
-
--- After the caller is authorized: the rest of this transaction runs as the server (as the edge function's service role
--- calls did), so the functions a save calls apply their server rules. Transaction local; the audit row names the admin.
-create or replace function public.zella_setup_save_as_server() returns void
+-- The actor the server acts for: an active platform admin whose role is zella_owner or super_admin or carries
+-- businesses.manage, by user id; anything else (none, unknown, inactive, another role) is refused (fail closed). A
+-- signed in user never reaches a save (granted to service_role only); refused here too. Sets zella.actor for the
+-- inner audit writers until zella_setup_save_done clears it.
+create or replace function public.zella_setup_save_authorize(p_actor uuid) returns uuid
 language plpgsql security definer set search_path = public as $$
+declare v_role text;
 begin
-  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
-  perform set_config('request.jwt.claim.sub', '', true);
-  perform set_config('request.jwt.claim.role', 'service_role', true);
+  if auth.uid() is not null then raise exception 'NOT_ALLOWED'; end if;
+  select pa.role into v_role from public.platform_admins pa where pa.user_id = p_actor and pa.is_active;
+  if p_actor is null or v_role is null
+     or not (v_role in ('zella_owner', 'super_admin')
+             or exists (select 1 from public.platform_role_permissions r where r.role = v_role and r.permission = 'businesses.manage')) then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  perform set_config('zella.actor', p_actor::text, true);
+  return p_actor;
 end $$;
 
 -- The step's saved marker: setup_data.saved_steps.<step> = the save's time, merged in; every other key and step stays.
@@ -134,11 +140,15 @@ begin
   if p_ladder is not null then perform public.zella_advance_onboarding(p_business_id, p_ladder); end if;
   perform public.zella_setup_save_mark(p_business_id, p_step, p_before);
   begin v_ip := nullif(p_context ->> 'ip', '')::inet; exception when others then v_ip := null; end;
+  -- the IP and user agent come from the edge function's request: stored, and marked as reported by the client
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, ip_address, user_agent)
   values (p_business_id, p_actor, p_action, p_audit ->> 'entity_type', nullif(p_audit ->> 'entity_id', '')::uuid,
           case when jsonb_typeof(p_audit -> 'old_data') = 'object' then p_audit -> 'old_data' end,
-          case when jsonb_typeof(p_audit -> 'new_data') = 'object' then p_audit -> 'new_data' end,
+          coalesce(case when jsonb_typeof(p_audit -> 'new_data') = 'object' then p_audit -> 'new_data' end, '{}'::jsonb)
+            || case when v_ip is not null or nullif(p_context ->> 'user_agent', '') is not null
+                    then jsonb_build_object('client_reported', jsonb_build_array('ip_address', 'user_agent')) else '{}'::jsonb end,
           v_ip, left(nullif(p_context ->> 'user_agent', ''), 300));
+  perform set_config('zella.actor', '', true);   -- the save is done: nothing after it is written for this admin
 end $$;
 
 -- ---------------------------------------------------------------- rules
@@ -227,10 +237,10 @@ end $$;
 
 -- Business. p_values: name, legal_name, industry_id, email, phone, website, address_line_1, address_line_2, city, state,
 -- postal_code, country, timezone (cleaned by the edge function). Answer { businessId, created, industryChanged, values }.
-create or replace function public.zella_setup_save_business(p_business_id uuid, p_values jsonb, p_creation_key uuid, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_business(p_actor uuid, p_business_id uuid, p_values jsonb, p_creation_key uuid, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  v_actor uuid := public.zella_setup_save_authorize();
+  v_actor uuid := public.zella_setup_save_authorize(p_actor);
   v_id uuid := p_business_id; v_before text; b public.businesses; v_draft jsonb; v_industry uuid; v_changed boolean;
   v_old jsonb := '{}'; v_new jsonb := '{}'; v_contacts text[] := '{}'; k text; v_was jsonb; v_now jsonb;
   v_contact constant text[] := array['email', 'phone', 'address_line_1', 'address_line_2', 'postal_code'];
@@ -239,7 +249,6 @@ declare
 begin
   if jsonb_typeof(p_values) is distinct from 'object' or nullif(p_values ->> 'name', '') is null then raise exception 'INVALID_INPUT'; end if;
   begin v_industry := (p_values ->> 'industry_id')::uuid; exception when others then raise exception 'INDUSTRY_NOT_FOUND'; end;
-  perform public.zella_setup_save_as_server();
   if v_id is null then
     begin
       v_draft := case when p_creation_key is null then public.zella_create_business_draft(p_values) || jsonb_build_object('existing', false)
@@ -249,7 +258,17 @@ begin
       raise;
     end;
     v_id := (v_draft ->> 'business_id')::uuid;
-    if not coalesce((v_draft ->> 'existing')::boolean, false) then
+    if coalesce((v_draft ->> 'existing')::boolean, false) then
+      -- a retry of the first save (BIZ-14): a draft made with this key is returned as it is, nothing written; a key whose
+      -- business is past the draft stage is never used to change it (CREATION_KEY_USED)
+      select * into b from public.businesses where id = v_id;
+      if not found or b.cancelled_at is not null or coalesce(b.is_active, false)
+         or b.onboarding_status not in ('started', 'business_info', 'owner_setup', 'industry_setup', 'ai_setup', 'communications_setup', 'automation_setup') then
+        raise exception 'CREATION_KEY_USED';
+      end if;
+      perform set_config('zella.actor', '', true);
+      return jsonb_build_object('businessId', v_id, 'created', false, 'industryChanged', false, 'values', p_values);
+    else
       select * into b from public.businesses where id = v_id for update;
       foreach k in array v_cols loop
         v_now := nullif(p_values -> k, '""'::jsonb);
@@ -298,14 +317,13 @@ begin
 end $$;
 
 -- Owner. p_input: name, email (lower case), phone. The owner's invitation (pending until setup finishes) and their phone.
-create or replace function public.zella_setup_save_owner(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_owner(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; v_inv record;
+  v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_inv record;
   v_name text := nullif(btrim(coalesce(p_input ->> 'name', '')), ''); v_email text := lower(nullif(btrim(coalesce(p_input ->> 'email', '')), ''));
 begin
   if v_name is null or v_email is null then raise exception 'INVALID_INPUT'; end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   select id, email, status into v_inv from public.business_invitations
@@ -333,14 +351,13 @@ end $$;
 
 -- Hours and services. p_input: hours [{weekday, opens, closes}], setup (setup_data.operations), about, knowledge (merged
 -- into the receptionist's knowledge_base), booking (the booking rules, or null when the business takes no bookings).
-create or replace function public.zella_setup_save_operations(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_operations(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; v_agent uuid; c public.ai_agent_configs;
+  v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_agent uuid; c public.ai_agent_configs;
   v_booking jsonb := case when jsonb_typeof(p_input -> 'booking') = 'object' then p_input -> 'booking' end;
 begin
   if jsonb_typeof(p_input -> 'hours') is distinct from 'array' or jsonb_typeof(p_input -> 'knowledge') is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   select a.id into v_agent from public.ai_agents a where a.business_id = p_business_id and a.agent_type = 'receptionist'
@@ -373,10 +390,10 @@ end $$;
 -- Team. p_input: team [{id, name, title, phone, email}] in order, colors (the staff palette), days (business_hours.weekday
 -- names, Sunday first). A member removed in the wizard is switched off, never deleted. A new member works the opening
 -- hours until their own are set. An id that isn't one of this business's active members is a new member (TEN-5).
-create or replace function public.zella_setup_save_team(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_team(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; m jsonb; n int := 0; v_id uuid;
+  v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; m jsonb; n int := 0; v_id uuid;
   v_kept uuid[] := '{}'; v_added int := 0; v_removed int; v_working jsonb := '{}'; v_has_hours boolean; d int; v_day text; h record;
   v_colors jsonb := coalesce(p_input -> 'colors', '[]'::jsonb);
 begin
@@ -385,7 +402,6 @@ begin
      or jsonb_typeof(v_colors) <> 'array' or jsonb_array_length(v_colors) = 0 then
     raise exception 'INVALID_INPUT';
   end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   v_has_hours := exists (select 1 from public.business_hours where business_id = p_business_id);
@@ -434,14 +450,13 @@ end $$;
 -- (merged into the configuration, so other steps' answers stay), language (null: not chosen in this request), greeting,
 -- voice { changed, voice_id }, audit { personality }. The languages are applied first (the plan decides), then the voice
 -- (checked against the approved list and the languages); a refusal of either rolls the whole save back.
-create or replace function public.zella_setup_save_receptionist(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_receptionist(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; v_agent uuid; c public.ai_agent_configs;
+  v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_agent uuid; c public.ai_agent_configs;
   v_hash_before text; v_hash_after text; v_r jsonb; v_kb jsonb;
 begin
   if jsonb_typeof(p_input -> 'knowledge') is distinct from 'object' or jsonb_typeof(p_input -> 'voice_config') is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   select a.id into v_agent from public.ai_agents a where a.business_id = p_business_id and a.agent_type = 'receptionist'
@@ -490,7 +505,7 @@ begin
       'new_data', jsonb_build_object(
         'services', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'services') = 'array' then v_kb -> 'services' end), 0),
         'faqs', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'faqs') = 'array' then v_kb -> 'faqs' end), 0),
-        'personality', p_input #>> '{audit,personality}', 'config_hash', v_hash_after)), p_context);
+        'personality', (select personality from public.ai_agent_configs where agent_id = v_agent), 'config_hash', v_hash_after)), p_context);
   return jsonb_build_object('businessId', p_business_id,
     'services', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'services') = 'array' then v_kb -> 'services' end), 0),
     'faqs', coalesce(jsonb_array_length(case when jsonb_typeof(v_kb -> 'faqs') = 'array' then v_kb -> 'faqs' end), 0),
@@ -499,12 +514,11 @@ end $$;
 
 -- Phone and integrations. p_input: choices (setup_data.integrations, built and checked by the edge function), audit
 -- { phone_mode, calendar, email, lead_sources } as the request gave them.
-create or replace function public.zella_setup_save_integrations(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_integrations(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; v_prior jsonb;
+declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_prior jsonb;
 begin
   if jsonb_typeof(p_input -> 'choices') is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   v_prior := case when jsonb_typeof(b.setup_data -> 'integrations') = 'object' then b.setup_data -> 'integrations' else '{}'::jsonb end;
@@ -513,17 +527,17 @@ begin
   perform public.zella_setup_save_done(p_business_id, 'integrations', b.onboarding_status, 'communications_setup', v_actor, 'integrations.preferences_updated',
     jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id,
       'old_data', jsonb_build_object('phone_mode', v_prior #> '{phone,mode}', 'calendar', v_prior -> 'calendar', 'email', v_prior -> 'email', 'lead_sources', v_prior -> 'lead_sources'),
-      'new_data', coalesce(p_input -> 'audit', '{}'::jsonb)), p_context);
+      'new_data', (select jsonb_build_object('phone_mode', i #> '{phone,mode}', 'calendar', i -> 'calendar', 'email', i -> 'email', 'lead_sources', i -> 'lead_sources')
+                   from (select setup_data -> 'integrations' as i from public.businesses where id = p_business_id) x)), p_context);
   return jsonb_build_object('businessId', p_business_id);
 end $$;
 
 -- Spam protection. p_input: the settings, clamped by the edge function to the table's own limits (one row per business).
-create or replace function public.zella_setup_save_spam(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_spam(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; s public.spam_settings; v_settings jsonb;
+declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; s public.spam_settings; v_settings jsonb;
 begin
   if jsonb_typeof(p_input) is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   s := jsonb_populate_record(null::public.spam_settings, p_input || jsonb_build_object('business_id', p_business_id, 'updated_by', v_actor, 'updated_at', now()));
@@ -549,21 +563,29 @@ end $$;
 -- one of this business's industry rules is skipped), daily_report (absent: not in the request) { enabled, hour, roles,
 -- period }, early (true: the early on/off step, the ladder doesn't move), start_on_save (ZELLA_AUTOMATIONS_START_ON_SAVE),
 -- audit { enabled }. Each status comes from zella_setup_automation_status.
-create or replace function public.zella_setup_save_automations(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+create or replace function public.zella_setup_save_automations(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  v_actor uuid := public.zella_setup_save_authorize(); b public.businesses; a jsonb; v_cur record; v_st record;
-  v_on boolean := coalesce((p_input ->> 'start_on_save')::boolean, false); v_prior jsonb; v_key text; v_preset record; v_report jsonb;
+  v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; a jsonb; v_cur record; v_st record;
+  v_on boolean; v_prior jsonb; v_key text; v_preset record; v_report jsonb;
   v_hour int; v_roles jsonb;
 begin
-  if jsonb_typeof(p_input -> 'standard') is distinct from 'array'
+  -- the server's rows are still checked: the switch is a real true or false; a trigger is a plain kind name; an action is
+  -- only {type}, so no destination, body or other field can be stored through this save (F3)
+  if jsonb_typeof(p_input -> 'start_on_save') is distinct from 'boolean'
+     or jsonb_typeof(p_input -> 'standard') is distinct from 'array'
      or exists (select 1 from jsonb_array_elements(p_input -> 'standard') x
-                 where nullif(x ->> 'trigger_type', '') is null or nullif(x ->> 'name', '') is null
-                    or jsonb_typeof(x -> 'trigger_config') is distinct from 'object' or jsonb_typeof(x -> 'actions') is distinct from 'array')
+                 where coalesce(x ->> 'trigger_type', '') !~ '^[a-z][a-z_]{1,39}$' or nullif(x ->> 'name', '') is null
+                    or jsonb_typeof(x -> 'enabled') is distinct from 'boolean'
+                    or jsonb_typeof(x -> 'trigger_config') is distinct from 'object' or jsonb_typeof(x -> 'actions') is distinct from 'array'
+                    or jsonb_array_length(x -> 'actions') > 10
+                    or exists (select 1 from jsonb_array_elements(x -> 'actions') y
+                                where jsonb_typeof(y) <> 'object' or (select array_agg(k) from jsonb_object_keys(y) k) <> array['type']
+                                   or coalesce(y ->> 'type', '') !~ '^[a-z][a-z_]{1,39}$'))
      or (select count(*) <> count(distinct x ->> 'trigger_type') from jsonb_array_elements(p_input -> 'standard') x) then
     raise exception 'INVALID_INPUT';
   end if;
-  perform public.zella_setup_save_as_server();
+  v_on := (p_input ->> 'start_on_save')::boolean;
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   select coalesce(jsonb_agg(t.trigger_type order by t.trigger_type), '[]'::jsonb) into v_prior from public.automations t
@@ -626,33 +648,34 @@ begin
   perform public.zella_setup_save_done(p_business_id, 'automations', b.onboarding_status,
     case when coalesce((p_input ->> 'early')::boolean, false) then null else 'automation_setup' end, v_actor, 'automations.updated',
     jsonb_build_object('entity_type', 'automations',
-      'old_data', jsonb_build_object('enabled', v_prior), 'new_data', coalesce(p_input -> 'audit', '{}'::jsonb)), p_context);
+      'old_data', jsonb_build_object('enabled', v_prior),
+      'new_data', jsonb_build_object('enabled', (select coalesce(jsonb_agg(t.trigger_type order by t.trigger_type), '[]'::jsonb) from public.automations t
+                    where t.business_id = p_business_id and t.status <> 'disabled'
+                      and t.trigger_type in (select x ->> 'trigger_type' from jsonb_array_elements(p_input -> 'standard') x)))), p_context);
   return jsonb_build_object('businessId', p_business_id);
 end $$;
 
--- CRM words. p_input: overrides (cleaned), requested (as the request gave them, for the audit row). The CRM step's marker.
-create or replace function public.zella_setup_save_terminology(p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
+-- CRM words. p_input: overrides (cleaned). The CRM step's marker. The audit row says the words as saved.
+create or replace function public.zella_setup_save_terminology(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_actor uuid := public.zella_setup_save_authorize(); b public.businesses;
+declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses;
 begin
   if jsonb_typeof(p_input -> 'overrides') is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
-  perform public.zella_setup_save_as_server();
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   update public.businesses set terminology_overrides = p_input -> 'overrides', updated_at = now() where id = p_business_id;
   perform public.zella_setup_save_done(p_business_id, 'crm', b.onboarding_status, 'industry_setup', v_actor, 'terminology.updated',
     jsonb_build_object('entity_type', 'business', 'entity_id', p_business_id,
       'old_data', jsonb_build_object('overrides', coalesce(b.terminology_overrides, '{}'::jsonb)),
-      'new_data', jsonb_build_object('overrides', coalesce(p_input -> 'requested', p_input -> 'overrides'))), p_context);
+      'new_data', jsonb_build_object('overrides', (select terminology_overrides from public.businesses where id = p_business_id))), p_context);
   return jsonb_build_object('businessId', p_business_id);
 end $$;
 
--- Execute rights (SEC-6, SEC-7): signed in admins may call the nine saves (each checks them first); the helpers, the
--- rules and the live sync are server only.
+-- Execute rights (SEC-6, SEC-7): the nine saves, the helpers, the rules and the live sync are server only.
 do $$
 declare s text;
 begin
-  for s in select unnest(array['zella_setup_save_authorize()', 'zella_setup_save_as_server()', 'zella_setup_save_mark(uuid,text,text)',
+  for s in select unnest(array['zella_setup_save_authorize(uuid)', 'zella_setup_save_mark(uuid,text,text)',
            'zella_setup_save_done(uuid,text,text,text,uuid,text,jsonb,jsonb)', 'zella_setup_transfer_patch(text,text,text,text,text,text)',
            'zella_setup_fallback_patch(text,text,text)',
            'zella_setup_automation_status(text,boolean,text,text,boolean,timestamp with time zone,timestamp with time zone,boolean)',
@@ -660,12 +683,12 @@ begin
     execute format('revoke all on function public.%s from public, anon, authenticated', s);
   end loop;
   grant execute on function public.zella_setup_live_sync(uuid) to service_role;
-  for s in select unnest(array['zella_setup_save_business(uuid,jsonb,uuid,jsonb)', 'zella_setup_save_owner(uuid,jsonb,jsonb)',
-           'zella_setup_save_operations(uuid,jsonb,jsonb)', 'zella_setup_save_team(uuid,jsonb,jsonb)', 'zella_setup_save_receptionist(uuid,jsonb,jsonb)',
-           'zella_setup_save_integrations(uuid,jsonb,jsonb)', 'zella_setup_save_spam(uuid,jsonb,jsonb)', 'zella_setup_save_automations(uuid,jsonb,jsonb)',
-           'zella_setup_save_terminology(uuid,jsonb,jsonb)']) loop
-    execute format('revoke all on function public.%s from public, anon', s);
-    execute format('grant execute on function public.%s to authenticated, service_role', s);
+  for s in select unnest(array['zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)', 'zella_setup_save_owner(uuid,uuid,jsonb,jsonb)',
+           'zella_setup_save_operations(uuid,uuid,jsonb,jsonb)', 'zella_setup_save_team(uuid,uuid,jsonb,jsonb)', 'zella_setup_save_receptionist(uuid,uuid,jsonb,jsonb)',
+           'zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)', 'zella_setup_save_spam(uuid,uuid,jsonb,jsonb)', 'zella_setup_save_automations(uuid,uuid,jsonb,jsonb)',
+           'zella_setup_save_terminology(uuid,uuid,jsonb,jsonb)']) loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', s);
+    execute format('grant execute on function public.%s to service_role', s);
   end loop;
 end $$;
 

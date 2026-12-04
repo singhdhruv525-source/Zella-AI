@@ -943,6 +943,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-head-saved { font-size: 13px; color: var(--text-muted); }
 .wiz-head-saved.is-failed { color: var(--status-danger); font-weight: 600; }
 .wiz-head-count { font-size: var(--zella-text-xs); font-weight: 600; }
+.wiz-head-saved.is-unconfirmed { color: var(--status-warning); font-weight: 600; }
 .wiz-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-load-error { display: grid; gap: 10px; justify-items: start; }
 .wiz-load-error p { margin: 0; }

@@ -72,7 +72,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
-  const [saveFailed, setSaveFailed] = useState(false); // the header says "Not saved" after a failed save
+  // false, or why the last save failed: "refused" (the server answered: the header says "Not saved") or "unconfirmed"
+  // (no answer came back, so it may have gone through: "Save not confirmed")
+  const [saveFailed, setSaveFailed] = useState(false);
   const errorRef = useRef(null);
   const focusError = useRef(false); // a failed Save moves focus to its message
   const wrote = useRef(false); // some of this step's writes went through (a failed save then says "only part")
@@ -462,7 +464,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       after();
     } catch (err) {
       focusError.current = true;
-      setSaveFailed(true);
+      setSaveFailed(err?.status ? "refused" : "unconfirmed");
       setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !err?.status }));
     } finally {
       busy.current = false;
@@ -600,7 +602,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
-  const headerSaved = saving ? "Saving…" : saveFailed ? "Not saved" : savedWords(savedAt, now);
+  const headerSaved = saving ? "Saving…" : saveFailed === "unconfirmed" ? "Save not confirmed" : saveFailed ? "Not saved" : savedWords(savedAt, now);
   const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeKey(STEPS, progress)]]?.label);
   const call = callPreview({
     greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
@@ -623,7 +625,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         title={setupTitle(persisted.business.name, Boolean(businessId))}
         chips={[
           businessId ? <span key="done" className="wiz-head-count">{doneCount(STEPS, progress)}</span> : null,
-          headerSaved ? <span key="saved" className={`wiz-head-saved${saveFailed && !saving ? " is-failed" : ""}`} role="status">{headerSaved}</span> : null,
+          headerSaved ? <span key="saved" className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span> : null,
         ]}
         actions={[
           !isLast && businessId && {
