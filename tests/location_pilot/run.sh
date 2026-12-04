@@ -71,6 +71,16 @@ wait
 [ "$UP/$R/$(q "select value from public.platform_settings where key = 'locations_pilot_business'")" = "yes/PILOT_SWITCH_ON/null" ] \
   && ok "a pilot named while the switch is being turned on waits for it, then is refused; no business is named under a live switch" || bad "pilot during switch on: $UP/$R"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'locations_pilot_enabled'; update public.platform_settings set value = 'null'::jsonb where key = 'locations_pilot_business'" > /dev/null
+# review 6182355085: a request to switch the pilot on is for the business named when it was asked; changing the name
+# cancels it, so the approval can't switch the pilot on for another business (or none)
+as "${U}07" "select public.zella_location_pilot_set('$BA', 'Pilot again')" aal2 > /dev/null
+RQ=$(srv "select public.zella_live_switch_request_on('${U}07', 'locations_pilot_enabled', null, 'Start the pilot for Acme')")
+as "${U}10" "select public.zella_location_pilot_set(null, 'Pick another business later')" aal2 > /dev/null
+R=$(srv "select public.zella_live_switch_decide('${U}10', '$RQ', true, 'ON', 'Partner agrees')")
+[ "$(q "select status from public.live_switch_requests where id = '$RQ'")/$R/$(q "select value #>> '{}' from public.platform_settings where key = 'locations_pilot_enabled'")" = "cancelled/NOT_REQUESTED/false" ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'platform.live_switch_request_cancelled' and entity_id = '$RQ'")" = 1 ] \
+  && ok "changing the pilot business cancels the open request to switch it on (audited); its approval then changes nothing" || bad "request after nominee change: $R $(q "select status from public.live_switch_requests where id = '$RQ'")"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'locations_pilot_enabled'; update public.platform_settings set value = 'null'::jsonb where key = 'locations_pilot_business'" > /dev/null
 OLD=$(q "insert into public.live_switch_requests (switch_key, reason, requested_by, expires_at) values ('locations_pilot_enabled', 'Start again', '${U}07', now() + interval '1 day') returning id" | head -1)
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while a request to turn the pilot on can still be approved" || bad "open request: $(rollback_err $M)"
 q "update public.live_switch_requests set created_at = now() - interval '5 days', expires_at = now() - interval '3 days' where id = '$OLD'" > /dev/null

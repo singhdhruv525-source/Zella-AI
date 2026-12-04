@@ -134,9 +134,45 @@ echo "$OR2" | grep -q "\"number_order_id\": \"$OR1\"" && echo "$OR2" | grep -q '
 LQ=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Quay', 'setting_up') returning id" | head -1)
 as "${U}01" "select public.zella_location_number_choose('$LQ', 'new')" > /dev/null
 O4=$(as "${U}09" "select public.zella_location_number_order('$LQ', '+15555550177', 'Quay number', gen_random_uuid()) ->> 'number_order_id'" aal2)
+# the fixture is checked, not assumed: Quay's choice is ordered with that order before it closes (review 6182355085)
+[ "$(q "select status || '|' || coalesce(number_order_id::text, '-') from public.location_number_choices where location_id = '$LQ'")" = "ordered|$O4" ] \
+  || { bad "fixture: Quay's choice isn't ordered with $O4: $(q "select status || '|' || coalesce(number_order_id::text, '-') from public.location_number_choices where location_id = '$LQ'")"; loc_done; exit 1; }
 q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$LQ'" > /dev/null
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550177', 'active')" > /dev/null
 [ "$(q "select l.is_main from public.business_phone_numbers n join public.locations l on l.id = n.location_id where n.e164 = '+15555550177'")" = t ] \
-  && ok "a number ordered for a location that closed before it arrived lands at the main location" || bad "closed arrival: $(q "select location_id from public.business_phone_numbers where e164 = '+15555550177'")"
+  && [ "$(q "select status from public.location_number_choices where location_id = '$LQ'")" = assigned ] \
+  && ok "a number ordered for a location that closed before it arrived lands at the main location; Quay's choice is assigned" || bad "closed arrival: $(q "select location_id from public.business_phone_numbers where e164 = '+15555550177'")"
+# ---- review 6182355085: a close in flight is seen by the number writers (they wait for its locks, then refuse)
+closing() { # location: closes it in a held transaction, as zella_location_close does (business, then location)
+  ( PGAPPNAME=zcl1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BA' for update" \
+      -c "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$1'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+  local i; CLUP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zcl1' and query like 'select pg_sleep%'")" = 1 ] && { CLUP=yes; break; }; sleep 0.1; done
+}
+LC1=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Cove', 'setting_up') returning id" | head -1)
+closing "$LC1"
+R=$(as "${U}01" "select public.zella_location_number_choose('$LC1', 'new')"); wait
+[ "$CLUP/$R/$(q "select count(*) from public.location_number_choices where location_id = '$LC1'")" = "yes/LOCATION_CLOSED/0" ] \
+  && ok "a number chosen while its location is closing waits for the close, then is refused (LOCATION_CLOSED); nothing saved" || bad "choose during close: $CLUP $R"
+LC2=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Dune', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LC2', 'new')" > /dev/null
+closing "$LC2"
+R=$(as "${U}09" "select public.zella_location_number_order('$LC2', '+15555550178', 'Dune number', gen_random_uuid())" aal2); wait
+[ "$CLUP/$R/$(q "select count(*) from public.number_orders where e164 = '+15555550178'")" = "yes/LOCATION_CLOSED/0" ] \
+  && ok "a number ordered while its location is closing waits for the close, then is refused (LOCATION_CLOSED); no order" || bad "order during close: $CLUP $R"
+# the arrival takes the location before its choice (the order the test call and the close use): while the location is
+# held, an arriving number waits without holding the choice
+LC3=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Ridge', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LC3', 'new')" > /dev/null
+as "${U}09" "select public.zella_location_number_order('$LC3', '+15555550179', 'Ridge number', gen_random_uuid())" aal2 > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zlh1 "${P[@]}" -c "begin" -c "select 1 from public.locations where id = '$LC3' for update" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zlh1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zar1 "${P[@]}" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550179', 'active')" > "$TMPD/a" 2>&1 ) &
+AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zar1' and wait_event_type = 'Lock'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+CH=$(q "begin; select 'free' from public.location_number_choices where location_id = '$LC3' for update nowait; commit;" 2>&1 | grep -m1 -oE 'free|could not obtain lock')
+wait
+[ "$UP/$AW/$CH" = "yes/yes/free" ] && [ "$(q "select location_id from public.business_phone_numbers where e164 = '+15555550179'")" = "$LC3" ] \
+  && ok "an arriving number waits for its location before taking its choice (no deadlock with a test call or a close), then lands there" || bad "arrival lock order: $UP/$AW/$CH $(grep -m1 ERROR "$TMPD/a")"
+rm -rf "$TMPD"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a choice is recorded (DB-4)" || bad "rollback not blocked"
 loc_done

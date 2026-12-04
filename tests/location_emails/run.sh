@@ -98,6 +98,13 @@ q "update public.number_orders set status = 'completed' where id = '$OID'" > /de
 # ---- P15: only the person affected
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LUP']::uuid[])" > /dev/null
 [ "$(n P15)/$(people P15)/$(fact P15 locations)" = "1/${U}04/Uptown" ] && ok "P15: a person's locations changing queues one email, to that person only" || bad "P15 $(n P15) $(people P15)"
+# review 6182355085: a replacement (the old links removed, the new ones added in one save) is told with the final list
+LMN=$(q "select id from public.locations where business_id = '$BA' and is_main")
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LMN']::uuid[])" > /dev/null
+[ "$(n P15)/$(fact P15 locations "member:$MSA")" = "2/$(q "select name from public.locations where id = '$LMN'")" ] \
+  && ok "P15: moving a person from Uptown to the main location is one email that names the main location, not \"All locations\"" || bad "P15 replace: $(n P15) $(fact P15 locations "member:$MSA")"
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LUP']::uuid[])" > /dev/null
+q "delete from public.location_email_intents where code = 'P15' and dedupe_key not in (select dedupe_key from public.location_email_intents where code = 'P15' order by created_at limit 1)" > /dev/null
 S1=$(q "insert into public.staff_members (business_id, name, email) values ('$BA', 'Sam', 'sam@example.com') returning id" | head -1)
 as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LUP']::uuid[])" > /dev/null
 [ "$(n P15)/$(q "select count(*) from public.location_email_intents i, jsonb_array_elements(i.people) p where p ->> 'staff_id' = '$S1'")" = "2/1" ] && ok "and to a bookable staff member at their own address" || bad "P15 staff"

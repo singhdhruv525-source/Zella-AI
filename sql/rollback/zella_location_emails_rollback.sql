@@ -18,7 +18,7 @@ declare f record; v boolean;
     "public.zella_location_email_numbers_trg()": "7574191aa581d223a47dfae0401f69b5",
     "public.zella_location_email_phone_trg()": "d4ca352437607622903afc60e3677efd",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
-    "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
+    "public.zella_location_email_people_trg()": "5dd0ce1c58bffb2a2fb6c6273271acea",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
     "public.zella_location_email_claim(integer)": "a3d1d13075f4a6c310db3db58a5d5435",
     "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"

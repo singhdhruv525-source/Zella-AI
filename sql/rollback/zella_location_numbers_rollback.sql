@@ -6,10 +6,10 @@ begin;
 do $$
 declare f record; d text; a text; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_number_choose(uuid,text,text,text)": "3a679f6036e39bfbaea348404ac9574e",
+    "public.zella_location_number_choose(uuid,text,text,text)": "efe7d4359d105c5ce055b6dd4df0b5f2",
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
-    "public.zella_location_number_order(uuid,text,text,uuid)": "09d612614c428a1fdd15d8d139fe3a66",
-    "public.zella_location_chosen_number_trg()": "aba5f9bcc88b784c2d7ff09d0ec5ad1a",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "3cb0211e8dd2c342fcb2171ff2c730d0",
+    "public.zella_location_chosen_number_trg()": "19170e7159282f4e1560ba4f74f9adfb",
     "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
     "public.zella_location_choice_revision_trg()": "a267bf265f9357537459d806875b72af",
     "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"

@@ -62,6 +62,19 @@ q "insert into public.business_closures (business_id, starts_on, ends_on, label,
 [ "$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:00Z' open)" = "2027-11-07T06:00:00+00:00/true" ] \
   && ok "and the same for a short day of those hours" || bad "fall back into a short day: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
 q "delete from public.business_closures where business_id = '$BA' and label = 'Short night'" > /dev/null
+# review 6182355085: the spring-forward gap (New York, 14 Mar 2027, 02:00 EST to 03:00 EDT at 07:00 UTC)
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"02:30\",\"closes\":\"02:45\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-03-14 06:00Z' next_open)" = "2027-03-21T06:30:00+00:00" ] && ok "hours the clock skips (02:30 to 02:45) never open that night: the next opening is the next Sunday" || bad "skipped period: $(oa "$LFB" '2027-03-14 06:00Z' next_open)"
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"02:30\",\"closes\":\"04:00\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-03-14 06:00Z' next_open)/$(oa "$LFB" '2027-03-14 07:00Z' open)" = "2027-03-14T07:00:00+00:00/true" ] \
+  && ok "hours the clock jumps into (02:30 to 04:00): the next opening is the jump itself, 03:00 EDT" || bad "jump into period: $(oa "$LFB" '2027-03-14 06:00Z' next_open)"
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:00\",\"closes\":\"02:30\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-03-14 06:30Z' closes_at)/$(oa "$LFB" '2027-03-14 07:00Z' open)" = "2027-03-14T07:00:00+00:00/false" ] \
+  && ok "a closing time the clock skips (02:30): it closes at the jump, 03:00 EDT, when it is closed" || bad "skipped close: $(oa "$LFB" '2027-03-14 06:30Z' closes_at)"
+# the fall-back night (7 Nov 2027): open 00:30 to 01:30, at 01:00 EDT it closes at the first 01:30 (EDT), not the second
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"00:30\",\"closes\":\"01:30\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:00Z' closes_at)/$(oa "$LFB" '2027-11-07 05:30Z' open)" = "2027-11-07T05:30:00+00:00/false" ] \
+  && ok "a closing time the clock repeats (01:30): it closes at the first one, 01:30 EDT" || bad "repeated close: $(oa "$LFB" '2027-11-07 05:00Z' closes_at)"
 # Lord Howe Island falls back 30 minutes (4 Apr 2027, 02:00 to 01:30): 01:40 happens at 14:40 and 15:10 UTC
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'time_zone', '\"Australia/Lord_Howe\"')
    on conflict (location_id, setting_key) do update set value = excluded.value;
@@ -106,6 +119,10 @@ wait
   && ok "a staff link saved while the location is closing waits for the close, then is refused (LOCATION_NOT_IN_BUSINESS)" || bad "staff link during close: $UP/$WAITED $(head -3 "$TMPD/s2")"
 rm -rf "$TMPD"; q "update public.locations set status = 'active', closed_at = null, close_reason = null where id = '$LCH'" > /dev/null
 as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])" > /dev/null
+# review 6182355085: a missing location is refused, never read as "every location"; the saved link stays
+[ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', array[null]::uuid[])")/$(as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH', null]::uuid[])")" = "BAD_INPUT/BAD_INPUT" ] \
+  && [ "$(q "select string_agg(location_id::text, ',') from public.staff_locations where staff_id = '$S1'")" = "$LCH" ] \
+  && ok "a list of only missing locations, or one with a missing location, is refused (BAD_INPUT); the saved link stays" || bad "null staff link: $(q "select count(*) from public.staff_locations where staff_id = '$S1'")"
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LCH']::uuid[])" > /dev/null
 st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"; }
 [ "$(st "$LCH" staff)/$(st "$LCH" bookable)/$(st "$LCH" staff_only_here)/$(st "$LCH" members_only_here)" = "2/1/1/1" ] \

@@ -120,7 +120,8 @@ W2=no; for i in $(seq 30); do [ "$(q "select count(*) from pg_stat_activity wher
 W3=no; for i in $(seq 20); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw3' and wait_event_type = 'Lock'")" = 1 ] && { W3=yes; break; }; sleep 0.1; done
 wait
 TC3=$(grep -m1 -oE '^[0-9a-f-]{36}$' "$TMPD/r2")
-[ "$UP/$W2/$W3" = yes/yes/yes ] && [ -n "$TC3" ] && ok "a switch off waits for a request already past its switch check; the request is recorded before the switch turns off" \
+[ "$UP/$W2/$W3" = yes/yes/yes ] && [ -n "$TC3" ] && ! grep -q ERROR "$TMPD/r3" && grep -q '"on": false' "$TMPD/r3" \
+  && [ "$(q "select count(*) from public.location_test_calls where id = '$TC3'")/$(q "select value #>> '{}' from public.platform_settings where key = 'setup_test_calls_enabled'")" = "1/false" ] && ok "a switch off waits for a request already past its switch check; the request is recorded, then the switch off commits" \
   || bad "switch during request: $UP/$W2/$W3 $(grep -m1 ERROR "$TMPD/r2") $(grep -m1 ERROR "$TMPD/r3")"
 rm -rf "$TMPD"
 [ -n "$TC3" ] && srv "select public.zella_location_test_call_result('$TC3', true)" > /dev/null
