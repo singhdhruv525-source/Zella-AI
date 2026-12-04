@@ -1615,6 +1615,17 @@ configuration in the database, catalog version `v11` (`sql/zella_pricing_v11.sql
 applied). Catalog rows are never edited: a price change is a new catalog version applied by the owner and audited
 (`pricing.catalog_published`). The map, the read contract and what each limit enforces: `docs/admin/PRICING_BUILD.md`.
 
+A business's add-ons (owner decision O7) are `business_addons` (`sql/zella_business_addons.sql`; built, not applied):
+one row per add-on with its catalog version, quantity and status (chosen in setup, active, stopped), never a price. The
+database enforces what the plan allows and how many, refuses extra locations (E8) and AI call-back as an add-on, keeps
+usage packs one-off, starts add-ons at once and stops them at the end of the month, and stops paying for add-ons a new
+plan includes. `zella_admin_addons_quote` prices them from the catalog with the discount on the plan fee only.
+Extra users and extra numbers raise the enforced seat and number limits (`zella_plan_limits`); each extra number added
+makes a number order request that another owner approves before anything is bought; packs chosen in setup are granted at
+go live for 90 days; a downgrade stops add-ons the new plan doesn't offer at the period end. What the business should
+know is kept in `business_addon_notices` (records only, nothing is sent). Owner decisions AD1 to AD4.
+Contract and map: `docs/admin/ADDONS_BACKEND.md`.
+
 | Pack | Prices (v11) |
 |---|---|
 | AI minutes | $30 = 100 min · $70 = 250 min · $130 = 500 min · $250 = 1,000 min |
@@ -1673,6 +1684,31 @@ Stripe said more lines exist. A card reminder queues the existing "update your c
 most once a day per business (audited as `billing.card_reminder_queued`); it reports "queued", never "sent" (NN-11),
 and an intent the outbox held does not block a further one that day. Delivery tracking for the reminder is not built. Cost and margin per period are for the
 owner and the partner only (O3).
+
+### 17.3a Discounts, offers and price list versions (owner decisions O1 to O6; built, not applied)
+
+- **One plan-fee discount at a time (O1).** `zella_plan_effective_price(business)` is the only place that combines the
+  list price, the setup discount in force and a running offer: a setup discount wins, offers are refused while one
+  exists, and it counts toward one discount a year. Plan fee only; integer cents, half up. Nothing reaches a Stripe
+  charge yet (`charged_by_stripe: false`); `docs/admin/OFFERS_BACKEND_MAP.md` §5 says what connecting it would take.
+- **Approval above 10% (O2).** `discount_approvals` holds requests; an approver decides (`zella_admin_discount_decide`):
+  a Zella Voice owner or an admin the owner granted `approvals.decide` (`platform_admin_grants`; each admin's status from
+  the server-only `zella_admin_approver_status`), never the requester. A setup discount can't be approved after the
+  business's first paid plan invoice (`DISCOUNT_LOCKED`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
+  are settings in `billing_discount_policy` (expiry, approval per offer, yearly offers, forever offers, a per-admin
+  daily limit), changed only by the owner and audited.
+  The edge's `admins_list` reads `zella_admin_approver_status` with the service key after its own `security.view` check
+  (`owner-provision-business/approvers.ts`) and returns each admin's `approver`; when the read fails or isn't installed
+  it fails closed: `approver` is left out and the screen shows it as unknown, never "not an approver".
+- **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
+  version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
+  price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount.
+- **Price list versions (O5).** `pricing_catalog_versions.status` (draft, scheduled, published, superseded): the owner
+  drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after the 12 month
+  hold and 30 days' notice; records only, NN-3), schedules (the offers job publishes when due) and restores an earlier
+  version as a new forward publish.
+- **Claims and codes (O6).** A claim stays pending while payments are off (it lapses only after a plan invoice paid
+  without it); one code can be turned off without ending its offer; offer edits are audited before and after.
 
 ### 17.4 How usage is counted
 

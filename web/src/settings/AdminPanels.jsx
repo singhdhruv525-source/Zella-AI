@@ -19,6 +19,7 @@ import GuardDialog from "../admin/GuardDialog";
 import LiveSwitches from "../admin/LiveSwitches";
 import AiModelGate from "../admin/AiModelGate";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { planLimitsBody } from "./planLimits.js";
 
 
 // Admin Settings content. Every panel reads and writes through the
@@ -406,7 +407,7 @@ export function AuthPolicies() {
 /* ---------------- 4. Plans ---------------- */
 
 const NUMBER_LIMITS = [["voice_minutes", "AI voice minutes per period"], ["sms_messages", "Texts per period"], ["phone_numbers", "Phone numbers"], ["team_members", "Team seats (including the owner)"],
-  ["locations", "Business locations"], ["automations", "Active automations"], ["integrations", "Connected integrations"]];
+  ["automations", "Active automations"], ["integrations", "Connected integrations"]];
 const CHOICE_LIMITS = [["reporting", "Reporting", ["standard", "advanced"]], ["support_level", "Support level", ["standard", "priority", "dedicated"]], ["onboarding", "Onboarding service", ["self", "guided", "done_for_you"]]];
 
 export function PlanManagement({ me, onNavigate }) {
@@ -471,7 +472,8 @@ function EntitlementForm({ plan, canEdit, onSaved }) {
       </fieldset>
       {canEdit && <SaveBar form={form} onSave={() => form.save(async (x) => {
         await call("plan_entitlements_save", { planId: plan.id, priceMonthly: x.priceMonthly, priceYearly: x.priceYearly, currency: x.currency,
-          limits: Object.fromEntries([...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => [k, x[k]])) });
+          // a limit the form doesn't show (Locations) goes back as stored, so a price edit never erases it
+          limits: planLimitsBody(x, [...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => k), plan.limits) });
         onSaved();
       })} />}
     </Card>

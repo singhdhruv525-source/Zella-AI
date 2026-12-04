@@ -6,7 +6,7 @@ import { friendlyError } from "./admin/adminOps";
 import "./billing.css";
 import { decimalText, moneyText } from "./lib/money.js";
 import { TIERS, tierLabel } from "./lib/tiers.js";
-import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "./admin/planDiscount.js";
+import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, pendingRequestText, percentToBp, planAcknowledgements, planSaveResult, readPlanPricing, replaceNeeded } from "./admin/planDiscount.js";
 import { saveRefusal } from "./admin/plans.js";
 import { isUnknownAction } from "./businessList.js";
 import { callOwnerFunction } from "./wizard/api";
@@ -133,7 +133,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
   function openReview() {
     if (!current) { setError("Checking the latest values… try again in a moment."); return; }
     if (!check?.ok) { setError(check?.failed ?? `Fix: ${errors.map((k) => FIELD_TEXT[k] ?? k).join(", ")}.`); return; }
-    setReview({ key: newKey(), values: check.values, forValues: check.forValues, result: check, reasons: {} });
+    setReview({ key: newKey(), values: check.values, forValues: check.forValues, result: check, reasons: {}, replaceOk: false });
   }
 
   async function confirm() {
@@ -142,12 +142,23 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
     const missing = (review.result.warnings ?? []).filter((w) => (review.reasons[w.code] ?? "").trim().length < 5);
     if (missing.length) { setError("Give a reason (at least 5 characters) for every warning."); return; }
     if (review.forValues !== valuesKey) { setError("The values changed after the check. Close this and review again."); return; }
+    // a Custom price already waiting is replaced only once the admin confirmed it (never a silent withdraw)
+    const replace = replaceNeeded(info, review.values);
+    if (replace && !review.replaceOk) { setError("A Custom price is already waiting for approval. Confirm that this one replaces it."); return; }
     const { data, error: e } = await supabase.rpc("zella_admin_plan_save", { p_business_id: businessId, p_values: review.values,
-      p_acknowledgements: review.reasons, p_idempotency_key: review.key });
-    if (e) { setError(e.message?.includes("STRIPE_PLAN_MANAGED") ? "This plan is now managed through Stripe. Reload to see its current terms." : friendlyError(e)); return; }
+      p_acknowledgements: planAcknowledgements(review.reasons, info, replace && review.replaceOk), p_idempotency_key: review.key });
+    if (e) {
+      setError(e.message?.includes("STRIPE_PLAN_MANAGED") ? "This plan is now managed through Stripe. Reload to see its current terms."
+        : e.message?.includes("PENDING_REQUEST_EXISTS") ? "Another Custom price is waiting for approval that this page hasn't shown yet. Nothing was saved. Reload to see it, then confirm whether to replace it."
+          : friendlyError(e));
+      return;
+    }
     setReview(null);
+    // a Custom price waits for an approver: no version is in force, so the form doesn't lock and setup doesn't move on
+    const r = planSaveResult(data);
+    setSaved(r.text);
+    if (!r.saved) return;
     setLocked(true);
-    setSaved(data.result === "duplicate" ? `Version ${data.version} was already saved.` : `Saved as version ${data.version}. The owner can now be invited.`);
     onSaved?.();
   }
 
@@ -242,6 +253,7 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
         )}
         {error && <ul className="bp-warn" role="alert"><li className="red">{error}</li></ul>}
         {saved && <div className="wiz-note" role="status">{saved}</div>}
+        {pendingRequestText(info) && <div className="wiz-note">{pendingRequestText(info)} A new Custom price would replace it, and you'll be asked first.</div>}
         {!readOnly && (
           <button type="button" className="owner-secondary-button bp-review" disabled={checking || !current || !check?.ok || (!dirty && Boolean(info.plan))} onClick={openReview}>
             {info.plan ? "Review changes" : "Review plan"}
@@ -258,7 +270,8 @@ export default function PlanStep({ businessId, info, onSaved, onDirty, Section, 
         )}
       </aside>
 
-      {review && !readOnly && <ReviewDialog review={review} trialDays={s.trial_days} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error} />}
+      {review && !readOnly && <ReviewDialog review={review} trialDays={s.trial_days} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error}
+        replace={replaceNeeded(info, review.values) ? pendingRequestText(info) : ""} />}
     </div>
   );
 }
@@ -379,7 +392,8 @@ function PlanRow({ label, value, note }) {
   );
 }
 
-function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error }) {
+function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error, replace = "" }) {
+  const replaceOk = review.replaceOk === true;
   const v = review.values, est = review.result.estimate, warnings = review.result.warnings ?? [];
   const [busy, setBusy] = useState(false);
   const ref = useRef(null);
@@ -389,11 +403,11 @@ function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error 
   // focus stays inside the dialog; Escape goes back to editing; focus returns to where it was
   useEffect(() => {
     const before = document.activeElement;
-    ref.current?.querySelector("textarea, button")?.focus();
+    ref.current?.querySelector("textarea, input, button")?.focus();
     const onKey = (event) => {
       if (event.key === "Escape") { event.preventDefault(); if (!busyRef.current) closeRef.current(); return; }
       if (event.key !== "Tab") return;
-      trapTab(event, ref.current, [...ref.current.querySelectorAll("textarea, button:not(:disabled)")]);
+      trapTab(event, ref.current, [...ref.current.querySelectorAll("textarea, input, button:not(:disabled)")]);
     };
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
@@ -418,10 +432,16 @@ function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error 
             <textarea rows={2} value={review.reasons[w.code] ?? ""} onChange={(e) => setReview((r) => ({ ...r, reasons: { ...r.reasons, [w.code]: e.target.value } }))} />
           </label>
         ))}
+        {replace && (
+          <div className="wiz-note" role="group" aria-labelledby="plan-replace-title">
+            <b id="plan-replace-title">Replace it?</b> {replace} Sending this one withdraws it, with an audit record.
+            <label className="wiz-check"><input type="checkbox" checked={replaceOk} onChange={(e) => setReview((r) => ({ ...r, replaceOk: e.target.checked }))} /> Yes, replace the Custom price that is waiting</label>
+          </div>
+        )}
         {error && <div className="owner-form-error" role="alert">{error}</div>}
         <div className="owner-modal-actions">
           <button type="button" className="owner-secondary-button" disabled={busy} onClick={onClose}>Edit</button>
-          <button type="button" className="owner-primary-button" disabled={busy}
+          <button type="button" className="owner-primary-button" disabled={busy || (replace && !replaceOk)}
             onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }}>{busy ? "Saving…" : "Confirm and save"}</button>
         </div>
       </div>
