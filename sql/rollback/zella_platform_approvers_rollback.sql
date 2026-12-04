@@ -19,28 +19,30 @@ declare
     "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794",
     "public.zella_platform_vote_counts(uuid,text,timestamp with time zone)": "65c4fcf103a5cae18c54e2677ba7ef8b",
     "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb",
-    "public.zella_platform_partner_guard()": "e3191875f67a5478244efdfe9dba6275"
+    "public.zella_platform_partner_guard()": "e3191875f67a5478244efdfe9dba6275",
+    "public.zella_live_switch_direct_off_trg()": "c8a5829b5f66981c3ba005fba890ce64"
   }';
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "b3c304b3a56cdbea63856866e2f5f62a"],
-    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["8244d5d1f3edeb9d5d134761da49ae44", "9b4b56a56de1ded957a81eeaba0dea90"],
+    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["8ade1352b4f6aa5de1577458acc2d44a", "b824d2db878752c0b21849b62680cb49"],
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["13c12894076f958c1a63606de8d814e8", "f008463c518d16fb1f5d00391c569598"],
     "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
   }';
 begin
-  if to_regclass('public.live_switch_requests') is not null then
-    execute 'lock table public.live_switch_requests in share row exclusive mode';
-    execute 'select exists (select 1 from public.live_switch_requests where status = ''requested'' and expires_at >= now())' into v_busy;
-    if v_busy then raise exception 'ROLLBACK_DRIFT: a request to switch on is waiting; decide or cancel it first'; end if;
-  end if;
+  -- the asks lock before the requests lock, the order a switch off takes them, so the two never deadlock (review 6182355085)
   if to_regclass('public.live_switch_stop_asks') is not null then
     -- the lock asking to stop takes before it reads anything: an ask in flight finishes first (and is seen here), and one
     -- that waits for this rollback finds the file gone and is refused (NOT_INSTALLED)
     execute 'lock table public.live_switch_stop_asks in share row exclusive mode';
     execute 'select exists (select 1 from public.live_switch_stop_asks where status = ''open'')' into v_busy;
     if v_busy then raise exception 'ROLLBACK_DRIFT: an ask to switch off is open; the owner or the partner switches off or dismisses it first'; end if;
+  end if;
+  if to_regclass('public.live_switch_requests') is not null then
+    execute 'lock table public.live_switch_requests in share row exclusive mode';
+    execute 'select exists (select 1 from public.live_switch_requests where status = ''requested'' and expires_at >= now())' into v_busy;
+    if v_busy then raise exception 'ROLLBACK_DRIFT: a request to switch on is waiting; decide or cancel it first'; end if;
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
@@ -58,6 +60,8 @@ begin
 end $$;
 
 drop trigger if exists zella_platform_partner_guard on public.platform_admins;
+drop trigger if exists zella_live_switch_direct_off on public.platform_settings;
+drop function if exists public.zella_live_switch_direct_off_trg();
 drop function if exists public.zella_platform_partner_guard();
 drop function if exists public.zella_live_switch_stop_dismiss(uuid, uuid, text);
 drop function if exists public.zella_live_switch_ask_stop(uuid, text, uuid, text);
