@@ -167,7 +167,9 @@ Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file r
 merged before this pull request. Its own approval (`NN-4`):
 
 1. Deploy the `platform-emails` edge function with the new N2 email (it still writes every other notification as N1).
-   Until step 2, no notification carries the facts N2 needs, so nothing changes.
+   Until step 2 the claim names no N2, so emergencies keep going out as N1 and nothing changes. The worker writes N1
+   whenever the claim doesn't name N2 with its time, so after a rollback of step 2 emergencies are still emailed, and
+   a copy an earlier worker already queued as N1 is never sent again as N2.
 2. Apply `sql/zella_emergency_alert_email.sql`. If `sql/zella_business_clock.sql` is to be applied too, apply it first:
    it refuses after this file. From then on each emergency is emailed to the owners and admins (always; no preference
    stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now())

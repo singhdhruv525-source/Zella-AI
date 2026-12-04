@@ -48,11 +48,18 @@ begin
   -- an optional notification for A that A's owner turned off
   insert into public.staff_notifications (business_id, kind, severity, title) values (A, 'task_overdue', 'warning', 'A task is late');
 
+  -- the cutover: a worker of the version before this file queued the owner's copy as N1 and stopped before finishing
+  -- the notification; the claim then names N1 for the owner, so the new worker re-uses that key (no second email)
+  perform public.zella_queue_platform_email(A, 'N1', 'email:N1:' || v_note || ':e7000000-0000-0000-0000-0000000000a1', 'owner-a@example.com',
+            'A caller needs a person now', '<p>A caller needs a person now</p>', 'A caller needs a person now', true, 'e7000000-0000-0000-0000-0000000000a1');
   v_items := public.zella_claim_notification_emails(20);
   -- exactly one email per owner and admin of A for the emergency; never staff, never B's people
   assert (select count(*) from jsonb_array_elements(v_items) x where x ->> 'kind' = 'emergency_call') = 2, 'recipients: ' || v_items::text;
   assert (select string_agg(x ->> 'to', ',' order by x ->> 'to') from jsonb_array_elements(v_items) x where x ->> 'kind' = 'emergency_call')
          = 'admin-a@example.com,owner-a@example.com', 'who: ' || v_items::text;
+  assert (select string_agg((x ->> 'to') || '=' || (x ->> 'email_code'), ',' order by x ->> 'to') from jsonb_array_elements(v_items) x where x ->> 'kind' = 'emergency_call')
+         = 'admin-a@example.com=N2,owner-a@example.com=N1', 'email codes: ' || v_items::text;
+  assert (select count(*) from jsonb_array_elements(v_items) x where x ->> 'kind' = 'task_overdue' and x ? 'email_code') = 0, 'other notifications changed shape';
   for it in select x from jsonb_array_elements(v_items) x where x ->> 'kind' = 'emergency_call' loop
     assert it ->> 'call_id' = v_call::text, 'no call id: ' || it::text;
     assert it ->> 'reported_at' = 'Dec 4, 2026 at 8:05 AM, Chicago time', 'time not on the business''s clock: ' || (it ->> 'reported_at');
@@ -63,18 +70,18 @@ begin
 
   -- the worker queues each one as N2, mandatory, keyed per notification and person; with email off it becomes a dry run
   for it in select x from jsonb_array_elements(v_items) x where x ->> 'kind' = 'emergency_call' loop
-    v_q := public.zella_queue_platform_email(A, 'N2', 'email:N2:' || v_note || ':' || (it ->> 'user_id'), it ->> 'to', 'Emergency reported on a call',
+    v_q := public.zella_queue_platform_email(A, it ->> 'email_code', 'email:' || (it ->> 'email_code') || ':' || v_note || ':' || (it ->> 'user_id'), it ->> 'to', 'Emergency reported on a call',
              '<p>Emergency reported on a call</p>', 'Emergency reported on a call', true, (it ->> 'user_id')::uuid);
   end loop;
   perform public.zella_finish_owner_email(v_note, 'sent', 'queued in the platform outbox');
-  assert (select count(*) from public.platform_emails where business_id = A and dedupe_key like 'email:N2:' || v_note || ':%' and status = 'queued') = 2, 'not queued for both (a turned off preference stopped it?)';
+  assert (select count(*) from public.platform_emails where business_id = A and dedupe_key ~ ('^email:N[12]:' || v_note || ':') and status = 'queued') = 2, 'not one copy each (a turned off preference stopped it, or the cutover queued twice?)';
   -- a retry queues nothing new
-  v_q2 := public.zella_queue_platform_email(A, 'N2', 'email:N2:' || v_note || ':e7000000-0000-0000-0000-0000000000a1', 'owner-a@example.com', 'Emergency reported on a call',
-            '<p>Emergency reported on a call</p>', 'Emergency reported on a call', true, 'e7000000-0000-0000-0000-0000000000a1');
-  assert (select count(*) from public.platform_emails where business_id = A and dedupe_key like 'email:N2:%') = 2, 'a retry queued a duplicate';
+  v_q2 := public.zella_queue_platform_email(A, 'N2', 'email:N2:' || v_note || ':e7000000-0000-0000-0000-0000000000a2', 'admin-a@example.com', 'Emergency reported on a call',
+            '<p>Emergency reported on a call</p>', 'Emergency reported on a call', true, 'e7000000-0000-0000-0000-0000000000a2');
+  assert (select count(*) from public.platform_emails where business_id = A and dedupe_key ~ '^email:N[12]:') = 2, 'a retry queued a duplicate';
   assert (select count(*) from jsonb_array_elements(public.zella_claim_notification_emails(20)) x where x ->> 'kind' = 'emergency_call') = 0, 'claimed twice';
   perform public.zella_claim_platform_emails(20);
-  assert (select count(*) from public.platform_emails where business_id = A and dedupe_key like 'email:N2:%' and status = 'dry_run') = 2, 'switch off: not recorded as a dry run';
+  assert (select count(*) from public.platform_emails where business_id = A and dedupe_key ~ '^email:N[12]:' and status = 'dry_run') = 2, 'switch off: not recorded as a dry run';
   -- no text message on the email path
   assert (select count(*) from public.sms_messages) = n_sms, 'the email path queued a text';
   -- B is unaffected
@@ -104,7 +111,7 @@ begin
   end;
   perform set_config('request.jwt.claim.sub', 'e7000000-0000-0000-0000-0000000000a1', true);
   -- once sent, the view says so; a call that wasn't an emergency says nothing was sent
-  update public.platform_emails set status = 'sent', sent_at = '2026-12-04 14:06:00+00' where business_id = A and dedupe_key like 'email:N2:%';
+  update public.platform_emails set status = 'sent', sent_at = '2026-12-04 14:06:00+00' where business_id = A and dedupe_key ~ '^email:N[12]:';
   v_state := public.zella_call_alert_email(v_call);
   assert (v_state -> 'emails' ->> 'sent')::int = 2 and v_state ->> 'last_sent_at' is not null, 'sent: ' || v_state::text;
   insert into public.calls (business_id, direction, status, external_call_id) values (A, 'inbound', 'answered', 'zt-plain-a') returning id into v_q;
@@ -114,7 +121,7 @@ begin
   -- server only / members only
   assert not has_function_privilege('anon', 'public.zella_call_alert_email(uuid)', 'execute'), 'anon may read the alert state';
   assert has_function_privilege('authenticated', 'public.zella_call_alert_email(uuid)', 'execute'), 'members can''t read the alert state';
-  assert not has_function_privilege('authenticated', 'public.zella_emergency_email_facts(uuid,uuid,timestamptz)', 'execute'), 'facts callable by members';
+  assert not has_function_privilege('authenticated', 'public.zella_emergency_email_facts(uuid,uuid,timestamptz,uuid,uuid)', 'execute'), 'facts callable by members';
   raise notice 'PASS emergency alert email: one per owner and admin, always sent, call and local time, dry run, no duplicate, no text, B unaffected, call view state';
 end $$;
 rollback;

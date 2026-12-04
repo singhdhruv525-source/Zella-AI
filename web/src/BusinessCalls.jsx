@@ -35,7 +35,9 @@ function EmergencyEmail({ call, tz }) {
     if (error?.code === "PGRST202") return null;
     if (error) throw error;
     return data;
-  }, [call.id, isEmergency]);
+  // asked again whenever the call's details are read again (a new call object), so an open dialog doesn't keep showing
+  // "queued" after the emails went; useLoad drops an older answer that arrives late
+  }, [call, isEmergency]);
   if (!isEmergency) return null;
   if (state.loading && !state.data) return <section aria-live="polite"><h3 className="ba-sub">Emergency email</h3><p className="ba-muted">Checking the emergency email…</p></section>;
   if (state.error) return <section><h3 className="ba-sub">Emergency email</h3><Notice plain error={`Couldn't check the emergency email. ${state.error}`} onRetry={state.reload} /></section>;

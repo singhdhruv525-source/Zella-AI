@@ -1,25 +1,29 @@
 -- Zella Voice: an emergency reaches the business's owners and admins by email from Zella Voice, always, with the call
 -- it is about and the time on the business's clock (owner decisions, 4 Dec 2026; DB-10, PRV-3, COM-5, UX-2).
 -- NEEDS sql/zella_tool_policy_shared.sql (pull request #235) FIRST: zella_ai_voice must be #235's version (md5
--- a33d5962c03608b92ec8f3cc91f548c0). If #235 changes, recompute the guard and the patched md5 below.
+-- 8f1de03d63fc995c75204647a128b6db). If #235 changes, recompute the guard and the patched md5 below.
 -- Purpose:
 --   Today an emergency already makes an urgent notification that is emailed (N1, "A caller needs a person now") to the
 --   owners and admins through the platform outbox (sql/zella_email_delivery.sql), keyed per notification and person and
 --   recorded as a dry run while email_live is off. Missing: which call, when, and the email could be turned off.
 --   1. zella_ai_voice (#235's version, patched by checked exact text): the emergency notification names its call
 --      (staff_notifications.entity_id = the call), through zella_notify instead of zella_notify_owners. Nothing else.
---   2. zella_emergency_email_facts(business, call, at) (server only): the call id only when that call belongs to the
+--   2. zella_emergency_email_facts(business, call, at, notification, person) (server only): the call id only when that call belongs to the
 --      business (TEN-5), and the time in American style on the business's clock with the zone named
 --      ("Dec 4, 2026 at 8:05 AM, Chicago time", AA21, AA27; DB-10). Calls carry no location yet, so the business's time
---      zone is the one (an unknown zone falls back to America/New_York). No caller details (PRV-3, COM-5).
+--      zone is the one (an unknown zone falls back to America/New_York). No caller details (PRV-3, COM-5). And which
+--      email to write (email_code): N2, or N1 when an earlier worker already queued that person's copy as N1.
 --   3. zella_claim_notification_emails (patched by checked exact text, production's version or the one of
 --      sql/zella_business_clock.sql, built, not applied): an emergency is always emailed to the owners and admins, a
 --      notification preference never stops it (owner, 4 Dec 2026); other notifications keep their preferences. An
---      emergency's item also carries call_id and reported_at. The platform-emails worker writes it as email N2
---      ("Emergency reported on a call at <time>. Open the CRM to see it.", button "Open the call"), mandatory, keyed
---      email:N2:<notification>:<person>, so a retry never queues twice; while email_live is off it is a dry run.
+--      emergency's item also carries call_id, reported_at and email_code. The platform-emails worker writes it as
+--      email N2 ("Emergency reported on a call at <time>. Open the CRM to see it.", button "Open the call"), mandatory,
+--      keyed email:N2:<notification>:<person>, so a retry never queues twice; while email_live is off it is a dry run.
+--      Every version pair still emails (CodeRabbit, #248): the worker writes N1 under N1's key whenever the claim
+--      doesn't name N2 with its time (the claim before this file: the worker deployed first, or this file rolled
+--      back), and the claim names N1 when that person's N1 copy is already queued (the cutover sends no second copy).
 --   4. zella_call_alert_email(call) (members of the call's business): the real outbox state of that call's emergency
---      emails, counts by state, the number of people and the last sent time, for the CRM call view. No addresses, no
+--      emails (N1 or N2 copies), counts by state, the number of people and the last sent time, for the CRM call view. No addresses, no
 --      names, no caller details. Not a member: NOT_ALLOWED.
 -- Not changed: the outbox, the live switch, the n8n workflows, texts (an emergency is never texted: pull request #246).
 -- Order: apply after #235's file. If sql/zella_business_clock.sql is applied later, its guard refuses this file's
@@ -32,8 +36,10 @@
 begin;
 
 
--- the facts an emergency email needs: the call (only one of this business), and when, on the business's clock
-create or replace function public.zella_emergency_email_facts(p_business uuid, p_call uuid, p_at timestamptz) returns jsonb
+-- the facts an emergency email needs: the call (only one of this business), when, on the business's clock, and which
+-- email to write: N2, unless an earlier worker already queued this person's copy as N1 (then N1 under its key, so the
+-- cutover never sends a second copy)
+create or replace function public.zella_emergency_email_facts(p_business uuid, p_call uuid, p_at timestamptz, p_note uuid, p_user uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare v_tz text; v_call uuid;
 begin
@@ -42,10 +48,12 @@ begin
   select c.id into v_call from public.calls c where c.id = p_call and c.business_id = p_business;
   return jsonb_build_object('call_id', v_call,
     'reported_at', to_char(coalesce(p_at, now()) at time zone v_tz, 'Mon FMDD, YYYY "at" FMHH12:MI AM') || ', '
-                   || replace(regexp_replace(v_tz, '^.*/', ''), '_', ' ') || ' time');
+                   || replace(regexp_replace(v_tz, '^.*/', ''), '_', ' ') || ' time',
+    'email_code', case when exists (select 1 from public.platform_emails e where e.business_id = p_business
+                                     and e.dedupe_key = 'email:N1:' || p_note || ':' || p_user) then 'N1' else 'N2' end);
 end $$;
-revoke all on function public.zella_emergency_email_facts(uuid, uuid, timestamptz) from public, anon, authenticated;
-grant execute on function public.zella_emergency_email_facts(uuid, uuid, timestamptz) to service_role;
+revoke all on function public.zella_emergency_email_facts(uuid, uuid, timestamptz, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.zella_emergency_email_facts(uuid, uuid, timestamptz, uuid, uuid) to service_role;
 
 -- the CRM call view: the real state of that call's emergency emails (UX-2), for members of the call's business only
 create or replace function public.zella_call_alert_email(p_call_id uuid) returns jsonb
@@ -68,7 +76,8 @@ begin
          count(distinct e.user_id), max(e.sent_at)
     into v_counts, v_people, v_last
     from public.platform_emails e
-   where e.business_id = v_biz and e.code = 'N2' and split_part(e.dedupe_key, ':', 3)::text = any (select x::text from unnest(v_notes) x);
+   where e.business_id = v_biz and e.code in ('N1', 'N2') and e.dedupe_key ~ '^email:N[12]:'
+     and split_part(e.dedupe_key, ':', 3) = any (select x::text from unnest(v_notes) x);
   return jsonb_build_object('alerted', true, 'waiting', v_waiting, 'people', v_people, 'emails', v_counts, 'last_sent_at', v_last);
 end $$;
 revoke all on function public.zella_call_alert_email(uuid) from public, anon;
@@ -86,15 +95,15 @@ declare
       if n.kind = 'emergency_call' or coalesce(v_pref, v_default) then$q$;
   v_item_old constant text := $q$          'title', left(regexp_replace(n.title, '[\r\n]+', ' ', 'g'), 200), 'body', n.body));$q$;
   v_item_new constant text := $q$          'title', left(regexp_replace(n.title, '[\r\n]+', ' ', 'g'), 200), 'body', n.body)
-          || case when n.kind = 'emergency_call' then public.zella_emergency_email_facts(n.business_id, n.entity_id, n.created_at) else '{}'::jsonb end);$q$;
+          || case when n.kind = 'emergency_call' then public.zella_emergency_email_facts(n.business_id, n.entity_id, n.created_at, n.id, m.user_id) else '{}'::jsonb end);$q$;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['a33d5962c03608b92ec8f3cc91f548c0'], array['c24c5ce228e611c5cbe75ca8e2b616ea'], array[v_voice_old, v_voice_new]),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['8f1de03d63fc995c75204647a128b6db'], array['7d94ac58257ed4805e64d5e278faaeff'], array[v_voice_old, v_voice_new]),
       ('public.zella_claim_notification_emails(integer)', array['3c9d72b6d43cb3e4fb44cc90d6c7714f', '6be0e9f364b62a9f1057c588d0cdd566'],
-       array['c0af91d991b929b4d84a9910adf63974', '4fcec37312455fefaa5e4e3dae24b499'], array[v_pref_old, v_pref_new, v_item_old, v_item_new])) t(sig, olds, mine, pairs) loop
+       array['664bb90d45239496daa337f69442cb4e', '63175688b3275ae6aeb5fa321e2915f4'], array[v_pref_old, v_pref_new, v_item_old, v_item_new])) t(sig, olds, mine, pairs) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_tool_policy_shared.sql first)', f.sig; end if;
     d := pg_get_functiondef(to_regprocedure(f.sig));
     if md5(d) = any (f.mine) then continue; end if;   -- already this file's version

@@ -14,8 +14,8 @@ begin
   if (select count(*) from public.zella_function_archive where migration = 'zella_emergency_alert_email') <> 2 then
     raise exception 'ROLLBACK_DRIFT: an archived original is missing';
   end if;
-  for f in select * from (values ('public.zella_ai_voice(text,uuid,text,jsonb)', array['c24c5ce228e611c5cbe75ca8e2b616ea']),
-                                 ('public.zella_claim_notification_emails(integer)', array['c0af91d991b929b4d84a9910adf63974', '4fcec37312455fefaa5e4e3dae24b499'])) t(sig, mine) loop
+  for f in select * from (values ('public.zella_ai_voice(text,uuid,text,jsonb)', array['7d94ac58257ed4805e64d5e278faaeff']),
+                                 ('public.zella_claim_notification_emails(integer)', array['664bb90d45239496daa337f69442cb4e', '63175688b3275ae6aeb5fa321e2915f4'])) t(sig, mine) loop
     if to_regprocedure(f.sig) is null or not md5(pg_get_functiondef(to_regprocedure(f.sig))) = any (f.mine) then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', f.sig;
     end if;
@@ -24,7 +24,7 @@ begin
     execute a.definition;
   end loop;
   drop function if exists public.zella_call_alert_email(uuid);
-  drop function if exists public.zella_emergency_email_facts(uuid, uuid, timestamptz);
+  drop function if exists public.zella_emergency_email_facts(uuid, uuid, timestamptz, uuid, uuid);
   delete from public.zella_function_archive where migration = 'zella_emergency_alert_email';
 end $$;
 commit;

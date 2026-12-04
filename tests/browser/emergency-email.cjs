@@ -136,6 +136,24 @@ async function state(browser, ids, name, want, { widths = [1280, 360], route, wa
       await ctx.close();
     }
 
+    // the dialog stays open while the emails go out: when the call's details refresh, the email state does too
+    {
+      const { ctx, p } = await open(browser, ids.call, 1280, "refresh");
+      await p.locator('[role="dialog"]').getByText("Queued for 2", { exact: false }).first().waitFor({ timeout: 10000 }).catch(() => {});
+      k.sql(`update public.platform_emails set status = 'sent', sent_at = now() where business_id = '${B}'`);
+      const dlg = p.locator('[role="dialog"]').first();
+      await dlg.getByLabel("What happened?").selectOption("other");
+      await dlg.getByRole("button", { name: "Save outcome" }).click();
+      await dlg.getByText("Emailed to 2 owners and admins.", { exact: false }).waitFor({ timeout: 10000 }).catch(() => {});
+      const t = await dialogText(p);
+      k.check("the open call's email state refreshes with its details (Queued becomes Emailed)", t.includes("Emailed to 2 owners and admins.") && !t.includes("Queued for 2"), t.slice(0, 300).replace(/\n/g, " | "));
+      await ctx.close();
+      k.sql(`update public.platform_emails set status = 'queued', sent_at = null where business_id = '${B}'; update public.calls set outcome = null where id = '${ids.call}'`);
+    }
+    // a handover not finished for everyone is never shown as emailed
+    k.sql(`update public.staff_notifications set delivery_status = 'sending' where business_id = '${B}' and kind = 'emergency_call'`);
+    await state(browser, ids, "waiting-partly", "Not every email is queued yet.", { widths: [1280] });
+    k.sql(`update public.staff_notifications set delivery_status = 'sent' where business_id = '${B}' and kind = 'emergency_call'`);
     k.sql("select count(*) from public.zella_claim_platform_emails(20)");   // email_live off: recorded as a dry run
     k.check("switched off: recorded as a dry run", k.sql(`select string_agg(status, ',') from public.platform_emails where business_id = '${B}'`) === "dry_run,dry_run");
     await state(browser, ids, "dry-run", "Not sent: email is switched off, so it was recorded as a test (dry run) for 2 owners and admins.");

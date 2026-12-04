@@ -42,3 +42,13 @@ test("a link from the emergency email opens its call: a plain id only", () => {
   assert.equal(callFromLink("?business=b&call=x%26y"), null);
   assert.equal(callFromLink(""), null);
 });
+test("anything still waiting to be handed over is never shown as emailed", () => {
+  const w = alertEmailWords(st({ sent: 1 }, { waiting: 1, people: 1 }), at);
+  assert.equal(w.label, "Waiting");
+  assert.notEqual(w.tone, "success");
+  assert.equal(w.text, `Emailed to 1 owner or admin. Last sent ${at}. Not every email is queued yet.`);
+  // every recipient queued, only the hand over's last step left
+  const q = alertEmailWords(st({ queued: 2 }, { waiting: 1 }), null);
+  assert.equal(q.label, "Waiting");
+  assert.equal(q.text, "Queued for 2 owners and admins. Not sent yet. Not every email is queued yet.");
+});

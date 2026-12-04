@@ -33,7 +33,7 @@ awk '/^CREATE OR REPLACE FUNCTION public.zella_claim_notification_emails/,/^end 
   | "${P[@]}" -c "set check_function_bodies = off" -f - > /dev/null
 clock=$(md "zella_claim_notification_emails(integer)")
 "${P[@]}" -f "$F"
-[ "$(md "zella_claim_notification_emails(integer)")" = "4fcec37312455fefaa5e4e3dae24b499" ] || { echo "FAIL the business clock claim was not patched as expected"; exit 1; }
+[ "$(md "zella_claim_notification_emails(integer)")" = "63175688b3275ae6aeb5fa321e2915f4" ] || { echo "FAIL the business clock claim was not patched as expected"; exit 1; }
 rb
 [ "$(md "zella_claim_notification_emails(integer)")" = "$clock" ] && [ "$clock" = "6be0e9f364b62a9f1057c588d0cdd566" ] || { echo "FAIL the business clock claim did not come back"; exit 1; }
 echo "PASS patches sql/zella_business_clock.sql's claim too, and rolls back to it"

@@ -55,7 +55,6 @@ function emergencyEmail(n: Json, appUrl: string | null, supportEmail: string | n
   const call = UUID.test(str(n.call_id)) ? str(n.call_id).toLowerCase() : "";
   const data: Json = { business: str(n.business_name), role: str(n.role), reportedAt: n.reported_at,
     callPath: call ? `${list}${list.includes("?") ? "&" : "?"}call=${call}` : list, mandatory: true };
-  if (data.reportedAt === undefined || data.reportedAt === null || data.reportedAt === "") delete data.reportedAt;
   if (appUrl) data.appUrl = appUrl;
   if (supportEmail) data.supportEmail = supportEmail;
   if (legalAddress) data.legalAddress = legalAddress;
@@ -64,7 +63,12 @@ function emergencyEmail(n: Json, appUrl: string | null, supportEmail: string | n
 
 // the email for one notification and one person
 export function notificationEmail(n: Json, appUrl: string | null, supportEmail: string | null, legalAddress: string | null = null) {
-  if (n.kind === "emergency_call") return emergencyEmail(n, appUrl, supportEmail, legalAddress);
+  // N2 only when the database named it (email_code) and gave its time: the claim of the version before
+  // sql/zella_emergency_alert_email.sql (this worker deployed first, or that file rolled back) and a copy already queued
+  // as N1 by an earlier worker both stay N1, under N1's key, so an emergency email always goes out, once.
+  if (n.kind === "emergency_call" && n.email_code === "N2" && typeof n.reported_at === "string" && n.reported_at !== "") {
+    return emergencyEmail(n, appUrl, supportEmail, legalAddress);
+  }
   // only the kind and severity: never the notification's own title or text, which can hold a customer's name or words
   // (COM-5, PRV-3). The email says what kind of thing needs the reader, in neutral words, and links into the app.
   const data: Json = { business: str(n.business_name), role: str(n.role), kind: str(n.kind), severity: str(n.severity),

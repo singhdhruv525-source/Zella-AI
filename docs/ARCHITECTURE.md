@@ -1837,7 +1837,8 @@ Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
    `DB-10`; a button that opens the call, `/app/calls?call=<id>`; no caller details, `PRV-3`, `COM-5`), keyed
    `email:N2:<notification>:<person>`. The notification names its call (`entity_id`), and the CRM call view reads the
    real outbox state of those emails through `zella_call_alert_email(call)` (members only): waiting, queued, emailed,
-   not sent (dry run while email is off), or could not be sent (`UX-2`). An emergency is never texted (#246).
+   not sent (dry run while email is off), or could not be sent (`UX-2`). This email path sends no text, and an emergency
+   is never texted at all (owner decision D-81, 4 Dec 2026: email plus the in-app pop-up only; #246 stops the team text).
 3. Due outbox emails are sent through Resend with `<business_id>:<key>` as the idempotency key and finished with the
    claim token they came with; after 5 failed tries an email is held for a person with an admin alert.
 Nothing leaves while `email_live` is off, without a sender address, or without the provider key. While it is off, each
@@ -3317,7 +3318,7 @@ item still unacknowledged escalates on the timing in the table below.
 
 | Event | Who is told | Channels | Urgency / escalation |
 |---|---|---|---|
-| Emergency reported by a caller | on-call person, then owner | App, Push, SMS (always) | immediate; escalate after 2 min unacknowledged |
+| Emergency reported by a caller | on-call person, then owner | App pop-up, Email (always); never a text (owner decision D-81, 4 Dec 2026); Push later (D-40) | immediate; escalate after 2 min unacknowledged |
 | Transfer failed (caller wanted a person) | intended recipient, then owner | App, Push, SMS | urgent; escalate after 10 min |
 | Call needs a person | assignee or team | App, Push | high; overdue alert after 30 min |
 | Voicemail left | assignee or team | App, Push, Email | normal |

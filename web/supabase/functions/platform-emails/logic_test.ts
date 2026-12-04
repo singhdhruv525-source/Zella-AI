@@ -44,7 +44,7 @@ Deno.test("a notification is written from the catalogue and queued once per pers
 Deno.test("an emergency is written as N2: always sent, the time on the business's clock, a link to the call, no caller details", async () => {
   const B = "0b000000-0000-4000-8000-000000000001", CALL = "0c000000-0000-4000-8000-000000000001";
   const em = (over: Json = {}) => note({ business_id: B, kind: "emergency_call", severity: "urgent", page_key: "calls", title: "Emergency call",
-    body: "Taylor Brooks: water through the ceiling", call_id: CALL, reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time", ...over });
+    body: "Taylor Brooks: water through the ceiling", call_id: CALL, reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time", email_code: "N2", ...over });
   const w = world({ claimed: [em(), em({ user_id: "u2", to: "admin@example.com", role: "admin" })] });
   const st = await runOnce(w.deps);
   assertEquals(st.queued, 2);
@@ -59,13 +59,35 @@ Deno.test("an emergency is written as N2: always sent, the time on the business'
 
 Deno.test("an emergency without a call of its own still goes, linking to the calls list", () => {
   const m = notificationEmail(note({ business_id: "0b000000-0000-4000-8000-000000000001", kind: "emergency_call", severity: "urgent", call_id: null,
-    reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time" }), "https://app.example.com", null);
+    reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time", email_code: "N2" }), "https://app.example.com", null);
   assertEquals(m.code, "N2");
   assertMatch(m.html, /https:\/\/app\.example\.com\/app\/calls\?business=0b000000-0000-4000-8000-000000000001"/);
   // a call id that isn't a plain id is never put in the link
   const bad = notificationEmail(note({ business_id: "0b000000-0000-4000-8000-000000000001", kind: "emergency_call", severity: "urgent", call_id: "x&y",
-    reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time" }), "https://app.example.com", null);
+    reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time", email_code: "N2" }), "https://app.example.com", null);
   assertEquals(/x&amp;y|call=x/.test(bad.html), false);
+});
+
+Deno.test("an emergency email always goes out across versions: N1 unless the claim names N2 and gives its facts", async () => {
+  const B = "0b000000-0000-4000-8000-000000000001";
+  const legacy = note({ business_id: B, kind: "emergency_call", severity: "urgent", page_key: "calls", title: "Emergency call", body: "Taylor: flood" });
+  const cases: [string, Json, string][] = [
+    // this worker with the claim before sql/zella_emergency_alert_email.sql (worker deployed first, or the SQL rolled back)
+    ["the claim before the migration", legacy, "N1"],
+    // the claim names N1: an earlier worker already queued this person's copy as N1 (the cutover)
+    ["the claim names N1", { ...legacy, email_code: "N1", call_id: null, reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time" }, "N1"],
+    // the claim names N2 but a fact is missing: never stopped, written as N1
+    ["N2 without its time", { ...legacy, email_code: "N2", call_id: null }, "N1"],
+    ["N2 with its facts", { ...legacy, email_code: "N2", call_id: null, reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time" }, "N2"],
+  ];
+  for (const [why, item, code] of cases) {
+    const w = world({ claimed: [item] });
+    const st = await runOnce(w.deps);
+    const q = w.calls.filter((c) => c.fn === "zella_queue_platform_email");
+    assertEquals([st.queued, st.queueFailed], [1, 0], why);
+    assertEquals([q[0].args.p_code, q[0].args.p_dedupe_key, q[0].args.p_mandatory], [code, `email:${code}:n1:u1`, true], why);
+    assertEquals(/Taylor|flood/.test(String(q[0].args.p_text) + String(q[0].args.p_html)), false, why);
+  }
 });
 
 Deno.test("a queue failure leaves the notification claimed for a retry", async () => {
