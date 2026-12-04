@@ -5,26 +5,28 @@ const it = $json;
 const provider = it && it.provider === 'outlook' ? 'outlook' : 'google';
 // Zella Voice's marker on events it created (so busy-time reading leaves them out and edits find them)
 const MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appointment_id';
-const none = { json: { queue_id: it && it.queue_id ? it.queue_id : null, provider, needs_google: false, token_form: null, google: null, skip_ok: false } };
-if (!it || !it.queue_id || !it.refresh_token || !it.calendar_id) return none;
-const tokenForm = { refresh_token: String(it.refresh_token) };
-const ask = (google) => ({ json: { queue_id: it.queue_id, provider, needs_google: true, token_form: tokenForm, skip_ok: false, google, lookup_url: !it.event_id && it.action === 'upsert' ? (provider === 'outlook' ? base + '?$filter=' + encodeURIComponent("singleValueExtendedProperties/Any(ep: ep/id eq '" + MS_PROP + "' and ep/value eq '" + String(it.appointment_id) + "')") : base + '?privateExtendedProperty=' + encodeURIComponent('zella_appointment_id=' + String(it.appointment_id))) : null } });
-let base;
+const none = { json: { queue_id: it?.queue_id ?? null, provider, needs_google: false } };
+if (!it?.queue_id || !it.refresh_token || !it.calendar_id || !it.appointment_id) return none;
+const appointmentId = String(it.appointment_id);
+const calendar = encodeURIComponent(String(it.calendar_id));
+const base = provider === 'outlook'
+  ? 'https://graph.microsoft.com/v1.0' + (calendar === 'primary' ? '/me/calendar' : '/me/calendars/' + calendar) + '/events'
+  : 'https://www.googleapis.com/calendar/v3/calendars/' + calendar + '/events';
+// Always look up the marker in this calendar. The saved event ID is a cache, never a mutation target.
+const lookup = new URL(base);
 if (provider === 'outlook') {
-  base = String(it.calendar_id) === 'primary' ? 'https://graph.microsoft.com/v1.0/me/events'
-    : 'https://graph.microsoft.com/v1.0/me/calendars/' + encodeURIComponent(String(it.calendar_id)) + '/events';
+  const escaped = appointmentId.replace(/'/g, "''");
+  lookup.searchParams.set('$filter', "singleValueExtendedProperties/Any(ep: ep/id eq '" + MS_PROP + "' and ep/value eq '" + escaped + "')");
+  lookup.searchParams.set('$expand', "singleValueExtendedProperties($filter=id eq '" + MS_PROP + "')");
 } else {
-  base = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(String(it.calendar_id)) + '/events';
+  lookup.searchParams.set('privateExtendedProperty', 'zella_appointment_id=' + appointmentId);
 }
-// Graph addresses an event by id alone, whichever calendar holds it
-const eventUrl = (id) => provider === 'outlook' ? 'https://graph.microsoft.com/v1.0/me/events/' + encodeURIComponent(String(id)) : base + '/' + encodeURIComponent(String(id));
-if (it.action === 'delete') {
-  if (!it.event_id) return { json: { queue_id: it.queue_id, provider, needs_google: false, token_form: null, google: null, skip_ok: true } };
-  return ask({ action: 'delete', method: 'DELETE', url: eventUrl(it.event_id), body: null });
-}
+const ask = (google) => ({ json: { queue_id: it.queue_id, provider, needs_google: true,
+  token_form: { refresh_token: String(it.refresh_token) }, appointment_id: appointmentId, marker_property: MS_PROP,
+  google, lookup_url: lookup.toString() } });
+if (it.action === 'delete') return ask({ action: 'delete', method: 'DELETE', url: base, body: null });
 if (it.action !== 'upsert' || !it.event || !it.event.start || !it.event.end) return none;
 const e = it.event;
-const update = !!it.event_id;
 let body;
 if (provider === 'outlook') {
   const utc = (s) => { const d = new Date(s); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 19) : null; };
@@ -40,7 +42,7 @@ if (provider === 'outlook') {
   };
 } else {
   body = {
-    ...(!update ? { id: String(it.appointment_id).replace(/-/g, '').toLowerCase() } : {}),
+    id: appointmentId.replace(/-/g, '').toLowerCase(),
     summary: String(e.summary || 'Appointment').slice(0, 200),
     description: String(e.description || '').slice(0, 1000),
     start: { dateTime: e.start, timeZone: e.timezone || 'America/New_York' },
@@ -48,4 +50,4 @@ if (provider === 'outlook') {
     extendedProperties: { private: { zella_appointment_id: String(it.appointment_id || '') } },
   };
 }
-return ask({ action: 'upsert', method: update ? 'PATCH' : 'POST', url: update ? eventUrl(it.event_id) : base, body });
+return ask({ action: 'upsert', method: 'POST', url: base, body });

@@ -9,6 +9,12 @@ history.
 
 ---
 
+## Calendar sync security repair (pending rollout)
+
+Appointment row policies alone did not protect provider event IDs. The new appointment grants reserve the
+association and marker identity for the server, and the rebuilt workflow verifies the marker in the configured
+calendar before writing. Rollout requires the owner's approval; see the Calendar Sync notes in `n8n/README.md`.
+
 ## 1. How we work (standing instructions from the owner)
 
 - **No production change without the owner's explicit approval for that specific change:** migrations, deployments,

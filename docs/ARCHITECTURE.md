@@ -1862,6 +1862,11 @@ stateDiagram-v2
 | REQ-APT-07 | All times in the business time zone; customer-facing times in the customer's zone if known. |
 | REQ-APT-08 | Customer self-service: signed links to view, reschedule or cancel (policy windows apply). |
 
+Calendar mirrors: the database assigns the appointment ID and reserves the external event ID for trusted writes.
+Calendar Sync must find a single event with that appointment's marker inside the configured calendar before
+editing or deleting it. Failed, paginated, or ambiguous lookups never authorize a provider write. This requires
+the rebuilt workflow and `sql/zella_calendar_event_associations.sql` (pending rollout).
+
 ### 15.2 Check-in
 
 | ID | Requirement |

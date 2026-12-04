@@ -856,14 +856,14 @@ test('engine health: stuck work is freed safely, backlog raises one alert per qu
 const calSql = readFileSync(new URL('../sql/zella_calendar_sync.sql', import.meta.url), 'utf8');
 const csPlan = (it) => runCode('calendar-sync-plan.js', { json: it }).json;
 const CSI = { queue_id: 'q1', appointment_id: 'ap1', action: 'upsert', event_id: null, calendar_id: 'primary', refresh_token: 'rt', event: { summary: 'Haircut - Ana', description: 'Booked with Zella.', start: '2026-11-02T15:00:00+00:00', end: '2026-11-02T16:00:00+00:00', timezone: 'America/New_York' } };
-test('calendar: a new booking is created, an existing one is patched, a cancelled one is deleted', () => {
-  const c = csPlan(CSI); assert.equal(c.google.method, 'POST'); assert.ok(c.google.url.endsWith('/calendars/primary/events')); assert.equal(c.google.body.start.timeZone, 'America/New_York'); assert.equal(c.google.body.extendedProperties.private.zella_appointment_id, 'ap1');
-  const u = csPlan({ ...CSI, event_id: 'g1' }); assert.equal(u.google.method, 'PATCH'); assert.ok(u.google.url.endsWith('/events/g1'));
-  const d = csPlan({ ...CSI, action: 'delete', event_id: 'g1' }); assert.equal(d.google.method, 'DELETE'); assert.equal(d.google.body, null);
-});
-test('calendar: deleting something never created is a success without calling Google; bad items call nothing', () => {
-  const d = csPlan({ ...CSI, action: 'delete' }); assert.equal(d.needs_google, false); assert.equal(d.skip_ok, true);
-  for (const bad of [{}, { ...CSI, refresh_token: null }, { ...CSI, event: null }, { ...CSI, action: 'weird' }]) assert.equal(csPlan(bad).needs_google, false);
+test('calendar: all changes look up the appointment marker before any provider write', () => {
+  const c = csPlan(CSI);
+  assert.equal(c.google.method, 'POST');
+  assert.equal(c.google.body.start.timeZone, 'America/New_York');
+  assert.equal(c.google.body.extendedProperties.private.zella_appointment_id, 'ap1');
+  for (const bad of [{}, { ...CSI, refresh_token: null }, { ...CSI, event: null }, { ...CSI, action: 'weird' }, { ...CSI, appointment_id: null }]) {
+    assert.equal(csPlan(bad).needs_google, false);
+  }
 });
 test('calendar: calendar ids with special characters are escaped in the address', () => assert.ok(csPlan({ ...CSI, calendar_id: 'a b@group.calendar.google.com' }).google.url.includes('a%20b%40group')));
 const csAfter = (plan, google, token = { body: { access_token: 't' } }) => runCode('calendar-sync-after.js', { json: google, nodes: { 'Plan sync': plan, 'Get Google token': token } }).json.record;
@@ -878,10 +878,9 @@ test('calendar: a delete that finds nothing (404/410) counts as done; other fail
   for (const s of [204, 404, 410]) assert.equal(csAfter(p, { statusCode: s, body: '' }).p_ok, true, String(s));
   assert.equal(csAfter(p, { statusCode: 500, body: '' }).p_ok, false);
 });
-test('calendar: a refused token is reported by name only, and a skipped item still finishes', () => {
+test('calendar: a refused token is reported by name only', () => {
   const p = csPlan(CSI); const r = csAfter(p, {}, { body: { error: 'invalid_grant', error_description: 'PRIVATE' } });
   assert.equal(r.p_error, 'google_token_invalid_grant'); assert.equal(JSON.stringify(r).includes('PRIVATE'), false);
-  assert.equal(csAfter(csPlan({ ...CSI, action: 'delete' }), {}).p_ok, true);
   assert.equal(runCode('calendar-sync-after.js', { json: {}, nodes: { 'Plan sync': { queue_id: null } } }).json.record, null);
 });
 const cpPlan = (c) => runCode('calendar-pull-plan.js', { json: c }).json;
@@ -931,7 +930,7 @@ test('calendar: a failed refresh keeps the old busy times and reports a short re
   assert.equal(cpMap({ connection_id: null }, {}).error, null);
 });
 test('calendar workflow: token boxes use credentials and other calls use dynamic access tokens', () => {
-  const w = wfJson('zella-calendar-sync.json'); const boxes = w.nodes.filter((n) => ['Get Google token', 'Google call', 'Google delete', 'Get pull token', 'List events'].includes(n.name));
+  const w = wfJson('zella-calendar-sync.json'); const boxes = w.nodes.filter((n) => ['Get Google token', 'Find existing event', 'Reconciled call', 'Get pull token', 'List events'].includes(n.name));
   assert.equal(boxes.length, 5);
   for (const n of boxes) assert.equal(!!n.credentials, ['Get Google token', 'Get pull token'].includes(n.name), n.name);
   const t = w.nodes.find((n) => n.name === 'Get Google token'); const s = JSON.stringify(t.parameters);
@@ -956,12 +955,10 @@ test('calendar sql: the token lives only in the vault, nothing runs until calend
 // ---------------- calendar sync: Outlook / Microsoft 365 (Microsoft Graph)
 const OSI = { ...CSI, provider: 'outlook' };
 const MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appointment_id';
-test('outlook: a new booking is created in the default calendar in UTC, marked as Zella\'s; edits and deletes address the event', () => {
-  const c = csPlan(OSI); assert.equal(c.provider, 'outlook'); assert.equal(c.google.method, 'POST'); assert.equal(c.google.url, 'https://graph.microsoft.com/v1.0/me/events');
+test('outlook: a new booking is created in the default calendar in UTC, marked as Zella\'s', () => {
+  const c = csPlan(OSI); assert.equal(c.provider, 'outlook'); assert.equal(c.google.method, 'POST'); assert.equal(c.google.url, 'https://graph.microsoft.com/v1.0/me/calendar/events');
   assert.deepEqual(c.google.body.start, { dateTime: '2026-11-02T15:00:00', timeZone: 'UTC' }); assert.equal(c.google.body.subject, 'Haircut - Ana');
   assert.deepEqual(c.google.body.singleValueExtendedProperties, [{ id: MS_PROP, value: 'ap1' }]);
-  const u = csPlan({ ...OSI, event_id: 'AAMk=/x' }); assert.equal(u.google.method, 'PATCH'); assert.equal(u.google.url, 'https://graph.microsoft.com/v1.0/me/events/AAMk%3D%2Fx');
-  const d = csPlan({ ...OSI, action: 'delete', event_id: 'AAMk' }); assert.equal(d.google.method, 'DELETE');
   assert.ok(csPlan({ ...OSI, calendar_id: 'AQMk group' }).google.url.startsWith('https://graph.microsoft.com/v1.0/me/calendars/AQMk%20group/events'));
 });
 test('outlook: Graph answers are read with Microsoft\'s token; failures keep a short code only', () => {
@@ -2359,34 +2356,55 @@ test('brain parser rejects present values of the wrong type', () => {
     assert.equal(r.record.p_tool, 'unknown');
   }
 });
-test('calendar reconciliation patches existing events and refuses uncertain lookups', () => {
-  for (const provider of ['google', 'outlook']) {
-    const plan = csPlan({ ...CSI, provider });
-    assert.ok(plan.lookup_url.includes(provider === 'google' ? 'privateExtendedProperty' : '$filter'));
-    const resolve = (body, statusCode = 200) => runCode('calendar-sync-resolve.js', { json: { body, statusCode }, nodes: { 'Plan sync': plan } }).json.google;
-    const list = (events) => provider === 'google' ? { items: events } : { value: events };
-    assert.equal(resolve(list([])).method, 'POST');
-    const existing = resolve(list([{ id: 'already-created' }]));
-    assert.equal(existing.method, 'PATCH');
-    assert.ok(existing.url.endsWith('/already-created'));
-    assert.equal(existing.body.id, undefined);
-    assert.equal(existing.body.transactionId, undefined);
-    for (const [body, statusCode] of [[list([]), 503], [{ ...list([]), nextPageToken: 'more' }, 200],
-      [{ ...list([]), '@odata.nextLink': 'more' }, 200], [list([{ id: 'a' }, { id: 'b' }]), 200], [list([{}]), 200], [{}, 200]]) {
-      const failed = runCode('calendar-sync-resolve.js', { json: { body, statusCode }, nodes: { 'Plan sync': plan } }).json;
-      assert.equal(failed.google, undefined);
-      assert.equal(failed.record.p_ok, false);
-      assert.equal(failed.record.p_queue_id, plan.queue_id);
-      const result = runCode('calendar-sync-after.js', { json: failed, nodes: { 'Plan sync': plan } }).json.record;
-      assert.equal(result.p_ok, false);
-      assert.equal(result.p_event_id, null);
-      assert.equal(result.p_error, 'calendar_reconciliation_failed');
+test('calendar reconciliation is the only path to a provider write, and uses the configured calendar and marker', () => {
+  const workflow = wfJson('zella-calendar-sync.json');
+  assert.equal(workflow.nodes.find(n => n.name === 'Find existing event').onError, 'continueRegularOutput');
+  assert.equal(workflow.connections['Token ok'].main[0][0].node, 'Find existing event');
+  assert.equal(workflow.connections['Find existing event'].main[0][0].node, 'Resolve event');
+  assert.equal(workflow.connections['Resolve event'].main[0][0].node, 'Lookup succeeded');
+  assert.equal(workflow.connections['Lookup succeeded'].main[1][0].node, 'Read result');
+  assert.equal(workflow.connections['Lookup succeeded'].main[0][0].node, 'Reconciled call');
+  for (const [provider, calendar_id, path] of [
+    ['google', 'primary', '/calendar/v3/calendars/primary/events'],
+    ['outlook', 'primary', '/v1.0/me/calendar/events'],
+    ['outlook', 'shared', '/v1.0/me/calendars/shared/events'],
+  ]) {
+    for (const action of ['upsert', 'delete']) {
+      const plan = csPlan({ ...CSI, provider, calendar_id, action, event_id: 'unrelated-event' });
+      const lookup = new URL(plan.lookup_url);
+      assert.equal(lookup.pathname, path);
+      assert.ok((lookup.searchParams.get(provider === 'google' ? 'privateExtendedProperty' : '$filter')).includes('ap1'));
+      assert.ok(!JSON.stringify(plan).includes('unrelated-event'));
+      const resolve = (body, statusCode = 200) => runCode('calendar-sync-resolve.js', { json: { body, statusCode }, nodes: { 'Plan sync': plan } }).json;
+      const list = (events) => provider === 'google' ? { items: events } : { value: events };
+      const marked = (id, value) => provider === 'google'
+        ? { id, extendedProperties: { private: { zella_appointment_id: value } } }
+        : { id, singleValueExtendedProperties: [{ id: MS_PROP, value }] };
+      const empty = resolve(list([]));
+      if (action === 'delete') {
+        assert.equal(empty.google, undefined);
+        assert.equal(csAfter(plan, empty).p_ok, true);
+      } else {
+        assert.equal(empty.google.method, 'POST');
+        assert.equal(new URL(empty.google.url).pathname, path);
+      }
+      const existing = resolve(list([marked('verified/id', 'ap1')])).google;
+      assert.equal(existing.method, action === 'delete' ? 'DELETE' : 'PATCH');
+      assert.equal(new URL(existing.url).pathname, path + '/verified%2Fid');
+      if (action === 'delete') assert.equal(existing.body, null);
+      else {
+        assert.equal(existing.body.id, undefined);
+        assert.equal(existing.body.transactionId, undefined);
+      }
+      for (const [body, statusCode] of [[list([]), 503], [{ ...list([]), nextPageToken: 'more' }, 200],
+        [{ ...list([]), '@odata.nextLink': 'more' }, 200], [list([marked('a', 'ap1'), marked('b', 'ap1')]), 200],
+        [list([marked('unrelated-event', 'another-appointment')]), 200], [list([{ id: 'unrelated-event' }]), 200],
+        [list([marked('..', 'ap1')]), 200], [list([null]), 200], [{}, 200]]) {
+        const failed = resolve(body, statusCode);
+        assert.equal(failed.google, undefined);
+        assert.deepEqual(csAfter(plan, failed), { p_queue_id: plan.queue_id, p_ok: false, p_event_id: null, p_error: 'calendar_reconciliation_failed' });
+      }
     }
-    const workflow = wfJson('zella-calendar-sync.json');
-    assert.equal(workflow.nodes.find(n => n.name === 'Find existing event').onError, 'continueRegularOutput');
-    assert.equal(workflow.connections['Resolve event'].main[0][0].node, 'Lookup succeeded');
-    assert.equal(workflow.connections['Lookup succeeded'].main[1][0].node, 'Read result');
-    assert.equal(workflow.connections['Lookup succeeded'].main[0][0].node, 'Reconciled call');
   }
 });
 test('calendar unhandled failures use the imported sanitized error workflow', () => {
