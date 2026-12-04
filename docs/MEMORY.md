@@ -652,12 +652,19 @@ most often needed:
   runs, but sees only who asked and when, and can never open or download the file. Only the business's own owner who
   asked gets it, sent to their email as a secure, expiring download link. When it has been mailed, they see a pop-up in
   the app: "Your export has been mailed." Every step is audited. Replaces today's flow, where the approving Zella
+  Only the business owner can ask for a data export; admins and other roles can't (owner, same day).
   Voice owner can download the file. Not built yet. Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
   `docs/PRODUCT.md` (Settings, Data lifecycle).
 - **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
   different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
   plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
   (D-89, §23.1f).
+- **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
+  signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
+  One Google profile per business for now, one per location when Locations ships. On disconnect, approved but
+  unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage
+  your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies.
+  Adds to D-87. Recorded in `docs/ARCHITECTURE.md` (D-90, §23.1f).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
