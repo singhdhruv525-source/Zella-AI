@@ -1993,7 +1993,7 @@ protection, test calls and rounds of changes (Core 2 calls and 1 round within 14
 days and a training call; Apex 3 rounds within 60 days, a 60-minute training call and a 30-day check-in). **Upgrades:**
 the business pays the difference in plan fee and the difference in setup fee (price list p9, p32).
 
-**Custom minimums** (price list p20): at least 10 users, **and** 4 or more locations or 3,000 or more minutes a month;
+**Custom minimums** (price list p20, confirmed by the owner 4 Dec 2026): at least 10 users, **and** 4 or more locations or 3,000 or more minutes a month, checked against the business's real size;
 price never below $2,499 a month or a 60% gross margin, whichever is higher; more minutes are $260 per extra 1,000 a month.
 
 **At a cap** (price list p22): alerts at 80% and 100%; then a pack or overage applies, up to the spend cap; at the spend cap
@@ -2008,8 +2008,8 @@ reviewed and moved up a plan.
 | Apex | $1,079, 2,000 minutes | $1,099, 1,750 minutes (P5, 2 Dec 2026) |
 | Rollover | yearly plans only, all usage (texts and emails too) | minutes only, monthly and yearly (P7); no rollover for texts or emails (owner, 4 Dec 2026) |
 | Discounts | up to 10% without approval | every discount needs approval (owner, 4 Dec 2026) |
-| Free trial | on request; 5 days, 50 minutes, 50 texts | on request, the owner or partner decides who gets one (4 Dec 2026); allowance built as 20 minutes, 5 texts, 5 emails (D-41): **owner to confirm** |
-| Refund window | 24 hours from payment; setup fee and unused packs follow the same 24 hours if no work started | 48 hours (REQ-BIL-39): **owner to confirm** |
+| Free trial | on request; 5 days, 50 minutes, 50 texts | on request, the owner or partner decides who gets one (4 Dec 2026); 5 days with 20 minutes, 5 texts and 5 emails (owner, 4 Dec 2026, keeps D-41) |
+| Refund window | 24 hours from payment; setup fee and unused packs follow the same 24 hours if no work started | 24 hours from payment, as the price list; the setup fee and unused packs too if onboarding work hasn't started; usage never refunded (owner, 4 Dec 2026; replaces 48 hours in REQ-BIL-39) |
 | Failed payment | answering pauses after 10 days unpaid | §17.8: **owner to confirm** |
 | Price hold | existing customers keep their plan price for 12 months; 30 days' notice of changes | D-47 still open: **owner to confirm** |
 
@@ -2236,7 +2236,7 @@ owner and the partner only (O3).
 | ID | Requirement |
 |---|---|
 | REQ-BIL-38 | **30-day money-back guarantee:** a full refund of the **first plan payment** (monthly or annual) if requested within 30 days of that payment. It covers the plan fee only. |
-| REQ-BIL-39 | **Setup fee:** refundable in full before onboarding work starts (within 48 hours of purchase); non-refundable once the Zella Voice team has started creating the business, including within the 30-day guarantee. |
+| REQ-BIL-39 | **Setup fee:** refundable in full within **24 hours** of payment and only if onboarding work hasn't started (owner, 4 Dec 2026; was 48 hours); non-refundable once the Zella Voice team has started creating the business, including within the 30-day guarantee. The plan fee follows the same 24 hours; usage already used is never refunded. |
 | REQ-BIL-40 | **Packs and overage:** used packs and overage are not refundable. An unused pack is refundable within 14 days of purchase. |
 | REQ-BIL-41 | **One guarantee per business.** A business that returns after a refund may sign up again but cannot use the guarantee again. |
 | REQ-BIL-42 | **After 30 days:** no refunds for the current period and no partial refunds for unused days. **Annual renewals:** a full refund if requested within 7 days of the renewal charge. Annual plans cancelled later are not refunded, except after prolonged service failures, where a prorated refund is at the Zella Voice owner's discretion. |
