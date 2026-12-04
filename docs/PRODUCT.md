@@ -432,6 +432,10 @@ flow. The look is decided later (D-58), and how the app is built is D-59.
 | Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
 | Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
 
+**In the platform admin (owner, 4 Dec 2026, REQ-MOB-15):** app and self sign-up businesses are controlled like any other.
+Added for them: a label showing how the business started and a New sign-ups list, blocking a suspicious sign-up, seeing and
+signing out a member's devices, and the app versions in use with a lowest allowed version. Planned.
+
 The app never shows a compliance claim, "Zella AI", AI medical or insurance decisions, card details beyond brand and last 4,
 or internal system names (REQ-MOB-13). Release to the stores needs the owner's approval (REQ-MOB-14).
 
