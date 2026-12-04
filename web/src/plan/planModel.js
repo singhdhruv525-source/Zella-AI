@@ -91,17 +91,16 @@ export const priceListChanged = (info) => Boolean(info?.plan?.catalog_version &&
 // ---------- ready plan cards ----------
 
 const wholeMoney = (cents, cur) => moneyText(cents, cur).replace(/\.0+$/, "");
-const per = (interval) => (interval === "yearly" ? "a year" : "a month");
+const per = (interval) => (interval === "yearly" ? "/year" : "/month");          // beside a price: "$499/month"
 
 // [["b"|"t", text], ...] per limit line: bold numbers, plain words. A limit the price list doesn't set is left out.
 export function limitLines(o) {
   const lines = [];
-  if (isInt(o.minutes)) lines.push([["b", count(o.minutes)], ["t", " AI minutes a month"]]);
-  const msg = [];
-  if (isInt(o.texts)) msg.push([["b", count(o.texts)], ["t", " texts"]]);
-  if (isInt(o.emails)) msg.push([["b", count(o.emails)], ["t", " emails"]]);
-  if (msg.length) lines.push(msg.length === 2 ? [...msg[0], ["t", ", "], ...msg[1]] : msg[0]);
-  if (isInt(o.team_seats)) lines.push(o.team_seats >= UNLIMITED_SEATS ? [["b", "No limit"], ["t", " on users"]] : [["b", count(o.team_seats)], ["t", o.team_seats === 1 ? " user" : " users"]]);
+  // monthly allowances, each with /month; account limits plain
+  if (isInt(o.minutes)) lines.push([["b", count(o.minutes)], ["t", " AI minutes/month"]]);
+  if (isInt(o.texts)) lines.push([["b", count(o.texts)], ["t", " texts/month"]]);
+  if (isInt(o.emails)) lines.push([["b", count(o.emails)], ["t", " emails/month"]]);
+  if (isInt(o.team_seats)) lines.push(o.team_seats >= UNLIMITED_SEATS ? [["b", "Unlimited"], ["t", " users"]] : [["b", count(o.team_seats)], ["t", o.team_seats === 1 ? " user" : " users"]]);
   const place = [];
   if (isInt(o.locations)) place.push([["b", count(o.locations)], ["t", o.locations === 1 ? " location" : " locations"]]);
   if (isInt(o.phone_numbers)) place.push([["b", count(o.phone_numbers)], ["t", o.phone_numbers === 1 ? " number" : " numbers"]]);
@@ -114,7 +113,7 @@ export function cardView(options, tier, interval) {
   const o = options?.plans?.[tier]?.[interval];
   if (!o) return null;
   const cur = options.currency;
-  return { price: wholeMoney(o.price_cents, cur), per: per(interval), setup: `${wholeMoney(o.setup_fee_cents, cur)} setup fee, once`, limits: limitLines(o) };
+  return { price: wholeMoney(o.price_cents, cur), per: per(interval), setup: `${wholeMoney(o.setup_fee_cents, cur)} setup fee`, limits: limitLines(o) };
 }
 
 // A tier's yearly saving from the server's own prices: "2 months free" only when the year is exactly ten months,
@@ -124,15 +123,15 @@ export function yearlyNote(options, tier) {
   const m = t?.monthly?.price_cents, y = t?.yearly?.price_cents;
   if (!isInt(m) || !isInt(y)) return "";
   if (y === m * 10) return "2 months free";
-  return y < m * 12 ? `Saves ${moneyText(m * 12 - y, options.currency)} a year` : "";
+  return y < m * 12 ? `Save ${moneyText(m * 12 - y, options.currency)}/year` : "";
 }
 // the Billing choice's note: "2 months free" only when it is true of every ready plan
 export const billingNote = (options) => (READY.every((k) => yearlyNote(options, k) === "2 months free") ? "2 months free" : "");
 
-// "For 10 or more users and 4 or more locations, or 3,000 or more minutes a month."
+// "For 10+ users and 4+ locations, or 3,000+ minutes/month."
 export function minimumText(e) {
   if (!e || !isInt(e.min_users) || !isInt(e.min_locations) || !isInt(e.min_minutes)) return "";
-  return `For ${count(e.min_users)} or more users and ${count(e.min_locations)} or more locations, or ${count(e.min_minutes)} or more minutes a month.`;
+  return `For ${count(e.min_users)}+ users and ${count(e.min_locations)}+ locations, or ${count(e.min_minutes)}+ minutes/month.`;
 }
 
 // ---------- compare plans ----------
@@ -142,9 +141,9 @@ const FLAG = { true: "Included", false: "Not included", off_until_legal_review: 
 const COMPARE = [
   ["Calls at the same time", "concurrent_calls", (v) => count(v)],
   ["Longest call", "max_call_minutes", (v) => plural(v, "minute", "minutes")],
-  ["Automation runs a month", "automation_runs", (v) => count(v)],
+  ["Automation runs per month", "automation_runs", (v) => count(v)],
   ["Custom fields", "custom_fields", (v) => count(v)],
-  ["Extra minute rate", "overage_cents_per_minute", "money"],
+  ["Overage rate", "overage_cents_per_minute", "money"],
   ["Default spending limit", "spend_limit_cents", "money"],
   ["Call recordings", "call_recordings", "flag"],
   ["AI callback", "ai_callback", "flag"],
@@ -175,7 +174,7 @@ export function trialView({ canTrial, readOnly, settings }) {
   const facts = [s.trial_days, s.trial_minutes, s.trial_texts, s.trial_emails].every(isInt)
     ? ` ${plural(s.trial_days, "day", "days")} with ${count(s.trial_minutes)} AI minutes, ${count(s.trial_texts)} texts and ${count(s.trial_emails)} emails.` : "";
   return {
-    text: `Turn it on only when the customer asks for one.${facts} The owner enters a card on the setup link. Nothing is charged during the trial. If they don't cancel, the setup fee and the first plan payment are charged when it ends.`,
+    text: `Offer only when the customer asks.${facts} The owner adds a card at signup; nothing is charged until the trial ends.`,
     locked: !readOnly && !canTrial ? "Only the Zella Voice owner or the partner can give a free trial." : "",
   };
 }
@@ -221,25 +220,24 @@ export function summaryView(st) {
   const amounts = { planFee: o.price_cents, discount: off, after: o.price_cents - off, setup: o.setup_fee_cents };
   amounts.first = amounts.setup + amounts.after;
   const unit = per(interval);
-  const rows = [{ label: "Plan fee", value: `${$(amounts.planFee)} ${unit}` }];
-  if (interval === "yearly") rows.push({ label: "Billed once a year", value: "", sub: true });
+  const rows = [{ label: "Plan fee", value: `${$(amounts.planFee)}${unit}` }];
   if (d) rows.push(d.matches ? { label: `Discount ${bpText(d.bp)}`, value: `−${$(off)}`, minus: true }
     : { label: `Discount ${bpText(d.bp)}`, value: "Worked out once the plan is saved", sub: true });
-  rows.push({ label: "Setup fee, once", value: $(amounts.setup) });
+  rows.push({ label: "Setup fee (one time)", value: $(amounts.setup) });
   // no refund line: "Refundable within 48 hours" is still waiting for the owner and counsel (design note, pending 4)
   const langs = languagesText(st.languages);
-  if (langs) rows.push({ label: langs, value: "Included" });
+  if (langs) rows.push({ label: "Languages", value: `${langs}, included` });
   const first = interval === "yearly" ? "first year" : "first month";
-  const then = `Then ${$(amounts.after)} ${unit}.`;
+  const renews = `Renews at ${$(amounts.after)}${unit}.`;
   let total;
   if (st.trial) {
     // no date: the trial starts when the owner signs up, which hasn't happened yet
     const trial = isInt(st.trialDays) ? `the ${st.trialDays} day trial` : "the trial";
-    total = { label: "Due when the owner signs up", amount: $(0), lines: [`Then ${$(amounts.first)} when ${trial} ends, unless they cancel.`, `That is the setup fee plus the ${first}. ${then}`] };
+    total = { label: "Due at signup", amount: $(0), lines: [`First charge when ${trial} ends: ${$(amounts.first)}`, `Setup fee plus ${first}, unless canceled during the trial. ${renews}`] };
   } else {
-    total = { label: "Due when the owner finishes setup", amount: $(amounts.first), lines: [`The setup fee plus the ${first}. ${then}`] };
+    total = { label: "Due at signup", amount: $(amounts.first), lines: [`Setup fee plus ${first}. ${renews}`] };
   }
-  total.tax = "Plus sales tax where it applies.";
+  total.tax = "Plus applicable sales tax.";
   return { ...base, amounts, rows, total };
 }
 
@@ -249,14 +247,16 @@ export function phoneBarView(s, { tier, interval, trial } = {}) {
   if (!s.amounts) return { what: tier === "custom" ? "Custom plan" : tierLabel(tier), amount: BAR_WORD[s.nothingKey] ?? BAR_WORD.none };
   const $ = (c) => moneyText(c, s.currency);
   return { what: `${tierLabel(tier)}, ${interval === "yearly" ? "yearly" : "monthly"}${trial ? ", trial on" : ""}`,
-    amount: trial ? `${$(0)} at sign up` : `${$(s.amounts.after)} ${per(interval)}` };
+    amount: trial ? `${$(0)} due at signup` : `${$(s.amounts.after)}${per(interval)}` };
 }
 
 // ---------- the profit check (the owner and the partner only) ----------
 
-export function marginView(check, { current, checking = false, target = null } = {}) {
-  if (!current || checking || !check) return { word: "Checking…", tone: "", note: "Asking the server about these choices." };
-  if (check.failed) return { word: "Unavailable", tone: "", note: "The server didn't answer." };
+export function marginView(check, { current, checking = false, target = null, idle = false } = {}) {
+  // nothing to check (no plan chosen): said so, never left on "Checking…"
+  if (idle) return { word: "Not checked", tone: "", note: "Choose a plan to see the margin." };
+  if (!current || checking || !check) return { word: "Checking…", tone: "", note: "Checking these choices." };
+  if (check.failed) return { word: "Unavailable", tone: "", note: "Couldn't check right now." };
   if (!check.ok) return { word: "Incomplete", tone: "", note: "Fill in the price and allowances to see the margin." };
   const m = check.estimate?.margin_percent;
   if (m === null || m === undefined) return { word: "No revenue", tone: "", note: "The plan has no price, so there is no margin." };
@@ -269,7 +269,7 @@ export function marginView(check, { current, checking = false, target = null } =
 // ---------- the Custom form ----------
 
 const EMPTY_CUSTOM = { price: "", setup: "", rate: "", minutes: "", texts: "", emails: "", users: "", noLimit: false, locations: "", numbers: "", below: "",
-  bizUsers: "", bizLocations: "", bizMinutes: "" };
+  bizUsers: "", bizLocations: "", bizMinutes: "", why: "" };
 const intText = (v) => (isInt(v) ? String(v) : "");
 const centsText = (v) => (isInt(v) ? decimalText(v, "USD") : "");
 
@@ -285,7 +285,8 @@ export function customFormFrom(values, defaults, below = "", actuals = null) {
     users: seats !== null && seats < UNLIMITED_SEATS ? String(seats) : "", noLimit: seats !== null && seats >= UNLIMITED_SEATS,
     locations: intText(v.locations), numbers: intText(v.phone_numbers), below: typeof below === "string" ? below : "",
     bizUsers: intText(values ? v.business_users : actuals?.users), bizLocations: intText(values ? v.business_locations : actuals?.locations),
-    bizMinutes: intText(values ? v.business_minutes_per_month : actuals?.minutes_per_month) };
+    bizMinutes: intText(values ? v.business_minutes_per_month : actuals?.minutes_per_month),
+    why: values && typeof v.custom_reason === "string" ? v.custom_reason : "" };
 }
 
 // "2,900.50" -> 290050, read as text so no floating point rounding; NaN when it isn't an amount
@@ -311,6 +312,9 @@ export function customFormErrors(f) {
   const bad = [];
   for (const k of Object.keys(MONEY_FIELDS)) if (!(k === "rate" && String(f.rate ?? "").trim() === "") && Number.isNaN(dollarsToCents(f[k]))) bad.push(k);
   for (const k of Object.keys(COUNT_FIELDS)) if (!(k === "users" && f.noLimit) && Number.isNaN(wholeNumber(f[k]))) bad.push(k);
+  // why Custom: required, 5 to 1,000 characters (the server refuses INVALID_PLAN without it)
+  const why = String(f.why ?? "").trim().length;
+  if (why < 5 || why > 1000) bad.push("why");
   return bad;
 }
 
@@ -324,7 +328,8 @@ export function customValuesOf(f) {
 }
 
 export function customSavePayload(f, { interval, languages, trial }) {
-  return { tier: "custom", billing_interval: interval, ...customValuesOf(f), languages: [...languages].sort(), trial_enabled: Boolean(trial) };
+  return { tier: "custom", billing_interval: interval, ...customValuesOf(f), languages: [...languages].sort(), trial_enabled: Boolean(trial),
+    custom_reason: String(f.why ?? "").trim() };
 }
 
 // p_acknowledgements: each warning's written reason, the below minimum reason when below it, and the waiting request
@@ -372,7 +377,7 @@ export function eligibilityView(e, v) {
   return { below: true, text: belowText(min, v.team_seats, v.locations, v.minutes) };
 }
 
-const belowText = (min, users, locations, minutes) => `Below the Custom minimum. Custom is ${min.charAt(0).toLowerCase()}${min.slice(1)} This business has ${plural(users, "user", "users")}, ${plural(locations, "location", "locations")} and ${plural(minutes, "minute", "minutes")} a month.`;
+const belowText = (min, users, locations, minutes) => `Below the Custom minimum. Custom is ${min.charAt(0).toLowerCase()}${min.slice(1)} This business has ${plural(users, "user", "users")}, ${plural(locations, "location", "locations")} and ${count(minutes)} minutes/month.`;
 
 // The below minimum message: the server's own figures when its answer is for exactly these values (the warning's
 // business_size counts the greater of the stated and the real size), otherwise the price list's rule with the figures typed
@@ -418,13 +423,13 @@ export function customStatusView({ customRequest, pending }) {
 
 // ---------- the one primary action ----------
 
-export function primaryAction({ phase, readOnly = false, tier = "", dirty = false, hasPlan = false, customStatus = "draft", editing = false, nextLabel = "Add ons" }) {
+export function primaryAction({ phase, readOnly = false, tier = "", dirty = false, hasPlan = false, customStatus = "draft", editing = false, nextLabel = "Add ons", justSaved = false }) {
   const save = { label: "Save plan and continue", phone: "Save and continue" };
   const next = `Continue to ${String(nextLabel).toLowerCase()}`;
   if (phase === "loading") return { ...save, disabled: true, why: "Waiting for the price list." };
   if (phase === "error") return { ...save, disabled: true, why: "Prices didn't load. Try again above." };
   if (phase === "nolist") return { ...save, disabled: true, why: "No price list is published yet." };
-  if (readOnly) return { label: next, phone: next, disabled: false, why: "" };
+  if (readOnly || justSaved) return { label: next, phone: next, disabled: false, why: "" };
   if (!tier) return { ...save, disabled: true, why: "Choose a plan first." };
   if (tier === "custom") {
     if (customStatus === "waiting" && !editing) return { label: next, phone: next, disabled: false, why: "You can carry on. Setup can finish once the Custom plan is approved." };
@@ -440,7 +445,7 @@ export function primaryAction({ phase, readOnly = false, tier = "", dirty = fals
 const FIELD_TEXT = { tier: "plan", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "AI minutes", texts: "texts",
   emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "free trial",
   overage_cents_per_minute: "extra minute rate", business_users: "business's users", business_locations: "business's locations",
-  business_minutes_per_month: "business's AI minutes per month" };
+  business_minutes_per_month: "business's AI minutes per month", custom_reason: "why Custom" };
 export const WARNING_TEXT = {
   loss: "This plan loses money.",
   below_target_margin: "The estimated margin is below the target.",
@@ -470,6 +475,7 @@ export function refusalView(error, status) {
     case "INVALID_PLAN": {
       const bad = list(details);
       if (bad.includes("catalog") || bad.includes("catalog_version")) return r("The price list changed. Nothing was saved. Review the new prices, then save again.", "pricechanged");
+      if (bad.includes("custom_reason")) return r("Add a short reason for Custom (at least 5 characters). Nothing was saved.", "why");
       return r(bad.length ? `Check the ${words(bad)}. Nothing was saved.` : "Some values aren't valid. Nothing was saved. Check the plan, then save again.");
     }
     case "BELOW_FROM_PRICE": return r("The price is below the Custom starting price. Nothing was saved. Raise the amounts to at least the ones shown under each field.");
@@ -478,7 +484,7 @@ export function refusalView(error, status) {
     case "STRIPE_PLAN_MANAGED": return r("This business now pays through Stripe. Nothing was saved. Change its plan from the business's Billing tab.");
     case "IDEMPOTENCY_CONFLICT": return r("This form changed after it was sent. Nothing was saved. Reload, then save again.");
     case "TIER_RETIRED": return r("That plan is no longer offered. Nothing was saved. Choose Core, Nova, Apex or Custom.");
-    case "MFA_REQUIRED": return r("Saving a plan needs a second sign in check. Nothing has been saved yet.", "mfa");
+    case "MFA_REQUIRED": return r("Saving a plan needs a second sign in step. Nothing has been saved yet.", "mfa");
     case "BAD_IDEMPOTENCY_KEY": return r("The save couldn't be matched to this form. Nothing was saved. Reload, then save again.");
     case "TRIAL_OWNER_ONLY": return r("Only the Zella Voice owner or the partner can give a free trial. Nothing was saved. Turn the free trial off, or ask one of them to save it.");
     case "NOT_FOUND": return r("This business or its price list wasn't found. Nothing was saved. Reload, then try again.");
@@ -488,7 +494,7 @@ export function refusalView(error, status) {
   }
   // a refusal (a database code or a 4xx) said no; anything else is a lost answer
   const refused = /^[0-9A-Z]{5}$/.test(String(error?.code ?? "")) || (isInt(status) && status >= 400 && status < 500);
-  if (error && refused) return r("The server refused this plan. Nothing was saved. Reload, then try again.");
+  if (error && refused) return r("This plan couldn't be saved. Nothing was saved. Reload, then try again.");
   return r(LOST, "lost");
 }
 
@@ -510,12 +516,20 @@ export function saveResultView(data) {
   return { state: "unknown", text: LOST };
 }
 
-// the Custom form's hints from the price list's from prices: "At least $2,499 a month", "At least $1,999"
+// the Custom form's hints from the price list's from prices: "Minimum $2,499/month", "Minimum $1,999"
 export function customHints(custom, interval, currency = "USD") {
   const f = custom?.from ?? {};
   const price = interval === "yearly" ? f.yearly_price_cents : f.monthly_price_cents;
-  return { price: isInt(price) ? `At least ${wholeMoney(price, currency)} ${per(interval)}` : "", setup: isInt(f.setup_fee_cents) ? `At least ${wholeMoney(f.setup_fee_cents, currency)}` : "" };
+  return { price: isInt(price) ? `Minimum ${wholeMoney(price, currency)}${per(interval)}` : "", setup: isInt(f.setup_fee_cents) ? `Minimum ${wholeMoney(f.setup_fee_cents, currency)}` : "" };
 }
 
 // "Price list v11" (small admin text); "" when the server didn't name one
 export const priceListLabel = (v) => (v === null || v === undefined || v === "" ? "" : `Price list ${/^\d+$/.test(String(v)) ? `v${v}` : v}`);
+
+// "2900.50" -> "2,900.50" for a field that isn't focused (typed text is kept as typed while editing)
+export function groupDigits(text) {
+  const t = String(text ?? "");
+  const m = /^(\d+)(\.\d*)?$/.exec(t.replace(/,/g, ""));
+  if (!m) return t;
+  return m[1].replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (m[2] ?? "");
+}

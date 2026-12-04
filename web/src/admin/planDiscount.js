@@ -43,7 +43,7 @@ export function readPlanPricing(answer) {
   return answer;
 }
 
-const per = (interval) => (interval === "yearly" ? " a year" : " a month");
+const per = (interval) => (interval === "yearly" ? "/year" : "/month");
 const day = (iso) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" });

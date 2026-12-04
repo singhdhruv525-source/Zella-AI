@@ -1,11 +1,14 @@
 // Choose a plan: Billing (a two option radio group) before Plan (a radio group of cards), then Compare plans. Every
-// price and limit is the server's (options); nothing here is typed by hand. Keyboard: each group is one tab stop;
+// price and limit is the price list's (options); nothing here is typed by hand. Keyboard: each group is one tab stop;
 // arrows, Home and End move and select (roving tabindex). On a narrow screen the cards are a scroll snap track with
-// Previous and Next.
+// Previous and Next. Shared pieces: .bp-seg (billing.css), Badge, the owner buttons, .owner-table, .zs-vc-dot.
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../Icon";
-import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel, yearlyNote } from "./planModel.js";
+import { Badge } from "../wizard/fields";
+import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
 import { tierLabel } from "../lib/tiers.js";
+import "../billing.css";
+import "../settings/settings.css";
 
 // arrow keys for a radio group: the index to select, or null
 function moveKey(key, i, n) {
@@ -42,11 +45,11 @@ export function BillingChoice({ value, onPick, disabled, note = "" }) {
   return (
     <>
       <span className="ps-label" id={`${id}-l`}>Billing</span>
-      <div className="ps-seg" role="radiogroup" aria-labelledby={`${id}-l`}>
+      <div className="bp-seg" role="radiogroup" aria-labelledby={`${id}-l`}>
         <button type="button" {...props("monthly", 0)}>Monthly</button>
-        <button type="button" {...props("yearly", 1)}>Yearly{note && <span className="ps-save">{note}</span>}</button>
+        <button type="button" {...props("yearly", 1)}>Yearly{note && <Badge tone="success">{note}</Badge>}</button>
       </div>
-      {value === "yearly" && <p className="ps-hint">Billed once a year. Minutes, texts and emails still refresh every month.</p>}
+      {value === "yearly" && <p className="ps-hint">Billed annually. Minutes, texts and emails reset monthly.</p>}
     </>
   );
 }
@@ -62,9 +65,9 @@ function Limits({ lines }) {
 function SkeletonCard() {
   return (
     <div className="ps-plan is-skel" aria-hidden="true">
-      <div className="ps-sk" style={{ width: "50%", height: 18 }} />
-      <div className="ps-sk" style={{ width: "60%", height: 30, marginTop: 10 }} />
-      <div className="ps-sk" style={{ width: "70%" }} />
+      <div className="ps-sk h-lg w-half" />
+      <div className="ps-sk h-xl w-60" />
+      <div className="ps-sk w-70" />
       {[0, 1, 2, 3, 4].map((i) => <div key={i} className="ps-sk" />)}
     </div>
   );
@@ -75,21 +78,20 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
   const [compare, setCompare] = useState(false);
   const { props, refs } = useRadios(PLAN_KEYS, tier, onTier, disabled);
   const track = useRef(null);
+  const first = useRef(true);
   const at = PLAN_KEYS.indexOf(tier);
   const minimum = minimumText(options?.custom?.eligibility);
 
-  // the selected card is brought into the track's view (the track scrolls, never the page)
+  // the selected card is centred in the track on load and on every change (the track scrolls, never the page)
   useEffect(() => {
     const t = track.current, el = refs.current[at];
     if (!t || !el || t.scrollWidth <= t.clientWidth) return;
     const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    t.scrollTo({ left: el.offsetLeft - (t.clientWidth - el.clientWidth) / 2, behavior: reduce ? "auto" : "smooth" });
+    t.scrollTo({ left: el.offsetLeft - (t.clientWidth - el.clientWidth) / 2, behavior: reduce || first.current ? "auto" : "smooth" });
+    first.current = false;
   }, [at, refs, phase]);
 
-  const step = (d) => {
-    const j = Math.min(PLAN_KEYS.length - 1, Math.max(0, (at < 0 ? 0 : at) + d));
-    onTier(PLAN_KEYS[j]);
-  };
+  const step = (d) => onTier(PLAN_KEYS[Math.min(PLAN_KEYS.length - 1, Math.max(0, (at < 0 ? 0 : at) + d))]);
   const label = priceListLabel(options?.catalogVersion);
 
   return (
@@ -98,22 +100,19 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
         <h2 id={`${id}-h`}>Choose a plan</h2>
         {label && <span className="ps-admin-note">{label}{changedAt ? `, updated ${changedAt}` : ""}</span>}
       </div>
-      <ul className="ps-incl" aria-label="Included in every plan">
-        <li><Icon name="check" />AI receptionist, in every plan</li>
-        <li><Icon name="check" />CRM, in every plan</li>
-      </ul>
+      <p className="ps-incl"><Icon name="check" />Every plan includes the AI receptionist and CRM.</p>
 
       {phase === "nolist" ? (
-        <div className="ps-banner caution" role="alert" style={{ marginTop: 16 }}>
+        <div className="banner-warning is-band" role="alert">
           <Icon name="warning" />
-          <div><b>No price list is published yet. Tell the Zella Voice owner.</b><p>Plans can't be chosen until there is one. Nothing was saved.</p></div>
-          {onRetry && <button type="button" className="ps-btn" onClick={onRetry}>Check again</button>}
+          <div><strong>No price list is published yet. Tell the Zella Voice owner.</strong><p>Plans can't be chosen until there is one. Nothing was saved.</p></div>
+          {onRetry && <button type="button" className="owner-secondary-button" onClick={onRetry}>Check again</button>}
         </div>
       ) : phase === "error" ? (
-        <div className="ps-banner bad" role="alert" style={{ marginTop: 16 }}>
+        <div className="zs-banner error is-band" role="alert">
           <Icon name="warning" />
-          <div><b>The price list didn't load.</b><p>Nothing was saved. Check your connection, then try again.</p></div>
-          {onRetry && <button type="button" className="ps-btn" onClick={onRetry}>Try again</button>}
+          <div><strong>The price list didn't load.</strong><p>Nothing was saved. Check your connection, then try again.</p></div>
+          {onRetry && <button type="button" className="owner-secondary-button" onClick={onRetry}>Try again</button>}
         </div>
       ) : (
         <>
@@ -130,25 +129,22 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                 {PLAN_KEYS.map((k, i) => {
                   const sel = k === tier;
                   const head = (
-                    <span className="ps-plan-nm"><span className="ps-radio" aria-hidden="true" />{tierLabel(k)}{sel && <span className="ps-chip sel">Selected</span>}</span>
+                    <span className="ps-plan-nm"><span className="ps-radio" aria-hidden="true" />{tierLabel(k)}{sel && <Badge>Selected</Badge>}</span>
                   );
                   if (k === "custom") {
                     return (
                       <div key={k} className="ps-plan" {...props(k, i)} aria-describedby={minimum ? `${id}-min` : undefined}>
                         {head}
-                        <div className="ps-blurb">For bigger businesses<span>Priced with you</span></div>
+                        <div className="ps-blurb">For larger businesses<span>Custom pricing</span></div>
                         {minimum && <div className="ps-min" id={`${id}-min`}>{minimum}</div>}
                       </div>
                     );
                   }
                   const c = cardView(options, k, interval);
-                  const saving = interval === "yearly" ? yearlyNote(options, k) : "";
                   return (
                     <div key={k} className="ps-plan" {...props(k, i)}>
                       {head}
-                      <div className="ps-price">{c.price}</div>
-                      <div className="ps-per">{c.per}{saving && <span className="ps-chip good">{saving}</span>}</div>
-                      {interval === "yearly" && <div className="ps-per">Billed once a year</div>}
+                      <div className="ps-price">{c.price}<span className="ps-unit">{c.per}</span></div>
                       <div className="ps-setup">{c.setup}</div>
                       <Limits lines={c.limits} />
                     </div>
@@ -156,12 +152,12 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                 })}
               </div>
               <div className="ps-track-nav">
-                <button type="button" className="ps-icon-btn" aria-label="Previous plan" disabled={disabled || at <= 0} onClick={() => step(-1)}><Icon name="chevron_left" /></button>
+                <button type="button" className="owner-secondary-button ps-arrow" aria-label="Previous plan" disabled={disabled || at <= 0} onClick={() => step(-1)}><Icon name="chevron_left" /></button>
                 <span className="ps-dots">
-                  {PLAN_KEYS.map((k) => <i key={k} className={k === tier ? "on" : ""} aria-hidden="true" />)}
+                  {PLAN_KEYS.map((k) => <span key={k} className={`zs-vc-dot${k === tier ? " on" : ""}`} aria-hidden="true" />)}
                   <span>{at >= 0 ? `${at + 1} of ${PLAN_KEYS.length}` : `${PLAN_KEYS.length} plans`}</span>
                 </span>
-                <button type="button" className="ps-icon-btn" aria-label="Next plan" disabled={disabled || at >= PLAN_KEYS.length - 1} onClick={() => step(1)}><Icon name="chevron_right" /></button>
+                <button type="button" className="owner-secondary-button ps-arrow" aria-label="Next plan" disabled={disabled || at >= PLAN_KEYS.length - 1} onClick={() => step(1)}><Icon name="chevron_right" /></button>
               </div>
               <ComparePlans options={options} interval={interval} open={compare} onToggle={() => setCompare((o) => !o)} />
             </>
@@ -178,13 +174,13 @@ function ComparePlans({ options, interval, open, onToggle }) {
   return (
     <>
       <div className="ps-disclose">
-        <button type="button" className="ps-btn sm" aria-expanded={open} aria-controls={`${id}-t`} onClick={onToggle}>Compare plans <Icon name="expand_more" /></button>
+        <button type="button" className="owner-secondary-button" aria-expanded={open} aria-controls={`${id}-t`} onClick={onToggle}>Compare plans <Icon name="expand_more" /></button>
       </div>
       {open && (
         <div id={`${id}-t`}>
           {rows.length === 0 ? <p className="ps-hint">The price list doesn't set any other limits.</p> : (
-            <div className="ps-tbl" role="region" aria-label="Compare plans" tabIndex={0}>
-              <table>
+            <div className="owner-table-wrap" role="region" aria-label="Compare plans" tabIndex={0}>
+              <table className="owner-table">
                 <caption className="ps-sr">Compare plans: limits that aren't on the plan cards</caption>
                 <thead><tr><th scope="col">Limit</th>{cols.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
                 <tbody>

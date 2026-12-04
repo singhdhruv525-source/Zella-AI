@@ -184,12 +184,12 @@ async function act(page, name, phone) {
   if (name === "custom") {
     await pickTier("Custom");
     const fill = async (label, v) => { await page.getByLabel(label, { exact: true }).fill(v); };
-    await fill("Price per month", "2,900"); await fill("Setup fee", "1,999"); await fill("Extra minute rate", "0.30");
+    await fill("Price per month", "2,900"); await fill("Setup fee", "1,999"); await fill("Overage rate", "0.30");
     // the business's size: users and locations come from its setup (business_actuals); the minutes are typed
     const size = page.getByRole("group", { name: "How big is this business?" });
     check(`custom ${phone ? "390" : "1280"}: size prefilled from the business's actuals (locations not counted yet)`, (await size.getByLabel("Users").inputValue()) === "8" && (await size.getByLabel("Locations").inputValue()) === "");
     await size.getByLabel("Locations").fill("3");
-    await size.getByLabel("Expected AI minutes a month").fill("2500");
+    await size.getByLabel("Expected AI minutes per month").fill("2500");
     await page.waitForTimeout(700);
     await page.getByLabel(/Why Custom below the minimum/).fill("The fourth site opens in March and brings them to 4 locations and about 12 users.");
   }
@@ -245,18 +245,19 @@ async function layoutChecks(page, label) {
 
         // state specific checks (desktop and phone alike)
         if (name === "ready") {
-          check(`${label}: Nova from the price list, $848.00 due when the owner finishes setup`, /\$499/.test(text) && /\$848\.00/.test(text) && /Due when the owner finishes setup/.test(text));
+          check(`${label}: Nova from the price list, $848.00 due at signup`, /\$499\/month/.test(text) && /\$848\.00/.test(text) && /Due at signup/.test(text));
+          check(`${label}: no casual billing words`, !/\ba (month|year)\b|, once\b|Each month/.test(text));
           check(`${label}: tax line under the total`, /Plus sales tax where it applies\./.test(text));
           check(`${label}: no price inputs for a ready plan`, (await page.locator(".ps input[inputmode=decimal]").count()) === 1, "only the discount percent");
         }
         if (name === "yearly") {
-          check(`${label}: trial lines name no date`, /Due when the owner signs up/.test(text) && /\$0\.00/.test(text)
+          check(`${label}: trial lines name no date`, /Due at signup/.test(text) && /\$0\.00/.test(text) && /\$4,990\/year/.test(text)
             && /Then \$5,339\.00 when the 5 day trial ends, unless they cancel\./.test(text) && /first year/.test(text) && !/today|Dec \d/.test(text));
           check(`${label}: both languages included`, /English and Spanish\s+Included/.test(text));
         }
         if (name === "custom") {
           check(`${label}: Custom card shows no price`, !/\$\d/.test(await page.locator(".ps-plans [role=radio]", { hasText: "Custom" }).innerText()));
-          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes a month\. This business has 8 users, 3 locations and 2,500 minutes a month\./.test(text) && /\(required\)/.test(text));
+          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes per month\. This business has 8 users, 3 locations and 2,500 minutes per month\./.test(text) && /\(required\)/.test(text));
           check(`${label}: nothing due before approval`, /Not sent yet\./.test(text) && /Nothing is due yet/.test(text));
           check(`${label}: Send for approval`, /Send for approval/.test(text));
         }
@@ -307,13 +308,13 @@ async function layoutChecks(page, label) {
           continue;
         }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
-        if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Extra minute rate/.test(text) && !/>0</.test(await page.locator(".ps-tbl").innerHTML()));
+        if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps-tbl").innerHTML()));
         if (name === "addons") check(`${label}: add ons notice on a tier change`, /Changing from Nova to Core can change the add ons/.test(text));
         if (name === "mfa") {
           check(`${label}: step up prompt`, /Confirm it's you/.test(text));
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), fullPage: !phone });
           if (phone) await page.screenshot({ path: path.join(OUT, `${name}-phone-viewport.png`) });
-          await page.getByLabel("Six digit code").fill("123456");
+          await page.getByLabel("6 digit code").fill("123456");
           await page.getByRole("button", { name: "Confirm and save" }).click();
           await page.waitForTimeout(900);
           const keys = log.saves.map((s) => s.p_idempotency_key);

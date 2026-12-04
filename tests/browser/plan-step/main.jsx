@@ -7,12 +7,16 @@ import "../../../web/src/index.css";
 import "../../../web/src/styles/components.css";
 import "../../../web/src/styles/zella-theme.css";
 import "../../../web/src/BusinessApp.css";
+import "../../../web/src/OwnerDashboard.css";
+import "../../../web/src/CreateBusinessWizard.css";
 import { loadBusinessFonts } from "../../../web/src/BusinessUI.jsx";
 import PlanStep, { loadPlanInfo } from "../../../web/src/PlanStep.jsx";
 
 loadBusinessFonts();
-// the admin's own context: the Zella Voice theme applies while the signed in admin (.owner-app) is on the page
-document.documentElement.dataset.zellaTheme = "zella";
+// the admin's own context: the Zella Voice theme applies while the signed in admin (.owner-app) is on the page;
+// ?theme=classic shows the Classic look (the theme switch)
+const query = new URLSearchParams(location.search);
+document.documentElement.dataset.zellaTheme = query.get("theme") || "zella";
 const BIZ = "00000000-0000-0000-0000-0000000000b1";
 
 function Harness() {

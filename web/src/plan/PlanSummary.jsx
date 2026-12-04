@@ -1,19 +1,21 @@
-// One summary, four parts: what the owner pays, the profit check (the owner and the partner only), where the save
-// stands, and the one primary action. On a narrow screen the action moves to a bar pinned to the bottom. Amounts are
-// worked out from the server's prices in integer cents (planModel.summaryView); nothing is shown as saved until the
-// server says so (UX-2).
+// One summary, four parts: what the owner pays, the profit check (approvers only), where the save stands, and the one
+// primary action. On a narrow screen the action moves to a bar pinned to the bottom. Amounts are worked out from the
+// price list's prices in integer cents (planModel.summaryView); nothing is shown as saved until the database says so
+// (UX-2). Shared pieces: the owner buttons and Badge.
 import { useId } from "react";
 import { Icon } from "../Icon";
+import { Badge } from "../wizard/fields";
 import { formatInstant, viewerZone } from "../lib/time";
 import { moneyText } from "../lib/money.js";
 import { tierLabel } from "../lib/tiers.js";
 
+const BADGE = { good: "success", bad: "danger" };
+
 function Pay({ phase, s }) {
   if (phase === "loading") {
     return (
-      <div aria-hidden="true">
-        <div className="ps-sk" style={{ width: "60%", marginTop: 14 }} /><div className="ps-sk" style={{ marginTop: 10 }} />
-        <div className="ps-sk" style={{ marginTop: 10 }} /><div className="ps-sk" style={{ width: "40%", height: 26, marginTop: 16 }} />
+      <div className="ps-skel" aria-hidden="true">
+        <div className="ps-sk w-60" /><div className="ps-sk" /><div className="ps-sk" /><div className="ps-sk h-xl w-40" />
       </div>
     );
   }
@@ -49,38 +51,41 @@ function Profit({ m }) {
   return (
     <div className="ps-sec" aria-live="polite">
       <div className="ps-profit-head"><h3>Profit check</h3><Icon name="lock" /></div>
-      <p className="ps-small" style={{ marginTop: 2 }}>Only approvers see this.</p>
+      <p className="ps-small is-tight">Visible only to approvers</p>
       <div className="ps-profit">
-        <span className={`ps-chip ${m.tone}`}>{m.word}</span>
-        {Number.isFinite(m.pct) ? <span>Estimated margin <strong>{m.pct}%</strong></span> : <span className="ps-small" style={{ margin: 0 }}>{m.note}</span>}
+        <Badge tone={BADGE[m.tone] ?? "neutral"}>{m.word}</Badge>
+        {Number.isFinite(m.pct) ? <span>Estimated margin <strong>{m.pct}%</strong></span> : <span className="ps-small is-flush">{m.note}</span>}
       </div>
       {Number.isFinite(m.pct) && m.note && <p className="ps-small">{m.note}</p>}
-      {Number.isFinite(m.pct) && Number.isFinite(m.target) && <p className="ps-small">Target {m.target}%.</p>}
+      {/* only a target the database sent; never a number of our own */}
+      {Number.isFinite(m.pct) && Number.isFinite(m.target) && <p className="ps-small">{`Target margin: ${m.target}%`}</p>}
     </div>
   );
 }
 
-function SaveState({ plan, versions, dirty, custom, said }) {
-  let body;
+function SaveState({ plan, versions, dirty, custom, said, justSaved }) {
   const zone = viewerZone();
-  if (plan) {
+  let body;
+  // right after a save, before the saved plan has loaded: only what happened, never "Not saved yet"
+  if (justSaved) body = <><Icon name="check" /><p>{justSaved}</p></>;
+  else if (plan) {
     body = (
       <><Icon name="check" /><div><p>Version {plan.version} saved{plan.saved_at ? ` on ${formatInstant(plan.saved_at, zone)}` : ""}.</p>
         {dirty && <p className="is-warn">You have changes that aren't saved.</p>}
         {versions?.length > 0 && (
           <details className="ps-versions"><summary>Version history</summary>
-            <ul>{versions.map((v) => <li key={v.id ?? v.version}>Version {v.version}, {tierLabel(v.tier)}, {moneyText(v.price_cents, "USD")} {v.billing_interval === "yearly" ? "a year" : "a month"}, {formatInstant(v.saved_at, zone, { style: "date" })}</li>)}</ul>
+            <ul>{versions.map((v) => <li key={v.id ?? v.version}>Version {v.version}, {tierLabel(v.tier)}, {moneyText(v.price_cents, "USD")}{v.billing_interval === "yearly" ? "/year" : "/month"}, {formatInstant(v.saved_at, zone, { style: "date" })}</li>)}</ul>
           </details>
         )}</div></>
     );
   } else if (custom?.status === "waiting") body = <><Icon name="schedule" /><p>{custom.sent ? `Request sent ${custom.sent}. ` : ""}No plan is saved until it is approved.</p></>;
   else if (custom?.status === "declined") body = <><Icon name="cancel" /><p>Request declined. No plan is saved.</p></>;
-  else if (custom?.status === "draft") body = <><Icon name="info" /><p>No plan is saved. Sending creates a request; the plan is saved once it is approved.</p></>;
-  else body = <span className="ps-chip">Not saved yet</span>;
+  else if (custom?.status === "draft") body = <><Icon name="info" /><p>Nothing saved yet. The plan is saved once the request is approved.</p></>;
+  else body = <Badge>Not saved yet</Badge>;
   return (
     <div className="ps-sec">
       <div className="ps-state" role="status">{body}</div>
-      {said?.text && said.kind === "done" && <p className="ps-said" role="status">{said.text}</p>}
+      {said?.text && said.kind === "done" && !justSaved && <p className="ps-said" role="status">{said.text}</p>}
     </div>
   );
 }
@@ -89,21 +94,21 @@ export function Said({ said, onReload }) {
   if (!said?.text || said.kind === "done") return null;
   return (
     <div className="ps-said is-bad" role="alert">
-      <p style={{ margin: 0 }}>{said.text}</p>
-      {(said.kind === "lost" || said.reload) && onReload && <button type="button" className="ps-btn sm" onClick={onReload}>Reload</button>}
+      <p>{said.text}</p>
+      {(said.kind === "lost" || said.reload) && onReload && <button type="button" className="owner-secondary-button sm" onClick={onReload}>Reload</button>}
     </div>
   );
 }
 
-export function PlanSummary({ phase, s, margin, costsVisible, plan, versions, dirty, custom, action, busy, onAction, said, onReload }) {
+export function PlanSummary({ phase, s, margin, costsVisible, plan, versions, dirty, custom, action, busy, onAction, said, onReload, justSaved = "" }) {
   const id = useId();
   return (
     <aside className="ps-card ps-summary" aria-label="Summary">
       <div className="ps-sec"><h2>What the owner pays</h2><Pay phase={phase} s={s} /></div>
       {costsVisible && phase === "ready" && <Profit m={margin} />}
-      {phase === "ready" && <SaveState plan={plan} versions={versions} dirty={dirty} custom={custom} said={said} />}
+      {phase === "ready" && <SaveState plan={plan} versions={versions} dirty={dirty} custom={custom} said={said} justSaved={justSaved} />}
       <div className="ps-act">
-        <button type="button" className="ps-btn pri wide" aria-disabled={action.disabled || busy || undefined} aria-describedby={action.why ? `${id}-why` : undefined}
+        <button type="button" className="owner-primary-button is-wide" aria-disabled={action.disabled || busy || undefined} aria-describedby={action.why ? `${id}-why` : undefined}
           onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.label}</button>
         {action.why && <p className="ps-why" id={`${id}-why`}>{action.disabled && <Icon name="info" />}{action.why}</p>}
         <Said said={said} onReload={onReload} />
@@ -115,15 +120,15 @@ export function PlanSummary({ phase, s, margin, costsVisible, plan, versions, di
 export function PhoneBar({ bar, action, busy, onAction, said, onReload }) {
   return (
     <>
-    <div className="ps-phone-note">
-      {action.why && <p className="ps-why">{action.disabled && <Icon name="info" />}{action.why}</p>}
-      <Said said={said} onReload={onReload} />
-    </div>
-    <div className="ps-bar" role="region" aria-label="Plan total">
-      <div className="ps-bar-what"><span>{bar.what}</span><strong>{bar.amount}</strong></div>
-      <button type="button" className="ps-btn pri" aria-disabled={action.disabled || busy || undefined} title={action.why || undefined}
-        onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.phone}</button>
-    </div>
+      <div className="ps-phone-note">
+        {action.why && <p className="ps-why">{action.disabled && <Icon name="info" />}{action.why}</p>}
+        <Said said={said} onReload={onReload} />
+      </div>
+      <div className="ps-bar" role="region" aria-label="Plan total">
+        <div className="ps-bar-what"><span>{bar.what}</span><strong>{bar.amount}</strong></div>
+        <button type="button" className="owner-primary-button" aria-disabled={action.disabled || busy || undefined} title={action.why || undefined}
+          onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.phone}</button>
+      </div>
     </>
   );
 }

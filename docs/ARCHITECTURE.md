@@ -1998,8 +1998,8 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
   - A request already waiting is replaced only after an alert dialog (`replace_pending_request`).
 - **The summary** works out what the owner pays from the server's prices, in integer cents (setup fee plus the first
   month or year).
-  - With a trial: $0 when the owner signs up, then the amount when the trial ends, unless they cancel. No date is shown,
-    because the trial starts at sign up.
+  - It shows "Due at signup". With a trial that is $0.00, then the amount when the trial ends, unless they cancel. No
+    date is shown, because the trial starts at signup.
   - "Plus sales tax where it applies" sits under every total.
   - The profit check shows only when `costs_visible` is true.
 - **Free trial:** off by default. The switch is editable only when `can_set_trial` is true.
@@ -2008,6 +2008,8 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
 - **Read only:** each `read_only_reason` has its own banner.
 - **Refusals:** every refusal is in words. `MFA_REQUIRED` opens a step up check and resends the same request with the
   same key. A lost answer says "We couldn't confirm the save. Reload to see what was saved."
+- **Billing words:** "$499/month" and "$4,990/year" beside a price, "per month" in sentences. Also "Setup fee",
+  "Overage rate" and "Monthly allowances"; never "a month" or "once" (owner, 4 Dec 2026).
 - **Under 640px:** the cards become a scroll snap track and the action moves to a pinned bottom bar.
 - **Checks:** pure rules in `web/tests/planStep.test.mjs`; browser check `tests/browser/plan-step.cjs` (every state,
   1280 and 390).

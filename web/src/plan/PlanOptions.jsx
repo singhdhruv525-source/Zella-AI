@@ -1,27 +1,30 @@
-// Options: the free trial (off by default; only the Zella Voice owner or the partner turns it on), the receptionist's
-// languages (English, Spanish or both, included in every plan) and the discount on the plan fee (every discount needs
-// the owner's or the partner's approval). The server decides each one (NN-6).
+// Options: the free trial (off by default; only an approver turns it on), the receptionist's languages (English,
+// Spanish or both, included in every plan) and the discount on the plan fee (every discount, Custom included, needs
+// approval). The database decides each one (NN-6). Shared pieces: Toggle and .bp-seg.
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../Icon";
+import { Toggle } from "../wizard/fields";
 import { friendlyError } from "../admin/adminOps";
 import { saveRefusal } from "../admin/plans.js";
 import { isUnknownAction } from "../businessList.js";
 import { callOwnerFunction } from "../wizard/api";
+import { tierLabel } from "../lib/tiers.js";
 import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, percentToBp, readPlanPricing } from "../admin/planDiscount.js";
 import { discountSaveWords, trialView } from "./planModel.js";
+import "../billing.css";
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-export function PlanOptions({ businessId, trial, onTrial, languages, onLanguages, canTrial, readOnly, settings, canEditDiscount, onPricing }) {
+export function PlanOptions({ businessId, tier, interval, trial, onTrial, languages, onLanguages, canTrial, readOnly, settings, canEditDiscount, onPricing }) {
   const id = useId();
   const t = trialView({ canTrial, readOnly, settings });
-  // a trial already on in the saved plan may be kept by someone who can't turn one on; nobody else changes it
+  // a trial already on in the saved plan may be kept (turned off) by someone who can't turn one on; nobody else changes it
   const trialLocked = readOnly || (!canTrial && !trial);
   const trialOffOnly = !readOnly && !canTrial && trial;
   const toggleLang = (code) => {
     if (readOnly) return;
     const on = languages.includes(code);
-    if (on && languages.length === 1) return;   // at least one stays on (the server checks too)
+    if (on && languages.length === 1) return;   // at least one stays on (the database checks too)
     onLanguages(on ? languages.filter((l) => l !== code) : [...languages, code].sort());
   };
   return (
@@ -35,18 +38,17 @@ export function PlanOptions({ businessId, trial, onTrial, languages, onLanguages
             <p className="ps-locked"><Icon name="lock" />{trialOffOnly ? "This plan has a free trial. You can keep it or turn it off; only the Zella Voice owner or the partner can turn one on." : t.locked}</p>
           )}
         </div>
-        <button type="button" className="ps-switch" role="switch" aria-checked={trial} aria-labelledby={`${id}-trial`} aria-describedby={`${id}-trial-d`}
-          aria-disabled={trialLocked || undefined} onClick={() => { if (!trialLocked) onTrial(!trial); }} />
+        <Toggle checked={trial} label="Free trial" disabled={trialLocked} onChange={onTrial} />
       </div>
       <div className="ps-opt">
         <div className="ps-opt-txt">
           <b id={`${id}-lang`}>Receptionist languages</b>
-          <p>English, Spanish or both: included in every plan. Choose at least one.</p>
-          <div className="ps-langs" role="group" aria-labelledby={`${id}-lang`}>
+          <p>English, Spanish or both, included in every plan.</p>
+          <div className="bp-seg ps-langs" role="group" aria-labelledby={`${id}-lang`}>
             {[["en", "English"], ["es", "Spanish"]].map(([code, text]) => {
               const on = languages.includes(code);
               return (
-                <button key={code} type="button" className="ps-lang" role="checkbox" aria-checked={on} aria-disabled={readOnly || undefined}
+                <button key={code} type="button" role="checkbox" aria-checked={on} aria-disabled={readOnly || undefined}
                   onClick={() => toggleLang(code)}>{on && <Icon name="check" />}{text}</button>
               );
             })}
@@ -56,20 +58,20 @@ export function PlanOptions({ businessId, trial, onTrial, languages, onLanguages
       <div className="ps-opt">
         <div className="ps-opt-txt">
           <b id={`${id}-disc`}>Discount on the plan fee</b>
-          <DiscountCard businessId={businessId} canEdit={canEditDiscount && !readOnly} labelId={`${id}-disc`} onPricing={onPricing} />
+          <DiscountCard businessId={businessId} tier={tier} interval={interval} canEdit={canEditDiscount && !readOnly} labelId={`${id}-disc`} onPricing={onPricing} />
         </div>
       </div>
     </section>
   );
 }
 
-const NOT_INSTALLED = "Discounts aren't installed on this server yet. Nothing was saved.";
+const NOT_INSTALLED = "Discounts aren't available yet. Nothing was saved.";
 
-// The discount on the plan fee (owner decision P3), saved on its own with plan_discount_save (billing.manage) and read
-// back with business_plan_pricing (billing.view): docs/admin/PRICING_BUILD.md section 7. Every amount shown is the
-// server's; the percent is sent in basis points (10% = 1000). Above 0% it waits for the owner's or partner's approval,
-// and the pricing read shows only a discount in force.
-function DiscountCard({ businessId, canEdit, labelId, onPricing }) {
+// The discount on the plan fee (owner decision P3), requested on its own with plan_discount_save (billing.manage) and
+// read back with business_plan_pricing (billing.view): docs/admin/PRICING_BUILD.md section 7. Every amount shown is
+// the database's; the percent is sent in basis points (10% = 1000). Above 0% it waits for approval, and the pricing
+// read shows only a discount in force.
+function DiscountCard({ businessId, tier, interval, canEdit, labelId, onPricing }) {
   const [pricing, setPricing] = useState({ loading: true });   // { loading } | { unavailable } | { error } | { data }
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -98,13 +100,16 @@ function DiscountCard({ businessId, canEdit, labelId, onPricing }) {
   const typed = percentToBp(text);
   const savedBp = pricing.data?.discount?.percent_bp ?? 0;
   const changed = typed.bp !== null && typed.bp !== savedBp;
+  const saved = pricing.data?.plan;
+  // the table is the saved plan's; with another plan selected it says which plan it is
+  const other = saved && (saved.tier !== tier || saved.billing_interval !== interval);
   async function save() {
     if (busy || typed.bp === null) return;
     held.current = discountKey(held.current, typed.bp, () => `discount:${newKey()}`);
     setBusy(true); setSaid({ ok: "", error: "", waiting: false });
     try {
       const answer = await callOwnerFunction("plan_discount_save", { businessId, discountBp: typed.bp, idempotencyKey: held.current.key });
-      // the server answered: show its numbers and only then say what happened (UX-2)
+      // the answer is in: show its numbers and only then say what happened (UX-2)
       const data = readPlanPricing({ available: true, ...(answer.prices ?? {}) });
       setPricing({ data });
       report.current?.(data);
@@ -112,7 +117,7 @@ function DiscountCard({ businessId, canEdit, labelId, onPricing }) {
       const w = discountSaveWords(answer);
       // a discount waiting for approval keeps the percent typed on screen; the lines show what is in force
       if (!w.waiting) setText(bpInput(data.discount?.percent_bp));
-      setSaid({ ok: w.text || "The server answered. Check the discount below.", error: "", waiting: w.waiting });
+      setSaid({ ok: w.text || "Check the discount below.", error: "", waiting: w.waiting });
     } catch (e) {
       setSaid({ ok: "", error: e?.code === "NOT_INSTALLED" ? NOT_INSTALLED : saveRefusal(e, friendlyError(e)), waiting: false });
     } finally {
@@ -124,10 +129,10 @@ function DiscountCard({ businessId, canEdit, labelId, onPricing }) {
     <>
       <p>{DISCOUNT_NOTE}</p>
       {pricing.loading && !pricing.data ? <p className="ps-msg" role="status" aria-busy="true">Loading the discount…</p>
-        : pricing.unavailable ? <p className="ps-msg" role="status">Discounts aren't on this server yet. Nothing was changed.</p>
+        : pricing.unavailable ? <p className="ps-msg" role="status">Discounts aren't available yet.</p>
         : pricing.error ? (
           <div className="ps-msg is-bad" role="alert">The discount didn't load: {pricing.error} Nothing was changed.{" "}
-            <button type="button" className="ps-btn sm" onClick={load}>Try again</button></div>
+            <button type="button" className="owner-secondary-button sm" onClick={load}>Try again</button></div>
         ) : (
           <div className="ps-disc">
             <div className="ps-f">
@@ -138,15 +143,20 @@ function DiscountCard({ businessId, canEdit, labelId, onPricing }) {
                 <em aria-hidden="true">%</em>
               </div>
               {typed.error && <small className="is-bad" role="alert">{typed.error}</small>}
-              {changed && !typed.error && !said.waiting && <small>Not saved yet. The fee after the discount shows once it is approved.</small>}
-              {canEdit && <button type="button" className="ps-btn sm" onClick={save} disabled={busy || !changed}>{busy ? "Saving…" : "Save discount"}</button>}
+              {changed && !typed.error && !said.waiting && <small>Not requested yet. The fee after the discount shows once it is approved.</small>}
+              {canEdit && <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || !changed}>{busy ? "Requesting…" : "Request discount"}</button>}
               {!canEdit && <small>Changing the discount needs billing permission.</small>}
               {said.ok && <span className="ps-msg" role="status">{said.ok}</span>}
               {said.error && <span className="ps-msg is-bad" role="alert">{said.error}</span>}
             </div>
-            <dl className="ps-rows" style={{ margin: 0 }} aria-live="polite">
-              {discountLines(pricing.data).map(([k, v]) => <div key={k} className="ps-r"><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
+            {saved ? (
+              <div aria-live="polite">
+                {other && <p className="ps-small is-flush">Saved plan: {tierLabel(saved.tier)}, billed {saved.billing_interval}</p>}
+                <dl className="ps-rows is-flush">
+                  {discountLines(pricing.data).map(([k, v]) => <div key={k} className="ps-r"><dt>{k}</dt><dd>{v}</dd></div>)}
+                </dl>
+              </div>
+            ) : <p className="ps-msg" aria-live="polite">Amounts appear after the plan is saved.</p>}
           </div>
         )}
     </>

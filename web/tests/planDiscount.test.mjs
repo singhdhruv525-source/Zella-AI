@@ -48,9 +48,9 @@ test("business_plan_pricing: unavailable is null; a malformed answer is an error
 
 test("the lines are the server's numbers: list, discount, fee after it, setup fee unchanged, who entered it", () => {
   const rows = Object.fromEntries(discountLines(readPlanPricing(pricing)));
-  assert.equal(rows["Plan fee before the discount"], "$499.00 a month");
+  assert.equal(rows["Plan fee before the discount"], "$499.00/month");
   assert.equal(rows["Discount on the plan fee"], "10%, $49.90 off");
-  assert.equal(rows["Plan fee after the discount"], "$449.10 a month");
+  assert.equal(rows["Plan fee after the discount"], "$449.10/month");
   assert.equal(rows["Setup fee"], "$349.00, not discounted");
   assert.match(rows["Entered by"], /^admin@example\.com, Dec 2, 2026$/);
   // owner decision, 4 Dec 2026: every discount needs the owner's or the partner's approval, and the card says so
@@ -64,7 +64,7 @@ test("no plan saved, no discount entered: each says so in words", () => {
   assert.equal(none["Discount on the plan fee"], "None");
   assert.equal(none["Entered by"], undefined);
   const yearly = Object.fromEntries(discountLines(readPlanPricing({ ...pricing, plan_fee: { ...pricing.plan_fee, interval: "yearly" } })));
-  assert.equal(yearly["Plan fee after the discount"], "$449.10 a year");
+  assert.equal(yearly["Plan fee after the discount"], "$449.10/year");
 });
 
 test("the save's answer in words: only saved says saved", () => {

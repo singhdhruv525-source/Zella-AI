@@ -47,11 +47,13 @@ function Frame({ phase, onReload }) {
   );
 }
 
+// the shared banners (components.css): info, warning, error and the plain notice
+const BANNER = { info: "banner-info", caution: "banner-warning", bad: "zs-banner error", neutral: "zs-banner" };
 function Banner({ tone = "neutral", icon, title, children, action = null, role = "status" }) {
   return (
-    <div className={`ps-banner ${tone}`} role={role}>
+    <div className={BANNER[tone] ?? BANNER.neutral} role={role}>
       <Icon name={icon} />
-      <div><b>{title}</b>{children && <p>{children}</p>}</div>
+      <div><strong>{title}</strong>{children && <p>{children}</p>}</div>
       {action}
     </div>
   );
@@ -68,7 +70,7 @@ export default function PlanStep(props) {
     return (
       <div className="ps">
         <Banner icon="lock" title="You can't view this plan.">Viewing and changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>
-        <div className="ps-said"><button type="button" className="ps-btn pri" onClick={() => onContinue?.(false)}>{next.label}</button></div>
+        <div className="ps-said"><button type="button" className="owner-primary-button" onClick={() => onContinue?.(false)}>{next.label}</button></div>
       </div>
     );
   }
@@ -115,6 +117,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const [reasonError, setReasonError] = useState(false);
   const [forcedKey, setForcedKey] = useState(null);   // the terms the server refused for a missing reason
   const [changedAt, setChangedAt] = useState("");
+  const [justSaved, setJustSaved] = useState("");   // the save's words until the saved plan loads
   const held = useRef(null);       // { json, key }: one idempotency key per request body (BE-4)
   const last = useRef(null);       // { payload, acks }: the save a dialog continues
   const reasonRef = useRef(null);
@@ -136,7 +139,8 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
 
   // the server's check as the choices change (debounced; only the newest answer counts): the profit check for the
   // owner and the partner, and the Custom minimum for everyone
-  const wantCheck = Boolean(payload) && !readOnly && (info.costsVisible || isCustom);
+  // a read, so it runs in read only too: the profit check never sits on "Checking…"
+  const wantCheck = Boolean(payload) && (info.costsVisible || isCustom);
   useEffect(() => {
     if (!wantCheck) return undefined;
     const n = ++seq.current;
@@ -155,12 +159,12 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const approvedValues = info.plan?.tier === "custom" ? info.plan : info.customRequest?.status === "approved" ? info.customRequest.values : null;
   const s = summaryView({ options: info.options, tier, interval, trial, trialDays: info.settings.trial_days, languages,
     discount: discountForSummary(pricing, tier, interval), customStatus: isCustom && editing ? "draft" : status.status, customValues: approvedValues });
-  const margin = marginView(check, { current, checking, target: info.settings.target_margin_percent ?? null });
-  const action = primaryAction({ phase: "ready", readOnly, tier, dirty, hasPlan: Boolean(info.plan), customStatus: status.status, editing, nextLabel });
+  const margin = marginView(check, { current, checking, target: info.settings.target_margin_percent ?? null, idle: !payload });
+  const action = primaryAction({ phase: "ready", readOnly, tier, dirty, hasPlan: Boolean(info.plan), customStatus: status.status, editing, nextLabel, justSaved: Boolean(justSaved) });
   const bar = phoneBarView(s, { tier, interval, trial });
   const changed = priceListChanged(info) || Boolean(changedAt);
 
-  const pick = (patch) => { if (readOnly) return; setSaid(null); setChoice((c) => ({ ...c, ...patch })); };
+  const pick = (patch) => { if (readOnly) return; setSaid(null); setJustSaved(""); setChoice((c) => ({ ...c, ...patch })); };
 
   async function send(body, acks) {
     if (busy) return;
@@ -182,7 +186,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     if (r.state === "declined") { held.current = null; setDialog(null); setSaid({ kind: "refused", text: r.text }); onReload?.(); return; }
     held.current = null; last.current = null; setDialog(null);
     setSaid({ kind: "done", text: r.text });
-    if (r.state === "saved") { onSaved?.(); onContinue?.(true); return; }
+    if (r.state === "saved") { setJustSaved(r.text); onSaved?.(); onContinue?.(true); return; }
     // a Custom request waits for approval: the step shows where it stands, and the admin can carry on
     setEditing(false);
     onReload?.();
@@ -194,6 +198,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     if (v.kind === "warning") { setDialog({ type: "warning", code: v.code }); return; }
     setDialog(null);
     if (v.kind === "pricechanged") { setChangedAt(formatInstant(new Date(), viewerZone(), { style: "time" })); onReload?.(); }
+    if (v.kind === "why") setShowErrors(true);
     if (v.kind === "reason") { setForcedKey(payloadKey); setReasonError(true); setTimeout(() => reasonRef.current?.focus(), 0); }
     setSaid({ kind: v.kind === "lost" ? "lost" : "refused", text: v.text, reload: RELOAD_AFTER.includes(v.code) });
   }
@@ -227,9 +232,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   if (info.readOnlyReason === "no_permission") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it.">Changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>);
   if (info.readOnlyReason === "stripe_managed") {
     banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it here."
-      action={billingHref ? <a className="ps-btn sm" href={billingHref}>Open the Billing tab</a> : null}>This business pays through Stripe. Change its plan from the business's Billing tab.</Banner>);
+      action={billingHref ? <a className="owner-secondary-button" href={billingHref}>Open the Billing tab</a> : null}>This business pays through Stripe. Change its plan from the business's Billing tab.</Banner>);
   }
-  if (info.readOnlyReason === "unverified") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">The server didn't say how this business pays, so the plan can't be changed here. Reload to try again.</Banner>);
+  if (info.readOnlyReason === "unverified") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">How this business pays couldn't be checked, so the plan can't be changed here. Reload to try again.</Banner>);
   const addonsNote = info.plan && tier && tier !== info.plan.tier && !readOnly;
   const cancelled = () => { setDialog(null); setSaid({ kind: "refused", text: "Not saved. Your choices are still on the page." }); };
 
@@ -250,12 +255,12 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
               editing={editing} readOnly={!formEditable} canChange={!readOnly} onChange={() => setEditing(true)} errors={showErrors ? customFormErrors(form) : []}
               below={below} belowText={belowMinimumText({ check, current, eligibility: info.options.custom.eligibility, size: sizeOf(form) })} actuals={info.actuals} reasonRef={reasonRef} reasonError={reasonError} />
           )}
-          <PlanOptions businessId={businessId} trial={trial} onTrial={(on) => pick({ trial: on })} languages={languages} onLanguages={(l) => pick({ languages: l })}
+          <PlanOptions businessId={businessId} tier={tier} interval={interval} trial={trial} onTrial={(on) => pick({ trial: on })} languages={languages} onLanguages={(l) => pick({ languages: l })}
             canTrial={info.canTrial} readOnly={readOnly} settings={info.settings} canEditDiscount={info.canEdit} onPricing={setPricing} />
         </div>
         <PlanSummary phase="ready" s={s} margin={margin} costsVisible={info.costsVisible} plan={info.plan} versions={info.versions} dirty={dirty}
           custom={isCustom && !info.plan ? { status: editing ? "draft" : status.status, sent: status.requestedAt ? sentWhen(status.requestedAt) : "" } : null}
-          action={action} busy={busy} onAction={onAction} said={said} onReload={onReload} />
+          action={action} busy={busy} onAction={onAction} said={said} onReload={onReload} justSaved={justSaved} />
       </div>
       <PhoneBar bar={bar} action={action} busy={busy} onAction={onAction} said={said} onReload={onReload} />
 
