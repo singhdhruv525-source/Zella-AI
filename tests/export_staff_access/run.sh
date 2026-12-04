@@ -27,4 +27,8 @@ if "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1; then fail "the test missed a
 "${P[@]}" -c "drop policy zella_test_leak on storage.objects" > /dev/null
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "the copy was not put back"
 ok "the test fails when a read path is opened on purpose (copied rows, then the export bucket), and passes again once closed"
+# with D-88 applied (the owner's download): staff still reach nothing
+"${P[@]}" -f "$REPO/sql/zella_export_owner_delivery.sql" > /dev/null
+"${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "staff reached export content with D-88 applied"
+ok "with sql/zella_export_owner_delivery.sql applied, the same 30 probes still reach nothing"
 echo "ALL PASSED ($pass checks)"

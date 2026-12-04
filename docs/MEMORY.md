@@ -1229,6 +1229,13 @@ most often needed:
   That content rule is not built: no applied plan field says whether a plan includes transcripts and recordings (the
   add-on `call_recordings` is only in `sql/zella_pricing_v11.sql`, not applied). Delivery to the business's owner by
   email is D-88.
+  **D-88 (owner, 4 Dec 2026), built on `claude/export-owner-delivery`, not applied:** only the business's owner asks
+  (admins and every other role refused by the server); a Zella Voice owner approves, seeing only who asked and when,
+  and never opens the file; the export goes only to the owner who asked, by email (V6) with a link to Data
+  management, where only that owner, signed in and still an owner, opens it for 7 days; the pop-up "Your export has
+  been mailed." only once the email is sent or queued while email is live; email stays behind `email_live`; every
+  step audited. No bearer token in the email, since staff can read held emails in the outbox: the owner's session is
+  the key.
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,

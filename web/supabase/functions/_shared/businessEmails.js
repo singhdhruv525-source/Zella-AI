@@ -440,7 +440,7 @@ export const EMAILS = [
     button: ["Open the request", L(d, "/settings/privacy")], footer: SVC_FOOT })),
   e("V6", "service", "Data export ready", "an export the owner asked for is ready", M, (d) => ({
     tone: "good", icon: "doc", label: "Export", subject: "Your data export is ready", headline: "Your export is ready",
-    summary: { text: "The export you asked for is ready to download. The link works for 7 days." }, button: ["Download", L(d, "/settings/data")], footer: SVC_FOOT })),
+    summary: { text: "The export you asked for is ready. Sign in to Zella Voice to open it from Data management. Only you can open it, for 7 days." }, button: ["Open Data management", L(d, "/app/settings/security/data")], footer: SVC_FOOT })),
 
   // ---- the Must emails of the email review (2 Dec 2026). Each is queued in the same transaction as its event
   // (sql/zella_email_must.sql), one key per event. "Waiting" in the name: the event's own function doesn't exist yet,

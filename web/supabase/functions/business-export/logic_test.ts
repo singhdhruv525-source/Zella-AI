@@ -109,3 +109,44 @@ Deno.test("the worker answers only the server key", async () => {
     assertEquals((await handle(new Request("http://fn/business-export", { method: "GET" }))).status, 405);
   } finally { globalThis.fetch = real; }
 });
+
+// D-88 (owner, 4 Dec 2026): a ready export an owner asked for is mailed to that owner (V6), every run until it is
+// queued; the database picks the address and keeps it to one email per export; the worker only renders the words.
+import { mailOwners } from "./logic.ts";
+Deno.test("mailOwners: each ready export gets the V6 email, rendered here, queued by the database; a failure is retried next run", async () => {
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  let failFirst = true;
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    calls.push({ fn, args });
+    if (fn === "zella_export_unmailed") return { data: [{ id: "job1", business_id: "b1", business: "Glow Dental", expires_at: "2026-12-11T10:00:00Z" },
+      { id: "job2", business_id: "b2", business: "Harbor Plumbing", expires_at: "2026-12-11T10:00:00Z" }], error: null };
+    if (fn === "zella_export_mail_owner") {
+      if (args.p_id === "job2" && failFirst) { failFirst = false; return { data: null, error: { message: "NOT_AN_OWNER" } }; }
+      return { data: "email-" + args.p_id, error: null };
+    }
+    return { data: null, error: { message: "unknown" } };
+  };
+  const r = await mailOwners(rpc, "https://app.example.com");
+  assertEquals(r, { mailed: 1, failed: 1 });
+  const mails = calls.filter((c) => c.fn === "zella_export_mail_owner");
+  assertEquals(mails.map((m) => m.args.p_id), ["job1", "job2"]);
+  const m = mails[0].args as Record<string, string>;
+  assertEquals(m.p_subject, "Your data export is ready");
+  assertEquals(m.p_html.includes("https://app.example.com/app/settings/security/data") && m.p_text.includes("https://app.example.com/app/settings/security/data"), true);
+  // the worker never names a recipient: the database picks the owner who asked
+  assertEquals(Object.keys(m).sort(), ["p_html", "p_id", "p_subject", "p_text"]);
+  // no app address: nothing is queued (a link that goes nowhere is never mailed)
+  const none: string[] = [];
+  assertEquals(await mailOwners(async (fn) => { none.push(fn); return { data: [{ id: "job1", business: "Glow Dental" }], error: null }; }, ""), { mailed: 0, failed: 0, skipped: "no_app_url" });
+  assertEquals(none.includes("zella_export_mail_owner"), false);
+});
+
+Deno.test("runExport mails ready owner exports first, even when there is nothing to export", async () => {
+  const w = world({ claim: null });
+  const seen: string[] = [];
+  const rpc = w.d.rpc;
+  w.d.rpc = async (fn, args) => { seen.push(fn); if (fn === "zella_export_unmailed") return { data: [], error: null }; return rpc(fn, args); };
+  w.d.appUrl = "https://app.example.com";
+  assertEquals((await runExport(w.d)).status, "nothing_to_do");
+  assertEquals(seen[0], "zella_export_unmailed");
+});

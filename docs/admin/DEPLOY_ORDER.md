@@ -227,3 +227,21 @@ function and the admin web app. Each step needs the owner's approval on its own 
 3. Rollback: redeploy the previous `owner-provision-business` and web app (this brings the staff download back).
 
 Until D-88 is built, nobody can download an export: a ready export expires after 7 days unopened.
+
+## Business exports go to the business's owner (D-88, pull request after #258)
+
+Owner decision D-88, 4 Dec 2026. Built, not applied or deployed. Needs #258 merged first. Each step needs the owner's
+approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). Email stays a dry run while `email_live`
+is off; turning email on is a separate owner decision.
+
+1. Read only: `select md5(pg_get_functiondef('public.zella_export_request(uuid,uuid,text)'::regprocedure));` must be
+   `f47b159a55dbc664012efcc5f31a91d3`, and no export may be running or approved and waiting.
+2. Apply `sql/zella_export_owner_delivery.sql`. Verify the same query returns `885cf72b1ade7d6e5c97a9b49c13fc3d` and
+   `select polname from pg_policy where polname = 'business_exports_owner_select';` returns one row.
+3. Deploy `owner-provision-business` (no request action; the approval shows who asked and when).
+4. Deploy `business-export` (mails V6 to the owner who asked; needs `ZELLA_APP_URL` set to the https app address,
+   otherwise it mails nothing and says so).
+5. Deploy the web app (the owner's Whole business export card in Data management, the pop-up, the admin card without
+   a request form).
+6. Rollback: `sql/rollback/run.sh sql/rollback/zella_export_owner_delivery_rollback.sql ...` and redeploy the earlier
+   function and web app versions. The rollback keeps the two new columns once any export used them.

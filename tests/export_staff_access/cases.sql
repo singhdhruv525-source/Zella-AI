@@ -72,9 +72,13 @@ do $$ begin
                       where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_export_rows', 'zella_export_files', 'zella_export_claim',
                             'zella_export_progress', 'zella_export_finish', 'zella_export_pause', 'zella_export_tables')
                         and has_function_privilege(r, p.oid, 'execute')), 'a signed-in or anonymous role can call an export function';
+  -- the one storage policy that may name the bucket is D-88's: read only, for the owner who asked
+  -- (sql/zella_export_owner_delivery.sql); no other policy names it
   assert not exists (select 1 from pg_policy where polrelid = 'storage.objects'::regclass
-                      and coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '') like '%business-exports%'),
-    'a storage policy names the export bucket';
+                      and coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '') like '%business-exports%'
+                      and not (polname = 'business_exports_owner_select' and polcmd = 'r' and polwithcheck is null
+                               and pg_get_expr(polqual, polrelid) = '((bucket_id = ''business-exports''::text) AND zella_export_object_ok(name))')),
+    'a storage policy other than the owner''s read policy names the export bucket';
   assert (select not public from storage.buckets where id = 'business-exports'), 'the export bucket is public';
 end $$;
 rollback;
