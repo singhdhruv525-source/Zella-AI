@@ -129,11 +129,11 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).
 `sql/zella_business_addons.sql` comes after step 5 (`docs/admin/ADDONS_BACKEND.md`).
 
-**One lock for the chain.** Every apply and rollback of steps 1 to 5 (3a included) first takes
+**One lock for the chain.** Every apply and rollback of steps 1 to 6 (3a included) first takes
 `pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`. Two that overlap (for example step 5's apply and
 step 3's rollback) run one after the other, and the second one's version check sees what the first committed: it
 either builds on it or refuses, never half of each. Proof: `tests/billing_migration_order/run.sh`, both orders. Step 6
-takes its own lock today (`zella_onboarding_pack_90_days`); it should take this one too.
+takes it too (`tests/onboarding_pack_90_days/run.sh`).
 
 **Open, not part of this chain:**
 - `sql/zella_money_dates.sql` comes last. It replaces `zella_billing_email_invoice_trg`, `_pack_trg`,
@@ -228,11 +228,10 @@ ticked at the onboarding Pay step ends 90 days after purchase instead of with th
 3. `sql/zella_onboarding_pack_90_days.sql`. It refuses (`VERSION_MISMATCH`) until steps 1 and 2 are applied, so a 90-day
    end is never recorded for a pack that would not be carried into the next month.
 
-**Needs pull request #233 merged first.** #233 makes the billing chain apply in the owner's order (email_fixes, owner-pay,
-the rollover cap, `zella_pack_90_days.sql` on owner-pay's `zella_stripe_on_payment_intent_succeeded`). Until it is merged,
-owner-pay on this branch refuses after email_fixes, so `tests/onboarding_pack_90_days/run.sh` stops at its owner-pay
-prerequisite. With #233's files it passes and uses the real `zella_pack_90_days.sql` (its stand-in fallback stays for a
-state without #233).
+**Builds on pull request #233 (merged 4 Dec 2026).** #233 makes the billing chain apply in the owner's order (email_fixes,
+owner-pay, the rollover cap, `zella_pack_90_days.sql` on owner-pay's `zella_stripe_on_payment_intent_succeeded`).
+`tests/onboarding_pack_90_days/run.sh` passes on those files and uses the real `zella_pack_90_days.sql` (its stand-in
+fallback stays for a state without #233).
 
 Apply and rollback of this file take the billing chain's shared advisory lock (`zella_billing_chain`, the one every file of
 the chain takes), so neither sees this file's or another chain file's change half done; while the 90-day grant is active
