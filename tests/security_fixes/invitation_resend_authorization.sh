@@ -121,20 +121,20 @@ check() {
 
 check "production's schema"
 
-# ---- this file and zella_date_cosmetics.sql both replace zella_resend_invitation: one lock, one at a time
-LOCK="hashtextextended('zella_resend_invitation', 0)"
+# ---- this file and zella_date_cosmetics.sql both replace zella_resend_invitation: the project's schema change lock, one at a time
+LOCK="hashtextextended('zella_schema_change', 0)"
 FIX="$REPO/sql/zella_invitation_resend_authorization.sql"; DC="$REPO/sql/zella_date_cosmetics.sql"
 FIX_RB="$REPO/sql/rollback/zella_invitation_resend_authorization_rollback.sql"; DC_RB="$REPO/sql/rollback/zella_date_cosmetics_rollback.sql"
 for f in "$FIX" "$DC" "$FIX_RB" "$DC_RB"; do
-  grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the resend lock"; exit 1; }
+  grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }
 done
 echo "PASS this file, date cosmetics and both rollbacks take the same lock before their version checks"
 md5fn() { "${P[@]}" -c "select md5(pg_get_functiondef($FN))"; }
 # the recovery the refusals give: one transaction, under the lock, removing the row only while the function is an earlier version
-RECOVER="begin; select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0)); delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure)) in ('bc0872cbffde6dc83f1bb89943aef9bf', 'a0c7a9e4e89dbbe930f0b1a1aa41781b'); commit;"
+RECOVER="begin; select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure)) in ('bc0872cbffde6dc83f1bb89943aef9bf', 'a0c7a9e4e89dbbe930f0b1a1aa41781b'); commit;"
 archived() { "${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'"; }
 KEY=$("${P[@]}" -c "select $LOCK")
-# waits up to 10 s for <n> sessions <granted / not granted> the resend lock in this database; fails otherwise
+# waits up to 10 s for <n> sessions <granted / not granted> the schema change lock in this database; fails otherwise
 waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
   where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
   k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }

@@ -25,14 +25,15 @@
 -- business's. Needs the owner's approval before it is applied to production (NN-4).
 -- Rollback: sql/rollback/zella_date_cosmetics_rollback.sql. Tests: tests/datetime/run.sh.
 begin;
--- one at a time with every file that replaces zella_resend_invitation (this file, zella_date_cosmetics.sql and their
--- rollbacks): the lock is taken before any version check, so each sees the other's committed result
+-- one schema change at a time (the project's convention, docs/admin/DEPLOY_ORDER.md): the schema change lock is taken
+-- before any version check, so this file sees what an earlier change (here also zella_invitation_resend_authorization.sql
+-- or zella_date_cosmetics.sql and their rollbacks) committed
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
   end if;
 end $$;
-select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0));
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
