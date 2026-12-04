@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# sql/zella_google_profile_sign_in.sql on ISOLATED copies of production's schema (tests/lib/build_live.sh; never
+# production). Test data only, fake values only (SEC-4). Plan: docs/plans/2026-12-04-google-profile-sign-in.md (D-87,
+# D-90). Three businesses: A and B connect Google, C keeps an old typed-in link.
+# Checks, in order: the file stops at repeatable read and on a changed function; applies twice; old typed-in links stay
+# but are unverified and inert, with one audit row and one owner alert each; the free-text save is gone; who may connect
+# (owner only, two-step sign-in; never admins, managers, staff, viewers, another business or Zella Voice staff); the
+# sign-in state (once, unexpired, same person, business and provider); saving a connection (server only, owner only,
+# the scope, the token only in Vault, never in an audit row); the location list (server only, owner only, bad items
+# dropped); linking (Google verified, owner or manager in Google, unexpired, the caller's own connection; one business
+# per location, the refusal audited and alerted); the worker sees only verified, connected links and the token only for
+# its own claim; a refused token; reconnecting the same profile posts waiting replies; disconnect; the 7 day wait;
+# a different profile never gets the old replies; the team's audited unlink; the status read; grants and row security;
+# the daily job; the rollback (refuses while reviews_live is on, exact functions, keeps data, twice); applies again;
+# an unused apply and rollback gives production's fingerprint back exactly; and the mailbox version of the sign-in
+# state function (sql/zella_business_email_mailbox.sql, built, not applied) is accepted and restored too.
+#   tests/google_profile/run.sh      (env ZPG_TEMPLATE: build_live.sh's template name, default zlive)
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=zgprof; FRESH=zgprof_fresh; MM=zgprof_mm; MAIL=zgprof_mail
+. "$REPO/tests/lib/isolated_guard.sh"
+for d in $DB $FRESH $MM $MAIL; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
+F="$REPO/sql/zella_google_profile_sign_in.sql"; RB="$REPO/sql/rollback/zella_google_profile_sign_in_rollback.sql"
+PS=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+cleanup() { for d in $DB $FRESH $MM $MAIL; do "${PS[@]}" -d postgres -c "drop database if exists $d" > /dev/null 2>&1; done; }
+trap cleanup EXIT
+fails=0; n=0; ok() { n=$((n + 1)); echo "PASS $*"; }; bad() { fails=$((fails + 1)); echo "FAIL $*"; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: wanted [$3], got [$2]"; fi; }
+has() { if [[ "$2" == *"$3"* ]]; then ok "$1"; else bad "$1: wanted [$3] in [$2]"; fi; }
+build() { "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { echo "could not build $1"; exit 1; }; }
+apply() { "${PS[@]}" -d "$1" -f "$F" 2>&1; }
+rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$1" -q 2>&1; }
+fp() { "${PS[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+q() { "${PS[@]}" -d $DB -c "$1"; }
+# one statement as a signed in person (AAL, default aal2) or as the server key (svc); prints its text or ERR:<message>
+as() { local aal=${AAL:-aal2}
+  q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$aal')::text, true);
+  set local role authenticated; begin execute \$q\$$2\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
+svc() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+  set local role service_role; begin execute \$q\$$1\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
+anon() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', '{\"role\":\"anon\"}', true);
+  set local role anon; begin execute \$q\$$1\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
+live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
+
+PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=26d8f9711f20f6cef0b889c5848cac16
+zella_review_claim_fetch(integer)=dacc5e7c8b016b864e17ebbb33099704
+zella_review_claim_posts(integer)=80818e861c1ade88bfd03d448946d2bd
+zella_review_decide(uuid,text,text)=3abc7388988bc67c6cec125d4bee4d86
+zella_review_ingest(uuid,integer,jsonb)=6a30e27a2bca2377eb3964298ae91109
+zella_review_source_save(uuid,text,text,boolean)=66f5340d37049e59141bd049b417f0c9
+zella_review_work_waiting()=2324e46734388b42d264c2b15b7d6478
+zella_reviews_list(uuid,text)=e2786339cb0558569995b908ed0984e8
+zella_run_schedule_group(text)=da0cd70442d60d9879d36205d50c5d96
+zella_run_scheduled_job(text)=d18b6abe08cff38711d23510e9597434"
+md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.', '') || '=' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))), 'missing'), E'\n' order by s collate \"C\")
+  from unnest(array['public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', 'public.zella_review_claim_fetch(integer)', 'public.zella_review_claim_posts(integer)',
+   'public.zella_review_decide(uuid,text,text)', 'public.zella_review_ingest(uuid,integer,jsonb)', 'public.zella_review_source_save(uuid,text,text,boolean)',
+   'public.zella_review_work_waiting()', 'public.zella_reviews_list(uuid,text)', 'public.zella_run_scheduled_job(text)', 'public.zella_run_schedule_group(text)']) s"; }
+NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
+zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
+zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
+zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable"
+
+# ------------------------------------------------------------------ the file's own guards (copies of production)
+build $MM
+PROD_FP=$(fp $MM)
+check "the copy is production's version of every function this file changes" "$(md5s $MM)" "$PROD_MD5S"
+out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${PS[@]}" -d $MM -f "$F" 2>&1)
+has "the file runs only at read committed" "$out" "ISOLATION_REQUIRED"
+"${PS[@]}" -d $MM -c "create or replace function public.zella_review_claim_fetch(p_limit integer default 10) returns jsonb language sql security definer set search_path = public as \$\$ select '[]'::jsonb \$\$" > /dev/null
+out=$(apply $MM); has "a changed function stops the file" "$out" "VERSION_MISMATCH"
+check "and nothing is left behind" "$("${PS[@]}" -d $MM -c "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")" "none"
+grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$F" && grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$RB" \
+  && ok "the file and its rollback take the schema change lock" || bad "schema change lock"
+
+# ------------------------------------------------------------------ test data before the file (old typed-in links)
+build $DB
+OA=a1000000-0000-4000-8000-000000000001; AA=a1000000-0000-4000-8000-000000000002; MA=a1000000-0000-4000-8000-000000000003
+SA=a1000000-0000-4000-8000-000000000004; VA=a1000000-0000-4000-8000-000000000005; OB=b1000000-0000-4000-8000-000000000001
+OC=c1000000-0000-4000-8000-000000000001; ST=d1000000-0000-4000-8000-000000000001; PA=e1000000-0000-4000-8000-000000000001
+PR=e1000000-0000-4000-8000-000000000002
+q "insert into auth.users (id, email, email_confirmed_at) select u, 'u' || replace(u::text, '-', '') || '@example.com', now()
+   from unnest(array['$OA','$AA','$MA','$SA','$VA','$OB','$OC','$ST','$PA','$PR']::uuid[]) u" > /dev/null || exit 1
+A=$(q "insert into public.businesses (name, industry_id) select 'Shop A', id from public.industries limit 1 returning id" | head -1)
+B=$(q "insert into public.businesses (name, industry_id) select 'Shop B', id from public.industries limit 1 returning id" | head -1)
+C=$(q "insert into public.businesses (name, industry_id) select 'Shop C', id from public.industries limit 1 returning id" | head -1)
+q "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$OA', 'owner', 'active'), ('$A', '$AA', 'admin', 'active'),
+   ('$A', '$MA', 'manager', 'active'), ('$A', '$SA', 'staff', 'active'), ('$A', '$VA', 'viewer', 'active'), ('$B', '$OB', 'owner', 'active'),
+   ('$C', '$OC', 'owner', 'active')" > /dev/null || exit 1
+q "set session_replication_role = replica; insert into public.platform_admins (user_id, role, is_active) values ('$PA', 'platform_operations', true), ('$PR', 'read_only_admin', true)" > /dev/null || exit 1
+q "delete from public.platform_role_permissions where role in ('platform_operations', 'read_only_admin');
+   insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'integrations.manage'), ('read_only_admin', 'businesses.view')" > /dev/null || exit 1
+q "insert into public.review_sources (business_id, account_id, location_id) values ('$A', '100', '500'), ('$C', '111', '900')" > /dev/null || exit 1
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at) values
+   ('$A', 'google', 'ga1', 5, 'Great', 'approved', 'Thank you', now() - interval '1 day'),
+   ('$C', 'google', 'gc1', 4, 'Good', 'approved', 'Thanks a lot', now() - interval '1 day'),
+   ('$A', 'manual', 'm1', 3, 'Okay', 'drafted', null, null)" > /dev/null || exit 1
+
+check "the read-only pre-apply check counts the old links and waiting replies" \
+  "$("${PS[@]}" -d $DB -c "begin read only" -f "$HERE/pre_apply_check.sql" -c "commit")" "2|0|2|f"
+
+# ------------------------------------------------------------------ apply
+out=$(apply $DB); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies on production's copy" || { bad "apply: $(echo "$out" | grep -m1 -A3 ERROR)"; exit 1; }
+before=$(fp $DB); out=$(apply $DB); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again" || bad "second apply: $out"
+check "the second apply changes nothing" "$(fp $DB)" "$before"
+check "the wait for disconnected replies is 7 days (D-90.3)" "$(q "select value::text from public.platform_settings where key = 'google_reply_wait_days'")" "7"
+
+# ------------------------------------------------------------------ old typed-in links
+check "old typed-in links are kept, unverified, waiting from the apply" \
+  "$(q "select string_agg(location_id || ':' || verification || ':' || (connection_id is null) || ':' || (waiting_since is not null), ',' order by location_id) from public.review_sources")" \
+  "500:unverified:true:true,900:unverified:true:true"
+check "one audit row per old link, not doubled by the second apply" \
+  "$(q "select count(*) from public.audit_logs where action = 'google_profile.legacy_unverified'")" "2"
+check "one owner alert per business with an old link" \
+  "$(q "select count(*) from public.staff_notifications where kind = 'google_profile_unverified'")" "2"
+check "Google reviews remember their location (filled from the old link)" \
+  "$(q "select string_agg(external_id || ':' || coalesce(google_location_id, '-'), ',' order by external_id) from public.reviews")" "ga1:500,gc1:900,m1:-"
+live true
+check "old links are inert: nothing to fetch" "$(svc "select public.zella_review_claim_fetch(10)::text")" "[]"
+check "old links are inert: nothing to post" "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
+check "old links are inert: nothing waiting" "$(svc "select public.zella_review_work_waiting()::text")" "0"
+check "the old review counts and reads are unchanged" "$(as $MA "select (public.zella_reviews_list('$A') -> 'source' ->> 'verification')")" "unverified"
+has "signed-in people can no longer type Google numbers" "$(as $OA "select public.zella_review_source_save('$A', '1', '2', true)::text")" "permission denied"
+has "and the function itself answers USE_GOOGLE_SIGN_IN" "$(svc "select public.zella_review_source_save('$A', '1', '2', true)::text")" "USE_GOOGLE_SIGN_IN"
+live false
+
+# ------------------------------------------------------------------ who may connect (D-90.1)
+check "the business owner may connect" "$(as $OA "select public.zella_google_profile_can_connect('$A')::text")" "true"
+for who in $AA $MA $SA $VA $OB $ST $PA; do
+  check "not the owner of A ($who): may not connect" "$(as $who "select public.zella_google_profile_can_connect('$A')::text")" "false"
+done
+q "insert into auth.mfa_factors (user_id, status) values ('$OA', 'verified')" > /dev/null
+check "the owner needs the two-step sign-in" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "false"
+has "anonymous callers can't ask" "$(anon "select public.zella_google_profile_can_connect('$A')::text")" "permission denied"
+q "update public.businesses set suspended_at = now() where id = '$A'" > /dev/null
+check "a suspended business can't connect" "$(as $OA "select public.zella_google_profile_can_connect('$A')::text")" "false"
+q "update public.businesses set suspended_at = null where id = '$A'" > /dev/null
+
+# ------------------------------------------------------------------ the sign-in state
+H1=$(printf 'a%.0s' $(seq 64)); H2=$(printf 'b%.0s' $(seq 64)); H3=$(printf 'c%.0s' $(seq 64))
+check "a Google profile sign-in can be started" "$(svc "select public.zella_oauth_state_issue('$H1', '$OA', '$A', 'google_profile', 300)::text")" "true"
+check "the calendar's provider can't finish it" "$(svc "select public.zella_oauth_state_consume('$H1', '$OA', '$A', 'google')::text")" "false"
+check "another business can't finish it" "$(svc "select public.zella_oauth_state_consume('$H1', '$OA', '$B', 'google_profile')::text")" "false"
+check "another person can't finish it" "$(svc "select public.zella_oauth_state_consume('$H1', '$AA', '$A', 'google_profile')::text")" "false"
+check "the same person finishes it once" "$(svc "select public.zella_oauth_state_consume('$H1', '$OA', '$A', 'google_profile')::text")" "true"
+check "a replay is refused" "$(svc "select public.zella_oauth_state_consume('$H1', '$OA', '$A', 'google_profile')::text")" "false"
+svc "select public.zella_oauth_state_issue('$H2', '$OA', '$A', 'google_profile', 60)::text" > /dev/null
+q "update public.oauth_states set expires_at = now() - interval '1 second' where nonce_hash = '$H2'" > /dev/null
+check "an expired one is refused" "$(svc "select public.zella_oauth_state_consume('$H2', '$OA', '$A', 'google_profile')::text")" "false"
+check "the calendar still starts its own" "$(svc "select public.zella_oauth_state_issue('$H3', '$OA', '$A', 'google', 300)::text")" "true"
+has "signed-in people can't start one directly" "$(as $OA "select public.zella_oauth_state_issue('$H3', '$OA', '$A', 'google_profile', 300)::text")" "permission denied"
+
+# ------------------------------------------------------------------ saving a connection (server only, owner only)
+SCOPE='openid email https://www.googleapis.com/auth/business.manage'
+save() { svc "select public.zella_google_profile_connection_save('$1', '$2', '$3', '$4', '$5', '$6')::text"; }
+has "signed-in people can't save a connection" "$(as $OA "select public.zella_google_profile_connection_save('$OA', '$A', 's', 'a@example.com', '$SCOPE', 'test-refresh-token')::text")" "permission denied"
+has "an admin of A can't connect A" "$(save $AA $A sub-admin admin.a@example.com "$SCOPE" test-refresh-token-x)" "NOT_ALLOWED"
+has "the owner of B can't connect A" "$(save $OB $A sub-b owner.b@example.com "$SCOPE" test-refresh-token-x)" "NOT_ALLOWED"
+has "the Business Profile scope is required" "$(save $OA $A sub-a owner.a@example.com 'openid email' test-refresh-token-x)" "SCOPE_MISSING"
+has "the owner of A connects A" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a1)" "connection_id"
+check "the connection is connected, with the Google email and a hash of the Google id only" \
+  "$(q "select status || '|' || google_email || '|' || (google_subject_hash = encode(sha256(convert_to('sub-a', 'UTF8')), 'hex')) || '|' || (vault_secret_name = 'google_profile_$A') from public.google_profile_connections where business_id = '$A'")" \
+  "connected|owner.a@example.com|true|true"
+check "the token is only in Vault" "$(q "select count(*) from vault.secrets where name = 'google_profile_$A' and secret = 'test-refresh-token-a1'")" "1"
+check "no audit row holds a token or the full email" \
+  "$(q "select count(*) from public.audit_logs where (coalesce(new_data::text, '') || coalesce(old_data::text, '')) ~ '(test-refresh-token|owner\.a@)'")" "0"
+check "the connection is audited with a masked email" \
+  "$(q "select new_data ->> 'google_email' from public.audit_logs where action = 'google_profile.connected' and business_id = '$A'")" "o***@example.com"
+has "signed-in people can't read the connections table" "$(as $OA "select count(*)::text from public.google_profile_connections")" "permission denied"
+
+# ------------------------------------------------------------------ the location list (from Google, never typed)
+ITEMS='[{"account_id":"100","location_id":"500","title":"Shop A","address_line":"1 Main St","google_verified":true,"google_role":"OWNER"},
+ {"account_id":"100","location_id":"501","title":"Shop A2","google_verified":false,"google_role":"OWNER"},
+ {"account_id":"100","location_id":"502","title":"Shop A3","google_verified":true,"google_role":"SITE_MANAGER"},
+ {"account_id":"100","location_id":"503","title":"Shop A4","google_verified":true,"google_role":"MANAGER"},
+ {"account_id":"x1","location_id":"504","title":"Bad","google_verified":true,"google_role":"OWNER"},
+ {"account_id":"100","location_id":"505","title":"","google_verified":true,"google_role":"OWNER"}]'
+cands() { svc "select public.zella_google_profile_candidates_save('$1', '$2', \$j\$$3\$j\$::jsonb)::text"; }
+has "signed-in people can't save a location list" "$(as $OA "select public.zella_google_profile_candidates_save('$OA', '$A', '[]'::jsonb)::text")" "permission denied"
+has "an admin of A can't save A's list" "$(cands $AA $A "$ITEMS")" "NOT_ALLOWED"
+has "B without a connection can't save a list" "$(cands $OB $B "$ITEMS")" "NOT_CONNECTED"
+cands $OA $A "$ITEMS" > /dev/null
+check "bad items are dropped (4 of 6 kept)" "$(q "select count(*) from public.google_profile_candidates where business_id = '$A'")" "4"
+check "the owner sees the list, with which ones can be linked" \
+  "$(as $OA "select string_agg((e ->> 'title') || ':' || (e ->> 'can_link') || ':' || coalesce(e ->> 'reason', '-'), ',' order by e ->> 'title') from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e")" \
+  "Shop A:true:-,Shop A2:false:not_verified,Shop A3:false:google_role,Shop A4:true:-"
+check "the list carries no Google account or location numbers" \
+  "$(as $OA "select count(*)::text from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where e ? 'location_id' or e ? 'account_id'")" "0"
+has "an admin of A can't see it" "$(as $AA "select public.zella_google_profile_candidates('$A')::text")" "NOT_ALLOWED"
+has "the owner of B can't see it" "$(as $OB "select public.zella_google_profile_candidates('$A')::text")" "NOT_ALLOWED"
+cid() { q "select id from public.google_profile_candidates where business_id = '$1' and location_id = '$2'"; }
+C500=$(cid $A 500); C501=$(cid $A 501); C502=$(cid $A 502); C503=$(cid $A 503)
+
+# ------------------------------------------------------------------ linking
+link() { as $1 "select public.zella_google_profile_link('$2')::text"; }
+has "an admin of A can't link" "$(link $AA $C500)" "NOT_ALLOWED"
+has "the owner of B can't link A's location" "$(link $OB $C500)" "NOT_ALLOWED"
+has "the owner needs the two-step sign-in to link" "$(AAL=aal1 as $OA "select public.zella_google_profile_link('$C500')::text")" "MFA_REQUIRED"
+has "a profile Google hasn't verified can't be linked (D-90.5)" "$(link $OA $C501)" "PROFILE_NOT_VERIFIED"
+has "a site manager in Google can't link (D-90.5)" "$(link $OA $C502)" "GOOGLE_ROLE_NOT_ALLOWED"
+q "update public.google_profile_candidates set expires_at = now() - interval '1 second' where id = '$C503'" > /dev/null
+has "an expired choice can't be linked" "$(link $OA $C503)" "CANDIDATE_EXPIRED"
+has "the owner links the verified profile" "$(link $OA $C500)" '"linked": true'
+check "A's link is verified, from the connection, waiting cleared" \
+  "$(q "select account_id || ':' || location_id || ':' || verification || ':' || (connection_id is not null) || ':' || (waiting_since is null) || ':' || location_title from public.review_sources where business_id = '$A'")" \
+  "100:500:google_sign_in:true:true:Shop A"
+check "the list is used up" "$(q "select count(*) from public.google_profile_candidates where business_id = '$A'")" "0"
+check "linking is audited" "$(q "select new_data ->> 'location_id' from public.audit_logs where action = 'google_profile.linked' and business_id = '$A'")" "500"
+
+# a location already linked to another business
+save $OB $B sub-b owner.b@example.com "$SCOPE" test-refresh-token-b1 > /dev/null
+cands $OB $B '[{"account_id":"200","location_id":"500","title":"Shop A again","google_verified":true,"google_role":"PRIMARY_OWNER"},{"account_id":"200","location_id":"600","title":"Shop B","google_verified":true,"google_role":"OWNER"}]' > /dev/null
+has "B can't link the location A already linked" "$(link $OB "$(cid $B 500)")" "LOCATION_LINKED_ELSEWHERE"
+check "and B has no link" "$(q "select count(*) from public.review_sources where business_id = '$B'")" "0"
+check "the team gets an alert, and the refusal is audited" \
+  "$(q "select (select count(*) from public.platform_alerts where kind = 'google_profile_linked_elsewhere') || ':' || (select count(*) from public.audit_logs where action = 'google_profile.link_refused' and business_id = '$B')")" "1:1"
+check "the refusal never names A to B" "$(q "select count(*) from public.audit_logs where action = 'google_profile.link_refused' and new_data::text like '%$A%'")" "0"
+has "a direct second link of one location is refused by the database" \
+  "$(q "update public.review_sources set location_id = '500', verification = 'google_sign_in', connection_id = (select id from public.google_profile_connections where business_id = '$C') where business_id = '$C'" 2>&1)" "violates"
+q "insert into public.google_profile_connections (business_id, google_subject_hash, status) values ('$C', repeat('d', 64), 'disconnected')" > /dev/null
+has "even with C's own connection" \
+  "$(q "update public.review_sources set location_id = '500', verification = 'google_sign_in', connection_id = (select id from public.google_profile_connections where business_id = '$C') where business_id = '$C'" 2>&1)" "review_sources_google_location_uq"
+has "a link can't point at another business's connection" \
+  "$(q "update public.review_sources set verification = 'google_sign_in', connection_id = (select id from public.google_profile_connections where business_id = '$A') where business_id = '$C'" 2>&1)" "violates foreign key"
+q "delete from public.google_profile_connections where business_id = '$C'" > /dev/null
+has "B links its own location" "$(link $OB "$(cid $B 600)")" '"linked": true'
+
+# ------------------------------------------------------------------ the worker: verified, connected links only
+live true
+check "only A and B are fetched, never C's old link" \
+  "$(svc "select string_agg(e ->> 'location_id', ',' order by e ->> 'location_id') from jsonb_array_elements(public.zella_review_claim_fetch(10)) e")" "500,600"
+check "the token goes only to a claimed business's worker" "$(svc "select public.zella_google_profile_credentials('$A') ->> 'refresh_token'")" "test-refresh-token-a1"
+has "never to a business without a claim" "$(svc "select public.zella_google_profile_credentials('$C')::text")" "NOT_ALLOWED"
+has "never to signed-in people" "$(as $OA "select public.zella_google_profile_credentials('$A')::text")" "permission denied"
+check "ingest keeps the location for new reviews" \
+  "$(svc "select public.zella_review_ingest('$A', 200, '[{\"external_id\":\"ga2\",\"rating\":5},{\"external_id\":\"ga3\",\"rating\":4},{\"external_id\":\"ga4\",\"rating\":2}]'::jsonb) ->> 'new'")" "3"
+has "once its fetch is reported, A's worker no longer gets the token" "$(svc "select public.zella_google_profile_credentials('$A')::text")" "NOT_ALLOWED"
+check "with A's location" "$(q "select string_agg(google_location_id, ',' order by external_id) from public.reviews where external_id in ('ga2', 'ga3', 'ga4')")" "500,500,500"
+check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest('$C', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb) ->> 'reason'")" "not_verified"
+check "nothing came in for C" "$(q "select count(*) from public.reviews where business_id = '$C'")" "1"
+check "the reply approved before the apply now posts to the same profile" \
+  "$(svc "select string_agg((e ->> 'external_id') || ':' || (e ->> 'location_id'), ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga1:500"
+svc "select public.zella_review_post_result((select id from public.reviews where external_id = 'ga1'), 200)" > /dev/null
+GA2=$(q "select id from public.reviews where external_id = 'ga2'"); GA3=$(q "select id from public.reviews where external_id = 'ga3'"); GA4=$(q "select id from public.reviews where external_id = 'ga4'")
+check "approving says it will post" "$(as $MA "select public.zella_review_decide('$GA2', 'approve', 'Thanks so much')")" "will_post"
+
+# ------------------------------------------------------------------ a refused token
+check "Google refusing the token marks the connection" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant')")" "needs_reconnect"
+svc "select public.zella_google_profile_refused('$A', 'invalid_grant')" > /dev/null
+check "the owners are told once" "$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'google_profile_needs_reconnect'")" "1"
+check "nothing is posted or fetched for A" "$(svc "select public.zella_review_claim_posts(10)::text || public.zella_review_claim_fetch(10)::text")" "[][]"
+check "the approved reply waits" "$(q "select status from public.reviews where id = '$GA2'")" "approved"
+check "and approving now says it waits" "$(as $MA "select public.zella_review_decide('$GA3', 'approve', 'Thank you')")" "waiting_for_google"
+has "a token for a refused connection is never handed out" "$(svc "select public.zella_google_profile_credentials('$A')::text")" "NOT_ALLOWED"
+has "an unknown reason is refused" "$(svc "select public.zella_google_profile_refused('$A', 'whatever')")" "BAD_REQUEST"
+
+# ------------------------------------------------------------------ reconnecting the same profile (D-90.3)
+save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a2 > /dev/null
+check "signing in again needs the profile picked again" "$(q "select verification from public.review_sources where business_id = '$A'")" "unverified"
+check "the Vault secret holds the new token" "$(q "select secret from vault.secrets where name = 'google_profile_$A'")" "test-refresh-token-a2"
+cands $OA $A "$ITEMS" > /dev/null
+link $OA "$(cid $A 500)" > /dev/null
+check "the same profile again: the waiting replies post" \
+  "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2,ga3"
+svc "select public.zella_review_post_result('$GA2', 200)" > /dev/null; svc "select public.zella_review_post_result('$GA3', 200)" > /dev/null
+
+# ------------------------------------------------------------------ disconnect
+dis() { svc "select public.zella_google_profile_disconnect('$1', '$2')::text"; }
+has "an admin can't disconnect" "$(dis $AA $A)" "NOT_ALLOWED"
+has "the owner of B can't disconnect A" "$(dis $OB $A)" "NOT_ALLOWED"
+check "disconnect hands the token back once, for revoking at Google" "$(svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'")" "test-refresh-token-a2"
+check "the token is gone from Vault" "$(q "select count(*) from vault.secrets where name like 'google_profile_$A%'")" "0"
+check "the connection is disconnected and the link unverified, waiting from now" \
+  "$(q "select c.status || ':' || (c.disconnected_at is not null) || ':' || s.verification || ':' || (s.connection_id is null) || ':' || (s.waiting_since > now() - interval '1 minute') from public.google_profile_connections c join public.review_sources s using (business_id) where business_id = '$A'")" \
+  "disconnected:true:unverified:true:true"
+check "reviews are kept" "$(q "select count(*) from public.reviews where business_id = '$A'")" "5"
+check "a second disconnect has nothing to hand back" "$(svc "select coalesce(public.zella_google_profile_disconnect('$OA', '$A') ->> 'token', 'none')")" "none"
+check "disconnect is audited once" "$(q "select count(*) from public.audit_logs where action = 'google_profile.disconnected' and business_id = '$A'")" "1"
+check "a failed revoke at Google raises a team alert" "$(svc "select public.zella_google_profile_revoke_result('$A', false)")" "recorded"
+check "with an audit row" "$(q "select count(*) from public.platform_alerts where kind = 'google_profile_revoke_failed'")::$(q "select count(*) from public.audit_logs where action = 'google_profile.revoke_failed'")" "1::1"
+
+# ------------------------------------------------------------------ the 7 day wait (D-90.3)
+as $MA "select public.zella_review_decide('$GA4', 'approve', 'Sorry to hear that')" > /dev/null
+exp() { svc "select public.zella_google_profile_expire_waiting()::text"; }
+check "within 7 days nothing is marked" "$(exp)" "0"
+q "update public.review_sources set waiting_since = now() - interval '8 days' where business_id = '$C'" > /dev/null
+check "after 7 days C's old waiting reply is marked" "$(exp)" "1"
+check "Not posted: Google was disconnected, approved words kept" \
+  "$(q "select status || ':' || post_error || ':' || reply from public.reviews where external_id = 'gc1'")" "failed:google_disconnected:Thanks a lot"
+check "a second run changes nothing" "$(exp)" "0"
+check "A's reply, approved after the disconnect, still waits" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+
+# ------------------------------------------------------------------ a different profile (D-90.3)
+save $OA $A sub-a2 owner.a@example.com "$SCOPE" test-refresh-token-a3 > /dev/null
+cands $OA $A "$ITEMS" > /dev/null
+has "the owner links a different profile" "$(link $OA "$(cid $A 503)")" '"not_posted": 1'
+check "the waiting reply is never posted to it" \
+  "$(q "select status || ':' || post_error || ':' || reply from public.reviews where id = '$GA4'")" "failed:other_profile:Sorry to hear that"
+check "nothing is claimed for the new profile" "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
+as $MA "select public.zella_review_decide('$GA4', 'approve', 'Sorry to hear that')" > /dev/null
+check "re-approving a reply for the old profile waits" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+check "and the daily job marks it at once" "$(exp)" "1"
+check "Not posted: a different Google profile was connected" "$(q "select post_error from public.reviews where id = '$GA4'")" "other_profile"
+check "location 500 is free again for its real owner" "$(q "select count(*) from public.review_sources where location_id = '500' and verification = 'google_sign_in'")" "0"
+
+# ------------------------------------------------------------------ the team's audited unlink
+has "a business owner can't use the team's unlink" "$(as $OA "select public.zella_admin_google_profile_unlink('$B', 'Ownership dispute')::text")" "NOT_ALLOWED"
+has "a read-only admin can't" "$(as $PR "select public.zella_admin_google_profile_unlink('$B', 'Ownership dispute')::text")" "NOT_ALLOWED"
+has "a reason is required" "$(as $PA "select public.zella_admin_google_profile_unlink('$B', ' ')::text")" "REASON_REQUIRED"
+has "the team unlinks B's profile" "$(as $PA "select public.zella_admin_google_profile_unlink('$B', 'Ownership dispute')::text")" '"unlinked": true'
+check "B's link is unverified and the unlink audited with the reason" \
+  "$(q "select s.verification || ':' || (select new_data ->> 'reason' from public.audit_logs where action = 'google_profile.admin_unlinked' and business_id = '$B') from public.review_sources s where business_id = '$B'")" \
+  "unverified:Ownership dispute"
+
+# ------------------------------------------------------------------ status read
+check "a manager sees the state with a masked email" \
+  "$(as $MA "select (s ->> 'status') || ':' || (s ->> 'google_email') || ':' || (s -> 'link' ->> 'title') || ':' || (s ->> 'can_connect') from public.zella_google_profile_status('$A') s")" \
+  "connected:o***@example.com:Shop A4:false"
+check "the owner may connect" "$(as $OA "select public.zella_google_profile_status('$A') ->> 'can_connect'")" "true"
+check "no token or Vault name in the status" "$(as $OA "select (public.zella_google_profile_status('$A')::text ~ '(test-refresh|google_profile_)')::text")" "false"
+has "staff can't read it" "$(as $SA "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
+has "the owner of B can't read A's" "$(as $OB "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
+has "refused reasons that unlink: a profile Google no longer lists" "$(svc "select public.zella_google_profile_refused('$A', 'profile_missing')")" "unlinked"
+live false
+
+# ------------------------------------------------------------------ grants and row security
+check "every new function is security definer with a fixed search_path" \
+  "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and prosecdef and proconfig::text like '%search_path%'")" \
+  "$(echo $NEW_FNS | wc -w)"
+check "anonymous callers can run none of them" \
+  "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and has_function_privilege('anon', oid, 'execute')")" "0"
+check "signed-in people can run only the four page functions" \
+  "$(q "select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and has_function_privilege('authenticated', oid, 'execute')")" \
+  "zella_admin_google_profile_unlink,zella_google_profile_can_connect,zella_google_profile_candidates,zella_google_profile_link,zella_google_profile_status"
+check "both new tables have row security on and no browser access" \
+  "$(q "select string_agg(relname || ':' || relrowsecurity || ':' || has_table_privilege('authenticated', oid, 'select') || ':' || has_table_privilege('anon', oid, 'select'), ',' order by relname) from pg_class where relname in ('google_profile_connections', 'google_profile_candidates') and relnamespace = 'public'::regnamespace")" \
+  "google_profile_candidates:true:false:false,google_profile_connections:true:false:false"
+
+check "both new tables carry the two-step sign-in policy, like every table with row security" \
+  "$(q "select string_agg(tablename || ':' || permissive || ':' || qual, ',' order by tablename) from pg_policies where policyname = 'zella_mfa_required' and tablename in ('google_profile_connections', 'google_profile_candidates')")" \
+  "google_profile_candidates:RESTRICTIVE:( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied),google_profile_connections:RESTRICTIVE:( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)"
+
+# ------------------------------------------------------------------ the daily job (ARC-5)
+check "the daily job runs it" "$(q "select public.zella_run_scheduled_job('zella_google_profile_expire_waiting')")" "ok"
+check "and it is in the daily group" "$(q "select (public.zella_run_schedule_group('daily') ? 'zella_google_profile_expire_waiting')::text")" "true"
+
+# ------------------------------------------------------------------ rollback
+live true; out=$(rollback $DB); has "the rollback refuses while reviews_live is on" "$out" "REVIEWS_LIVE"
+check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
+live false
+out=$(rollback $DB) && ok "rolls back" || bad "rollback: $out"
+out=$(rollback $DB) && ok "rolls back again (nothing to do)" || bad "second rollback: $out"
+check "every changed function is production's again, byte for byte" "$(md5s $DB)" "$PROD_MD5S"
+check "the new functions are gone" "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ','))")" "0"
+check "the sign-in states are calendar only again" \
+  "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))"
+check "connections, links and review locations are kept (the feature was used)" \
+  "$(q "select (select count(*) from public.google_profile_connections) || ':' || (select count(*) from public.reviews where google_location_id is not null)")" "2:5"
+check "the free-text save is back for owners and admins, as before" "$(q "select has_function_privilege('authenticated', 'public.zella_review_source_save(uuid,text,text,boolean)', 'execute')::text")" "true"
+out=$(apply $DB); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again after the rollback" || bad "reapply: $(echo "$out" | grep -m1 ERROR)"
+check "and the kept connections are used again" "$(q "select string_agg(status, ',' order by status) from public.google_profile_connections")" "connected,connected"
+
+# an unused apply and rollback gives production back exactly
+build $FRESH
+out=$(apply $FRESH); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies on a fresh copy" || bad "fresh apply: $out"
+out=$(rollback $FRESH) && ok "rolls back on the fresh copy" || bad "fresh rollback: $out"
+check "production's fingerprint exactly, when nobody connected" "$(fp $FRESH)" "$PROD_FP"
+
+# the mailbox version of the sign-in state function (sql/zella_business_email_mailbox.sql, built, not applied: its own
+# prerequisites don't apply on production's copy, so its one edit is made here exactly as that file makes it, and the
+# result must be that file's md5, 3c293bb1...) is accepted and restored
+build $MAIL
+"${PS[@]}" -d $MAIL -c "alter table public.oauth_states drop constraint oauth_states_provider_check" \
+  -c "alter table public.oauth_states add constraint oauth_states_provider_check check (provider in ('google', 'outlook', 'gmail', 'outlook_mail'))" \
+  -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure),
+        \$a\$p_provider not in ('google', 'outlook')\$a\$, \$w\$p_provider not in ('google', 'outlook', 'gmail', 'outlook_mail')\$w\$); end \$\$" > /dev/null
+MAILMD5=$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")
+check "the copy has the mailbox file's version" "$MAILMD5" "3c293bb1bf7ccf7dcd378e079467d1f0"
+out=$(apply $MAIL); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over the mailbox version" || bad "mailbox apply: $out"
+check "mailbox sign-ins still start" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
+  "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text, 'google_profile'::text])))"
+out=$(rollback $MAIL) && ok "rolls back over the mailbox version" || bad "mailbox rollback: $out"
+check "the mailbox version comes back exactly" "$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")" "$MAILMD5"
+check "with the mailbox providers" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
+  "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text])))"
+
+echo; echo "$n passed, $fails failed"; [ $fails -eq 0 ]
