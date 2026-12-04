@@ -18,6 +18,7 @@
   --zella-primary: #70452F;
   --zella-primary-hover: #543321;
   --zella-primary-soft: #F1E7DE;  /* tinted backgrounds: selected rows, chips */
+  --zella-live: var(--zella-primary);       /* the live light (a business taking calls); themes re-point it */
   --zella-primary-border: #DCC6B4;
   --zella-primary-ring: rgba(112, 69, 47, 0.16);
   --zella-nav-active: #E7D9CB;    /* selected navigation on the cream sidebar */

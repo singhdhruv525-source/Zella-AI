@@ -1071,6 +1071,7 @@
   white-space: nowrap;
 }
 .owner-stat-card--action { width: 100%; font: inherit; color: inherit; cursor: pointer; transition: border-color 0.12s ease, box-shadow 0.12s ease; }
+a.owner-stat-card--action { text-decoration: none; }
 .owner-stat-card--action:hover { border-color: var(--zella-border-strong); }
 .owner-stat-card--action:focus-visible { outline: none; box-shadow: var(--zella-focus); border-color: var(--zella-primary); }
 .owner-stat-card--action[aria-pressed="true"] { border-color: var(--zella-primary-border); background: var(--zella-primary-soft); }

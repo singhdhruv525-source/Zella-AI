@@ -14,3 +14,30 @@
 .bd-row-actions { display: flex; flex-wrap: wrap; gap: var(--zella-space-2); align-items: center; }
 .bd-reveal { display: flex; justify-content: flex-end; }
 .bd-check { display: flex; gap: var(--zella-space-2); align-items: flex-start; margin: var(--zella-space-2) 0; }
+/* Support tab: a ticket's priority and status side by side */
+.op-list li > .bd-ticket-pills { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--zella-space-1); flex-shrink: 0; }
+/* The Manage menu in a business's header (ManageMenu.jsx) */
+/* above the tabs and cards below the header, which paint later (and form their own layers in the Glass look) */
+.bd-manage-menu { position: relative; z-index: 40; }
+.owner-page-heading:has(.bd-manage-menu) { position: relative; z-index: 40; }
+.bd-manage-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: min(320px, calc(100vw - 32px)); padding: var(--zella-space-1);
+  border: 1px solid var(--zella-border); border-radius: var(--zella-radius-md); background: var(--zella-card); box-shadow: var(--zella-shadow-pop);
+}
+.bd-manage-list button {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--zella-space-2) var(--zella-space-3); border: 0;
+  border-radius: var(--zella-radius-sm); background: none; color: var(--zella-text); font: inherit; font-size: var(--zella-text-sm);
+  text-align: left; cursor: pointer;
+}
+.bd-manage-list button span { color: var(--zella-text-secondary); font-size: 12px; line-height: 1.45; }
+.bd-manage-list button[data-danger="true"] strong { color: var(--zella-danger); }
+.bd-manage-list button:hover, .bd-manage-list button:focus-visible { background: var(--zella-alt); outline: none; }
+.bd-manage-list button:focus-visible { box-shadow: inset 0 0 0 2px var(--zella-primary-ring); }
+/* opens like the alerts bell panel: 200ms on the one curve, no movement with reduced motion */
+.bd-manage-list { animation: owner-bell-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top right; }
+@media (prefers-reduced-motion: reduce) { .bd-manage-list { animation: none; } }
+/* Staff notes (NotesCard.jsx): the note keeps the line breaks it was written with */
+.bd-note-add { display: grid; gap: var(--zella-space-2); margin-bottom: var(--zella-space-3); }
+.bd-note-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-2); font-size: 12px; }
+.bd-note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--zella-text); font-size: var(--zella-text-sm); line-height: 1.5; }
+.op-list.bd-notes li { align-items: flex-start; padding-inline: 0; }

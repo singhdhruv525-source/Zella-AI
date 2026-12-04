@@ -19,6 +19,7 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) {
   --zella-primary: #0B0F1A;
   --zella-primary-hover: #1C2333;
   --zella-primary-soft: #FFE9E3;          /* coral tint */
+  --zella-live: #FF4F2E;                   /* coral: the live light */
   --zella-primary-border: #F7B6A6;
   --zella-primary-ring: rgba(255, 79, 46, 0.32);
   --zella-nav-active: #FFE9E3;
@@ -90,6 +91,3 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-topbar, .ba-
   background: rgba(250, 250, 247, 0.92);
 }
 
-/* Admin Setup pipeline (owner approved 25 Nov 2026): the Live bar and its mark are coral, like the selected menu item.
-   Classic and Glass use their own accent (OwnerPages.css). */
-html[data-zella-theme="zella"]:has(.owner-app) .owner-app .op-funnel-row[data-stage="Live"] { --op-live: #FF4F2E; }

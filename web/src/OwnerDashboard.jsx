@@ -8,6 +8,9 @@ import CreateBusinessWizard, { callOwnerFunction } from "./CreateBusinessWizard"
 import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
 import { DEFAULT_TAB, isDetailTab } from "./business/tabs";
+import { setupPath, wizardStepFromPath } from "./wizardProgress";
+import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
+import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustryConfiguration from "./IndustryConfiguration";
 import AIAgents from "./AIAgents";
@@ -27,6 +30,7 @@ import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
 import BusinessesPage, { useBusinessList } from "./BusinessesPage";
+import { STAGE_OPTIONS } from "./businessList";
 import { navigate, segments, usePath } from "./router";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import { ACCESS, hasPermission, useAdminAccess } from "./adminPermissions";
@@ -49,23 +53,25 @@ const NAVIGATION = [
   { label: "Overview", icon: "space_dashboard", path: "/", group: null, perm: "businesses.view" },
   { label: "Businesses", icon: "storefront", path: "/businesses", group: "Businesses", perm: "businesses.view" },
   { label: "Verification", icon: "verified_user", path: "/verification", group: "Businesses", perm: "businesses.manage" },
-  { label: "Industry Configuration", title: "Industry configuration", icon: "category", path: "/industries", group: "Configuration", perm: "businesses.view" },
-  { label: "Modules & Features", title: "Modules & features", icon: "widgets", path: "/modules", group: "Configuration", perm: "businesses.view" },
-  { label: "Plans & Subscriptions", title: "Plans & subscriptions", icon: "credit_card", path: "/plans", group: "Configuration", perm: "billing.view" },
-  { label: "Offers & Promotions", title: "Offers & promotions", icon: "sell", path: "/offers", group: "Configuration", perm: "billing.view" },
-  { label: "AI Agents", title: "AI receptionists", icon: "smart_toy", path: "/agents", group: "AI & communications", perm: "businesses.view" },
+  { label: "Industry configuration", icon: "category", path: "/industries", group: "Configuration", perm: "businesses.view" },
+  { label: "Modules & features", icon: "widgets", path: "/modules", group: "Configuration", perm: "businesses.view" },
+  { label: "Plans & subscriptions", icon: "credit_card", path: "/plans", group: "Configuration", perm: "billing.view" },
+  { label: "Offers & promotions", icon: "sell", path: "/offers", group: "Configuration", perm: "billing.view" },
+  { label: "AI receptionists", icon: "smart_toy", path: "/agents", group: "AI & communications", perm: "businesses.view" },
   { label: "Voice & numbers", icon: "call", path: "/voice", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
-  { label: "Platform Operations", title: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
+  { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
   { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
   { label: "Integrations", icon: "hub", path: "/integrations", group: "Operations", perm: "businesses.view" },
   { label: "Support", icon: "support_agent", path: "/support", group: "Operations", perm: "support.manage" },
-  { label: "Security & Abuse", title: "Security & abuse", icon: "gpp_maybe", path: "/security-abuse", group: "Operations", perm: "security.view" },
-  { label: "Users & Access", title: "Users & access", icon: "group", path: "/users", group: "Administration", perm: "security.view" },
-  { label: "Audit Logs", title: "Audit logs", icon: "history", path: "/audit-logs", group: "Administration", perm: "audit.view" },
+  { label: "Security & abuse", icon: "gpp_maybe", path: "/security-abuse", group: "Operations", perm: "security.view" },
+  { label: "Users & access", icon: "group", path: "/users", group: "Administration", perm: "security.view" },
+  { label: "Audit logs", icon: "history", path: "/audit-logs", group: "Administration", perm: "audit.view" },
   { label: "Settings", icon: "settings", path: "/settings", group: "Administration", perm: null },
 ];
-const NAV_GROUPS = [null, "Businesses", "Configuration", "AI & communications", "Operations", "Administration"];
+// The sidebar shows these pages in ten sections (navigation/adminSections.js); a page's other section pages are linked
+// at its top (SectionLinks).
+const navItem = (label) => NAVIGATION.find((n) => n.label === label);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -73,10 +79,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 //   /businesses/new             new business wizard
 //   /businesses/<id>            business details
 //   /businesses/<id>/setup      setup wizard for that business
+//   /businesses/<id>/setup/<step>  the same, opened at that step (wizardProgress.js WIZARD_STEPS)
 //   /settings/<section>         a Settings category
 // Anything else unknown shows "Page not found".
 function readRoute(path) {
-  const [first = "", second, third] = segments(path);
+  const [first = "", second, third, fourth] = segments(path);
   const item = NAVIGATION.find((n) => n.path && n.path === `/${first}`);
   if (!item) return { activePage: null, wizard: null, detailId: null, section: null, sub: null };
   const route = { activePage: item.label, wizard: null, detailId: null, section: null, sub: null };
@@ -87,7 +94,7 @@ function readRoute(path) {
       route.detailId = second;
       route.detailTab = isDetailTab(third) ? third : DEFAULT_TAB;
     }
-    else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second };
+    else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second, step: wizardStepFromPath(fourth) };
     else route.activePage = null;
   } else if (item.label === "Settings" && second) {
     route.section = second;
@@ -114,7 +121,7 @@ export default function OwnerDashboard({ onSignOut }) {
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
-    ? next.businessId ? `/businesses/${next.businessId}/setup` : "/businesses/new"
+    ? next.businessId ? setupPath(next.businessId, next.step) : "/businesses/new"
     : detailId ? `/businesses/${detailId}` : pathFor(activePage ?? "Businesses"));
   const [search, setSearch] = useState("");
   // The Businesses list (BusinessesPage.jsx): its state lives here so it survives going to another page and back.
@@ -182,8 +189,9 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => { live = false; };
   }, [me]);
   const can = (perm) => hasPermission(access, perm);
-  const allowed = (item) => can(item.perm);
-  const isCurrent = (item) => activePage === item.label;
+  const allowed = (item) => Boolean(item) && can(item.perm);
+  // a section is current when the open page is one of its pages
+  const isCurrent = (section) => section.pages.includes(activePage);
   // A direct link to a page this role can't use says so, instead of drawing a page whose every action would fail.
   const currentItem = NAVIGATION.find((n) => n.label === activePage);
   const blocked = authorized && ((wizard && !can("businesses.manage")) || (!wizard && detailId && !can("businesses.view"))
@@ -209,33 +217,79 @@ export default function OwnerDashboard({ onSignOut }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
-  // The admin pages in the sidebar's groups; the same list fills the phone's side panel.
+  // Where the Overview's numbers lead (each only when this admin may open that page): the Businesses list with the
+  // matching filter, or the page that lists them.
+  const openList = (filters) => { businessList.clearFilters(); if (filters) businessList.setFilters(filters); setSearch(""); goTo("Businesses"); };
+  // The same links opened in a new tab (or typed): /businesses?industry=<id> (an id only) or ?stage=<stage> (a known
+  // stage) applies that filter once, then the address goes back to /businesses so a refresh or a later visit isn't
+  // stuck on the filter.
+  const { clearFilters: clearListFilters, setFilters: setListFilters } = businessList;
+  useEffect(() => {
+    if (path !== "/businesses") return;
+    const params = new URLSearchParams(window.location.search);
+    const industry = params.get("industry");
+    if (industry && /^[0-9a-f-]{36}$/i.test(industry)) {
+      clearListFilters(); setListFilters({ industryId: industry }); setSearch("");
+      navigate("/businesses", { replace: true, force: true });
+      return;
+    }
+    const stage = params.get("stage");
+    if (!stage || !STAGE_OPTIONS.some(([value]) => value === stage)) return;
+    clearListFilters(); setListFilters({ stage }); setSearch("");
+    navigate("/businesses", { replace: true, force: true });
+  }, [path, clearListFilters, setListFilters]);
+  const [supportReset, setSupportReset] = useState(0);
+  const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
+    allowed(navItem(label)) ? { href, onClick } : null;
+  const overviewLinks = {
+    businesses: overviewLink("Businesses", pathFor("Businesses"), () => openList(null)),
+    drafts: overviewLink("Businesses", "/businesses?stage=draft", () => openList({ stage: "draft" })),
+    receptionists: overviewLink("AI receptionists"),
+    calls: overviewLink("Voice & numbers", "/voice/calls"),
+    support: overviewLink("Support", pathFor("Support"), () => {
+      setSupportReset((value) => value + 1);
+      goTo("Support");
+    }),
+  };
+
+  // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
+  // its section the admin may use.
+  const sections = visibleSections((page) => allowed(navItem(page)));
   const navList = (onPick) => (
     <nav className="owner-nav" aria-label="Admin pages">
-      {NAV_GROUPS.map((group) => {
-        const items = NAVIGATION.filter((item) => item.group === group && allowed(item));
+      {SECTION_GROUPS.map((group) => {
+        const items = sections.filter((section) => section.group === group);
         if (!items.length) return null;
         return (
           <div key={group ?? "top"} className="owner-nav-group">
             {group && <div className="owner-nav-label">{group}</div>}
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className={`owner-nav-item ${isCurrent(item) ? "active" : ""}`}
-                onClick={() => onPick(item.label)}
-                title={item.title ?? item.label}
-                aria-current={isCurrent(item) ? "page" : undefined}
+            {items.map((section) => (
+              // a real link (its address opens in a new tab with Ctrl or Cmd, or the middle button); a plain click stays in
+              // the app, which also closes the phone's side panel
+              <a
+                key={section.key}
+                href={pathFor(section.entry)}
+                className={`owner-nav-item ${isCurrent(section) ? "active" : ""}`}
+                onClick={(event) => {
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onPick(section.entry);
+                }}
+                title={section.key}
+                aria-current={isCurrent(section) ? "page" : undefined}
               >
-                <span className="owner-nav-icon"><Icon name={item.icon} /></span>
-                <span>{item.title ?? item.label}</span>
-              </button>
+                <span className="owner-nav-icon"><Icon name={section.icon} /></span>
+                <span>{section.key}</span>
+              </a>
             ))}
           </div>
         );
       })}
     </nav>
   );
+  // The other pages of the open page's section, as links at its top (list pages only, not a business or the wizard).
+  const pageLinks = authorized && access.state === ACCESS.AUTHORIZED && !blocked && !wizard && !detailId && activePage
+    ? sectionLinks(activePage, (page) => allowed(navItem(page))) : [];
 
   // ---------- Phone navigation (under 768 wide; P1 to P29, approved 25 Nov 2026) ----------
   // The admin gets the full version too. From 600 to 767 the phone layout replaces the icon rail (owner decision 7);
@@ -258,7 +312,7 @@ export default function OwnerDashboard({ onSignOut }) {
   useTabScroll(phone, tabKey, tabMemory, phoneTabbed);
   const signals = useAdminSignals({ enabled: phone && authorized, can });
   // only with businesses.view (platform incidents are part of it); a failed read says so, never looks calm
-  const strip = phone && authorized && can("businesses.view") && activePage !== "Platform Operations" ? adminStripFor(signals.incidents) : null;
+  const strip = phone && authorized && can("businesses.view") && activePage !== "Platform operations" ? adminStripFor(signals.incidents) : null;
   const action = phoneTabbed && ["Overview", "Businesses"].includes(activePage) && can("businesses.manage")
     ? { label: "Create business", icon: "add", onClick: () => setWizard({ businessId: null }) } : null;
   useRootFlag("pn-has-action", Boolean(action));
@@ -278,7 +332,7 @@ export default function OwnerDashboard({ onSignOut }) {
     if (key === activePage && phoneTabbed) { scrollToTop(); return; }
     goTo(key);
   };
-  const countOf = (key) => (key === "Support" ? signalCount(signals.tickets) : key === "Platform Operations" ? signalCount(signals.alerts) : { count: 0, state: "ok" });
+  const countOf = (key) => (key === "Support" ? signalCount(signals.tickets) : key === "Platform operations" ? signalCount(signals.alerts) : { count: 0, state: "ok" });
   const countFor = (key) => countOf(key).count;
   const nounFor = (key) => (key === "Support" ? "open" : countFor(key) === 1 ? "open alert" : "open alerts");
   const tabView = (label) => (
@@ -287,7 +341,9 @@ export default function OwnerDashboard({ onSignOut }) {
         onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
+        onOpenIndustry={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null}
         onNavigate={setActivePage}
+        links={overviewLinks}
         refreshRef={overviewRefresh}
       />
     ) : label === "Businesses" ? (
@@ -300,10 +356,10 @@ export default function OwnerDashboard({ onSignOut }) {
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
       />
-    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} refreshRef={supportRefresh} />
-      : label === "Platform Operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
+    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
+      : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
-          : label === "Audit Logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
+          : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
 
@@ -326,7 +382,7 @@ export default function OwnerDashboard({ onSignOut }) {
 
         {navList(goTo)}
 
-        {can("businesses.view") && <button type="button" className="owner-sidebar-bottom op-status-link" onClick={() => goTo("Platform Operations")}
+        {can("businesses.view") && <button type="button" className="owner-sidebar-bottom op-status-link" onClick={() => goTo("Platform operations")}
           aria-label="Platform status: view system health" title="Platform status">
           <div className="owner-status-dot" />
           <div>
@@ -344,7 +400,7 @@ export default function OwnerDashboard({ onSignOut }) {
             <span><strong>Zella Voice Platform</strong><small>{me?.roleLabel ?? (access.state === ACCESS.LOADING ? "Loading role…" : "Role not loaded")}</small></span>
           </div>
           {authorized && navList((label) => { setNavOpenAt(null); goTo(label); })}
-          {can("businesses.view") && <button type="button" className="owner-sidebar-bottom op-status-link" onClick={() => { setNavOpenAt(null); goTo("Platform Operations"); }}
+          {can("businesses.view") && <button type="button" className="owner-sidebar-bottom op-status-link" onClick={() => { setNavOpenAt(null); goTo("Platform operations"); }}
             aria-label="Platform status: view system health">
             <div className="owner-status-dot" />
             <div><strong>Platform status</strong><span>View system health</span></div>
@@ -368,7 +424,7 @@ export default function OwnerDashboard({ onSignOut }) {
                   <Icon name={searchOpen ? "close" : "search"} />
                 </button>
               )}
-              {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform Operations")} />}
+              {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
             </>}
             search={(
               <div className="owner-search">
@@ -415,12 +471,12 @@ export default function OwnerDashboard({ onSignOut }) {
               />
               <kbd>⌘ K</kbd>
             </div>}
-            {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform Operations")} />}
+            {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
               onClick={() => navigate("/settings/profile/appearance")}>
               <Icon name="palette" />
             </button>
-            <div className="owner-avatar" title={[email, me?.roleLabel].filter(Boolean).join(" · ") || "Platform admin"}>
+            <div className="owner-avatar" title={[email, me?.roleLabel].filter(Boolean).join(", ") || "Platform admin"}>
               {(email || "A").slice(0, 1).toUpperCase()}
             </div>
             <button className="owner-signout" type="button" onClick={signOut}>
@@ -434,6 +490,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <AppearanceSaveNotice />
           <ErrorBoundary resetKey={path}>
           {notice && <div className="owner-form-error op-gap" role="status">{notice}</div>}
+          {pageLinks.length > 0 && <SectionLinks section={sectionOf(activePage).key} pages={pageLinks.map((page) => ({ page, title: navItem(page).title ?? page, href: pathFor(page) }))} active={activePage} onPick={goTo} />}
           {phone && authorized && <TabStack tabs={tabs} active={phoneTabbed ? activePage : null} render={tabView} />}
           {phoneTabbed ? null : access.state === ACCESS.LOADING && phone ? (
             <Skeleton label="Checking your access" />
@@ -478,8 +535,9 @@ export default function OwnerDashboard({ onSignOut }) {
             )
           ) : wizard ? (
             <CreateBusinessWizard
-              key={wizard.businessId || "new"}
+              key={`${wizard.businessId ?? "new"}:${wizard.step ?? ""}`}
               businessId={wizard.businessId}
+              startStep={wizard.step}
               industries={industries}
               industryError={industryError}
               onRetryIndustries={loadIndustries}
@@ -491,7 +549,7 @@ export default function OwnerDashboard({ onSignOut }) {
               key={detailId}
               businessId={detailId}
               onBack={() => navigate("/businesses")}
-              onOpenSetup={(id) => setWizard({ businessId: id })}
+              onOpenSetup={(id, step) => setWizard({ businessId: id, step })}
               can={can}
               tab={detailTab}
               onTab={(slug) => navigate(slug === DEFAULT_TAB ? `/businesses/${detailId}` : `/businesses/${detailId}/${slug}`, { replace: true })}
@@ -501,34 +559,36 @@ export default function OwnerDashboard({ onSignOut }) {
               onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
+              onOpenIndustry={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null}
               onNavigate={setActivePage}
+              links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
             <VerificationQueue onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
-          ) : activePage === "Security & Abuse" ? (
+          ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
-          ) : activePage === "Audit Logs" ? (
+          ) : activePage === "Audit logs" ? (
             <AuditLogs onOpenBusiness={setDetailId} />
-          ) : activePage === "Industry Configuration" ? (
+          ) : activePage === "Industry configuration" ? (
             <IndustryConfiguration />
-          ) : activePage === "AI Agents" ? (
+          ) : activePage === "AI receptionists" ? (
             <AIAgents
               onOpenBusiness={setDetailId}
               onOpenSetup={(id) => setWizard({ businessId: id })}
             />
-          ) : activePage === "Modules & Features" ? (
+          ) : activePage === "Modules & features" ? (
             <ModulesPage onNavigate={goTo} />
-          ) : activePage === "Users & Access" ? (
+          ) : activePage === "Users & access" ? (
             <UsersAccess />
           ) : activePage === "Integrations" ? (
             <IntegrationsPage onOpenBusiness={setDetailId} />
           ) : activePage === "Support" ? (
-            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} />
-          ) : activePage === "Plans & Subscriptions" ? (
+            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
+          ) : activePage === "Plans & subscriptions" ? (
             <PlansPage onOpenBusiness={setDetailId} />
-          ) : activePage === "Offers & Promotions" ? (
+          ) : activePage === "Offers & promotions" ? (
             <OffersPage onOpenBusiness={setDetailId} />
-          ) : activePage === "Platform Operations" ? (
+          ) : activePage === "Platform operations" ? (
             <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
           ) : activePage === "Voice & numbers" ? (
             <VoiceNumbersPage me={me} sub={sub} onOpenBusiness={setDetailId} />
@@ -570,7 +630,7 @@ export default function OwnerDashboard({ onSignOut }) {
       {phone && (
         <PhoneBottom hidden={panelOpen}
           action={action && <button type="button" className="owner-primary-button" onClick={action.onClick}><Icon name={action.icon} />{action.label}</button>}
-          strip={strip && <LiveStrip {...strip} onAction={() => goTo("Platform Operations")} />}
+          strip={strip && <LiveStrip {...strip} onAction={() => goTo("Platform operations")} />}
           bar={tabs.length > 0 && (
             <BottomBar label="Admin" tabs={tabs.map((t) => ({ ...t, count: countFor(t.key), countState: countOf(t.key).state, countNoun: nounFor(t.key) }))}
               selected={panelOpen ? "more" : selectedTab(tabs, phoneTabbed || detailId || wizard ? activePage : null)} onSelect={selectTab}

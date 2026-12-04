@@ -1,0 +1,93 @@
+// The business page as the place to run a business (29 Nov 2026 admin review): Billing and Support tabs, Edit buttons
+// that open the matching setup step, and the Manage menu in the header.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DETAIL_TABS } from "../src/business/tabs.js";
+import { WIZARD_STEPS, setupPath, wizardStepFromPath } from "../src/wizardProgress.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("Billing and Support are tabs, right after Overview", () => {
+  assert.deepEqual(DETAIL_TABS.slice(0, 3).map((t) => t.slug), ["overview", "billing", "support"]);
+  const page = src("BusinessDetails.jsx");
+  assert.match(page, /billing: BillingTab, support: SupportTab/);
+});
+
+test("a setup address can name a step; anything else opens where setup resumes", () => {
+  for (const s of WIZARD_STEPS) assert.equal(wizardStepFromPath(s.key), s.key);
+  for (const bad of [undefined, null, "", "setup", "Plan", "../plan", "billing"]) assert.equal(wizardStepFromPath(bad), null, String(bad));
+  const id = "0b2f6a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+  assert.equal(setupPath(id, "plan"), `/businesses/${id}/setup/plan`);
+  assert.equal(setupPath(id), `/businesses/${id}/setup`);
+  assert.equal(setupPath(id, "nonsense"), `/businesses/${id}/setup`);
+});
+
+test("the shell reads the step from the address and the wizard opens at it", () => {
+  const dash = src("OwnerDashboard.jsx");
+  assert.match(dash, /route\.wizard = \{ businessId: second, step: wizardStepFromPath\(fourth\) \}/);
+  assert.match(dash, /setupPath\(next\.businessId, next\.step\)/);
+  assert.match(dash, /startStep=\{wizard\.step\}/);
+  assert.match(dash, /onOpenSetup=\{\(id, step\) => setWizard\(\{ businessId: id, step \}\)\}/);
+  const wizard = src("CreateBusinessWizard.jsx");
+  assert.match(wizard, /setStep\(STEP\[startStep\] \?\? RESUME_STEP\[next\.onboardingStatus\] \?\? 0\)/);
+});
+
+test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {
+  const page = src("BusinessDetails.jsx");
+  assert.match(page, /const edit = \(step, text = "Edit"\) => \(canManage && !isCancelled && setupDone/);
+  assert.match(page, /if \(isLive\) setPending\("editLive"\); else onOpenSetup\(id, step\)/);
+  assert.match(page, /onOpenSetup\(b\.id, setupStep\)/);   // the live confirm keeps the step
+  // every step an Edit button names is a real wizard step
+  const keys = new Set(WIZARD_STEPS.map((s) => s.key));
+  for (const f of ["business/OverviewTab.jsx", "business/BillingTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
+    const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g)].map((m) => m[1]);
+    assert.ok(steps.length > 0, f);
+    for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
+  }
+  assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Change plan"\)/);
+});
+
+test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {
+  const page = src("BusinessDetails.jsx");
+  assert.match(page, /const manageItems = !isCancelled && canLifecycle \? \[/);
+  for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(page, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
+  assert.match(page, /<ManageMenu items=\{manageItems\} disabled=\{busy\} \/>/);
+  assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
+  const menu = src("business/ManageMenu.jsx");
+  for (const attr of ['aria-haspopup="menu"', "aria-expanded={open}", 'role="menu"', 'role="menuitem"', '"Escape"', "ArrowDown", "Home", "End"]) assert.ok(menu.includes(attr), attr);
+});
+
+test("Billing tab: invoices filtered to this business on the server, shown only with billing.view", () => {
+  const tab = src("business/BillingTab.jsx");
+  assert.match(tab, /can\?\.\("billing\.view"\) \? <Invoices businessId=\{businessId\} \/>/);
+  assert.match(tab, /can\?\.\("billing\.manage"\) && <GrantPack/);
+  const records = src("admin/BillingRecords.jsx");
+  assert.match(records, /p_business_id: businessId/);
+});
+
+test("Support tab: the newest tickets with the Support page's own words", () => {
+  const tab = src("business/SupportTab.jsx");
+  assert.match(tab, /from "\.\.\/supportLabels"/);
+  assert.match(src("SupportTickets.jsx"), /from "\.\/supportLabels"/);
+  assert.match(tab, /can\?\.\("support\.manage"\) && <button/);
+});
+
+test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {
+  const menu = src("business/ManageMenu.jsx");
+  assert.match(menu, /onPointerDown=\{\(\) => \{\n\s+pressing\.current = true;/);
+  // a press released off the button (no click) forgets the press and closes the menu; both listeners go after one end
+  assert.match(menu, /document\.removeEventListener\("pointerup", end\);\n\s+document\.removeEventListener\("pointercancel", end\);/);
+  assert.match(menu, /if \(e\.type === "pointercancel" \|\| !button\.current\?\.contains\(e\.target\)\) setOpen\(false\);/);
+  assert.match(menu, /if \(e\.relatedTarget === button\.current && pressing\.current\) return;/);
+});
+
+test("an automation's Set up opens the Automations step only once setup is finished (CodeRabbit, PR #155)", () => {
+  const tab = src("business/AutomationsTab.jsx");
+  assert.match(tab, /setupDone \? onOpenSetup\(b\.id, "automations"\) : onOpenSetup\(b\.id\)/);
+  assert.match(src("BusinessDetails.jsx"), /address, setupDone, can, edit,/);
+});
+
+test("a setup address with another step opens that step (the wizard is keyed by business and step)", () => {
+  assert.match(src("OwnerDashboard.jsx"), /key=\{`\$\{wizard\.businessId \?\? "new"\}:\$\{wizard\.step \?\? ""\}`\}/);
+});
