@@ -6,7 +6,7 @@ begin;
 do $$
 begin
   if to_regprocedure('public.zella_appointment_link_guard_trg()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_appointment_link_guard_trg()'))) <> '4959aa3ac921c24f543af38a0617a0e0' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_appointment_link_guard_trg()'))) <> '2905515ae13ff75bba6829384ff58a1f' then
     raise exception 'ROLLBACK_DRIFT: zella_appointment_link_guard_trg() has changed since the migration';
   end if;
   if to_regclass('public.appointments') is not null and exists (select 1 from pg_trigger where tgrelid = 'public.appointments'::regclass

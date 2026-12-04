@@ -63,5 +63,5 @@ do $$ begin
   assert (select external_event_id from public.appointments where title = 'A visit edited') = 'verified-event', 'the server could not save the event id';
   assert (select business_id from public.appointments where id = '0cc00000-0000-0000-0000-0000000000b1') = '0cc00000-0000-0000-0000-00000000000b', 'B''s appointment moved';
 end $$;
-select 'PASS calendar link guard: members book and edit, never set the event id, id or business; other business untouched; server still links';
+select 'PASS calendar link guard: members book and edit, never set the event id or change an appointment's id or business; other business untouched; server still links';
 rollback;

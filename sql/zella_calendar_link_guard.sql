@@ -1,4 +1,5 @@
--- Zella Voice: an appointment's calendar link and identity are set by the server only (owner decision, 4 Dec 2026;
+-- Zella Voice: team members can't set an appointment's calendar event, or change its id or business once it exists
+-- (owner decision, 4 Dec 2026;
 -- replaces CodeRabbit PR #210; TEN-3, TEN-5, NN-6).
 --
 -- WHY: business members write appointments straight to the table (Calendar, booking panel, Today). Row security lets
@@ -32,7 +33,7 @@ do $$
 begin
   if to_regclass('public.appointments') is null then raise exception 'VERSION_MISMATCH: appointments is missing'; end if;
   if to_regprocedure('public.zella_appointment_link_guard_trg()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_appointment_link_guard_trg()'))) <> '4959aa3ac921c24f543af38a0617a0e0' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_appointment_link_guard_trg()'))) <> '2905515ae13ff75bba6829384ff58a1f' then
     raise exception 'VERSION_MISMATCH: a different zella_appointment_link_guard_trg() already exists';
   end if;
   if exists (select 1 from pg_trigger where tgrelid = 'public.appointments'::regclass and tgname = 'zella_appointment_link_guard'
@@ -51,7 +52,7 @@ begin
       raise exception 'CALENDAR_LINK_SERVER_ONLY' using errcode = '42501', hint = 'The calendar event of an appointment is set by calendar sync only.';
     end if;
   elsif new.external_event_id is distinct from old.external_event_id or new.id <> old.id or new.business_id <> old.business_id then
-    raise exception 'CALENDAR_LINK_SERVER_ONLY' using errcode = '42501', hint = 'An appointment''s calendar event, id and business are set by the server only.';
+    raise exception 'CALENDAR_LINK_SERVER_ONLY' using errcode = '42501', hint = 'Once an appointment exists, its calendar event, id and business can''t be changed by team members.';
   end if;
   return new;
 end $$;
