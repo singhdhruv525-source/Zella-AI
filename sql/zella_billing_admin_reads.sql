@@ -9,7 +9,8 @@
 --      person reading may approve it (the owner or the partner, AA1, never their own request).
 --   2. zella_admin_billing_payments(business or null, state or null, limit, offset): the Payments list: invoices with
 --      their lines, plus paid extras waiting for payment and those expired with nothing added; filterable by state,
---      newest first, paginated (SCL-1, at most 200 a page), with the total.
+--      newest first (ties broken by kind and id, so pages never repeat or skip a row), paginated (SCL-1, at most 200 a
+--      page), with the total.
 --   3. zella_owner_billing_card(business): the business owner's own card for the confirm card ("Visa ending 4242", or
 --      "No card on file"); the business owner only (TEN-9).
 -- Who: admins with billing.view and a two step sign in, and the owner and the partner (they decide extras); nobody
@@ -22,7 +23,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_payments(uuid,text,integer,integer)": "6f43237155f9ee505f7086afdbd350ba",
+    "public.zella_admin_billing_payments(uuid,text,integer,integer)": "8d84e708e05ad339b6226648ea62381d",
     "public.zella_admin_billing_reader()": "d28481a22e9f2b9ce3660b6b001c01a9",
     "public.zella_admin_business_billing(uuid)": "194614ee9eacc2f3c4a429e4054efc33",
     "public.zella_extra_line_state(billing_extra_lines)": "90e9e5b7feddb8a33679677a839e032d",
@@ -125,8 +126,8 @@ begin
        where x.st is not null),
     f as (select t.*, b.name from items t join public.businesses b on b.id = t.business_id where p_state is null or t.state = p_state)
     select jsonb_build_object('total', (select count(*) from f), 'limit', v_limit, 'offset', v_offset,
-      'items', coalesce((select jsonb_agg(p.item || jsonb_build_object('business_name', p.name) order by p.at desc)
-                           from (select * from f order by at desc limit v_limit offset v_offset) p), '[]'::jsonb)));
+      'items', coalesce((select jsonb_agg(p.item || jsonb_build_object('business_name', p.name) order by p.at desc, p.item ->> 'kind', p.item ->> 'id')
+                           from (select * from f order by at desc, item ->> 'kind', item ->> 'id' limit v_limit offset v_offset) p), '[]'::jsonb)));
 end $$;
 
 create or replace function public.zella_owner_billing_card(p_business_id uuid) returns jsonb

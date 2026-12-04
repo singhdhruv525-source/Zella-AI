@@ -25,12 +25,12 @@ begin;
 do $$
 declare f record; d text;
   owned constant jsonb := '{
-    "public.zella_location_number_choose(uuid,text,text,text)": "42c29de40619505ae8ef4e87d484174e",
+    "public.zella_location_number_choose(uuid,text,text,text)": "3a679f6036e39bfbaea348404ac9574e",
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
-    "public.zella_location_number_order(uuid,text,text,uuid)": "9d0bb69d1384bcdba0c49fd95d911a02",
-    "public.zella_location_chosen_number_trg()": "be23cadf5e9943a9f9d40d3b0bafaef9",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "09d612614c428a1fdd15d8d139fe3a66",
+    "public.zella_location_chosen_number_trg()": "aba5f9bcc88b784c2d7ff09d0ec5ad1a",
     "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
-    "public.zella_location_choice_revision_trg()": "02d923f5f015cb16cf3d6442bdb9c7ca",
+    "public.zella_location_choice_revision_trg()": "a267bf265f9357537459d806875b72af",
     "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
   }';
 begin
@@ -39,10 +39,10 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_location_go_live.sql and sql/zella_number_orders.sql first';
   end if;
   d := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
-  if md5(d) not in ('34ff4fad6c3d316dbcdd27c50ea2b633', '64a80c1d2541c9f00f753188e52a05c0') then
+  if md5(d) not in ('80cc9f710b98270a968134ce5b12832e', '7702c6c60b54c69645c7051cd2c548c6') then
     raise exception 'VERSION_MISMATCH: zella_location_go_live_steps is not a version this file was written for';
   end if;
-  if md5(d) = '34ff4fad6c3d316dbcdd27c50ea2b633' then
+  if md5(d) = '80cc9f710b98270a968134ce5b12832e' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_location_numbers', 'public.zella_location_go_live_steps(uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
   end if;
@@ -86,7 +86,7 @@ begin
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(l.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
-  if p_mode not in ('new', 'forward') then raise exception 'BAD_CHOICE'; end if;
+  if p_mode is null or p_mode not in ('new', 'forward') then raise exception 'BAD_CHOICE'; end if;
   if p_mode = 'forward' then
     v_e164 := regexp_replace(coalesce(p_forward_number, ''), '[\s().-]', '', 'g');
     if v_e164 ~ '^[2-9][0-9]{9}$' then v_e164 := '+1' || v_e164; end if;
@@ -145,6 +145,12 @@ begin
   select * into c from public.location_number_choices where location_id = p_location for update;
   if c.location_id is null or c.mode <> 'new' then raise exception 'NO_NEW_NUMBER_CHOSEN'; end if;
   if exists (select 1 from public.locations where id = c.location_id and status = 'closed') then raise exception 'LOCATION_CLOSED'; end if;
+  -- the same person sending the same key for the same number again (a reply that was lost): the order already placed
+  select * into o from (select to_jsonb(x) as j from public.number_orders x where x.id = c.number_order_id and x.idempotency_key = p_key
+                          and x.requested_by = auth.uid() and x.e164 = regexp_replace(coalesce(p_number, ''), '[\s()-]', '', 'g')) y;
+  if o is not null then
+    return jsonb_build_object('location_id', c.location_id, 'status', c.status, 'number_order_id', o ->> 'id', 'order_status', o ->> 'status', 'repeated', true);
+  end if;
   if c.status <> 'waiting_for_order' and not (c.status = 'ordered' and exists (select 1 from public.number_orders o
        where o.id = c.number_order_id and o.status in ('rejected', 'cancelled', 'failed'))) then   -- a dead order can be placed again
     raise exception 'NUMBER_ALREADY_ORDERED';
@@ -167,6 +173,12 @@ begin
   if new.location_id is not null then return new; end if;
   select * into c from public.location_number_choices where business_id = new.business_id and e164 = new.e164 and status = 'ordered' for update;
   if c.location_id is null then return new; end if;
+  -- the lock a close holds: a close in flight finishes first. A number that arrives after its location closed goes to the
+  -- main location (zella_location_fill), as an extra number the owner can move, never to the closed one
+  if (select l.status from public.locations l where l.id = c.location_id for share) = 'closed' then
+    update public.location_number_choices set status = 'assigned', updated_at = now() where location_id = c.location_id;
+    return new;
+  end if;
   new.location_id := c.location_id;
   update public.location_number_choices set status = 'assigned', updated_at = now() where location_id = c.location_id;
   return new;
@@ -180,6 +192,11 @@ create trigger zella_location_chosen_number before insert on public.business_pho
 create or replace function public.zella_location_choice_revision_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- the passed test call verifying this same forwarding is not a change of choice: it keeps its revision, so that test
+  -- still counts for the go-live test call step (only a test of the current revision does)
+  if old.status = 'forward_unverified' and new.status = 'forward_verified' and new.mode = old.mode and new.e164 is not distinct from old.e164 then
+    return new;
+  end if;
   new.revision := old.revision + 1;
   return new;
 end $$;
@@ -217,12 +234,18 @@ do $$
 declare d text := pg_get_functiondef('public.zella_location_go_live_steps(uuid)'::regprocedure);
   v_old constant text := 'where n.business_id = l.business_id and n.location_id = l.id and n.status = ''active'') then ''done'' else ''to_do'' end);';
   v_new constant text := 'where n.business_id = l.business_id and n.location_id = l.id and n.status = ''active'')
-          and not exists (select 1 from public.location_number_choices c where c.location_id = l.id and c.status = ''forward_unverified'') then ''done'' else ''to_do'' end,
+          and not exists (select 1 from public.location_number_choices c where c.location_id = l.id
+                           and c.status in (''forward_unverified'', ''waiting_for_order'', ''ordered'')) then ''done'' else ''to_do'' end,
           ''detail'', (select c.status from public.location_number_choices c where c.location_id = l.id));   /* zella_location_numbers */';
+  -- the test call step: only a test asked for the current choice counts (a changed choice, or a new number assigned, is a new revision)
+  v_old2 constant text := 'select t.status into v_tc from public.location_test_calls t where t.location_id = l.id order by t.seq desc limit 1;';
+  v_new2 constant text := 'select case when t.status = ''passed'' and t.choice_revision is distinct from (select c.revision from public.location_number_choices c where c.location_id = l.id)
+               then ''stale'' else t.status end into v_tc from public.location_test_calls t where t.location_id = l.id order by t.seq desc limit 1;';
 begin
   if position('/* zella_location_numbers */' in d) > 0 then return; end if;
   if (length(d) - length(replace(d, v_old, ''))) / length(v_old) <> 1 then raise exception 'VERSION_MISMATCH: zella_location_go_live_steps block not found once'; end if;
-  execute replace(d, v_old, v_new);
+  if (length(d) - length(replace(d, v_old2, ''))) / length(v_old2) <> 1 then raise exception 'VERSION_MISMATCH: zella_location_go_live_steps test call line not found once'; end if;
+  execute replace(replace(d, v_old, v_new), v_old2, v_new2);
 end $$;
 
 commit;

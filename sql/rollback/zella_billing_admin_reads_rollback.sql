@@ -4,7 +4,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_payments(uuid,text,integer,integer)": "6f43237155f9ee505f7086afdbd350ba",
+    "public.zella_admin_billing_payments(uuid,text,integer,integer)": "8d84e708e05ad339b6226648ea62381d",
     "public.zella_admin_billing_reader()": "d28481a22e9f2b9ce3660b6b001c01a9",
     "public.zella_admin_business_billing(uuid)": "194614ee9eacc2f3c4a429e4054efc33",
     "public.zella_extra_line_state(billing_extra_lines)": "90e9e5b7feddb8a33679677a839e032d",

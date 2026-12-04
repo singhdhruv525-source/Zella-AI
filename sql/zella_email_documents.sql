@@ -20,7 +20,7 @@
 --   3. The emails that link a document (a trigger before the intent is queued, in the event's transaction): E11 (an
 --      extra location or number added: plan change confirmation, the charge from the paid invoice's stored amount) and
 --      P7 (a location closed: location change confirmation). Receipts: zella_document_create's call point is ready; the
---      paid pack and setup fee charges they describe don't exist yet (packs are only granted by Zella Voice today).
+--      paid pack and setup fee payment paths don't call it yet.
 -- Who can do what after it: owners, admins and managers of a business can read its documents and ask for a fresh link
 -- (zella_document_link_new); nobody else, and no one through a document of another business. Links are opened only
 -- through the edge function (server key), rate limited per address and per link.
@@ -37,8 +37,8 @@ declare s text;
 
   }';
   owned constant jsonb := '{
-    "public.zella_document_create(uuid,text,text,jsonb)": "f3b89f3d3bc6ad201fef3db30f47f943",
-    "public.zella_document_email_trg()": "b773b2125b515ac69cb3a3239811c016",
+    "public.zella_document_create(uuid,text,text,jsonb)": "1071761f16ca4a8c447a0509a6bc88de",
+    "public.zella_document_email_trg()": "5742b6373bcbf5a0097345056781874e",
     "public.zella_document_link_new(uuid)": "b5c104da9a9995667d53bb8cb86cd18d",
     "public.zella_document_link_url(uuid,uuid)": "f4c3aac23891995b06ccca854f31f13e",
     "public.zella_document_open(uuid,text)": "79459c70c0c306bf5acb88ffa1f049de"
@@ -100,15 +100,16 @@ create index if not exists business_document_links_expiry_idx on public.business
 -- ---------------------------------------------------------------------------------------------------------------
 create or replace function public.zella_document_create(p_business uuid, p_kind text, p_source text, p_facts jsonb)
 returns uuid language plpgsql security definer set search_path = public as $$
-declare v uuid; v_year text;
+declare v uuid; v_year text; v_n text;
 begin
   if p_business is null or p_kind not in ('receipt', 'plan_change', 'location_change') or p_facts is null or jsonb_typeof(p_facts) <> 'object' then raise exception 'BAD_INPUT'; end if;
   select id into v from public.business_documents where business_id = p_business and kind = p_kind and source = p_source;
   if v is not null then return v; end if;
   v_year := to_char(now() at time zone coalesce((select z.name from public.businesses b join pg_timezone_names z on z.name = b.timezone where b.id = p_business), 'UTC'), 'YYYY');
+  v_n := nextval('public.business_document_ref_seq')::text;   -- at least 4 digits, never cut short (lpad truncates)
   insert into public.business_documents (business_id, kind, ref, source, facts)
   values (p_business, p_kind, case p_kind when 'receipt' then 'RC' when 'plan_change' then 'PC' else 'LC' end || ' ' || v_year || ' '
-          || lpad(nextval('public.business_document_ref_seq')::text, 4, '0'), p_source, p_facts)
+          || lpad(v_n, greatest(4, length(v_n)), '0'), p_source, p_facts)
   on conflict (business_id, kind, source) do nothing returning id into v;
   return coalesce(v, (select id from public.business_documents where business_id = p_business and kind = p_kind and source = p_source));
 end $$;
@@ -167,7 +168,7 @@ end $$;
 create or replace function public.zella_document_email_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v_src text := split_part(new.dedupe_key, ':', 3); v_doc uuid; v_url text; x public.billing_extra_lines; inv public.billing_invoices;
-  l public.locations; h record; v_total bigint; v_line bigint;
+  l public.locations; h record; v_total bigint; v_line bigint; v_holds jsonb;
 begin
   if exists (select 1 from public.billing_email_intents where dedupe_key = new.dedupe_key) then return new; end if;
   begin
@@ -186,20 +187,24 @@ begin
     elsif new.code = 'P7' then
       select * into l from public.locations where id = v_src::uuid and business_id = new.business_id;
       if l.id is null or l.status <> 'closed' then return new; end if;
-      select min(n.e164) as phone, min(k.held_until) as held_until into h from public.location_number_holds k join public.business_phone_numbers n on n.id = k.number_id
-       where k.location_id = l.id and k.status = 'held';
+      -- each held number with its own date, one line per number (the first, soonest to be released, also as phone and holdUntil)
+      select n.e164 as phone, k.held_until into h from public.location_number_holds k join public.business_phone_numbers n on n.id = k.number_id
+       where k.location_id = l.id and k.status = 'held' order by k.held_until, n.e164 limit 1;
+      select jsonb_agg(jsonb_build_object('phone', public.zella_location_phone_text(n.e164), 'holdUntil', public.zella_business_time_text(new.business_id, k.held_until, false))
+                       order by k.held_until, n.e164) into v_holds
+        from public.location_number_holds k join public.business_phone_numbers n on n.id = k.number_id where k.location_id = l.id and k.status = 'held';
       select max(e.price_cents) into v_line from public.billing_extra_lines e where e.location_id = l.id and e.business_id = l.business_id and e.status in ('active', 'ending');
       v_doc := public.zella_document_create(new.business_id, 'location_change', 'location_closed:' || l.id, jsonb_strip_nulls(jsonb_build_object(
         'location', l.name, 'change', 'closed', 'effective', public.zella_business_time_text(new.business_id, coalesce(l.closed_at, now()), true),
         'requestedBy', public.zella_email_person(new.business_id, auth.uid()), 'phone', public.zella_location_phone_text(h.phone),
-        'holdUntil', public.zella_business_time_text(new.business_id, h.held_until, false), 'chargedCents', 0, 'currency', 'USD',
+        'holdUntil', public.zella_business_time_text(new.business_id, h.held_until, false), 'holds', v_holds, 'chargedCents', 0, 'currency', 'USD',
         'monthlyEndingCents', v_line)));
     else
       return new;
     end if;
     v_url := public.zella_document_link_url(v_doc);
     if v_url is not null then new.data := new.data || jsonb_build_object('documentUrl', v_url); end if;
-  exception when others then perform public.zella_email_failed(new.business_id, new.code);
+  exception when others then perform public.zella_email_failed(new.business_id, new.code || ': error ' || sqlstate);
   end;
   return new;
 end $$;

@@ -42,6 +42,8 @@ o = {"id": i, "object": "invoice", "status": st, "currency": "usd", "amount_paid
   "parent": {"subscription_details": {"subscription": "sub_" + sub}},
   "lines": {"data": [{"amount": int(total), "quantity": 1, "description": "Apex plan", "pricing": {"price_details": {"price": "price_" + sub}}, "period": {"start": start, "end": start + 2592000}}], "has_more": False}}
 if decline: o["zella_last_payment_error"] = {"code": "card_declined", "decline_code": decline}
+import os
+if os.environ.get("PDF"): o["invoice_pdf"] = os.environ["PDF"]
 print(json.dumps(o))
 PY
 }
@@ -88,6 +90,18 @@ evt evt_f1 invoice.payment_failed "$(inv in_A2 open subscription_cycle 109900 0 
 [ "$(n D1 "$BA")" = 1 ] && ok "a replayed event queues D1 once" || bad "D1 replay"
 [ "$(evt evt_f3 invoice.payment_action_required "$(inv in_A3 open subscription_update 5000 0 A)")" = applied ] && [ "$(n D2 "$BA")/$(q "select count(*) from public.billing_email_intents where code = 'D1' and dedupe_key like '%in_A3%'")" = "1/0" ] \
   && ok "an unfinished bank check sends D2 (confirm with your bank), not D1" || bad "D2 $(n D2 "$BA")"
+# the bank asks for a check on an invoice already marked failed: its status stays payment_failed, D2 still goes once
+[ "$(evt evt_f4 invoice.payment_action_required "$(inv in_A2 open subscription_cycle 109900 0 A)")" = applied ] \
+  && [ "$(q "select count(*) from public.billing_email_intents where code = 'D2' and dedupe_key like '%in_A2%'")" = 1 ] \
+  && [ "$(evt evt_f5 invoice.payment_action_required "$(inv in_A2 open subscription_cycle 109900 0 A)")" = applied ] \
+  && [ "$(q "select count(*) from public.billing_email_intents where code = 'D2' and dedupe_key like '%in_A2%'")/$(n D1 "$BA")" = "1/1" ] \
+  && ok "a bank check on an invoice already failed still sends D2, once, and no second D1" || bad "D2 after D1 $(q "select count(*) from public.billing_email_intents where code = 'D2' and dedupe_key like '%in_A2%'")"
+
+# ---- 3b. C1 links Stripe's own PDF of this invoice, only when Stripe gave one (https)
+evt evt_c1 invoice.finalized "$(PDF=https://pay.stripe.com/invoice/acct_x/in_C1/pdf inv in_C1 open subscription_cycle 109900 0 A)" > /dev/null
+evt evt_c2 invoice.finalized "$(PDF=http://insecure.example.com/x.pdf inv in_C2 open subscription_cycle 109900 0 B)" > /dev/null
+[ "$(q "select coalesce(data ->> 'pdfUrl', '-') from public.billing_email_intents where code = 'C1' and dedupe_key like '%in_C1%'")/$(q "select coalesce(data ->> 'pdfUrl', '-') from public.billing_email_intents where code = 'C1' and dedupe_key like '%in_C2%'")" \
+  = "https://pay.stripe.com/invoice/acct_x/in_C1/pdf/-" ] && ok "C1 carries this invoice's own PDF link from Stripe, never an insecure one" || bad "C1 pdf $(q "select string_agg(data::text, ' | ') from public.billing_email_intents where code = 'C1'")"
 
 # ---- 4. D5 with no fallback number
 q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BB'" > /dev/null

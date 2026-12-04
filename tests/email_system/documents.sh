@@ -16,6 +16,12 @@ member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}04" staff > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 M=zella_email_documents
 apply_cycle $M
+# a document committed while the rollback runs: the rollback waits for it, then refuses (the document is never dropped)
+"${P[@]}" -c "begin; select public.zella_document_create('$BB', 'receipt', 'race:1', '{\"item\":\"Minutes pack\"}'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
+sleep 0.7
+RB=$(rollback_try $M); wait
+[ "$RB" = ROLLBACK_BLOCKED ] && [ "$(q "select count(*) from public.business_documents where source = 'race:1'")" = 1 ] \
+  && ok "the rollback locks out document writers before it checks: a document written meanwhile blocks it, never lost" || bad "rollback race: $RB"
 q "insert into public.platform_settings (key, value) values ('app_base_url', '\"https://app.example.com\"') on conflict (key) do update set value = excluded.value" > /dev/null
 open_doc() { srv "select public.zella_document_open('$1', '$2') ->> '${3:-kind}'"; }
 render() { q "select data from public.billing_email_intents where dedupe_key = '$1'" | node "$REPO/tests/email_system/render.mjs" "$2"; }
@@ -42,11 +48,21 @@ q "select public.zella_billing_email('$BA', 'E11', '$XL', '1', '{}')" > /dev/nul
 
 # ---- P7: a closed location links its location change confirmation
 LC=$(q "insert into public.locations (business_id, name, status, closed_at, close_reason) values ('$BA', 'Westside', 'closed', now(), 'Lease ended') returning id" 2>&1 | head -1)
+# two numbers held with different dates (closed, reopened, closed again): the lower number is held longer
+q "with n as (insert into public.business_phone_numbers (business_id, e164) values ('$BA', '+15555550100'), ('$BA', '+15555550101') returning id, e164)
+   insert into public.location_number_holds (business_id, location_id, number_id, held_until)
+   select '$BA', '$LC', n.id, case when n.e164 = '+15555550100' then now() + interval '30 days' else now() + interval '10 days' end from n" > /dev/null
 q "select public.zella_location_email('$BA', 'P7', '$LC', '{\"location\":\"Westside\",\"moved\":0,\"cancelled\":0}', public.zella_email_people('$BA', array['owner']))" > /dev/null
 U7=$(q "select data ->> 'documentUrl' from public.billing_email_intents where dedupe_key = 'email:P7:$LC'")
 [[ "$U7" =~ \?d=([0-9a-f-]{36})\&t=([0-9a-f]{64})$ ]] && D2=${BASH_REMATCH[1]} T2=${BASH_REMATCH[2]} && [ "$(open_doc "$D2" "$T2")" = location_change ] \
   && ok "P7: a closed location's email links its location change confirmation" || bad "P7 $U7"
 grep -q "View the confirmation (PDF)" <<< "$(render "email:P7:$LC" P7)" && ok "P7 renders the link as a quiet link" || bad "P7 render"
+HD=$(q "select (facts ->> 'phone' = public.zella_location_phone_text('+15555550101') and facts ->> 'holdUntil' = public.zella_business_time_text('$BA', now() + interval '10 days', false)
+          and facts -> 'holds' = jsonb_build_array(
+            jsonb_build_object('phone', public.zella_location_phone_text('+15555550101'), 'holdUntil', public.zella_business_time_text('$BA', now() + interval '10 days', false)),
+            jsonb_build_object('phone', public.zella_location_phone_text('+15555550100'), 'holdUntil', public.zella_business_time_text('$BA', now() + interval '30 days', false))))::text
+        from public.business_documents where source = 'location_closed:$LC'")
+[ "$HD" = true ] && ok "P7: each held number shows its own date, one line per number" || bad "holds $(q "select facts from public.business_documents where source = 'location_closed:$LC'")"
 
 # ---- opening: exactly this document, not expired; one answer for everything else
 R=$(srv "select public.zella_document_open('$D1', '$T1')")
@@ -74,5 +90,9 @@ NEW=$(as "${U}01" "select public.zella_document_link_new('$D1')")
 [ "$(as "${U}01" "select count(*) from public.business_documents")/$(as "${U}04" "select count(*) from public.business_documents")/$(as "${U}06" "select count(*) from public.business_documents where business_id = '$BA'")" = "2/0/0" ] \
   && ok "row security: owners read their own business's documents; staff and other businesses read none" || bad "rls"
 [ -n "$(as "${U}01" "select count(*) from public.business_document_links" | grep -i 'permission denied')" ] && ok "nobody signed in reads the links table" || bad "links grant"
+q "select setval('public.business_document_ref_seq', 9999)" > /dev/null
+R1=$(q "select public.zella_document_create('$BB', 'receipt', 'pack:ref-1', '{}')"); R1=$(q "select ref from public.business_documents where id = '$R1'")
+R2=$(q "select public.zella_document_create('$BB', 'receipt', 'pack:ref-2', '{}')"); R2=$(q "select ref from public.business_documents where id = '$R2'")
+[[ "$R1" == *" 10000" ]] && [[ "$R2" == *" 10001" ]] && ok "references past 9999 keep every digit (never cut to 4, never repeated)" || bad "refs $R1 / $R2"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once documents exist (roll forward)" || bad "rollback not blocked: $(rollback_err $M)"
 loc_done

@@ -1,9 +1,11 @@
 #!/bin/bash
 # The business Billing tab's reads and its card reminder (sql/zella_billing_tab_reads.sql, mock-up MA5): who may read
 # (billing admins with a two step sign in, the owner and the partner; never support, never a business member), what
-# each read says (standing per BIL-6, owed, discount, Stripe price match, lines with end dates, card expiry, paged
-# extras, documents, disputes, a timeline of roles, packs, rollover and spend), the next bill preview behind payments
-# (ARC-8), the reminder once a day, and the owner-only cost read (O3). Another business's rows never appear (TEN-7).
+# each read says (standing per BIL-6, owed, discount, Stripe price match, lines with end dates, the card as brand and
+# last 4 only (never its expiry, NN-9), paged extras with a stable order, documents, disputes, a timeline of roles,
+# packs, rollover and spend), the next bill preview behind payments (ARC-8) with its truncation flag, the reminder
+# queued once a day (never "sent"), and the owner-only cost read (O3). Both starting versions of zella_billing_overview
+# apply, reapply and roll back exactly. Another business's rows never appear (TEN-7).
 # Isolated server only (QA-1); fake businesses, people, cards and numbers (SEC-4). Template ZPG_TEMPLATE (zbill_live).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbill_live}
@@ -69,20 +71,26 @@ q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, st
 [ "$(rd "${U}12" "$BA" "-> 'lines' -> 1 ->> 'line_id'")/$(rd "${U}12" "$BA" "-> 'lines' -> 1 ->> 'ends_at'")" = "$L2/$(q "select to_json(ends_at) #>> '{}' from public.billing_extra_lines where id = '$L2'")" ] \
   && ok "every line, with its end date" || bad "lines"
 q "update public.subscriptions set metadata = metadata || '{\"card_brand\":\"visa\",\"card_last4\":\"4242\",\"card_exp_month\":12,\"card_exp_year\":2030}' where business_id = '$BA'" > /dev/null
-[ "$(rd "${U}12" "$BA" "-> 'card' ->> 'words'")/$(rd "${U}12" "$BA" "-> 'card' ->> 'expires'")/$(rd "${U}12" "$BB" "-> 'card' ->> 'words'")" = "Visa ending 4242/12/2030/No card on file" ] \
-  && ok "the card: brand, last 4 and expiry; no card says so" || bad "card"
+[ "$(rd "${U}12" "$BA" "-> 'card' ->> 'words'")/$(rd "${U}12" "$BA" "-> 'card' ->> 'last4'")/$(rd "${U}12" "$BB" "-> 'card' ->> 'words'")" = "Visa ending 4242/4242/No card on file" ] \
+  && ok "the card: brand and last 4; no card says so" || bad "card"
+[ "$(as "${U}12" "select (public.zella_admin_business_billing('$BA') -> 'card' ?| array['exp_month', 'exp_year', 'expires', 'expired', 'expires_this_month'])::text" aal2)" = false ] \
+  && ok "the card's expiry is never returned, even when a row holds one (NN-9: brand and last 4 only)" || bad "card expiry returned $(rd "${U}12" "$BA" "-> 'card'")"
 [ "$(rd "${U}12" "$BA" "-> 'extras_open' ->> 'total'")/$(rd "${U}12" "$BA" "-> 'extras_closed' ->> 'total'")/$(as "${U}12" "select jsonb_array_length(public.zella_admin_business_billing('$BA', 2, 4) -> 'extras_closed' -> 'items')" aal2)" = "1/5/1" ] \
   && ok "extras split into open (1) and closed (5), paged (2 a page: the third page has 1)" || bad "extras $(rd "${U}12" "$BA" "-> 'extras_closed' ->> 'total'")"
 [ "$(as "${U}12" "select (public.zella_admin_business_billing('$BA') -> 'extras_open' -> 'items' @? '\$[*] ? (@.line_id == \"$LB\")')::text" aal2)" = false ] && ok "another business's extras never appear" || bad "cross extras"
+q "update public.billing_extra_lines set created_at = '2026-11-01 12:00Z' where business_id = '$BA'" > /dev/null   # five closed extras, one time
+XP=""; for o in 0 1 2 3 4; do XP="$XP,$(as "${U}12" "select public.zella_admin_business_billing('$BA', 1, $o) -> 'extras_closed' -> 'items' -> 0 ->> 'line_id'" aal2)"; done
+[ "$XP" = ",$(as "${U}12" "select string_agg(i ->> 'line_id', ',' order by n) from jsonb_array_elements(public.zella_admin_business_billing('$BA', 100, 0) -> 'extras_closed' -> 'items') with ordinality t(i, n)" aal2)" ] \
+  && [ "$(echo "$XP" | tr ',' '\n' | sed '/^$/d' | sort -u | wc -l)" = 5 ] && ok "extras with the same time page in one fixed order: every one once, none repeated" || bad "extras ties $XP"
 
-# ---- 2. the card expiry comes from Stripe's subscription (brand, last 4, month and year; never the number)
+# ---- 2. Stripe's subscription with an expanded card: nothing of the card beyond brand and last 4 is kept (NN-9)
 evt() { q "select public.zella_stripe_event_store(jsonb_build_object('id', '$1', 'type', 'customer.subscription.updated', 'livemode', false, 'created', extract(epoch from now())::bigint, 'data', jsonb_build_object('object', jsonb_build_object('id', 'sub_B', 'object', 'subscription'))), false)" > /dev/null
   q "update public.billing_events set next_attempt_at = now() where external_event_id = '$1'" > /dev/null
   q "select public.zella_stripe_apply_event((select id from public.billing_events where external_event_id = '$1'), \$j\$$2\$j\$::jsonb, false)"; }
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 [ "$(evt evt_c1 '{"id":"sub_B","object":"subscription","status":"active","livemode":false,"items":{"data":[{"id":"si_B","price":{"id":"price_B"}}]},"default_payment_method":{"id":"pm_1","card":{"brand":"mastercard","last4":"5454","exp_month":3,"exp_year":2027,"fingerprint":"fp_x"}}}')" = applied ] \
-  && [ "$(rd "${U}12" "$BB" "-> 'card' ->> 'words'")/$(rd "${U}12" "$BB" "-> 'card' ->> 'expires'")/$(q "select metadata::text like '%fp_x%' from public.subscriptions where business_id = '$BB'")" = "Mastercard ending 5454/03/2027/f" ] \
-  && ok "expiry kept from Stripe's payment method, nothing else of the card" || bad "expiry capture"
+  && [ "$(q "select metadata ?| array['card_exp_month', 'card_exp_year'] or metadata::text like '%fp_x%' from public.subscriptions where business_id = '$BB'")/$(as "${U}12" "select (public.zella_admin_business_billing('$BB') -> 'card' ?| array['exp_month', 'exp_year', 'expires'])::text" aal2)" = "f/false" ] \
+  && ok "an expanded card from Stripe: its expiry and fingerprint are never stored or returned" || bad "card stored $(q "select metadata from public.subscriptions where business_id = '$BB'")"
 
 # ---- 3. the next bill preview: behind payments_live (ARC-8), cached, bound to our customer and subscription
 q "update public.platform_settings set value = 'false' where key = 'payments_live'" > /dev/null
@@ -96,6 +104,10 @@ q "update public.platform_settings set value = 'true' where key = 'payments_live
 srv "select public.zella_billing_next_bill_store('$BA', '{\"customer\":\"cus_A\",\"subscription\":\"sub_A\",\"currency\":\"usd\",\"total\":112900,\"amount_due\":112900,\"lines\":{\"data\":[{\"description\":\"Apex plan\",\"amount\":109900}]}}')" > /dev/null
 [ "$(as "${U}12" "select public.zella_admin_billing_next_bill('$BA') ->> 'total_minor'" aal2)/$(as "${U}12" "select public.zella_admin_billing_next_bill_target('$BA') ->> 'preview'" aal2)" = "112900/ready" ] \
   && ok "stored with its time, read back; while fresh nothing is fetched again" || bad "cache"
+[ "$(as "${U}12" "select public.zella_admin_billing_next_bill('$BA') ->> 'lines_truncated'" aal2)" = false ] && ok "every line Stripe sent: not marked as partial" || bad "lines complete"
+srv "select public.zella_billing_next_bill_store('$BA', '{\"customer\":\"cus_A\",\"subscription\":\"sub_A\",\"currency\":\"usd\",\"total\":112900,\"amount_due\":112900,\"lines\":{\"has_more\":true,\"data\":[{\"description\":\"Apex plan\",\"amount\":109900}]}}')" > /dev/null
+[ "$(as "${U}12" "select concat_ws('/', p ->> 'lines_truncated', jsonb_array_length(p -> 'lines'), p ->> 'total_minor') from public.zella_admin_billing_next_bill('$BA') p" aal2)" = "true/1/112900" ] \
+  && ok "Stripe said more lines exist: the breakdown is marked partial, the total stays Stripe's" || bad "lines truncated $(as "${U}12" "select public.zella_admin_billing_next_bill('$BA')" aal2)"
 [ "$(as "${U}01" "select public.zella_admin_billing_next_bill('$BA')" aal2)" = NOT_ALLOWED ] && [ -n "$(as "${U}12" "select public.zella_billing_next_bill_store('$BA', '{}')" aal2 | grep -i 'permission denied')" ] \
   && ok "business members can't read it; nobody signed in can store one" || bad "preview who"
 
@@ -111,8 +123,13 @@ pays() { as "$1" "select public.zella_admin_billing_payments('$BA', null, 50, 0)
   && ok "each invoice carries Stripe's PDF and page and our own document" || bad "documents"
 [ "$(as "${U}12" "select public.zella_admin_document_link('$DOC', 'no')" aal2)" = REASON_REQUIRED ] && [ "$(as "${U}08" "select public.zella_admin_document_link('$DOC', 'Owner asked by phone')" aal2)" = NOT_ALLOWED ] \
   && ok "a fresh document link needs a billing reader and a reason" || bad "doc link who"
-[ "$(as "${U}12" "select public.zella_admin_document_link('$DOC', 'Owner asked by phone') ->> 'document_id'" aal2)/$(q "select count(*) from public.audit_logs where action = 'billing.document_link_made'")" = "$DOC/1" ] \
-  && ok "the link is made and audited" || bad "doc link"
+[ "$(as "${U}12" "select concat_ws('/', r ->> 'document_id', r ->> 'link_ready', coalesce(r ->> 'url', 'no url')) from public.zella_admin_document_link('$DOC', 'Owner asked by phone') r" aal2)/$(q "select count(*) from public.audit_logs where action = 'billing.document_link_made'")" = "$DOC/false/no url/1" ] \
+  && ok "with no link address set: no link is claimed (link_ready false, no url); the ask is audited" || bad "doc link unset"
+q "insert into public.platform_settings (key, value) values ('document_link_base_url', '\"https://app.example.test/documents\"') on conflict (key) do update set value = excluded.value" > /dev/null
+DL=$(as "${U}12" "select concat_ws('|', r ->> 'document_id', r ->> 'link_ready', r ->> 'url') from public.zella_admin_document_link('$DOC', 'Owner asked by phone') r" aal2)
+[ "$(echo "$DL" | cut -d'|' -f1-2)" = "$DOC|true" ] && [[ "$(echo "$DL" | cut -d'|' -f3)" == "https://app.example.test/documents?d=$DOC&t="?* ]] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'billing.document_link_made'")/$(q "select count(*) from public.business_document_links where document_id = '$DOC'")" = "2/1" ] \
+  && ok "with the link address set: link_ready, a signed url for this document, audited" || bad "doc link $DL"
 
 # ---- 5. disputes for one business, respond by on its clock
 [ "$(as "${U}12" "select jsonb_array_length(public.zella_admin_disputes('$BB'::uuid, 50))" aal2)/$(as "${U}12" "select public.zella_admin_disputes('$BA'::uuid, 50) -> 0 ->> 'respond_by_text'" aal2)" = "0/Dec 20, 2026 at 8:00 AM, Los Angeles time" ] \
@@ -129,6 +146,10 @@ TL=$(as "${U}12" "select string_agg(distinct i ->> 'by', ',') from jsonb_array_e
 [ "$(as "${U}12" "select (public.zella_admin_billing_timeline('$BA', 100, 0)::text ~ 'person[0-9]+@|${U}')::text" aal2)" = false ] && ok "no email or person id in the timeline" || bad "names"
 [ "$(as "${U}12" "select jsonb_array_length(public.zella_admin_billing_timeline('$BA', 2, 0) -> 'items')" aal2)/$(as "${U}12" "select (public.zella_admin_billing_timeline('$BA', 100, 0) ->> 'total')::int > 2" aal2)" = "2/t" ] \
   && ok "paged" || bad "timeline pages"
+TN=$(as "${U}12" "select public.zella_admin_billing_timeline('$BA', 100, 0) ->> 'total'" aal2); TP=""
+for o in $(seq 0 $((TN - 1))); do TP="$TP,$(as "${U}12" "select i ->> 'what' || ':' || (i ->> 'by') from jsonb_array_elements(public.zella_admin_billing_timeline('$BA', 1, $o) -> 'items') i" aal2)"; done
+[ "$TP" = ",$(as "${U}12" "select string_agg(i ->> 'what' || ':' || (i ->> 'by'), ',' order by n) from jsonb_array_elements(public.zella_admin_billing_timeline('$BA', 100, 0) -> 'items') with ordinality t(i, n)" aal2)" ] \
+  && ok "rows written at the same time page in one fixed order, one at a time ($TN rows)" || bad "timeline ties $TP"
 [ "$(as "${U}02" "select public.zella_admin_billing_timeline('$BA', 10, 0)" aal2)" = NOT_ALLOWED ] && ok "a business admin can't read it" || bad "timeline who"
 
 # ---- 7. the overview: packs, rollover with its cap, spend above the plan
@@ -150,10 +171,19 @@ ov() { as "$1" "select public.zella_billing_overview('$BA') $2" aal2; }
 # ---- 8. the card reminder: once a day, audited
 [ "$(as "${U}13" "select public.zella_admin_card_reminder('$BA', 'Card expires soon')" aal2)/$(as "${U}08" "select public.zella_admin_card_reminder('$BA')" aal2)/$(as "${U}01" "select public.zella_admin_card_reminder('$BA')" aal2)" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "only billing admins who can manage, and the owner or the partner, may send it" || bad "reminder who"
-[ "$(as "${U}12" "select concat_ws(',', r ->> 'sent', r ->> 'email') from public.zella_admin_card_reminder('$BA', 'Card expires soon') r" aal2)/$(q "select count(*) from public.billing_email_intents where code = 'B2' and business_id = '$BA'")" = "true,B2/1" ] \
-  && [ "$(q "select count(*) from public.audit_logs where action = 'billing.card_reminder_sent'")" = 1 ] && ok "a billing admin sends the existing card email (B2) once; audited" || bad "reminder"
-[ "$(as "${U}10" "select concat_ws(',', r ->> 'sent', r ->> 'last_sent_at' is not null) from public.zella_admin_card_reminder('$BA') r" aal2)/$(q "select count(*) from public.billing_email_intents where code = 'B2' and business_id = '$BA'")" = "false,t/1" ] \
-  && ok "again the same day (even by the partner): nothing sent, it says when the last one went" || bad "reminder twice"
+[ "$(as "${U}12" "select concat_ws(',', r ->> 'queued', r ->> 'email', r ? 'sent') from public.zella_admin_card_reminder('$BA', 'Card expires soon') r" aal2)/$(q "select count(*) from public.billing_email_intents where code = 'B2' and business_id = '$BA'")" = "true,B2,f/1" ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'billing.card_reminder_queued'")/$(q "select count(*) from public.audit_logs where action = 'billing.card_reminder_sent'")" = 1/0 ] \
+  && ok "a billing admin queues the existing card email (B2) once; audited as queued, never as sent (NN-11)" || bad "reminder"
+[ "$(as "${U}10" "select concat_ws(',', r ->> 'queued', r ->> 'last_queued_at' is not null) from public.zella_admin_card_reminder('$BA') r" aal2)/$(q "select count(*) from public.billing_email_intents where code = 'B2' and business_id = '$BA'")" = "false,t/1" ] \
+  && ok "again the same day (even by the partner): nothing queued, it says when the last one was queued" || bad "reminder twice"
+q "update public.billing_email_intents set status = 'held', error = 'test: the outbox held it' where code = 'B2' and business_id = '$BA'" > /dev/null
+[ "$(as "${U}12" "select r ->> 'queued' from public.zella_admin_card_reminder('$BA', 'The first one was held') r" aal2)/$(q "select string_agg(status, ',' order by created_at) from public.billing_email_intents where code = 'B2' and business_id = '$BA'")" = "true/held,pending" ] \
+  && [ "$(as "${U}12" "select r ->> 'queued' from public.zella_admin_card_reminder('$BA') r" aal2)" = false ] \
+  && ok "a reminder the outbox held does not count: a further one is queued that day, then no more" || bad "reminder after held $(q "select string_agg(status || ' ' || dedupe_key, ',') from public.billing_email_intents where code = 'B2' and business_id = '$BA'")"
+q "update public.platform_admins set is_active = false where user_id = '${U}12'" > /dev/null
+[ "$(as "${U}10" "select string_agg(distinct i ->> 'by', ',') from jsonb_array_elements(public.zella_admin_billing_timeline('$BA', 100, 0) -> 'items') i where i ->> 'what' = 'billing.card_reminder_queued'" aal2)" = "Billing Admin" ] \
+  && ok "after the billing admin leaves, their reminders still say the role recorded at the time" || bad "recorded role"
+q "update public.platform_admins set is_active = true where user_id = '${U}12'" > /dev/null
 [ "$(as "${U}07" "select public.zella_admin_card_reminder('$BN')" aal2)" = NO_SUBSCRIPTION ] && ok "a business with no subscription has no card to remind about" || bad "reminder new"
 
 # ---- 9. cost and margin: the owner and the partner only (O3)
@@ -165,10 +195,14 @@ C=$(as "${U}07" "select concat_ws('/', c -> 'periods' -> 0 ->> 'cost_minor', c -
 [ "$C" = "160/1000/840/false/email" ] && ok "cost from the usage ledger (30 minutes at 5 cents, 10 texts at 1 cent), margin after what was paid; a missing cost is named" || bad "costs $C"
 [ "$(as "${U}10" "select public.zella_owner_billing_costs('$BA', 6) ->> 'business_id'" aal2)/$(as "${U}12" "select public.zella_owner_billing_costs('$BA', 6)" aal2)/$(as "${U}01" "select public.zella_owner_billing_costs('$BA', 6)" aal2)" = "$BA/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "the partner reads it; a billing admin and the business owner can't" || bad "costs who"
-# ---- 10. with the read only stage applied (sql/zella_billing_read_only.sql from claude/business-manage-backend, read
-# with git show, never merged): payment failed until day 3, read only from then (BIL-6)
+# ---- 10. with the read only stage applied: payment failed until day 3, read only from then (BIL-6). The stage file is
+# sql/zella_billing_read_only.sql from claude/business-manage-backend (commit ed54cc14), never merged here. The fixture
+# is pinned by its git blob id, so a later tip of that branch can never change what this suite applies. Prerequisite:
+# that blob in the local object store (fetched once from that branch if missing). Everything above runs without it.
+RO_BLOB=5982a833ce639e48fd062e974bbece5da27374e7
 RO="$(mktemp -d)/zella_billing_read_only.sql"
-if git -C "$REPO" show origin/claude/business-manage-backend:sql/zella_billing_read_only.sql > "$RO" 2>/dev/null; then
+git -C "$REPO" cat-file -e "$RO_BLOB" 2>/dev/null || git -C "$REPO" fetch -q origin claude/business-manage-backend 2>/dev/null
+if git -C "$REPO" cat-file blob "$RO_BLOB" > "$RO" 2>/dev/null; then
   "${P[@]}" -f "$RO" > /dev/null 2>&1 && ok "the read only stage applies on top" || bad "read only file: $("${P[@]}" -f "$RO" 2>&1 | grep -m1 ERROR)"
   q "update public.subscriptions set status = 'past_due' where business_id = '$BA'; update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BA'" > /dev/null
   [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "payment_failed/true" ] && ok "2 days unpaid: payment failed, read only on its date" || bad "ro day 2 $(rd "${U}12" "$BA" "-> 'standing'")"
@@ -176,6 +210,16 @@ if git -C "$REPO" show origin/claude/business-manage-backend:sql/zella_billing_r
   [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_on'")" = "read_only/$(q "select to_json(public.zella_billing_read_only_at('$BA')) #>> '{}'")" ] \
     && ok "4 days unpaid: Read only, with the date it began" || bad "ro day 4 $(rd "${U}12" "$BA" "-> 'standing'")"
   q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
-else bad "could not read sql/zella_billing_read_only.sql from origin/claude/business-manage-backend"; fi
+else bad "prerequisite missing: the pinned read only stage file (git blob $RO_BLOB from claude/business-manage-backend)"; fi
 [ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
+# ---- 11. the other starting version of zella_billing_overview (after sql/zella_pack_90_days.sql): applies, applies
+# again, rolls back exactly and twice, applies again (DB-2, DB-4)
+md() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }
+q "delete from public.billing_next_bill_previews" > /dev/null
+rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ff47ecb6c23b6bd7b82f0009096b34 ] && ok "rolled back to the first starting version of the overview" || bad "rollback to A: $(rollback_err $M)"
+for f in zella_rollover_minutes_cap zella_pack_90_days; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+[ "$(md 'public.zella_billing_overview(uuid)')" = 60ace1d47f5cf0701d64447deef81b87 ] && ok "the overview is now the second starting version" || bad "version B $(md 'public.zella_billing_overview(uuid)')"
+apply_cycle $M
+[ "$(md 'public.zella_billing_overview_v1(uuid)')/$(ov "${U}01" "-> 'rollover' ? 'cap'")" = "dc9219c92f0ca789f53315f0b3733035/t" ] && ok "from the second version: renamed with its own md5, and the wrapper reads through it" || bad "version B renamed"
+rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ace1d47f5cf0701d64447deef81b87 ] && ok "rolled back: the second version is restored exactly" || bad "rollback to B: $(rollback_err $M)"
 loc_done

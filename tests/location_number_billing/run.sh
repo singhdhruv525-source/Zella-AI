@@ -147,6 +147,8 @@ LB=$(line "$L1" location_id)
 [ "$(evt evt_r1 invoice.paid "$(inv in_RA1 paid subscription_cycle 113800 113800 A price_A:109900 price_XLA:3900:1)")" = applied ] && [ "$(intents C3 in_RA1)" = 1 ] \
   && ok "a monthly bill with the plan and the Extra location line is ours; its receipt email is queued" || bad "renewal: $(q "select error from public.billing_events where external_event_id = 'evt_r1'")"
 [ "$(evt evt_r2 invoice.paid "$(inv in_RA2 paid subscription_cycle 117700 117700 A price_A:109900 price_XLA:7800:2)")" = quarantined ] && ok "a bill for 2 Extra locations when 1 was sold: quarantined" || bad "overbill"
+[ "$(evt evt_r2b invoice.paid "$(inv in_RA2b paid subscription_cycle 117700 117700 A price_A:109900 price_XLA:3900:1 price_XLA:3900:1)")" = quarantined ] \
+  && ok "the same: 2 lines of 1 Extra location each, when 1 was sold, quarantined (units added up across the bill)" || bad "split overbill"
 
 # ---- 7. paused still bills (AA18); closing ends it at the period end, no refund (LO5)
 q "update public.locations set status = 'active', went_live_at = now() where id = '$LB'" > /dev/null
@@ -207,17 +209,65 @@ sent "$BA" sub_A '{"latest_invoice":"in_NA2"}' > /dev/null
 q "update public.billing_outbox set updated_at = now() - interval '1 minute' where kind = 'extra_update' and local_id = '$N2'" > /dev/null
 [ "$(evt evt_p1 customer.subscription.pending_update_expired '{"id":"sub_A","object":"subscription","status":"active","livemode":false}')" = applied ] \
   && [ "$(line "$N2" "status || ',' || failure_code")" = "payment_failed,PAYMENT_NOT_COMPLETED" ] && ok "Stripe dropped the unpaid update: PAYMENT_NOT_COMPLETED, nothing added" || bad "expired update $(line "$N2" "status || ',' || failure_code")"
-q "update public.billing_extra_lines set pay_by = now() - interval '1 minute' where id = '$N2'" > /dev/null
+# 03:00 UTC yesterday: still the day before on Acme's clock (Los Angeles), so a UTC date would show
+q "update public.billing_extra_lines set pay_by = date_trunc('day', now() at time zone 'UTC') at time zone 'UTC' - interval '21 hours' where id = '$N2'" > /dev/null
+PAYBY=$(q "select to_char(pay_by at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') from public.billing_extra_lines where id = '$N2'")
 q "select public.zella_extra_line_expire_due()" > /dev/null; q "select public.zella_extra_line_expire_due()" > /dev/null
 [ "$(line "$N2" "status || ',' || failure_code")" = "cancelling,NOT_PAID" ] && [ "$(q "select count(*) from public.billing_outbox where idempotency_key = 'extra_void:$N2'")" = 1 ] \
   && ok "never paid in 7 days: cancelled as NOT_PAID, Stripe's incomplete invoice voided" || bad "not paid $(line "$N2" "status || ',' || failure_code")"
-[ "$(intents E13 "$N2")" = 1 ] && fact E13 date | grep -qE '^[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}$' && ok "Nothing was added: emailed once, with the date on the business's clock" || bad "E13 $(intents E13 "$N2") $(fact E13 date)"
+[ "$(intents E13 "$N2")" = 1 ] && [ "$(fact E13 date "$N2")" = "$PAYBY" ] && ok "Nothing was added: emailed once, with the date on the business's clock ($PAYBY)" || bad "E13 $(intents E13 "$N2") $(fact E13 date "$N2") expected $PAYBY"
 [ "$(evt evt_l1 invoice.paid "$(inv in_NA2 paid subscription_update 1000 1000 A price_XNA:1000:1:si_XNA)")" = applied ] \
   && [ "$(line "$N2" "status || ',' || failure_code")" = "cancelled,LATE_PAYMENT_REFUNDED" ] && ok "a payment that arrives late is never added" || bad "late $(q "select error from public.billing_events where external_event_id = 'evt_l1'")"
 [ "$(q "select (body ->> 'amount') || ',' || (body ->> 'payment_intent') from public.billing_outbox where kind = 'refund'")" = "1000,pi_in_NA2" ] \
   && [ "$(q "select kind || ',' || status from public.billing_refunds")" = "error,sending" ] && ok "it is refunded automatically through the refund flow" || bad "refund"
 [ "$(q "select body #>> '{items,0,id}' from public.billing_outbox where kind = 'extra_revert'")" = si_XNA ] \
   && [ "$(q "select count(*) from public.platform_alerts where kind = 'billing_extra_late_payment'")" = 1 ] && ok "Stripe's item is put back and a person is alerted" || bad "revert or alert"
+
+# ---- 10b. a card refused on the update itself (no invoice): a fresh amount, not a dead end
+# the worker's answer to this business's next command of one kind (other commands may be waiting)
+sentk() { # business kind stripe_id [extra response json]
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  [ -n "$id" ] || { echo none; return; }
+  id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')"); [ -n "$id" ] || { echo none; return; }
+  q "select public.zella_billing_outbox_result('$id', true, '$3', (select jsonb_build_object('id', '$3', 'livemode', false) || coalesce(body, '{}') - 'metadata' || '${4:-{\}}'::jsonb from public.billing_outbox where id = '$id'), null, false, false, (select attempts from public.billing_outbox where id = '$id'))"
+}
+refusedk() { # business kind error json
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')")
+  q "select public.zella_billing_outbox_result('$id', false, null, '$3', 'refused', false, false, (select attempts from public.billing_outbox where id = '$id'))"
+}
+N3=$(as "${U}01" "select public.zella_extra_number_request('$BA', '$MAIN', 'A third line') ->> 'line_id'")
+as "${U}07" "select public.zella_extra_line_decide('$N3', true, 'Owner approves')" aal2 > /dev/null
+sentk "$BA" extra_preview upcoming_N3 '{"total":1000}' > /dev/null
+as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N3')" aal2 > /dev/null
+refusedk "$BA" extra_update '{"error":{"type":"card_error","decline_code":"card_declined"}}' > /dev/null
+own3() { as "${U}01" "select x ->> '$1' from jsonb_array_elements(public.zella_owner_extra_lines('$BA') -> 'items') x where x ->> 'line_id' = '$N3'" aal2; }
+[ "$(line "$N3" "status || ',' || failure_code || ',' || coalesce(stripe_invoice_id, '-')")" = "payment_failed,PAYMENT_FAILED,-" ] && [ "$(own3 can_retry)/$(own3 can_refresh)" = "false/true" ] \
+  && [ "$(as "${U}01" "select public.zella_owner_extra_line_refresh('$BA', '$N3') ->> 'status'" aal2)" = preparing ] \
+  && ok "a card refused on the update with no invoice: the owner can ask for a fresh amount" || bad "no invoice refusal: $(line "$N3" "status || ',' || failure_code") $(own3 can_refresh)"
+as "${U}01" "select public.zella_owner_extra_line_cancel('$BA', '$N3')" aal2 > /dev/null
+
+# ---- 10c. the owner's list always shows the lines that still bill, however long the history (isolated fixture rows)
+SUB=$(q "select id from public.subscriptions where business_id = '$BA'")
+xline() { q "insert into public.billing_extra_lines (business_id, kind, location_id, subscription_id, catalog_version, price_cents, status, reason, requested_by, requested_as,
+             stripe_price, stripe_item, activated_at) values ('$BA', 'extra_phone_number', '$MAIN', '$SUB', 'v-test', 1500, '$1', 'Test fixture line', '${U}01', 'business_owner',
+             'price_XNA', 'si_XNA', now()) returning id" | head -1; }
+XA=$(xline active); XB=$(xline active)
+q "insert into public.billing_extra_lines (business_id, kind, location_id, catalog_version, price_cents, status, reason, requested_by, requested_as, created_at)
+   select '$BA', 'extra_phone_number', '$MAIN', 'v-test', 1500, 'cancelled', 'Old history', '${U}01', 'business_owner', now() + interval '1 hour' from generate_series(1, 51)" > /dev/null
+[ "$(as "${U}01" "select (public.zella_owner_extra_lines('$BA') -> 'items') @> '[{\"line_id\":\"$XA\"},{\"line_id\":\"$XB\"}]'" aal2)" = t ] \
+  && ok "51 newer cancelled lines never hide a line that still bills" || bad "active line hidden by history"
+
+# ---- 10d. two releases of the same Price at the same time: Stripe's quantity ends at what is really active
+"${P[@]}" -c "begin; select public.zella_extra_line_end('$XA', 'First release'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
+sleep 0.7
+"${P[@]}" -c "select public.zella_extra_line_end('$XB', 'Second release')" > /dev/null 2>&1
+wait
+[ "$(q "select string_agg(coalesce(body #>> '{items,0,quantity}', 'deleted:' || (body #>> '{items,0,deleted}')), ',' order by created_at) from public.billing_outbox where kind = 'extra_end' and local_id in ('$XA', '$XB')")" = "1,deleted:true" ] \
+  && ok "two releases at once: the second counts the first, the item is removed (never a unit left billing)" \
+  || bad "concurrent release: $(q "select string_agg(coalesce(body #>> '{items,0,quantity}', 'deleted'), ',' order by created_at) from public.billing_outbox where kind = 'extra_end' and local_id in ('$XA', '$XB')")"
+q "update public.billing_outbox set status = 'cancelled' where kind = 'extra_end' and local_id in ('$XA', '$XB') and status = 'pending';
+   update public.billing_extra_lines set status = 'ended', closed_at = now() where id in ('$XA', '$XB')" > /dev/null
 
 # ---- 11. the Custom price ($20 a location), and a later monthly bill that fails follows the account's grace policy
 plan "$BA" custom 3 > /dev/null
