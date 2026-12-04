@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
   standingView, attentionView, billView, nextBillView, usageView, invoiceRow, extraRow, timelineRow, reminderText, costRows,
   SECTION_ERROR, PAYMENT_FILTERS, packRows, rolloverText, spendView, autoReloadText,
-  planInfoView, extrasPaging,
+  planInfoView, extrasPaging, extrasPageArgs,
 } from "../src/business/billingTab.js";
 
 const Z = "America/New_York";
@@ -203,4 +203,12 @@ test("extras paging: open and closed each offer more when the server has more (r
   const b = { extras_open: { total: 25, items: Array(20).fill({}) }, extras_closed: { total: 3, items: Array(3).fill({}) } };
   assert.deepEqual(extrasPaging(b), { open: { shown: 20, total: 25, more: true }, closed: { shown: 3, total: 3, more: false } });
   assert.deepEqual(extrasPaging({}), { open: { shown: 0, total: 0, more: false }, closed: { shown: 0, total: 0, more: false } });
+});
+
+test("extras pages beyond the first: each list asks for its next page by offset and counts what it added (SCL-1, review of #188)", () => {
+  const b = { extras_open: { total: 106, items: Array(20).fill({}) }, extras_closed: { total: 2, items: Array(2).fill({}) } };
+  assert.deepEqual(extrasPageArgs("b1", "open", b, { open: Array(80).fill({}) }), { p_business_id: "b1", p_limit: 100, p_offset: 100 });
+  assert.deepEqual(extrasPaging(b, { open: Array(80).fill({}) }).open, { shown: 100, total: 106, more: true });
+  assert.deepEqual(extrasPaging(b, { open: Array(86).fill({}) }).open, { shown: 106, total: 106, more: false });
+  assert.deepEqual(extrasPageArgs("b1", "closed", b, {}), { p_business_id: "b1", p_limit: 100, p_offset: 2 });
 });
