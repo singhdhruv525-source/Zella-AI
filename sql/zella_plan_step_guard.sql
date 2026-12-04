@@ -28,6 +28,14 @@
 --        acknowledgement custom_below_minimum) or refuses CUSTOM_REASON_REQUIRED. The reason is kept on the request
 --        (acknowledged_warnings), in its audit record (below_minimum_reason), on the approved plan version, in the
 --        approvers' list (detail.below_minimum_reason) and in the plan step's read.
+--        The minimum is the BUSINESS'S real size, never the allowances typed (owner, 4 Dec 2026): a Custom request must
+--        state business_users (1 to 100,000), business_locations (1 to 10,000) and business_minutes_per_month (0 to
+--        10,000,000), whole numbers (INVALID_PLAN otherwise). Users and locations count as the greater of the stated
+--        figure and what the business has today (zella_business_actuals: active members; active locations once
+--        sql/zella_locations.sql is applied), set by the server only (a caller's business_actuals is ignored;
+--        zella_plan_evaluate takes an optional business_id). The size and the actuals are kept with the request's
+--        values, so the audit record, the approvers' list and custom_request show them.
+--      - A Custom plan can have a plan-fee discount, approved like every discount (owner, 4 Dec 2026; nothing refuses it).
 --      - Who approves Custom prices, discounts and trials: one rule, zella_can_approve (a Zella Voice owner, or the
 --        admin the owner granted approvals.decide). sql/zella_platform_approvers.sql (the partner) is built, not
 --        applied; when it is, zella_can_approve should ask it, so all three follow at once (ARC-7).
@@ -64,16 +72,16 @@ do $$
 declare s text;
   -- [the version this file was written against, this file's version]
   changed constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "135d9911489d01ed9e5da3641ef2a782"],
-    "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "3c0bd9206ad9d1dc16eeaef82cb01a16"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "3e6196de5be504c24d1b7cc1d03cc499"],
-    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f2e38d987661cf7867a22053b01d6350"],
+    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "c5e530efda56ea86b825fa93250e55dc"],
+    "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "95a74d5aea6bc9c0e36a511cd0388fed"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "2b19b32b348f84565d7883e55ba891a0"],
+    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "378c528d1449a58dc6e4b9249d712835"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "e7888533b7380a9b31807a7354002c2b"],
     "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
   }';
-  owned constant jsonb := '{"public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54"}';
+  owned constant jsonb := '{"public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.custom_plan_requests') is null
      or to_regclass('public.billing_discount_policy') is null or to_regprocedure('public.zella_admin_pricing_publish(text,text,timestamp with time zone,text,text)') is null then
@@ -116,20 +124,52 @@ select pg_temp.zella_plan_step_swap('public.zella_discount_approval_request(uuid
 -- 2. Custom below the minimum: a caution the save turns into a required reason
 -- ---------------------------------------------------------------------------------------------------------------
 select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate_internal(jsonb)', '4471415fa820f2989957f50521a6d2f5',
+  $o$v_unit numeric;$o$,
+  $n$v_unit numeric; v_size jsonb;   /* zella_plan_step_guard */$n$);
+select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate_internal(jsonb)', '4471415fa820f2989957f50521a6d2f5',
 $o$  if (v ->> 'minutes')::numeric > (s ->> 'max_minutes_warning')::numeric then
-$o$, $n$  -- zella_plan_step_guard (owner, 4 Dec 2026): Custom below the minimum, (users AND locations) OR minutes, needs a
-  -- written reason; a minimum missing from the price list counts as not met (fails closed)
+$o$, $n$  -- zella_plan_step_guard (owner, 4 Dec 2026): Custom below the minimum, (users AND locations) OR minutes a month, needs
+  -- a written reason. The minimum is the BUSINESS'S size, never the allowances typed: the greater of the users and
+  -- locations stated and what the business has today (business_actuals, set by the server only), and the minutes a
+  -- month stated. A minimum missing from the price list counts as not met (fails closed)
   if v ->> 'tier' = 'custom' then
     select jsonb_object_agg(limit_key, value) into lim from public.pricing_plan_limits
      where catalog_version = cv and plan_code = pp.plan_code and limit_key in ('eligibility_min_users', 'eligibility_min_locations', 'eligibility_min_minutes');
-    if not coalesce(((v ->> 'team_seats')::bigint >= (lim ->> 'eligibility_min_users')::bigint
-                     and (v ->> 'locations')::bigint >= (lim ->> 'eligibility_min_locations')::bigint)
-                    or (v ->> 'minutes')::bigint >= (lim ->> 'eligibility_min_minutes')::bigint, false) then
-      w := w || jsonb_build_object('code', 'custom_below_minimum', 'level', 'caution', 'minimum', jsonb_build_object(
+    v_size := jsonb_build_object(
+      'users', greatest((v ->> 'business_users')::bigint, (v #>> '{business_actuals,users}')::bigint),
+      'locations', greatest((v ->> 'business_locations')::bigint, (v #>> '{business_actuals,locations}')::bigint),
+      'minutes_per_month', (v ->> 'business_minutes_per_month')::bigint);
+    if not coalesce(((v_size ->> 'users')::bigint >= (lim ->> 'eligibility_min_users')::bigint
+                     and (v_size ->> 'locations')::bigint >= (lim ->> 'eligibility_min_locations')::bigint)
+                    or (v_size ->> 'minutes_per_month')::bigint >= (lim ->> 'eligibility_min_minutes')::bigint, false) then
+      w := w || jsonb_build_object('code', 'custom_below_minimum', 'level', 'caution', 'business_size', v_size, 'minimum', jsonb_build_object(
         'min_users', lim -> 'eligibility_min_users', 'min_locations', lim -> 'eligibility_min_locations', 'min_minutes', lim -> 'eligibility_min_minutes'));
     end if;
   end if;
   if (v ->> 'minutes')::numeric > (s ->> 'max_minutes_warning')::numeric then
+$n$);
+select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate_internal(jsonb)', '4471415fa820f2989957f50521a6d2f5',
+$o$  if cardinality(e) > 0 then
+$o$, $n$  -- zella_plan_step_guard (owner, 4 Dec 2026): a Custom request states the business's size: users and locations it has
+  -- (1 to 100,000 and 1 to 10,000) and the minutes a month it expects (0 to 10,000,000), whole numbers, all required
+  if p_values ->> 'tier' = 'custom' then
+    foreach k in array array['business_users', 'business_locations', 'business_minutes_per_month'] loop
+      if coalesce(jsonb_typeof(p_values -> k), '') <> 'number' or coalesce(p_values ->> k, '') !~ '^[0-9]{1,8}$'
+         or (p_values ->> k)::bigint not between ('{"business_users": [1, 100000], "business_locations": [1, 10000], "business_minutes_per_month": [0, 10000000]}'::jsonb -> k ->> 0)::bigint
+                                            and ('{"business_users": [1, 100000], "business_locations": [1, 10000], "business_minutes_per_month": [0, 10000000]}'::jsonb -> k ->> 1)::bigint then
+        e := e || k;
+      else
+        v := v || jsonb_build_object(k, (p_values ->> k)::bigint);
+      end if;
+    end loop;
+    -- what the business has today, only as the server set it (callers strip anything else)
+    if jsonb_typeof(p_values -> 'business_actuals') = 'object' then
+      v := v || jsonb_build_object('business_actuals', jsonb_build_object(
+        'users', case when jsonb_typeof(p_values #> '{business_actuals,users}') = 'number' then p_values #> '{business_actuals,users}' end,
+        'locations', case when jsonb_typeof(p_values #> '{business_actuals,locations}') = 'number' then p_values #> '{business_actuals,locations}' end));
+    end if;
+  end if;
+  if cardinality(e) > 0 then
 $n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -138,6 +178,14 @@ $n$);
 select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate(jsonb)', '5600b52b78fae899728f2b7ec97b22d8',
   $o$  if auth.uid() is null or public.zella_is_zella_owner() then$o$,
   $n$  if auth.uid() is null or public.zella_can_approve() /* zella_plan_step_guard: costs for approvers only */ then$n$);
+select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate(jsonb)', '5600b52b78fae899728f2b7ec97b22d8',
+  $o$  r := public.zella_plan_evaluate_internal(p_values);$o$,
+  $n$  -- zella_plan_step_guard: the business's real size comes from the server only; business_id (optional) names it
+  p_values := p_values - 'business_actuals';
+  if coalesce(p_values ->> 'business_id', '') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then
+    p_values := p_values || jsonb_build_object('business_actuals', public.zella_business_actuals((p_values ->> 'business_id')::uuid));
+  end if;
+  r := public.zella_plan_evaluate_internal(p_values - 'business_id');$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 'e1fc20f4c526a7c089919d8db004019b',
   $o$v_owner boolean := public.zella_is_zella_owner();$o$,
   $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: costs for approvers only */$n$);
@@ -163,6 +211,8 @@ $o$, $n$  prev := null; cr := null;
   if exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then
     raise exception 'STRIPE_PLAN_MANAGED';
   end if;
+  -- zella_plan_step_guard (owner, 4 Dec 2026): the business's real size is the server's, never the caller's
+  p_values := (p_values - 'business_actuals' - 'business_id') || jsonb_build_object('business_actuals', public.zella_business_actuals(p_business_id));
   -- zella_plan_step_guard (owner, 4 Dec 2026): no plan includes a trial; only an approver turns one on (one already on
   -- in the plan in force may be kept)
   if coalesce(p_values ->> 'trial_enabled', '') = 'true' and not v_owner
@@ -196,6 +246,21 @@ $n$);
 -- ---------------------------------------------------------------------------------------------------------------
 -- 6. The plan step's read
 -- ---------------------------------------------------------------------------------------------------------------
+-- what a business has today, for the Custom minimum (owner, 4 Dec 2026): active members, and active locations once
+-- sql/zella_locations.sql is applied (null before: the stated figure then counts alone). Server only.
+create or replace function public.zella_business_actuals(p_business_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare n_users bigint; n_loc bigint;
+begin
+  select count(*) into n_users from public.business_members where business_id = p_business_id and status = 'active';
+  if to_regclass('public.locations') is not null then
+    execute 'select count(*) from public.locations where business_id = $1 and status = ''active''' into n_loc using p_business_id;
+  end if;
+  return jsonb_build_object('users', n_users, 'locations', n_loc);
+end $$;
+revoke all on function public.zella_business_actuals(uuid) from public, anon, authenticated;
+grant execute on function public.zella_business_actuals(uuid) to service_role;
+
 -- the choices on the current price list, priced by the evaluator the save uses (ARC-7). Server only: read through
 -- zella_admin_plan_get. Holds no cost.
 create or replace function public.zella_plan_step_options() returns jsonb
@@ -242,6 +307,7 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee7
       when exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then 'stripe_managed' end,
     'can_set_trial', v_owner and public.zella_admin_can('billing.manage'),
     'options', public.zella_plan_step_options(),
+    'business_actuals', public.zella_business_actuals(p_business_id),
     'custom_request', (select jsonb_build_object('id', c.id, 'status', c.status, 'requested_at', c.requested_at, 'decided_at', c.decided_at,
         'note', c.note, 'values', c.plan_values - 'contact_limits' - 'estimate',
         'below_minimum_reason', (select a ->> 'reason' from jsonb_array_elements(c.acknowledged_warnings) a where a ->> 'code' = 'custom_below_minimum' limit 1))
@@ -254,14 +320,15 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee7
 do $$
 declare s text;
   made constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": "135d9911489d01ed9e5da3641ef2a782",
-    "public.zella_plan_evaluate(jsonb)": "3c0bd9206ad9d1dc16eeaef82cb01a16",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "3e6196de5be504c24d1b7cc1d03cc499",
-    "public.zella_admin_plan_get(uuid)": "f2e38d987661cf7867a22053b01d6350",
+    "public.zella_plan_evaluate_internal(jsonb)": "c5e530efda56ea86b825fa93250e55dc",
+    "public.zella_plan_evaluate(jsonb)": "95a74d5aea6bc9c0e36a511cd0388fed",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "2b19b32b348f84565d7883e55ba891a0",
+    "public.zella_admin_plan_get(uuid)": "378c528d1449a58dc6e4b9249d712835",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "37cd83179a54cc9c9a64df765e903727",
     "public.zella_admin_approvals_page(jsonb)": "e7888533b7380a9b31807a7354002c2b",
     "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
     "public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54",
+    "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d"
   }';
 begin
