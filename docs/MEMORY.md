@@ -702,7 +702,7 @@ most often needed:
      (`docs/admin/MANAGE_BACKEND.md`, deploy order). Documented only; nothing was run against production.
 - **PR #169 third review (owner, 4 Dec 2026):** a business paying through Stripe gets new plan versions through Stripe
   (option 1: owner only, the Stripe Price first, a dry run while payments are off, saved as a draft for Change plan);
-  a number move names the owner the page showed (STALE otherwise); a provider-key report is believed for 24 hours; each
+  the owner's typed reason counts as the acknowledgement of every price review warning in that action (owner, 4 Dec 2026); a number move names the owner the page showed (STALE otherwise); a provider-key report is believed for 24 hours; each
   invitation send holds a 2 minute claim; the invitation pause gives each business its counters back. Built on
   `claude/business-manage-ui`, not applied.
 

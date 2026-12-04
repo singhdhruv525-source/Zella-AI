@@ -6,7 +6,8 @@
 --     builds the new version from the version in effect (the one Stripe bills), with only price_cents, minutes, texts,
 --     emails, team_seats, phone_numbers and locations changed (anything else INVALID_INPUT; the billing interval
 --     can't change here), checked by zella_plan_evaluate (INVALID_PLAN), at another price (SAME_PRICE: Change plan
---     needs one). Each warning is recorded with the owner's reason as its acknowledgement. One request per key: the same
+--     needs one). Each warning is recorded with the owner's reason as its acknowledgement (owner decision of 4 Dec 2026:
+--     the typed reason acknowledges every price review warning). One request per key: the same
 --     key and values answer again (repeated), other values KEY_REUSED.
 --     Payments off (zella_payments_live false): a dry run, audited billing.plan_version_stripe_dry_run; nothing is
 --     sent to Stripe and nothing is saved (NN-3, ARC-8).
