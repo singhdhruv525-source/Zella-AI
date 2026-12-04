@@ -73,7 +73,7 @@ flowchart LR
 - `BIZ-6` **We are not a law firm, clinic or bank.** We never give legal, medical or financial advice, and never claim regulatory compliance we haven't been certified for.
 - `BIZ-7` **Prices, plans, discounts and contracts are set only by the owner.** No agent invents a price, plan, trial length or promise.
 - `BIZ-8` **Launch scope (§22, §23).** United States only at launch; the platform stays multi-country ready, but no other country's calling or messaging is enabled until its rules are reviewed. Lower-risk industries launch first; regulated industries (healthcare, dental, legal, financial services, insurance, childcare) launch only after legal review, with their stricter settings.
-- `BIZ-9` **Onboarding (§10.3).** Businesses are created by the Zella Voice team in the platform admin for now. Self-service signup is a later phase. No demo or sample data is ever loaded into production.
+- `BIZ-9` **Onboarding (§10.3).** A business starts in one of two ways: created by the Zella Voice team in the platform admin, or by **self sign-up** in the Zella Voice app or on the website (owner, 4 Dec 2026). Either way, nothing goes live, calls, texts or emails anyone, or buys a number until the owner's identity is verified, a plan is chosen, payment is confirmed (while payments are live) and every go live check passes (`SUP-4`). Regulated industries are created by the team until their legal review (`BIZ-8`). No demo or sample data is ever loaded into production.
 
 ---
 
@@ -618,7 +618,7 @@ stateDiagram-v2
 - `UX-21` Every screen works at **360 px** and **1280 px+** with no sideways page scroll; tables scroll inside themselves.
 - `UX-22` **Performance budget** on a mid-range phone over 4G: largest content in under 2.5 s, interaction response under 200 ms, layout shift under 0.1. Customer-facing link pages ship without the admin code.
 - `UX-23` Lists over 50 rows paginate or virtualise.
-- `UX-24` **Owners on the move (§40).** The CRM installs to the phone's home screen and sends push notifications for urgent items, with SMS and email as fallback. A push notification's payload carries no personal data, only a title and a link to the item; the browser's push service still sees its timing and size (§39). The phone layout puts Today, Callbacks, Inbox and Calendar first; every urgent notification opens the exact item.
+- `UX-24` **Owners on the move (§40).** Owners and their team use the **Zella Voice app** from the App Store and Google Play (owner, 4 Dec 2026), on the same backend as the web CRM, which stays available and installable. Urgent items come as push notifications, with SMS and email as fallback. A push notification's payload carries no personal data, only a title and a link to the item; the push service still sees its timing and size (§39). The phone layout puts Today, Callbacks, Inbox and Calendar first; every urgent notification opens the exact item. The app decides nothing: every rule is a database function, exactly as for the web.
 
 ---
 
@@ -655,7 +655,7 @@ flowchart LR
 - `BIL-5` **Limits are humane:** warn at 80% and 100% of a limit; never cut off a live call mid-sentence; the owner chooses what happens at the limit.
 - `BIL-6` **Payment failure follows a published grace policy**: warnings, then read-only, then suspension. Data is never deleted for non-payment inside the grace and export window.
 - `BIL-7` **Money amounts are integers in minor units with currency**, displayed in the business's locale.
-- `BIL-8` **Plans decide quantities (§17.1).** When the owner creates plans, each plan sets the business's limits: AI minutes, callbacks, call attempts per sequence, lead-call sequences, texts and emails, AI messaging, AI drafts, team seats, phone numbers, locations, languages and premium features. Plans never raise the platform contact ceiling (`COM-4`). Each business's plan is set at Create Business within the owner's commercial policy (ARCHITECTURE §17, D-41); where a plan sets no value, the documented defaults apply.
+- `BIL-8` **Plans decide quantities (§17.1).** Zella Voice sells ready plans (Core, Nova, Apex), whose values come only from the owner's published price list, and Custom plans for bigger businesses, which take effect only after the owner or the partner approves them (owner, 4 Dec 2026). Every plan includes the CRM. Each plan sets the business's limits: AI minutes, callbacks, call attempts per sequence, lead-call sequences, texts and emails, AI messaging, AI drafts, team seats, phone numbers, locations, languages and premium features. Plans never raise the platform contact ceiling (`COM-4`). Upgrades start at once with a prorated charge the owner confirms first; downgrades start at the next billing period. Where a plan sets no value, the documented defaults apply.
 - `BIL-9` **Everything is metered from day one.** Voice minutes, messages and AI usage are recorded per business with estimated cost, so plans can be applied later without rework.
 - `BIL-10` **Refund eligibility and plan changes are decided by the server** under the published policy (§17.9); a greyed-out button is never the control. Real charges, refunds and auto-reloads run only through the payment provider and only after the owner switches payments on.
 

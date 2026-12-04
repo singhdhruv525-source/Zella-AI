@@ -481,6 +481,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
+  price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
+  add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
+  businesses (replaces D-06); a downloadable Zella Voice app on the App Store and Google Play, designed with the UXKIN
+  plugin from the owner's Stitch file. Open: D-58 (look), D-59 (how the app is built), D-60 (sign-in methods), D-61
+  (store accounts), D-62 (sign-up details). Rulebook `BIZ-9`, `UX-24` and `BIL-8` updated to match.
 - **Launch 22 industries with the launch gate (owner decision L7, 2 Dec 2026):** when the industry launch gate
   (`sql/zella_industry_launch_gate.sql`) is applied, every industry is launched except the six regulated ones (BIZ-8):
   legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until

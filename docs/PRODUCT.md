@@ -41,8 +41,13 @@ place. Automations follow up within the owner's rules. Zella Voice staff run the
 **Launch market:** United States only (decision D-14). The platform stays ready for other countries, but none is
 switched on until its calling and messaging rules are reviewed.
 
-**Onboarding:** the Zella Voice team creates each business in the platform admin (D-06). Self-service sign-up is a
-later phase. No demo or sample data is ever loaded into production.
+**Onboarding (owner, 4 Dec 2026):** a business is either created by the Zella Voice team in the platform admin, or signs
+itself up in the Zella Voice app or on the website (§8.10). Nothing goes live until the owner's identity is verified, a
+plan is chosen, payment is confirmed and the go live checks pass. No demo or sample data is ever loaded into production.
+
+**Plans (owner, 4 Dec 2026):** ready plans **Core, Nova and Apex**, with prices from the published price list, and
+**Custom** plans for bigger businesses, approved by the Zella Voice owner. Every plan includes the AI receptionist and the
+business's CRM.
 
 ## 3. The promises (every feature keeps one of these)
 
@@ -62,6 +67,7 @@ later phase. No demo or sample data is ever loaded into production.
 | **AI receptionist** | the business's phone number | callers | Vapi (voice), `voice-rules` edge function, database rules |
 | **Business CRM** | `/app` (planned host `app.zellavoice.com`) | business members | `web/src/BusinessApp.jsx` and the `Business*.jsx` pages |
 | **Platform admin** | `/` (planned host `admin.zellavoice.com`) | Zella Voice staff | `web/src/OwnerDashboard.jsx` and admin pages |
+| **Zella Voice app** | App Store and Google Play | business owners and their team | Planned (owner, 4 Dec 2026): same backend as the Business CRM; see §8.10 |
 | **Public link pages** | `/r/<code>`, `/w/<code>`, `/u/<code>`, `/status`, `/continue-plan`, `/welcome` | customers and owners without signing in | `Reschedule.jsx`, `WaitlistOffer.jsx`, `Unsubscribe.jsx`, `StatusPage.jsx`, `ContinuePlan.jsx` |
 
 The public link pages:
@@ -410,6 +416,25 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 | **Call in progress strip, unread counts** | "Ava is on a call" and unread texts and emails on Inbox need live call status and read state from the backend | Not built: later, as its own task (owner, 25 Nov 2026) |
 | **Owners choosing their tabs** | Each owner picks the bar's tabs | Not built: later (owner, 25 Nov 2026) |
 
+### 8.10 The Zella Voice app and self sign-up (planned)
+
+Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 to 14). **Status: planned, not
+built.** The screens will be designed with the UXKIN plugin, using the owner's Stitch file as the reference for layout and
+flow. The look is decided later (D-58), and how the app is built is D-59.
+
+| Part | What the person does | Status |
+|---|---|---|
+| Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password (other sign-in methods: D-60); "Remember this device", forgot password, two step sign-in | Planned |
+| Self sign-up | Creates an account, confirms the email, picks the business type and sets up the phone (a new Zella Voice number, or forwarding the existing number) | Planned. Regulated industries are created by the team until their legal review |
+| Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
+| Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays or starts the trial | Planned; the server side of identity and payment exists (built, not applied) |
+| Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |
+| Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
+| Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
+
+The app never shows a compliance claim, "Zella AI", AI medical or insurance decisions, card details beyond brand and last 4,
+or internal system names (REQ-MOB-13). Release to the stores needs the owner's approval (REQ-MOB-14).
+
 ## 9. Platform admin (Zella Voice staff)
 
 Each page needs a named permission, the same one the server checks for its data. An admin with a restricted role sees
@@ -741,6 +766,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 
 | Feature | Status |
 |---|---|
+| Plans (owner, 4 Dec 2026) | Ready plans Core, Nova and Apex from the price list, Custom for bigger businesses through a request and approval; every plan includes the CRM. The business owner changes plan or add-ons in the CRM; upgrades start at once with a prorated charge, downgrades at the next billing period. **To build** (§17); the row below describes the per-business plan data that already exists |
 | Plans, prices and allowances | **Database applied to production on 14 Nov 2026** with the owner's approval; message enforcement is on since 29 Nov 2026, call enforcement and the screens are still to come (`sql/zella_billing_allowances.sql`, step 2 of the billing build; policy: 12 Nov 2026, D-34, D-41): each business's own plan (`business_plans`), versioned, set only by a billing admin (`billing.manage`) with an audit record: the label (**Base** or **Pro**), price, setup fee, minutes, texts, emails, seats, numbers, locations, languages and trial; no preset prices or values. Monthly balances (`allowance_buckets`) with the 5-day trial (20 minutes, 5 texts, 5 emails), unused minutes rolled over for one month, capped at 20% of the plan's minutes and 20% of each minutes pack's size (D-42), a 5% buffer for appointment messages (D-43), and yearly plans reset monthly (D-46). Seats, numbers and languages are checked against the business's own plan. Tested on the isolated database, then checked in production by read only fingerprints. |
 | Add-on packs | **Prices in the database, not applied** (`billing_pack_catalog`); a billing admin can grant a pack with a reason (audited, not charged); buying one needs payments (step 4): minutes $29/100, $89/250, $149/500, $269/1,000; texts $18/500, $34/1,000, $80/2,500, $150/5,000; emails $25/10,000, $59/25,000, $115/50,000; extra location $30/month; extra user $10/month |
 | Billing & Subscription page for owners (plan, usage, packs, auto-reload, invoices, cancel, refund request with server-side eligibility) | **Plan, usage, balances, packs and auto-reload built on the branch (not deployed)**: Settings > Billing and subscription > Current plan (price, allowances, usage bars for minutes, texts and emails with the reminder buffer, days left), Balances and packs (each balance with its expiry, the rollover rule, pack prices and how much of each could roll over), Auto-reload (owner only; saved, not active until payments; its monthly cap resets at midnight on the 1st in the business's time zone; a minutes, texts or emails line with no packs on offer shows a short note instead of the form). Owner only, enforced by the database; staff see "Billing is for the business owner". Invoices, payment method, buying packs, cancel and refunds need payments (step 4) (architecture §17, REQ-BIL-05, REQ-BIL-45) |
@@ -829,7 +855,9 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 
 | Item | Waiting on |
 |---|---|
-| Self-service sign-up | Later phase (D-06) |
+| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look), D-59 (how it is built), D-60 (sign-in methods), D-61 (store accounts), D-62 (sign-up details) |
+| Plan and pricing step: pick Core, Nova or Apex, Custom by request (owner, 4 Dec 2026) | Build: today the step is locked and still asks for typed values (end-to-end check, 4 Dec 2026) |
+| Owner changes plan or add-ons in the CRM, prorated upgrades, downgrades next period (owner, 4 Dec 2026) | Build, after the plan step |
 | Owner onboarding: Stripe Checkout and the payment webhook (step 6), the identity provider's live connection (step 4) | Build after the owner sets up the Stripe and Persona accounts; the gates and the receiver are built (`sql/zella_owner_onboarding.sql`) |
 | Billing build (plans in the database, usage rules, Billing & Subscription page, Stripe) | Build, in steps (architecture §17); open billing decisions D-45 to D-51 |
 | Two-way AI messaging | Build (architecture §14.3) |
