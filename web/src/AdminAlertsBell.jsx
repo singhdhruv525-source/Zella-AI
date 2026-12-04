@@ -3,6 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
+import { alertTotal, bellCount, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
 import { Popup } from "./ui/Popup";
 import { Alert, Done, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
 
@@ -17,6 +18,7 @@ const ICON = {
   weekly_report: "summarize",
 };
 const ago = (v) => formatRelative(v) || "Just now";
+const LIST_LIMIT = 40;
 
 export default function AdminAlertsBell({ onOpenMonitoring }) {
   const [open, setOpen] = useState(false);
@@ -24,12 +26,18 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);   // never shown as "all calm" when alerts couldn't be read
+  const [counts, setCounts] = useState(null);   // exact open counts from count queries; the list shows at most 40
+  const refresh = useRef(0);   // the latest refresh: only its counts are used
+  const [listGen, setListGen] = useState(0);   // the refresh that read the list shown
+  const retries = useRef(0);   // re-reads after "updating" in a row (bellRetry); reset by a load that agrees or the timer
   const seen = useRef(null);
   const bell = useRef(null);
 
   async function load() {
+    const gen = ++refresh.current;
     const { data, error: e } = await supabase.from("platform_alerts").select("id, kind, severity, title, detail, occurrences, last_seen_at, business_id")
-      .eq("status", "open").order("last_seen_at", { ascending: false }).limit(40);
+      .eq("status", "open").order("last_seen_at", { ascending: false }).limit(LIST_LIMIT);
+    if (gen !== refresh.current) return;   // a newer refresh has started
     if (e) { setLoadFailed(true); return; }   // keep the last list we had
     setLoadFailed(false);
     const list = (data ?? []).sort((a, b) => (RANK[a.severity] ?? 3) - (RANK[b.severity] ?? 3) || new Date(b.last_seen_at) - new Date(a.last_seen_at));
@@ -43,15 +51,26 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
       }
     }
     seen.current = new Set(list.map((a) => a.id));
-    setRows(list);
+    setListGen(gen);
+    setRows(list);   // the list shows now; the counts follow and never hold it back
+    // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
+    const count = (q) => q.then((r) => r, (err) => ({ error: err }));
+    const base = () => supabase.from("platform_alerts").select("id", { count: "exact", head: true }).eq("status", "open");
+    Promise.all([count(base()), count(base().neq("severity", "info")), count(base().eq("severity", "urgent"))]).then(([all, loudRes, urgentRes]) => {
+      if (gen !== refresh.current) return;   // counts of an older refresh never replace a newer one's
+      setCounts({ gen, all, loud: loudRes, urgent: urgentRes });
+    });
   }
   useEffect(() => {
     unlockAlerts();
     load();
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(() => { retries.current = 0; load(); }, 30000);   // a new round of re-reads
     return () => { clearInterval(timer); tabCount(0); };
   }, []);
-  useEffect(() => { tabCount((rows ?? []).filter((a) => a.severity !== "info").length); }, [rows]);
+  useEffect(() => {
+    const r = rows ?? [];
+    tabCount(countBadge(alertTotal(counts?.loud, r.filter((a) => a.severity !== "info").length, r.length >= LIST_LIMIT)));
+  }, [rows, counts]);
 
   async function acknowledge(alert) {
     setBusy(true);
@@ -63,19 +82,34 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   }
 
   const list = rows ?? [];
-  const loud = list.filter((a) => a.severity !== "info").length;
-  const urgent = list.some((a) => a.severity === "urgent");
+  // the panel uses the counts of the refresh that read this list; the badge keeps the latest counts it has
+  const panel = bellPanelState({ loaded: rows !== null, loadFailed, shown: list.length, counts: counts && counts.gen === listGen ? counts : null });
+  useEffect(() => {
+    // at most three re-reads in a row; still out of step after that, the 30 second refresh takes over
+    const next = bellRetry(panel, retries.current);
+    retries.current = next.tries;
+    if (next.reload) load();
+  }, [panel, counts]);
+  const full = list.length >= LIST_LIMIT;   // a full list may not be every open alert
+  const loudTotal = alertTotal(counts?.loud, list.filter((a) => a.severity !== "info").length, full);
+  const loud = loudTotal.value;
+  const urgent = bellCount(counts?.urgent, list.filter((a) => a.severity === "urgent").length) > 0;   // any urgent one, exact or seen
+  const total = alertTotal(counts?.all, list.length, full);
+  const openTotal = total.value;
+  const badge = countBadge(loudTotal);   // "?" when a full list shows no loud alerts and the count failed
+  const head = total.atLeast ? `At least ${openTotal} open, exact count unavailable`
+    : openTotal ? `${openTotal} open${openTotal > list.length ? `, newest ${list.length} shown` : ""}` : "";
   return (
     <div className="owner-bell">
-      <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : loud ? `${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
+      <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : badge === "?" ? "Platform alerts (count unavailable)" : loud ? `${loudTotal.atLeast ? "At least " : ""}${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
         <Icon name="notifications" />
-        {loud > 0 && <span className={`owner-bell-count ${urgent ? "urgent" : ""}`}>{loud > 9 ? "9+" : loud}</span>}
+        {badge && <span className={`owner-bell-count ${urgent ? "urgent" : ""}`}>{badge}</span>}
       </button>
       {/* a side panel (the pop-up system, owner decision MA3): Escape, Close and the scrim close it and focus goes back to the bell */}
       {open && (
         <Popup size="narrow" tint={urgent ? "danger" : "calm"} icon="notifications" title="Platform alerts" onClose={() => setOpen(false)}
           eyebrow={<span>Monitoring</span>}
-          sub={list.length ? <Tag tone={urgent ? "d" : loud ? "w" : ""}>{`${list.length} open`}</Tag> : null}
+          sub={head ? <Tag tone={urgent ? "d" : loud ? "w" : ""}>{head}</Tag> : null}
           footer={<>
             <button type="button" className="zp-btn ghost" onClick={() => setOpen(false)}>Close</button>
             <span className="zp-sp" />
@@ -83,10 +117,16 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
           </>}>
           {error && <Alert tone="d" title="Not acknowledged">{error}</Alert>}
           {loadFailed && <Alert tone="d" title="Couldn't load">Alerts couldn&apos;t be loaded, so this list may be out of date. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>}
-          {rows === null && !loadFailed ? (
+          {panel === "loading" ? (
             <div className="zp-box" role="status"><Tag>Loading</Tag><span className="zp-muted">Loading alerts…</span></div>
-          ) : !list.length && loadFailed ? null : !list.length ? (
+          ) : panel === "failed" ? null : panel === "calm" ? (
             <Done title="All systems calm."><p className="zp-muted">Nothing needs you right now.</p></Done>
+          ) : panel === "updating" ? (
+            <div className="zp-box" role="status"><span className="zp-muted">New alerts are coming in. Updating the list…</span></div>
+          ) : panel === "checking" ? (
+            <div className="zp-box" role="status"><span className="zp-muted">Checking for alerts…</span></div>
+          ) : panel === "uncounted" ? (
+            <Alert tone="w" title="Not counted">No alerts in the list, but they couldn&apos;t be counted, so a new one may not show yet. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>
           ) : (
             <Timeline label="Open alerts">
               {list.map((a) => (

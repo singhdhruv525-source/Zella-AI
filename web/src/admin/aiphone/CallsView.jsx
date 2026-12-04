@@ -4,7 +4,8 @@
 // failures by reason, tool latency per tool, calls at once and the step by step call explainer have no server read
 // yet, so each says "Not built yet" instead of a made up chart (NN-11).
 import { useState } from "react";
-import { can, rpc, since } from "../adminOps.jsx";
+import { can, pct, rpc, since } from "../adminOps.jsx";
+import { answerRateNote } from "../honestNumbers.js";
 import { CALL_FILTERS, callFilterArgs, callResult, failureWords, heroTiles, periodWords } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { Chips, NotBuilt, ReadState, Skel, St, Tile } from "./parts";
@@ -46,7 +47,7 @@ export default function CallsView({ ctx }) {
           <div className="ap-nums ap-apex">
             {hero ? hero.map((h) => <Tile key={h.key} {...h} />) : (
               <>
-                <Tile label={`Inbound calls, ${periodWords(days)}`} value={o.inbound.toLocaleString("en-US")} lines={[`${o.completed.toLocaleString("en-US")} completed. ${days === 1 ? "The 24 hour figures aren't available yet." : "A rate shows for the last 24 hours only."}`, `As of ${clock(o.to)}`]} />
+                <Tile label={`Inbound calls, ${periodWords(days)}`} value={o.inbound.toLocaleString("en-US")} lines={[`${o.completed.toLocaleString("en-US")} completed.${days === 1 ? " The 24 hour figures aren't available yet." : ""}`, answerRateNote(o, pct), `As of ${clock(o.to)}`]} />
                 <Tile label={`Calls that failed, ${periodWords(days)}`} value={o.failed.toLocaleString("en-US")} lines={[`${o.missed.toLocaleString("en-US")} missed`, `As of ${clock(o.to)}`]} />
                 <Tile label={`Transfers that didn't connect, ${periodWords(days)}`} value={o.transfers_failed.toLocaleString("en-US")} lines={[`As of ${clock(o.to)}`]} />
               </>

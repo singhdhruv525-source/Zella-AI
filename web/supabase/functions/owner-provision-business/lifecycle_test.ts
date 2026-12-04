@@ -578,6 +578,15 @@ Deno.test("latestAuditAt: one batched read per 500 businesses, the newest per bu
   await assertRejects(() => latestAuditAt(down, [A]));
 });
 
+Deno.test("the industry launch gate's refusals become words; other errors are left alone", async () => {
+  const { INDUSTRY_GATE_WORDS, industryGateWords } = await import("./lifecycle.ts");
+  assertEquals(industryGateWords({ message: "INDUSTRY_NOT_LAUNCHED" }), INDUSTRY_GATE_WORDS.INDUSTRY_NOT_LAUNCHED);
+  assertEquals(industryGateWords({ message: "PILOT_REASON_REQUIRED" }), INDUSTRY_GATE_WORDS.PILOT_REASON_REQUIRED);
+  assertEquals(industryGateWords({ message: "INDUSTRY_NOT_FOUND" }), null);
+  assertEquals(industryGateWords(null), null);
+  for (const words of Object.values(INDUSTRY_GATE_WORDS)) assertEquals(/Nothing was saved\.$/.test(words), true);
+});
+
 // #182 4794949660: the early on/off automations save (early: true) doesn't move setup progress, so it records no step
 // either: Automations is never marked done before its own save
 Deno.test("trackSetup records nothing for the early automations save; the step's own save is recorded", async () => {

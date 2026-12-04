@@ -55,6 +55,18 @@ const NOT_A_DRAFT_WORDS: Record<string, string> = {
   assistant_deliveries: "its receptionist was delivered", offers: "it has offer history",
 };
 
+// The industry launch gate's refusals (sql/zella_industry_launch_gate.sql, BIZ-8), in words; null for any other error.
+// The database decides (a trigger on businesses); this only says why nothing was saved.
+export const INDUSTRY_GATE_WORDS: Record<string, string> = {
+  INDUSTRY_NOT_LAUNCHED: "This industry isn't launched yet, so a business can't be created in it or moved to it. Choose a launched industry. A pilot business needs a Zella Voice owner to mark it as a pilot first. Nothing was saved.",
+  PILOT_REASON_REQUIRED: "Say why this business is a pilot, in 10 to 500 characters. Nothing was saved.",
+};
+export function industryGateWords(error: { message?: string } | null | undefined): string | null {
+  const m = String(error?.message ?? "");
+  const code = Object.keys(INDUSTRY_GATE_WORDS).find((k) => m.includes(k));
+  return code ? INDUSTRY_GATE_WORDS[code] : null;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type RpcResult = { data: { business_id?: string; existing?: boolean } | null; error: { code?: string; message: string } | null };

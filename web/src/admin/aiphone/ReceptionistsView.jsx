@@ -12,6 +12,7 @@ import { settingLabel } from "../../copy/settingLabels.js";
 import { formatPhone } from "../voiceView.js";
 import { RECEPTIONIST_FILTERS, openRollouts, receptionistChips, receptionistStatus, rolloutApproval, rolloutCanCancel, rolloutSteps } from "../aiPhone.js";
 import { listOrNull } from "../../copy/secondPerson.js";
+import { routingEmptyWords } from "../honestNumbers.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, ReadState, Skel, St, Steps } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
@@ -115,8 +116,51 @@ export default function ReceptionistsView({ ctx }) {
           </>
         )}
       </ReadState>
+      <MissingRouting ctx={ctx} />
       {dialog && <RolloutDialog dialog={dialog} models={models.data} onClose={() => setDialog(null)} done={done} />}
     </>
+  );
+}
+
+// Missing routing (moved here from Voice & numbers with PR #175, owner decision 4 Dec 2026): businesses with an AI
+// receptionist and no number to put callers through to, or no fallback number, from zella_admin_routing_missing. With
+// nothing missing it says how many receptionists were checked (routingEmptyWords), so none is never "every" (NN-11).
+function MissingRouting({ ctx }) {
+  const [offset, setOffset] = useState(0);
+  const list = useRead(() => rpc("zella_admin_routing_missing", { p_limit: PAGE, p_offset: offset }), [offset]);
+  useRegister(ctx.register, list.reload);
+  return (
+    <section aria-label="Missing routing" data-missing-routing={list.data?.total ?? ""}>
+      <div className="ap-sect"><h3>Missing routing</h3><span className="ap-muted">Businesses with an AI receptionist and no number to put callers through to, or no fallback number. Canceled businesses aren&apos;t listed.</span></div>
+      <ReadState r={list} what="missing routing">
+        {(d) => {
+          const total = Number(d?.total);
+          const rows = Array.isArray(d?.rows) ? d.rows : null;
+          if (!rows || !Number.isFinite(total)) return <div className="ap-nb" data-state="error"><St tone="red">Unavailable</St><span className="ap-muted">Couldn&apos;t read Missing routing.</span></div>;
+          if (!rows.length) return <div className="ap-nb" data-state="empty"><span className="ap-muted">{total > 0 ? "Nothing on this page. Go back a page to see the businesses still missing a number." : routingEmptyWords(d)}</span></div>;
+          return (
+            <>
+              <div role="list">
+                {rows.map((r) => (
+                  <div key={r.business_id} role="listitem" className="ap-lrow">
+                    <St tone="amb">{[r.missing_transfer && "Transfer number", r.missing_fallback && "Fallback number"].filter(Boolean).join(" and ")} missing</St>
+                    <span className="r">{r.suspended ? "Suspended" : "Open"}</span>
+                    <b>{r.name}</b>
+                  </div>
+                ))}
+              </div>
+              <div className="ap-lfoot">
+                <span>Showing {offset + 1} to {Math.min(offset + rows.length, total)} of {total.toLocaleString("en-US")}</span>
+                <span className="ap-acts">
+                  <button type="button" className="ap-link" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
+                  <button type="button" className="ap-link" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</button>
+                </span>
+              </div>
+            </>
+          );
+        }}
+      </ReadState>
+    </section>
   );
 }
 

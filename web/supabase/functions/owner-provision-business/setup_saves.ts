@@ -7,6 +7,7 @@
 // problems are only a warning, so a save that committed is never reported as failed. Tested in setup_saves_test.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { VOICE_REASONS, planLanguagesMessage } from "./setup_sync.ts";
+import { industryGateWords } from "./lifecycle.ts";
 
 type Json = Record<string, unknown>;
 type InputErrorClass = new (message: string, status?: number) => Error;
@@ -68,6 +69,10 @@ export async function setupSave(server: SupabaseClient, action: string, args: Js
     const reason = String((error as { details?: unknown }).details ?? "");
     throw coded("VOICE_REFUSED", VOICE_REASONS[reason] ?? VOICE_REASONS.UNKNOWN_VOICE, 400);
   }
+  // the industry launch gate (sql/zella_industry_launch_gate.sql): a business can't be created in or moved to an
+  // industry that isn't launched, unless an owner marked it a pilot with a reason
+  const gate = industryGateWords({ message });
+  if (gate) throw coded(message.includes("PILOT_REASON_REQUIRED") ? "PILOT_REASON_REQUIRED" : "INDUSTRY_NOT_LAUNCHED", gate, 409);
   const code = Object.keys(REFUSALS).find((c) => message === c || message.startsWith(`${c}:`) || message.startsWith(`${c} `));
   if (code) throw coded(code, REFUSALS[code][0], REFUSALS[code][1]);
   // only a database error (a five character SQLSTATE) proves the transaction rolled back

@@ -481,6 +481,13 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Launch 22 industries with the launch gate (owner decision L7, 2 Dec 2026):** when the industry launch gate
+  (`sql/zella_industry_launch_gate.sql`) is applied, every industry is launched except the six regulated ones (BIZ-8):
+  legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until
+  HIPAA is solved. 22 of the 28 industries are launched, by stable key, once (a rerun launches nothing, so an industry
+  added later waits for a person's decision), each audited `industry.status_changed`, never over a launch state a
+  person set; the rollback undoes exactly those launches. A business in a pilot industry needs the pilot flag, set by
+  a platform admin (`platform.configure`, two step sign in, a reason, audited). Built, not applied (PR #175).
 - **Production's backup tables, decision S1 (owner, 1 Dec 2026):** keep the three `backup_20261104_presets`,
   `_records` and `_types` tables; turn row security on, revoke every grant to `anon` and `authenticated` and add the
   two step sign in policy (done by `sql/zella_mfa_policy_gap.sql` when applied). Deleting them needs a separate approval.
@@ -522,6 +529,10 @@ most often needed:
   by `next_before` and `next_before_id`, "Not confirmed" titles for lost replies, the slot note from `is_extra`, reads that
   fail say so without "Nothing was changed" (`readErrorWords`), holds and requests answers without items read as unread,
   and the `MAIN_RENAME_NOT_ENABLED` words.
+- **PR #175 on the AI and phone area (owner, 4 Dec 2026):** Voice & numbers is gone (AP1), so #175's honest numbers
+  moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
+  routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the
+  industry launch gate's refusals into words (`setup_saves.ts`, `industryGateWords`).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
