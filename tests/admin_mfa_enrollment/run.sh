@@ -16,6 +16,17 @@ end \$\$;"
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
+# A rollback must keep the guard for both active and inactive (reactivatable) admins.
+"${P[@]}" -d "$DB" -c "insert into auth.users (id, email, invited_at) values ('e2f135b1-83ee-4fdd-8e89-39e717b241d0', 'rollback-admin@example.com', now());
+  insert into public.platform_admins (user_id, role, is_active) values ('e2f135b1-83ee-4fdd-8e89-39e717b241d0', 'super_admin', true);"
+for state in true false; do
+  "${P[@]}" -d "$DB" -c "update public.platform_admins set is_active = $state where user_id = 'e2f135b1-83ee-4fdd-8e89-39e717b241d0'"
+  out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" -h "$HOST" -p "$PORT" -U postgres -d "$DB" 2>&1) \
+    && { echo "FAIL: rollback removed the guard with an admin configured (active=$state)" >&2; exit 1; }
+  [[ "$out" == *ROLLBACK_BLOCKED* ]] || { echo "FAIL: expected ROLLBACK_BLOCKED, got: $out" >&2; exit 1; }
+done
+"${P[@]}" -d "$DB" -c "delete from auth.users where id = 'e2f135b1-83ee-4fdd-8e89-39e717b241d0'"
+# Exercise verification, removal and permits after the refused rollbacks.
 "${P[@]}" -d "$DB" -f "$HERE/guard_test.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
@@ -69,4 +80,4 @@ fi
 rm -rf "$TS_DIR"
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
-echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table (column, forced row security, index, policy, tablespace) stops the rollback"
+echo "PASS admin MFA enrollment guard, blocked rollback with configured admins, rollback and re-apply; a changed permits table (column, forced row security, index, policy, tablespace) stops the rollback"

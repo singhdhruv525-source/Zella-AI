@@ -1,12 +1,17 @@
 -- Undoes sql/zella_admin_mfa_enrollment.sql exactly: drops the two triggers on auth.mfa_factors
 -- (zella_admin_mfa_verify, zella_admin_mfa_remove), zella_admin_mfa_guard_trg(), zella_authorize_admin_mfa_add and the
--- server only admin_mfa_permits table (short lived permits only, never customer data). After it, an admin can again add
--- an authenticator through Supabase Auth without a fresh code from an existing one.
+-- server only admin_mfa_permits table (short lived permits only, never customer data).
+-- Refuses with ROLLBACK_BLOCKED while any platform admin account is configured, including inactive accounts.
+-- Keep the guard through application rollbacks: older admin APIs can still rely on fresh TOTP claims.
+-- Reapply the enrollment migration before provisioning platform admins on a database where this rollback ran.
 -- Each object (the permits table's definition too) must be absent or exactly the migration's version, otherwise
 -- ROLLBACK_DRIFT and nothing changes.
--- Safe to run twice. Roll the web app and owner-provision-business back first (their me_mfa_authorize_add calls the
--- function dropped here). Run with sql/rollback/run.sh, with the owner's approval.
+-- Safe to run twice when permitted. Retire callers of the permit RPC before removing it.
+-- Run with sql/rollback/run.sh, with the owner's approval.
 begin;
+set transaction isolation level read committed;
+-- Fail if row security would hide admin accounts from the rollback operator.
+set local row_security = off;
 do $$
 declare item record;
 begin
@@ -40,6 +45,13 @@ begin
        (select string_agg(c.relname || ':' || coalesce(t.spcname, 'default'), ',' order by c.relname) from pg_class c left join pg_tablespace t on t.oid = c.reltablespace
          where c.oid = 'public.admin_mfa_permits'::regclass or c.oid in (select indexrelid from pg_index where indrelid = 'public.admin_mfa_permits'::regclass)))) <> '329bcf9ea783d678f620e28ca3d7a873' then
       raise exception 'ROLLBACK_DRIFT: admin_mfa_permits has changed since the migration';
+    end if;
+  end if;
+  if to_regprocedure('public.zella_admin_mfa_guard_trg()') is not null then
+    -- Prevent admin provisioning or reactivation between the check and the commit.
+    lock table public.platform_admins in share row exclusive mode;
+    if exists (select 1 from public.platform_admins) then
+      raise exception 'ROLLBACK_BLOCKED: keep the MFA factor guard while platform admin accounts are configured';
     end if;
   end if;
 end $$;

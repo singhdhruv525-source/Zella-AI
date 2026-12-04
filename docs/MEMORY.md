@@ -888,6 +888,14 @@ most often needed:
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:67bfeaa51e49bd4f3057ffecf8f04fb188091460c7819dda14291c11f38aad51 -->
+
+- **Keep the MFA enrollment guard through admin application rollbacks (ACC-19, ACC-30):** The database rollback refuses while any platform admin account is configured, including inactive accounts. Use a forward repair while admin access is in use. If the database rollback runs on a database without platform admin accounts, reapply the enrollment migration before provisioning them.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 - **Refused admin calls are security events (ACC-15, 16 Nov 2026, defaults taken):** `security.admin_refused` with ip
   and user agent at the three refusal points (not an admin, two step sign in, permission), capped by
   `REFUSAL_LIMIT` (5 per person and reason in 10 minutes, `owner-provision-business/access.ts`). Not recorded: calls with
