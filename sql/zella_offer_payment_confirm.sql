@@ -4,8 +4,9 @@
 --   "confirmed" on ANY succeeded payment, a minute pack included, and worked out a discount from the shared plan's
 --   dollar price, although no charge carried any discount (nothing sends offers to Stripe). After this file a claim is
 --   confirmed only when a payment comes from a plan invoice (billing reason subscription_create, subscription_cycle or
---   subscription_update) whose metadata names that claim (offer_redemption_id, a claim of the same business) and the
---   discount the invoice took off the plan fee (discount_minor, integer cents, more than 0). That one claim is confirmed,
+--   subscription_update) whose metadata names the Stripe invoice (stripe_invoice), that claim (offer_redemption_id, a
+--   claim of the same business) and the discount the invoice took off the plan fee (discount_minor, integer cents,
+--   more than 0). That one claim is confirmed,
 --   with that amount and the invoice id in its event. No code writes those two fields yet (the Stripe discount adapter is
 --   not built: docs/admin/OFFERS_BACKEND_MAP.md section 5), so every claim stays pending: recorded, not applied to a
 --   charge. A refund still reverses the claim its payment confirmed. Claims confirmed before this file are left as they
@@ -25,7 +26,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_function_archive or zella_offer_on_payment is missing';
   end if;
   d := pg_get_functiondef('public.zella_offer_on_payment()'::regprocedure);
-  if md5(d) not in ('931a3274cc7cd69ab1e532eb4fa878a8', '66d121c466e1307e0cc157d3df68f919') then
+  if md5(d) not in ('931a3274cc7cd69ab1e532eb4fa878a8', 'fd58d2ee4b0af82932d6149cd41398f2') then
     raise exception 'VERSION_MISMATCH: zella_offer_on_payment is not a version this file was written for';
   end if;
   if md5(d) = '931a3274cc7cd69ab1e532eb4fa878a8' then
@@ -48,7 +49,9 @@ begin
     -- pending: recorded, not applied to a charge.
     if new.metadata ->> 'billing_reason' in ('subscription_create', 'subscription_cycle', 'subscription_update')
        and coalesce(v_rid, '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       and coalesce(v_off, '') ~ '^[0-9]{1,12}$' and v_off::bigint > 0 then
+       and coalesce(v_off, '') ~ '^[0-9]{1,12}$' and v_off::bigint > 0
+       -- the Stripe invoice that carried the discount (zella_stripe_pipeline writes it), so the event names the invoice
+       and coalesce(new.metadata ->> 'stripe_invoice', '') ~ '^in_[A-Za-z0-9_]{1,250}$' then
       select * into r from public.offer_redemptions
        where id = v_rid::uuid and business_id = new.business_id and status = 'pending' for update;
       if found then
@@ -70,7 +73,7 @@ begin
 end $function$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_offer_on_payment()'::regprocedure)) <> '66d121c466e1307e0cc157d3df68f919' then
+  if md5(pg_get_functiondef('public.zella_offer_on_payment()'::regprocedure)) <> 'fd58d2ee4b0af82932d6149cd41398f2' then
     raise exception 'VERSION_MISMATCH: zella_offer_on_payment after the change is not this file''s version';
   end if;
 end $$;

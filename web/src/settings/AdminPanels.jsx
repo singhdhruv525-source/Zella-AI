@@ -17,6 +17,7 @@ import AccessRequests from "../admin/AccessRequests";
 import { failureNote } from "../copy/secondPerson";
 import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { planLimitsBody } from "./planLimits.js";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
 
@@ -474,7 +475,8 @@ function EntitlementForm({ plan, canEdit, onSaved }) {
       </fieldset>
       {canEdit && <SaveBar form={form} onSave={() => form.save(async (x) => {
         await call("plan_entitlements_save", { planId: plan.id, priceMonthly: x.priceMonthly, priceYearly: x.priceYearly, currency: x.currency,
-          limits: Object.fromEntries([...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => [k, x[k]])) });
+          // a limit the form doesn't show (Locations) goes back as stored, so a price edit never erases it
+          limits: planLimitsBody(x, [...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => k), plan.limits) });
         onSaved();
       })} />}
     </Card>

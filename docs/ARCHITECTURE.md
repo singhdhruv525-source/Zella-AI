@@ -1676,13 +1676,18 @@ branch's merge note.
   list price, the setup discount in force and a running offer: a setup discount wins, offers are refused while one
   exists, and it counts toward one discount a year. Plan fee only; integer cents, half up. Nothing reaches a Stripe
   charge yet (`charged_by_stripe: false`); `docs/admin/OFFERS_BACKEND_MAP.md` §5 says what connecting it would take.
-- **Approval above 10% (O2).** `discount_approvals` holds requests; only a Zella Voice owner decides
-  (`zella_admin_discount_decide`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
+- **Approval above 10% (O2).** `discount_approvals` holds requests; an approver decides (`zella_admin_discount_decide`):
+  a Zella Voice owner or an admin the owner granted `approvals.decide` (`platform_admin_grants`; each admin's status from
+  the server-only `zella_admin_approver_status`), never the requester. A setup discount can't be approved after the
+  business's first paid plan invoice (`DISCOUNT_LOCKED`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
   are settings in `billing_discount_policy` (expiry, approval per offer, yearly offers, forever offers, a per-admin
   daily limit), changed only by the owner and audited.
+  The edge's `admins_list` reads `zella_admin_approver_status` with the service key after its own `security.view` check
+  (`owner-provision-business/approvers.ts`) and returns each admin's `approver`; when the read fails or isn't installed
+  it fails closed: `approver` is left out and the screen shows it as unknown, never "not an approver".
 - **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
   version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
-  price. Costs and margins are returned only to the owner, after the discount.
+  price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount.
 - **Price list versions (O5).** `pricing_catalog_versions.status` (draft, scheduled, published, superseded): the owner
   drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after the 12 month
   hold and 30 days' notice; records only, NN-3), schedules (the offers job publishes when due) and restores an earlier

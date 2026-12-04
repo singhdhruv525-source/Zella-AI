@@ -21,7 +21,8 @@
 -- sql/zella_plan_catalog_lock.sql (all built, not applied: apply them first), zella_payments_live (live).
 -- Who can do what after it: billing.view + MFA reads; nobody else gets anything new.
 -- Version guard (DB-3): the two page functions must be the versions this file was written against or this file's; the
--- new functions absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- four new functions absent or exactly this file's (md5 of each). Otherwise VERSION_MISMATCH and nothing changes. Safe to
+-- run twice.
 -- Verify: tests/plans_offers_reads/run.sh. Rollback: sql/rollback/zella_plans_offers_reads_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
@@ -44,11 +45,17 @@ end $$;
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_offers_page(jsonb)": ["4b3a6afd0a57a111027c317e9924ddfb", "7ce2dd7c10705cdf0b8229eda58ec692"],
+    "public.zella_admin_offers_page(jsonb)": ["b45907a3b1ed4eaf4937c131e554315f", "4c57d0773fadb8b1321f4b38d8f96c38"],
     "public.zella_admin_plans_page(jsonb)": ["53f927fbde5f08c5acf7015c5bace588", "1858090d5e5d021dcdeadcb0b3583107"]
   }';
-  owned constant text[] := array['public.zella_plan_catalog_differences(public.business_plans)',
-    'public.zella_business_pricing_summary(uuid)', 'public.zella_business_pricing_flags(text)', 'public.zella_admin_business_pricing_page(jsonb)'];
+  -- the four reads this file makes, with this file's fingerprint: on a re-run each one present must still be exactly this
+  -- file's, so a later change to one is never overwritten
+  owned constant jsonb := '{
+    "public.zella_plan_catalog_differences(public.business_plans)": "4f25b6c88681b37238fbc97c7e854449",
+    "public.zella_business_pricing_summary(uuid)": "b4acbf600d7398bfce98e6b117f5f890",
+    "public.zella_business_pricing_flags(text)": "9d50974369857877d76e1dea2c99bed3",
+    "public.zella_admin_business_pricing_page(jsonb)": "9e12eb84692087d996fbbf60893e1f64"
+  }';
 begin
   if to_regprocedure('public.zella_plan_effective_price(uuid)') is null or to_regprocedure('public.zella_plan_evaluate_internal(jsonb)') is null
      or to_regprocedure('public.zella_payments_live()') is null or to_regclass('public.zella_function_archive') is null then
@@ -59,10 +66,15 @@ begin
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
     end if;
   end loop;
-  if exists (select 1 from unnest(owned) f where to_regprocedure(f) is not null)
+  if exists (select 1 from jsonb_object_keys(owned) f where to_regprocedure(f) is not null)
      and not exists (select 1 from public.zella_function_archive where migration = 'zella_plans_offers_reads') then
     raise exception 'VERSION_MISMATCH: a function this file makes already exists';
   end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: % changed after this file made it', s;
+    end if;
+  end loop;
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -92,7 +104,11 @@ begin
   if b.minutes is distinct from (lim ->> 'minutes')::int or b.texts is distinct from (lim ->> 'texts')::int or b.emails is distinct from (lim ->> 'emails')::int
      or b.team_seats is distinct from coalesce((lim ->> 'users')::int, 1000) or b.phone_numbers is distinct from (lim ->> 'phone_numbers_included')::int
      or b.locations is distinct from (lim ->> 'locations_included')::int then d := d || 'limits'::text; end if;
-  if v_ov is not null and b.overage_cents_per_minute is distinct from (v_ov / 1000)::int then d := d || 'overage'::text; end if;
+  -- the evaluator's rule: no minute rate in the price list, or one that isn't whole cents, is saved as no rate, so compare
+  -- against null then (a plan saved with a rate the price list no longer has differs)
+  if b.overage_cents_per_minute is distinct from (case when v_ov is not null and v_ov % 1000 = 0 then (v_ov / 1000)::int end) then
+    d := d || 'overage'::text;
+  end if;
   return d;
 end $$;
 
@@ -189,7 +205,7 @@ end $$;
 -- 3 and 4. The two existing page reads gain what the screens still read from older calls
 -- ---------------------------------------------------------------------------------------------------------------
 do $$ begin
-  perform pg_temp.zella_plans_offers_reads_swap('public.zella_admin_offers_page(jsonb)', '4b3a6afd0a57a111027c317e9924ddfb',
+  perform pg_temp.zella_plans_offers_reads_swap('public.zella_admin_offers_page(jsonb)', 'b45907a3b1ed4eaf4937c131e554315f',
     E'  return jsonb_build_object(''status'', v_status, ''type'', v_type, ''page'', v_page, ''size'', v_size, ''total'', v_total, ''totals'', v_totals, ''rows'', v_rows);\n',
     E'  -- zella_plans_offers_reads: problems and charges per offer; payments, capabilities, owner and claim totals\n'
     || E'  select coalesce(jsonb_agg(x.value || jsonb_build_object(\n'
@@ -235,12 +251,21 @@ grant execute on function public.zella_admin_business_pricing_page(jsonb) to aut
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_offers_page(jsonb)": "7ce2dd7c10705cdf0b8229eda58ec692",
+    "public.zella_admin_offers_page(jsonb)": "4c57d0773fadb8b1321f4b38d8f96c38",
     "public.zella_admin_plans_page(jsonb)": "1858090d5e5d021dcdeadcb0b3583107"
+  }';
+  owned constant jsonb := '{
+    "public.zella_plan_catalog_differences(public.business_plans)": "4f25b6c88681b37238fbc97c7e854449",
+    "public.zella_business_pricing_summary(uuid)": "b4acbf600d7398bfce98e6b117f5f890",
+    "public.zella_business_pricing_flags(text)": "9d50974369857877d76e1dea2c99bed3",
+    "public.zella_admin_business_pricing_page(jsonb)": "9e12eb84692087d996fbbf60893e1f64"
   }';
 begin
   for s in select jsonb_object_keys(changed) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> changed ->> s then raise exception 'VERSION_MISMATCH: % after the change is not this file''s version', s; end if;
+  end loop;
+  for s in select jsonb_object_keys(owned) loop
+    if md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then raise exception 'VERSION_MISMATCH: % is not this file''s version', s; end if;
   end loop;
 end $$;
 

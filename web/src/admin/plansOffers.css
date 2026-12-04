@@ -239,6 +239,7 @@ details.po-fold > summary:focus-visible { outline: none; box-shadow: var(--zella
   .po-row { grid-template-columns: 32px minmax(0, 1fr) auto; }
   .po-row .po-st { grid-column: 2 / 4; grid-row: 2; }
   .po-row .po-st:empty { display: none; }
+  .po-warn { flex-direction: column; align-items: flex-start; }
   .po-kv { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
   .po-hist > div { grid-template-columns: 48px minmax(0, 1fr); }
   .po-hist > div > :last-child { grid-column: 2; justify-self: start; }

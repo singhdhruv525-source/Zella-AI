@@ -9,7 +9,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { addLeaveGuard } from "../router";
 import { AreaTop } from "./PlansHome";
-import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftErrors, draftPayload, draftRefusal, historyRows, publishBody, publishText, reviewRows } from "./priceDraft.js";
+import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftDirty, draftErrors, draftPayload, draftRefusal, draftSaveQueue, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
 
 const tierOf = (code) => code.replace(/^plan_/, "");
 const nextVersion = (v) => { const m = /^v(\d+)$/.exec(String(v ?? "")); return m ? `v${Number(m[1]) + 1}` : ""; };
@@ -17,6 +17,8 @@ const nextVersion = (v) => { const m = /^v(\d+)$/.exec(String(v ?? "")); return 
 export default function PriceDraft({ catalog, counts, onClose }) {
   const [base] = useState(() => draftBase(catalog));
   const [draft, setDraft] = useState(() => structuredClone(base));
+  const [stored, setStored] = useState(() => structuredClone(base));   // what the server holds (draftErrors)
+  const [opening, setOpening] = useState(true);   // no typing until the draft has opened, so it can't overwrite edits
   const [version, setVersion] = useState(null);           // the server's draft version, once it exists
   const [status, setStatus] = useState({ text: "Opening the draft…", bad: false });
   const [step, setStep] = useState("edit");               // edit | review | done
@@ -29,6 +31,8 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   const [history, setHistory] = useState(undefined);
   const touched = useRef(new Set());
   const saveTimer = useRef(null);
+  // one save at a time, the latest values next; counts edits, so a late answer can't overwrite a newer edit's status
+  const [saves] = useState(() => draftSaveQueue({ onStatus: setStatus, onSaved: (next) => setStored((st) => keepStored(st, next)) }));
   const label = version || nextVersion(catalog?.catalog_version) || "the next version";
 
   // open: an existing draft continues; otherwise a new one is made
@@ -45,6 +49,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
           if (!live) return;
           setVersion(open.version);
           setDraft(applyReview(base, r));
+          setStored(applyReview(base, r));
           for (const c of r?.changes ?? []) touched.current.add(c.plan_code);
           setStatus({ text: `Draft ${open.version} reopened. Changes save as you type.`, bad: false });
           return;
@@ -55,31 +60,30 @@ export default function PriceDraft({ catalog, counts, onClose }) {
         setStatus({ text: `Draft ${made.version} started. Changes save as you type.`, bad: false });
       } catch (e) {
         if (live) setStatus({ text: `The draft wasn't started, so nothing you type here is saved. ${draftRefusal(e)}`, bad: true });
+      } finally {
+        if (live) setOpening(false);
       }
     })();
     return () => { live = false; };
   }, [base]);
 
   const changes = draftDiff(base, draft);
-  const bad = draftErrors(draft);
+  const bad = draftErrors(draft, stored);
   const dirty = useRef(false);
-  useEffect(() => { dirty.current = changes.length > 0 && step !== "done"; });
+  useEffect(() => { dirty.current = draftDirty({ base, stored, draft, step, saving: saves.pending() }); });
   useEffect(() => addLeaveGuard(() => dirty.current), []);
 
   const save = useCallback(async (next) => {
     if (!version) return;
-    if (draftErrors(next).length) { setStatus({ text: "Not saved yet: fix the values marked first.", bad: true }); return; }
+    if (draftErrors(next, stored).length) { setStatus({ text: "Not saved yet: fix the values marked first.", bad: true }); return; }
     setStatus({ text: "Saving…", bad: false });
-    try {
-      await callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, next, touched.current) });
-      setStatus({ text: "Saved in the draft.", bad: false });
-    } catch (e) {
-      setStatus({ text: `Not saved. ${draftRefusal(e)}`, bad: true });
-    }
-  }, [version, base]);
+    // the payload is built when the request is sent, from the latest values and every plan touched by then
+    await saves.save(next, (values) => callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, values, touched.current) }));
+  }, [version, base, stored, saves]);
 
   const edit = (code, key, value) => {
     touched.current.add(code);
+    saves.edited();
     setDraft((d) => {
       const next = { ...d, [code]: { ...d[code], [key]: value } };
       clearTimeout(saveTimer.current);
@@ -94,8 +98,12 @@ export default function PriceDraft({ catalog, counts, onClose }) {
     if (!version) { setReview(null); setStep("review"); return; }
     setBusy(true);
     try {
+      // publication binds to what is reviewed: every save on its way or waiting finishes first, then the whole draft is
+      // saved and read back; editing waits while this runs, and the review step has no inputs
       clearTimeout(saveTimer.current);
+      await saves.idle();
       await callOwnerFunction("pricing_draft_save", { version, ...draftPayload(base, draft, touched.current) });
+      setStored((st) => keepStored(st, draft));
       setReview(await callOwnerFunction("pricing_review", { version }));
       setStep("review");
     } catch (e) {
@@ -104,12 +112,19 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   }
 
   async function publish() {
-    const body = publishBody(version, scope, typed);
-    if (!body) { setError(`Type ${version} to publish it.`); return; }
+    const body = publishBody(version, scope, typed, review?.review_hash);
+    if (!body) { setError(review?.review_hash ? `Type ${version} to publish it.` : "This review can't be published. Go back and review the draft again."); return; }
     setBusy(true); setError("");
     try {
       const a = await callOwnerFunction("pricing_publish", body);
-      setDone(publishText(a) || "Published.");
+      // success only on a status the server confirmed (published or scheduled); anything else stays in review
+      const text = publishText(a);
+      if (!text) {
+        setError("We couldn't confirm the publication. It may or may not have been published. Check the version history before trying again.");
+        callOwnerFunction("pricing_history").then(setHistory).catch(() => {});
+        return;
+      }
+      setDone(text);
       setStep("done");
       callOwnerFunction("pricing_history").then(setHistory).catch(() => {});
     } catch (e) {
@@ -156,7 +171,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
                       <label key={f.key} className={`po-field${ch ? " is-changed" : ""}${wrong ? " is-bad" : ""}`}>
                         <span>{fl}</span>
                         <span className="po-inp">{f.money && <i>$</i>}<input value={draft[code][f.key]} inputMode={f.unlimited ? "text" : "decimal"} aria-label={`${name}, ${fl}`}
-                          aria-invalid={wrong || undefined} onChange={(e) => edit(code, f.key, e.target.value)} /></span>
+                          aria-invalid={wrong || undefined} disabled={opening || busy} onChange={(e) => edit(code, f.key, e.target.value)} /></span>
                         <small className="po-was">{ch ? `Was ${ch.from}` : ""}</small>
                       </label>
                     );
@@ -166,10 +181,11 @@ export default function PriceDraft({ catalog, counts, onClose }) {
             );
           })}
         </div>
-        <HistoryFold history={history} onRestored={(t) => onClose(t)} />
+        {/* Restore makes a new version, which the server refuses while a draft is open (DRAFT_EXISTS) */}
+        <HistoryFold history={history} canRestore={false} onRestored={(t) => onClose(t)} />
         <div className="po-savebar">
           <span className={`po-msg${status.bad || error ? " is-bad" : ""}`} role="status">{error || `${changes.length} ${changes.length === 1 ? "change" : "changes"} in the draft. ${status.text}`}</span>
-          <button type="button" className="owner-primary-button" onClick={toReview} disabled={busy}>{busy ? "Working…" : "Review changes"}</button>
+          <button type="button" className="owner-primary-button" onClick={toReview} disabled={busy || opening}>{busy ? "Working…" : "Review changes"}</button>
         </div>
       </div>
     );
@@ -239,7 +255,7 @@ function ChangeCard({ code, title, sub, changes }) {
 }
 
 // every version, newest first; an earlier one can be restored with its version typed again
-function HistoryFold({ history, open = false, onRestored }) {
+function HistoryFold({ history, open = false, canRestore = true, onRestored }) {
   const [ask, setAsk] = useState(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -257,12 +273,13 @@ function HistoryFold({ history, open = false, onRestored }) {
   return (
     <details className="po-fold" open={open}>
       <summary>Version history</summary>
+      {!canRestore && <p className="po-muted po-m0">Discard or publish this draft first to restore an earlier version.</p>}
       {history === undefined ? <p className="po-muted" role="status">Loading the history…</p> : !rows.length ? <p className="po-muted">The history isn't on this server yet.</p> : (
         <div className="po-hist">
           {rows.map((r) => (
             <div key={r.version}>
               <b>{r.version}</b><span>{r.line}</span>
-              {r.restore ? <button type="button" className="owner-secondary-button" onClick={() => { setAsk(r.version); setTyped(""); setError(""); }}>Restore</button>
+              {r.restore ? <button type="button" className="owner-secondary-button" disabled={!canRestore} onClick={() => { setAsk(r.version); setTyped(""); setError(""); }}>Restore</button>
                 : <span className={`po-tag${r.state === "Current" ? " is-live" : ""}`}>{r.state}</span>}
             </div>
           ))}

@@ -136,6 +136,29 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   nova, apex and custom beside base and pro (DB-6), and the plan-fee discount (`business_plan_discounts`, audited).
   The Plans page shows the price list; the setup's plan step enters the discount. Open for the owner: approving the
   migration (after `sql/zella_admin_plans_page.sql`), and the limits not enforced yet (`docs/admin/PRICING_BUILD.md`).
+- **Plans and offers backend, PR #177 (3 Dec 2026), built, not applied or deployed:** discount approvals and the owner's
+  discount rules (`sql/zella_plan_discount_rule.sql`: `billing_discount_policy`, `discount_approvals`,
+  `platform_admin_grants`), locked tiers and Custom requests (`sql/zella_plan_catalog_lock.sql`: `custom_plan_requests`,
+  `business_plans.catalog_version` and `request_hash`), add-ons (`sql/zella_business_addons.sql`), the reads, discount
+  controls and price list versions; order and rollback in `docs/admin/DEPLOY_ORDER.md`, except add-ons:
+  `sql/zella_business_addons.sql` is not in that list, and its apply and rollback, with its `sql/zella_pack_90_days.sql`
+  prerequisite, are in `docs/admin/ADDONS_BACKEND.md`. CodeRabbit's review fixes are
+  in (locks before checks, retries across a new price list, the invoice reference for a claim, the approval lock after a
+  paid invoice). **`docs/BACKEND_SCHEMA.md` is not regenerated for these tables yet:** the owner has a pending decision
+  to regenerate it only after the migrations are applied (it is generated from the live schema's isolated copy); the
+  generator already carries each new table's purpose. Regenerate it in the pull request that records the apply. Open for
+  the owner: approving each migration in order.
+  **Owner's decisions (4 Dec 2026), built in #177:** a standard tier saved withdraws a waiting Custom request; a new Custom
+  price while one waits needs "Replace it?" (`PENDING_REQUEST_EXISTS`, `pending_request` in the plan read); the add-on
+  quote uses the effective price; publishing a price list is bound to the review's hash (`REVIEW_STALE`); a failed extra
+  number order is replaced by a save naming a new number, and removing or lowering the add-on cancels unplaced orders
+  (approved ones too). Nothing places a real order (NN-3).
+  **Owner's decisions (3 Dec 2026), follow-ups after the stack merges, not built in #177:**
+  - Offer tier eligibility: an offer's `plan` rule names shared plans, not the core, nova and apex tiers, so the plan
+    change preview can't tell whether an offer excludes the target tier. A separate follow-up pull request adds a tier
+    rule to offers and checks it in `zella_admin_plan_change_preview`.
+  - A failed extra-number order: the add-on keeps its quantity when its number order is rejected, cancelled or fails.
+    A follow-up adds a "Request replacement number" action on the add-on card. No automatic retries.
 - **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
   Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
   Privacy Policy, Data Processing Addendum, Messaging Terms, Order Form, Trust and Security Overview, team and partner
@@ -797,6 +820,9 @@ Waiting on the owner:
 
 ## 6. Lessons learnt (don't repeat these)
 
+- **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
+  a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to
+  apply until its guards are rebuilt from the merged version; run every suite in the chain after a merge of a base branch.
 - **An incremental review is not a review of the whole pull request (25 Nov 2026):** #120 and #123 merged after
   incremental reviews whose last rounds read 2 of 12 and 12 of 93 files. A review only pull request (#126) gave both a
   full review afterwards and found five real issues (a blank count, an empty later page read as an empty list, an

@@ -12,8 +12,8 @@ import { isUnknownAction } from "../businessList.js";
 import { addLeaveGuard } from "../router";
 import { saveRefusal } from "./plans.js";
 import {
-  WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, codeCheck, codeSwitchBody, generateCode, newOfferErrors,
-  newOfferPayload, offerGroups, offerValue, stateAction, stateWord, usedRows, whenText,
+  WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, claimsPage, codeCheck, codeEnabled, codeSwitchBody, confirmText, generateCode, newOfferErrors,
+  newOfferPayload, offerGroups, offerValue, readGate, stateAction, stateWord, usedRows, whenText,
 } from "./offersDesk.js";
 
 async function rpc(fn, args) {
@@ -68,7 +68,7 @@ function OfferCard({ o, onOpen }) {
       <span className="po-ofoot"><StateMark status={o.status} /><span>{whenText(o)}</span></span>
       <span className="po-val">{v.big}</span>
       {v.on && <span className="po-on">{v.on}</span>}
-      <button type="button" className="po-open" onClick={() => onOpen(o.id)} aria-label={`Open ${o.name}, ${v.big} ${v.on}, ${stateWord(o.status)}`}>{o.name}</button>
+      <button type="button" className="po-open" data-offer-open={o.id} onClick={() => onOpen(o.id)} aria-label={`Open ${o.name}, ${v.big} ${v.on}, ${stateWord(o.status)}`}>{o.name}</button>
       {o.code && <CodeChip code={o.code} />}
       <span className="po-meter" aria-hidden="true"><i style={{ width: `${bar.percent}%` }} /></span>
       <span className="po-ofoot"><span>{bar.text}</span>{o.problems?.length > 0 && <span>{o.problems.length} {o.problems.length === 1 ? "thing" : "things"} to fix</span>}</span>
@@ -92,34 +92,49 @@ export function OfferCards({ offers, onOpen }) {
 }
 
 // the top of one offer's page: its value, its one action, its numbers, what it does and doesn't, its code and who used it
-export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", onChanged, onCopy }) {
+export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", refresh = 0, onChanged, onCopy }) {
   const v = offerValue(row);
   const [audience, setAudience] = useState(null);
   const [ownSubmission, setOwnSubmission] = useState(false);
-  const [codeOn, setCodeOn] = useState(row.code_enabled !== false);
-  const [ask, setAsk] = useState(false);
+  const [codeOn, setCodeOn] = useState(codeEnabled(row));   // null: the server didn't say, shown as unknown
+  const [ask, setAsk] = useState(null);   // the action captured when its confirmation opened
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
+  // a switch made here, or a newer row (Refresh), makes older detail reads old: their coupon state is never applied
+  const [gate] = useState(readGate);
   useEffect(() => {
     let live = true;
+    const seq = gate.start();
     rpc("zella_offer_audience", { p_id: row.id }).then((a) => live && setAudience(a)).catch(() => {});
     rpc("zella_offer_detail", { p_id: row.id }).then((d) => {
       if (!live) return;
       setOwnSubmission(Boolean(d?.offer?.submitted_by) && d.offer.submitted_by === me);
-      if (typeof d?.offer?.code_enabled === "boolean") setCodeOn(d.offer.code_enabled);
+      if (!live || !gate.current(seq)) return;
+      if (codeEnabled(d?.offer) !== null) setCodeOn(codeEnabled(d.offer));
     }).catch(() => {});
     return () => { live = false; };
-  }, [row.id, me]);
+  }, [row.id, me, gate]);
+  // a refreshed row (Refresh, another admin's change) says whether the code works now: followed while rendering, when
+  // the row's own answer changes
+  const [seenCode, setSeenCode] = useState(row.code_enabled);
+  if (seenCode !== row.code_enabled) {
+    setSeenCode(row.code_enabled);
+    gate.bump();
+    if (codeEnabled(row) !== null) setCodeOn(codeEnabled(row));
+  }
   const action = stateAction(row, { isOwner, canManage, ownSubmission });
-  async function run() {
-    if (action.action === "copy") { onCopy(row); return; }
+  // an open confirmation stays bound to the action it opened for; if the offer's action changed since (another admin
+  // acted, a refresh), it closes rather than run the new action under the old words
+  const open = ask && ask?.action === action?.action ? ask : null;
+  async function run(act) {
+    if (act.action === "copy") { onCopy(row); return; }
     setBusy(true); setError(""); setSaid("");
     try {
-      const res = await rpc("zella_offer_transition", { p_id: row.id, p_action: action.action, p_note: null });
+      const res = await rpc("zella_offer_transition", { p_id: row.id, p_action: act.action, p_note: null });
       if (res && res.ok === false) setError(`Fix these first: ${(res.problems ?? []).join(" ")} Nothing was changed.`);
       else setSaid(`Done. The offer is now ${stateWord(res?.status).toLowerCase()}.`);
-      setAsk(false);
+      setAsk(null);
       onChanged();
     } catch (e) {
       setError(saveRefusal(e, /SECOND_PERSON/.test(String(e?.message)) ? "Someone else has to approve an offer you submitted" : e?.message));
@@ -138,20 +153,20 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
           {row.code && <div className="po-mt"><CodeChip code={row.code} /></div>}
           {error && <p className="po-error" role="alert">{error}</p>}
         </div>
-        {action && !ask && <button type="button" className="owner-secondary-button" onClick={() => (action.confirm ? setAsk(true) : run())} disabled={busy}>{action.label}</button>}
+        {action && !open && <button type="button" className="owner-secondary-button" onClick={() => (action.confirm ? setAsk(action) : run(action))} disabled={busy}>{action.label}</button>}
       </div>
-      {ask && action && (
+      {open && (
         <div className="bd-confirm" role="group" aria-labelledby="po-act-title">
-          <h3 id="po-act-title">{action.label}?</h3>
-          <p>{action.action === "pause" ? "New claims stop until it's resumed. Businesses that already claimed keep their terms." : "This approves the offer. It goes live at its start time."}</p>
+          <h3 id="po-act-title">{open.label}?</h3>
+          <p>{confirmText(open.action, row)}</p>
           <div className="ic-actions">
-            <button type="button" className="owner-secondary-button" onClick={() => setAsk(false)} disabled={busy}>Go back</button>
-            <button type="button" className="owner-secondary-button" onClick={run} disabled={busy}>{busy ? "Working…" : `Yes, ${action.label.toLowerCase()}`}</button>
+            <button type="button" className="owner-secondary-button" onClick={() => setAsk(null)} disabled={busy}>Go back</button>
+            <button type="button" className="owner-secondary-button" onClick={() => run(open)} disabled={busy}>{busy ? "Working…" : `Yes, ${open.label.toLowerCase()}`}</button>
           </div>
         </div>
       )}
       <div className="po-nums">
-        <div className="po-num"><span>Claimed</span><b>{Number(row.claims || 0).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
+        <div className="po-num"><span>Claimed</span><b>{row.claims == null ? "Not available" : Number(row.claims).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
         <div className="po-num"><span>Can claim today</span><b>{audience ? Number(audience.eligible).toLocaleString("en-US") : "Not shown"}</b><small>{who}</small></div>
         <div className="po-num"><span>Taken off charges</span><b>None</b><small>{chargesNote(payments)}</small></div>
         <div className="po-num"><span>Per business</span><b>{row.max_per_business ?? "Not shown"}</b><small>{Number(row.max_per_business) === 1 ? "Use" : "Uses"} each</small></div>
@@ -168,8 +183,8 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
           <li>Never touches the setup fee, usage, packs or add ons.</li>
         </ul></div>
       </div>
-      {row.code && <CodeSwitch offerId={row.id} code={row.code} on={codeOn} isOwner={isOwner} canManage={canManage} onSwitched={(on) => { setCodeOn(on); onChanged(); }} />}
-      <WhoUsed offerId={row.id} />
+      {row.code && <CodeSwitch offerId={row.id} code={row.code} on={codeOn} isOwner={isOwner} canManage={canManage} onSwitched={(on) => { gate.bump(); setCodeOn(on); onChanged(); }} />}
+      <WhoUsed offerId={row.id} refresh={refresh} />
     </>
   );
 }
@@ -181,7 +196,7 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
-  const may = on ? isOwner || canManage : isOwner;
+  const may = on === null ? false : on ? isOwner || canManage : isOwner;
   async function go() {
     const body = codeSwitchBody(offerId, !on, note);
     if (!body) { setError("Add a reason of 5 to 500 characters."); return; }
@@ -198,10 +213,10 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
   return (
     <section className="po-card">
       <h3>Coupon code</h3>
-      <p className="po-muted po-mb">{on ? `${code} works for businesses who qualify. Codes ignore upper and lower case.` : `${code} is off. Businesses can't use it.`}</p>
+      <p className="po-muted po-mb">{on === null ? `Whether ${code} is on isn't shown by this server yet. The server checks it each time a business uses it.` : on ? `${code} works for businesses who qualify. Codes ignore upper and lower case.` : `${code} is off. Businesses can't use it.`}</p>
       {said && <p role="status" className="po-m0">{said}</p>}
       {may && !ask && <button type="button" className="owner-secondary-button" onClick={() => { setAsk(true); setSaid(""); }}>{on ? "Turn this code off" : "Turn this code back on"}</button>}
-      {!may && !on && <p className="po-muted po-m0">Only the owner can turn it back on.</p>}
+      {!may && on === false && <p className="po-muted po-m0">Only the owner can turn it back on.</p>}
       {ask && (
         <div className="bd-confirm" role="group" aria-labelledby="po-code-title">
           <h3 id="po-code-title">{on ? `Turn ${code} off?` : `Turn ${code} back on?`}</h3>
@@ -218,17 +233,22 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
   );
 }
 
-// who used it: offer_claims_page, one page at a time
-function WhoUsed({ offerId }) {
+// who used it: offer_claims_page, one page at a time; `refresh` counts up after a claim changes below, so it reloads
+function WhoUsed({ offerId, refresh = 0 }) {
   const [page, setPage] = useState(0);
-  const [data, setData] = useState(undefined);
+  // each answer is kept with the offer, page and refresh it was read for: after a claim changes, the old list reads as
+  // loading until the new answer arrives (never shown as current)
+  const key = `${offerId}:${page}:${refresh}`;
+  const [got, setGot] = useState({ key: "", value: undefined });
   useEffect(() => {
     let live = true;
+    const done = (value) => live && setGot({ key, value });
     callOwnerFunction("offer_claims_page", { offerId, status: "all", page, size: 25 })
-      .then((a) => live && setData(a?.available === false ? null : a))
-      .catch((e) => live && setData(isUnknownAction(e) || e?.status === 503 ? null : false));
+      .then((a) => done(a?.available === false ? null : claimsPage(a) ?? false))
+      .catch((e) => done(isUnknownAction(e) || e?.status === 503 ? null : false));
     return () => { live = false; };
-  }, [offerId, page]);
+  }, [offerId, page, refresh, key]);
+  const data = got.key === key ? got.value : undefined;
   const rows = data ? usedRows(data) : [];
   const total = Number(data?.total) || 0;
   return (
@@ -303,7 +323,7 @@ export function NewOffer({ taken, start: startWith, onCancel, onCreated }) {
     const on = months === 1 ? "The next plan fee" : `The plan fee for ${months} months`;
     return (
       <div className="po-stack">
-        <div className="po-top"><h2>Review the new offer</h2><span className="po-sub po-muted">{f.name.trim()}</span><button type="button" className="po-link" onClick={() => setStep("form")}>Back to the form</button></div>
+        <div className="po-top"><h2>Review the new offer</h2><span className="po-sub po-muted">{f.name.trim()}</span><button type="button" className="po-link" onClick={() => setStep("form")} disabled={busy}>Back to the form</button></div>
         <section className="po-sumcard">
           <span className="po-muted">{f.start ? `Starts ${fd(f.start)}` : "Saved as a draft, no dates yet"}</span>
           <span className="po-val">{valueText}</span><b>{on}</b>
