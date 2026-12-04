@@ -462,8 +462,18 @@ the note's hover tip.
 
 **Discount approvals, locked prices, Custom prices and add-ons (built, not applied or deployed; branch `claude/plans-offers-ui`, 3 Dec 2026).** One plan-fee discount at a time (a setup discount or an offer, not both, owner decision O1). A discount above 10% waits for an approver (O2): a Zella Voice owner, or an admin the owner made an approver (`platform_admin_grants`, granted and revoked only by the owner, audited); nobody approves their own request, the owner included. Each waiting request is a row in `discount_approvals` (approved, declined, withdrawn or expired) and shows in the approvals queue with waiting Custom prices. The owner's discount rules are settings in `billing_discount_policy` (one row: setup discount with offers, the approval threshold, how long a request waits, offers on yearly plans, a daily limit per admin). A setup discount is locked once the business pays its first plan invoice, and one still waiting then can only be declined. Core, Nova and Apex take the price list's prices and limits (O4); a Custom price is a request (`custom_plan_requests`) saved as a plan version only when an approver approves it; a retry of the same save answers "already saved" even after a new price list is current. Costs and margins are shown to the owner only (O3). Add-ons are changed from the business page with a quote that is never charged; the setup wizard's Add ons step is built but not yet wired into the setup flow on this branch, so add-ons can't be chosen during setup yet; Core's automation allowance holds both now and at the period end. An offer's code can be turned off and both offer reads say whether it works. The owner edits the price list as draft versions and publishes them (O5); a draft save that meets a publish waits and then refuses.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:76f14d0047f6334dd21274e43a3f102ebfa276ef9a142370a709795ddda8cf26 -->
+
+**Offer codes (built, not applied).** Checking and claiming an offer code share a limit of ten rejected attempts
+per business in a rolling hour. After that, the app asks you to wait. Offers without a code are still claimable
+by the business owner.
+
 When the window is too short for the whole menu, its bottom fades and says "More below" above the Platform status
 footer, until the list is scrolled to the end.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Platform roles use named permissions (`businesses.view/manage`, `telephony.manage`, `comms.manage`, `ai.configure`,
 `integrations.manage`, `billing.view/manage`, `plans.manage`, `support.manage`, `security.view/manage`, `audit.view`,

@@ -2068,7 +2068,20 @@ during a scheduled downgrade also updates the schedule's next phase; a paid extr
 (claude/business-addons-backend) can still start an extra number without this approval and confirmation: see that
 branch's merge note.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f0a683f4e5dbb4cc22ad332967dd72723acc14fbaf5c8815cc5c548645d3561e -->
+
 ### 17.3a Discounts, offers and price list versions (owner decisions O1 to O6; built, not applied)
+
+**Offer code attempt limit (built, not applied).** `sql/zella_offer_code_attempts.sql` gives preview and claim one
+allowance per business: ten rejected code attempts in a rolling hour. Both RPCs take the same transaction lock
+before checking recorded rejections, then keep it through code lookup and any new rejection. They return
+`too_many_attempts` once the allowance is exhausted. Owner and admin preview, owner-only claim, and claims
+without a code keep their existing permissions. Code claims validate the redemption key before lookup; an
+incompatible replay returns `not_found` and uses the allowance.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **One plan-fee discount at a time (O1).** `zella_plan_effective_price(business)` is the only place that combines the
   list price, the setup discount in force and a running offer: a setup discount wins, offers are refused while one

@@ -25,8 +25,17 @@ not applied**.
 | `billing_discount_policy` | The owner's rules O1, O2 as settings (one row) | platform | no (DR) | DR, section 1 | No |
 | `discount_approvals` | Requests for discounts above the limit: pending, approved, declined, withdrawn | tenant | no (DR) | DR, section 1 | No |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4f2da8a2b2f4046b8d4d6eaf3ec2ce88e9e2b8319659bcad758dd39a138b904e -->
+
 There is no separate promotion, coupon or claim table: codes are `offers.code` (unique ignoring case, O:66), claims are
 `offer_redemptions`.
+
+The deployed schema snapshot limits preview only. The pending `sql/zella_offer_code_attempts.sql` migration shares
+the rolling allowance between preview and claims that present a code.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 2. Database functions (offers)
 
@@ -38,7 +47,7 @@ There is no separate promotion, coupon or claim table: codes are `offers.code` (
 | `zella_offer_transition` | submit, approve, reject, pause, resume, end_now, archive, back_to_draft | billing.manage; owner for most after OO | yes | O:455 | No |
 | `zella_offer_redeem_core` | Every claim check under locks; after OO one a year; after DR the setup discount blocks (O1) and above 10% waits (O2) | internal | yes | O:526, OO, DR | No |
 | `zella_offer_reason_text` | Words for each refusal | internal | yes | O:599 | No |
-| `zella_offers_for_business`, `zella_offer_check_code`, `zella_offer_claim`, `zella_offer_cancel_claim` | Business app (owner, admin roles; claim owner only); 10 wrong codes an hour | business members | yes | O:617-687 | No |
+| `zella_offers_for_business`, `zella_offer_check_code`, `zella_offer_claim`, `zella_offer_cancel_claim` | Business app (owner, admin roles; claim owner only); preview allows 10 rejections an hour | business members | yes | O:617-687 | No |
 | `zella_offer_apply_admin`, `zella_offer_set_redemption`, `zella_set_business_size` | Admin apply, cancel or reverse a claim, business size | billing.manage (apply owner only after OO) | yes | O:700-724 | No |
 | `zella_offer_on_payment` (trigger on `payments`) | Live: confirms **every** pending claim on **any** succeeded payment, a pack too. After OPC: only the plan invoice naming the claim | trigger | yes | O:738, trigger O:763; fixed by OPC | **Records, never charges** |
 | `zella_offer_on_subscription` (trigger on `subscriptions`) | A cancelled subscription cancels pending claims | trigger | yes | O:767, O:780 | No |
