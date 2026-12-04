@@ -47,6 +47,7 @@ Deno.test("permissions: reads need the view permission, changes the manage permi
     billing_state: "billing.view", plan_change_start: "billing.manage",
     closures_list: "businesses.view", closure_add: "businesses.manage", closure_remove: "businesses.manage",
     member_invite_resend: "businesses.manage", member_invite_cancel: "businesses.manage",
+    plan_version_stripe: "billing.manage",
   };
   assertEquals(MANAGE_PERMISSIONS, want);
   for (const [a, p] of Object.entries(want)) assertEquals(permissionFor(a), p, a);
@@ -310,5 +311,24 @@ Deno.test("an invitation saved before the sender throws is reported saved, email
     const r = await run(action, fields, caller({ data: inv }).client, boom) as Record<string, unknown>;
     assertEquals(r.invitation, inv, action);
     assertEquals(r.email, { sent: false, status: 502, error: "The invitation is saved, but its email couldn't be sent. Use Send again to try again.", code: "EMAIL_SEND_FAILED" }, action);
+  }
+});
+
+// Owner decision of 4 Dec 2026 (option 1): a new version for a business paying through Stripe. The database decides
+// (a Zella Voice owner, the Price first, a dry run while payments are off); the edge only checks the shape.
+Deno.test("plan_version_stripe sends only price and allowance changes, as the caller, with its key", async () => {
+  const c = caller({ data: { status: "dry_run", payments_live: false, request_id: null, price_cents: 59900, repeated: false } });
+  const r = await run("plan_version_stripe", { businessId: BIZ, changes: { price_cents: 59900, minutes: 1500 }, reason: " Owner asked for more minutes ", key: KEY, extra: 1 }, c.client);
+  assertEquals(c.calls, [["zella_admin_plan_version_stripe", { p_business_id: BIZ, p_changes: { price_cents: 59900, minutes: 1500 }, p_reason: "Owner asked for more minutes", p_key: KEY }]]);
+  assertEquals((r as Record<string, unknown>).status, "dry_run");
+  for (const changes of [undefined, null, [], "x", {}, { tier: "pro" }, { billing_interval: "yearly" }, { price_cents: "59900" }, { price_cents: 1.5 }, { minutes: -1 }]) {
+    await refused("plan_version_stripe", { businessId: BIZ, changes, reason: "Owner asked", key: KEY });
+  }
+  await refused("plan_version_stripe", { businessId: BIZ, changes: { price_cents: 59900 }, reason: "Owner asked" });
+  for (const code of ["NOT_STRIPE_MANAGED", "INVALID_PLAN", "SAME_PRICE", "NO_STRIPE_PRODUCT", "KEY_REUSED"]) {
+    const e = await assertRejects(() => run("plan_version_stripe", { businessId: BIZ, changes: { price_cents: 59900 }, reason: "Owner asked", key: KEY },
+      caller({ error: { message: code, code: "P0001" } }).client), InputError) as InputError & { code?: string };
+    assertEquals(e.code, code);
+    assertEquals(/^[A-Z]/.test(e.message) && !e.message.includes("_"), true, code);
   }
 });

@@ -99,8 +99,9 @@ Answer:
   (`zella_number_orders_report_connection`, server only) on the providers overview and every number request; the
   database keeps the report as `number_orders_connected` (starts false). A report that fails is never taken as
   made: a number request then records nothing (503, "Nothing was recorded"), so no hold rests on a connection the
-  database didn't get, and the overview answers `connectionReported: false`. A key removed while nobody opens the
-  providers page is only reported at the next visit or request (an open owner question; see the review notes).
+  database didn't get, and the overview answers `connectionReported: false`. Every report refreshes its time, and a
+  report older than 24 hours is not believed (owner decision of 4 Dec 2026), so a key removed while nobody opens the
+  providers page can't keep a hold for ever: after a day without a report, ordering reads as not live.
   `zella_number_release_expire_due` closes a release request still waiting 7 days after it was made while ordering isn't
   live (the switch off, or a key missing with the switch on), as `cancelled` with the reason "Expired: not decided
   within 7 days while number ordering wasn't live." and no person as decider, audited `telephony.number_order_expired`.
@@ -129,7 +130,8 @@ Request:
 ```json
 { "action": "number_assign", "businessId": "<uuid>", "e164": "+15550100123",
   "vapiPhoneNumberId": "<optional>", "label": "<optional, 60>", "id": "<optional number uuid, to edit>",
-  "reason": "<optional, 300>", "transferReason": "<only to move another business's number, 10 to 300>" }
+  "reason": "<optional, 300>", "transferReason": "<only to move another business's number, 10 to 300>",
+  "expectedBusinessId": "<only to move another business's number: the business the page showed as its owner>" }
 ```
 
 Answer:
@@ -138,6 +140,10 @@ Answer:
   "before": null, "after": { "business_id", "e164", "vapi_phone_number_id", "label", "status" }, "transferred": false }
 ```
 - New number: added as active. `before` is null.
+- A move names the business the page showed as the number's current owner (`expectedBusinessId`; owner decision of
+  4 Dec 2026). Without it the database answers `EXPECTED_OWNER_REQUIRED`; if the number moved to another business in
+  between, `STALE`. Nothing moves either way, so a third business's calls never move by surprise. The business page
+  sends the owner it found; Settings and Voice & numbers send the row's business, or the one their lookup found.
 - Same business: an edit. `vapiPhoneNumberId` and `label` replace the stored values, so send them all.
 - **Another business's number** (by `id` or by `e164`): refused with `TRANSFER_REASON_REQUIRED` unless
   `transferReason` is given.
@@ -261,6 +267,12 @@ business named (`NOT_FOUND` otherwise), it must be a staff invitation (`OWNER_IN
 their own Resend and Cancel) and still open (`pending`, `sent`, `failed` or `expired`; `CLOSED` otherwise), and the
 reason is 5 to 300 characters. A cancelled business is `BUSINESS_CLOSED`.
 
+**The send claim** (owner decision of 4 Dec 2026): when invitation emails are live, the gate
+(`zella_invite_email_gate`) gives each send a claim on the invitation for 2 minutes (`business_invitations.send_claim`,
+`send_claim_until`). A second send of the same invitation in that time finds it busy and sends nothing
+(`SEND_IN_PROGRESS`, in the business app too), Send again waits for it, and the sender always ends its own claim
+(`zella_invite_send_release`); one whose sender was lost lapses after 2 minutes.
+
 Request: `{ "action": "member_invite_resend" | "member_invite_cancel", "businessId": "<uuid>", "invitationId": "<uuid>", "reason": "Owner asked by phone" }`
 
 - **Resend** reopens it the way the business app's resend does: `pending`, expires in 14 days, `RESEND_TOO_SOON` within
@@ -268,7 +280,8 @@ Request: `{ "action": "member_invite_resend" | "member_invite_cancel", "business
   count from it too), the business's shared invitation limits (`TOO_MANY_INVITES`). A failed or expired invitation is
   not reopened while another open invitation exists for the same email (`ALREADY_INVITED`), and the unique index
   `business_invitations_one_open_staff` (business, lower case email, open staff invitations) keeps two open ones
-  from being written even at the same time. Audit
+  from being written even at the same time. While an email of it is on its way (the send claim, below) it answers
+  `SEND_IN_PROGRESS`. Audit
   `staff_invitation.resend_requested`. Then the email goes through the one staff-invite path, exactly as for
   `member_invite`, so it asks the invitation email switch first: while `auth_invite_emails_live` is off nothing is
   sent, `invitation.email_dry_run` is recorded and the answer says `"email": { "sent": false, "reason": "switch_off" }`
@@ -395,13 +408,34 @@ Refusals:
 A new plan version is saved first with the existing `zella_admin_plan_save` (Plan & pricing). Prices are the owner's
 (`BIL-1`).
 
-**A business with an active Stripe subscription can't save a new version** (open product decision). Once
-`sql/zella_stripe_plan_guard.sql` is applied, `zella_admin_plan_save` refuses a new plan version for a business whose
-Stripe subscription isn't cancelled or expired (`STRIPE_PLAN_MANAGED`; Plan & pricing says why from
-`stripe_managed`). Change plan only offers versions already saved, so for such a business a plan change is possible
-only to a version saved before its subscription started. How an admin gets a new version for a business already paying
-through Stripe is not decided yet and nothing builds a way around the refusal; until the owner decides, say "This
-business pays through Stripe, so a new plan version can't be saved here yet. Ask a Zella Voice owner."
+**A business paying through Stripe gets new versions through Stripe** (owner decision of 4 Dec 2026, option 1). Once
+`sql/zella_stripe_plan_guard.sql` is applied, Plan & pricing (`zella_admin_plan_save`) refuses a new version for a
+business whose Stripe subscription isn't cancelled or expired (`STRIPE_PLAN_MANAGED`). Change plan offers the existing
+saved versions, subject to the other plan-change checks (same billing interval, another price, no downgrade already
+scheduled); `zella_admin_plan_change_start` doesn't look at when a version was saved. A new version for such a business
+comes from `plan_version_stripe` (`sql/zella_stripe_plan_version.sql`):
+
+```json
+{ "action": "plan_version_stripe", "businessId": "<uuid>", "changes": { "price_cents": 59900, "minutes": 1500 },
+  "reason": "Owner asked for more minutes", "key": "<uuid, new per dialog, reused on retry>" }
+```
+- Zella Voice owners only, with a two step sign in (the database checks; billing.manage alone is `NOT_ALLOWED`).
+- The version is built from the version in effect (the one Stripe bills): only `price_cents`, `minutes`, `texts`,
+  `emails`, `team_seats`, `phone_numbers` and `locations` can change (anything else `INVALID_INPUT`; the interval stays),
+  checked like Plan & pricing (`INVALID_PLAN`), at another price (`SAME_PRICE`). The owner's reason is recorded as the
+  acknowledgement of each price review warning.
+- **Payments off:** `{ "status": "dry_run", "payments_live": false, "request_id": null, "price_cents": 59900, "repeated": false }`.
+  Nothing is sent to Stripe and nothing is saved; audited `billing.plan_version_stripe_dry_run` (`NN-3`, `ARC-8`).
+- **Payments on:** `{ "status": "pricing", "payments_live": true, "request_id": "<key>", "price_cents": 59900, "repeated": false }`.
+  The version's Stripe Price is created first, through the billing outbox (idempotency key `version_price:<key>`, the
+  business's own product). Only Stripe's answer, at the amount asked, saves the version, tied to that Price, as a
+  **draft**: it changes nothing (not the current plan, not the plan in effect next period, no limits) until a Change plan
+  to it is applied (an upgrade: from then) or scheduled (a downgrade: from the period end). A released downgrade makes
+  it a draft again. A refused Price fails the request (`billing.plan_version_stripe_failed`), nothing saved.
+- The same key with the same values answers again (`repeated: true`); other values `KEY_REUSED`. Other codes:
+  `NOT_STRIPE_MANAGED` (use Plan & pricing), `NO_ACTIVE_SUBSCRIPTION`, `NO_STRIPE_PRODUCT`, `REASON_REQUIRED`.
+- Screen: Billing tab, Billing state, **New version through Stripe** (Zella Voice owners). It never says "saved": a test,
+  or Stripe asked and the version appears in Change plan once Stripe answers.
 
 **Where `planId` comes from:** the existing read `zella_admin_plan_get(business)` (billing.view; the edge reads it as
 today). Each entry of its `versions` now carries `id`, after `sql/zella_admin_plan_version_ids.sql`:
@@ -494,7 +528,10 @@ day you already have."
    then the guard.
    Then `zella_admin_staff_invite_manage.sql`, `zella_number_order_cancel_approved.sql` and
    `zella_number_release_expiry.sql` (owner decisions of 3 Dec 2026). They don't depend on each other. The expiry job
-   is created switched off.
+   is created switched off. `zella_admin_staff_invite_manage.sql` also adds the send claim columns, which step 4's
+   switch migration needs (roll the switch back first).
+   Then `zella_stripe_plan_version.sql` (owner decision of 4 Dec 2026), after the plan guard. Its rollback is refused
+   once a draft version exists.
 2. **Pause invitation emails for the deploy window** (owner decision of 3 Dec 2026). Production has no invitation
    email switch yet (`auth_invite_emails_live` arrives with step 4), so the pause is the one control every sender
    already obeys: before any invitation email, today's `staff-invite` and the new senders ask `zella_rate_limit` for the

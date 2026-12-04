@@ -532,3 +532,29 @@ test("a read switched off and on again never shows the earlier answer as ready",
   assert.equal(readView(got, reload).kind, "refreshing");
   assert.match(src("business/useManageRead.js"), /if \(!enabled\) setPeriod\(\(p\) => p \+ 1\)/);
 });
+
+// owner decision 4 Dec 2026 (option 1): a new version for a business paying through Stripe, Zella Voice owners only
+test("a new version through Stripe: owner only; its answer says a test or Stripe was asked, never 'saved'", async () => {
+  const { planVersionAnswer, planVersionOutcome, planVersionChanges } = await import("../src/business/manage.js");
+  const dry = { status: "dry_run", payments_live: false, request_id: null, price_cents: 59900, repeated: false };
+  const pricing = { status: "pricing", payments_live: true, request_id: "k1", price_cents: 59900, repeated: false };
+  assert.equal(planVersionAnswer(dry), dry); assert.equal(planVersionAnswer(pricing), pricing);
+  for (const bad of [{}, null, { ...dry, status: "saved" }, { ...pricing, repeated: undefined }, { ...pricing, price_cents: "59900" }]) {
+    assert.throws(() => planVersionAnswer(bad), (e) => e.code === "UNREADABLE" && /isn't known whether the new version was asked for/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  assert.equal(planVersionOutcome(dry).tone, "warning");
+  assert.match(planVersionOutcome(dry).text, /^Recorded as a test\. Payments are off, so Stripe wasn't asked and no version was saved\./);
+  assert.match(planVersionOutcome(pricing).text, /Stripe was asked for the price .*Change plan.*once Stripe answers/);
+  assert.doesNotMatch(planVersionOutcome(pricing).text, /saved\./);
+  // only what changed, in cents and whole numbers, from the dialog's fields
+  const current = { price_cents: 29900, minutes: 500, texts: 200, emails: 200, team_seats: 3, phone_numbers: 1, locations: 1 };
+  assert.deepEqual(planVersionChanges(current, { price: "599", minutes: "1500", texts: "200", emails: "200", team_seats: "3", phone_numbers: "1", locations: "1" }),
+    { ok: true, changes: { price_cents: 59900, minutes: 1500 } });
+  assert.equal(planVersionChanges(current, { price: "299", minutes: "500", texts: "200", emails: "200", team_seats: "3", phone_numbers: "1", locations: "1" }).ok, false);   // same price
+  assert.equal(planVersionChanges(current, { price: "5.5x", minutes: "500", texts: "200", emails: "200", team_seats: "3", phone_numbers: "1", locations: "1" }).ok, false);
+  const card = src("business/BillingState.jsx");
+  assert.match(card, /platformRole === "zella_owner"/);
+  assert.match(card, /planVersionAnswer\(await callOwnerFunction\("plan_version_stripe", \{ businessId, changes: c\.changes, reason, key \}\)\)/);
+  assert.match(card, /New version through Stripe/);
+  assert.match(src("business/BillingTab.jsx"), /<BillingStateCard businessId=\{businessId\} can=\{can\} isCancelled=\{isCancelled\} platformRole=\{platformRole\} \/>/);
+});

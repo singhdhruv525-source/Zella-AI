@@ -34,6 +34,7 @@ export const MANAGE_PERMISSIONS: Record<string, string> = {
   member_invite_cancel: "businesses.manage",
   billing_state: "billing.view",
   plan_change_start: "billing.manage",
+  plan_version_stripe: "billing.manage",   // and a Zella Voice owner (the database checks)
   closures_list: "businesses.view",
   closure_add: "businesses.manage",
   closure_remove: "businesses.manage",
@@ -83,6 +84,8 @@ export const MANAGE_ERRORS: Record<string, [string, number]> = {
   SAME_PRICE: ["The new version has the same price, so there is nothing to change at Stripe. Nothing was changed.", 409],
   DOWNGRADE_SCHEDULED: ["A downgrade is already scheduled. Cancel it first or wait until it takes effect. Nothing was changed.", 409],
   NO_STRIPE_PRODUCT: ["This business has no Stripe product yet. Nothing was changed.", 409],
+  NOT_STRIPE_MANAGED: ["This business doesn't pay through Stripe. Save a new version in Plan and pricing instead. Nothing was changed.", 409],
+  INVALID_PLAN: ["These plan values aren't valid. Check the price and allowances. Nothing was changed.", 400],
   IDEMPOTENCY_CONFLICT: ["A different request was already queued for this change. Reload the page. Nothing was changed.", 409],
   // closed days
   BAD_DATES: ["Check the dates: the last day can't be before the first, and they can be at most a year apart. Nothing was changed.", 400],
@@ -226,6 +229,23 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
       p_business_id: requireId(fields.businessId), p_plan_id: requireId(fields.planId, "plan version"),
       p_reason: reason(fields.reason), p_key: requireId(fields.key, "request key"),
     }),
+
+    // A new version for a business paying through Stripe (owner decision 4 Dec 2026): only price and allowance changes,
+    // whole numbers; the database builds the version from the one in effect, creates its Stripe Price first (a dry run
+    // while payments are off) and saves it as a draft for Change plan (sql/zella_stripe_plan_version.sql).
+    plan_version_stripe: () => {
+      const businessId = requireId(fields.businessId);
+      const c = fields.changes;
+      const allowed = ["price_cents", "minutes", "texts", "emails", "team_seats", "phone_numbers", "locations"];
+      if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).length === 0) throw new InputError("Say what changes: the price or an allowance");
+      for (const [k, v] of Object.entries(c as Json)) {
+        if (!allowed.includes(k)) throw new InputError("Only the price and the allowances can change here");
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0) throw new InputError("Each value is a whole number");
+      }
+      return change("zella_admin_plan_version_stripe", {
+        p_business_id: businessId, p_changes: c, p_reason: reason(fields.reason), p_key: requireId(fields.key, "request key"),
+      });
+    },
 
     closures_list: () => {
       const page = Math.floor(Number(fields.page));

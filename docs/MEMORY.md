@@ -700,6 +700,11 @@ most often needed:
   3. Invitation emails are paused for the cutover deploy by holding every business's invitation email limit (the one
      control today's sender already obeys), and rolling the senders back is one procedure with rolling the switch back
      (`docs/admin/MANAGE_BACKEND.md`, deploy order). Documented only; nothing was run against production.
+- **PR #169 third review (owner, 4 Dec 2026):** a business paying through Stripe gets new plan versions through Stripe
+  (option 1: owner only, the Stripe Price first, a dry run while payments are off, saved as a draft for Change plan);
+  a number move names the owner the page showed (STALE otherwise); a provider-key report is believed for 24 hours; each
+  invitation send holds a 2 minute claim; the invitation pause gives each business its counters back. Built on
+  `claude/business-manage-ui`, not applied.
 
 Waiting on the owner:
 
