@@ -4,6 +4,13 @@
 -- Resend's webhook signature authenticates the notification, not the sender's mailbox.
 -- Deploy before the updated n8n inbound workflow; check the live hash read only before applying.
 -- Rollback: sql/rollback/zella_inbound_email_sender_rollback.sql.
+-- WHY (CodeRabbit security fix, PR #209; TEN-11, NN-8, SEC-21): production's receiver (md5
+-- 1f3faa7e6a9fe868b8fd87c4cf22c880) took the first address-like text anywhere in From, so a display name holding a
+-- customer's address ("ana@example.test" <someone@example.com>) put the email on that customer and could unsubscribe
+-- them. Now only the real mailbox counts; a From it can't read exactly is ignored (logged as ignored, nothing saved).
+-- VERSION GUARD (DB-3): production's md5 or this file's (bb684d9b0046b598dcb915b5db77e3ec); otherwise VERSION_MISMATCH.
+-- WHO CAN DO WHAT AFTER: unchanged (service role only). VERIFY: md5(pg_get_functiondef(...)) as above.
+-- TESTS: tests/inbound_email_sender/run.sh, n8n/test.mjs. Rules: TEN-11, NN-8, SEC-13, SEC-21, DB-1 to DB-4, QA-3.
 begin;
 do $patch$
 declare
