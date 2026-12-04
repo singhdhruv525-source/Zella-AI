@@ -188,10 +188,31 @@ as "${U}02" "select public.zella_member_locations_set('$MSA', '{}')" > /dev/null
 [ "$(as "${U}04" "select count(*) from public.locations")" = 2 ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.member_limits_changed'")" = 2 ] \
   && ok "an empty list gives every location back; both changes audited" || bad "unlimit"
 [ "$(as "${U}06" "select count(*) from public.locations where business_id = '$BA'")" = 0 ] && ok "another business's owner sees none of these rows" || bad "cross rls"
+# owner decision (4 Dec 2026): a save names the locations it was made against; if they changed since, it is refused
+# (STALE) and nothing changes; the same list again is still no change
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[], null, '{}'::uuid[])" > /dev/null
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA']::uuid[], null, '{}'::uuid[])")/$(q "select string_agg(location_id::text, ',') from public.member_locations where member_id = '$MSA'")" = "STALE/$LA2" ] \
+  && ok "a member limit saved against an outdated view (expected all, now Uptown) is refused (STALE); the limit stays" || bad "member stale: $(q "select count(*) from public.member_locations where member_id = '$MSA'")"
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[], null, '{}'::uuid[]) -> 'members' -> 3 -> 'locations' ->> 0")" = "$LA2" ] \
+  && ok "saving the list it already has is still no change, whatever was expected" || bad "member no change"
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', '{}'::uuid[], null, array['$LA2']::uuid[]) -> 'members' -> 3 ->> 'locations'")" = all ] \
+  && ok "with the current list as expected, the save applies" || bad "member expected save"
+# review 6182355085: a platform operator with businesses.manage but not businesses.view saves a limit and gets its answer
+q "delete from public.platform_role_permissions where role = 'platform_operations' and permission = 'businesses.view'" > /dev/null
+R=$(as "${U}09" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[], 'Owner asked by phone') -> 'members' -> 3 -> 'locations' ->> 0" aal2)
+[ "$R" = "$LA2" ] && [ "$(q "select count(*) from public.member_locations where member_id = '$MSA'")" = 1 ] \
+  && ok "a manage-only operator's saved limit is answered with the limits, not NOT_ALLOWED" || bad "manage-only answer: $R"
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'businesses.view')" > /dev/null
+as "${U}02" "select public.zella_member_locations_set('$MSA', '{}')" > /dev/null
 
 # ---- the rollback refuses once there is customer data (DB-4), and works again once it is gone
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while a business has a second location" || bad "rollback not blocked"
 q "delete from public.location_settings; update public.calls set location_id = null where location_id = '$LA2'; update public.callbacks set location_id = null; delete from public.locations where not is_main" > /dev/null
+# review 6182355085: a paused main location holds the owner's pause (when, until, why): the rollback never drops it
+q "update public.locations set status = 'paused', paused_at = now(), pause_reason = 'Owner paused it' where id = '$LA'" > /dev/null
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && [ "$(q "select status from public.locations where id = '$LA'")" = paused ] \
+  && ok "rollback refuses while a location is paused (its pause is kept)" || bad "paused rollback: $(rollback_err $M)"
+q "update public.locations set status = 'active', paused_at = null, pause_reason = null where id = '$LA'" > /dev/null
 q "update public.locations set name = 'Main' where id = '$LA'" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses when a main location was renamed to 'Main' (the owner's name is kept)" || bad "renamed to Main"
 q "update public.locations set name = 'Test Acme Salons' where id = '$LA'" > /dev/null
@@ -203,9 +224,12 @@ TMPD=$(mktemp -d)
     -c "insert into public.businesses (name, onboarding_status, timezone) values ('Test Late Bakery', 'active', 'America/New_York')" -c "commit" > "$TMPD/b1" 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zbz1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
 ( PGAPPNAME=zrb1 "${P[@]}" -f "$REPO/sql/rollback/${M}_rollback.sql" > "$TMPD/r1" 2>&1 ) &
+# the overlap is seen, not assumed: the rollback waits on a lock while the writer still holds its transaction
+RBW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrb1' and wait_event_type = 'Lock'")" = 1 ] \
+  && [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zbz1' and state <> 'idle'")" = 1 ] && { RBW=yes; break; }; sleep 0.1; done
 wait
-[ "$UP" = yes ] && ! grep -q ERROR "$TMPD/b1" && ! grep -q ERROR "$TMPD/r1" && [ "$(q "select to_regclass('public.locations') is null")/$(q "select count(*) from public.businesses where name = 'Test Late Bakery'")" = t/1 ] \
-  && ok "rollback works once the extra data is gone, after the business was renamed, and with a business created at the same time (no deadlock)" || bad "rollback with a new business: $(grep -m1 ERROR "$TMPD/b1") $(grep -m1 ERROR "$TMPD/r1")"
+[ "$UP" = yes ] && [ "$RBW" = yes ] && ! grep -q ERROR "$TMPD/b1" && ! grep -q ERROR "$TMPD/r1" && [ "$(q "select to_regclass('public.locations') is null")/$(q "select count(*) from public.businesses where name = 'Test Late Bakery'")" = t/1 ] \
+  && ok "rollback works once the extra data is gone, after the business was renamed, and with a business created at the same time (the rollback seen waiting for it; no deadlock)" || bad "rollback with a new business (waited: $RBW): $(grep -m1 ERROR "$TMPD/b1") $(grep -m1 ERROR "$TMPD/r1")"
 rm -rf "$TMPD"
 # a staged index left invalid by a failed concurrent build stops the apply (INDEX_INVALID); nothing is applied
 q "alter table public.calls add column location_id uuid; create index calls_location_idx on public.calls (business_id, location_id);

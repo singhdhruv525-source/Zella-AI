@@ -37,7 +37,7 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_reservation_sync()": "9492cb62782b0f2dc0cfb4b142d5ecc2",
+    "public.zella_reservation_sync()": "f459d80fa37ca49454d68a8b4b5a59b5",
     "public.zella_reservation_conflicts(uuid)": "6abef45cc528b4eab3f7bf37abfa650b"
   }';
 begin
@@ -52,7 +52,7 @@ begin
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
-       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = '2fa1c008ed42fcf3e8d4c07ae8829fe9') then   -- AA17's version
+       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = 'ace7d7f928ede6c34281ad03f65566a3') then   -- AA17's version
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -61,13 +61,15 @@ end $$;
 -- the extension, recorded so the rollback removes it only when this file added it
 do $$
 declare v_made boolean := not exists (select 1 from pg_extension where extname = 'btree_gist');
+        v_schema boolean := to_regnamespace('extensions') is null;   -- the schema too, recorded on its own (a schema there before stays)
 begin
   if v_made then
     create schema if not exists extensions;
     create extension btree_gist with schema extensions;
   end if;
   if to_regclass('public.resource_reservations') is null then
-    perform set_config('zella.loc_made_gist', case when v_made then 'yes' else 'no' end, true);
+    perform set_config('zella.loc_made_gist', case when v_made then 'yes' else 'no' end
+                         || case when v_made and v_schema then '; extensions schema added here: yes' else '' end, true);
   end if;
 end $$;
 
@@ -123,13 +125,17 @@ alter table public.resource_reservations enable row level security;
 revoke all on table public.resource_reservations from public, anon, authenticated;
 grant select on table public.resource_reservations to authenticated;
 drop policy if exists resource_reservations_member_read on public.resource_reservations;
+-- a member limited to some locations reads only theirs, as for the locations themselves (zella_location_visible); a
+-- row with no location (none is written: the fill trigger gives every booking one) only to owners and admins
 create policy resource_reservations_member_read on public.resource_reservations for select to authenticated
-  using (public.is_business_member(business_id));
+  using (public.is_business_member(business_id)
+         and (public.zella_location_visible(location_id)
+              or (location_id is null and public.zella_has_role(business_id, array['owner', 'admin']))));
 
 -- created here unless sql/zella_location_book_anyway.sql already replaced it (running this file again keeps that version)
 do $outer$ begin
   if to_regprocedure('public.zella_reservation_sync()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = '2fa1c008ed42fcf3e8d4c07ae8829fe9' then return; end if;
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = 'ace7d7f928ede6c34281ad03f65566a3' then return; end if;
   execute $sql$
 create or replace function public.zella_reservation_sync()
 returns trigger language plpgsql security definer set search_path = public as $fn$
@@ -155,7 +161,8 @@ begin
     insert into public.resource_reservations (business_id, appointment_id, location_id, staff_id, period, exclusive, overlap_allowed, hold_expires_at)
     select new.business_id, new.id, new.location_id, s, v_period, true, v_overlap or s = any (v_kept_staff),
            case when coalesce(new.booking_state, '') = 'tentative' then new.hold_expires_at end
-      from (select new.staff_id as s union select unnest(coalesce(new.crew_staff_ids, '{}'))) x where s is not null;
+      from (select new.staff_id as s union select unnest(coalesce(new.crew_staff_ids, '{}'))) x
+     where s is not null and exists (select 1 from public.staff_members sm where sm.id = s and sm.business_id = new.business_id);   -- a crew id whose person was deleted holds nothing
     insert into public.resource_reservations (business_id, appointment_id, location_id, resource_id, period, exclusive, overlap_allowed, hold_expires_at)
     select new.business_id, new.id, new.location_id, r.id, v_period, r.capacity <= 1, v_overlap or r.id = any (v_kept_res),
            case when coalesce(new.booking_state, '') = 'tentative' then new.hold_expires_at end
@@ -191,7 +198,8 @@ select x.business_id, x.id, x.location_id, x.staff_id, x.resource_id, x.period, 
            case when coalesce(a.booking_state, '') = 'tentative' then a.hold_expires_at end as hold_expires_at
       from public.appointments a
       cross join lateral (
-        select s as staff_id, null::uuid as resource_id, true as exclusive from (select a.staff_id as s union select unnest(coalesce(a.crew_staff_ids, '{}'))) p where s is not null
+        select s as staff_id, null::uuid as resource_id, true as exclusive from (select a.staff_id as s union select unnest(coalesce(a.crew_staff_ids, '{}'))) p
+         where s is not null and exists (select 1 from public.staff_members sm where sm.id = s and sm.business_id = a.business_id)   -- a deleted crew member holds nothing
         union all
         select null, r.id, r.capacity <= 1 from public.resources r where r.business_id = a.business_id and r.id = any (coalesce(a.resource_ids, '{}'))
       ) h

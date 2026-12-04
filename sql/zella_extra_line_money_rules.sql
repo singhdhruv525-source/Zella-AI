@@ -55,10 +55,10 @@ declare s text; d text;
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"],
     "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "29f33d6cc100414429503af11ba3072d"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"],
-    "public.zella_extra_line_expire_due()": ["1f40db5171934fe4b4ccf2891ffcebdd", "ec54bc30a96f3eb27d1eeab838706de5"]
+    "public.zella_extra_line_expire_due()": ["1f40db5171934fe4b4ccf2891ffcebdd", "67edec3cd15d5c80a55bc5b03b62bd94"]
   }';
   dropped constant jsonb := '{
-    "public.zella_owner_extra_line_confirm(uuid,uuid)": "6bc3f18b2c0b7f676d708a5566544ae0"
+    "public.zella_owner_extra_line_confirm(uuid,uuid)": "d4c09131013f6e60d687fec1aaf9629b"
   }';
   owned constant jsonb := '{
     "public.zella_extra_auto_debit_on(uuid)": "a278b9bfd02cf1e80cef37cb0159db4c",
@@ -419,6 +419,7 @@ begin
   -- it): settled like a refused void (R5), so the line never stays cancelling with no way out
   for r in select b.* from public.billing_outbox b join public.billing_extra_lines l on l.id = b.local_id and l.business_id = b.business_id
             where b.kind = 'extra_void' and b.local_kind = 'extra_line' and b.status = 'held' and l.status = 'cancelling'
+              and b.path = '/v1/invoices/' || l.stripe_invoice_id || '/void'   -- the void of the line's current invoice only
             order by b.created_at limit 200 loop
     perform public.zella_stripe_failed_extra_void(r);
     n := n + 1;
@@ -704,7 +705,7 @@ declare s text; known constant jsonb := '{
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "3e960066d55e1f48c43fab6edc3e5a98",
     "public.zella_extra_line_end(uuid,text)": "29f33d6cc100414429503af11ba3072d",
     "public.zella_stripe_after_schedule(billing_outbox)": "7d2aa47f22bcdcac52cb4f524782d9fd",
-    "public.zella_extra_line_expire_due()": "ec54bc30a96f3eb27d1eeab838706de5",
+    "public.zella_extra_line_expire_due()": "67edec3cd15d5c80a55bc5b03b62bd94",
     "public.zella_extra_auto_debit_on(uuid)": "a278b9bfd02cf1e80cef37cb0159db4c",
     "public.zella_extra_attempt_key(jsonb)": "a2fe8926c1ddc1084c27323826a3c3ea",
     "public.zella_extra_line_void_stray(billing_extra_lines,text)": "800d72303151c553603841cb58d66720",

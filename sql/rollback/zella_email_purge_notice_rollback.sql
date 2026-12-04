@@ -1,6 +1,7 @@
 -- Rollback of sql/zella_email_purge_notice.sql: drops the trigger, the three functions and business_purge_notices.
--- Refuses (ROLLBACK_BLOCKED) while a notice still holds an address (waiting to be sent): finish or let it be given up
--- first. Refuses (ROLLBACK_DRIFT) if a function that file made has changed since. Safe to run twice.
+-- Refuses (ROLLBACK_BLOCKED) while any notice row exists, finished ones included (a finished notice is the record that
+-- the deletion notice went, or why not; it is never dropped). Refuses (ROLLBACK_DRIFT) if a function that file made
+-- has changed since. Safe to run twice.
 begin;
 
 do $$
