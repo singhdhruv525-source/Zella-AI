@@ -32,7 +32,7 @@ declare s text; d text; v_has boolean := false;
     "public.zella_offer_claim_needs_approval(public.offer_redemptions)": "09a16613c6c98fc2a4356da53d5f953d",
     "public.zella_plan_effective_price(uuid)": "9baff25bf412f8cb111f4bd6c636169c",
     "public.zella_admin_effective_plan_price(uuid)": "0ad3870b7a5688e3c91b5a178007764c",
-    "public.zella_admin_discount_decide(uuid,text,text)": "1816e9c28c3a2ea2dde57d75895e7c32",
+    "public.zella_admin_discount_decide(uuid,text,text)": "8ea9d01a69f574f896c2442e2a78e820",
     "public.zella_admin_discount_policy()": "0aaf811a945f0f4f22826e8b5c0c4d3f",
     "public.zella_admin_discount_policy_save(jsonb)": "1d0158d5e78d19293b4b42633c3d6d0a",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "33ce4cf01c5ea5cc29a4609d220eb6ab",

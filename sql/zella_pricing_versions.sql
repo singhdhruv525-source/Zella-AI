@@ -13,6 +13,8 @@
 --      Apex whose price changes, with the 12 month hold end and an effective date at least 30 days after the notice.
 --      Records only: nothing is sent and no plan is changed here, NN-3), optionally on a scheduled date (the offers job
 --      publishes it when due, zella_pricing_publish_due), with a second confirmation (the version typed again, SEC-18),
+--      bound to what was reviewed (owner decision, 4 Dec 2026): the review's review_hash (zella_pricing_content_hash,
+--      every row of the draft) must still match, so any edit after the review needs a new review (REVIEW_STALE),
 --      and zella_admin_pricing_restore (roll back as a new forward publish: an earlier version's prices copied into a
 --      new version and published for new businesses; scheduled notices of the version it replaces are cancelled).
 --   3. Reads (billing.view and a two step sign in): zella_admin_pricing_review(version) (every change from the current
@@ -51,7 +53,7 @@ declare s text;
     "public.zella_offers_tick(text)": ["b201020bb3cf8ae10964b90e300993dd", "4d46fdda4548d70e1445c7d0b5e3c46b"]
   }';
   owned constant text[] := array['public.zella_admin_pricing_draft_create(text)', 'public.zella_admin_pricing_draft_save(text,jsonb)',
-    'public.zella_admin_pricing_draft_discard(text)', 'public.zella_admin_pricing_publish(text,text,timestamp with time zone,text)',
+    'public.zella_admin_pricing_draft_discard(text)', 'public.zella_admin_pricing_publish(text,text,timestamp with time zone,text,text)', 'public.zella_pricing_content_hash(text)',
     'public.zella_admin_pricing_restore(text,text)', 'public.zella_admin_pricing_review(text)', 'public.zella_admin_pricing_history()',
     'public.zella_pricing_publish_now(text,uuid)', 'public.zella_pricing_publish_due()', 'public.zella_pricing_copy(text,text)',
     'public.zella_pricing_owner()'];
@@ -314,8 +316,24 @@ begin
 end $$;
 
 -- publish a draft now or on a date; scope new_only (default) or move_all; p_confirm must repeat the version (SEC-18)
+-- a fingerprint of every row of one price list version (each catalog table, without the version column), so publication
+-- is bound to exactly what was reviewed (server only)
+create or replace function public.zella_pricing_content_hash(p_version text) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare t text; v text; acc text := '';
+begin
+  foreach t in array array['pricing_plans', 'pricing_plan_limits', 'pricing_addons', 'pricing_addon_plans', 'pricing_overage',
+                           'pricing_automation_packs', 'pricing_automation_pack_plans', 'pricing_automations'] loop
+    if to_regclass('public.' || t) is null then continue; end if;
+    execute format('select coalesce(string_agg(x::text, ''|'' order by x::text), '''') from (select to_jsonb(y) - ''catalog_version'' as x '
+                   || 'from public.%I y where catalog_version = $1) z', t) into v using p_version;
+    acc := acc || t || ':' || md5(v) || ';';
+  end loop;
+  return md5(acc);
+end $$;
+
 create or replace function public.zella_admin_pricing_publish(p_version text, p_scope text default 'new_only', p_scheduled_for timestamptz default null,
-                                                              p_confirm text default null) returns jsonb
+                                                              p_confirm text default null, p_review_hash text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := public.zella_pricing_owner(); v public.pricing_catalog_versions;
 begin
@@ -326,6 +344,8 @@ begin
   if v.version is null then raise exception 'NOT_FOUND'; end if;
   if v.status <> 'draft' then raise exception 'NOT_DRAFT'; end if;
   if p_confirm is distinct from p_version then raise exception 'CONFIRM_MISMATCH'; end if;
+  -- what is published is what was reviewed: the draft's rows are read under the version row lock (a draft save waits)
+  if p_review_hash is null or p_review_hash is distinct from public.zella_pricing_content_hash(p_version) then raise exception 'REVIEW_STALE'; end if;
   perform set_config('zella.pricing_lifecycle', 'on', true);
   update public.pricing_catalog_versions set publish_scope = coalesce(p_scope, 'new_only'), published_by = v_uid,
          scheduled_for = p_scheduled_for, status = case when p_scheduled_for is null then status else 'scheduled' end
@@ -400,6 +420,7 @@ begin
     d := d || jsonb_build_object(t, n_cnt);
   end loop;
   return jsonb_build_object('version', p_version, 'status', v.status, 'current_version', cur, 'based_on', v.based_on, 'changes', ch,
+    'review_hash', public.zella_pricing_content_hash(p_version),
     'other_rows_changed', d, 'businesses_by_plan', coalesce((select jsonb_object_agg(x.tier, x.n) from (
         select b.tier, count(*) as n from public.businesses z cross join lateral public.zella_billing_plan_current(z.id) b
          where b.id is not null group by b.tier) x), '{}'),
@@ -439,12 +460,13 @@ revoke all on function public.zella_pricing_publish_due() from public, anon, aut
 revoke all on function public.zella_admin_pricing_draft_create(text) from public, anon;
 revoke all on function public.zella_admin_pricing_draft_save(text, jsonb) from public, anon;
 revoke all on function public.zella_admin_pricing_draft_discard(text) from public, anon;
-revoke all on function public.zella_admin_pricing_publish(text, text, timestamptz, text) from public, anon;
+revoke all on function public.zella_admin_pricing_publish(text, text, timestamptz, text, text) from public, anon;
+revoke all on function public.zella_pricing_content_hash(text) from public, anon, authenticated;
 revoke all on function public.zella_admin_pricing_restore(text, text) from public, anon;
 revoke all on function public.zella_admin_pricing_review(text) from public, anon;
 revoke all on function public.zella_admin_pricing_history() from public, anon;
 grant execute on function public.zella_admin_pricing_draft_create(text), public.zella_admin_pricing_draft_save(text, jsonb),
-  public.zella_admin_pricing_draft_discard(text), public.zella_admin_pricing_publish(text, text, timestamptz, text),
+  public.zella_admin_pricing_draft_discard(text), public.zella_admin_pricing_publish(text, text, timestamptz, text, text),
   public.zella_admin_pricing_restore(text, text), public.zella_admin_pricing_review(text), public.zella_admin_pricing_history() to authenticated, service_role;
 
 do $$

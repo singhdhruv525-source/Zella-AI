@@ -155,6 +155,15 @@ q "update public.discount_approvals set expires_at = now() - interval '1 minute'
 [ -n "$APN" ] && [ "$(as 1 "select public.zella_admin_discount_decide('$APN', 'approve', null)")" = APPROVAL_EXPIRED ] \
   && [ "$(q "select status from public.discount_approvals where id = '$APN'")" = pending ] && [ "$(eff "$BN" amount_minor)" = 49900 ] \
   && ok "approving after the request's deadline is refused (APPROVAL_EXPIRED); the price stays 49900" || bad "approve after deadline: $APN"
+# a decision that starts before the deadline but waits for the business lock past it is refused: the deadline is checked
+# against the clock after the locks, never the transaction's start time
+BO=$(mk 'Test Disc Oscar'); plan "$BO"; set_disc 7 "$BO" 1500 o1 > /dev/null; APO=$(appr "$BO")
+q "update public.discount_approvals set expires_at = clock_timestamp() + interval '2 seconds' where id = '$APO'" > /dev/null
+( PGAPPNAME=zt_pdr_dl "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_offer_business:' || '$BO', 0)); select pg_sleep(4); commit;" > /dev/null 2>&1 ) & BG=$!
+bgwait zt_pdr_dl || bad "deadline race setup: the background session never held the lock"
+DLD=$(as 1 "select public.zella_admin_discount_decide('$APO', 'approve', null) ->> 'status'"); wait $BG
+[ -n "$APO" ] && [ "$DLD" = APPROVAL_EXPIRED ] && [ "$(q "select status from public.discount_approvals where id = '$APO'")" = pending ] \
+  && ok "a decision whose lock wait crosses the deadline is refused (APPROVAL_EXPIRED); the request stays pending" || bad "deadline crossed in a lock wait: $DLD"
 # the same percent asked again after a decline: a new request, not "unchanged"; the same key still answers duplicate
 BS=$(mk 'Test Disc Sierra'); plan "$BS"; set_disc 7 "$BS" 2000 s1 > /dev/null
 as 1 "select public.zella_admin_discount_decide('$(appr "$BS")', 'decline', null)" > /dev/null

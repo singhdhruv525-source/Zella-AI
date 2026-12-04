@@ -331,6 +331,29 @@ OO=$(q "select public.zella_addons_request_numbers('${U}1', '$BS', '[\"+15555550
 [ "$(q "select public.zella_number_order_decide('${U}1', '$O1', true, 'Approved for the add on') ->> 'status'")" = approved ] \
   && [ "$(q "select status from public.number_orders where e164 = '+15555550102'")" = requested ] \
   && ok "AD2: the request needs approval from someone other than the requester (the existing decide); approval buys nothing" || bad "decide"
+# owner decisions of 4 Dec 2026: a failed number order is asked for again by a save naming a replacement (from Add ons),
+# and removing the add-on cancels every order not placed yet, approved ones included, so none can be placed (NN-3)
+BN2=$(mk 'Test Numbers Retry'); plan "$BN2" core 23900 19900
+ss() { as 6 "select public.zella_admin_setup_save_addons('$BN2', '$1'::jsonb, '$2')"; }
+ss '[{"code":"extra_phone_number","quantity":2,"numbers":["+15555550901","+15555550902"]}]' addons-retry-0001 > /dev/null
+q "update public.number_orders set status = 'failed', error = 'Fake: the provider refused' where e164 = '+15555550901'" > /dev/null
+QN=$(quote "$BN2")
+[ "$(echo "$QN" | jq -c '[.number_orders.open_slots, ([.number_orders.orders[] | .e164 + ":" + .status] | sort)]')" = '[1,["+15555550901:failed","+15555550902:requested"]]' ] \
+  && ok "the quote lists the add-on's number orders and one open slot for the failed one" || bad "quote orders: $(echo "$QN" | jq -c .number_orders)"
+RR=$(ss '[{"code":"extra_phone_number","quantity":2,"numbers":["+15555550903"]}]' addons-retry-0002)
+[ "$(echo "$RR" | jq -r '.result + ":" + ([.changes[] | select(.code == "extra_phone_number") | .number_orders[0].e164] | .[0])')" = "saved:+15555550903" ] \
+  && [ "$(q "select status from public.number_orders where e164 = '+15555550903'")" = requested ] \
+  && ok "a save at the same quantity naming a replacement asks for it (requested, still needs another owner's approval)" || bad "retry: $RR"
+[ "$(ss '[{"code":"extra_phone_number","quantity":2,"numbers":["+15555550904"]}]' addons-retry-0003)" = NUMBERS_REQUIRED ] \
+  && [ "$(q "select count(*) from public.number_orders where e164 = '+15555550904'")" = 0 ] && ok "with no failed order to replace, no extra number is asked for (NUMBERS_REQUIRED)" || bad "no room"
+O202=$(q "select id from public.number_orders where e164 = '+15555550902'")
+q "select public.zella_number_order_decide('${U}1', '$O202', true, 'Approved for the add on')" > /dev/null
+RM=$(ss '[]' addons-retry-0004)
+[ "$(q "select string_agg(e164 || ':' || status, ',' order by e164) from public.number_orders where business_id = '$BN2'")" = "+15555550901:failed,+15555550902:cancelled,+15555550903:cancelled" ] \
+  && [ "$(code "select public.zella_number_order_claim('${U}1', '$O202')")" = NOT_APPROVED ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_cancelled' and business_id = '$BN2'")" = 2 ] \
+  && [ "$(echo "$RM" | jq -r '[.changes[] | select(.code == "extra_phone_number") | .number_orders_cancelled | length] | .[0]')" = 2 ] \
+  && ok "removing the add-on cancels both unplaced orders, the approved one too (audited); it can no longer be placed" || bad "removal: $(q "select string_agg(e164 || ':' || status, ',' order by e164) from public.number_orders where business_id = '$BN2'") $RM"
 
 # ---- AD2: stopping extra users or numbers lowers the limit at the period end, never removes anyone, and flags the business
 BW=$(mk 'Test Seats Live' active); plan "$BW" nova 49900 34900
@@ -455,6 +478,25 @@ AID=$(q "select id from public.discount_approvals where business_id = '$BG2' and
 as 1 "select public.zella_admin_discount_decide('$AID', 'decline', 'Too much')" > /dev/null
 [ "$(quote "$BG2" | jq -c '[.discount.percent_bp, .discount.status, .plan_fee.amount_minor]')" = '[1500,"applies",20315]' ] \
   && ok "a declined 20% never shows; the approved 15% still applies" || bad "declined: $(quote "$BG2" | jq -c '[.discount, .plan_fee]')"
+# the quote's plan fee is the effective price (owner decision, 4 Dec 2026): an offer in force counts, and a discount
+# still waiting is shown as waiting but never taken off the total
+BOF=$(mk 'Test Offer Quote'); plan "$BOF" core 23900 19900
+OQ=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, starts_at, ends_at, channels, max_per_business, duration)
+        values ('Fake quote five', 'active', 'percent', 500, now() - interval '1 day', now() + interval '30 days', array['dashboard'], 1, 'once') returning id" | head -1)
+q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, terms)
+   select '$OQ', '$BOF', 'pending', 'admin', 'addons-offer-q1', public.zella_offer_terms(o) from public.offers o where o.id = '$OQ'" > /dev/null
+EFF=$(q "select public.zella_plan_effective_price('$BOF') ->> 'amount_minor'")
+[ "$EFF" = 22705 ] && [ "$(quote "$BOF" | jq -c '[.plan_fee.amount_minor, .discount.source, .discount.offer_name, .totals.monthly.after_discount_minor]')" = '[22705,"offer","Fake quote five",22705]' ] \
+  && ok "an offer in force is in the quote: its plan fee is the effective price (23900 -> 22705)" || bad "offer quote: $EFF $(quote "$BOF" | jq -c '[.plan_fee, .discount]')"
+BWQ=$(mk 'Test Waiting Quote'); plan "$BWQ" core 23900 19900
+as 6 "select public.zella_admin_plan_discount_set('$BWQ', 1500, 'addons-wait-0001')" > /dev/null
+[ "$(quote "$BWQ" | jq -c '[.discount.status, .plan_fee.amount_minor, .totals.monthly.after_discount_minor]')" = '["waiting_for_approval",23900,23900]' ] \
+  && [ "$(q "select public.zella_plan_effective_price('$BWQ') ->> 'amount_minor'")" = 23900 ] \
+  && ok "a 15% still waiting is shown as waiting and never taken off: the quote's total is the effective price (23900)" || bad "waiting quote: $(quote "$BWQ" | jq -c '[.discount, .plan_fee]')"
+as 1 "select public.zella_admin_discount_decide('$(q "select id from public.discount_approvals where business_id = '$BWQ' and status = 'pending'")', 'approve', null)" > /dev/null
+as 6 "select public.zella_admin_plan_discount_set('$BWQ', 2000, 'addons-wait-0002')" > /dev/null
+[ "$(quote "$BWQ" | jq -c '[.discount.percent_bp, .discount.status, .pending_discount.percent_bp, .pending_discount.status, .plan_fee.amount_minor]')" = '[1500,"applies",2000,"waiting_for_approval",20315]' ] \
+  && ok "with 15% in force and 20% waiting: the quote takes 15% off (20315) and shows the 20% as waiting" || bad "applied and waiting: $(quote "$BWQ" | jq -c '[.discount, .pending_discount, .plan_fee]')"
 
 # ---- the rollback refuses while customer data exists, and changes nothing; drift is refused
 NOW=$(snapshot) || bad "snapshot before the blocked rollback"

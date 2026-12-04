@@ -12,14 +12,15 @@ do $$
 declare s text; d text; v_has boolean := false;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": ["0790d268193e351f5b651d22abc42d9d", "5600b52b78fae899728f2b7ec97b22d8"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "e0915600245b34b712f594abd9b11a4d"],
-    "public.zella_admin_plan_get(uuid)": ["27b42308c30f31f7cdf36980bc6c39b4", "65dfb563dfdadd48cdd2caef27e589e2"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "6447fcf1487134aa0b22cc1b07c6911d"],
+    "public.zella_admin_plan_get(uuid)": ["27b42308c30f31f7cdf36980bc6c39b4", "667ee782ea52c23eee80b8efb94aaf3f"],
     "public.zella_billing_settings()": ["74ec2b0d21ed49411990429d5c9b6179", "6888ccdac714dde962f213c4f6aacf4a"]
   }';
   owned constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "4471415fa820f2989957f50521a6d2f5",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "165fca3d1e636f76ff5651154a3cb00b",
-    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b"
+    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b",
+    "public.zella_custom_plan_withdraw(uuid,uuid,text)": "b815f74c4c9743f0e7a53a09c95e40be"
   }';
 begin
   -- a plan version or a Custom request committed while this runs waits until it ends, so it can't pass the checks below
@@ -56,6 +57,7 @@ end $$;
 
 drop function if exists public.zella_admin_approvals_page(jsonb);
 drop function if exists public.zella_admin_custom_plan_decide(uuid, text, text);
+drop function if exists public.zella_custom_plan_withdraw(uuid, uuid, text);
 drop table if exists public.custom_plan_requests;
 drop function if exists public.zella_plan_evaluate_internal(jsonb);
 drop index if exists public.business_plans_catalog_version_idx;

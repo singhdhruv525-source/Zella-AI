@@ -21,6 +21,11 @@ snap() { q "select md5(string_agg(x, '|' order by x)) from (
     union all select table_name || '.' || column_name || data_type from information_schema.columns where table_schema = 'public' and table_name = 'business_plans'
     union all select indexname from pg_indexes where schemaname = 'public' and tablename = 'business_plans'
     union all select 'archive:' || migration || signature from public.zella_function_archive) s" || echo "snapshot-failed-$RANDOM$RANDOM"; }
+# the background transaction holds its lock until the foreground session named $1 is seen waiting on a lock (at most
+# 10 s), so the race really is a race; it then prints fg_seen:true or fg_seen:false (the activity view is a snapshot per
+# transaction, so it is cleared on each look)
+hold() { echo "do \$\$ begin for i in 1..100 loop perform pg_stat_clear_snapshot(); exit when exists (select 1 from pg_stat_activity where application_name = '$1' and wait_event_type = 'Lock'); perform pg_sleep(0.1); end loop; end \$\$;
+  select pg_stat_clear_snapshot(); select 'fg_seen:' || exists (select 1 from pg_stat_activity where application_name = '$1' and wait_event_type = 'Lock');"; }
 # waits (at most 10 s) until the background session named $1 is inside its transaction, sleeping
 bgwait() { local i; for i in $(seq 1 100); do
   [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0; sleep 0.1; done; return 1; }
@@ -52,24 +57,25 @@ AFTER=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 [[ "$BEFORE" =~ ^[0-9a-f]{32}$ && "$AFTER" =~ ^[0-9a-f]{32}$ ]] || bad "snapshot failed: $BEFORE / $AFTER"
 # a Custom request committed while the rollback runs waits for it, and then blocks it: never dropped (DB-4)
+HO=$(mktemp)
 ( PGAPPNAME=zt_pcl_rb "${P[@]}" -c "begin; insert into public.custom_plan_requests (business_id, plan_values, idempotency_key, values_hash, requested_by)
-    values ('$BA', '{}', 'race-custom-1', 'h', '${U}1'); select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
-bgwait zt_pcl_rb || bad "rollback race setup: the background save never started"
-RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_DATA); wait $BG
-[ "$RACE" = 1 ] && [ "$(q "select count(*) from public.custom_plan_requests where idempotency_key = 'race-custom-1'")" = 1 ] \
-  && ok "a Custom request committed while the rollback runs blocks it (table lock); the request is kept" || bad "rollback race: blocked=$RACE"
+    values ('$BA', '{}', 'race-custom-1', 'h', '${U}1'); $(hold zt_fg_rb) commit;" > "$HO" 2>&1 ) & BG=$!
+if bgwait zt_pcl_rb; then RACE=$(PGAPPNAME=zt_fg_rb "${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_DATA); else bad "rollback race setup: the background save never started"; RACE=x; fi
+wait $BG; SEEN=$(grep -c fg_seen:true "$HO"); rm -f "$HO"
+[ "$SEEN" = 1 ] && [ "$RACE" = 1 ] && [ "$(q "select count(*) from public.custom_plan_requests where idempotency_key = 'race-custom-1'")" = 1 ] \
+  && ok "a Custom request committed while the rollback waits on its lock blocks it (seen waiting); the request is kept" || bad "rollback race: blocked=$RACE seen=$SEEN"
 q "delete from public.custom_plan_requests where idempotency_key = 'race-custom-1'" > /dev/null
 # a save that has read the Custom requests and then writes a plan version, while the rollback runs: the rollback takes
 # the locks its drops need before its checks, so it never deadlocks with the save; the plan version then blocks it
 BZ=$(mk 'Test Lock Zulu'); LO=$(mktemp)
-( PGAPPNAME=zt_pcl_dl "${P[@]}" -c "begin; select count(*) from public.custom_plan_requests; select pg_sleep(2);
+( PGAPPNAME=zt_pcl_dl "${P[@]}" -c "begin; select count(*) from public.custom_plan_requests; $(hold zt_fg_dl)
     insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
       phone_numbers, locations, languages, idempotency_key, values_hash, created_by, catalog_version)
     values ('$BZ', 1, 'core', 'monthly', 23900, 19900, 200, 400, 1000, 2, 1, 1, array['en'], 'lock-race-z1', 'h', '${U}1', 'v11'); commit;" > "$LO" 2>&1 ) & BG=$!
-bgwait zt_pcl_dl || bad "deadlock race setup: the background save never started"
-RB_OUT=$("${P[@]}" -f "$RB" 2>&1); wait $BG
-DL=$(cat "$LO" <(echo "$RB_OUT") | grep -c deadlock); rm -f "$LO"
-[ "$DL" = 0 ] && echo "$RB_OUT" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.business_plans where business_id = '$BZ'")" = 1 ] \
+if bgwait zt_pcl_dl; then RB_OUT=$(PGAPPNAME=zt_fg_dl "${P[@]}" -f "$RB" 2>&1); else bad "deadlock race setup: the background save never started"; RB_OUT=""; fi
+wait $BG
+DL=$(cat "$LO" <(echo "$RB_OUT") | grep -c deadlock); SEEN=$(grep -c fg_seen:true "$LO"); rm -f "$LO"
+[ "$SEEN" = 1 ] && [ "$DL" = 0 ] && echo "$RB_OUT" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.business_plans where business_id = '$BZ'")" = 1 ] \
   && ok "a save that read the requests and then writes a plan version: no deadlock; the version is kept and blocks the rollback" || bad "rollback deadlock: deadlocks=$DL $(echo "$RB_OUT" | grep -m1 ERROR)"
 q "delete from public.business_plans where business_id = '$BZ'" > /dev/null 2>&1
 # a function this file makes that changed after it was applied is never overwritten by a re-run, nor dropped by the rollback
@@ -133,18 +139,36 @@ REQ=$(q "select id from public.custom_plan_requests where business_id = '$BC' an
 [ "$(cust 1 "$BC" 260000 199900 c6)" = pending_approval ] && REQ2=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'") \
   && [ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ2', 'approve', null)")" = SECOND_PERSON_REQUIRED ] && ok "R1: the owner can't approve the owner's own Custom price" || bad "owner self custom"
 [ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ', 'decline', null)")" = NOT_PENDING ] && ok "a decided request can't be decided again" || bad "re-decide"
+# a Custom price waiting is shown by the plan step's read; a new one replaces it only when the admin confirmed that request
+PGR=$(as 3 "select (public.zella_admin_plan_get('$BC') -> 'pending_request')::text")
+[ -n "$REQ2" ] && [ "$(echo "$PGR" | jq -r '.id + ":" + (.values.price_cents|tostring) + ":" + .requested_by.email' 2>/dev/null)" = "$REQ2:260000:owner@lock.test" ] \
+  && [ "$(echo "$PGR" | jq -r 'has("estimate")' 2>/dev/null)" = false ] && ok "the plan step's read shows the Custom price waiting: who asked, the price, no cost" || bad "pending request read: $PGR"
+[ "$(cust 3 "$BC" 265000 199900 c6b)" = PENDING_REQUEST_EXISTS ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ2'")" = pending ] \
+  && ok "a new Custom price while one waits is refused unless the admin confirms replacing it (PENDING_REQUEST_EXISTS); nothing is withdrawn" || bad "silent replace"
+custr() { save "$1" "$2" custom ", \"price_cents\": $3, \"setup_fee_cents\": $4, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5" "$5" "{\"minutes_high\": \"Fake reason five\", \"replace_pending_request\": \"$6\"}"; }
+[ "$(custr 3 "$BC" 265000 199900 c6c 00000000-0000-0000-0000-000000000000)" = PENDING_REQUEST_EXISTS ] && ok "confirming a different request doesn't replace the one waiting" || bad "wrong confirm"
 # lock order: a decision waits for the business's plan lock before it locks the request, as a save does, so a save that
 # withdraws the request meanwhile never deadlocks with it
-[ "$(cust 3 "$BC" 270000 199900 c7)" = pending_approval ] || bad "lock order setup"
+[ "$(custr 3 "$BC" 270000 199900 c7 "$REQ2")" = pending_approval ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ2'")" = withdrawn ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'billing.custom_plan_withdrawn' and entity_id = '$REQ2' and new_data ->> 'why' = 'replaced'")" = 1 ] \
+  && ok "confirmed: the new Custom price replaces the one waiting, which is withdrawn with an audit row" || bad "confirmed replace"
 REQ3=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'")
 LO=$(mktemp)
-( PGAPPNAME=zt_pcl_dec "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || '$BC', 0)); select pg_sleep(2);
+( PGAPPNAME=zt_pcl_dec "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || '$BC', 0)); $(hold zt_fg_dec)
     update public.custom_plan_requests set status = 'withdrawn', note = 'A newer Custom price was asked for' where id = '$REQ3'; commit;" > "$LO" 2>&1 ) & BG=$!
-bgwait zt_pcl_dec || bad "lock order setup: the background save never started"
-DEC=$(as 1 "select public.zella_admin_custom_plan_decide('$REQ3', 'approve', 'Fake: agreed') ->> 'status'"); wait $BG
-DL=$(grep -c deadlock "$LO"); rm -f "$LO"
-[ "$DL" = 0 ] && [ "$DEC" = NOT_PENDING ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ3'")" = withdrawn ] \
+if bgwait zt_pcl_dec; then DEC=$(PGAPPNAME=zt_fg_dec as 1 "select public.zella_admin_custom_plan_decide('$REQ3', 'approve', 'Fake: agreed') ->> 'status'"); else bad "lock order setup: the background save never started"; DEC=x; fi
+wait $BG
+DL=$(grep -c deadlock "$LO"); SEEN=$(grep -c fg_seen:true "$LO"); rm -f "$LO"
+[ "$SEEN" = 1 ] && [ "$DL" = 0 ] && [ "$DEC" = NOT_PENDING ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ3'")" = withdrawn ] \
   && ok "a decision waits for a save holding the plan lock, then sees the request withdrawn (NOT_PENDING); no deadlock" || bad "lock order: deadlocks=$DL decide=$DEC"
+
+# a standard tier saved while a Custom price waits withdraws that request (audited), so it can never replace the newer plan
+BW=$(mk 'Test Lock Whiskey')
+[ "$(cust 3 "$BW" 300000 199900 w1)" = pending_approval ] && RW=$(q "select id from public.custom_plan_requests where business_id = '$BW' and status = 'pending'")
+[ -n "$RW" ] && [ "$(save 3 "$BW" core "" w2 "" withdrawn_request_id)" = "$RW" ] && [ "$(q "select status from public.custom_plan_requests where id = '$RW'")" = withdrawn ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'billing.custom_plan_withdrawn' and entity_id = '$RW' and new_data ->> 'why' = 'standard_plan_saved'")" = 1 ] \
+  && [ "$(as 1 "select public.zella_admin_custom_plan_decide('$RW', 'approve', null)")" = NOT_PENDING ] \
+  && ok "saving Core while a Custom price waits withdraws it (audited); it can't be approved afterwards" || bad "standard save withdraw: $RW"
 
 # ---- O3: costs and margins for the owner only, after the discount
 EV="{\"tier\": \"core\", $base}"

@@ -25,6 +25,10 @@
 --      (R1: a Custom price is a request, custom_plan_requests, saved as a plan version only when an approver other than the
 --      requester approves it with zella_admin_custom_plan_decide), never below its from price (BELOW_FROM_PRICE); the plan
 --      records catalog_version. zella_admin_approvals_page lists every waiting discount and Custom price for approvers.
+--      Owner decisions of 4 Dec 2026: saving Core, Nova or Apex withdraws the business's waiting Custom request (audited,
+--      billing.custom_plan_withdrawn), so an older request can never replace a newer plan; a new Custom price while one
+--      waits is refused (PENDING_REQUEST_EXISTS, detail: its id) unless the admin confirmed replacing that very request
+--      (acknowledgement replace_pending_request = its id); zella_admin_plan_get returns it as pending_request (no cost).
 --      Cost-based warnings are acknowledged only by the owner (a locked tier's list price is the owner's own price);
 --      the answer and the audit row carry no cost or margin.
 --   5. zella_admin_plan_get: estimate, target and the margin after the discount in force for the owner only.
@@ -44,8 +48,8 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": ["0790d268193e351f5b651d22abc42d9d", "5600b52b78fae899728f2b7ec97b22d8"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "e0915600245b34b712f594abd9b11a4d"],
-    "public.zella_admin_plan_get(uuid)": ["27b42308c30f31f7cdf36980bc6c39b4", "65dfb563dfdadd48cdd2caef27e589e2"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "6447fcf1487134aa0b22cc1b07c6911d"],
+    "public.zella_admin_plan_get(uuid)": ["27b42308c30f31f7cdf36980bc6c39b4", "667ee782ea52c23eee80b8efb94aaf3f"],
     "public.zella_billing_settings()": ["74ec2b0d21ed49411990429d5c9b6179", "6888ccdac714dde962f213c4f6aacf4a"]
   }';
   -- the functions this file makes, with this file's fingerprint: on a re-run each one present must still be exactly this
@@ -53,7 +57,8 @@ declare s text; d text;
   owned constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "4471415fa820f2989957f50521a6d2f5",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "165fca3d1e636f76ff5651154a3cb00b",
-    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b"
+    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b",
+    "public.zella_custom_plan_withdraw(uuid,uuid,text)": "b815f74c4c9743f0e7a53a09c95e40be"
   }';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.pricing_plans') is null
@@ -337,6 +342,27 @@ begin
   return jsonb_build_object('id', c.id, 'status', v_to, 'business_id', c.business_id, 'plan_id', v_new.id, 'version', v_new.version);
 end $$;
 
+-- withdraws a business's waiting Custom price requests (server only), each with its audit row, and resolves their
+-- alerts: when a standard tier is saved (owner decision, 4 Dec 2026: a request can never replace a plan saved after it),
+-- or when the admin confirmed replacing it with a new Custom price. Returns the newest one withdrawn, or null.
+create or replace function public.zella_custom_plan_withdraw(p_business_id uuid, p_by uuid, p_why text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare c public.custom_plan_requests; v_last uuid;
+begin
+  for c in select * from public.custom_plan_requests where business_id = p_business_id and status = 'pending' order by requested_at for update loop
+    update public.custom_plan_requests set status = 'withdrawn',
+           note = case p_why when 'replaced' then 'A newer Custom price was asked for' else 'A standard plan was saved' end
+     where id = c.id;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (p_business_id, p_by, 'billing.custom_plan_withdrawn', 'custom_plan_request', c.id, jsonb_build_object('status', 'pending'),
+            jsonb_build_object('status', 'withdrawn', 'why', p_why));
+    perform public.zella_resolve_platform_alerts('custom_plan_approval_needed', p_business_id, 'custom_plan:' || c.id::text, 'Withdrawn')
+      where to_regprocedure('public.zella_resolve_platform_alerts(text,uuid,text,text)') is not null;
+    v_last := c.id;
+  end loop;
+  return v_last;
+end $$;
+
 -- the approvers' queue (R1): every waiting discount and Custom price, oldest first, one page at a time; costs only for the
 -- owner; mine = requests the caller made (they can't decide those). billing.view or approver, and a two step sign in.
 create or replace function public.zella_admin_approvals_page(p jsonb default '{}'::jsonb) returns jsonb
@@ -366,6 +392,7 @@ begin
   return jsonb_build_object('page', v_page, 'size', v_size, 'total', v_total, 'can_approve', public.zella_can_approve(v_uid), 'rows', v_rows);
 end $$;
 
+revoke all on function public.zella_custom_plan_withdraw(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.zella_admin_custom_plan_decide(uuid, text, text) from public, anon;
 revoke all on function public.zella_admin_approvals_page(jsonb) from public, anon;
 grant execute on function public.zella_admin_custom_plan_decide(uuid, text, text) to authenticated, service_role;
@@ -379,7 +406,7 @@ CREATE OR REPLACE FUNCTION public.zella_admin_plan_save(p_business_id uuid, p_va
  SET search_path TO 'public'
 AS $function$
 declare r jsonb; v jsonb; w jsonb; x jsonb; v_hash text; prev public.business_plans; v_new public.business_plans; acks jsonb := '[]'; v_req text;
-        v_owner boolean := public.zella_is_zella_owner(); cr public.custom_plan_requests;
+        v_owner boolean := public.zella_is_zella_owner(); cr public.custom_plan_requests; v_pending uuid; v_withdrawn uuid;
         c_cost constant text[] := array['costs_not_configured', 'loss', 'below_target_margin', 'overage_below_cost'];
 begin
   if auth.uid() is null or not public.zella_admin_can('billing.manage') then raise exception 'NOT_ALLOWED'; end if;
@@ -441,8 +468,14 @@ begin
       if cr.values_hash <> v_hash then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
       return jsonb_build_object('result', 'duplicate', 'request_id', cr.id, 'status', cr.status);
     end if;
-    update public.custom_plan_requests set status = 'withdrawn', note = 'A newer Custom price was asked for'
-     where business_id = p_business_id and status = 'pending';
+    -- a Custom price already waiting is replaced only when the admin confirmed replacing that very request (owner
+    -- decision, 4 Dec 2026: no silent withdraw); the plan step shows it (zella_admin_plan_get pending_request)
+    select id into v_pending from public.custom_plan_requests where business_id = p_business_id and status = 'pending'
+     order by requested_at desc limit 1;
+    if v_pending is not null and coalesce(p_acknowledgements ->> 'replace_pending_request', '') is distinct from v_pending::text then
+      raise exception 'PENDING_REQUEST_EXISTS' using detail = v_pending::text;
+    end if;
+    v_withdrawn := public.zella_custom_plan_withdraw(p_business_id, auth.uid(), 'replaced');
     insert into public.custom_plan_requests (business_id, plan_values, acknowledged_warnings, estimate, idempotency_key, values_hash, request_hash, requested_by)
     values (p_business_id, v, acks, r -> 'estimate', p_idempotency_key, v_hash, v_req, auth.uid()) returning * into cr;
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
@@ -451,7 +484,7 @@ begin
     perform public.zella_platform_alert('custom_plan_approval_needed', 'A Custom price is waiting for approval',
       'A Custom plan price was entered. It is saved only once an approver (the owner or an admin the owner chose) approves it.', 'info',
       p_business_id, 'custom_plan:' || cr.id, '{}'::jsonb);
-    return jsonb_build_object('result', 'pending_approval', 'request_id', cr.id, 'status', 'pending');
+    return jsonb_build_object('result', 'pending_approval', 'request_id', cr.id, 'status', 'pending', 'withdrawn_request_id', v_withdrawn);
   end if;
   insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails,
       team_seats, phone_numbers, locations, languages, trial_enabled, overage_cents_per_minute, contact_limits, estimate, acknowledged_warnings, idempotency_key,
@@ -462,6 +495,8 @@ begin
       array(select jsonb_array_elements_text(v -> 'languages')), (v ->> 'trial_enabled')::boolean, (v ->> 'overage_cents_per_minute')::int, v -> 'contact_limits', r -> 'estimate',
       acks, p_idempotency_key, v_hash, auth.uid(), v ->> 'catalog_version', v_req)
   returning * into v_new;
+  -- a standard tier saved while a Custom price waits withdraws it, so an older request can't replace this plan later
+  v_withdrawn := public.zella_custom_plan_withdraw(p_business_id, auth.uid(), 'standard_plan_saved');
   -- the audit row keeps the plan, never its cost or margin (O3: audit readers aren't all the owner)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business_id, auth.uid(), 'billing.plan_saved', 'business_plan', v_new.id,
@@ -470,6 +505,7 @@ begin
           jsonb_build_object('version', v_new.version, 'values', v, 'catalog_version', v_new.catalog_version,
                              'acknowledged_warnings', (select coalesce(jsonb_agg(a ->> 'code'), '[]'::jsonb) from jsonb_array_elements(acks) a)));
   return jsonb_build_object('result', 'saved', 'plan_id', v_new.id, 'version', v_new.version, 'catalog_version', v_new.catalog_version,
+    'withdrawn_request_id', v_withdrawn,
     'estimate', case when v_owner then r -> 'estimate' end, 'acknowledged_warnings', case when v_owner then acks
       else (select coalesce(jsonb_agg(a) filter (where not (a ->> 'code' = any (c_cost))), '[]'::jsonb) from jsonb_array_elements(acks) a) end);
 end $function$;
@@ -505,6 +541,11 @@ begin
         else (select coalesce(jsonb_agg(a), '[]'::jsonb) from jsonb_array_elements(b.acknowledged_warnings) a
                where a ->> 'code' not in ('costs_not_configured', 'loss', 'below_target_margin', 'overage_below_cost')) end,
       'saved_at', b.created_at) end,
+    -- a Custom price waiting for approval (the plan step shows it, and asks before a new one replaces it); no cost
+    'pending_request', (select jsonb_build_object('id', c.id, 'requested_at', c.requested_at,
+        'requested_by', jsonb_build_object('id', c.requested_by, 'email', (select u.email from auth.users u where u.id = c.requested_by)),
+        'values', c.plan_values - 'contact_limits' - 'estimate')
+      from public.custom_plan_requests c where c.business_id = p_business_id and c.status = 'pending' order by c.requested_at desc limit 1),
     'versions', coalesce((select jsonb_agg(jsonb_build_object('version', v.version, 'tier', v.tier, 'price_cents', v.price_cents,
         'billing_interval', v.billing_interval, 'catalog_version', v.catalog_version, 'saved_at', v.created_at) order by v.version desc)
       from public.business_plans v where v.business_id = p_business_id), '[]'::jsonb));
@@ -517,14 +558,15 @@ do $$
 declare s text;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": "5600b52b78fae899728f2b7ec97b22d8",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "e0915600245b34b712f594abd9b11a4d",
-    "public.zella_admin_plan_get(uuid)": "65dfb563dfdadd48cdd2caef27e589e2",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "6447fcf1487134aa0b22cc1b07c6911d",
+    "public.zella_admin_plan_get(uuid)": "667ee782ea52c23eee80b8efb94aaf3f",
     "public.zella_billing_settings()": "6888ccdac714dde962f213c4f6aacf4a"
   }';
   owned constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "4471415fa820f2989957f50521a6d2f5",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "165fca3d1e636f76ff5651154a3cb00b",
-    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b"
+    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b",
+    "public.zella_custom_plan_withdraw(uuid,uuid,text)": "b815f74c4c9743f0e7a53a09c95e40be"
   }';
 begin
   for s in select jsonb_object_keys(known) loop

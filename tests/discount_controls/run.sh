@@ -163,6 +163,14 @@ WLAPSED=$(echo "$HV" | jq -r '.claims[] | select(.status == "lapsed") | .in_word
 [ "$WCARRIED" = "Taken off a plan invoice." ] && [ "$WPACK" = "Marked as used. No plan invoice on record shows it taken off." ] \
   && ok "a confirmed claim is 'taken off a plan invoice' only when that invoice carried it; otherwise it is shown as recorded" || bad "confirmed words: $WCARRIED / $WPACK"
 [ "$WLAPSED" = "Ended: its hold ran out." ] && ok "a claim that lapsed with no plan invoice paid in its hold isn't said to have been skipped by one" || bad "lapsed words: $WLAPSED"
+# a plan invoice paid after the hold ended (before the claim was marked lapsed) didn't skip it: still "its hold ran out"
+BH2=$(mk 'Test Ctl History Two')
+q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, terms, hold_until, ended_at, created_at) values
+   ('$OF', '$BH2', 'lapsed', 'admin', 'ctl-hist-late', '{}', now() - interval '20 days', now() - interval '5 days', now() - interval '34 days')" > /dev/null
+q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+   values ('$BH2', 239, 23900, 'usd', 'succeeded', 'stripe', 'pi_test_ctl_late', now() - interval '10 days', '{\"billing_reason\": \"subscription_cycle\"}')" > /dev/null
+WLATE=$(as 6 "select public.zella_admin_business_billing_view('$BH2')" | jq -r '.claims[] | select(.status == "lapsed") | .in_words' 2>/dev/null)
+[ "$WLATE" = "Ended: its hold ran out." ] && ok "a plan invoice paid after the hold ended isn't said to have been paid during it" || bad "late invoice words: $WLATE"
 [ "$(as 4 "select public.zella_admin_business_billing_view('$BB')")" = NOT_ALLOWED ] && ok "a business's own owner can't use support's read" || bad "member support"
 [ "$(AAL=aal1 as 6 "select public.zella_admin_business_billing_view('$BB')")" = MFA_REQUIRED ] && ok "support needs a two step sign in" || bad "support mfa"
 

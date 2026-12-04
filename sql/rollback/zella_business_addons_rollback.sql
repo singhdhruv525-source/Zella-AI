@@ -18,10 +18,10 @@ declare s text; v_data boolean; d text;
     "public.zella_business_addons_lines(uuid)": "98cf08e61f9f6bbfd5bbba92ccb4149a",
     "public.zella_business_addons_settle(uuid)": "306e851e4871761e4e6881befe0c093b",
     "public.zella_business_addons_period_end(uuid)": "907c5d3f00b10241459642a73f4c8f9e",
-    "public.zella_addons_quote_build(uuid,jsonb,text)": "3afe0a81a4dce3f31e108b1d89b072fe",
+    "public.zella_addons_quote_build(uuid,jsonb,text)": "0625c1240a90f1af4a727c7c577c564e",
     "public.zella_admin_addons_quote(uuid,jsonb)": "561c4bf3efa952af6f35b8df2f36ddec",
-    "public.zella_admin_setup_save_addons(uuid,jsonb,text)": "46bb9b3dd84dd040614099319d3593bd",
-    "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "a74b4cb53dea8bd1c365050346bcc632",
+    "public.zella_admin_setup_save_addons(uuid,jsonb,text)": "7f16f8e4b06e980372abc48aa863ff61",
+    "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "0cdd4ee32d8493802cf3e155e8686fff",
     "public.zella_business_addons_plan_trg()": "51a593c361f170a895aede4a1e3a7209",
     "public.zella_addons_numbers(jsonb)": "0b453007adddd3616315077b5da62563",
     "public.zella_business_addons_extra(uuid,text)": "9d0d2787a03944e9f27e066c6276fecd",
@@ -30,7 +30,10 @@ declare s text; v_data boolean; d text;
     "public.zella_addons_resolve_limit(uuid,text,timestamp with time zone)": "1393668ceeb862fd99a4e0ab774514a2",
     "public.zella_business_addons_grant_packs(uuid,uuid)": "892e7a7ec19d74d2f3d6d80713a4c53e",
     "public.zella_business_addons_period_trg()": "035a8e3315db29241c651a2d4c84d15b",
-    "public.zella_business_addons_live_trg()": "9c873f69bf57f957c5331512c96f5d78"
+    "public.zella_business_addons_live_trg()": "9c873f69bf57f957c5331512c96f5d78",
+    "public.zella_addons_number_live(uuid)": "99d8fc1ed3502bd77ed48031797082e1",
+    "public.zella_addons_number_orders_sync(uuid,uuid,integer)": "a0306c2814db50197175aea8fb0cbcdf",
+    "public.zella_addons_number_changes(jsonb,jsonb,jsonb,integer)": "dabcee58f43e2793bf77caff0a61c435"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop
@@ -75,6 +78,9 @@ drop function if exists public.zella_business_addons_grant_packs(uuid, uuid);
 drop function if exists public.zella_addons_flag_limit(uuid, text, integer, integer, timestamptz);
 drop function if exists public.zella_addons_resolve_limit(uuid, text, timestamptz);
 drop function if exists public.zella_addons_request_numbers(uuid, uuid, jsonb, text);
+drop function if exists public.zella_addons_number_orders_sync(uuid, uuid, integer);
+drop function if exists public.zella_addons_number_changes(jsonb, jsonb, jsonb, integer);
+drop function if exists public.zella_addons_number_live(uuid);
 drop function if exists public.zella_business_addons_extra(uuid, text);
 drop function if exists public.zella_addons_numbers(jsonb);
 drop function if exists public.zella_business_addons_period_end(uuid);

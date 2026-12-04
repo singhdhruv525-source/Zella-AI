@@ -66,7 +66,7 @@ declare s text;
     "public.zella_admin_offer_claims_page(jsonb)": "d18bbd2cd0ec27ab169133c5f75e4121",
     "public.zella_admin_discount_report()": "ce67aae8b3d15d9c173382c8433d7f68",
     "public.zella_admin_plan_change_preview(uuid,text,text)": "0234e2f7e5b239ff39e50cc7af907a57",
-    "public.zella_admin_business_billing_view(uuid)": "ad56310d75e856412691fe6bcdafe6af"
+    "public.zella_admin_business_billing_view(uuid)": "cf6424c0383f14cebc82956e0ad9addb"
   }';
 begin
   if to_regprocedure('public.zella_discount_approvals_sweep()') is null or to_regprocedure('public.zella_business_pricing_flags(text)') is null
@@ -370,7 +370,7 @@ begin
                                               else 'Marked as used. No plan invoice on record shows it taken off.' end
                    when 'lapsed' then case when exists (select 1 from public.payments p where p.business_id = r.business_id
                                                           and p.status in ('succeeded', 'refunded') and p.paid_at > r.created_at
-                                                          and p.paid_at <= coalesce(r.ended_at, now())
+                                                          and p.paid_at <= least(coalesce(r.hold_until, r.ended_at, now()), coalesce(r.ended_at, now()))
                                                           and p.metadata ->> 'billing_reason' in ('subscription_create', 'subscription_cycle', 'subscription_update'))
                                            then 'Ended: a plan invoice was paid without it during the hold.'
                                            else 'Ended: its hold ran out.' end

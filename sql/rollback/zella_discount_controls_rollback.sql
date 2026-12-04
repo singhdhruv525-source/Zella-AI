@@ -22,7 +22,7 @@ declare s text; d text; v_has boolean := false;
     "public.zella_admin_offer_claims_page(jsonb)": "d18bbd2cd0ec27ab169133c5f75e4121",
     "public.zella_admin_discount_report()": "ce67aae8b3d15d9c173382c8433d7f68",
     "public.zella_admin_plan_change_preview(uuid,text,text)": "0234e2f7e5b239ff39e50cc7af907a57",
-    "public.zella_admin_business_billing_view(uuid)": "ad56310d75e856412691fe6bcdafe6af"
+    "public.zella_admin_business_billing_view(uuid)": "cf6424c0383f14cebc82956e0ad9addb"
   }';
 begin
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'offers' and column_name = 'code_disabled_at') then

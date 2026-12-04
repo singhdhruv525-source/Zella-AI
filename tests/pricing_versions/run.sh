@@ -72,11 +72,22 @@ assert ch[('plan_core','monthly_price_cents')]==(23900,24900) and ch[('plan_core
 assert r['businesses_by_plan']=={'core':2,'nova':1}, r['businesses_by_plan']
 assert all(v==0 for v in r['other_rows_changed'].values())
 " 2>/dev/null && ok "review: every change old to new, and the businesses on each plan" || bad "review: $RV"
+# publication is bound to what was reviewed (owner decision, 4 Dec 2026): the review gives a hash of the draft's contents
+RH=$(echo "$RV" | jq -r .review_hash 2>/dev/null)
+[[ "$RH" =~ ^[0-9a-f]{32}$ ]] && ok "the review carries a hash of the reviewed draft" || bad "review hash: $RH"
+[ "$(as 1 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v12', null)")" = REVIEW_STALE ] && ok "publishing without a review is refused (REVIEW_STALE)" || bad "no review"
+as 1 "select public.zella_admin_pricing_draft_save('v12', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 24950}}}')" > /dev/null
+[ "$(as 1 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v12', '$RH')")" = REVIEW_STALE ] \
+  && [ "$(q "select status from public.pricing_catalog_versions where version = 'v12'")" = draft ] \
+  && ok "an edit after the review: the old review can't publish it (REVIEW_STALE); nothing changed" || bad "edit after review published"
+[ "$(as 5 "select public.zella_admin_pricing_review('v12') ->> 'review_hash'")" != "$RH" ] && ok "a new review of the edited draft has a new hash" || bad "hash unchanged after edit"
+as 1 "select public.zella_admin_pricing_draft_save('v12', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 24900}}}')" > /dev/null
+RH=$(as 5 "select public.zella_admin_pricing_review('v12') ->> 'review_hash'")
 
 # ---- publish
-[ "$(as 1 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v11')")" = CONFIRM_MISMATCH ] && ok "publishing needs the version typed again (SEC-18)" || bad "confirm"
-[ "$(as 3 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v12')")" = OWNER_ONLY ] && ok "only the owner publishes" || bad "billing publish"
-[ "$(as 1 "select public.zella_admin_pricing_publish('v12', null, null, 'v12') ->> 'status'")" = published ] && ok "published for new businesses only (the default)" || bad "publish"
+[ "$(as 1 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v11', '$RH')")" = CONFIRM_MISMATCH ] && ok "publishing needs the version typed again (SEC-18)" || bad "confirm"
+[ "$(as 3 "select public.zella_admin_pricing_publish('v12', 'new_only', null, 'v12', '$RH')")" = OWNER_ONLY ] && ok "only the owner publishes" || bad "billing publish"
+[ "$(as 1 "select public.zella_admin_pricing_publish('v12', null, null, 'v12', '$RH') ->> 'status'")" = published ] && ok "published for new businesses only (the default)" || bad "publish"
 [ "$(q "select string_agg(version || ':' || status, ',' order by version) from public.pricing_catalog_versions")" = "v11:superseded,v12:published" ] && ok "v11 superseded, v12 current" || bad "statuses"
 [ "$(q "select count(*) from public.price_change_notices")" = 0 ] && [ "$(q "select price_cents from public.business_plans where business_id = '$BA' order by version desc limit 1")" = 23900 ] \
   && ok "existing businesses keep their price; no notice" || bad "new only kept"
@@ -90,7 +101,8 @@ BN=$(mk 'Test Ver New'); save "$BN" core 1 > /dev/null
 # ---- move everyone, on a schedule
 as 1 "select public.zella_admin_pricing_draft_create(null)" > /dev/null
 as 1 "select public.zella_admin_pricing_draft_save('v13', '{\"plans\": {\"plan_nova\": {\"monthly_price_cents\": 51900}}}')" > /dev/null
-[ "$(as 1 "select public.zella_admin_pricing_publish('v13', 'move_all', now() + interval '2 days', 'v13') ->> 'status'")" = scheduled ] && ok "a publish can be scheduled" || bad "schedule"
+RH13=$(as 1 "select public.zella_admin_pricing_review('v13') ->> 'review_hash'")
+[ "$(as 1 "select public.zella_admin_pricing_publish('v13', 'move_all', now() + interval '2 days', 'v13', '$RH13') ->> 'status'")" = scheduled ] && ok "a publish can be scheduled" || bad "schedule"
 q "select public.zella_offers_tick('manual')" > /dev/null
 [ "$(q "select status from public.pricing_catalog_versions where version = 'v13'")" = scheduled ] && ok "not before its date" || bad "early publish"
 q "set zella.pricing_lifecycle = 'on'; update public.pricing_catalog_versions set scheduled_for = now() - interval '1 minute' where version = 'v13'" > /dev/null
@@ -121,15 +133,23 @@ as 1 "select public.zella_admin_pricing_draft_create(null)" > /dev/null
 # a draft save racing a publish waits for it (the version row lock) and then refuses: never a fee written into a
 # published version
 VR=$(as 1 "select public.zella_admin_pricing_draft_create(null) ->> 'version'")
+RHR=$(as 1 "select public.zella_admin_pricing_review('$VR') ->> 'review_hash'")
+# the publish holds the version row until the save is seen waiting on a lock (at most 10 s), so the race really happens;
+# the activity view is a snapshot per transaction, so it is cleared on each look; the watch runs as the test's own role
+# (a signed-in role can't see other sessions' waits)
+HO=$(mktemp)
 ( PGAPPNAME=zt_pv_pub "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
-  set local role authenticated; select public.zella_admin_pricing_publish('$VR', 'new_only', null, '$VR'); select pg_sleep(2); commit;" > /dev/null 2>&1 ) & BG=$!
-# the save starts only once the publish holds the version row (its session sleeps inside the transaction), at most 10 s
-for i in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where application_name = 'zt_pv_pub' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.1; done
-[ "$(q "select count(*) from pg_stat_activity where application_name = 'zt_pv_pub' and wait_event = 'PgSleep'")" = 1 ] || bad "race setup: the publish never held its lock"
-RS=$(as 1 "select public.zella_admin_pricing_draft_save('$VR', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 1}}}')"); wait $BG
-[ -n "$VR" ] && [ "$RS" = NOT_DRAFT ] && [ "$(q "select status from public.pricing_catalog_versions where version = '$VR'")" = published ] \
+  set local role authenticated; select public.zella_admin_pricing_publish('$VR', 'new_only', null, '$VR', '$RHR');
+  reset role; do \$\$ begin for i in 1..100 loop perform pg_stat_clear_snapshot(); exit when exists (select 1 from pg_stat_activity where application_name = 'zt_fg_save' and wait_event_type = 'Lock'); perform pg_sleep(0.1); end loop; end \$\$;
+  select pg_stat_clear_snapshot(); select 'fg_seen:' || exists (select 1 from pg_stat_activity where application_name = 'zt_fg_save' and wait_event_type = 'Lock'); commit;" > "$HO" 2>&1 ) & BG=$!
+# the save starts only once the publish holds the version row (its session sleeps inside the transaction), at most 10 s;
+# after a setup failure it doesn't start at all
+UP=0; for i in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where application_name = 'zt_pv_pub' and wait_event = 'PgSleep'")" = 1 ] && { UP=1; break; }; sleep 0.1; done
+if [ "$UP" = 1 ]; then RS=$(PGAPPNAME=zt_fg_save as 1 "select public.zella_admin_pricing_draft_save('$VR', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 1}}}')"); else bad "race setup: the publish never held its lock"; RS=x; fi
+wait $BG; SEEN=$(grep -c fg_seen:true "$HO"); rm -f "$HO"
+[ -n "$VR" ] && [ "$SEEN" = 1 ] && [ "$RS" = NOT_DRAFT ] && [ "$(q "select status from public.pricing_catalog_versions where version = '$VR'")" = published ] \
   && [ "$(q "select monthly_price_cents from public.pricing_plans where catalog_version = '$VR' and plan_code = 'plan_core'")" != 1 ] \
-  && ok "a draft save that waits for a publish refuses (NOT_DRAFT); the published price stays as published" || bad "draft save race: $VR $RS"
+  && ok "a draft save seen waiting on a publish refuses (NOT_DRAFT); the published price stays as published" || bad "draft save race: $VR $RS seen=$SEEN"
 
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses once versions or notices exist" || bad "rollback with data: $out"
 echo "$passes passed, $fails failed"

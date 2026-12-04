@@ -81,7 +81,7 @@ declare s text;
     "public.zella_offer_claim_needs_approval(public.offer_redemptions)": "09a16613c6c98fc2a4356da53d5f953d",
     "public.zella_plan_effective_price(uuid)": "9baff25bf412f8cb111f4bd6c636169c",
     "public.zella_admin_effective_plan_price(uuid)": "0ad3870b7a5688e3c91b5a178007764c",
-    "public.zella_admin_discount_decide(uuid,text,text)": "1816e9c28c3a2ea2dde57d75895e7c32",
+    "public.zella_admin_discount_decide(uuid,text,text)": "8ea9d01a69f574f896c2442e2a78e820",
     "public.zella_admin_discount_policy()": "0aaf811a945f0f4f22826e8b5c0c4d3f",
     "public.zella_admin_discount_policy_save(jsonb)": "1d0158d5e78d19293b4b42633c3d6d0a",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "33ce4cf01c5ea5cc29a4609d220eb6ab",
@@ -641,8 +641,9 @@ begin
   if a.requested_by = v_uid or (a.redemption_id is not null and (select claimed_by from public.offer_redemptions where id = a.redemption_id) = v_uid) then
     raise exception 'SECOND_PERSON_REQUIRED';
   end if;
-  -- a request past its deadline can't be approved (the sweep expires it); declining it still works
-  if v_to = 'approved' and a.expires_at is not null and a.expires_at <= now() then raise exception 'APPROVAL_EXPIRED'; end if;
+  -- a request past its deadline can't be approved (the sweep expires it); declining it still works. The clock is read
+  -- here, after the locks: now() is the transaction's start, so a lock wait could carry an approval past the deadline
+  if v_to = 'approved' and a.expires_at is not null and a.expires_at <= clock_timestamp() then raise exception 'APPROVAL_EXPIRED'; end if;
   -- P3: the setup discount is locked after the first paid plan invoice, so one waiting then can only be declined
   if v_to = 'approved' and a.source = 'setup' and public.zella_plan_invoice_paid(a.business_id) then raise exception 'DISCOUNT_LOCKED'; end if;
   update public.discount_approvals set status = v_to, decided_by = v_uid, decided_at = now(), note = nullif(btrim(p_note), '')
@@ -783,7 +784,7 @@ declare s text;
     "public.zella_offer_claim_needs_approval(public.offer_redemptions)": "09a16613c6c98fc2a4356da53d5f953d",
     "public.zella_plan_effective_price(uuid)": "9baff25bf412f8cb111f4bd6c636169c",
     "public.zella_admin_effective_plan_price(uuid)": "0ad3870b7a5688e3c91b5a178007764c",
-    "public.zella_admin_discount_decide(uuid,text,text)": "1816e9c28c3a2ea2dde57d75895e7c32",
+    "public.zella_admin_discount_decide(uuid,text,text)": "8ea9d01a69f574f896c2442e2a78e820",
     "public.zella_admin_discount_policy()": "0aaf811a945f0f4f22826e8b5c0c4d3f",
     "public.zella_admin_discount_policy_save(jsonb)": "1d0158d5e78d19293b4b42633c3d6d0a",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "33ce4cf01c5ea5cc29a4609d220eb6ab",
