@@ -201,10 +201,10 @@ Deno.test("business purge: a stopped file removal is retried per bucket and reco
   assertEquals(d.calls[1][1].p_removed, ["brand-assets/b/logo.png"]);
 });
 
-Deno.test("a legal hold placed while a purge removes that business's files is refused with its meaning", async () => {
-  for (const [action, fields, code] of [["legal_hold_place", { businessId: BIZ, reason: "Counsel" }, "PURGE_IN_PROGRESS"]] as const) {
-    const d = db(() => ({ error: `${code}` }));
-    const err = await assertRejects(() => run(d, action, fields, "security_admin"), InputError, "purge run");
+Deno.test("a legal hold conflict explains which deletion is in progress", async () => {
+  for (const [code, message] of [["PURGE_IN_PROGRESS", "purge run"], ["PROVIDER_DELETION_IN_PROGRESS", "provider deletion"]]) {
+    const d = db(() => ({ error: code }));
+    const err = await assertRejects(() => run(d, "legal_hold_place", { businessId: BIZ, reason: "Counsel" }, "security_admin"), InputError, message);
     assertEquals((err as InputError).status, 409);
   }
 });

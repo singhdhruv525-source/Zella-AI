@@ -59,12 +59,36 @@ returns boolean language sql security definer set search_path = '' as $$
   returning true
 $$;
 
+-- A stale sending row may be reclaimed while its first worker still has permission
+-- to send. Keep one receipt per worker until that worker records its result.
+-- Drain legacy workers before upgrading: their outstanding IDs are queue IDs.
+lock table public.provider_deletions in share row exclusive mode;
+do $$ begin
+  if to_regclass('public.provider_deletion_claims') is null and
+     exists (select 1 from public.provider_deletions where status = 'sending') then
+    raise exception 'DRAIN_PROVIDER_DELETIONS_BEFORE_UPGRADE';
+  end if;
+end $$;
+create table if not exists public.provider_deletion_claims (
+  id uuid primary key default gen_random_uuid(),
+  deletion_id uuid not null references public.provider_deletions(id),
+  attempt integer not null
+);
+alter table public.provider_deletion_claims enable row level security;
+revoke all on public.provider_deletion_claims from public, anon, authenticated;
+grant all on public.provider_deletion_claims to service_role;
+
 -- the worker's two calls (server key): claim due rows, and record each result
 create or replace function public.zella_provider_deletions_claim(p_limit integer default 20)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v jsonb;
 begin
   if not coalesce(public.zella_setting('vapi_deletion_live', 'false'::jsonb) = 'true'::jsonb, false) then return '[]'::jsonb; end if;
+  -- The hold/claim check after waiting for the lock needs a fresh snapshot.
+  if current_setting('transaction_isolation') not in ('read committed','read uncommitted') then
+    raise exception 'READ_COMMITTED_REQUIRED';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
   with c as (
     select id from public.provider_deletions
      where ((status in ('queued', 'failed') and next_attempt_at <= now() and attempts < 10)
@@ -74,22 +98,34 @@ begin
      order by next_attempt_at limit greatest(1, least(coalesce(p_limit, 20), 100)) for update skip locked),
   u as (
     update public.provider_deletions d set status = 'sending', attempts = attempts + 1, next_attempt_at = now()
-      from c where d.id = c.id returning d.id, d.provider, d.object_kind, d.external_id)
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'provider', provider, 'kind', object_kind, 'external_id', external_id)), '[]'::jsonb) into v from u;
+      from c where d.id = c.id returning d.id, d.provider, d.object_kind, d.external_id, d.attempts),
+  receipts as (
+    insert into public.provider_deletion_claims (deletion_id, attempt) select id, attempts from u
+    returning id, deletion_id)
+  select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'provider', provider, 'kind', object_kind, 'external_id', external_id)), '[]'::jsonb) into v from u join receipts r on r.deletion_id = u.id;
   return v;
 end $$;
 
 create or replace function public.zella_provider_deletion_result(p_id uuid, p_outcome text, p_error text default null)
 returns text language plpgsql security definer set search_path = '' as $$
+declare receipt public.provider_deletion_claims;
 begin
-  if p_outcome not in ('done', 'failed', 'not_found') then raise exception 'BAD_OUTCOME'; end if;
+  if p_outcome is null or p_outcome not in ('done', 'failed', 'not_found', 'uncertain') then raise exception 'BAD_OUTCOME'; end if;
+  if p_outcome = 'uncertain' then
+    -- Retry with the normal backoff, but retain the blocker for reconciliation.
+    select * into receipt from public.provider_deletion_claims where id = p_id for update;
+    p_outcome := 'failed';
+  else
+    delete from public.provider_deletion_claims where id = p_id returning * into receipt;
+  end if;
+  if not found then return 'not_sending'; end if;
   update public.provider_deletions set status = p_outcome, last_error = left(p_error, 300),
          done_at = case when p_outcome in ('done', 'not_found') then now() end,
          next_attempt_at = case when p_outcome = 'failed' then now() + least(interval '1 day', interval '5 minutes' * power(2, least(attempts, 8))) else next_attempt_at end
-   where id = p_id and status = 'sending';
+   where id = receipt.deletion_id and attempts = receipt.attempt and status in ('sending', 'failed');
   if not found then return 'not_sending'; end if;
-  if p_outcome = 'failed' and (select attempts from public.provider_deletions where id = p_id) >= 10 then
-    perform public.zella_platform_alert('provider_deletion_failed', 'A call could not be deleted at Vapi', left(p_error, 300), 'warning', null, p_id::text);
+  if p_outcome = 'failed' and (select attempts from public.provider_deletions where id = receipt.deletion_id) >= 10 then
+    perform public.zella_platform_alert('provider_deletion_failed', 'A call could not be deleted at Vapi', left(p_error, 300), 'warning', null, receipt.deletion_id::text);
   end if;
   return p_outcome;
 end $$;

@@ -88,6 +88,7 @@ export const REFUSALS: Record<string, [string, number]> = {
   CONFIRM_MISMATCH: ["What you typed doesn't match. Type exactly what the dialog asks for (PURGE and the number of rows, or the business's name).", 400],
   NOT_RUNNING: ["This run isn't waiting for files.", 409],
   REMOVAL_IN_PROGRESS: ["The files are being removed right now. Try again in 10 minutes if it doesn't finish.", 409],
+  PROVIDER_DELETION_IN_PROGRESS: ["A provider deletion is in progress for this business. Retry the hold after the deletion is resolved.", 409],
   PURGE_IN_PROGRESS: ["A purge run is removing this business's files. Place the hold once it has finished.", 409],
   NUMBER_RELEASE_OPEN: ["This number has an open release order, so it can't be given to a business.", 409],
   EXPORT_OFFER_REQUIRED: ["Record when and how the owner was offered a final export of their data.", 400],

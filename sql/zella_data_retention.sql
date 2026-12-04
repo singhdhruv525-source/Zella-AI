@@ -35,7 +35,7 @@ declare
     "public.zella_retention_overview(uuid)": "c7b1717cdeaf2e725a70ec15b23fc18b",
     "public.zella_retention_policy_set(uuid,text,integer,text,text)": "dd3f7ba07966beb77b57e0354a3ad345",
     "public.zella_retention_switch_set(uuid,boolean,text)": "fce745114b992f3977beae3a74876f46",
-    "public.zella_legal_hold_place(uuid,uuid,text)": "36b7984955df89696bdd811d92048c21",
+    "public.zella_legal_hold_place(uuid,uuid,text)": "0afaf97399bbb72e25d4bf9c769538b8",
     "public.zella_legal_hold_release(uuid,uuid,text)": "906697b3714e1fcebe61a7ae74cc49b0"
   }';
 begin
@@ -257,6 +257,10 @@ begin
   if not public.zella_actor_can(p_actor, 'security.manage') then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) < 3 then raise exception 'REASON_REQUIRED'; end if;
   if not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
+  -- The hold/claim check after waiting for the lock needs a fresh snapshot.
+  if current_setting('transaction_isolation') not in ('read committed','read uncommitted') then
+    raise exception 'READ_COMMITTED_REQUIRED';
+  end if;
   -- the same lock as a purge's removal, so a hold never lands in the middle of one
   perform pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
   if public.zella_retention_on_hold(p_business) then raise exception 'ALREADY_ON_HOLD'; end if;
@@ -266,6 +270,12 @@ begin
     if (select exists (select 1 from public.retention_purge_runs r join public.business_verification_documents d on d.file_path = any (r.file_paths)
                         where r.status in ('running', 'files_pending') and d.business_id = p_business)) then
       raise exception 'PURGE_IN_PROGRESS';
+    end if;
+  end if;
+  if to_regclass('public.provider_deletion_claims') is not null then
+    if exists (select 1 from public.provider_deletion_claims c join public.provider_deletions d on d.id = c.deletion_id
+               where d.business_id = p_business) then
+      raise exception 'PROVIDER_DELETION_IN_PROGRESS';
     end if;
   end if;
   insert into public.legal_holds (business_id, reason, placed_by) values (p_business, v_reason, p_actor) returning * into h;

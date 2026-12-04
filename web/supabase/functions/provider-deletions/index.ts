@@ -22,19 +22,23 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
   if (!claimed.ok || !Array.isArray(claimed.data)) return { error: "claim_failed" };
   const out = { done: 0, not_found: 0, failed: 0, unrecorded: 0 };
   for (const r of claimed.data as Row[]) {
-    let outcome: "done" | "not_found" | "failed" = "failed", error: string | null = null;
+    let outcome: "done" | "not_found" | "failed" | "uncertain" = "failed", error: string | null = null;
     if (r.provider !== "vapi" || r.kind !== "call" || !/^[A-Za-z0-9_-]{1,200}$/.test(r.external_id)) error = "unsupported";
     else {
       try {
         const status = await deps.vapiDelete(r.external_id);
-        if (status >= 200 && status < 300) outcome = "done";
+        // An accepted request or a lost response may still be executing at Vapi.
+        // Leave the receipt open for reconciliation; age alone cannot clear a hold blocker.
+        if (status === 202 || status === 408 || status >= 500) { outcome = "uncertain"; error = `vapi ${status}`; }
+        else if (status >= 200 && status < 300) outcome = "done";
         else if (status === 404) outcome = "not_found";
         else error = `vapi ${status}`;
-      } catch (e) { error = e instanceof Error ? e.name : "network"; }
+      } catch { outcome = "uncertain"; error = "network"; }
     }
     // the result counts only once the database accepted it (otherwise the row is picked up again after 10 minutes)
     const saved = await deps.rpc("zella_provider_deletion_result", { p_id: r.id, p_outcome: outcome, p_error: error });
-    if (saved.ok && saved.data === outcome) out[outcome]++; else out.unrecorded++;
+    const recorded = outcome === "uncertain" ? "failed" : outcome;
+    if (saved.ok && saved.data === recorded) out[recorded]++; else out.unrecorded++;
   }
   return out;
 }

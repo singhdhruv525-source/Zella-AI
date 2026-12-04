@@ -15,6 +15,13 @@ $w$, ''),
     'public.zella_run_scheduled_job(text)', jsonb_build_array($w$  if p_job not in ('zella_retention_auto_run', '$w$, $a$  if p_job not in ('$a$),
     'public.zella_run_schedule_group(text)', jsonb_build_array($w$'zella_run_permission_check', 'zella_retention_auto_run']$w$, $a$'zella_run_permission_check']$a$));
 begin
+  -- Keep result recording available until every outstanding worker is reconciled.
+  if to_regclass('public.provider_deletion_claims') is not null then
+    lock table public.provider_deletion_claims in access exclusive mode;
+    if exists (select 1 from public.provider_deletion_claims) then
+      raise exception 'ROLLBACK_DRIFT: provider deletion claims are outstanding';
+    end if;
+  end if;
   if to_regclass('public.zella_function_archive') is not null
      and exists (select 1 from public.zella_function_archive where migration = 'zella_privacy_retention') then
     for a in select signature, definition from public.zella_function_archive where migration = 'zella_privacy_retention' loop

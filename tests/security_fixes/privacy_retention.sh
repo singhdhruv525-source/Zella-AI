@@ -6,7 +6,8 @@
 # past 90 days (not newer calls, not a business on hold), queues the Vapi copies, audits; it is in the daily group and
 # allowed by the job runner; erasing a customer queues their calls at Vapi; the queue is sent only while
 # vapi_deletion_live is on; applies twice; rollback twice restores the three functions exactly; drift stops both.
-. "$(dirname "$0")/lib.sh"; fresh_db privacy_retention
+. "$(dirname "$0")/lib.sh"; DB=zsec_fix_privacy_retention
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_privacy_retention || exit 1
 apply "$REPO/tests/security_fixes/prod_erase_customer.sql" > /dev/null || { bad "fixture"; finish; }
 SIGS="'public.zella_erase_customer(uuid,uuid)','public.zella_run_scheduled_job(text)','public.zella_run_schedule_group(text)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }; before=$(fp)
@@ -65,8 +66,25 @@ q "update public.provider_deletions set status = 'done' where external_id like '
 q "select public.zella_queue_provider_deletion('$HB', 'vc-held', 'customer_erasure')" > /dev/null
 r=$(q "select count(*) from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' in ('vc-old', 'vc-new', 'vc-held')"); [ "$r" = 2 ] && ok "once on, the queue is handed out, except a business on a legal hold" || bad "claim on: $r"
 [ "$(q "select status from public.provider_deletions where external_id = 'vc-held'")" = queued ] && ok "the held business's deletion waits, queued" || bad "held claimed"
-ID=$(q "select id from public.provider_deletions where external_id = 'vc-old'"); q "select public.zella_provider_deletion_result('$ID', 'done')" > /dev/null
-[ "$(q "select status from public.provider_deletions where id = '$ID'")" = done ] && ok "and each result is recorded" || bad "result"
+# Reclaim an expired send; a late result must not clear the other worker's hold blocker.
+q "insert into auth.identities(user_id, provider, identity_data) values ('$O','email',jsonb_build_object('email','own@ret.test','email_verified',true));
+   insert into public.platform_admins(user_id, role) values ('$O','zella_owner')" >/dev/null
+receipt() { q "select c.id from public.provider_deletion_claims c join public.provider_deletions d on d.id=c.deletion_id where d.external_id='$1'"; }
+OLD_RECEIPT=$(receipt vc-old); NEW_RECEIPT=$(receipt vc-new)
+q "update public.provider_deletions set next_attempt_at=now()-interval '11 minutes' where external_id='vc-old'" >/dev/null
+RETRY=$(q "select public.zella_provider_deletions_claim(1)->0->>'id'")
+hold() { q "select public.zella_legal_hold_place('$O','$BIZ','Preserve calls')" 2>&1; }
+q "select public.zella_provider_deletion_result('$NEW_RECEIPT','done'), public.zella_provider_deletion_result('$RETRY','done')" >/dev/null
+[[ "$(apply "$REPO/sql/rollback/zella_privacy_retention_rollback.sql")" == *"provider deletion claims are outstanding"* ]] && ok "rollback preserves outstanding workers" || bad "rollback while deleting"
+[[ "$(hold)" == *PROVIDER_DELETION_IN_PROGRESS* ]] && ok "an earlier outstanding worker still blocks the hold after the retry completes" || bad "outstanding claim"
+[ "$(q "select public.zella_provider_deletion_result('$OLD_RECEIPT','failed')")" = not_sending ] &&
+  [ "$(q "select status from public.provider_deletions where external_id='vc-old'")" = done ] && ok "a late result cannot overwrite the retry" || bad "stale result"
+q "select public.zella_queue_provider_deletion('$BIZ','ambiguous','customer_erasure')" >/dev/null
+AMBIG=$(q "select public.zella_provider_deletions_claim(1)->0->>'id'")
+[ "$(q "select public.zella_provider_deletion_result('$AMBIG','uncertain','network')")" = failed ] &&
+  [[ "$(hold)" == *PROVIDER_DELETION_IN_PROGRESS* ]] && ok "a lost response schedules a retry but still blocks the hold" || bad "uncertain send"
+[ "$(q "select public.zella_provider_deletion_result('$AMBIG','not_found')")" = not_found ] && ok "a reconciled result closes the uncertain attempt" || bad "reconciliation"
+hold >/dev/null && ok "hold succeeds after both workers finish" || bad "hold after workers finish"
 q "update public.platform_settings set value = 'false' where key = 'vapi_deletion_live'" > /dev/null
 r=$(as_user $O aal1 "perform count(*) from public.provider_deletions; raise notice 'R=ran';"); [[ "$r" == *"permission denied"* ]] && ok "the queue is server only" || bad "queue readable: $r"
 
