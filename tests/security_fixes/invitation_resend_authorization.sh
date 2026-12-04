@@ -206,6 +206,36 @@ apply zella_invitation_resend_authorization; [ "$(md5fn)" = 9bac27f52a66cdc82113
 rollback; [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ]
 echo "PASS archive row left but function replaced: the fix and its rollback refuse naming the cause and the guarded recovery, which works and removes nothing once repaired"
 
+
+# zella_invitation_limits' rollback (it also replaces zella_resend_invitation) takes the same lock: started together with
+# this fix, it waits, sees the fix and refuses (ROLLBACK_DRIFT); the check and its archive row stay
+LIM_RB="$REPO/sql/rollback/zella_invitation_limits_rollback.sql"
+grep -qF "select pg_advisory_xact_lock($LOCK);" "$LIM_RB" || { echo "FAIL $(basename "$LIM_RB") does not take the schema change lock"; exit 1; }
+race "$FIX" "$LIM_RB"
+[ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = ROLLBACK_DRIFT ] && [ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ] && [ "$(archived)" = 1 ] \
+  || { echo "FAIL race with the invitation limits rollback: rc $RC, queued $QUEUED, error $E2, md5 $(md5fn)"; exit 1; }
+if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$LIM_RB" 2>&1); then echo "FAIL the invitation limits rollback ran at repeatable read"; exit 1; fi
+[[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL the invitation limits rollback at repeatable read: $out"; exit 1; }
+rollback; [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ]
+echo "PASS this fix and the invitation limits rollback overlapping: both waited; the rollback saw the fix and refused (ROLLBACK_DRIFT); it also refuses other than read committed"
+
+# date cosmetics' rollback decides from the database, never from a session setting: with the setting already on and
+# no check installed it restores production's version and installs nothing
+DCRB() { "${P[@]}" -c "set zella.keep_resend_check = on" -f "$DC_RB"; }
+apply zella_date_cosmetics; [ "$(md5fn)" = a0c7a9e4e89dbbe930f0b1a1aa41781b ]
+DCRB > /dev/null 2>&1 || { echo "FAIL date cosmetics' rollback with the session setting on: $(DCRB 2>&1 | grep -m1 ERROR)"; exit 1; }
+[ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ] || { echo "FAIL a session setting made date cosmetics' rollback install the check: md5 $(md5fn), archive rows $(archived)"; exit 1; }
+# and with this fix's archive row left over an unguarded function, it refuses rather than guess
+apply zella_date_cosmetics; apply zella_invitation_resend_authorization; [ "$(md5fn)" = 969860489ef3702d74d58988c103af75 ]
+"${P[@]}" -c "do \$\$ begin execute (select definition from public.zella_function_archive
+  where migration = 'zella_invitation_resend_authorization'); end \$\$" > /dev/null
+if out=$("$REPO/sql/rollback/run.sh" "$DC_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); then echo "FAIL date cosmetics' rollback ran over a stale archive row"; exit 1; fi
+[[ "$out" == *ROLLBACK_DRIFT* && "$out" == *"archive row"* ]] || { echo "FAIL date cosmetics' rollback over a stale archive row: $out"; exit 1; }
+[ "$(md5fn)" = a0c7a9e4e89dbbe930f0b1a1aa41781b ] && [ "$(archived)" = 1 ]
+"${P[@]}" -c "$RECOVER" > /dev/null; [ "$(archived)" = 0 ]
+"$REPO/sql/rollback/run.sh" "$DC_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null; [ "$(md5fn)" = "$PROD" ]
+echo "PASS date cosmetics' rollback decides from the database: a session setting installs nothing, a left archive row is refused"
+
 race "$DC" "$FIX"
 [ "$RC" = "0 0" ] && [ "$QUEUED" = yes ] && [ "$(md5fn)" = 969860489ef3702d74d58988c103af75 ] \
   || { echo "FAIL race 2: rc $RC, queued $QUEUED, md5 $(md5fn)"; exit 1; }

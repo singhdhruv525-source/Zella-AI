@@ -235,3 +235,11 @@ row only while the function is still an earlier version (run late, after someone
 Rollback: either file on its own. `sql/rollback/zella_invitation_resend_authorization_rollback.sql` puts back the
 version it replaced. `sql/rollback/zella_date_cosmetics_rollback.sql` with the check on top restores its own changes
 and keeps the check (production's version plus it), so rolling back the date fixes never removes this security fix.
+The date cosmetics rollback decides that from this file's archive row (under the lock), never from a session setting,
+and refuses if that row is left over a function without the check.
+
+`sql/zella_invitation_limits.sql` also replaces `zella_resend_invitation`. It is applied, so it is not changed
+(DB-7) and does not take the lock: never run it, or anything else that replaces that function without the lock, in the
+same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
+`sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
+these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
