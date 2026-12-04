@@ -524,9 +524,8 @@ most often needed:
   and an extra industry pack is another industry's; the profit view includes add-on costs, for the owner and the
   partner only; a Zella Voice admin can add an add-on to a live business: a bill on its Billing page valid 48 hours, an
   email with the invoice and Pay now (only while email is live, `ARC-8`, `NN-3`), and the add-on switches on only after
-  payment; unpaid, the bill expires and nothing switches on. **Open:** D-68 (counsel) and D-72 (who sees costs: the
-  decision says the owner and the partner only; the plan step on `claude/plan-step-ui` shows them to every approver,
-  `zella_can_approve`).
+  payment; unpaid, the bill expires and nothing switches on. **Open:** D-68 (counsel). D-72 was closed in round 6 (owner
+  and partner only) and `claude/plan-step-ui` implements it (commit 8efb34cd).
 - **Add-ons, round 3 (owner, 4 Dec 2026):** extra numbers picked in setup are added after go live, in Numbers; the first
   number comes with setup. Call recordings on a plan without them (Core): "Not included in your plan" with an Add
   button; the owner adds it, pays first, then it switches on with every call's recording and transcript (replaces "bill
@@ -997,7 +996,7 @@ most often needed:
   `docs/ARCHITECTURE.md` §17. ~~Every plan is customised per business, with no preset prices or values (Base or Pro
   labels); standard published plans come later~~ **replaced on 4 Dec 2026:** ready plans Core, Nova and Apex from the
   price list v11, Custom by approval (§17.0); 5-day trial (20 min, 5 texts, 5 emails, card at start); fixed pack
-  prices. Allowances refresh each billing month: on monthly plans once that month's charge succeeds, on yearly plans (charged once a year, D-46) every month of the paid year with no monthly charge; unused minutes roll over for one month, capped at 20% of the plan's minutes (and 20% of each minutes pack's size); pack texts and emails don't roll over (D-42, 13 Nov 2026). At 100% of texts or emails only appointment confirmations and reminders continue, within an unbilled 5% buffer (D-43). At 100% of minutes the owner picks stop, auto-reload or pay as you go at the business's own per-minute rate (D-44). Open billing decisions: D-45 to D-51. Plans, balances, usage counting and the billing pages are built and tested on the isolated database but **not applied or deployed** (PR #59); payment collection (Stripe) is **not built**, and nothing is charged; real charges need the owner's
+  prices. Allowances refresh each billing month: on monthly plans once that month's charge succeeds, on yearly plans (charged once a year, D-46) every month of the paid year with no monthly charge; unused minutes roll over for one month, capped at 20% of the plan's minutes; ~~and 20% of each minutes pack's size (D-42, 13 Nov 2026)~~ replaced by P9 (2 Dec 2026): every pack lasts 90 days from purchase and never rolls over. At 100% of texts or emails only appointment confirmations and reminders continue, within an unbilled 5% buffer (D-43). At 100% of minutes the owner picks stop, auto-reload or pay as you go at the business's own per-minute rate (D-44). Open billing decisions: D-45 to D-51. Plans, balances, usage counting and the billing pages are built and tested on the isolated database but **not applied or deployed** (PR #59); payment collection (Stripe) is **not built**, and nothing is charged; real charges need the owner's
   approval. Never invent a price that isn't in §17.
 - United States only at launch (D-14). Lower-risk industries first; regulated industries after legal review (D-20).
 - Businesses are created by the Zella Voice team or sign themselves up in the app or on the website (D-06 replaced on

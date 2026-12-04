@@ -130,14 +130,14 @@ erDiagram
 
 | Table | New or existing | Purpose | Key rules |
 |---|---|---|---|
-| `business_plans` | new (built, step 2, not applied) | The business's own plan, **versioned**: tier label (Base or Pro), interval, price, setup fee, allowances, languages, caps, trial on/off; every value entered per business, no presets. **Changed by the owner on 4 Dec 2026** (`docs/ARCHITECTURE.md` REQ-BIL-01): a version is now a ready plan (Core, Nova or Apex, values from the price list) or an approved Custom plan; the owner changes it from the CRM, upgrades prorated at once, downgrades next period | append a new version per change, never edit; `effective_from`; integer cents |
+| `business_plans` | new (built, step 2, not applied) | The business's own plan, **versioned**. **Built model (step 2):** tier label (Base or Pro), interval, price, setup fee, allowances, languages, caps, trial on/off; every value entered per business, no presets. **Planned model, changed by the owner on 4 Dec 2026** (`docs/ARCHITECTURE.md` REQ-BIL-01): a version is now a ready plan (Core, Nova or Apex, values from the price list) or an approved Custom plan; the owner changes it from the CRM, upgrades prorated at once, downgrades next period | append a new version per change, never edit; `effective_from`; integer cents |
 | `plans` | existing | stays for compatibility; prices move to integer cents (`BIL-7`) | its "anyone can view active plans" policy must not expose per-business prices |
 | `subscriptions` | existing | state machine (§7) | one per business (existing unique key); state changes only through functions |
 | `invoices`, `invoice_lines` | new | what was charged and why: plan, setup fee, pack, overage, proration, credit, tax | immutable once `issued`; corrections are credit notes |
 | `payments` | existing | provider payments; add unique `(provider, external_payment_id)`; amounts in cents | status moves forward only |
 | `refunds` | new | requested → approved → sending → processed, failed or uncertain | unique `(provider, external_refund_id)`; **reserved amount** counted while requested, approved, sending or uncertain; sum of reserved and processed ≤ captured; every refund approved by the Zella Voice owner |
 | `disputes` | new | chargebacks; suspend while open (`REQ-BIL-37`) | from webhooks only |
-| `pack_purchases` | new (built, step 2, not applied) | each pack bought: kind, quantity, price, purchased_at, expires_at (end of the period it was bought in, REQ-BIL-20), rollover_allowed (20% of a minutes pack, 0 for texts and emails), remaining. **Changed:** P9 (2 Dec 2026, `sql/zella_pack_90_days.sql`, built, not applied) makes a pack last 90 days with no rollover | refundable only if unused and within 24 hours of purchase with no work started (owner, 4 Dec 2026; was 14 days) |
+| `pack_purchases` | new (built, step 2, not applied) | **Known follow-up before payments go live:** packs bought with the first payment at onboarding (`zella_billing_checkout_addons_grant`, `sql/zella_stripe_owner_pay.sql`) still expire at the first period's end; P9 applies to them too (90 days from purchase), and `sql/zella_pack_90_days.sql` does not change that grant yet. Each pack bought: kind, quantity, price, purchased_at, expires_at (end of the period it was bought in, REQ-BIL-20), rollover_allowed (20% of a minutes pack, 0 for texts and emails), remaining. **Changed:** P9 (2 Dec 2026, `sql/zella_pack_90_days.sql`, built, not applied) makes a pack last 90 days with no rollover | refundable only if unused and within 24 hours of purchase with no work started (owner, 4 Dec 2026; was 14 days) |
 | `allowance_buckets` | new (built, step 2, not applied) | **current balances** per business and resource: rollover, plan, each pack | one row per bucket; updated in the same transaction as the ledger entry (§11) |
 | `billing_periods` | new (built, step 2, not applied) | one row per business per monthly allowance period (yearly plans too, D-46) | every change to a business's balances locks this row, so concurrent usage is serialised |
 | `usage_charges` | new (built, step 2, not applied) | every subtraction from, or return to, a balance: quantity, the buckets used, what no balance covered | idempotency key unique (`call:`, `sms:`, `email:`); never edited; serves as the usage key registry until partitioning |
@@ -504,8 +504,9 @@ sequenceDiagram
 **Trial dates stay aligned:** the local `trial_end_at` is always Stripe's stored `trial_end`, so the trial end and
 the first charge are the same moment. A Checkout Session that is never completed expires and charges nothing; a new
 one is created when the owner returns. **Setup fee during a trial:** a one-time item on a trial subscription goes on
-its first invoice; whether that is the $0 invoice at the start (charged now) or the first paid one is confirmed in the
-sandbox before the trial ships, and the owner decides which is wanted (§15).
+its first invoice. **The owner decided on 4 Dec 2026** that the setup fee is charged when the trial ends, with the first
+payment, never at the start; what is still proven in the sandbox before the trial ships is which invoice carries it, so
+that the $0 invoice at the start never charges it (§15).
 
 Trial abuse guard (D-48, proposed): one trial per business, per phone number and per owner email domain. **No
 card-derived identifier is used** (not even a fingerprint), because full card numbers are never collected (`NN-9`); the card brand and last 4 digits kept for billing notices (R59) are not used for it either. A repeat
@@ -532,14 +533,13 @@ sequenceDiagram
   WH->>DB: binding check (§6.0a) · billing_reason subscription_cycle → invoice paid · new period · reset monthly buckets · rollover bucket (up to 20% of plan minutes, expires next period; packs never roll over since P9)
   RZ->>WH: invoice.payment_failed · customer.subscription.updated (past_due)
   WH->>DB: subscription past_due (past_due_since set) · notice + email
-  loop Stripe retries on days 2, 3 and 4
-    RZ->>WH: invoice.paid → active (same grant as above, once per invoice)
-    RZ->>WH: or invoice.payment_failed again → notice + email
+  DB->>DB: everything stops at once, AI receptionist included (BIL-6, owner 4 Dec 2026; built: after 5 days) · what callers hear is D-76 · data kept
+  loop Stripe retries on days 2, 3 and 4, while service is stopped
+    RZ->>WH: invoice.paid → active, service back on (same grant as above, once per invoice)
+    RZ->>WH: or invoice.payment_failed again → notice + email, still stopped
   end
-  alt owner updates the card (Customer Portal)
-    RZ->>WH: open invoice paid → invoice.paid → active
-  else payment failed (owner, 4 Dec 2026: at once; built: 5 days overdue)
-    DB->>DB: everything stops, AI receptionist included · what callers hear is D-76 · data kept
+  alt owner updates the card (Customer Portal) or pays now
+    RZ->>WH: open invoice paid → invoice.paid → active, service back on
   end
 ```
 
@@ -1697,7 +1697,7 @@ production or real money (`NN-3`, `NN-4`).
 | # | Point | Needed for |
 |---|---|---|
 | D-51 | Stripe account for the Wyoming LLC: account verified (EIN, the owner's identity, a US bank account for USD payouts), Billing enabled, sandbox keys made; then the sandbox proofs in §16.8 | step 3 |
-| — | Setup fee for a trial business: charged at the start of the trial or with the first paid invoice (owner), then proven in the sandbox (§6.2) | before the trial ships |
+| open | Setup fee for a trial business: charged at the trial's end with the first payment (owner, 4 Dec 2026); still to prove in the sandbox which Stripe invoice carries it (§6.2) | before the trial ships |
 | D-54 | ~~Variable charges in USD~~ **closed 13 Nov 2026:** with Stripe, auto-reload and yearly pay as you go are off-session charges on the saved card, and monthly pay as you go is an invoice item on the renewal invoice (§6.4, §6.9) | — |
 | D-50 | Tax rules for a US LLC (US state sales tax on software; Stripe Tax can calculate and collect it) | invoices with tax |
 | D-45…D-48 | fair-use multiple, annual allowances, founding customers and the 12-month price hold, trial limits | step 1 |
