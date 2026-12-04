@@ -86,10 +86,14 @@ test("date editors keep the zone their fields were filled in: the hint names it 
   assert.match(s, /startsAt: fromLocalKeeping\(draft\.starts, draft\.zone, initial\.starts_at\)/);
   assert.match(s, /endsAt: fromLocalKeeping\(draft\.ends, draft\.zone, initial\.ends_at\)/);
   assert.match(s, /yourClock\(draft\.zone\)/);
-  assert.match(s, /effectiveFrom: fromLocal\(rest\.effectiveFrom, zone\)/);
   assert.match(s, /effectiveAt: fromLocalKeeping\(rest\.effectiveAt, zone, original\)/);
   assert.match(s, /effectiveAt: localInput\(x\.effective_at, zone\), original: x\.effective_at/);
   assert.doesNotMatch(s, /yourClock\(\)/);
+  // the voice price editor moved to AI and phone, Providers (owner decision AP1): the same rule there
+  const p = src("admin/aiphone/ProvidersView.jsx");
+  assert.match(p, /const \[zone\] = useState\(viewerZone\);/);
+  assert.match(p, /effectiveFrom: f\.effectiveFrom \? fromZoneInput\(f\.effectiveFrom, zone\) : null/);
+  assert.match(p, /zoneName\(zone\)/);
 });
 
 test("PR #191 review: zone-dependent screens follow the zone they were opened in, or the one now loaded", () => {

@@ -1,4 +1,4 @@
--- Test data for tests/owner_scenarios/run.sh (isolated copy only; fake data, SEC-4). Two salons the owner's notes
+-- Test data for tests/owner_scenarios/reminders_run.sh (isolated copy only; fake data, SEC-4). Two salons the owner's notes
 -- name: one in New York, one in Los Angeles, each open all day every day, each with two stylists (Kim and Lee), one
 -- styling chair (a resource that takes one booking at a time), one customer with no time zone of their own (so the
 -- business's is used), and text reminders on at 24 and 2 hours. Every booking in the test is made by a new caller

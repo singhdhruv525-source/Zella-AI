@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DRAFT_ABANDON_DAYS_DEFAULT, LIFECYCLE_PERMISSIONS, createDraft, draftAges, latestAuditAt, lifecycleHandlers, trackSetup, type LifecycleKit } from "./lifecycle.ts";
+import { DRAFT_ABANDON_DAYS_DEFAULT, LIFECYCLE_PERMISSIONS, draftAges, latestAuditAt, lifecycleHandlers, trackSetup, type LifecycleKit } from "./lifecycle.ts";
 import { PERMISSIONS } from "./settings.ts";
 import { ONBOARDING_PERMISSIONS } from "./onboarding.ts";
 import { PLATFORM_PERMISSIONS } from "./platform.ts";
@@ -28,33 +28,9 @@ Deno.test("every lifecycle action has a permission, and none shadows an existing
   assertEquals(LIFECYCLE_PERMISSIONS.setup_check_duplicates, "businesses.manage");
 });
 
-Deno.test("createDraft sends the creation key, so a retry gets the business the first try made", async () => {
-  const calls: Call[] = [];
-  const admin = rpcAdmin(() => ({ data: { business_id: BIZ, existing: true }, error: null }), calls);
-  const r = await createDraft(admin, { name: "Glow" }, KEY);
-  assertEquals(r.data, { business_id: BIZ, existing: true });
-  assertEquals(calls, [{ fn: "zella_create_business_draft", args: { p_fields: { name: "Glow" }, p_creation_key: KEY } }]);
-});
-
-Deno.test("createDraft falls back to the old function before the migration, and without a key", async () => {
-  const calls: Call[] = [];
-  const admin = rpcAdmin((c) => "p_creation_key" in c.args
-    ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } }
-    : { data: { business_id: BIZ }, error: null }, calls);
-  assertEquals((await createDraft(admin, { name: "Glow" }, KEY)).data, { business_id: BIZ });
-  assertEquals(calls.map((c) => Object.keys(c.args)), [["p_fields", "p_creation_key"], ["p_fields"]]);
-  calls.length = 0;
-  await createDraft(admin, { name: "Glow" }, "");
-  assertEquals(calls.map((c) => Object.keys(c.args)), [["p_fields"]]);
-});
-
-Deno.test("createDraft passes other errors through without retrying the old way", async () => {
-  const calls: Call[] = [];
-  const admin = rpcAdmin(() => ({ data: null, error: { code: "P0001", message: "INDUSTRY_NOT_FOUND" } }), calls);
-  const r = await createDraft(admin, {}, KEY);
-  assertEquals(r.error?.message, "INDUSTRY_NOT_FOUND");
-  assertEquals(calls.length, 1);
-});
+// The first setup save makes the draft inside zella_setup_save_business (one transaction with its marker and audit row):
+// with the wizard's creation key, or without one (an older wizard) through the one argument draft function.
+// tests/setup_saves/run.sh checks both, and that a retry with the same key returns the same business unchanged.
 
 Deno.test("setup_check_duplicates lists matches and keeps only known match kinds", async () => {
   const calls: Call[] = [];
@@ -317,6 +293,20 @@ Deno.test("document_request queues S4 to the owner and is audited; it waits out 
   const gone = tables({ ...base, businesses: [{ id: A, name: "Gone", cancelled_at: daysAgo(1) }] });
   assertEquals(((await assertRejects(() => lifecycleHandlers(gone.admin, { businessId: A }, kit).handlers.document_request(), InputError)) as InputError).status, 404);
   await assertRejects(() => lifecycleHandlers(admin, { businessId: "nope" }, kit).handlers.document_request(), InputError, "valid business");
+});
+
+Deno.test("document_request: S4 carries the legal postal address once set, and an invitation not yet accepted is not called the owner", async () => {
+  const base = { businesses: [{ id: A, name: "Draft Co", email: "front@draft.test", cancelled_at: null }], business_verification_documents: [], audit_logs: [],
+    business_invitations: [{ email: "Owner@Draft.test", status: "sent" }], platform_settings: [{ key: "legal_postal_address", value: "1 Example Street, Chicago, IL 60606" }] };
+  const { admin, calls } = tables(base, beforeAtomic(() => ({ data: "email-1", error: null })));
+  await lifecycleHandlers(admin, { businessId: A }, kit).handlers.document_request();
+  const text = String(calls.find((c) => c.fn === "zella_queue_platform_email")!.args!.p_text);
+  assertEquals(text.includes("Zella\u00A0Voice LLC, 1 Example Street, Chicago, IL 60606."), true, text);
+  assertEquals(text.includes("Sent to owner@draft.test, invited to Draft Co."), true, text);
+  const accepted = tables({ ...base, business_invitations: [{ email: "Owner@Draft.test", status: "accepted" }], platform_settings: [] }, beforeAtomic(() => ({ data: "email-1", error: null })));
+  await lifecycleHandlers(accepted.admin, { businessId: A }, kit).handlers.document_request();
+  const t2 = String(accepted.calls.find((c) => c.fn === "zella_queue_platform_email")!.args!.p_text);
+  assertEquals([t2.includes("Sent to owner@draft.test, the owner of Draft Co."), /LLC, /.test(t2)], [true, false], t2);
 });
 
 Deno.test("document_request without the outbox is still recorded, and says email isn't installed", async () => {
@@ -586,4 +576,16 @@ Deno.test("latestAuditAt: one batched read per 500 businesses, the newest per bu
   assertEquals([...(await latestAuditAt(legacy, [A])).entries()], [[A, "2026-11-17T00:00:00Z"]]);
   const down = { rpc: async () => ({ data: null, error: { code: "57014", message: "timeout" } }) } as unknown as SupabaseClient;
   await assertRejects(() => latestAuditAt(down, [A]));
+});
+
+// #182 4794949660: the early on/off automations save (early: true) doesn't move setup progress, so it records no step
+// either: Automations is never marked done before its own save
+Deno.test("trackSetup records nothing for the early automations save; the step's own save is recorded", async () => {
+  const early = trackAdmin(null, { db: true });
+  await trackSetup(early.admin, "setup_save_automations", { businessId: A, early: true }, async () => ({ businessId: A }));
+  assertEquals(early.state.marks, 0);
+  assertEquals(early.state.ends, []);
+  const real = trackAdmin(null, { db: true });
+  await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
+  assertEquals(real.state.marks, 1);
 });

@@ -1,0 +1,239 @@
+-- Zella Voice: text pumping guard (owner decision D8, 1 Dec 2026; docs/admin/ADMIN_GAPS.md #29; COM-13, CST-1,
+-- VEN-4, AUT-4, AUT-5). Texts to one number range pause automatically after a burst, with an alert, and only a person
+-- lifts the pause.
+-- A range is a destination's country code plus its first 6 national digits (in the US: +1, area code and exchange,
+-- e.g. +1555555 for +15555550100), the block that SMS pumping fraud targets.
+-- Now:
+--   - sms_range_counters: live texts handed towards the provider per range and minute (platform data, no business
+--     and no phone number beyond the range; row security on, server only). Rows older than a day are removed as new
+--     ones come in.
+--   - sms_range_holds: a pause per range (held or lifted), when it tripped, how many texts were in the window, and who
+--     lifted it, when and why (row security on, server only; read and lifted through the admin functions below).
+--   - zella_sms_range(p_phone): the range of a number (+E.164, or 10 US digits).
+--   - zella_sms_range_check(p_to): server only, at the dispatch boundary. Locks the range, answers "held" when it is
+--     paused; when this text would be one more than the limit (platform setting sms_range_burst_limit, default 20)
+--     within the window (sms_range_burst_minutes, default 10; counted per minute, the oldest minute in full), it pauses
+--     the range and raises an urgent platform alert (sms_range_paused); otherwise it counts this text.
+--   - zella_log_outbound_sms: after the sender check of sql/zella_texting_sender.sql, a live text to a paused range
+--     is not logged and not sent: its claimed reminder or task is held (back to pending in 15 minutes, its attempt
+--     given back, reason "held: texting_range_paused"), and the answer is {duplicate: true, status: 'held'} so that
+--     every version of the n8n worker stops without sending. Held texts are retried every 15 minutes and go once the
+--     range is lifted (a reminder is never sent after its appointment: the claim skips it as before). Calls with one
+--     dedupe key run one at a time, so a text that was not new is never counted; a failed text requeued goes through
+--     the same checks and records the sender it now goes from.
+--   - zella_admin_sms_range_holds(p_status, p_limit, p_offset): businesses.view, a page at a time (at most 200), each
+--     hold with how many texts are waiting on it.
+--   - zella_admin_lift_sms_range_hold(p_hold_id, p_reason): comms.manage, a reason, audited (comms.sms_range_lifted);
+--     resolves the alert and clears the range's counts under the range lock, so only texts after the lift count
+--     towards the next burst (those in the lift's own minute too).
+-- Dry runs are never counted or held (nothing is sent). Texts to a business's own team (zella_claim_staff_sms) are
+-- not counted: they go to members' own phones and are capped at 5 an hour per business.
+-- Who can do what after it: the server runs the check and the log; platform admins read and lift as above; nobody
+-- else reads or writes either table.
+-- Guarded: zella_log_outbound_sms must be sql/zella_texting_sender.sql's version (archived for the rollback) or this
+-- file's; new functions absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- Needs the owner's approval before it is applied, after sql/zella_texting_sender.sql.
+-- Verify: select count(*) from public.sms_range_holds where status = 'held';
+-- Rollback: sql/rollback/zella_texting_range_guard_rollback.sql. Tests: tests/texting_sender/run.sh.
+begin;
+
+do $$
+declare f record; d text;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_text_item_finish(uuid,jsonb,boolean,text)') is null
+     or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null
+     or to_regprocedure('public.zella_resolve_platform_alerts(text,uuid,text,text)') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_texting_sender.sql first)';
+  end if;
+  d := pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure);
+  if md5(d) = 'd4822732a8572cb7b921278f3398c90f' then        -- sql/zella_texting_sender.sql's version: archive it
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_texting_range_guard', 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', d, md5(d))
+    on conflict (migration, signature) do nothing;
+  elsif md5(d) <> '38ed4d6c3e7392c555172d4cfcc7f5e0' then
+    raise exception 'VERSION_MISMATCH: zella_log_outbound_sms is not a version this file was written for';
+  end if;
+  for f in select * from (values
+      ('public.zella_sms_range(text)', '460b52e9a7ce4ae7b2713070bd14b670'),
+      ('public.zella_sms_range_check(text)', '836cffc686f48b515ef904ac0a8b1418'),
+      ('public.zella_admin_sms_range_holds(text,integer,integer)', '32a14aa53ca62162d9e82c290450cc46'),
+      ('public.zella_admin_lift_sms_range_hold(uuid,text)', '4a72734f601d7d28790a6b264bf8e9d1')) v(sig, mine) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
+      raise exception 'VERSION_MISMATCH: a different % already exists', f.sig;
+    end if;
+  end loop;
+end $$;
+
+create table if not exists public.sms_range_counters (
+  range_prefix text not null check (range_prefix ~ '^\+[0-9]{4,8}$'),
+  bucket timestamptz not null,
+  texts integer not null default 0 check (texts >= 0),
+  primary key (range_prefix, bucket)
+);
+create index if not exists sms_range_counters_bucket on public.sms_range_counters (bucket);
+comment on table public.sms_range_counters is 'Zella Voice: live texts per number range and minute (pumping guard D8). Platform data. sql/zella_texting_range_guard.sql';
+
+create table if not exists public.sms_range_holds (
+  id uuid primary key default gen_random_uuid(),
+  range_prefix text not null check (range_prefix ~ '^\+[0-9]{4,8}$'),
+  status text not null default 'held' check (status in ('held', 'lifted')),
+  texts_in_window integer not null default 0,
+  window_minutes integer not null default 10,
+  tripped_at timestamptz not null default now(),
+  lifted_at timestamptz,
+  lifted_by uuid,
+  lift_reason text check (lift_reason is null or length(lift_reason) <= 300),
+  constraint sms_range_holds_lifted check (status <> 'lifted' or (lifted_at is not null and lift_reason is not null))
+);
+create unique index if not exists sms_range_holds_one_held on public.sms_range_holds (range_prefix) where status = 'held';
+create index if not exists sms_range_holds_range on public.sms_range_holds (range_prefix, lifted_at desc);
+create index if not exists sms_range_holds_status on public.sms_range_holds (status, tripped_at desc);
+comment on table public.sms_range_holds is 'Zella Voice: number ranges whose texts are paused (pumping guard D8); lifted only by a person. sql/zella_texting_range_guard.sql';
+
+alter table public.sms_range_counters enable row level security;
+alter table public.sms_range_holds enable row level security;
+revoke all on table public.sms_range_counters from public, anon, authenticated;
+revoke all on table public.sms_range_holds from public, anon, authenticated;
+grant select, insert, update, delete on table public.sms_range_counters to service_role;
+grant select, insert, update, delete on table public.sms_range_holds to service_role;
+
+create or replace function public.zella_sms_range(p_phone text) returns text
+language plpgsql immutable set search_path to 'public' as $function$
+declare d text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+begin
+  if coalesce(p_phone, '') not like '+%' and length(d) = 10 then d := '1' || d; end if;
+  if length(d) = 11 and left(d, 1) = '1' then return '+' || left(d, 7); end if;   -- +1, area code, exchange
+  if coalesce(p_phone, '') like '+%' and length(d) between 8 and 15 then return '+' || left(d, 7); end if;
+  return null;
+end $function$;
+
+create or replace function public.zella_sms_range_check(p_to text) returns jsonb
+language plpgsql security definer set search_path to 'public' as $function$
+declare
+  v_range text := public.zella_sms_range(p_to);
+  v_limit integer := greatest(1, least(coalesce((public.zella_setting('sms_range_burst_limit', '20'::jsonb) #>> '{}')::integer, 20), 10000));
+  v_minutes integer := greatest(1, least(coalesce((public.zella_setting('sms_range_burst_minutes', '10'::jsonb) #>> '{}')::integer, 10), 1440));
+  v_n integer; v_hold uuid;
+begin
+  if v_range is null then return jsonb_build_object('held', false, 'range', null); end if;
+  perform pg_advisory_xact_lock(hashtext('zella_sms_range:' || v_range));
+  select id into v_hold from sms_range_holds where range_prefix = v_range and status = 'held';
+  if v_hold is not null then return jsonb_build_object('held', true, 'range', v_range, 'hold_id', v_hold, 'tripped', false); end if;
+  -- every minute that overlaps the window counts in full (a lift clears the range's counts)
+  select coalesce(sum(texts), 0) into v_n from sms_range_counters
+   where range_prefix = v_range and bucket >= date_trunc('minute', now() - make_interval(mins => v_minutes));
+  if v_n >= v_limit then
+    insert into sms_range_holds (range_prefix, texts_in_window, window_minutes) values (v_range, v_n, v_minutes) returning id into v_hold;
+    perform public.zella_platform_alert('sms_range_paused', 'Texts to a number range paused',
+      'More than ' || v_limit || ' texts to ' || v_range || '… within ' || v_minutes || ' minutes. Texts to this range are held until a person lifts the pause (Messaging).',
+      'urgent', null, v_range, jsonb_build_object('range', v_range, 'texts', v_n, 'window_minutes', v_minutes, 'hold_id', v_hold));
+    return jsonb_build_object('held', true, 'range', v_range, 'hold_id', v_hold, 'tripped', true);
+  end if;
+  insert into sms_range_counters (range_prefix, bucket, texts) values (v_range, date_trunc('minute', now()), 1)
+  on conflict (range_prefix, bucket) do update set texts = sms_range_counters.texts + 1;
+  delete from sms_range_counters where ctid in (select ctid from sms_range_counters where bucket < now() - interval '1 day' limit 100);
+  return jsonb_build_object('held', false, 'range', v_range, 'texts', v_n + 1);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.zella_log_outbound_sms(p_business_id uuid, p_customer_id uuid, p_to text, p_from text, p_body text, p_dedupe_key text, p_status text DEFAULT 'queued'::text, p_meta jsonb DEFAULT '{}'::jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare r public.sms_messages; v_sender jsonb; v_why text; v_guard jsonb;
+begin
+  if p_dedupe_key is null or length(p_dedupe_key) < 8 then raise exception 'INVALID_DEDUPE_KEY'; end if;
+  if p_status not in ('queued', 'dry_run', 'blocked') then raise exception 'INVALID_STATUS'; end if;
+  if not exists (select 1 from public.businesses where id = p_business_id) then raise exception 'INVALID_BUSINESS'; end if;
+  if p_customer_id is not null and not exists (select 1 from public.customers where id = p_customer_id and business_id = p_business_id) then
+    raise exception 'TENANT_MISMATCH';
+  end if;
+  /* one call per text at a time: a second call with the same key waits for the first and is answered as its duplicate */
+  perform pg_advisory_xact_lock(hashtextextended('zella_sms_dedupe:' || p_business_id::text || ':' || p_dedupe_key, 0));
+  /* zella_texting_sender: the dispatch boundary. A live text goes only from the business's own, registered number. */
+  if p_status = 'queued' then
+    /* locked: a failure recorded meanwhile can't requeue it past the checks below */
+    select * into r from public.sms_messages where business_id = p_business_id and metadata ->> 'dedupe_key' = p_dedupe_key for update;
+    if r.id is null or r.status = 'failed' then
+      v_sender := public.zella_text_sender(p_business_id);
+      v_why := coalesce(v_sender ->> 'reason', case when p_from is distinct from v_sender ->> 'from' then 'sender_not_business_number' end);
+      if v_why is not null then
+        perform public.zella_text_item_finish(p_business_id, p_meta, false, v_why);
+        return jsonb_build_object('id', null, 'duplicate', true, 'status', 'blocked', 'reason', v_why);
+      end if;
+      /* zella_texting_range_guard: a paused number range holds the text (D8) */
+      v_guard := public.zella_sms_range_check(p_to);
+      if (v_guard ->> 'held')::boolean then
+        perform public.zella_text_item_finish(p_business_id, p_meta, true, 'texting_range_paused');
+        return jsonb_build_object('id', null, 'duplicate', true, 'status', 'held', 'held', true, 'reason', 'texting_range_paused');
+      end if;
+    end if;
+    r := null;
+  end if;
+  insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body, metadata)
+  values (p_business_id, p_customer_id, 'outbound', p_status, nullif(p_from, ''), p_to, left(p_body, 1600),
+          coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('dedupe_key', p_dedupe_key))
+  on conflict (business_id, (metadata ->> 'dedupe_key')) where metadata ->> 'dedupe_key' is not null do nothing
+  returning * into r;
+  if r.id is not null then return jsonb_build_object('id', r.id, 'duplicate', false, 'status', r.status); end if;
+
+  select * into r from public.sms_messages where business_id = p_business_id and metadata ->> 'dedupe_key' = p_dedupe_key;
+  if r.status = 'failed' and p_status = 'queued' then
+    update public.sms_messages set status = 'queued', from_number = nullif(p_from, ''), updated_at = now() where id = r.id;
+    return jsonb_build_object('id', r.id, 'duplicate', false, 'status', 'queued');
+  end if;
+  return jsonb_build_object('id', r.id, 'duplicate', true, 'status', r.status);
+end $function$;
+
+create or replace function public.zella_admin_sms_range_holds(p_status text default 'held', p_limit integer default 50, p_offset integer default 0) returns jsonb
+language plpgsql stable security definer set search_path to 'public' as $function$
+declare v_limit integer := greatest(1, least(coalesce(p_limit, 50), 200)); v_offset integer := greatest(0, coalesce(p_offset, 0)); v_out jsonb;
+begin
+  perform public.zella_admin_require('businesses.view');
+  if p_status is not null and p_status not in ('held', 'lifted') then raise exception 'INVALID_STATUS'; end if;
+  select jsonb_build_object('total', (select count(*) from sms_range_holds where p_status is null or status = p_status), 'limit', v_limit, 'offset', v_offset,
+    'items', coalesce(jsonb_agg(jsonb_build_object('id', h.id, 'range', h.range_prefix, 'status', h.status, 'texts_in_window', h.texts_in_window,
+        'window_minutes', h.window_minutes, 'tripped_at', h.tripped_at, 'lifted_at', h.lifted_at, 'lift_reason', h.lift_reason,
+        'waiting', case when h.status = 'held' then
+          (select count(*) from appointment_reminders a join customers c on c.id = a.customer_id
+            where a.status = 'pending' and a.error = 'held: texting_range_paused' and public.zella_sms_range(c.phone) = h.range_prefix)
+          + (select count(*) from followup_tasks t join customers c on c.id = t.customer_id
+            where t.status = 'pending' and t.outcome = 'held: texting_range_paused' and public.zella_sms_range(c.phone) = h.range_prefix) end)
+      order by h.tripped_at desc, h.id), '[]'::jsonb))
+    into v_out
+    from (select * from sms_range_holds where p_status is null or status = p_status order by tripped_at desc, id limit v_limit offset v_offset) h;
+  return v_out;
+end $function$;
+
+create or replace function public.zella_admin_lift_sms_range_hold(p_hold_id uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path to 'public' as $function$
+declare
+  v_uid uuid := public.zella_admin_require('comms.manage');
+  v_reason text := public.zella_admin_reason(p_reason);
+  o public.sms_range_holds; n public.sms_range_holds;
+begin
+  select * into o from sms_range_holds where id = p_hold_id;
+  if o.id is null then raise exception 'NOT_FOUND'; end if;
+  perform pg_advisory_xact_lock(hashtext('zella_sms_range:' || o.range_prefix));   -- the lock zella_sms_range_check takes
+  select * into o from sms_range_holds where id = p_hold_id for update;
+  if o.status <> 'held' then raise exception 'NOT_HELD'; end if;
+  update sms_range_holds set status = 'lifted', lifted_at = now(), lifted_by = v_uid, lift_reason = v_reason where id = p_hold_id returning * into n;
+  delete from sms_range_counters where range_prefix = n.range_prefix;   -- only texts after the lift count
+  perform public.zella_admin_audit('comms.sms_range_lifted', 'sms_range_hold', n.id, null, to_jsonb(o), to_jsonb(n));
+  perform public.zella_resolve_platform_alerts('sms_range_paused', null, n.range_prefix, 'Lifted: ' || v_reason);
+  return jsonb_build_object('id', n.id, 'range', n.range_prefix, 'status', n.status, 'lifted_at', n.lifted_at);
+end $function$;
+
+revoke all on function public.zella_sms_range(text) from public, anon, authenticated;
+revoke all on function public.zella_sms_range_check(text) from public, anon, authenticated;
+revoke all on function public.zella_log_outbound_sms(uuid, uuid, text, text, text, text, text, jsonb) from public, anon, authenticated;
+revoke all on function public.zella_admin_sms_range_holds(text, integer, integer) from public, anon;
+revoke all on function public.zella_admin_lift_sms_range_hold(uuid, text) from public, anon;
+grant execute on function public.zella_sms_range(text) to service_role;
+grant execute on function public.zella_sms_range_check(text) to service_role;
+grant execute on function public.zella_log_outbound_sms(uuid, uuid, text, text, text, text, text, jsonb) to service_role;
+grant execute on function public.zella_admin_sms_range_holds(text, integer, integer) to authenticated, service_role;
+grant execute on function public.zella_admin_lift_sms_range_hold(uuid, text) to authenticated, service_role;
+
+commit;

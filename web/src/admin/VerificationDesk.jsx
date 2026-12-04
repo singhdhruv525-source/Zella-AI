@@ -9,8 +9,8 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Pill } from "../OwnerOverview";
 import { Icon } from "../BusinessUI";
-import { useDialogFocus } from "../useDialogFocus";
-import { SheetGrip } from "../navigation/SheetGrip";
+import { Popup, FootNote, Saving } from "../ui/Popup";
+import { Alert, CheckRow, DocSheet, Field, Fill, IconRow, IconRows, Tag, What } from "../ui/PopupParts";
 import { friendlyError } from "./adminOps";
 import { isUnknownAction } from "../businessList.js";
 import { documentRequestNotice } from "../businessLifecycle.js";
@@ -19,7 +19,7 @@ import MissingDocuments from "../MissingDocuments";
 import IndustryBadge from "./spaces/IndustryBadge.jsx";
 import { identityOf } from "./spaces/identity.js";
 import { useMedia } from "./spaces/media.js";
-import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
+import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, listOutdated, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
 import { formatInstant, viewerZone } from "../lib/time";
 
 const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
@@ -29,7 +29,6 @@ const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : ""); 
 const kb = (n) => (typeof n === "number" ? `${Math.max(1, Math.round(n / 1024)).toLocaleString("en-US")} KB` : "");
 
 export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
-  const wide = useMedia("(min-width: 900px)");
   const [status, setStatus] = useState("pending_review");
   const [page, setPage] = useState(0);
   // opened from a business's page with ?business=<id>: only that business, until Show all (BIZ-31)
@@ -88,10 +87,13 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   const total = typeof answer?.total === "number" ? answer.total : null;
   const choose = (id) => { setChosenId(id); setNotice(""); };
   const back = () => { focusRow.current = chosenId; setChosenId(null); };
+  // a decision that closes the document: the page's notice, focused. While the document stays open, its pop-up shows
+  // the notice and focus stays in it (tell); the page shows it once the pop-up is closed.
   const say = (message) => { focusNotice.current = true; setNotice(message); };
+  const tell = (message) => setNotice(message);
   const decided = async (message) => { say(message); setChosenId(null); await loadRef.current(); };
   // the answer was lost: say so, reload, and keep the document open so its status shows (I5)
-  const unsure = async (message) => { say(message); await loadRef.current(); };
+  const unsure = async (message) => { tell(message); await loadRef.current(); };
   const showAll = () => {
     setBusiness(null); setPage(0); setChosenId(null); setNotice("");
     window.history.replaceState(null, "", window.location.pathname);
@@ -135,12 +137,12 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
           <button type="button" className="owner-secondary-button op-small" onClick={showAll}>Show all</button>
         </div>
       )}
-      {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
+      {notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
       {error && <div className="owner-form-error op-gap" role="alert">{state === "stale" ? "The list couldn't be refreshed. It shows what was there before." : "Documents didn't load."} {error} <button type="button" className="op-link" onClick={load}>Try again</button></div>}
 
       {status === "missing" ? <MissingDocuments key={refreshKey} onOpenBusiness={onOpenBusiness} /> : (
-        <div className="sp-desk" data-wide={wide ? "true" : "false"}>
-          {(wide || !shown) && (
+        <div className="sp-desk">
+          {(
             <section className="sp-desk-list" aria-label="Documents">
               {state === "loading" ? <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading documents…</strong></div>
                 : state === "error" ? <div className="owner-empty-state"><strong>Documents didn't load</strong><p>Nothing is shown until the list loads. Try again above.</p></div>
@@ -176,11 +178,9 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
               )}
             </section>
           )}
-          {shown ? (
-            <DocumentPanel key={shown.id} doc={shown} onBack={wide ? null : back} onOpenBusiness={onOpenBusiness}
-              onDecided={decided} onUnsure={unsure} onNotice={say} />
-          ) : wide && rows.length > 0 && (
-            <section className="sp-preview sp-preview-empty" aria-label="Document"><p className="sp-preview-msg">Choose a document to see it and decide.</p></section>
+          {shown && (
+            <DocumentPanel key={shown.id} doc={shown} onBack={back} onOpenBusiness={onOpenBusiness}
+              onDecided={decided} onUnsure={unsure} onNotice={tell} notice={notice} />
           )}
         </div>
       )}
@@ -191,7 +191,7 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
 // One document: its details, the file (images inline; any other file opens in a new tab with a link asked for when
 // the admin opens it, I6, since each link is recorded and works for a minute), and for one waiting for review, the
 // checklist and the decision. A rejected document can ask the owner for a new copy (I7).
-function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice }) {
+function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice, notice }) {
   const kind = previewKind(doc.mime_type);
   const [view, setView] = useState({ url: "", error: "", loading: kind === "image" });
   const [checks, setChecks] = useState({});
@@ -199,11 +199,12 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
   const [problem, setProblem] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const inFlight = useRef(false);
-  const titleRef = useRef(null);
   const waiting = doc.status === "pending_review";
+  // what happened while the pop-up stays open is shown in it, and focus goes there (the button that asked waited and
+  // lost focus); never to the page under the pop-up
+  const noticeBox = useRef(null);
+  useEffect(() => { if (notice) noticeBox.current?.focus(); }, [notice]);
 
-  // on a phone the list is gone once a document opens: focus its title so the reader starts here (I4)
-  useEffect(() => { if (onBack) titleRef.current?.focus(); }, [onBack]);
 
   // an image's one minute link (document_view, recorded), asked for again with Try again
   const [attempt, setAttempt] = useState(0);
@@ -241,7 +242,7 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
       await onDecided(`${decision === "verify" ? "Verified" : "Rejected"}: ${kindLabel(doc.kind)} for ${doc.business_name}.`);
     } catch (e) {
       const words = decideError(e);
-      if (["STALE", "REPLACED", "NOT_FOUND"].includes(e?.code)) await onDecided(words);
+      if (listOutdated(e)) await onDecided(words);
       else if (outcomeUnknown(e)) { setRejecting(false); await onUnsure(words); }
       else setProblem(words);
     } finally { inFlight.current = false; setBusy(false); }
@@ -258,77 +259,84 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
   }
 
   const showAgain = kind === "image" ? retryImage : openFile;
-  const cantShow = <p className="owner-form-error" role="alert">The document can't be shown right now. Nothing was changed. <button type="button" className="op-link" onClick={showAgain}>Try again</button></p>;
+  const cantShow = <Alert tone="d">The document can&apos;t be shown right now. Nothing was changed. <button type="button" className="zp-link" onClick={showAgain}>Try again</button></Alert>;
+  const [tone, word] = { pending_review: ["w", "Waiting"], verified: ["ok", "Verified"], rejected: ["d", "Rejected"] }[doc.status] ?? ["", STATUS[doc.status]?.[1] ?? "Unknown"];
+  const ticked = CHECKS.filter((c) => checks[c.key] === true).length;
+  const fileChip = [doc.file_name, doc.size_bytes ? kb(doc.size_bytes) : ""].filter(Boolean).join(", ");
   return (
-    <section className="sp-preview sp-docpanel" role="region" aria-labelledby="sp-doc-title">
-      <header className="sp-doc-head">
-        {onBack && <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Documents</button>}
-        <h2 id="sp-doc-title" tabIndex={-1} ref={titleRef}>{kindLabel(doc.kind)}</h2>
-        <p className="op-muted">
-          <button type="button" className="op-link" onClick={() => onOpenBusiness(doc.business_id)}>{doc.business_name}</button>
-          {", uploaded "}{when(doc.created_at)}{doc.file_name ? `, ${doc.file_name}` : ""}{doc.size_bytes ? `, ${kb(doc.size_bytes)}` : ""}
-        </p>
-      </header>
-      <div className="sp-doc-view">
-        {view.loading ? <p className="op-muted" role="status" aria-busy="true">Getting the document…</p>
-          : view.error ? cantShow
-          : kind === "image" ? <img src={view.url} alt={`${kindLabel(doc.kind)} for ${doc.business_name}`} onError={() => setView({ url: "", error: "failed", loading: false })} />
-          : view.url ? <p><a className="owner-secondary-button" href={view.url} target="_blank" rel="noopener noreferrer">Open document</a> <span className="op-muted">Your browser blocked the new tab. This link works for one minute.</span></p>
-          : <p><button type="button" className="owner-secondary-button" onClick={openFile}><Icon name="open_in_new" size="sm" />Open document</button> <span className="op-muted">It opens in a new tab. Each opening is recorded.</span></p>}
-      </div>
-      {waiting ? (
+    <Popup size="narrow" tint="cust" icon="description" eyebrow={<span>Verification desk</span>} title={kindLabel(doc.kind)} busy={busy} onClose={onBack}
+      sub={<><Tag tone={tone}>{word}</Tag><span>{doc.business_name}, uploaded {when(doc.created_at)}</span></>}
+      footer={waiting ? (
         <>
-          <fieldset className="sp-doc-checks">
-            <legend>Before you verify</legend>
-            {CHECKS.map((c) => (
-              <label key={c.key}><input type="checkbox" checked={checks[c.key] === true} disabled={busy}
-                onChange={(e) => setChecks((x) => ({ ...x, [c.key]: e.target.checked }))} /> {c.label}</label>
-            ))}
-          </fieldset>
-          {problem && !rejecting && <p className="owner-form-error" role="alert">{problem}</p>}
-          <div className="sp-doc-decide">
-            <span className="op-muted">Verify records who checked and when. Reject asks for a reason the owner sees.</span>
-            <span className="sp-doc-buttons">
-              <button type="button" className="owner-secondary-button sp-quiet-danger" disabled={busy} onClick={() => setRejecting(true)}>Reject</button>
-              <button type="button" className="owner-primary-button" disabled={busy || !checksComplete(checks)} onClick={() => decide("verify")}>{busy ? "Saving…" : "Verify"}</button>
-            </span>
-          </div>
+          <button type="button" className="zp-btn quiet" disabled={busy} onClick={() => setRejecting(true)}>Reject</button>
+          <FootNote>{checksComplete(checks) ? "Verify records who checked and when." : `Tick all ${CHECKS.length} to verify.`}</FootNote>
+          <button type="button" className="zp-btn" disabled={busy || !checksComplete(checks)} onClick={() => decide("verify")}>{busy ? <Saving /> : "Verify"}</button>
         </>
       ) : (
-        <div className="sp-doc-done">
-          <Pill tone={STATUS[doc.status]?.[0] ?? "neutral"}>{STATUS[doc.status]?.[1] ?? doc.status}</Pill>
-          {doc.reviewed_at && <span className="op-muted">Decided {when(doc.reviewed_at)}</span>}
-          {doc.review_note && <p>Reason: {doc.review_note}</p>}
+        <>
+          <button type="button" className="zp-btn ghost" onClick={onBack}>Back to documents</button>
+          <span className="zp-sp" />
+          <button type="button" className="zp-btn" onClick={() => onOpenBusiness(doc.business_id)}>Open business</button>
+        </>
+      )}>
+      {notice && <div tabIndex={-1} ref={noticeBox}><Alert tone="n" role="status">{notice}</Alert></div>}
+      {view.loading ? <div className="zp-doc" role="status" aria-busy="true"><Tag>Loading</Tag><span className="zp-muted">Getting the document. This takes a moment.</span></div>
+        : view.error ? cantShow
+        : kind === "image" ? <div className="zp-doc"><img className="zp-docimg" src={view.url} alt={`${kindLabel(doc.kind)} for ${doc.business_name}`} onError={() => setView({ url: "", error: "failed", loading: false })} />{fileChip && <Tag tone="plain">{fileChip}</Tag>}</div>
+        : (
+          <DocSheet name={doc.file_name || kindLabel(doc.kind)} size={doc.size_bytes ? kb(doc.size_bytes) : ""}>
+            {view.url ? <><a className="zp-btn ghost sm" href={view.url} target="_blank" rel="noopener noreferrer">Open document</a><span className="zp-muted">Your browser blocked the new tab. This link works for one minute.</span></>
+              : <><button type="button" className="zp-btn ghost sm" onClick={openFile}><Icon name="open_in_new" size="sm" />Open document</button><span className="zp-muted">It opens in a new tab. Each opening is recorded.</span></>}
+          </DocSheet>
+        )}
+      {waiting ? (
+        <>
+          <Fill label="Before you verify" value={`${ticked} of ${CHECKS.length} checks`} part={ticked / CHECKS.length} />
+          <fieldset className="zp-fg" style={{ gap: "var(--zella-space-2)" }}>
+            <legend className="zp-sr">Before you verify</legend>
+            {CHECKS.map((c) => (
+              <CheckRow key={c.key} checked={checks[c.key] === true} disabled={busy} onChange={(v) => setChecks((x) => ({ ...x, [c.key]: v }))}>{c.label}</CheckRow>
+            ))}
+          </fieldset>
+          {problem && !rejecting && <Alert tone="d" title="Not decided">{problem}</Alert>}
+          <p className="zp-muted">Reject asks for a reason the owner sees.</p>
+        </>
+      ) : (
+        <>
+          <IconRows>
+            <IconRow icon="flag" label="Decision" value={STATUS[doc.status]?.[1] ?? doc.status} right={<Tag tone={tone}>{word}</Tag>} />
+            {doc.reviewed_at && <IconRow icon="event" label="Decided" value={when(doc.reviewed_at)} />}
+            {doc.review_note && <IconRow icon="chat" label="Reason" value={doc.review_note} />}
+          </IconRows>
           {doc.status === "rejected" && (
-            <button type="button" className="owner-secondary-button" disabled={busy} onClick={askForCopy}>{busy ? "Asking…" : "Ask for a new copy"}</button>
+            <div><button type="button" className="zp-btn ghost" disabled={busy} onClick={askForCopy}>{busy ? <Saving>Asking</Saving> : "Ask for a new copy"}</button></div>
           )}
-          {problem && <p className="owner-form-error" role="alert">{problem}</p>}
-        </div>
+          {problem && <Alert tone="d" title="Not done">{problem}</Alert>}
+        </>
       )}
+      <IconRows>
+        <IconRow icon="storefront" label="Business" value={<button type="button" className="zp-link" onClick={() => onOpenBusiness(doc.business_id)}>{doc.business_name}</button>} />
+      </IconRows>
       {rejecting && <RejectDialog busy={busy} problem={problem} onClose={() => { setRejecting(false); setProblem(""); }} onReject={(reason) => decide("reject", reason)} />}
-    </section>
+    </Popup>
   );
 }
 
 function RejectDialog({ busy, problem, onClose, onReject }) {
   const [reason, setReason] = useState("");
-  const ref = useDialogFocus(onClose, busy);
   const short = reason.trim().length < 10;
   return (
-    <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="bd-confirm owner-modal danger" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="sp-reject-title">
-        <SheetGrip />
-        <h2 id="sp-reject-title">Reject this document</h2>
-        <label className="owner-field"><span>Reason the owner sees</span>
-          <textarea data-autofocus rows={4} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </label>
-        <p className="op-muted">10 to 500 characters. Say what's wrong and what to upload instead.</p>
-        {problem && <p className="owner-form-error" role="alert">{problem}</p>}
-        <div className="ic-actions">
-          <button type="button" className="owner-secondary-button" onClick={onClose} disabled={busy}>Keep it waiting</button>
-          <button type="button" className="owner-primary-button" disabled={busy || short} onClick={() => onReject(reason.trim())}>{busy ? "Saving…" : "Reject"}</button>
-        </div>
-      </div>
-    </div>
+    <Popup size="dialog" tint="danger" icon="gpp_bad" title="Reject this document" eyebrow={<Tag tone="d">The owner sees the reason</Tag>} busy={busy} dirty={Boolean(reason.trim())} onClose={onClose}
+      footer={<>
+        <button type="button" className="zp-btn ghost" data-safe onClick={onClose} disabled={busy}>Keep it waiting</button>
+        <span className="zp-sp" />
+        <button type="button" className="zp-btn danger" disabled={busy || short} onClick={() => onReject(reason.trim())}>{busy ? <Saving /> : "Reject"}</button>
+      </>}>
+      <What danger items={[["visibility", "The owner sees your reason in setup"], ["upload_file", "They can't finish setup until a new copy is uploaded"]]} />
+      <Field label="Reason the owner sees" icon="chat" hint="10 to 500 characters. Say what's wrong and what to upload instead.">
+        <textarea rows={4} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Field>
+      {problem && <Alert tone="d" title="Not rejected">{problem}</Alert>}
+    </Popup>
   );
 }

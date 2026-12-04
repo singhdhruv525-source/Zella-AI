@@ -40,8 +40,8 @@ can turn it off in Settings › Billing › Emails).
 | # | Email | When it is sent | Main content | M/O |
 |---|---|---|---|---|
 | A1 | Welcome — payment received | first invoice paid | plan, amount, period, invoice PDF, what happens next | M |
-| A2 | Trial started | card saved, trial begins | trial end date, amount of the first charge (a payment is attempted after the trial ends; no charge date is promised), how to cancel | M |
-| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "your trial ends on <date and time>. After that we'll try to charge card ending 4242 $X" (the trial end is exact; Stripe attempts the payment after it, so no charge time is promised and a payment that fails is never called charged); **payment needed**: no working card → "add a card" link | M |
+| A2 | Trial started | card saved, trial begins | trial end date, amount and date of the first charge, how to cancel; **auto-debit off** (send_invoice): the invoice for $X is emailed on the trial end date, never a card charge (owner decision, 4 Dec 2026) | M |
+| A3 | Trial ending soon | 3 days before the trial ends | **auto-debit on**: "we will charge card ending 4242 $X on <date>"; **payment needed**: no working card → "add a card" link; **auto-debit off** (send_invoice): "we will email your invoice for $X", never a card charge (owner decision, 4 Dec 2026) | M |
 | A4 | Trial converted — paid | first charge after the trial succeeds | same as the Paid email (C3) | M |
 | A5 | Trial ended without payment | trial end with no working card | service paused, "add a card to continue" | M |
 | A6 | Setup fee charged | the setup fee is paid (with the first invoice or later for a trial business) | amount, what it covers, receipt | M |
@@ -50,7 +50,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| B1 | Your plan renews on <date> | scheduled by our worker from the subscription's period end: 3 days before each renewal; **yearly plans also 7 days before** | plan, period, estimated amount (plan + expected pay-as-you-go), and **one of three**: auto-debit on → "after that we'll try to charge card ending 4242, nothing to do"; auto-debit off → "your invoice will be due on <date>, pay by the link or in the app"; payment needed (auto-debit on but no card or last charge failed) → "pay now / update card" | M |
+| B1 | Your plan renews on <date> | scheduled by our worker from the subscription's period end: 3 days before each renewal; **yearly plans also 7 days before** | plan, period, estimated amount (plan + expected pay-as-you-go), and **one of three**: auto-debit on → "we will charge card ending 4242, nothing to do"; auto-debit off → "your invoice will be due on <date>, pay by the link or in the app"; payment needed (auto-debit on but no card or last charge failed) → "pay now / update card" | M |
 | B2 | Card expiring soon (held pending owner decision: rewrite without card expiry, rely on Stripe's own expiring card email, or remove) | Pending: the card's expiry is not stored (R59) | Pending | M, unless disabled because the owner chose Stripe's own expiring card email |
 | B3 | No card on file | auto-debit is on and the saved card was removed or is unusable | "add a card before <next renewal>" | M |
 | B4 | Price change notice | 30 days before a plan's price changes for this business | old and new price, from which renewal, how to change plan or cancel | M |
@@ -60,7 +60,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card a payment will be attempted on (no charge date or time is promised: Stripe can attempt it as soon as the invoice is issued); auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
@@ -79,6 +79,8 @@ can turn it off in Settings › Billing › Emails).
 | D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
+| D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
+| D9 | Account active again | a suspension for an overdue payment is lifted | date (business's zone) | M |
 
 ### E. Plan changes and cancel
 
@@ -93,6 +95,12 @@ can turn it off in Settings › Billing › Emails).
 | E7 | Plan reactivated | a cancelled or ended business subscribes again | plan, amount, next renewal | M |
 | E8 | Data deletion warning | 7 days before an ended business's data is deleted | date, how to export or reactivate | M |
 | E9 | Account paused by an admin / restored | an admin pauses or restores the account for billing reasons | reason, what stops, how to restore | M |
+| E10 | Please confirm a charge | a paid extra location or number is approved and waits for the business owner (AA24) | what it is, Stripe's exact amount today, the monthly price, confirm by (business's zone), nothing charged until confirmed | M |
+| E11 | Added to your plan | the paid invoice adds the extra location or number | what, monthly price, new monthly total, date | M |
+| E12 | Ends on <date> | an extra location is closed or an extra number released | what, the period end date (business's zone), no refund for the days left | M |
+| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (the payment is refunded, owner rule R6 of 3 Dec 2026) | what, the date, nothing owed, the open invoice canceled | M |
+| E14 | Zella Voice changed your plan | Zella Voice saves a new version of a paying business's plan | price and allowances before and after, from when (business's zone) | M |
+| E15 | A discount is on your plan | a discount on the plan fee is entered | percent, from when, plan fee only | M |
 
 ### F. Usage, packs, auto-reload
 
@@ -150,13 +158,22 @@ our own row, e.g. the data-deletion schedule for E8), only to an owner who has g
 
 ## 4. What every email contains (one template)
 
+Every billing email is a catalogue entry of data only, rendered by the one shared email layout
+(`web/supabase/functions/_shared/businessEmails.js`, owner decision MA4): the Zella Voice logo, the business's own
+logo or initials, a tinted band with a label chip, the summary with stats, a **receipt card** wherever money moved or
+will move (lines, period, total, "Amounts in US dollars"), **Now and After** for a monthly total that changes, a
+**timeline** for what happens next, one button and at most two quiet links, and the footer. Plain words in every tone,
+no exclamation marks. Our own documents (a receipt with no Stripe invoice, the plan change confirmation that E11 links)
+are a printable page behind a signed link that works for 7 days (`/documents`, `sql/zella_email_documents.sql`); no
+email attaches a file or says one is attached. Stripe's PDF stays the link for invoices (C1) and credit notes (C7).
+
 - Zella Voice header, business name, the email's title in plain words.
 - The key facts first (amount, date, card ending, what the owner must do or "nothing to do").
 - Invoice details where there is an invoice: number, period, lines, credits, tax, total, currency (USD).
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
-- Footer: support contact, why they get this email, link to the email settings (for optional emails).
+- Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 
 ## 5. Settings the owner sees (Settings › Billing)
@@ -215,3 +232,35 @@ renewal reminder 3 days before, and also 7 days before for yearly plans; urgent 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
 adds its email here in the same change.
+
+**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Every billing email gets `hasCard` and, only when
+Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
+never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
+is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
+date, so the email is held for a person, never sent in UTC. D1 gives the bank's own reason (Stripe's decline code in
+plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
+D2. F2 follows the owner's choice at 100%; F3 names the pack's unit and says when Zella Voice added it. Not built:
+coupons. The read only stage after 3 days unpaid is built on claude/business-manage-backend
+(`sql/zella_billing_read_only.sql`); its email M1 is `sql/zella_email_read_only.sql` (next paragraph).
+
+**Usage at 80% and 100% (sql/zella_email_must.sql, owner decision MA4).** Minutes keep F1 and F2. Texts and emails get
+U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARCHITECTURE §28 now says 80% and 100%),
+and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
+and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
+D5 without a fallback number and M1 (the read only stage). **M1 (sql/zella_email_read_only.sql, built, not applied;
+needs sql/zella_billing_read_only.sql from claude/business-manage-backend first):** a database sweep every 15 minutes
+queues it once per unpaid spell, when the source's own read only moment has come (3 days, `read_only_after_days`) and
+the pause (5 days, `pause_after_days`) has not, with the unpaid invoice's number and amount due, the read only day and
+the pause moment on the business's clock; Stripe subscriptions only; no unpaid invoice on file means no email and an
+alert for a person; the start is audited (`billing.read_only_started`).
+
+**Legal line and go live item (owner decision AA30).** Every email's footer and every document name the legal name,
+"Zella Voice LLC" (with a non breaking space in "Zella Voice"). The postal address is not given yet, so it is left
+out; it is the optional platform setting `legal_postal_address` and appears in every footer and document once it is
+set. **Go live item:** set `legal_postal_address` before `email_live` is switched on.
+
+**Emails queued while email was off are never sent (owner decision, 4 Dec 2026, "Don't send old ones").** While
+`email_live` is off, every email (billing ones included) finishes as a dry run when its claim runs. One still waiting
+when email is switched on is not sent either: it finishes as a dry run with the reason "Queued before email was
+switched on" (`sql/zella_email_switch_on_cutoff.sql`, built, not applied). Only emails created after the switch-on are
+sent.

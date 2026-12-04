@@ -1300,3 +1300,10 @@
   .bd-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bd-badge { width: 44px; height: 44px; font-size: 16px; border-radius: 12px; }
 }
+
+/* Document page (/documents, DocumentPage.jsx): the printable page in a frame, and one button to print it */
+.doc-page { min-height: 100vh; background: var(--zella-bg); display: flex; flex-direction: column; }
+.doc-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-3); padding: var(--zella-space-3) var(--zella-space-4); border-bottom: 1px solid var(--zella-border); background: var(--zella-card); color: var(--zella-text-2); }
+.doc-print { min-height: 44px; padding: 0 var(--zella-space-4); border-radius: var(--zella-radius-md); border: 0; background: var(--zella-primary); color: var(--zella-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.doc-print:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+.doc-frame { flex: 1; width: 100%; min-height: 80vh; border: 0; background: var(--zella-bg); }

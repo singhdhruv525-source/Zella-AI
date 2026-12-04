@@ -56,7 +56,7 @@ const count = (uid) => Number(k.sql(`select count(*) from auth.sessions where us
         const audBefore = Number(k.sql(`select count(*) from public.audit_logs where action = 'session.revoked_others' and user_id = '${owner}'`));
         await p.goto(k.APP + "/settings/profile/security");
         await p.click('button:has-text("Sign out other devices")');
-        await p.click('.zs-dialog button:has-text("Sign out others")');
+        await p.click('.zp-dialog button:has-text("Sign out others")');
         await p.waitForSelector("text=This device stays signed in.");
         const after = Number(k.sql(`select count(*) from public.audit_logs where action = 'session.revoked_others' and user_id = '${owner}'`));
         const left = k.sql(`select coalesce(string_agg(id::text, ','), '') from auth.sessions where user_id = '${owner}'`);

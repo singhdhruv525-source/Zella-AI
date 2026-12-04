@@ -1,20 +1,35 @@
 #!/usr/bin/env bash
 # Shared by the lane F payment tests (sourced). Builds an ISOLATED copy of the production schema (never production):
 # the template, then the writing cleanup and the merged migrations not applied yet, then the files a test names.
-#   zf_build <db> <file>...          build from $TEMPLATE (default zprod3)
+#   zf_build <db> <file>...          build from $TEMPLATE (default zstripe_base: production's state just before
+#                                    sql/zella_writing_cleanup.sql, built with tests/lib/build_live.sh from sql/MANIFEST
+#                                    and rebuilt whenever an input changes)
 #   zf_cycle <migration> <rollback> <some owned function signature>
 #                                    apply, apply again, rollback twice, apply again; on a throwaway copy, a changed
 #                                    function makes both the rollback (ROLLBACK_DRIFT) and the file (VERSION_MISMATCH) refuse
 set -uo pipefail
 ZF_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; TEMPLATE=${TEMPLATE:-zstripe_base}
 . "$ZF_REPO/tests/lib/isolated_guard.sh"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 ZF_MERGED=(zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest zella_retry_event_safe)
+# the default template, built the standard way (tests/lib/build_live.sh --until), kept while its inputs are unchanged
+zf_template() {
+  [ "$TEMPLATE" = zstripe_base ] || return 0
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
+  local files want have
+  files=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST" | grep -v '^$' | sed '/^zella_writing_cleanup$/,$d')
+  want=$(cat "$ZF_REPO"/sql/baseline/*.sql "$ZF_REPO/sql/MANIFEST" $(for f in $files; do echo "$ZF_REPO/sql/$f.sql"; done) | md5sum | cut -c1-12)
+  have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TEMPLATE'")
+  [ "$have" = "$want" ] && return 0
+  "$ZF_REPO/tests/lib/build_live.sh" "$TEMPLATE" --until zella_writing_cleanup || { echo "FAIL building template $TEMPLATE"; exit 1; }
+  "${P[@]}" -d postgres -c "comment on database $TEMPLATE is '$want'" > /dev/null
+}
 zf_build() {
   local db=$1; shift
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
+  zf_template
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $db" -c "create database $db template $TEMPLATE" > /dev/null || exit 1
   local f; for f in "${ZF_MERGED[@]}" "$@"; do
     "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL building $db: $f"; "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" 2>&1 | grep -m3 ERROR; exit 1; }
@@ -53,6 +68,12 @@ zf_business() {
 zf_plan() {
   q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, currency, minutes, texts, emails, team_seats, phone_numbers, locations, languages, trial_enabled, overage_cents_per_minute, contact_limits, estimate, acknowledged_warnings, effective_from, idempotency_key, values_hash)
      values ('$1', ${6:-1}, 'base', '${4:-monthly}', $2, $3, 'USD', 500, 200, 200, 3, 1, 1, array['en'], ${5:-false}, ${7:-20}, '{}', '{}', '[]', now() - interval '1 day', 'plan-key-${6:-1}-' || substr(md5(random()::text),1,8), md5(random()::text)) returning id"
+}
+# a person whose email is confirmed, as Supabase records it (an email identity with email_verified true), so the
+# platform_admins check (ADMIN_EMAIL_NOT_CONFIRMED) accepts them as it would a real confirmed admin: zf_person <id> <email>
+zf_person() {
+  q "insert into auth.users (id, email, email_confirmed_at) values ('$1', '$2', now());
+     insert into auth.identities (user_id, provider, email, identity_data) values ('$1', 'email', '$2', jsonb_build_object('sub', '$1', 'email', '$2', 'email_verified', true))" > /dev/null
 }
 # runs SQL as a signed in user: as_user <user id> <aal1|aal2> <sql>
 as_user() { q "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$2')::text, false); $3" | tail -n +2; }

@@ -33,13 +33,9 @@ function watchIconFont(link) {
   setTimeout(() => done(document.fonts.check?.('20px "Material Symbols Outlined"', "home") ? "ready" : "failed"), 10000);
 }
 
-export function Icon({ name, size, className = "" }) {
-  return (
-    <span className={`ba-icon ${size ?? ""} ${className}`} aria-hidden="true">
-      {name}
-    </span>
-  );
-}
+// Icon lives in its own module so navigation/BottomSheet can use it without importing this file back.
+import { Icon } from "./Icon";
+export { Icon };
 
 export function Pill({ tone, dot, pulse, children }) {
   return (
