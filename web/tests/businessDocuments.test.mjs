@@ -78,3 +78,11 @@ test("the legal name always, the postal address once set (AA30)", () => {
 test("the app's document page renders the same file", () => {
   assert.equal(viaApp.renderDocument, renderDocument);
 });
+
+test("a receipt without a stored total shows no total paid: the subtotal is never shown as the total (review of #188)", () => {
+  const html = renderDocument({ ...DOCS.receipt, facts: { ...DOCS.receipt.facts, amountCents: 8900, totalCents: undefined } });
+  assert.match(html, /Subtotal<\/span><span>\$89\.00/);
+  assert.doesNotMatch(html, /Total paid/);
+  const bad = renderDocument({ ...DOCS.receipt, facts: { ...DOCS.receipt.facts, amountCents: 8900, totalCents: "89" } });
+  assert.doesNotMatch(bad, /Total paid/);
+});
