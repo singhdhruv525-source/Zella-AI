@@ -30,6 +30,10 @@ Two exceptions to the naming rule:
   section 5, "Rollback and recovery"). Everything applied after them must be rolled back first, newest first. It
   refuses to run without the pre-deploy backups.
 
+  **Call content remains private.** The rollback removes staff opt-in. Only owners, admins and managers can read
+  transcripts and recording links through `calls_view`, subject to membership, the Calls module and MFA.
+  Table grants for signed-in users continue to exclude both columns.
+
   **It loses data that was added or changed since those migrations.**
   - **Appointment links.** It drops `appointments.record_id` and `appointments.record_suggested_id`, so every link
     between an appointment and a record is lost.

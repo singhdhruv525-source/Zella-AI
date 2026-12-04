@@ -17,7 +17,7 @@ Use an isolated Postgres only; never point it at production.
 | Apply | The ten migrations apply in order, each report printed. A second run changes nothing. |
 | Data | Nothing is lost. Every record's data is unchanged, apart from private values, which move to private storage. Every live record re-saves through the new write path. |
 | Settings and roles | No type holding records is switched off. Roles, transcripts, access codes and money behave correctly on real-shaped data. |
-| Rollback | It returns schema and data exactly to the frozen "before" copy. After the new features are used, it keeps everything recorded. It refuses to run without the pre-deploy backups. A second deploy after a rollback works. |
+| Rollback | It compares schema and data to the frozen "before" copy, with an exception for call privacy. A separate check verifies the restricted table grants, role masks, tenant isolation, Calls module and MFA after rollback. After the new features are used, it keeps everything recorded. It refuses to run without the pre-deploy backups. A second deploy after a rollback works. |
 
 `make_rollback.py` writes `sql/rollback/industry_2026_11_04_rollback.sql` from the before/after pair. Its data part is hand-written in `sql/rollback/industry_data_part.sql`.
 

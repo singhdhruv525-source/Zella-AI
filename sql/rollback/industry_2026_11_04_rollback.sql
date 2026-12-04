@@ -150,7 +150,7 @@ drop policy if exists customer_charges_read on public.customer_charges;
 drop policy if exists zella_mfa_required on public.customer_charges;
 drop policy if exists industry_message_policy_read on public.industry_message_policy;
 drop view if exists public.calls_view;
-create view public.calls_view with (security_invoker=true) as
+create view public.calls_view with (security_invoker=false, security_barrier=true) as
  SELECT id,
     business_id,
     customer_id,
@@ -192,7 +192,11 @@ create view public.calls_view with (security_invoker=true) as
             WHEN zella_has_role(business_id, ARRAY['owner'::text, 'admin'::text, 'manager'::text]) THEN transcript
             ELSE NULL::text
         END AS transcript
-   FROM calls c;
+   FROM calls c
+  WHERE public.is_business_member(c.business_id)
+    AND public.zella_module_on(c.business_id, 'calls')
+    AND public.zella_mfa_satisfied();
+revoke all on public.calls_view from public, anon, authenticated, service_role;
 grant select on public.calls_view to authenticated;
 grant delete on public.calls_view to service_role;
 grant insert on public.calls_view to service_role;
@@ -2177,7 +2181,10 @@ alter table public.crm_record_types drop column if exists appointment_link;
 alter table public.crm_record_types drop column if exists capability;
 alter table public.crm_record_types drop column if exists capacity;
 alter table public.crm_record_types drop column if exists fields_seen;
-grant select on public.calls to authenticated;
+-- Preserve call content privacy even when the staff opt-in is rolled back.
+revoke select on public.calls from authenticated;
+revoke select (recording_url, transcript) on public.calls from authenticated;
+grant select (ai_handled, answered_at, assigned_to, business_id, conversation_id, created_at, customer_id, direction, duration_seconds, ended_at, escalated_at, escalation_acknowledged_at, escalation_acknowledged_by, escalation_reason, escalation_reminded_at, escalation_resolved_at, escalation_resolved_by, external_call_id, failure_context, failure_reason, from_number, id, metadata, needs_human, outcome, outcome_at, outcome_note, started_at, status, summary, to_number, transfer_status, updated_at) on public.calls to authenticated;
 select pg_temp.zella_rb_retire_table('business_capabilities');
 select pg_temp.zella_rb_retire_table('crm_record_files');
 select pg_temp.zella_rb_retire_table('crm_record_secrets');

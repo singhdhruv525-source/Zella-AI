@@ -170,7 +170,7 @@ The owner journey (section 5) checks these for all 28. Industry specifics:
 |---|---|---|---|---|---|
 | 1 | `sql/zella_viewer_read_only.sql` | — | View-only members can't write. Already reviewed, waiting for your approval; it defines `zella_can_edit`, which later files use. | functions changed | its own file header |
 | 2 | `sql/zella_staff_add_lead.sql` | 1 | Add lead through the lead pipeline | — | drop function |
-| 3 | `sql/zella_call_content_privacy.sql` | — | Transcripts and recordings closed on the table; `calls_view` by role | — | `grant select on public.calls to authenticated;` then recreate `calls_view` from `sql/baseline/06_views.sql` |
+| 3 | `sql/zella_call_content_privacy.sql` | — | Transcripts and recordings closed on the table; `calls_view` by role | — | Remove staff opt-in; keep transcript and recording columns private on `calls` and use the manager-and-above mask in the group rollback’s `calls_view` |
 | 4 | `sql/zella_capabilities.sql` | 1 | Capability defaults for 28 industries; `business_capabilities`; refusal of bookings, check-ins and waitlist; navigation includes capabilities | industries written | drop trigger `zella_capability_appointment`; restore `zella_set_attendance`, `zella_join_waitlist` and `zella_workspace_navigation` from `sql/baseline/05_functions_*.sql`; the table can stay |
 | 5 | `sql/zella_record_links_secrets.sql` | 4 | Links, private fields, capacity; replaces `zella_crm_write_record` and `zella_crm_clean_data`; patches `zella_save_record_type` | private values moved | see "rollback for private values" below, then restore the three functions from the baseline |
 | 6 | `sql/zella_money.sql` | 1, 4 | New tables and functions only | — | drop the functions; keep the tables if anything was recorded |

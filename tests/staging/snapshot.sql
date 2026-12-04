@@ -17,10 +17,14 @@ select json_build_object(
    'storage_policies', (select coalesce(json_object_agg(policyname, md5(cmd || roles::text || permissive || coalesce(qual, '') || coalesce(with_check, ''))), '{}') from pg_policies where schemaname = 'storage'),
    'buckets', (select md5(coalesce(string_agg(id || public::text || coalesce(file_size_limit::text, '') || coalesce(allowed_mime_types::text, ''), '|' order by id), '')) from storage.buckets),
    'views', (select coalesce(json_object_agg(c.relname, md5(pg_get_viewdef(c.oid) || coalesce(c.reloptions::text, ''))), '{}') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'),
-   -- grants compared as a set: the same grants in another order are the same
-   'tables', (select md5(string_agg(c.relname || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(c.relacl) x), ''), '|' order by c.relname)) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v')),
+   -- Compare grant sets except the deliberate calls SELECT changes, checked in rollback_call_privacy.sql.
+   'tables', (select md5(string_agg(c.relname || coalesce((
+     select string_agg(x::text, ',' order by x::text) from aclexplode(c.relacl) x
+     where not (c.relname = 'calls' and x.grantee = 'authenticated'::regrole and x.privilege_type = 'SELECT')
+   ), ''), '|' order by c.relname)) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v')),
    'columns', (select md5(string_agg(table_name || '.' || column_name || data_type || is_nullable || coalesce(column_default, ''), '|' order by table_name, column_name)) from information_schema.columns where table_schema = 'public'),
-   'column_grants', (select md5(coalesce(string_agg(table_name || column_name || grantee || privilege_type, '|' order by table_name, column_name, grantee, privilege_type), '')) from information_schema.column_privileges where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role')),
+   'column_grants', (select md5(coalesce(string_agg(table_name || column_name || grantee || privilege_type, '|' order by table_name, column_name, grantee, privilege_type), '')) from information_schema.column_privileges where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role')
+     and not (table_name = 'calls' and column_name in ('recording_url', 'transcript') and grantee = 'authenticated' and privilege_type = 'SELECT')),
    'indexes', (select md5(string_agg(indexdef, '|' order by indexname)) from pg_indexes where schemaname = 'public'),
    'rls', (select md5(string_agg(relname || relrowsecurity, '|' order by relname)) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r')),
  'data', current_setting('zella.snap_data')::json,

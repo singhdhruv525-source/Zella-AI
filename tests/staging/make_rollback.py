@@ -67,10 +67,22 @@ def main(before, after, out):
             raise SystemExit(f"policy changed in place, not handled: {k}")
     # views: recreate the previous definition (with its options) and its grants
     for v in sorted(set(a["views"]) & set(b["views"])):
-        if a["views"][v] != b["views"][v]:
+        if v == "calls_view" or a["views"][v] != b["views"][v]:
+            view = a["views"][v]["def"].rstrip().rstrip(";")
             opts = a["views"][v]["opts"]
+            if v == "calls_view":
+                # Keep the old manager+ mask, but use the view owner's column access.
+                # Mirror the membership, Calls module and MFA policies bypassed by the owner.
+                if not view.endswith("FROM calls c"):
+                    raise SystemExit("unexpected pre-deploy calls_view definition")
+                opts = ["security_invoker=false", "security_barrier=true"]
+                view += ("\n  WHERE public.is_business_member(c.business_id)"
+                         "\n    AND public.zella_module_on(c.business_id, 'calls')"
+                         "\n    AND public.zella_mfa_satisfied()")
             w = f" with ({', '.join(opts)})" if opts else ""
-            L.append(f"drop view if exists public.{q(v)};\ncreate view public.{q(v)}{w} as\n{a['views'][v]['def'].rstrip().rstrip(';')};")
+            L.append(f"drop view if exists public.{q(v)};\ncreate view public.{q(v)}{w} as\n{view};")
+            if v == "calls_view":
+                L.append("revoke all on public.calls_view from public, anon, authenticated, service_role;")
             for g in sorted(x for x in a["table_grants"] if x.split("|")[0] == v):
                 _, grantee, priv = g.split("|")
                 L.append(f"grant {priv.lower()} on public.{q(v)} to {grantee.lower()};")
@@ -105,12 +117,24 @@ def main(before, after, out):
             L.append(f"alter table public.{q(tbl)} drop column if exists {q(c)};")
     # table and column grants on existing tables and views
     existing = set(a["tables"]) | set(a["views"])
+    # The historical table-wide SELECT bypassed the view's content mask.
+    calls_select = "calls|authenticated|SELECT"
+    protected = {"recording_url", "transcript"}
+    call_columns = [col.split(".", 1)[1] for col in a["columns"] if col.startswith("calls.")]
+    if not protected.issubset(call_columns):
+        raise SystemExit("missing protected calls columns in pre-deploy schema")
+    L.extend([
+        "-- Preserve call content privacy even when the staff opt-in is rolled back.",
+        "revoke select on public.calls from authenticated;",
+        "revoke select (recording_url, transcript) on public.calls from authenticated;",
+        f"grant select ({', '.join(q(c) for c in sorted(set(call_columns) - protected))}) on public.calls to authenticated;",
+    ])
     for g in sorted(set(b["table_grants"]) - set(a["table_grants"])):
         t, grantee, priv = g.split("|")
         if t in existing: L.append(f"revoke {priv.lower()} on public.{q(t)} from {grantee.lower()};")
     for g in sorted(set(a["table_grants"]) - set(b["table_grants"])):
         t, grantee, priv = g.split("|")
-        if t in existing: L.append(f"grant {priv.lower()} on public.{q(t)} to {grantee.lower()};")
+        if t in existing and g != calls_select: L.append(f"grant {priv.lower()} on public.{q(t)} to {grantee.lower()};")
     for g in sorted(set(b["column_grants"]) - set(a["column_grants"])):
         t, col, grantee, priv = g.split("|")
         if t in existing and (f"{t}|{grantee}|{priv}" not in a["table_grants"]):

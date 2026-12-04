@@ -6,7 +6,7 @@
 #   2. snapshot "before"; take the pre-deploy backups exactly as the deployment notes say
 #   3. apply the 17 migrations in order, print each report, then apply all of them again (must change nothing)
 #   4. checks.sql: nothing lost, every record still valid, roles, privacy, capabilities, presets, receptionist
-#   5. generate the rollback from before/after, run it on a copy, and require schema and data to match "before"
+#   5. generate the rollback from before/after, run it on a copy, and compare schema and data to "before" (except call privacy)
 #   6. re-apply the migrations after the rollback (a second deploy must work)
 # Usage: REF=/path/to/reference_fixtures.sql tests/staging/run.sh
 set -uo pipefail
@@ -31,7 +31,7 @@ $PSQL -d zstg -f "$HERE/seed.sql" > "$OUT/seed.log" 2>&1 || { echo "seed failed"
 pass "staging built: production schema, production reference data, synthetic businesses ($(grep -o 'staging seed.*' "$OUT/seed.log"))"
 
 # 2. before
-# a frozen copy is "before"; the rollback must bring the database back to exactly this
+# a frozen copy is "before"; the rollback must match this except for call privacy
 psql -h $H -p $PT -U postgres -qX -c "drop database if exists zstg_before" -c "create database zstg_before template zstg" > /dev/null 2>&1
 $PSQL -d zstg_before -f "$HERE/snapshot.sql" > "$OUT/before.json"
 $PSQL -d zstg -c "create table public.backup_20261104_presets as select * from public.industry_crm_presets;
@@ -65,15 +65,19 @@ psql -h $H -p $PT -U postgres -qX -c "drop database if exists zstg_rb" -c "creat
 out=$($PSQL -d zstg_rb -f "$REPO/sql/rollback/industry_2026_11_04_rollback.sql" 2>&1) || fail "rollback: $(echo "$out" | grep -m2 ERROR)"
 $PSQL -d zstg_rb -c "drop table public.backup_20261104_presets, public.backup_20261104_types, public.backup_20261104_records" > /dev/null
 $PSQL -d zstg_rb -f "$HERE/snapshot.sql" > "$OUT/rolled_back.json"
-python3 -I - "$OUT/before.json" "$OUT/rolled_back.json" <<'EOF' && pass "rollback returns schema and data exactly to before (functions, grants, policies, triggers, views, tables, columns, every row)" || fail "rollback differs from before (see above)"
+python3 -I - "$OUT/before.json" "$OUT/rolled_back.json" <<'EOF' && pass "rollback returns schema and data to before except call privacy" || fail "rollback differs from before (see above)"
 import json, sys
 a, b = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+# The secured view definition has changed; its access behavior is tested below.
+for snap in (a, b):
+    snap["schema"]["views"].pop("calls_view")
 bad = []
 for part in ("schema", "data"):
     for k in sorted(set(a[part]) | set(b[part])):
         if a[part].get(k) != b[part].get(k): bad.append(f"{part}.{k}")
 if bad: print("  differs:", ", ".join(bad[:40])); sys.exit(1)
 EOF
+out=$($PSQL -d zstg_rb -f "$HERE/rollback_call_privacy.sql" 2>&1) && pass "rollback preserves call content privacy" || fail "rollback call privacy: $(echo "$out" | grep -m1 ERROR)"
 # rollback after customers used the new features: nothing they recorded may be lost
 psql -h $H -p $PT -U postgres -qX -c "drop database if exists zstg_used" -c "create database zstg_used template zstg" > /dev/null 2>&1
 out=$($PSQL -d zstg_used 2>&1 <<'SQL'
