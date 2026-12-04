@@ -232,6 +232,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **No old emails at switch-on (owner, 4 Dec 2026, option A "Don't send old ones"):** when `email_live` is turned on,
+  an email queued before that moment is never sent; it finishes as a dry run, "Queued before email was switched on".
+  Found in the review of PR #188 (a stopped worker or a row waiting to retry would otherwise send an old backlog).
+  Built on `claude/email-system` as `sql/zella_email_switch_on_cutoff.sql` (the switch-on moment recorded with the
+  audited switch; the claim finishes older queued rows), not applied. The options not chosen: a send-by time per
+  email (B) and a choice at switch-on (C).
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
