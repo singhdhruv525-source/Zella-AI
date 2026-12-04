@@ -2015,7 +2015,8 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
 - **The visit's draft:** the unsaved choices and Custom form are kept for the visit, so a refresh that starts the step
   again (a new plan version from an earlier save, a failed read and its Try again) shows them again. A save of the
   visit's own ends the draft. While the step's read is on its way again, saving and sending wait ("Waiting for the
-  latest prices."); Continue does not.
+  latest prices."); Continue does not. The prices on screen are then marked "Updating prices…" in words; after
+  `PRICE_LOCKED` the banner says the plans still show the old list, and "now show the new list" only once the read is in.
 - **Discount in the summary:** the saved discount comes off only the list price it was worked out on
   (`plan_fee.list_minor`); after a price list change it says "Worked out once the plan is saved".
 - **Discounts:** every discount, Custom included, waits for approval, and the card says so.

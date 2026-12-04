@@ -260,7 +260,11 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   }
 
   const banners = [];
-  if (changed) banners.push(<Banner key="pl" tone="info" icon="info" title="The price list changed." role="alert">Review the new prices before saving. The plans below now show the new list.</Banner>);
+  // while the read is on its way again the prices on screen are the last ones read: said in words (UX-1, UX-14); "now
+  // show the new list" only once the read is in
+  if (changed && refreshing) banners.push(<Banner key="pl" tone="info" icon="refresh" title="The price list changed." role="alert">Updating prices… The plans below still show the old list until the new one loads. Nothing was saved.</Banner>);
+  else if (changed) banners.push(<Banner key="pl" tone="info" icon="info" title="The price list changed." role="alert">Review the new prices before saving. The plans below now show the new list.</Banner>);
+  else if (refreshing) banners.push(<Banner key="up" icon="refresh" title="Updating prices…">The prices below are from the last read until the new one loads.</Banner>);
   if (info.readOnlyReason === "no_permission") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it.">Changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>);
   if (info.readOnlyReason === "stripe_managed") {
     banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it here."
@@ -276,7 +280,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
       <div className="ps-layout">
         <div className="ps-col">
           {banners}
-          <PlanCards options={info.options} tier={tier} interval={interval} phase="ready" disabled={readOnly || busy} changedAt={changedAt}
+          <PlanCards options={info.options} tier={tier} interval={interval} phase="ready" disabled={readOnly || busy} changedAt={refreshing ? "" : changedAt}
             onTier={(t) => pick({ tier: t })} onInterval={(i) => pick({ interval: i })} />
           {addonsNote && (
             <Banner tone="caution" icon="warning" title={`Changing from ${tierLabel(info.plan.tier)} to ${tierLabel(tier)} can change the add-ons this business has.`}>

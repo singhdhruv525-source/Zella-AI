@@ -465,12 +465,18 @@ async function finish(ctx, errors, label) {
           const btn = page.locator(".ps-bar .owner-primary-button");
           const words = await page.locator(".ps").first().innerText();
           check(`${label}: while the new prices load, saving waits (disabled, with why)`, (await btn.getAttribute("aria-disabled")) === "true" && /Waiting for the latest prices\./.test(words), (await btn.innerText()) + " | " + (words.match(/Waiting.{0,40}/)?.[0] ?? ""));
+          // the prices on screen are the old list's until the read is in: said in words, and no "now show the new list" yet (UX-1, UX-14)
+          check(`${label}: while it loads the prices are marked in words as updating`, /Updating prices…/.test(words) && /still show the old list/.test(words), words.match(/.{0,60}Updating.{0,80}/)?.[0]);
+          check(`${label}: no "now show the new list" and no "updated" note while it loads`, !/now show the new list/.test(words) && !/Price list v11, updated/.test(words));
+          await shoot(page, path.join(OUT, `${name}-pending-${phone ? "phone" : "desktop"}.png`), !phone);
           const n = log.saves.length;
           await btn.click({ force: true }); await page.waitForTimeout(300);
           check(`${label}: a click while it loads sends nothing`, log.saves.length === n, `${log.saves.length} saves`);
           releaseGet();
           await page.waitForTimeout(800);
           check(`${label}: once the new list is in, saving is back and shows the new price`, (await btn.getAttribute("aria-disabled", { timeout: 3000 }).catch(() => "gone")) === null && /\$529/.test(await page.locator(".ps").first().innerText()));
+          const after = await page.locator(".ps").first().innerText();
+          check(`${label}: after the read the banner says the plans now show the new list, and "Updating prices" is gone`, /The plans below now show the new list\./.test(after) && !/Updating prices/.test(after));
         }
         if (name === "wizarddraft" || name === "wizarddraftcustom") {
           check(`${label}: the refresh failed: error with Try again`, /The price list didn't load\./.test(text));
