@@ -326,6 +326,9 @@ Every access is checked **in the database**, against the business that owns the 
   [D-18, decided 18 Nov 2026]: hearing details needs the name on the booking and its date from the number it was made
   with; cancelling or moving needs the booking's confirmation code; three failed checks per call, then only a message;
   a caller's new email or phone for a customer on file waits for the team (`sql/zella_caller_verification.sql`).
+  Details said by a caller not recognized by caller ID only create a new lead: when they match an existing customer
+  that customer is not changed, annotated or linked to the call, and the assistant offers to take a message
+  (`sql/zella_caller_lead_match_guard.sql`, built, not applied).
 - **REQ-ISO-01** Removing a member, suspending a business or changing a role takes effect on the **next request**:
   sessions are re-checked against membership on every call, and open work items re-check business status at claim
   time.
