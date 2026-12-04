@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { Empty, PageHead, Segment, friendly, useLoad } from "./BusinessShared";
 import { formatDay, timeAgo } from "./businessTime";
-import { candidateRows, disconnectWords, googleCard, googleReason, googleReturn, linkWords, postNote } from "./googleProfile";
+import { candidateRows, disconnectWords, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile";
 
 // Reviews: every review gets a reply draft at once (a short standard reply, or an AI rewrite when switched on).
 // Nothing is posted until an owner, admin or manager approves the exact words. Google reviews come in and approved
@@ -173,6 +173,13 @@ function GoogleCard({ workspace, onNotice, onLinked }) {
   const [banner, setBanner] = useState(() => googleReturn(typeof window === "undefined" ? "" : window.location.search));
   const [choices, setChoices] = useState(null);
   const [confirm, setConfirm] = useState(false);
+
+  useEffect(() => {
+    // the return notice is now in the page: take it out of the address, so a reload doesn't show it again
+    if (googleReturn(window.location.search)) {
+      window.history.replaceState(null, "", window.location.pathname + withoutGoogleReturn(window.location.search) + window.location.hash);
+    }
+  }, []);
 
   useEffect(() => {
     // started once per page load; every run of this effect waits for the same answer

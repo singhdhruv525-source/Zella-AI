@@ -98,6 +98,15 @@ export function googleReturn(search) {
   return { tone: outcome === "cancelled" ? "warning" : "error", text: googleReason(q.get("reason") ?? "") };
 }
 
+// the address without the return notice, once it has been read, so a reload doesn't show it again
+export function withoutGoogleReturn(search) {
+  const q = new URLSearchParams(search ?? "");
+  q.delete("google");
+  q.delete("reason");
+  const rest = q.toString();
+  return rest ? `?${rest}` : "";
+}
+
 // a reply's last try (D-90.3: the two "not posted" endings keep the approved words in history)
 const NOT_POSTED = {
   other_profile: "Not posted: a different Google profile was connected",

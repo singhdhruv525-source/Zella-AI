@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { candidateRows, disconnectWords, googleCard, googleReason, googleReturn, linkWords, postNote } from "./googleProfile.js";
+import { candidateRows, disconnectWords, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile.js";
 
 const base = { status: "not_connected", google_email: null, link: null, waiting: 0, can_connect: true, live: false };
 
@@ -83,4 +83,10 @@ test("a reply's last try, in words (D-90.3)", () => {
   assert.equal(postNote({ post_error: "google_disconnected" }), "Not posted: Google was disconnected");
   assert.equal(postNote({ post_error: "Google answered 503" }), "Last try: Google answered 503");
   assert.equal(postNote({ post_error: null }), null);
+});
+test("the return notice is read once: google and reason leave the address, anything else stays", () => {
+  assert.equal(withoutGoogleReturn("?google=cancelled&reason=access_denied"), "");
+  assert.equal(withoutGoogleReturn("?tab=all&google=error&reason=link_expired"), "?tab=all");
+  assert.equal(withoutGoogleReturn("?tab=all"), "?tab=all");
+  assert.equal(withoutGoogleReturn(""), "");
 });
