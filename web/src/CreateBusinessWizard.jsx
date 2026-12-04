@@ -156,6 +156,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     return next;
   }
 
+  // The documents again from the server, nothing else: a review refused because someone decided first shows their
+  // decision, and the rest of the screen (unsaved fields included) stays as it is
+  async function refreshDocuments() {
+    const data = await callOwnerFunction("setup_load", { businessId });
+    const documents = Array.isArray(data?.documents) ? data.documents : [];
+    setSetup((s) => ({ ...s, documents }));
+    setSaved((s) => (s ? { ...s, documents } : s));
+  }
+
   // Where a loaded draft opens. An Edit button's step wins; a finished setup opens at Review; a draft at its first step
   // not done, in the journey order, from what the server says was saved (setup_data.saved_steps). That last one also
   // needs the saved-plan check's answer, so it waits for it (planSettled): a fully saved draft opens at Review, not Plan.
@@ -645,7 +654,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "owner" && (
               <>
                 <OwnerStep value={setup.owner} onChange={update("owner")} invitation={setup.invitation} showErrors={showErrors} />
-                <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} />
+                <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} onRefresh={refreshDocuments} />
               </>
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
