@@ -4,6 +4,15 @@
 -- snapshots; expire affected ready jobs and remove affected objects through Storage to cut off issued links.
 -- Request fresh jobs after applying. This migration does not change export records or stored objects.
 -- Rollback: sql/rollback/zella_business_export_summary_privacy_rollback.sql.
+-- WHY (CodeRabbit security fix, PR #224; PRV-2, PRV-3, COM-5): in a sensitive industry the export already leaves out
+-- calls.transcript and calls.summary, but zella_export_rows kept call_insights.summary and callbacks.summary, which
+-- describe the same calls.
+-- WHAT: in a sensitive industry the summary column of call_insights and callbacks is left out too; rows stay, other
+-- industries keep every summary. VERSION GUARD (DB-3): production's md5 4adac74824a52691f0c50d87b4109dbb or this
+-- file's 2f538869e762700c1551b244852e0f43; it also refuses while an affected export could still resume or be
+-- downloaded (EXPORT_REMEDIATION_REQUIRED). The steps above touch production and need the owner's approval (NN-4).
+-- VERIFY: select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));
+-- TESTS: tests/business_export/run.sh. Rules: PRV-2, PRV-3, DB-1 to DB-4, QA-3.
 begin;
 
 lock table public.business_export_jobs in share row exclusive mode;
