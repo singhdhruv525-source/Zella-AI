@@ -234,7 +234,8 @@ export function switchGroups(d) {
   const asked = new Set((d.stop_asks ?? []).filter((s) => !s.business_id).map((s) => s.key));
   const row = (s) => {
     let action = null;
-    if (s.on && d.can_turn_off) action = { kind: "off", label: "Turn off" };
+    // off for a switch that is on, or off with a request waiting to turn it on: switching off cancels it (review 6182355085)
+    if (d.can_turn_off && (s.on || waiting.has(s.key))) action = { kind: "off", label: "Turn off" };
     else if (s.on && d.can_ask_stop && !asked.has(s.key)) action = { kind: "ask_stop", label: "Ask to stop" };
     else if (!s.on && d.can_request && !waiting.has(s.key)) action = { kind: "request", label: "Ask to turn on" };
     const since = !s.set ? "Never set, so it is off" : s.updated_at ? `${s.on ? "On" : "Off"} since ${formatMonthDay(s.updated_at)}` : "";

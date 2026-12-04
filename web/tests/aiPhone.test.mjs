@@ -214,9 +214,13 @@ test("switches in groups, each with its state word and the one action this perso
   const calls = rows.find((r) => r.key === "calls_live");
   assert.deepEqual([calls.word, calls.tone, calls.action?.kind, calls.action?.label], ["On", "on", "off", "Turn off"]);
   assert.equal(calls.since, "On since Nov 3");
+  // review 6182355085 (Live switches): an off switch with a request waiting to turn it on can still be turned off by
+  // whoever may switch off, which cancels that request; for someone who can't switch off it has no action
   const test1 = rows.find((r) => r.key === "setup_test_calls_live");
-  assert.equal(test1.action, null);
+  assert.deepEqual([test1.action?.kind, test1.action?.label], ["off", "Turn off"]);
   assert.equal(test1.tag, "Request waiting");
+  const noOff = switchGroups({ ...live, can_turn_off: false }).flatMap((x) => x.rows).find((r) => r.key === "setup_test_calls_live");
+  assert.equal(noOff.action, null);
   assert.equal(rows.find((r) => r.key === "sms_live").action.label, "Ask to turn on");
   assert.equal(rows.find((r) => r.key === "number_orders_enabled").since, "Never set, so it is off");
   const admin = switchGroups({ ...live, approver: false, approver_kind: null, can_turn_off: false, can_ask_stop: true, can_request: true }).flatMap((x) => x.rows);

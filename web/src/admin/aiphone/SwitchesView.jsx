@@ -10,6 +10,7 @@ import GuardDialog from "../GuardDialog";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
 import { askStopWords, cancelFailWords, switchDecideWords, switchGroups, switchLists, switchName, switchSummary } from "../aiPhone.js";
+import { offNotice } from "../../copy/liveSwitches";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St } from "./parts";
 
@@ -181,7 +182,10 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
         confirmLabel={dialog.businessId ? "Put on message only" : "Turn off now"} onClose={onClose}
         onConfirm={async ({ reason, word }) => {
           const r = await callOwnerFunction("live_switch_off", { key: dialog.key, businessId: dialog.businessId, confirm: word, reason });
-          done(r?.changed === false ? "It was already off. Nothing changed." : dialog.businessId ? `${name} is on message only now.` : `${name} is off now, for every business.`);
+          // a waiting request that the switch off cancelled is said, never "nothing changed" (review 6182355085)
+          done(r?.changed === false ? offNotice(r, dialog.businessId, dialog.key)
+            : (dialog.businessId ? `${name} is on message only now.` : `${name} is off now, for every business.`)
+              + (Number(r?.requests_cancelled) > 0 ? (dialog.businessId ? " The waiting request to return it to full service was cancelled." : " The waiting request to turn it on was cancelled.") : ""));
         }}>
         <p>{dialog.businessId ? "Its receptionist keeps answering and taking messages, and stops booking, changing appointments and contacting customers." : `This stops ${name} at once for every business.`} Turning it back on needs the owner and the partner.</p>
       </GuardDialog>
