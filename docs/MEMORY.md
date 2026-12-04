@@ -465,8 +465,6 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 **Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
 
-**Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels the business's queued Vapi deletions at once; a deletion already sent is not blocked but raises an urgent alert for a person and its result is recorded; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
-
 **Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
 
 **Who may change a business's plan (CodeRabbit security finding on PR #158, 30 Nov 2026, minor; owner: track it in
@@ -543,6 +541,7 @@ most often needed:
   moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
   routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the
   industry launch gate's refusals into words (`setup_saves.ts`, `industryGateWords`).
+- **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels the business's queued Vapi deletions at once; a deletion already sent is not blocked but raises an urgent alert for a person and its result is recorded; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
