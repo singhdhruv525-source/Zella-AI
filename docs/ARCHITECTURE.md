@@ -808,6 +808,8 @@ stateDiagram-v2
 | A32 | Self-checks | schedule | — | — | tenant isolation and permission tests on live metadata | — | Admin alerts |
 | A33 | Growth: prospect follow-up | event → work | Zella Voice website lead | prospect consent | sales task / email | converted, opted out | Growth (platform only) |
 
+**Calendar links are set by calendar sync only** (owner, 4 Dec 2026; replaces CodeRabbit PR #210): trigger `zella_appointment_link_guard` refuses a signed in member's write that sets an appointment's `external_event_id`, or changes an existing appointment's `id` or `business_id` (`CALENDAR_LINK_SERVER_ONLY`); a member can still choose a new appointment's `id` when creating it, so calendar sync can never be pointed at an unrelated event in the business's calendar. It doesn't depend on the column list, so later columns (the Locations work's `location_id`) are unaffected; calendar sync still saves the event id; the n8n calendar workflow is unchanged (`sql/zella_calendar_link_guard.sql`, built, not applied). It covers writes from the moment it is applied; event ids stored before are checked with the read only, counts only `tests/calendar_link_guard/pre_apply_check.sql` before applying, and a person looks at any it counts.
+
 ---
 
 ## 9. Communication core
@@ -1078,6 +1080,22 @@ flowchart LR
 | **10.15–10.18 CRM, admin, billing, reports** | §18, §17, REQ-RPT below |
 | **10.19 Support and incidents** | REQ-LC-19: in-app support requests, tickets linked to the business, audited support access, incident status page, notification of affected businesses. |
 | **10.20 Pause, cancel, export, retention, offboarding** | REQ-LC-20: there is **no pause** (D-25); the owner can schedule cancellation (signed "continue my plan" link), export everything (CSV/JSON + files), and data is deleted on the retention schedule after cancellation. All steps audited. |
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2d902e3d49ff893080d403c1962e8df0e3eba318cc8ee8ebcab26ce619e40c4d -->
+
+**REQ-LC-04 Admin authenticator changes:** An active platform admin who already has a verified authenticator
+needs a permit to verify another one. `owner-provision-business` (`me_mfa_authorize_add`) asks the database for it
+(`zella_authorize_admin_mfa_add`, server only) only after a code from an existing authenticator entered in the last
+five minutes; the permit (`admin_mfa_permits`, server only) is for that one pending authenticator. The trigger
+`zella_admin_mfa_verify` on `auth.mfa_factors` uses the permit up in the same transaction that verifies the new
+authenticator, and refuses without one (`ADMIN_MFA_ADD_REQUIRES_FRESH_CODE`). `zella_admin_mfa_remove` refuses Supabase
+Auth's own delete of an active admin's verified authenticator (`ADMIN_MFA_REMOVE_REQUIRES_SERVER`); the audited
+server removal keeps the last one. First set up and business members' two step sign in are unchanged.
+See `sql/zella_admin_mfa_enrollment.sql` (ACC-19, ACC-30, SEC-17; built, not applied).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **REQ-RPT-01 Reports:**
 - Daily summary at 08:00 business time: calls, missed, leads, bookings, overdue callbacks.
@@ -2935,7 +2953,7 @@ Knowledge, Automations, Reports, Team, Settings.
 
 | Topic | Decision | Applied in |
 |---|---|---|
-| Caller verification (D-18, REQ-ID-01) | Every booking has a **6 character confirmation code** (upper case letters and digits, no 0/O or 1/I/L), unique per business, shown in every booking confirmation and reminder text and email and in the CRM booking view. **Cancelling or moving by phone needs the code**; without it the receptionist offers a message. **Hearing appointment details** needs the name on the booking plus the date, matched to the calling number, and shares nothing else. **3 failed checks per call**, then a message. `update_caller` never overwrites a known customer's email or phone: the change waits for the team to approve. | §3, `sql/zella_caller_verification.sql` |
+| Caller verification (D-18, REQ-ID-01) | Every booking has a **6 character confirmation code** (upper case letters and digits, no 0/O or 1/I/L), unique per business, shown in every booking confirmation and reminder text and email and in the CRM booking view. **Cancelling or moving by phone needs the code**; without it the receptionist offers a message. **Hearing appointment details** needs the name on the booking plus the date, matched to the calling number, and shares nothing else. **3 failed checks per call**, then a message. `update_caller` never overwrites a known customer's email or phone: the change waits for the team to approve. **Message history shows the code masked** (owner, 4 Dec 2026): stored texts and emails keep exactly what was sent, and every read masks it ("Your confirmation code is ••••••"): the views `sms_message_log` and `email_message_log` (the Inbox and Spam page read these), the customer timeline, the customer export and the admin message detail (`sql/zella_message_code_mask.sql`, built, not applied). A later, separate migration removes members' direct reads of `sms_messages` and `email_messages` once the app reads only the views. | §3, `sql/zella_caller_verification.sql`, `sql/zella_message_code_mask.sql` |
 
 ### 23.1c Decided by the owner (18 Nov 2026, security audit)
 

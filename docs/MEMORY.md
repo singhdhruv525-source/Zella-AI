@@ -4,8 +4,16 @@ The running memory of the project: where things stand, what was decided, what is
 way. Read it at the start of every session; update it in the same pull request as the change that makes it out of
 date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:225374b8e494f642f3ced945062943e128dd978756436742f4c094cb3e31b3ba -->
+
 Last updated: 12 November 2026. It replaces `docs/PROJECT_STATE.md` (last updated 30 October), which is kept only for
 history.
+
+**Payment table access (built, pending production approval):** `sql/zella_payments_read_access.sql` removes the membership-based table read. Business owners and platform billing readers continue through the existing authorized billing interfaces. Server access is unchanged.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
@@ -497,6 +505,7 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
 - **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
   reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
   them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
@@ -536,6 +545,7 @@ most often needed:
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
+- **Calendar link guard (owner, 4 Dec 2026; replaces CodeRabbit PR #210):** a database check, not column by column permissions, so the Locations work's `appointments.location_id` keeps working: members can't set an appointment's calendar event id or change its id or business. The live calendar workflow is not changed in this work. Built in `sql/zella_calendar_link_guard.sql` (built, not applied).
 - **No old emails at switch-on (owner, 4 Dec 2026, option A "Don't send old ones"):** when `email_live` is turned on,
   an email queued before that moment is never sent; it finishes as a dry run, "Queued before email was switched on".
   Found in the review of PR #188 (a stopped worker or a row waiting to retry would otherwise send an old backlog).
@@ -860,11 +870,23 @@ most often needed:
   two owners. `roles_save` gets the check after the open admin polish changes to Settings > Platform roles merge.
   It only means something once two step sign in for admins (ACC-01) is live.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a03990a652ffac15bb47e61e70abd2b18c959205e91fbbde8d165ad197e06d6f -->
+
 - **Admins' own security changes go through the server (ACC-30, 16 Nov 2026):** `me_mfa_added`, `me_mfa_remove` and
   `me_password_change` in `owner-provision-business/access.ts`, audited. The password change uses the server key, which
   skips Supabase Auth's "reauthenticate first" step; a code entered in the last 5 minutes (ACC-19) is the
   reauthentication instead. Removing the last authenticator is refused on the server too (ACC-01). The first
   authenticator set up at sign in is recorded from `web/src/mfa.js`, best effort (the factor is already on).
+
+- **Additional admin authenticators require a fresh code from an existing one (ACC-19, ACC-30):** Rollout is pending.
+  Apply `sql/zella_admin_sessions.sql` if needed, then `sql/zella_admin_mfa_enrollment.sql`, deploy the Edge Function,
+  and release the updated web app. Confirm the deployed Auth database role and verify the guarded flows in staging
+  first. The migration does not identify factors that were already verified; review those factors and revoke
+  suspicious sessions before relying on the new control.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **Refused admin calls are security events (ACC-15, 16 Nov 2026, defaults taken):** `security.admin_refused` with ip
   and user agent at the three refusal points (not an admin, two step sign in, permission), capped by

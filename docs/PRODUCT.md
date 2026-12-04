@@ -280,7 +280,7 @@ Automations, Waitlist, Team access invitations), and a figure that didn't load o
 | **Tables** (restaurants) | The floor plan: table states (free, seated, needs clearing), blocks, combinations, walk-ins. Restaurants book real tables, not just a seat limit, and the same drawn floor plan shows as a Table layout card on Today (owner, 6 Nov 2026). A table's details panel offers "Block table" (owner, 25 Nov 2026). | Built |
 
 | **Today** | What needs doing now: calls needing attention, callbacks, today's bookings, follow-ups, alerts, a calls-this-week chart. Cards come from the industry. Titled "Today" with the date under it and the business name on a quieter line below (another day shows that date as the title); on a phone the bookings table folds its columns under the name (owner, 25 Nov 2026). | Built |
-| **Calendar** | Day, week and staff views of bookings; book, move, cancel, confirm requested bookings; blocked times. | Built |
+| **Calendar** | Day, week and staff views of bookings; book, move, cancel, confirm requested bookings; blocked times. Team members can't set a booking's calendar event (only calendar sync does), and once a booking exists they can't change its id or move it to another business; they can still choose a new booking's id when they create it (`sql/zella_calendar_link_guard.sql`, built, not applied; it covers writes from when it is applied, and a read only check before applying counts event ids already stored that no calendar sync recorded). | Built |
 | **Tables** (restaurants) | The floor plan: table states (free, seated, needs clearing), blocks, combinations, walk-ins. Restaurants book real tables, not just a seat limit, and the same drawn floor plan shows as a Table layout card on Today (owner, 6 Nov 2026). | Built |
 | **Dispatch** (field work) | The board for jobs: assign, en route, on site, finished, checklists, return visits. | Built |
 | **Resources** | Rooms, chairs, bays and equipment bookings need; which services need which. | Built |
@@ -494,6 +494,10 @@ only once the weekly job `zella_jobs_weekly` is switched on (the owner's switch,
 sends no answer, or no report list, the panel shows "Couldn't load this: The server didn't answer." with Try again; only
 an empty report list reads as "No weekly report yet".
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:49160feb72ec25c596e949319b24505dfd216fb86a40e82c77f00b465becd1ab -->
+
 When an owner removes an admin or changes their role, that person is signed out on every device, and Users & access
 says how many devices were signed out (needs `sql/zella_admin_sessions.sql`, built, not applied). The change is saved
 even if signing the devices out fails: the page then shows a warning that their devices could not be signed out, no
@@ -501,13 +505,18 @@ device count, and a Sign out everywhere button that tries again. Anyone can sign
 their other devices, and that is recorded in the audit log as "Signed out other devices" (through `zella_revoke_my_other_sessions`; before that function is applied, Supabase Auth signs the other devices out without an audit entry). Adding an admin and changing an admin's
 role or access need an authenticator code entered in the last 5 minutes: Users & access asks for a new code and then
 makes the change (only a fresh code, no second owner's approval). Changing what a restricted role may do (Platform
-roles in Settings) gets the same check once that page's open changes have merged. An admin's own security changes in
-Your profile > Account security go through the server and are audited: adding an authenticator ("Admin
-added an authenticator app"), removing one ("Admin removed an authenticator app", with a new code, and never the last
-one) and changing the password (with a new code; the password itself is never recorded). Business owners and staff
-keep the same screens as before. Refused calls to the admin server (not an admin, two step sign in
+roles in Settings) gets the same check once that page's open changes have merged.
+
+An admin's own security changes in Your profile > Account security are audited. To add another authenticator,
+an admin first enters a fresh code from an existing authenticator. Removing one also requires a fresh code,
+and the last authenticator cannot be removed. Changing the password requires a fresh code; the password itself
+is never recorded. The first authenticator setup and business member accounts do not use the additional approval step.
+
+Refused calls to the admin server (not an admin, two step sign in
 missing, or a role without that permission) are recorded as "Refused admin request" with the address and browser, at
 most 5 times per person and reason in 10 minutes, and listed on Users & access for the last 24 hours.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### 9.1 One business's page (`/businesses/<id>`)
 
@@ -817,7 +826,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 | Audit log of every privileged action, append-only | Built |
 | Private fields (access codes, member IDs, children's details) kept apart and never read aloud | Built |
 | Files on records checked after upload; refused files deleted | Built |
-| Customer data export and erasure (consent and opt-out history is kept so opt-outs keep working; the retention basis is for counsel to confirm) | Built |
+| Customer data export and erasure (consent and opt-out history is kept so opt-outs keep working; the retention basis is for counsel to confirm) | Built. Erasure also scrubs the resolution notes on the customer's requests (`sql/zella_erase_customer_resolution_note.sql`, built, not applied). Erasures already completed before it is applied keep those notes: cleaning them needs a separate, owner-approved change |
 | Two-person approval for risky actions | Built |
 | Retention: recordings and transcripts 90 days, deleted automatically (owner, 18 Nov 2026; `sql/zella_privacy_retention.sql`, built, not applied: the daily job does nothing until the purge switch is on and the period is legally approved, and the copies at Vapi are queued for deletion, sent only once `vapi_deletion_live` is on), earlier proposal recordings 30 days, transcripts 90 days, message bodies 2 years, audit and security logs 7 years, cancelled business 30 days (D-27, pending legal review) | Partial: built, not deployed: each period stored separately (also replaced verification copies 30 days, owner identity files 90 days after verification, a cancelled business's documents 30 days), each "pending legal review" until a Zella Voice owner records otherwise; legal holds (security.manage places, only an owner releases); a dry run per kind lists what is past its period without deleting anything (Settings, Security and privacy > Data retention). The purge switch `retention_purge_enabled` is off and no job is scheduled. Purge runs (built, not deployed): security.manage asks for a run of exactly the rows the dry run lists (at most 1000), two different people approve it (one a Zella Voice owner), and one of them runs it with "PURGE <rows>" typed, only while the switch is on and the period is legally approved; recordings and message words are removed from their rows, transcripts are replaced by "Removed under the retention policy.", old audit rows are deleted, verification files are removed from storage and recorded; every step audited |
 | Public status page and uptime alerts | Built |
