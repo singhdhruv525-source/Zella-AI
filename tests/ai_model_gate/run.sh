@@ -84,6 +84,10 @@ R2=$(req "${U}1" voice_llm_model "'test-model-a'" "'Back to the old one'")
 [ "$(dec "${U}1" "$R2" true)" = "OWN_REQUEST" ] && ok "an owner can't approve their own request" || bad "own"
 ev voice_llm_model test-model-a true 8 0 > /dev/null; sleep 0.01; ev voice_llm_model test-model-a false 8 3 > /dev/null
 [ "$(dec "${U}2" "$R2" true)" = "NEEDS_PASSING_EVAL" ] && ok "the latest run counts: a newer failing run blocks it" || bad "latest run"
+# review 6182355085: a pass then a failure recorded in one transaction (one now()): the failure is the latest
+srv "begin; select public.zella_ai_model_eval_record('voice_llm_model', 'test-model-a', true, 8, 0); select public.zella_ai_model_eval_record('voice_llm_model', 'test-model-a', false, 8, 1); commit" > /dev/null
+[ "$(dec "${U}2" "$R2" true)" = "NEEDS_PASSING_EVAL" ] && [ "$(srv "select (r ->> 'eval_state') from jsonb_array_elements(public.zella_ai_model_overview('${U}1') -> 'requests') r where r ->> 'id' = '$R2'")" = "failed" ] \
+  && ok "a pass then a failure in one transaction: the failure is the latest (recording order), for the approval and the page" || bad "same transaction order"
 [ "$(dec "${U}2" "$R2" false "'Failing now'" "->> 'status'")" = "rejected" ] && [ "$(val voice_llm_model)" = "test-model-b" ] && ok "another owner rejects it; nothing changes" || bad "reject"
 R3=$(req "${U}3" voice_llm_model "'test-model-a'" "'Try again'")
 q "update public.ai_model_change_requests set expires_at = now() - interval '1 minute' where id = '$R3'" > /dev/null

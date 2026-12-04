@@ -14,9 +14,9 @@ declare
     "public.zella_ai_model_choice_add(uuid,text,text,text)": "dbcb8f4231e766cc61336068a8565e76",
     "public.zella_ai_model_eval_record(text,text,boolean,integer,integer,text)": "d73b835c2040761348a41dba888b683c",
     "public.zella_ai_model_request(uuid,text,text,text)": "8f682fddee67c6da34162f84946ae4c9",
-    "public.zella_ai_model_decide(uuid,uuid,boolean,text)": "3a129f0186c885b66ca074e8182ff1a9",
+    "public.zella_ai_model_decide(uuid,uuid,boolean,text)": "a9e5296218c65e32741ea9c76684b4fb",
     "public.zella_ai_model_cancel(uuid,uuid)": "dcb9fd71e2cd6824574ed012f04085ba",
-    "public.zella_ai_model_overview(uuid)": "fc11b518769aef14092b8df3d36502e2"
+    "public.zella_ai_model_overview(uuid)": "f98fd30b664c327880e96277a88ebede"
   }';
 begin
   if to_regclass('public.ai_model_change_requests') is not null then

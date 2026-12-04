@@ -138,8 +138,11 @@ v=$(srv "select (j ->> 'approver') || '/' || jsonb_array_length(j -> 'requests')
 q "insert into public.platform_admins (user_id, role, can_approve) values ('${U}7', 'read_only_admin', true)" > /dev/null
 [ "$(srv "select public.zella_access_requests('${U}7') ->> 'approver'")" = "true" ] && ok "an approver without security.view reads the list they decide" || bad "list approver"
 q "delete from public.platform_admins where user_id = '${U}7'" > /dev/null
-[ "$(srv "select (public.zella_access_requests('${U}4'))")" = "NOT_ALLOWED" ] || [ "$(q "select role from public.platform_admins where user_id = '${U}4'")" = "zella_owner" ] \
-  && ok "an admin who is neither an approver nor has security.view can't" || bad "list read only"
+# an active restricted admin with neither security.view nor approval rights (${U}4 was made an owner above, so a new one;
+# review 6182355085: exactly NOT_ALLOWED, no owner alternative)
+q "insert into public.platform_admins (user_id, role, can_approve) values ('${U}7', 'read_only_admin', false)" > /dev/null
+[ "$(srv "select (public.zella_access_requests('${U}7'))")" = "NOT_ALLOWED" ] && ok "an admin who is neither an approver nor has security.view can't" || bad "list read only"
+q "delete from public.platform_admins where user_id = '${U}7'" > /dev/null
 [ "$(srv "select public.zella_access_requests('${U}3') ->> 'approver'")" = "false" ] && ok "a support admin with security.view reads it, not as an approver" || bad "list support"
 # grants
 for fn in "zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)" "zella_access_request(uuid,text,uuid,text,text[],text)" "zella_access_decide(uuid,uuid,boolean,text)" "zella_access_requests(uuid)"; do
