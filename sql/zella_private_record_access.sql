@@ -1,5 +1,6 @@
--- Zella Voice: staff can't give anyone, themselves included, access to private record details (CodeRabbit Deep Scan,
--- high, CWE-863, PR #229; TEN-9, PRV-3, ARCHITECTURE §27 "Private record fields: staff A").
+-- Zella Voice: only owners, admins and managers assign records (owner decision D-91, 4 Dec 2026), and staff can't give
+-- anyone, themselves included, access to private record details (CodeRabbit Deep Scan, high, CWE-863, PR #229; TEN-9,
+-- PRV-3, ARCHITECTURE §27 "Private record fields: staff A" and "Records: assign or claim").
 -- Purpose:
 --   Private details are a record's sensitive values (crm_record_secrets) and its private files. A staff member reads
 --   them (zella_can_read_record_secrets, used by zella_record_secrets and zella_can_see_record_file) while the record
@@ -7,24 +8,28 @@
 --   and two days from now. Before this file, zella_save_record and zella_set_record_status let any staff member set
 --   those inputs: assign a record to themselves (or to another staff member), create or take a job that links to it,
 --   make their job undated or move its date, or reopen a closed job. Each one unlocked the gate code or private file.
---   Now a BEFORE INSERT OR UPDATE trigger on crm_records refuses, with PRIVATE_ACCESS_GRANT, any write by a signed-in
---   person below manager that gives an assignee access they did not already have:
+--   Now a BEFORE INSERT OR UPDATE trigger on crm_records refuses two kinds of write by a signed-in person below manager:
+--   1. ASSIGN_NOT_ALLOWED (D-91): any record, ordinary or private, created with an assignee, or any change of a
+--      record's assignee (assigning, claiming, reassigning, taking someone off). Staff still create unassigned records
+--      and work on, update and close what is assigned to them.
+--   2. PRIVATE_ACCESS_GRANT: a write that keeps the assignee but gives them access they did not already have:
 --   - "access" is computed by zella_record_private_grants(row): the record itself when it is assigned and not
 --     archived, and every record it links to while it is also open, each with its date (undated = always);
 --   - only records that can hold private details count: ones with a stored sensitive value or a private file that
 --     isn't removed or rejected, or of a type with a sensitive field (so a code added later can't reach a self-made
 --     assignment);
 --   - a write is allowed when every such grant it leaves was already there for the same assignee, with the same date
---     or an undated one. So staff still assign, edit and close ordinary work, edit their own assigned jobs (same date
---     and link), give a job a date, remove a link, unassign, close; and owners, admins, managers and server code
---     with no signed-in person (the service key) may grant access as before.
+--     or an undated one. So staff still edit their own assigned jobs (same date and link), give a job a date, remove
+--     a link and close.
+--   Owners, admins, managers and server code with no signed-in person (the service key) assign and grant as before.
 --   Unchanged: who reads private details (the read predicate), who writes sensitive values (managers and above), the
 --   AI receptionist (it never assigns), and existing assignments (kept as they are; see "Owner" below).
 -- Dependencies: production's zella_can_read_record_secrets(uuid) (definition md5 0dbfee636e333ffc00409e99bbd17038) and
 --   zella_can_see_record_file(crm_record_files) (md5 6599c0f4e24fa8c5cc51c3722a34ab25): this file was written for that
 --   read rule. Nothing is replaced, so nothing is archived.
--- Who can do what after it: owner, admin, manager: unchanged. Staff: refused only for a write that grants new access
---   to private details. Viewers and other businesses: refused before this file, unchanged. Server code: unchanged.
+-- Who can do what after it: owner, admin, manager: unchanged. Staff: no assigning or claiming of any record, and no
+--   write that grants new access to private details. Viewers and other businesses: refused before this file,
+--   unchanged. Server code: unchanged.
 -- Version guard (DB-3): both read functions must be production's, and the two new functions either absent or exactly
 --   this file's, else VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
 -- Verify: tests/private_record_access/run.sh. Rollback: sql/rollback/zella_private_record_access_rollback.sql (exact).
@@ -52,7 +57,7 @@ begin
   end loop;
   for f in select * from (values
       ('public.zella_record_private_grants(public.crm_records)', '5de2d409ea6c949fa955a8bc41b27d3a'),
-      ('public.zella_private_record_access_trg()', '2b7b27368d9e1f61b6f957c9c0e0a0c3')) t(sig, mine) loop
+      ('public.zella_private_record_access_trg()', '25ce17534d2d871ee6f8a024ae989304')) t(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
@@ -89,17 +94,21 @@ language sql stable security definer set search_path = public as $$
                      and exists (select 1 from jsonb_array_elements(coalesce(t.fields, '[]'::jsonb)) sf where coalesce((sf ->> 'sensitive')::boolean, false))));
 $$;
 
--- Refuses a write by a signed-in person below manager that gives an assignee private access they didn't have.
+-- Refuses a write by a signed-in person below manager that assigns a record (D-91) or gives an assignee private access
+-- they didn't have.
 create or replace function public.zella_private_record_access_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.assigned_to is null or new.archived_at is not null then return new; end if;   -- grants nothing
+  if tg_op = 'INSERT' and new.assigned_to is null then return new; end if;   -- unassigned: assigns and grants nothing
   if tg_op = 'UPDATE' and (new.business_id, new.type_key, new.assigned_to, new.closed_at, new.due_at, new.data)
       is not distinct from (old.business_id, old.type_key, old.assigned_to, old.closed_at, old.due_at, old.data) then
-    return new;   -- the inputs of access did not change
+    return new;   -- neither the assignee nor the inputs of access changed
   end if;
   if auth.uid() is null then return new; end if;   -- server code (service key, jobs): trusted as for every server write
   if public.zella_has_role(new.business_id, array['owner', 'admin', 'manager']) then return new; end if;
+  -- only owners, admins and managers assign records, ordinary or private (D-91)
+  if tg_op = 'INSERT' or new.assigned_to is distinct from old.assigned_to then raise exception 'ASSIGN_NOT_ALLOWED'; end if;
+  if new.assigned_to is null or new.archived_at is not null then return new; end if;   -- grants nothing
   if exists (
     select 1 from public.zella_record_private_grants(new) g
      where not (tg_op = 'UPDATE' and old.assigned_to = new.assigned_to and old.business_id = new.business_id and old.archived_at is null

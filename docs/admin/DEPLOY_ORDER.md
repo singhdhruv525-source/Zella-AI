@@ -217,9 +217,10 @@ needs the owner's approval (`NN-4`):
 ## Private record access (CodeRabbit Deep Scan, high; branch `claude/private-record-assignment`, replaces #229)
 
 One migration, its own approval (`NN-4`): `sql/zella_private_record_access.sql`. It needs nothing else. From the moment
-it is applied, staff can't assign records that hold private details, or create, take, re-date or reopen jobs that link
-to them; owners, admins and managers do. The web app's words for the refusal (`PRIVATE_ACCESS_GRANT`) ship with it but
-are not needed for it to work (without them, the screen shows a general error and nothing is saved).
+it is applied, staff can't assign, claim, reassign or unassign any record (owner decision D-91), or re-date, re-link or
+reopen work that gives access to private details; owners, admins and managers do. Deploy the web app with it or right
+after: until then a staff member who opens a record still sees the Assigned to picker, and a save that changes it is
+refused with a general error (nothing is saved). The new web app shows staff the assignee as text and says why.
 
 1. Read only, before applying: how many records with private details are assigned to staff now (each may be an
    assignment a staff member gave themselves). It returns one count and changes nothing:

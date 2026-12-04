@@ -1,9 +1,11 @@
--- Staff can't give anyone (themselves included) access to private record details (sql/zella_private_record_access.sql;
--- TEN-9, PRV-3, the §27 row "Private record fields: staff A"). Private details are a record's sensitive values
--- (crm_record_secrets) and private files. Assigned staff read them through zella_record_secrets and the file list,
--- either because the record is assigned to them or because an open record assigned to them links to it. Only an
--- owner, admin or manager (or server code with no signed-in person) may create or widen that access. Everything that
--- grants nothing stays open to staff. Run on an isolated database only.
+-- Only owners, admins and managers assign records, and staff can't give anyone access to private record details
+-- (sql/zella_private_record_access.sql; owner decision D-91, 4 Dec 2026; TEN-9, PRV-3, ARCHITECTURE §27).
+-- 1. Staff never assign or claim a record, ordinary or private: no assignee on a record they create, no change of
+--    assignee on any record (ASSIGN_NOT_ALLOWED). They still work on, update and close what is assigned to them.
+-- 2. Private details are a record's sensitive values (crm_record_secrets) and private files. Assigned staff read them
+--    while the record is assigned to them or while an open record assigned to them links to it. Staff can't widen that
+--    access by changing a link, a due date or reopening work (PRIVATE_ACCESS_GRANT).
+-- Owners, admins, managers and server code (no signed-in person) may do both. Run on an isolated database only.
 \set ON_ERROR_STOP on
 begin;
 insert into public.industries (id, name, slug) values ('c7a00000-0000-0000-0000-000000000001', 'Plumbing PA', 'plumbing-pa') on conflict do nothing;
@@ -38,23 +40,26 @@ insert into public.crm_records (id, business_id, type_key, title, status) values
  ('c7a00000-0000-0000-0000-0000000000e1', 'c7a00000-0000-0000-0000-0000000000a1', 'units', 'Boiler', 'open'),
  ('c7a00000-0000-0000-0000-0000000000e2', 'c7a00000-0000-0000-0000-0000000000a1', 'units', 'Spare boiler', 'open'),
  ('c7a00000-0000-0000-0000-0000000000e3', 'c7a00000-0000-0000-0000-0000000000a1', 'tasks', 'Order parts', 'open');
+-- an ordinary task the manager gave tech1
+insert into public.crm_records (id, business_id, type_key, title, status, assigned_to) values
+ ('c7a00000-0000-0000-0000-0000000000e4', 'c7a00000-0000-0000-0000-0000000000a1', 'tasks', 'Sweep the van', 'open', 'c7a00000-0000-0000-0000-00000000000c');
 insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, private, status) values
  ('c7a00000-0000-0000-0000-0000000000a1', 'c7a00000-0000-0000-0000-0000000000e1', 'c7a00000-0000-0000-0000-0000000000a1/c7a00000-0000-0000-0000-0000000000e1/x.jpg',
   'alarm-code.jpg', 'image/jpeg', 100, 'photo', true, 'ready');
 create temp table ids (k text primary key, id uuid) on commit drop;
 grant all on ids to authenticated, service_role;
 
--- pg_temp.refused(sql): the statement must fail with exactly PRIVATE_ACCESS_GRANT
-create function pg_temp.refused(p_sql text, p_what text) returns void language plpgsql as $$
+-- pg_temp.refused(sql, what, code): the statement must fail with exactly that code
+create function pg_temp.refused(p_sql text, p_what text, p_code text default 'PRIVATE_ACCESS_GRANT') returns void language plpgsql as $$
 begin
   begin execute p_sql;
   exception when others then
-    if sqlerrm = 'PRIVATE_ACCESS_GRANT' then return; end if;
-    raise exception '%: expected PRIVATE_ACCESS_GRANT, got %', p_what, sqlerrm;
+    if sqlerrm = p_code then return; end if;
+    raise exception '%: expected %, got %', p_what, p_code, sqlerrm;
   end;
   raise exception 'staff did it: %', p_what;
 end $$;
-grant execute on function pg_temp.refused(text, text) to authenticated, service_role;
+grant execute on function pg_temp.refused(text, text, text) to authenticated, service_role;
 create function pg_temp.as_user(p uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated', 'aal', 'aal1')::text, true) $$;
 grant execute on function pg_temp.as_user(uuid) to authenticated, service_role;
@@ -90,15 +95,15 @@ declare
 begin
   assert not (public.zella_record_secrets(p) ->> 'allowed')::boolean, 'before: tech2 can''t read the code';
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'properties', %L, '1 Main St', null, null, %L, null, '{"address":"1 Main St"}')$q$, b, p, me),
-    'assign the property to themselves');
+    'assign the property to themselves', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'properties', %L, '1 Main St', null, null, %L, null, '{"address":"1 Main St"}')$q$, b, p, tech1),
-    'assign the property to another staff member');
+    'assign the property to another staff member', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', null, 'Look around', null, null, %L, null, %L)$q$, b, me, jsonb_build_object('property', p)),
-    'create a job for themselves at the property');
+    'create a job for themselves at the property', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Unassigned', null, null, %L, null, %L)$q$, b, o, me, jsonb_build_object('property', p)),
-    'take the unassigned job at the property');
+    'take the unassigned job at the property', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Leak', null, null, %L, %L, %L)$q$, b, j, me,
-      (select due_at from public.crm_records where id = j), jsonb_build_object('property', p)), 'take tech1''s job');
+      (select due_at from public.crm_records where id = j), jsonb_build_object('property', p)), 'take tech1''s job', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, null, %L)$q$, b, f, me, jsonb_build_object('property', p)),
     'make their own job in ten days undated (always open)');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, %L, %L)$q$, b, f, me, now(), jsonb_build_object('property', p)),
@@ -108,9 +113,9 @@ begin
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, %L, %L)$q$, b, f, me, due_f,
       jsonb_build_object('property', p, 'unit', unit)), 'link their own job to a unit with a private file');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'units', %L, 'Boiler', null, null, %L, null, '{}')$q$, b, unit, me),
-    'assign the unit with a private file to themselves');
+    'assign the unit with a private file to themselves', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'properties', null, '3 Main St', null, null, %L, null, '{"address":"3 Main St"}')$q$, b, me),
-    'create a property (a type with a private field) assigned to themselves');
+    'create a property (a type with a private field) assigned to themselves', 'ASSIGN_NOT_ALLOWED');
   assert not (public.zella_record_secrets(p) ->> 'allowed')::boolean, 'after: tech2 still can''t read the code';
   assert not exists (select 1 from public.crm_record_files where record_id = unit), 'after: tech2 still can''t see the private file';
   assert (select assigned_to from public.crm_records where id = j) = tech1 and (select assigned_to from public.crm_records where id = o) is null
@@ -122,21 +127,39 @@ begin
   exception when others then if sqlerrm not like 'NOT_ALLOWED%' then raise; end if; end;
 end $$;
 
--- ---- what staff still do: everything that gives nobody new access
+-- ---- ordinary records (nothing private): staff still can't assign or claim them (D-91)
+do $$
+declare
+  b uuid := 'c7a00000-0000-0000-0000-0000000000a1'; me uuid := 'c7a00000-0000-0000-0000-00000000000d';
+  tech1 uuid := 'c7a00000-0000-0000-0000-00000000000c';
+  t uuid := 'c7a00000-0000-0000-0000-0000000000e3'; t1 uuid := 'c7a00000-0000-0000-0000-0000000000e4';
+begin
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', %L, 'Order parts', null, null, %L, null, '{}')$q$, b, t, me),
+    'claim the unassigned ordinary task', 'ASSIGN_NOT_ALLOWED');
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', %L, 'Order parts', null, null, %L, null, '{}')$q$, b, t, tech1),
+    'assign the ordinary task to another person', 'ASSIGN_NOT_ALLOWED');
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', null, 'Buy tape', null, null, %L, null, '{}')$q$, b, me),
+    'create an ordinary task assigned to themselves', 'ASSIGN_NOT_ALLOWED');
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'units', %L, 'Spare boiler', null, null, %L, null, '{}')$q$, b,
+    'c7a00000-0000-0000-0000-0000000000e2', me), 'claim a unit with nothing private', 'ASSIGN_NOT_ALLOWED');
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', %L, 'Sweep the van', null, null, %L, null, '{}')$q$, b, t1, me),
+    'take tech1''s ordinary task', 'ASSIGN_NOT_ALLOWED');
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', %L, 'Sweep the van', null, null, null, null, '{}')$q$, b, t1),
+    'take tech1 off their ordinary task', 'ASSIGN_NOT_ALLOWED');
+  assert (select assigned_to from public.crm_records where id = t) is null and (select assigned_to from public.crm_records where id = t1) = tech1,
+    'no ordinary record was assigned or unassigned by staff';
+end $$;
+
+-- ---- what staff still do: create unassigned work, edit their own assigned work, add notes
 do $$
 declare
   b uuid := 'c7a00000-0000-0000-0000-0000000000a1'; me uuid := 'c7a00000-0000-0000-0000-00000000000d';
   p uuid := (select id from ids where k = 'prop'); f uuid := (select id from ids where k = 'future');
   due_f timestamptz := (select due_at from public.crm_records where id = (select id from ids where k = 'future'));
 begin
-  -- an ordinary record (nothing private, nothing linked): assign it to themselves and to someone else
-  perform public.zella_save_record(b, 'tasks', 'c7a00000-0000-0000-0000-0000000000e3', 'Order parts', null, null, me, null, '{}');
-  perform public.zella_save_record(b, 'tasks', 'c7a00000-0000-0000-0000-0000000000e3', 'Order parts', null, null, 'c7a00000-0000-0000-0000-00000000000c', null, '{}');
-  -- a unit with nothing private
-  perform public.zella_save_record(b, 'units', 'c7a00000-0000-0000-0000-0000000000e2', 'Spare boiler', null, null, me, null, '{}');
-  -- a job at the property for nobody, and a job for themselves at the unit with nothing private
+  perform public.zella_save_record(b, 'tasks', null, 'Buy tape', null, null, null, null, '{}');
+  perform public.zella_save_record(b, 'tasks', 'c7a00000-0000-0000-0000-0000000000e3', 'Order more parts', null, null, null, null, '{}');
   perform public.zella_save_record(b, 'jobs', null, 'Quote', null, null, null, null, jsonb_build_object('property', p));
-  perform public.zella_save_record(b, 'jobs', null, 'Check spare', null, null, me, null, jsonb_build_object('unit', 'c7a00000-0000-0000-0000-0000000000e2'));
   -- their own job: edit the title and notes (same date and link), add a note
   perform public.zella_save_record(b, 'jobs', f, 'Annual service', null, null, me, due_f, jsonb_build_object('property', p, 'notes', 'Bring filters'));
   assert public.zella_add_record_note(f, 'Called ahead');
@@ -144,7 +167,8 @@ begin
   perform public.zella_save_record(b, 'properties', p, '1 Main Street', null, null, null, null, '{"address":"1 Main Street"}');
 end $$;
 
--- ---- tech1 works the job the manager gave them: reads the code, edits, closes, can't reopen; removing access is fine
+-- ---- tech1 works what the manager gave them: an ordinary task (edit, close) and a job (reads the code, edits, closes,
+-- can't reopen)
 select pg_temp.as_user('c7a00000-0000-0000-0000-00000000000c');
 do $$
 declare
@@ -152,6 +176,8 @@ declare
   p uuid := (select id from ids where k = 'prop'); j uuid := (select id from ids where k = 'job');
   due_j timestamptz := (select due_at from public.crm_records where id = (select id from ids where k = 'job'));
 begin
+  perform public.zella_save_record(b, 'tasks', 'c7a00000-0000-0000-0000-0000000000e4', 'Sweep and wash the van', null, null, me, null, '{}');
+  assert public.zella_set_record_status('c7a00000-0000-0000-0000-0000000000e4', 'done'), 'staff close their own ordinary task';
   assert (public.zella_record_secrets(p) #>> '{values,access}') = 'Gate 4321', 'tech1 reads the code for today''s job';
   perform public.zella_save_record(b, 'jobs', j, 'Leak under sink', null, null, me, due_j, jsonb_build_object('property', p));
   -- an hour earlier or later is still a new window: only a manager moves it
@@ -183,13 +209,20 @@ declare o uuid := (select id from ids where k = 'open'); p uuid := (select id fr
 begin
   assert (public.zella_record_secrets(p) #>> '{values,access}') = 'Gate 4321', 'tech2 reads the code once an admin gave them the job';
   assert (select count(*) from public.crm_record_files where record_id = 'c7a00000-0000-0000-0000-0000000000e1') = 1, 'tech2 sees the private file once the manager assigned them';
-  -- narrowing their own access: give it a date, unlink it, unassign, close
+  -- narrowing their own access: give it a date, unlink it (still theirs); taking themselves off is the manager's
   perform public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'jobs', o, 'Unassigned', null, null,
     'c7a00000-0000-0000-0000-00000000000d', now() + interval '20 days', jsonb_build_object('property', p));
   assert not (public.zella_record_secrets(p) ->> 'allowed')::boolean, 'a date 20 days out ends today''s access';
   perform public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'jobs', o, 'Unassigned', null, null,
     'c7a00000-0000-0000-0000-00000000000d', null, '{}');
-  perform public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'units', 'c7a00000-0000-0000-0000-0000000000e1', 'Boiler', null, null, null, null, '{}');
+  perform pg_temp.refused($q$select public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'units', 'c7a00000-0000-0000-0000-0000000000e1', 'Boiler', null, null, null, null, '{}')$q$,
+    'take themselves off the unit', 'ASSIGN_NOT_ALLOWED');
+end $$;
+select pg_temp.as_user('c7a00000-0000-0000-0000-00000000000b');
+do $$ begin
+  -- a manager assigns an ordinary task
+  perform public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'tasks', 'c7a00000-0000-0000-0000-0000000000e3', 'Order more parts', null, null,
+    'c7a00000-0000-0000-0000-00000000000c', null, '{}');
 end $$;
 select pg_temp.as_user('c7a00000-0000-0000-0000-00000000000a');
 do $$ begin
@@ -210,13 +243,17 @@ do $$ begin
   begin perform public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'tasks', 'c7a00000-0000-0000-0000-0000000000e3', 'x', null, null, null, null, '{}');
     raise exception 'viewer wrote';
   exception when others then if sqlerrm not like 'NOT_ALLOWED%' then raise; end if; end;
+  begin perform public.zella_save_record('c7a00000-0000-0000-0000-0000000000a1', 'tasks', 'c7a00000-0000-0000-0000-0000000000e3', 'Order more parts', null, null,
+      'c7a00000-0000-0000-0000-00000000000e', null, '{}');
+    raise exception 'viewer assigned a record';
+  exception when others then if sqlerrm not like 'NOT_ALLOWED%' then raise; end if; end;
 end $$;
 
 reset role;
 do $$ begin
   assert (select assigned_to from public.crm_records where id = (select id from ids where k = 'prop')) = 'c7a00000-0000-0000-0000-00000000000c', 'the owner assigned the property';
   assert (select assigned_to from public.crm_records where id = (select id from ids where k = 'prop2')) = 'c7a00000-0000-0000-0000-00000000000d', 'server code assigned';
-  assert (select assigned_to from public.crm_records where id = 'c7a00000-0000-0000-0000-0000000000e3') = 'c7a00000-0000-0000-0000-00000000000c', 'staff assigned the ordinary task';
+  assert (select assigned_to from public.crm_records where id = 'c7a00000-0000-0000-0000-0000000000e3') = 'c7a00000-0000-0000-0000-00000000000c', 'the manager assigned the ordinary task';
 end $$;
-select 'PASS staff can''t give anyone access to private record details (11 ways refused, 2 reopen paths, a new time); owner, admin, manager and server code can; ordinary work, closing and narrowing stay open to staff';
+select 'PASS only owners, admins, managers and server code assign records: staff refused 14 ways to assign, claim or unassign (ordinary and private), and 5 ways plus 2 reopen paths to widen private access; staff still create unassigned work and edit and close their own; viewers and other businesses refused';
 rollback;

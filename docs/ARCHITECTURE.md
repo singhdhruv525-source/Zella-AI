@@ -3581,7 +3581,8 @@ The database enforces every cell; the UI only reflects it.
 | Customers: export | ✓ | ✓ | — | — | — |
 | Customers: delete | ✓ | — | — | — | — |
 | Private record fields (access codes, member IDs) | ✓ | ✓ | ✓ | A | — |
-| Records with private details: assign, link work, set its date, reopen it (built, not applied: `sql/zella_private_record_access.sql`) | ✓ | ✓ | ✓ | — (close, unlink, unassign only) | — |
+| Industry records: assign, claim, reassign or unassign, any record (owner decision D-91, 4 Dec 2026; built, not applied: `sql/zella_private_record_access.sql`) | ✓ | ✓ | ✓ | — (work on, update and close what is assigned to them) | — |
+| Records with private details: change linked work, its date, or reopen it (same file) | ✓ | ✓ | ✓ | — (close, unlink, give a date only) | — |
 | Appointments: book, move, cancel | ✓ | ✓ | ✓ | ✓ | — |
 | Check-in and attendance | ✓ | ✓ | ✓ | ✓ | — |
 | Waitlist: manage | ✓ | ✓ | ✓ | ✓ | — |

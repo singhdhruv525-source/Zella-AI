@@ -17,7 +17,7 @@ declare f record;
 begin
   for f in select * from (values
       ('public.zella_record_private_grants(public.crm_records)', '5de2d409ea6c949fa955a8bc41b27d3a'),
-      ('public.zella_private_record_access_trg()', '2b7b27368d9e1f61b6f957c9c0e0a0c3')) t(sig, mine) loop
+      ('public.zella_private_record_access_trg()', '25ce17534d2d871ee6f8a024ae989304')) t(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: % has changed since zella_private_record_access', f.sig;
     end if;

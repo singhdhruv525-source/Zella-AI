@@ -23,3 +23,23 @@ test("an unchanged due date is sent back exactly as stored", () => {
   assert.match(records, /const shownDue = toInputDateTime\(record\?\.due_at, tz\);/);
   assert.match(records, /p_due_at: due === shownDue \? record\?\.due_at \?\? null :/);
 });
+
+// Owner decision D-91: only owners, admins and managers assign records. Staff see who has a record, never a picker.
+test("staff see the assignee as text; only owners, admins and managers get the picker (UX-3: the server refuses too)", () => {
+  assert.match(sql, /raise exception 'ASSIGN_NOT_ALLOWED'/);
+  assert.match(records, /const canAssign = \["owner", "admin", "manager"\]\.includes\(workspace\.role\);/);
+  const start = records.indexOf("{canAssign ? (");
+  const picker = records.slice(start, records.indexOf('<Field label="Due">'));
+  assert.ok(start > 0, "the picker is shown only when canAssign");
+  assert.match(picker, /<select value=\{assignee\}/, "owners, admins and managers get the picker");
+  assert.match(picker, /<Field label="Assigned to" bare hint=/, "staff get plain text, not a form control");
+  assert.match(picker, /<Assignee id=\{record\?\.assigned_to\} nameOf=\{roster\.nameOf\} \/>/);
+  // staff can't change it, so a save sends the stored assignee back
+  assert.match(records, /p_assigned_to: canAssign \? assignee \|\| null : record\?\.assigned_to \?\? null,/);
+});
+
+test("the assignment refusal has its own words", () => {
+  const at = shared.indexOf('"ASSIGN_NOT_ALLOWED"');
+  assert.ok(at > 0 && at < shared.indexOf("const code = Object.keys(CODE_MESSAGES)"), "matched before the generic codes");
+  assert.match(shared, /Only an owner, admin or manager can assign work\./);
+});

@@ -29,7 +29,7 @@ drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef(
 saved() { "${P[@]}" -c "select pg_get_functiondef($1)"; }
 
 if "${P[@]}" -f "$T" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
-pass "the test fails without the migration (staff give themselves access to a gate code)"
+pass "the test fails without the migration (staff assign records and reach a gate code)"
 before=$(fp); before_objs=$(objs)
 "${P[@]}" -f "$F" > /dev/null; after_objs=$(objs); "${P[@]}" -f "$F" > /dev/null
 [ "$(objs)" = "$after_objs" ] && [ "$after_objs" != "$before_objs" ] || { echo "FAIL the first apply changed nothing or a second apply changed something"; exit 1; }
