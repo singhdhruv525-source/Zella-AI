@@ -465,8 +465,6 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 **Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
 
-**One tool policy, emergencies always on (owner, 4 Dec 2026; replaces CodeRabbit PR #228):** the legacy voice actions use the Brain's tool check (`zella_tool_refusal`, one implementation); emergency reporting can never be disabled by a business (AI-4): `report_emergency` is always allowed, and the CRM setting "Treat emergencies as urgent" is gone (emergencies are always urgent). Built in `sql/zella_tool_policy_shared.sql` (built, not applied); it changes the live receptionist, so the evaluation set runs before it is applied (AI-15).
-
 **Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
 
 **Who may change a business's plan (CodeRabbit security finding on PR #158, 30 Nov 2026, minor; owner: track it in
@@ -532,6 +530,7 @@ most often needed:
   the rollback removes the function that retries and confirms that work, so a pending routing or language update is
   then reconciled by hand), deploy the previous `owner-provision-business`, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
+- **One tool policy, emergencies always on (owner, 4 Dec 2026; replaces CodeRabbit PR #228):** the legacy voice actions use the Brain's tool check (`zella_tool_refusal`, one implementation); emergency reporting can never be disabled by a business (AI-4): `report_emergency` is always allowed, and the CRM setting "Treat emergencies as urgent" is gone (emergencies are always urgent). Built in `sql/zella_tool_policy_shared.sql` (built, not applied); it changes the live receptionist, so the evaluation set runs before it is applied (AI-15).
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
