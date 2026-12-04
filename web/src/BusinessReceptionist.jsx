@@ -78,6 +78,12 @@ function Editor({ agent, base, onSaved }) {
     try {
       // asked again right before saving: a screen opened before the migration never writes the setting it no longer uses
       const policyNow = await recheckEmergencyPolicy();
+      // the owner changed the emergency switch but the server couldn't say whether it still uses it: save nothing rather
+      // than drop the change quietly (UX-1); "always" keeps the stored value as before
+      if (policyNow !== "setting" && policyNow !== "always" && form.emergency_enabled !== (rules.emergency_enabled !== false)) {
+        setProblem("Couldn't check how emergencies are handled, so nothing was saved. Try again.");
+        return;
+      }
       const config = {
         ...base,
         system_prompt: form.system_prompt.trim(), personality: form.personality.trim() || null, tone: form.tone.trim() || null,

@@ -111,6 +111,37 @@ begin
   r := public.zella_ai_voice('zt-call-f1', 'f2000000-0000-0000-0000-00000000000f', 'emergency', '{"phone": "+15555550107", "caller_number": "+15555550107", "summary": "Flooding"}');
   assert r ->> 'status' = 'transfer' and r ->> 'transfer_number' = '+15555550192', 'F''s emergency was not transferred: ' || r::text;
 
+  -- owner decision (#235 item 6): a switched off transfer still marks the call for a person and queues one callback on
+  -- EVERY phone path, the Brain's too, and the Brain path stays idempotent (a repeat makes no second callback)
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-b1', '+15555550121');
+  r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-1');
+  assert r ->> 'status' = 'no_one_available' and not (r ? 'transfer_number'), 'Brain: a switched off transfer was only refused: ' || r::text;
+  assert exists (select 1 from public.calls where external_call_id = 'zt-call-b1' and needs_human and transfer_status = 'no_one_available'), 'Brain: the call was not marked for a person';
+  r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-1');
+  r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-2');
+  assert (select count(*) from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
+            and reason = 'needs_human' and priority in ('high', 'urgent')) = 1, 'Brain: not exactly one callback';
+  -- the base path's own checks still come first: "use the emergency action" for a claimed emergency (no callback) ...
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-b2', '+15555550122');
+  r := public.zella_ai_tool('zt-call-b2', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "emergency"}', 'zt-b2-1');
+  assert r ->> 'status' = 'use_emergency', 'Brain: a claimed emergency took the callback fallback: ' || r::text;
+  r := public.zella_ai_voice('zt-call-b2', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"reason": "emergency", "phone": "+15555550122"}');
+  assert r ->> 'status' = 'use_emergency', 'legacy: a claimed emergency took the callback fallback: ' || r::text;
+  assert not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550122')), 'a claimed emergency queued a callback';
+  -- ... and a reason the business didn't tick is declined, with no staff work
+  update public.ai_agent_configs set escalation_rules = escalation_rules || '{"triggers": ["upset_customer"]}' where agent_id = 'f3000000-0000-0000-0000-00000000000a';
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-b3', '+15555550123');
+  r := public.zella_ai_voice('zt-call-b3', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"reason": "customer_requests_human", "phone": "+15555550123"}');
+  assert r ->> 'status' = 'not_for_this', 'legacy: an unticked reason took the callback fallback: ' || r::text;
+  r := public.zella_ai_tool('zt-call-b3', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b3-1');
+  assert r ->> 'status' = 'not_for_this', 'Brain: an unticked reason took the callback fallback: ' || r::text;
+  assert not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550123')), 'an unticked reason queued a callback';
+  assert not exists (select 1 from public.calls where external_call_id = 'zt-call-b3' and needs_human), 'an unticked reason marked the call';
+  update public.ai_agent_configs set escalation_rules = escalation_rules - 'triggers' where agent_id = 'f3000000-0000-0000-0000-00000000000a';
+
   -- B's message goes through
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000b', 'message', '{"phone": "+15555550101", "message": "Call me"}');
   assert coalesce(r ->> 'status', '') <> 'not_available', 'B refused: ' || r::text;
