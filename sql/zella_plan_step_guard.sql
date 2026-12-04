@@ -35,6 +35,9 @@
 --        sql/zella_locations.sql is applied), set by the server only (a caller's business_actuals is ignored;
 --        zella_plan_evaluate takes an optional business_id). The size and the actuals are kept with the request's
 --        values, so the audit record, the approvers' list and custom_request show them.
+--      - "Why Custom": a Custom request must carry custom_reason, text of 5 to 1,000 characters once trimmed (INVALID_PLAN
+--        with custom_reason in errors otherwise); kept with the request's values (audit, approvers' list, custom_request).
+--        Ready plans ignore it.
 --      - A Custom plan can have a plan-fee discount, approved like every discount (owner, 4 Dec 2026; nothing refuses it).
 --      - Who approves Custom prices, discounts and trials: one rule, zella_can_approve (a Zella Voice owner, or the
 --        admin the owner granted approvals.decide). sql/zella_platform_approvers.sql (the partner) is built, not
@@ -72,7 +75,7 @@ do $$
 declare s text;
   -- [the version this file was written against, this file's version]
   changed constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "c5e530efda56ea86b825fa93250e55dc"],
+    "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "89dbe2d1ec13bfe71014b4d5dff34172"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "95a74d5aea6bc9c0e36a511cd0388fed"],
     "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "2b19b32b348f84565d7883e55ba891a0"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "378c528d1449a58dc6e4b9249d712835"],
@@ -162,6 +165,12 @@ $o$, $n$  -- zella_plan_step_guard (owner, 4 Dec 2026): a Custom request states 
         v := v || jsonb_build_object(k, (p_values ->> k)::bigint);
       end if;
     end loop;
+    -- "Why Custom" (owner, 4 Dec 2026): required text, 5 to 1,000 characters once trimmed
+    if coalesce(jsonb_typeof(p_values -> 'custom_reason'), '') <> 'string' or length(btrim(p_values ->> 'custom_reason')) not between 5 and 1000 then
+      e := e || 'custom_reason'::text;
+    else
+      v := v || jsonb_build_object('custom_reason', btrim(p_values ->> 'custom_reason'));
+    end if;
     -- what the business has today, only as the server set it (callers strip anything else)
     if jsonb_typeof(p_values -> 'business_actuals') = 'object' then
       v := v || jsonb_build_object('business_actuals', jsonb_build_object(
@@ -320,7 +329,7 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee7
 do $$
 declare s text;
   made constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": "c5e530efda56ea86b825fa93250e55dc",
+    "public.zella_plan_evaluate_internal(jsonb)": "89dbe2d1ec13bfe71014b4d5dff34172",
     "public.zella_plan_evaluate(jsonb)": "95a74d5aea6bc9c0e36a511cd0388fed",
     "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "2b19b32b348f84565d7883e55ba891a0",
     "public.zella_admin_plan_get(uuid)": "378c528d1449a58dc6e4b9249d712835",

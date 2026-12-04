@@ -108,9 +108,9 @@ CORE='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enab
 NOVA='{"tier":"nova","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
 # Custom: a business of 12 users and 5 locations (meets the minimum); SMALL: 3 users, 1 location, 500 minutes a month
 # (below it); BYMIN: 3,000 minutes a month expected (meets it). The minimum is the business's size, not the allowances.
-CUST='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":300000,"setup_fee_cents":199900,"minutes":5000,"texts":4000,"emails":10000,"team_seats":12,"phone_numbers":2,"locations":5,"business_users":12,"business_locations":5,"business_minutes_per_month":5000}'
-SMALL='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":500,"texts":1000,"emails":2000,"team_seats":3,"phone_numbers":1,"locations":1,"business_users":3,"business_locations":1,"business_minutes_per_month":500}'
-BYMIN='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":1000,"texts":1000,"emails":2000,"team_seats":2,"phone_numbers":1,"locations":1,"business_users":2,"business_locations":1,"business_minutes_per_month":3000}'
+CUST='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":300000,"setup_fee_cents":199900,"minutes":5000,"texts":4000,"emails":10000,"team_seats":12,"phone_numbers":2,"locations":5,"business_users":12,"business_locations":5,"business_minutes_per_month":5000,"custom_reason":"Fake: a chain of five clinics"}'
+SMALL='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":500,"texts":1000,"emails":2000,"team_seats":3,"phone_numbers":1,"locations":1,"business_users":3,"business_locations":1,"business_minutes_per_month":500,"custom_reason":"Fake: needs a bespoke contract"}'
+BYMIN='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":1000,"texts":1000,"emails":2000,"team_seats":2,"phone_numbers":1,"locations":1,"business_users":2,"business_locations":1,"business_minutes_per_month":3000,"custom_reason":"Fake: very busy phones"}'
 NOACK='{}'
 COSTKEYS='monthly_cost_cents|margin_percent|target_margin_percent|margin_after_discount|costs_not_configured|below_target_margin|overage_below_cost'
 
@@ -215,6 +215,15 @@ done
 for bad_v in '.business_users = 0' '.business_users = 100001' '.business_locations = 0' '.business_locations = 10001' '.business_minutes_per_month = -1' '.business_minutes_per_month = 10000001' '.business_users = 2.5' '.business_users = "12"'; do
   [ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CUST" | jq -c "$bad_v")') ->> 'ok'")" = false ] || bad "accepted $bad_v"
 done
+# "Why Custom": required, 5 to 1,000 characters
+[ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CUST" | jq -c 'del(.custom_reason)')') -> 'errors'" | jq -r 'index("custom_reason") != null')" = true ] \
+  && [ "$(as 3 "select public.zella_admin_plan_save('$BB', '$(echo "$CUST" | jq -c 'del(.custom_reason)')', '{}', 'key-why-00001')")" = INVALID_PLAN ] && ok "Custom without a reason: INVALID_PLAN, custom_reason in errors" || bad "custom_reason required"
+for bad_v in '.custom_reason = "  abc  "' '.custom_reason = 12345' ".custom_reason = \"$(printf 'x%.0s' $(seq 1 1001))\""; do
+  [ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CUST" | jq -c "$bad_v")') -> 'errors'" | jq -r 'index("custom_reason") != null')" = true ] || bad "accepted $bad_v"
+done
+[ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CUST" | jq -c ".custom_reason = \"$(printf 'x%.0s' $(seq 1 1000))\"")') ->> 'ok'")" = true ] && ok "a reason of 1,000 characters is accepted; under 5 (trimmed), over 1,000 or not text is an error" || bad "1000 chars refused"
+[ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CORE" | jq -c '.custom_reason = "x"')') ->> 'ok'")" = true ] && [ "$(as 3 "select ((public.zella_plan_evaluate('$(echo "$CORE" | jq -c '.custom_reason = "Fake reason"')') -> 'values') ? 'custom_reason')::text")" = false ] \
+  && ok "ready plans ignore custom_reason" || bad "ready plan custom_reason"
 ok "sizes outside 1 to 100,000 users, 1 to 10,000 locations, 0 to 10,000,000 minutes, or not whole numbers, are errors"
 [ "$(as 3 "select public.zella_plan_evaluate('$(echo "$SMALL" | jq -c '.business_actuals = {"users": 50, "locations": 50}')') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "a business_actuals sent by the caller is ignored" || bad "caller actuals trusted"
 # what the business really has today counts when it is more than stated: 10 active members, stated 2
@@ -237,6 +246,11 @@ RB_ID=$(echo "$SR" | jq -r .request_id)
 [ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' -> 'values'" | jq -c '[.business_users, .business_locations, .business_minutes_per_month]')" = "[3,1,500]" ] && ok "the read returns the stated business size with the request" || bad "size in read"
 [ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -c --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail | [.business_users, .business_locations, .business_minutes_per_month, .business_actuals.users]')" = "[3,1,500,0]" ] && ok "the approver sees the stated size and the real one" || bad "size for approver"
 [ "$(q "select new_data -> 'values' ->> 'business_minutes_per_month' from audit_logs where action = 'billing.custom_plan_requested' and entity_id = '$RB_ID'")" = 500 ] && ok "the size is in the audit record" || bad "size in audit"
+[ "$(q "select plan_values ->> 'custom_reason' from custom_plan_requests where id = '$RB_ID'")" = "Fake: needs a bespoke contract" ] \
+  && [ "$(q "select new_data -> 'values' ->> 'custom_reason' from audit_logs where action = 'billing.custom_plan_requested' and entity_id = '$RB_ID'")" = "Fake: needs a bespoke contract" ] \
+  && [ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail.custom_reason')" = "Fake: needs a bespoke contract" ] \
+  && [ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' -> 'values' ->> 'custom_reason'")" = "Fake: needs a bespoke contract" ] \
+  && ok "\"Why Custom\" is kept on the request, in the audit, in the approvers' list and in the read" || bad "custom_reason stored"
 echo "$(as 3 "select public.zella_admin_approvals_page('{}')")" | grep -Eq "$COSTKEYS" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
 
 # a request id from business B can't touch business A
