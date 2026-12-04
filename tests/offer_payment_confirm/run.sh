@@ -65,8 +65,9 @@ PAY=$(pay "$BA" "{\"stripe_invoice\": \"in_test_5\", \"billing_reason\": \"subsc
 [ "$(st "$R2")" = "pending:-:-" ] && ok "only the named claim is confirmed, never every pending claim of the business" || bad "other claim: $(st "$R2")"
 [ "$(q "select count(*) from public.offer_events where kind = 'claim_confirmed' and detail ->> 'redemption_id' = '$R1' and detail ->> 'stripe_invoice' = 'in_test_5'")" = 1 ] \
   && ok "the confirmation is recorded once, with the invoice" || bad "confirm event"
-q "update public.payments set metadata = metadata || '{\"note\": \"x\"}', status = 'succeeded' where id = '$PAY'" > /dev/null
-[ "$(q "select count(*) from public.offer_events where kind = 'claim_confirmed' and detail ->> 'redemption_id' = '$R1'")" = 1 ] && ok "a repeat of the same payment changes nothing (AUT-3)" || bad "repeat"
+REP=$(q "update public.payments set metadata = metadata || '{\"note\": \"x\"}', status = 'succeeded' where id = '$PAY' returning id" 2>&1)
+[ -n "$PAY" ] && [ "$REP" = "$PAY" ] && [ "$(q "select count(*) from public.offer_events where kind = 'claim_confirmed' and detail ->> 'redemption_id' = '$R1'")" = 1 ] \
+  && ok "a repeat of the same payment is accepted and changes nothing (AUT-3)" || bad "repeat: $REP"
 q "update public.payments set status = 'refunded' where id = '$PAY'" > /dev/null
 [ "$(st "$R1" | cut -d: -f1)" = reversed ] && ok "refunding that payment still reverses the claim it confirmed" || bad "refund: $(st "$R1")"
 [ "$(st "$R0" | cut -d: -f1)" = confirmed ] && ok "a claim confirmed before the fix is left as it was (no data rewritten, DB-5)" || bad "old claim changed"

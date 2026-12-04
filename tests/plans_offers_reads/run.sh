@@ -18,7 +18,8 @@ F="$REPO/sql/zella_plans_offers_reads.sql"; RB="$REPO/sql/rollback/zella_plans_o
 snap() { q "select md5(string_agg(x, '|' order by x)) from (
     select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
-    union all select 'archive:' || migration || signature from public.zella_function_archive) s"; }
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" || echo "snapshot-failed-$RANDOM$RANDOM"; }
+digest() { [[ "$1" =~ ^[0-9a-f]{32}$ ]]; }
 BEFORE=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(snap)
@@ -26,6 +27,17 @@ AFTER=$(snap)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback restores both page reads exactly and drops the new reads (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+digest "$BEFORE" && digest "$AFTER" && [ "$BEFORE" != "$AFTER" ] && ok "the schema snapshots are real digests" || bad "snapshot failed: $BEFORE / $AFTER"
+# each of the four reads this file makes, changed after it was applied: a re-run refuses rather than overwrite it, and the
+# rollback refuses rather than drop it
+for fn in 'zella_business_pricing_summary(uuid)' 'zella_plan_catalog_differences(public.business_plans)' 'zella_business_pricing_flags(text)' 'zella_admin_business_pricing_page(jsonb)'; do
+  q "do \$\$ begin execute replace(pg_get_functiondef('public.$fn'::regprocedure), E'AS \$function\$\\n', E'AS \$function\$\\n-- changed after the migration\\n'); end \$\$" > /dev/null 2>&1 || bad "drift setup $fn"
+  DR_APPLY=$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH); DR_RB=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)
+  [ "$DR_APPLY" = 1 ] && [ "$DR_RB" = 1 ] && [ "$(q "select position('changed after the migration' in pg_get_functiondef('public.$fn'::regprocedure)) > 0")" = t ] \
+    && ok "a changed $fn: the re-run and the rollback both refuse, and it is kept" || bad "drift $fn: apply=$DR_APPLY rollback=$DR_RB"
+  q "do \$\$ begin execute replace(pg_get_functiondef('public.$fn'::regprocedure), E'-- changed after the migration\\n', ''); end \$\$" > /dev/null 2>&1
+done
+[ "$(snap)" = "$AFTER" ] && ok "(the drifted reads put back)" || bad "drift restore"
 
 U=c9300000-0000-0000-0000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@reads.test',now()), ('${U}3','billing@reads.test',now()), ('${U}4','bizowner@reads.test',now()),
@@ -61,12 +73,9 @@ S='"search": "test read"'
 [ "$(page 5 "{$S, \"show\": \"differs\"}" "-> 'rows' -> 0 -> 'differences'")" = '["no_catalog_version", "price", "overage"]' ] \
   && [ "$(page 5 "{$S, \"show\": \"differs\"}" "-> 'rows' -> 1 -> 'differences'")" = '["retired_tier"]' ] && ok "differs: a hand-typed Nova price and an old base plan, with reasons" || bad "differs rows"
 ROWD=$(page 5 "{\"search\": \"test read d\"}" "-> 'rows' -> 0")
-echo "$ROWD" | python3 -c "
-import json,sys; r=json.load(sys.stdin)
-assert r['tier']=='core' and r['catalog_version']=='v11' and r['list_price']['amount_minor']==23900 and r['saved_price']['amount_minor']==23900
-assert r['setup_discount']['percent_bp']==1000 and r['setup_discount']['entered_by']['email']=='billing@reads.test'
-assert r['discount_minor']==2390 and r['amount_minor']==21510 and r['applied']=='setup' and r['differs_from_price_list'] is False and r['charged_by_stripe'] is False
-" && ok "a row: tier, catalog version, list price, discount, entered by, fee after the discount (21510), not charged" || bad "row D: $ROWD"
+echo "$ROWD" | jq -e '.tier == "core" and .catalog_version == "v11" and .list_price.amount_minor == 23900 and .saved_price.amount_minor == 23900
+  and .setup_discount.percent_bp == 1000 and .setup_discount.entered_by.email == "billing@reads.test"
+  and .discount_minor == 2390 and .amount_minor == 21510 and .applied == "setup" and .differs_from_price_list == false and .charged_by_stripe == false' > /dev/null 2>&1 && ok "a row: tier, catalog version, list price, discount, entered by, fee after the discount (21510), not charged" || bad "row D: $ROWD"
 [ "$(page 5 "{\"search\": \"test read e\"}" "#>> '{rows,0,pending_setup_discount,percent_bp}'")" = 1500 ] && [ "$(page 5 "{\"search\": \"test read e\"}" "#>> '{rows,0,amount_minor}'")" = 23900 ] \
   && ok "a waiting 15% is shown as waiting, and the fee stays the list price" || bad "row E"
 [ "$(page 5 "{\"search\": \"test read f\"}" "#>> '{rows,0,offer,applied}'")" = true ] && [ "$(page 5 "{\"search\": \"test read f\"}" "#>> '{rows,0,offer,claimed_by,email}'")" = bizowner@reads.test ] \
@@ -85,6 +94,13 @@ OVD=$("${P[@]}" -c "begin; alter table public.pricing_overage disable trigger ze
   select array_to_string(public.zella_plan_catalog_differences(jsonb_populate_record(b, '{\"overage_cents_per_minute\": null}')), ',') || '|'
     from public.business_plans b where b.business_id = '$BA' order by b.version desc limit 1; rollback;" 2>&1 | grep '|')
 [ "$OVD" = "|" ] && ok "a 40.5 cent minute rate: a Core plan saved with no rate doesn't differ on overage" || bad "overage whole cents: '$OVD'"
+# the current price list has no minute rate: a Core plan saved at 40 cents differs on overage; one saved with none doesn't
+OVM=$("${P[@]}" -c "begin; alter table public.pricing_overage disable trigger zella_pricing_immutable;
+  delete from public.pricing_overage where catalog_version = 'v11' and plan_code = 'plan_core' and resource = 'minutes';
+  select array_to_string(public.zella_plan_catalog_differences(b), ',') || '|'
+         || array_to_string(public.zella_plan_catalog_differences(jsonb_populate_record(b, '{\"overage_cents_per_minute\": null}')), ',')
+    from public.business_plans b where b.business_id = '$BA' order by b.version desc limit 1; rollback;" 2>&1 | grep '|')
+[ "$OVM" = "overage|" ] && ok "no minute rate in the price list: a plan saved at 40 cents differs on overage, one saved with none doesn't" || bad "overage removed: '$OVM'"
 # ---- offers page
 op() { as "$1" "select public.zella_admin_offers_page('${2:-{\}}'::jsonb) $3"; }
 [ "$(op 5 "" "->> 'payments'")" = off ] && [ "$(op 5 "" "-> 'capabilities' ? 'billing'")" = t ] && ok "offers_page: payments switch and capabilities (as zella_offers_list gave)" || bad "offers top"

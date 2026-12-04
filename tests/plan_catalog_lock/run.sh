@@ -20,7 +20,10 @@ snap() { q "select md5(string_agg(x, '|' order by x)) from (
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select table_name || '.' || column_name || data_type from information_schema.columns where table_schema = 'public' and table_name = 'business_plans'
     union all select indexname from pg_indexes where schemaname = 'public' and tablename = 'business_plans'
-    union all select 'archive:' || migration || signature from public.zella_function_archive) s"; }
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" || echo "snapshot-failed-$RANDOM$RANDOM"; }
+# waits (at most 10 s) until the background session named $1 is inside its transaction, sleeping
+bgwait() { local i; for i in $(seq 1 100); do
+  [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0; sleep 0.1; done; return 1; }
 
 U=c9200000-0000-0000-0000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@lock.test',now()), ('${U}3','billing@lock.test',now()), ('${U}4','bizowner@lock.test',now()), ('${U}5','reader@lock.test',now())" > /dev/null
@@ -34,6 +37,11 @@ BA=$(mk 'Test Lock Alpha'); BB=$(mk 'Test Lock Beta'); BC=$(mk 'Test Lock Gamma'
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}4','owner','active')" > /dev/null
 q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
    phone_numbers, locations, languages, idempotency_key, values_hash, created_by) values ('$BOLD', 1, 'base', 'monthly', 9900, 500, 300, 200, 200, 3, 2, 1, array['en'], 'lock-old-1', 'h', '${U}1')" > /dev/null
+# a base plan saved before this file, whose answer was lost: its retry after the file must still answer duplicate
+BR=$(mk 'Test Lock Legacy')
+LEG='{"tier": "base", "billing_interval": "monthly", "languages": ["en"], "trial_enabled": false, "price_cents": 9900, "setup_fee_cents": 0, "minutes": 1, "texts": 1, "emails": 1, "team_seats": 1, "phone_numbers": 1, "locations": 1}'
+LACK='{"costs_not_configured": "Fake: not set yet", "loss": "Fake: test only", "below_target_margin": "Fake: test only", "overage_below_cost": "Fake: test only", "price_zero": "Fake: test only"}'
+LEG0=$(as 3 "select public.zella_admin_plan_save('$BR', '$LEG', '$LACK', 'lock-legacy-r1') ->> 'result'")
 
 BEFORE=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
@@ -44,13 +52,40 @@ AFTER=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 [[ "$BEFORE" =~ ^[0-9a-f]{32}$ && "$AFTER" =~ ^[0-9a-f]{32}$ ]] || bad "snapshot failed: $BEFORE / $AFTER"
 # a Custom request committed while the rollback runs waits for it, and then blocks it: never dropped (DB-4)
-( "${P[@]}" -c "begin; insert into public.custom_plan_requests (business_id, plan_values, idempotency_key, values_hash, requested_by)
+( PGAPPNAME=zt_pcl_rb "${P[@]}" -c "begin; insert into public.custom_plan_requests (business_id, plan_values, idempotency_key, values_hash, requested_by)
     values ('$BA', '{}', 'race-custom-1', 'h', '${U}1'); select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
-q "select pg_sleep(1)" > /dev/null
+bgwait zt_pcl_rb || bad "rollback race setup: the background save never started"
 RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_DATA); wait $BG
 [ "$RACE" = 1 ] && [ "$(q "select count(*) from public.custom_plan_requests where idempotency_key = 'race-custom-1'")" = 1 ] \
   && ok "a Custom request committed while the rollback runs blocks it (table lock); the request is kept" || bad "rollback race: blocked=$RACE"
 q "delete from public.custom_plan_requests where idempotency_key = 'race-custom-1'" > /dev/null
+# a save that has read the Custom requests and then writes a plan version, while the rollback runs: the rollback takes
+# the locks its drops need before its checks, so it never deadlocks with the save; the plan version then blocks it
+BZ=$(mk 'Test Lock Zulu'); LO=$(mktemp)
+( PGAPPNAME=zt_pcl_dl "${P[@]}" -c "begin; select count(*) from public.custom_plan_requests; select pg_sleep(2);
+    insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
+      phone_numbers, locations, languages, idempotency_key, values_hash, created_by, catalog_version)
+    values ('$BZ', 1, 'core', 'monthly', 23900, 19900, 200, 400, 1000, 2, 1, 1, array['en'], 'lock-race-z1', 'h', '${U}1', 'v11'); commit;" > "$LO" 2>&1 ) & BG=$!
+bgwait zt_pcl_dl || bad "deadlock race setup: the background save never started"
+RB_OUT=$("${P[@]}" -f "$RB" 2>&1); wait $BG
+DL=$(cat "$LO" <(echo "$RB_OUT") | grep -c deadlock); rm -f "$LO"
+[ "$DL" = 0 ] && echo "$RB_OUT" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.business_plans where business_id = '$BZ'")" = 1 ] \
+  && ok "a save that read the requests and then writes a plan version: no deadlock; the version is kept and blocks the rollback" || bad "rollback deadlock: deadlocks=$DL $(echo "$RB_OUT" | grep -m1 ERROR)"
+q "delete from public.business_plans where business_id = '$BZ'" > /dev/null 2>&1
+# a function this file makes that changed after it was applied is never overwritten by a re-run, nor dropped by the rollback
+DRIFT=$(mktemp); cat > "$DRIFT" <<'SQL'
+do $$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate_internal(jsonb)'::regprocedure),
+  E'AS $function$\n', E'AS $function$\n-- changed after the migration\n'); end $$;
+SQL
+"${P[@]}" -f "$DRIFT" > /dev/null 2>&1 || bad "drift setup"
+DR_APPLY=$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH); DR_RB=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)
+[ "$DR_APPLY" = 1 ] && [ "$DR_RB" = 1 ] && [ "$(q "select position('changed after the migration' in pg_get_functiondef('public.zella_plan_evaluate_internal(jsonb)'::regprocedure)) > 0")" = t ] \
+  && ok "a changed internal evaluator: the re-run refuses (VERSION_MISMATCH), the rollback refuses (ROLLBACK_DRIFT), and it is kept" || bad "evaluator drift: apply=$DR_APPLY rollback=$DR_RB"
+cat > "$DRIFT" <<'SQL'
+do $$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate_internal(jsonb)'::regprocedure), E'-- changed after the migration\n', ''); end $$;
+SQL
+"${P[@]}" -f "$DRIFT" > /dev/null 2>&1; rm -f "$DRIFT"
+[ "$(snap)" = "$AFTER" ] && ok "(the drifted evaluator put back)" || bad "drift restore"
 
 # fake unit costs and a fake target so margins exist (SEC-4: obviously fake)
 q "insert into public.voice_pricing (provider, unit_cost, effective_from) values ('other', 0.05, now() - interval '1 day')" > /dev/null
@@ -74,6 +109,10 @@ row() { q "select tier || ':' || price_cents || ':' || setup_fee_cents || ':' ||
 [ "$(save 3 "$BA" base ', "price_cents": 9900, "setup_fee_cents": 0, "minutes": 1, "texts": 1, "emails": 1, "team_seats": 1, "phone_numbers": 1, "locations": 1' a6)" = TIER_RETIRED ] \
   && [ "$(save 3 "$BA" pro ', "price_cents": 9900' a7)" = TIER_RETIRED ] && ok "base and pro can no longer be chosen (TIER_RETIRED)" || bad "retired tiers"
 [ "$(as 3 "select public.zella_plan_evaluate('{\"tier\": \"base\", $base}') -> 'errors' ? 'tier'")" = t ] && ok "evaluate says the old tier isn't allowed" || bad "evaluate base"
+[ "$LEG0" = saved ] && [ "$(as 3 "select public.zella_admin_plan_save('$BR', '$LEG', '$LACK', 'lock-legacy-r1') ->> 'result'")" = duplicate ] \
+  && ok "a base save made before this file and retried after it answers duplicate, not TIER_RETIRED (BE-4)" || bad "legacy retry: $LEG0 $(as 3 "select public.zella_admin_plan_save('$BR', '$LEG', '$LACK', 'lock-legacy-r1')")"
+[ "$(as 3 "select public.zella_admin_plan_save('$BR', '$(echo "$LEG" | sed 's/9900/9800/')', '$LACK', 'lock-legacy-r1')")" = IDEMPOTENCY_CONFLICT ] \
+  && ok "the same old key with different values still conflicts" || bad "legacy conflict"
 [ "$(as 3 "select public.zella_admin_plan_get('$BOLD') #>> '{plan,tier}'")" = base ] && ok "an old base plan still reads (history kept)" || bad "old plan read"
 
 # ---- O4: Custom, by the owner, never below its from prices
@@ -99,9 +138,9 @@ REQ=$(q "select id from public.custom_plan_requests where business_id = '$BC' an
 [ "$(cust 3 "$BC" 270000 199900 c7)" = pending_approval ] || bad "lock order setup"
 REQ3=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'")
 LO=$(mktemp)
-( "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || '$BC', 0)); select pg_sleep(2);
+( PGAPPNAME=zt_pcl_dec "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_business_plan:' || '$BC', 0)); select pg_sleep(2);
     update public.custom_plan_requests set status = 'withdrawn', note = 'A newer Custom price was asked for' where id = '$REQ3'; commit;" > "$LO" 2>&1 ) & BG=$!
-q "select pg_sleep(0.5)" > /dev/null
+bgwait zt_pcl_dec || bad "lock order setup: the background save never started"
 DEC=$(as 1 "select public.zella_admin_custom_plan_decide('$REQ3', 'approve', 'Fake: agreed') ->> 'status'"); wait $BG
 DL=$(grep -c deadlock "$LO"); rm -f "$LO"
 [ "$DL" = 0 ] && [ "$DEC" = NOT_PENDING ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ3'")" = withdrawn ] \
@@ -112,7 +151,12 @@ EV="{\"tier\": \"core\", $base}"
 [ "$(as 3 "select (public.zella_plan_evaluate('$EV') -> 'estimate') ? 'margin_percent'")" = f ] && [ "$(as 3 "select public.zella_plan_evaluate('$EV') ->> 'costs_visible'")" = false ] \
   && [ "$(as 3 "select (public.zella_plan_evaluate('$EV') -> 'estimate') ? 'monthly_cost_cents'")" = f ] && ok "a billing admin's estimate has no cost or margin" || bad "billing admin sees costs"
 [ "$(as 5 "select (public.zella_plan_evaluate('$EV') -> 'estimate') ->> 'monthly_revenue_cents'")" = 23900 ] && ok "a billing.view admin still sees the price" || bad "reader price"
-[ "$(as 1 "select (public.zella_plan_evaluate('$EV') -> 'estimate') ? 'margin_percent'")" = t ] && ok "the owner sees cost and margin" || bad "owner estimate"
+VOICE="(select sum(unit_cost) * 100 from (select distinct on (provider) unit_cost from public.voice_pricing where component = 'per_minute' and currency = 'USD'
+         and effective_from <= now() order by provider, effective_from desc) x)"
+# Core: 23900 a month; 200 minutes, 400 texts at 1, 1000 emails at 0, 1 number at 100, 1 location's registration at 100
+EXPM=$(q "select round((23900 - ($VOICE * 200 + 400 * 1 + 1000 * 0 + 1 * 100 + 1 * 100)) * 100 / 23900, 1)")
+GOTM=$(as 1 "select jsonb_typeof(public.zella_plan_evaluate('$EV') #> '{estimate,margin_percent}') || ':' || (public.zella_plan_evaluate('$EV') #>> '{estimate,margin_percent}')")
+[ -n "$EXPM" ] && [ "$GOTM" = "number:$EXPM" ] && ok "the owner sees cost and margin: the margin is the number the seeded costs give ($EXPM%)" || bad "owner estimate: $GOTM vs $EXPM"
 [ "$(as 1 "select public.zella_plan_evaluate('{\"tier\": \"core\", $base, \"discount_bp\": 1000}') #>> '{estimate,monthly_revenue_cents}'")" = 21510 ] \
   && ok "the margin is worked out after the discount (10%: revenue 21510)" || bad "after discount"
 [ "$(as 1 "select public.zella_plan_evaluate('$EV') #>> '{estimate,target_margin_percent}'")" = "" ] && ok "with no target set by the owner there is no default target" || bad "target default"
@@ -120,8 +164,6 @@ q "update public.platform_settings set value = value || '{\"target_margin_percen
 [ "$(as 1 "select public.zella_plan_evaluate('$EV') #>> '{estimate,target_margin_percent}'")" = 42 ] && ok "the target is the owner's platform setting" || bad "target setting"
 [ "$(as 3 "select (public.zella_admin_plan_get('$BA') -> 'settings') ? 'target_margin_percent'")" = f ] && [ "$(as 3 "select public.zella_admin_plan_get('$BA') #>> '{plan,estimate}'")" = "" ] \
   && ok "the plan step's read gives a billing admin no target or estimate" || bad "plan_get billing"
-VOICE="(select sum(unit_cost) * 100 from (select distinct on (provider) unit_cost from public.voice_pricing where component = 'per_minute' and currency = 'USD'
-         and effective_from <= now() order by provider, effective_from desc) x)"
 EXPC=$(q "select round($VOICE * b.minutes + b.texts * 1 + b.emails * 0 + b.phone_numbers * 100 + b.locations * 100) from public.business_plans b where b.business_id = '$BA' order by version desc limit 1")
 GOT=$(as 1 "select jsonb_typeof(public.zella_admin_plan_get('$BA') #> '{plan,estimate,monthly_cost_cents}') || ':' || (public.zella_admin_plan_get('$BA') #>> '{plan,estimate,monthly_cost_cents}')")
 [ -n "$EXPC" ] && [ "$GOT" = "number:$EXPC" ] && ok "the owner gets the estimate: a number, the seeded costs ($EXPC cents)" || bad "plan_get owner: $GOT vs $EXPC"

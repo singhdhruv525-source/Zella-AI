@@ -82,6 +82,7 @@ test("refusals in words: a second person, not an approver, already decided, a lo
   assert.equal(decideRefusal({ status: 403, message: "APPROVER_ONLY" }), "Only an approver can decide this. Nothing was changed.");
   assert.equal(decideRefusal({ status: 403, message: "Not allowed" }), "Your role can't decide this. Nothing was changed.");
   assert.equal(decideRefusal({ status: 409, message: "NOT_PENDING" }), "This was already decided or has expired. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 409, message: "APPROVAL_EXPIRED" }), "This request passed its deadline, so it can't be approved. It can still be declined. Nothing was changed.");
   assert.equal(decideRefusal({ status: 503, message: "NOT_INSTALLED" }), "Approvals aren't on this server yet. Nothing was changed.");
   assert.match(decideRefusal(new TypeError("Failed to fetch")), /may or may not have been saved/);
 });

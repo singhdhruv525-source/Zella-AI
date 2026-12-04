@@ -66,7 +66,7 @@ declare s text;
     "public.zella_admin_offer_claims_page(jsonb)": "d18bbd2cd0ec27ab169133c5f75e4121",
     "public.zella_admin_discount_report()": "ce67aae8b3d15d9c173382c8433d7f68",
     "public.zella_admin_plan_change_preview(uuid,text,text)": "0234e2f7e5b239ff39e50cc7af907a57",
-    "public.zella_admin_business_billing_view(uuid)": "888081c69b08b295bfb4417888d21b16"
+    "public.zella_admin_business_billing_view(uuid)": "ad56310d75e856412691fe6bcdafe6af"
   }';
 begin
   if to_regprocedure('public.zella_discount_approvals_sweep()') is null or to_regprocedure('public.zella_business_pricing_flags(text)') is null
@@ -363,13 +363,22 @@ begin
                    when 'pending' then case when a.status = 'pending' then 'Waiting for the owner''s approval.'
                                             when public.zella_payments_live() then 'Waiting for the next plan invoice.'
                                             else 'Saved. Payments are off, so nothing is charged or taken off yet.' end
-                   when 'confirmed' then 'Taken off a plan invoice.'
-                   when 'lapsed' then 'Ended: a plan invoice was paid without it during the hold.'
+                   -- the words follow the payment evidence, not the status alone: claims recorded before the invoice rule (or
+                   -- confirmed by a payment that didn't carry them) are shown as recorded, never as taken off or skipped
+                   when 'confirmed' then case when pm.metadata ->> 'offer_redemption_id' = r.id::text and coalesce(r.discount_cents, 0) > 0
+                                              then 'Taken off a plan invoice.'
+                                              else 'Marked as used. No plan invoice on record shows it taken off.' end
+                   when 'lapsed' then case when exists (select 1 from public.payments p where p.business_id = r.business_id
+                                                          and p.status in ('succeeded', 'refunded') and p.paid_at > r.created_at
+                                                          and p.paid_at <= coalesce(r.ended_at, now())
+                                                          and p.metadata ->> 'billing_reason' in ('subscription_create', 'subscription_cycle', 'subscription_update'))
+                                           then 'Ended: a plan invoice was paid without it during the hold.'
+                                           else 'Ended: its hold ran out.' end
                    when 'cancelled' then coalesce(r.note, 'Cancelled.')
                    when 'reversed' then 'Reversed after a refund.'
                    else 'Failed.' end) order by r.created_at desc)
                from (select * from public.offer_redemptions x where x.business_id = p_business_id order by x.created_at desc limit 50) r
-               left join public.discount_approvals a on a.redemption_id = r.id), '[]'::jsonb),
+               left join public.discount_approvals a on a.redemption_id = r.id left join public.payments pm on pm.id = r.payment_id), '[]'::jsonb),
     'price_history', coalesce((select jsonb_agg(jsonb_build_object('version', x.version, 'tier', x.tier, 'interval', x.billing_interval,
                  'price_minor', x.price_cents, 'setup_fee_minor', x.setup_fee_cents, 'currency', x.currency, 'catalog_version', x.catalog_version,
                  'saved_at', x.created_at) order by x.version desc)

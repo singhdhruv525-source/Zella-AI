@@ -34,10 +34,14 @@ Apply order: `zella_admin_plans_page` → `zella_pricing_v11` → `zella_offers_
   request_id, status: "pending" }` and saves nothing; an approver other than the requester approves it
   (`custom_plan_decide`), which saves the plan version (made by the requester, approver recorded).
 - Requests expire after 14 days (setting); a daily reminder record and a daily digest record are kept (no messages).
+  A request past its deadline can't be approved (`APPROVAL_EXPIRED`; it stays pending until the sweep expires it, and
+  declining it still works). After a request is declined, expires or is withdrawn, saving the same percent again with a
+  new key makes a new request (the same key still answers `duplicate`).
 - The setup discount is locked after the business's first paid plan invoice (`DISCOUNT_LOCKED`).
 - Yearly plans: an offer not made for yearly plans (eligibility `billing_interval = yearly`) is refused
   (`not_on_yearly_plans`), or with the other setting worth one month (the discount ÷ 12).
-- An admin who isn't an owner may enter 10 setup discounts a day (setting; `DAILY_LIMIT_REACHED`).
+- An admin who isn't an owner may enter 10 setup discounts a day (setting; `DAILY_LIMIT_REACHED`), counted across
+  businesses: one admin's saves are counted one at a time, so overlapping saves can't pass the limit together.
 
 ## 2. Reads
 
@@ -136,6 +140,9 @@ saved_at, price_held_until } | null, price: <effective_plan_price>, claims: [{ r
 claimed_at, ended_at, approval, in_words }], price_history: [{ version, tier, interval, price_minor, setup_fee_minor,
 currency, catalog_version, saved_at }], discount_history: [{ percent_bp, entered_at, entered_by, approval }], timeline:
 [{ action, at, by }] }`. No cost or margin. Every read writes an audit row (`support.billing_viewed`); tell the person.
+`in_words` follows the payment evidence: "Taken off a plan invoice" only when the payment that confirmed the claim names
+it and took a discount off; "Ended: a plan invoice was paid without it" only when a plan invoice was paid during its
+hold. Otherwise the recorded status is shown without either claim.
 
 ### `approvals_page` (billing.view, or any approver) `{ page?, size? }`
 
@@ -191,7 +198,7 @@ The edge lets every active admin reach `discount_decide`, `custom_plan_decide` a
 ## 4. Refusals (code → HTTP, words in `PRICING_ERRORS`, `platform.ts`)
 
 `NOT_ALLOWED` 403, `MFA_REQUIRED` 403, `OWNER_ONLY` 403, `APPROVER_ONLY` 403, `SECOND_PERSON_REQUIRED` 403, `INVALID_INPUT` 400, `NOT_FOUND` 404, `IDEMPOTENCY_CONFLICT`
-409, `NOT_PENDING` 409, `DISCOUNT_LOCKED` 409, `OFFER_HELD` 409, `ONE_PER_YEAR` 409, `DAILY_LIMIT_REACHED` 429,
+409, `NOT_PENDING` 409, `APPROVAL_EXPIRED` 409, `DISCOUNT_LOCKED` 409, `OFFER_HELD` 409, `ONE_PER_YEAR` 409, `DAILY_LIMIT_REACHED` 429,
 `NOT_DRAFT` 409, `NO_CODE` 409, `NOTE_REQUIRED` 400, `NO_PLAN` 409, `CUSTOM_IS_QUOTED` 400, `DRAFT_EXISTS` 409,
 `CONFIRM_MISMATCH` 400, `NOT_INSTALLED` 503 (writes only).
 

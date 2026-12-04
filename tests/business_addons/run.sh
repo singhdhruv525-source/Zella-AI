@@ -421,6 +421,16 @@ setup "$BE" addons-down-0002 custom_brand_voice=1 extra_user=10 > /dev/null
 plan "$BE" core 23900 19900
 [ "$(rows "$BE")" = "extra_user:3:chosen" ] && [ "$(q "select count(*) from public.business_addon_notices where business_id = '$BE' and kind = 'downgrade_stop'")" = 2 ] \
   && ok "in setup a downgrade applies at once: the brand voice stops, 10 extra users become Core's 3" || bad "setup downgrade: $(rows "$BE")"
+# a setup save that only reduces is never refused, even when what stays is still over the plan's allowance (kept from
+# before a downgrade); a new or increased add-on is still checked
+BR=$(mk 'Test Reduce Setup'); plan "$BR" core 23900 19900
+q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values
+   ('$BR', 'v11', 'follow_up_plus_pack', 1, 'chosen'), ('$BR', 'v11', 'win_back_recall_pack', 1, 'chosen'), ('$BR', 'v11', 'single_automation', 4, 'chosen')" > /dev/null
+[ "$(setup "$BR" addons-reduce-01 follow_up_plus_pack=1 win_back_recall_pack=1 single_automation=2 | jq -r .result 2>/dev/null)" = saved ] \
+  && [ "$(rows "$BR")" = "follow_up_plus_pack:1:chosen,single_automation:2:chosen,win_back_recall_pack:1:chosen" ] \
+  && ok "setup: reducing 4 singles to 2 while still over Core's allowance is saved (a decrease is never refused)" || bad "setup reduce: $(rows "$BR")"
+[ "$(setup "$BR" addons-reduce-02 follow_up_plus_pack=1 win_back_recall_pack=1 single_automation=3)" = AUTOMATION_LIMIT ] \
+  && ok "setup: an increase over the allowance is still refused (AUTOMATION_LIMIT)" || bad "setup increase over"
 
 # ---- across businesses (TEN-1, TEN-7): a business's own owners and admins read only their rows; staff and others nothing
 own() { as $1 "select coalesce(string_agg(distinct business_id::text, ','), '-') from public.business_addons"; }

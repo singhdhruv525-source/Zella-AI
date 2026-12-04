@@ -33,7 +33,8 @@
 -- Who can do what after it: billing.manage saves Core, Nova and Apex from the catalog; only a Zella Voice owner saves
 -- Custom; billing.view reads prices; only the owner reads costs and margins. Business members get nothing new.
 -- Version guard (DB-3): each replaced function must be the version this file was written against (md5 below) or this
--- file's; otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- file's, and each function it makes absent or exactly this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- Safe to run twice.
 -- Verify: tests/plan_catalog_lock/run.sh. Rollback: sql/rollback/zella_plan_catalog_lock_rollback.sql (refuses while a
 -- plan version records a catalog version, so no record is lost, DB-4).
 -- Needs the owner's approval before it is applied to production (NN-4). Nothing here calls Stripe or charges anyone.
@@ -43,9 +44,16 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": ["0790d268193e351f5b651d22abc42d9d", "5600b52b78fae899728f2b7ec97b22d8"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "e06592d3128827673dc76ffe05ceee9d"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["0a9ebb399b601fbfbbf996e4559a9ab7", "e0915600245b34b712f594abd9b11a4d"],
     "public.zella_admin_plan_get(uuid)": ["27b42308c30f31f7cdf36980bc6c39b4", "65dfb563dfdadd48cdd2caef27e589e2"],
     "public.zella_billing_settings()": ["74ec2b0d21ed49411990429d5c9b6179", "6888ccdac714dde962f213c4f6aacf4a"]
+  }';
+  -- the functions this file makes, with this file's fingerprint: on a re-run each one present must still be exactly this
+  -- file's, so a later change (to the internal evaluator, say) is never overwritten
+  owned constant jsonb := '{
+    "public.zella_plan_evaluate_internal(jsonb)": "4471415fa820f2989957f50521a6d2f5",
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": "165fca3d1e636f76ff5651154a3cb00b",
+    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b"
   }';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.pricing_plans') is null
@@ -64,6 +72,11 @@ begin
      and not exists (select 1 from public.zella_function_archive where migration = 'zella_plan_catalog_lock') then
     raise exception 'VERSION_MISMATCH: a zella_plan_evaluate_internal this file did not make already exists';
   end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: % changed after this file made it', s;
+    end if;
+  end loop;
 end $$;
 
 -- 1. the price list version each new plan version was priced from
@@ -386,6 +399,18 @@ begin
     if cr.request_hash <> v_req then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
     return jsonb_build_object('result', 'duplicate', 'request_id', cr.id, 'status', cr.status);
   end if;
+  -- a version saved before this file (no request fingerprint) and retried after it: the same key answers duplicate when
+  -- the request matches the saved version and conflicts otherwise, before the retired tier check below could refuse a
+  -- retry of a base or pro save that already committed (BE-4)
+  if prev.id is not null then
+    if prev.tier = p_values ->> 'tier' and prev.billing_interval = p_values ->> 'billing_interval'
+       and not exists (select 1 from unnest(array['price_cents', 'setup_fee_cents', 'minutes', 'texts', 'emails', 'team_seats',
+                                                  'phone_numbers', 'locations']) k
+                        where p_values ? k and (p_values ->> k) is distinct from (to_jsonb(prev) ->> k)) then
+      return jsonb_build_object('result', 'duplicate', 'plan_id', prev.id, 'version', prev.version);
+    end if;
+    raise exception 'IDEMPOTENCY_CONFLICT';
+  end if;
   prev := null; cr := null;
   -- O4 (zella_plan_catalog_lock): base and pro are retired; Custom is priced by the owner (saving it is the approval)
   if coalesce(p_values ->> 'tier', '') in ('base', 'pro') then raise exception 'TIER_RETIRED'; end if;
@@ -492,13 +517,21 @@ do $$
 declare s text;
   known constant jsonb := '{
     "public.zella_plan_evaluate(jsonb)": "5600b52b78fae899728f2b7ec97b22d8",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "e06592d3128827673dc76ffe05ceee9d",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "e0915600245b34b712f594abd9b11a4d",
     "public.zella_admin_plan_get(uuid)": "65dfb563dfdadd48cdd2caef27e589e2",
     "public.zella_billing_settings()": "6888ccdac714dde962f213c4f6aacf4a"
+  }';
+  owned constant jsonb := '{
+    "public.zella_plan_evaluate_internal(jsonb)": "4471415fa820f2989957f50521a6d2f5",
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": "165fca3d1e636f76ff5651154a3cb00b",
+    "public.zella_admin_approvals_page(jsonb)": "e1fc20f4c526a7c089919d8db004019b"
   }';
 begin
   for s in select jsonb_object_keys(known) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> known ->> s then raise exception 'VERSION_MISMATCH: % after the change is not this file''s version', s; end if;
+  end loop;
+  for s in select jsonb_object_keys(owned) loop
+    if md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then raise exception 'VERSION_MISMATCH: % is not this file''s version', s; end if;
   end loop;
 end $$;
 

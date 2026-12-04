@@ -121,9 +121,11 @@ as 1 "select public.zella_admin_pricing_draft_create(null)" > /dev/null
 # a draft save racing a publish waits for it (the version row lock) and then refuses: never a fee written into a
 # published version
 VR=$(as 1 "select public.zella_admin_pricing_draft_create(null) ->> 'version'")
-( "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+( PGAPPNAME=zt_pv_pub "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated; select public.zella_admin_pricing_publish('$VR', 'new_only', null, '$VR'); select pg_sleep(2); commit;" > /dev/null 2>&1 ) & BG=$!
-q "select pg_sleep(0.5)" > /dev/null
+# the save starts only once the publish holds the version row (its session sleeps inside the transaction), at most 10 s
+for i in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where application_name = 'zt_pv_pub' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.1; done
+[ "$(q "select count(*) from pg_stat_activity where application_name = 'zt_pv_pub' and wait_event = 'PgSleep'")" = 1 ] || bad "race setup: the publish never held its lock"
 RS=$(as 1 "select public.zella_admin_pricing_draft_save('$VR', '{\"plans\": {\"plan_core\": {\"monthly_price_cents\": 1}}}')"); wait $BG
 [ -n "$VR" ] && [ "$RS" = NOT_DRAFT ] && [ "$(q "select status from public.pricing_catalog_versions where version = '$VR'")" = published ] \
   && [ "$(q "select monthly_price_cents from public.pricing_plans where catalog_version = '$VR' and plan_code = 'plan_core'")" != 1 ] \

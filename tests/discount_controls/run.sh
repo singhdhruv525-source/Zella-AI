@@ -143,6 +143,26 @@ assert r['plan']['tier']=='core' and r['plan']['catalog_version']=='v11' and r['
 assert r['claims'][0]['status']=='pending' and 'Payments are off' in r['claims'][0]['in_words'] and len(r['price_history'])==1
 " && ok "support sees plan, price list version, the fee after the discount, claims in words and history; no cost or margin" || bad "support view: $SV"
 [ "$(q "select count(*) from public.audit_logs where action = 'support.billing_viewed' and business_id = '$BB' and user_id = '${U}6'")" = 1 ] && ok "every support read is audited" || bad "support audit"
+# claims in words come from payment evidence, not the status alone: a claim confirmed by a payment that didn't carry it (or
+# by none) and one that lapsed with no plan invoice in its hold are shown as recorded, never as taken off or skipped
+BH=$(mk 'Test Ctl History'); RHE=$(q "select gen_random_uuid()")
+PK=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+        values ('$BH', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_test_ctl_pack', now() - interval '2 days', '{\"kind\": \"pack\"}') returning id" | head -1)
+q "insert into public.offer_redemptions (id, offer_id, business_id, status, source, idempotency_key, terms, payment_id, discount_cents, confirmed_at, ended_at, created_at) values
+   (gen_random_uuid(), '$OF', '$BH', 'confirmed', 'admin', 'ctl-hist-pack', '{}', '$PK', null, now() - interval '2 days', null, now() - interval '3 days'),
+   (gen_random_uuid(), '$OF', '$BH', 'lapsed', 'admin', 'ctl-hist-lapsed', '{}', null, null, null, now() - interval '20 days', now() - interval '40 days'),
+   ('$RHE', '$OF', '$BH', 'confirmed', 'admin', 'ctl-hist-carried', '{}', null, 2390, now() - interval '1 day', null, now() - interval '2 days')" > /dev/null
+PE=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+        values ('$BH', 215, 21510, 'usd', 'succeeded', 'stripe', 'pi_test_ctl_plan', now() - interval '1 day',
+                '{\"billing_reason\": \"subscription_cycle\", \"stripe_invoice\": \"in_test_ctl\", \"offer_redemption_id\": \"$RHE\", \"discount_minor\": 2390}') returning id" | head -1)
+q "update public.offer_redemptions set payment_id = '$PE' where id = '$RHE'" > /dev/null
+HV=$(as 6 "select public.zella_admin_business_billing_view('$BH')")
+WPACK=$(echo "$HV" | jq -r '[.claims[] | select(.status == "confirmed")] | sort_by(.claimed_at) | .[0].in_words' 2>/dev/null)
+WCARRIED=$(echo "$HV" | jq -r '[.claims[] | select(.status == "confirmed")] | sort_by(.claimed_at) | .[1].in_words' 2>/dev/null)
+WLAPSED=$(echo "$HV" | jq -r '.claims[] | select(.status == "lapsed") | .in_words' 2>/dev/null)
+[ "$WCARRIED" = "Taken off a plan invoice." ] && [ "$WPACK" = "Marked as used. No plan invoice on record shows it taken off." ] \
+  && ok "a confirmed claim is 'taken off a plan invoice' only when that invoice carried it; otherwise it is shown as recorded" || bad "confirmed words: $WCARRIED / $WPACK"
+[ "$WLAPSED" = "Ended: its hold ran out." ] && ok "a claim that lapsed with no plan invoice paid in its hold isn't said to have been skipped by one" || bad "lapsed words: $WLAPSED"
 [ "$(as 4 "select public.zella_admin_business_billing_view('$BB')")" = NOT_ALLOWED ] && ok "a business's own owner can't use support's read" || bad "member support"
 [ "$(AAL=aal1 as 6 "select public.zella_admin_business_billing_view('$BB')")" = MFA_REQUIRED ] && ok "support needs a two step sign in" || bad "support mfa"
 

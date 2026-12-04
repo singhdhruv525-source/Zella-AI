@@ -69,9 +69,9 @@ declare s text;
     "public.zella_business_addons_lines(uuid)": "98cf08e61f9f6bbfd5bbba92ccb4149a",
     "public.zella_business_addons_settle(uuid)": "306e851e4871761e4e6881befe0c093b",
     "public.zella_business_addons_period_end(uuid)": "907c5d3f00b10241459642a73f4c8f9e",
-    "public.zella_addons_quote_build(uuid,jsonb,text)": "b876ff1127909eb2d45a4383928d8f6a",
+    "public.zella_addons_quote_build(uuid,jsonb,text)": "3afe0a81a4dce3f31e108b1d89b072fe",
     "public.zella_admin_addons_quote(uuid,jsonb)": "561c4bf3efa952af6f35b8df2f36ddec",
-    "public.zella_admin_setup_save_addons(uuid,jsonb,text)": "f5ea17f94e9d6b114b16db08bceac1ef",
+    "public.zella_admin_setup_save_addons(uuid,jsonb,text)": "46bb9b3dd84dd040614099319d3593bd",
     "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "a74b4cb53dea8bd1c365050346bcc632",
     "public.zella_business_addons_plan_trg()": "51a593c361f170a895aede4a1e3a7209",
     "public.zella_addons_numbers(jsonb)": "0b453007adddd3616315077b5da62563",
@@ -477,9 +477,11 @@ begin
   select version into v_cat from public.pricing_catalog_versions where is_current;
   select name into v_name from public.pricing_plans where catalog_version = v_cat and plan_code = v_plan;
   select onboarding_status = 'active' into v_live from public.businesses where id = p_business_id;
-  -- the discount as the effective price sees it: with sql/zella_plan_discount_rule.sql applied, the newest one waiting
-  -- for an approver (shown as waiting) or else the one in force (approved or not needing approval; a declined one never
-  -- shows). Without that file there are no approvals yet: the newest discount, above 10% shown as waiting (O2).
+  -- the setup discount only (offers are not part of this preview; zella_plan_effective_price adds an offer in force, so
+  -- for a business holding one the preview shows the higher, setup-discount-only total): with
+  -- sql/zella_plan_discount_rule.sql applied, the newest one waiting for an approver (shown as waiting) or else the one
+  -- in force (approved or not needing approval; a declined one never shows). Without that file there are no approvals
+  -- yet: the newest discount, above 10% shown as waiting (O2).
   if to_regprocedure('public.zella_plan_discount_in_force(uuid)') is not null and to_regprocedure('public.zella_plan_discount_pending(uuid)') is not null then
     execute 'select (public.zella_plan_discount_pending($1)).plan_discount_id' into v_pending using p_business_id;
     if v_pending is not null then
@@ -622,7 +624,12 @@ begin
   if bz.onboarding_status = 'active' then raise exception 'NOT_IN_SETUP'; end if;
   b := public.zella_addons_plan(p_business_id);
   select version into v_cat from public.pricing_catalog_versions where is_current;
-  perform public.zella_addons_check(v_cat, 'plan_' || b.tier, v_target, array(select jsonb_object_keys(v_target)), true);
+  -- only a new or increased add-on is checked (as the business page's save does): a stop or a decrease is never
+  -- refused, even when what stays is still over the plan's allowance (kept from before a downgrade)
+  perform public.zella_addons_check(v_cat, 'plan_' || b.tier, v_target,
+    array(select t.key from jsonb_each_text(v_target) t
+           where t.value::integer > coalesce((select a.quantity from public.business_addons a where a.business_id = p_business_id
+                                                and a.addon_code = t.key and a.status <> 'stopped'), 0)), true);
 
   perform public.zella_business_addons_settle(p_business_id);
   -- AD2: one number named for each extra number added

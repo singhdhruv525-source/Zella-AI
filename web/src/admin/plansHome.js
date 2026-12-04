@@ -86,6 +86,7 @@ const REFUSED = {
   SECOND_PERSON_REQUIRED: "Someone else has to decide this: nobody approves their own request.",
   APPROVER_ONLY: "Only an approver can decide this.",
   NOT_PENDING: "This was already decided or has expired.",
+  APPROVAL_EXPIRED: "This request passed its deadline, so it can't be approved. It can still be declined.",
   NOT_INSTALLED: "Approvals aren't on this server yet.",
   OWNER_ONLY: "Only a Zella Voice owner can do this.",
   MFA_REQUIRED: "Sign in again with your second step first.",

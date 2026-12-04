@@ -32,7 +32,8 @@
 -- Who can do what after it: billing.manage + MFA enters a setup discount (above the threshold it waits); a Zella Voice
 -- owner + MFA approves or declines and changes the rules; billing.view + MFA reads; business members get nothing new.
 -- Version guard (DB-3): each changed function must be the version this file was written against or already this
--- file's; each new function absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- file's; each new function absent or exactly this file's (md5 of each, so a later change to one is never overwritten
+-- by a re-run). Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Re-running an earlier file of the chain after this one refuses (its own guard): roll back newest first.
 -- Verify: tests/plan_discount_rule/run.sh. Rollback: sql/rollback/zella_plan_discount_rule_rollback.sql (refuses while an
 -- approval request exists or a setup discount is waiting, so no record is lost, DB-4).
@@ -57,22 +58,37 @@ end $$;
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["675d44f78c6504a6e002f93ff7b0fe23", "54fa5f69a09e64411cb5896ca4553b73"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["675d44f78c6504a6e002f93ff7b0fe23", "607ffb394eb043ec388a537565c4d6f6"],
     "public.zella_plan_effective_prices(uuid)": ["555895d605d0ee92703c67cc632bc324", "f10aa376982e05f490a9108963a31d5d"],
     "public.zella_admin_plan_pricing(uuid)": ["dd85ce133461e92282e8c607f978d22d", "2caf72f4690a13261bc3ec125835644a"],
     "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": ["d1617bad35a3e0f3a12ab22476b3b851", "e1a624906222638dd66caa3b6a6dda04"],
     "public.zella_offer_reason_text(text)": ["961a7b6246f6a9c49252615d3afe9070", "cd23fbfa7eb0cadd5109ea58a3abc99a"]
   }';
-  owned constant text[] := array['public.zella_discount_policy()', 'public.zella_plan_discount_in_force(uuid)',
-    'public.zella_plan_discount_pending(uuid)', 'public.zella_offer_redemption_running(public.offer_redemptions)',
-    'public.zella_plan_invoice_paid(uuid)', 'public.zella_offer_discount_block(uuid,public.offers)',
-    'public.zella_offer_for_yearly(jsonb)', 'public.zella_discount_approvals_sweep()', 'public.zella_discount_daily_digest()',
-    'public.zella_plan_discount_limit_trg()', 'public.zella_offer_terms_guard_trg()',
-    'public.zella_offer_claim_needs_approval(public.offer_redemptions)', 'public.zella_plan_effective_price(uuid)',
-    'public.zella_admin_effective_plan_price(uuid)', 'public.zella_admin_discount_decide(uuid,text,text)',
-    'public.zella_admin_discount_policy()', 'public.zella_admin_discount_policy_save(jsonb)',
-    'public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)', 'public.zella_can_approve(uuid)',
-    'public.zella_admin_approver_grant(uuid,boolean,text)', 'public.zella_admin_approver_status()'];
+  -- every function this file makes, with this file's fingerprint: on a re-run each one present must still be exactly
+  -- this file's, so a later change to one is never overwritten (the postflight below proves the fingerprints current)
+  owned constant jsonb := '{
+    "public.zella_discount_policy()": "ef6a7616eb3d4aa6cba4a7a2b3c3d6af",
+    "public.zella_plan_discount_in_force(uuid)": "9921bcd5a8699b5f759ca7fda56f832e",
+    "public.zella_plan_discount_pending(uuid)": "8eac9fe904576bb1554661abe2316562",
+    "public.zella_offer_redemption_running(public.offer_redemptions)": "0c12b975c7b3fc8da4282e104aa970a5",
+    "public.zella_plan_invoice_paid(uuid)": "825f40beb476f23a5c519369f9030bb3",
+    "public.zella_offer_discount_block(uuid,public.offers)": "f17d2cc09d435b7ca65687ae36f072da",
+    "public.zella_offer_for_yearly(jsonb)": "377e8a83b25c46abca3e6abf595a4dda",
+    "public.zella_discount_approvals_sweep()": "349f9daece07119aae3001d6a2081dad",
+    "public.zella_discount_daily_digest()": "e20de108bded110aa93c6efbc0398e11",
+    "public.zella_plan_discount_limit_trg()": "8e4cc091469896d4ac3a33b85019d1fe",
+    "public.zella_offer_terms_guard_trg()": "d8873c66489241390f5bd05c4609a649",
+    "public.zella_offer_claim_needs_approval(public.offer_redemptions)": "09a16613c6c98fc2a4356da53d5f953d",
+    "public.zella_plan_effective_price(uuid)": "9baff25bf412f8cb111f4bd6c636169c",
+    "public.zella_admin_effective_plan_price(uuid)": "0ad3870b7a5688e3c91b5a178007764c",
+    "public.zella_admin_discount_decide(uuid,text,text)": "1816e9c28c3a2ea2dde57d75895e7c32",
+    "public.zella_admin_discount_policy()": "0aaf811a945f0f4f22826e8b5c0c4d3f",
+    "public.zella_admin_discount_policy_save(jsonb)": "1d0158d5e78d19293b4b42633c3d6d0a",
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "33ce4cf01c5ea5cc29a4609d220eb6ab",
+    "public.zella_can_approve(uuid)": "3100aaba49e53f520bec13460dae0038",
+    "public.zella_admin_approver_grant(uuid,boolean,text)": "b388af9addbfcfeac09137db07120c0a",
+    "public.zella_admin_approver_status()": "63a3cce3db9894dd47457fe22d404161"
+  }';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.business_plan_discounts') is null
      or to_regprocedure('public.zella_plan_fee_after_discount(bigint,integer)') is null
@@ -90,11 +106,16 @@ begin
        select 1 from public.zella_function_archive where migration = 'zella_plan_discount_rule') then
     raise exception 'VERSION_MISMATCH: a discount_approvals table this file did not make already exists';
   end if;
-  -- every new function is absent, or this file made it (its archive rows exist)
-  if exists (select 1 from unnest(owned) f where to_regprocedure(f) is not null)
+  -- every new function is absent, or this file made it (its archive rows exist) and it is still exactly this file's
+  if exists (select 1 from jsonb_object_keys(owned) f where to_regprocedure(f) is not null)
      and not exists (select 1 from public.zella_function_archive where migration = 'zella_plan_discount_rule') then
     raise exception 'VERSION_MISMATCH: a function this file makes already exists';
   end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: % changed after this file made it', s;
+    end if;
+  end loop;
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -331,10 +352,14 @@ create or replace function public.zella_plan_discount_limit_trg() returns trigge
 language plpgsql security definer set search_path = public as $$
 declare v_limit int := (public.zella_discount_policy()).admin_daily_discount_limit;
 begin
-  if new.percent_bp > 0 and not exists (select 1 from public.platform_admins pa where pa.user_id = new.entered_by and pa.is_active and pa.role = 'zella_owner')
-     and (select count(*) from public.business_plan_discounts d where d.entered_by = new.entered_by and d.percent_bp > 0
-           and d.entered_at > now() - interval '24 hours') >= v_limit then
-    raise exception 'DAILY_LIMIT_REACHED';
+  if new.percent_bp > 0 and not exists (select 1 from public.platform_admins pa where pa.user_id = new.entered_by and pa.is_active and pa.role = 'zella_owner') then
+    -- one admin's saves are counted one at a time, across businesses (a save holds only its own business's locks), so
+    -- two overlapping saves can't both see room for one more; the count below runs after the lock, on a fresh snapshot
+    perform pg_advisory_xact_lock(hashtextextended('zella_discount_daily:' || coalesce(new.entered_by::text, ''), 0));
+    if (select count(*) from public.business_plan_discounts d where d.entered_by = new.entered_by and d.percent_bp > 0
+         and d.entered_at > now() - interval '24 hours') >= v_limit then
+      raise exception 'DAILY_LIMIT_REACHED';
+    end if;
   end if;
   return new;
 end $$;
@@ -529,6 +554,14 @@ do $$ begin
     E'  return jsonb_build_object(''result'', ''saved'', ''discount_id'', v_new.id, ''percent_bp'', v_new.percent_bp,\n'
     || E'                            ''approval'', case when v_appr.id is null then null else jsonb_build_object(''id'', v_appr.id, ''status'', v_appr.status) end,\n');
 
+  -- the same percent as the newest entry answers "unchanged" only while that entry stands (in force, or waiting); after
+  -- its request was declined, expired or withdrawn, a new key asks again (a new entry and, above the threshold, a new request)
+  perform pg_temp.zella_plan_discount_rule_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '675d44f78c6504a6e002f93ff7b0fe23',
+    E'  if coalesce(prev.percent_bp, 0) = p_percent_bp and (prev.id is not null or p_percent_bp = 0) then\n',
+    E'  if coalesce(prev.percent_bp, 0) = p_percent_bp and (prev.id is not null or p_percent_bp = 0)\n'
+    || E'     and not exists (select 1 from public.discount_approvals a where a.plan_discount_id = prev.id\n'
+    || E'                       and a.status in (''declined'', ''expired'', ''withdrawn'')) then   /* zella_plan_discount_rule */\n');
+
   -- P3's read shows the setup discount in force (never one waiting for or refused approval)
   perform pg_temp.zella_plan_discount_rule_swap('public.zella_plan_effective_prices(uuid)', '555895d605d0ee92703c67cc632bc324',
     E'  select * into d from public.business_plan_discounts where business_id = p_business_id order by seq desc limit 1;\n',
@@ -584,10 +617,11 @@ end $$;
 -- discount, never their own request (SECOND_PERSON_REQUIRED). Two step sign in; the decision and its audit row (before
 -- and after) are one transaction. A declined offer claim is cancelled (it no longer counts toward one a year).
 -- Codes: NOT_ALLOWED, APPROVER_ONLY, MFA_REQUIRED, INVALID_INPUT, NOT_FOUND, NOT_PENDING, SECOND_PERSON_REQUIRED,
--- DISCOUNT_LOCKED (approving a setup discount after the first paid plan invoice; a decline still works).
+-- DISCOUNT_LOCKED (approving a setup discount after the first paid plan invoice; a decline still works), APPROVAL_EXPIRED
+-- (approving after the request's deadline: it stays pending until the sweep expires it; a decline still works).
 create or replace function public.zella_admin_discount_decide(p_id uuid, p_decision text, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_uid uuid; a public.discount_approvals; v_to text; r public.offer_redemptions;
+declare v_uid uuid; a public.discount_approvals; v_to text; r public.offer_redemptions; v_biz uuid;
 begin
   v_uid := auth.uid();
   if v_uid is null or public.zella_admin_role() is null then raise exception 'NOT_ALLOWED'; end if;
@@ -595,14 +629,20 @@ begin
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   v_to := case p_decision when 'approve' then 'approved' when 'decline' then 'declined' end;
   if p_id is null or v_to is null or length(coalesce(p_note, '')) > 500 then raise exception 'INVALID_INPUT'; end if;
-  select * into a from public.discount_approvals where id = p_id for update;
+  -- the business lock first, then the request row (the order a save takes them, when it withdraws a waiting request),
+  -- so the two never deadlock; the row is read again under the lock
+  select business_id into v_biz from public.discount_approvals where id = p_id;
+  if v_biz is null then raise exception 'NOT_FOUND'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_offer_business:' || v_biz::text, 0));
+  select * into a from public.discount_approvals where id = p_id and business_id = v_biz for update;
   if not found then raise exception 'NOT_FOUND'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('zella_offer_business:' || a.business_id::text, 0));
   if a.status <> 'pending' then raise exception 'NOT_PENDING'; end if;
   -- R1: approval always comes from a different person than the one who asked (or claimed, for an offer)
   if a.requested_by = v_uid or (a.redemption_id is not null and (select claimed_by from public.offer_redemptions where id = a.redemption_id) = v_uid) then
     raise exception 'SECOND_PERSON_REQUIRED';
   end if;
+  -- a request past its deadline can't be approved (the sweep expires it); declining it still works
+  if v_to = 'approved' and a.expires_at is not null and a.expires_at <= now() then raise exception 'APPROVAL_EXPIRED'; end if;
   -- P3: the setup discount is locked after the first paid plan invoice, so one waiting then can only be declined
   if v_to = 'approved' and a.source = 'setup' and public.zella_plan_invoice_paid(a.business_id) then raise exception 'DISCOUNT_LOCKED'; end if;
   update public.discount_approvals set status = v_to, decided_by = v_uid, decided_at = now(), note = nullif(btrim(p_note), '')
@@ -718,19 +758,45 @@ grant execute on function public.zella_admin_discount_decide(uuid, text, text) t
 grant execute on function public.zella_admin_discount_policy() to authenticated, service_role;
 grant execute on function public.zella_admin_discount_policy_save(jsonb) to authenticated, service_role;
 
--- every changed function is now exactly this file's version
+-- every changed and every new function is now exactly this file's version
 do $$
 declare s text;
   changed constant jsonb := '{
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": "54fa5f69a09e64411cb5896ca4553b73",
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": "607ffb394eb043ec388a537565c4d6f6",
     "public.zella_plan_effective_prices(uuid)": "f10aa376982e05f490a9108963a31d5d",
     "public.zella_admin_plan_pricing(uuid)": "2caf72f4690a13261bc3ec125835644a",
     "public.zella_offer_redeem_core(uuid,uuid,text,text,text)": "e1a624906222638dd66caa3b6a6dda04",
     "public.zella_offer_reason_text(text)": "cd23fbfa7eb0cadd5109ea58a3abc99a"
   }';
+  owned constant jsonb := '{
+    "public.zella_discount_policy()": "ef6a7616eb3d4aa6cba4a7a2b3c3d6af",
+    "public.zella_plan_discount_in_force(uuid)": "9921bcd5a8699b5f759ca7fda56f832e",
+    "public.zella_plan_discount_pending(uuid)": "8eac9fe904576bb1554661abe2316562",
+    "public.zella_offer_redemption_running(public.offer_redemptions)": "0c12b975c7b3fc8da4282e104aa970a5",
+    "public.zella_plan_invoice_paid(uuid)": "825f40beb476f23a5c519369f9030bb3",
+    "public.zella_offer_discount_block(uuid,public.offers)": "f17d2cc09d435b7ca65687ae36f072da",
+    "public.zella_offer_for_yearly(jsonb)": "377e8a83b25c46abca3e6abf595a4dda",
+    "public.zella_discount_approvals_sweep()": "349f9daece07119aae3001d6a2081dad",
+    "public.zella_discount_daily_digest()": "e20de108bded110aa93c6efbc0398e11",
+    "public.zella_plan_discount_limit_trg()": "8e4cc091469896d4ac3a33b85019d1fe",
+    "public.zella_offer_terms_guard_trg()": "d8873c66489241390f5bd05c4609a649",
+    "public.zella_offer_claim_needs_approval(public.offer_redemptions)": "09a16613c6c98fc2a4356da53d5f953d",
+    "public.zella_plan_effective_price(uuid)": "9baff25bf412f8cb111f4bd6c636169c",
+    "public.zella_admin_effective_plan_price(uuid)": "0ad3870b7a5688e3c91b5a178007764c",
+    "public.zella_admin_discount_decide(uuid,text,text)": "1816e9c28c3a2ea2dde57d75895e7c32",
+    "public.zella_admin_discount_policy()": "0aaf811a945f0f4f22826e8b5c0c4d3f",
+    "public.zella_admin_discount_policy_save(jsonb)": "1d0158d5e78d19293b4b42633c3d6d0a",
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "33ce4cf01c5ea5cc29a4609d220eb6ab",
+    "public.zella_can_approve(uuid)": "3100aaba49e53f520bec13460dae0038",
+    "public.zella_admin_approver_grant(uuid,boolean,text)": "b388af9addbfcfeac09137db07120c0a",
+    "public.zella_admin_approver_status()": "63a3cce3db9894dd47457fe22d404161"
+  }';
 begin
   for s in select jsonb_object_keys(changed) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> changed ->> s then raise exception 'VERSION_MISMATCH: % after the change is not this file''s version', s; end if;
+  end loop;
+  for s in select jsonb_object_keys(owned) loop
+    if md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then raise exception 'VERSION_MISMATCH: % is not this file''s version', s; end if;
   end loop;
 end $$;
 

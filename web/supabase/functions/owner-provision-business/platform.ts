@@ -126,6 +126,7 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   // owner decisions O1 and O2 and the P3 lock (sql/zella_plan_discount_rule.sql)
   OWNER_ONLY: ["Only a Zella Voice owner can do this. Nothing was changed.", 403],
   NOT_PENDING: ["This discount was already approved, declined or replaced. Reload to see it. Nothing was changed.", 409],
+  APPROVAL_EXPIRED: ["This request passed its deadline, so it can't be approved. It can still be declined. Nothing was changed.", 409],
   DISCOUNT_LOCKED: ["This business has paid a plan invoice, so its setup discount can't change. Use an offer instead. Nothing was changed.", 409],
   OFFER_HELD: ["This business holds an offer, and only one discount can be used at a time. Nothing was changed.", 409],
   ONE_PER_YEAR: ["This business used an offer in the last 12 months. Only one discount a year can be used. Nothing was changed.", 409],
