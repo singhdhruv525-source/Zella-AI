@@ -36,7 +36,7 @@ There is no separate promotion, coupon or claim table: codes are `offers.code` (
 | `zella_offer_problems`, `_needs_approval`, `_facts`, `_is_eligible`, `_terms`, `_summary` | Checks, eligibility, frozen terms, words | internal | yes | O:231-376 | No |
 | `zella_offer_save` | Create or edit (draft only) | billing.manage live; owner only after OO | yes | O:387 | No |
 | `zella_offer_transition` | submit, approve, reject, pause, resume, end_now, archive, back_to_draft | billing.manage; owner for most after OO | yes | O:455 | No |
-| `zella_offer_redeem_core` | Every claim check under locks; after OO one a year; after DR the setup discount blocks (O1) and above 10% waits (O2) | internal | yes | O:526, OO, DR | No |
+| `zella_offer_redeem_core` | Every claim check under locks; after OO one a year; after DR the setup discount blocks (O1) and above 10% waits (O2) (changed by the owner on 4 Dec 2026: every discount waits; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` sets the threshold to 0, not merged or applied) | internal | yes | O:526, OO, DR | No |
 | `zella_offer_reason_text` | Words for each refusal | internal | yes | O:599 | No |
 | `zella_offers_for_business`, `zella_offer_check_code`, `zella_offer_claim`, `zella_offer_cancel_claim` | Business app (owner, admin roles; claim owner only); 10 wrong codes an hour | business members | yes | O:617-687 | No |
 | `zella_offer_apply_admin`, `zella_offer_set_redemption`, `zella_set_business_size` | Admin apply, cancel or reverse a claim, business size | billing.manage (apply owner only after OO) | yes | O:700-724 | No |
