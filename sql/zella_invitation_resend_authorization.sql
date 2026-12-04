@@ -5,6 +5,16 @@
 -- Only owners may renew admin invitations; owner invitations use the platform owner flow.
 -- Grants, rate limits and cooldown are unchanged. Verify with tests/security_fixes/invitation_resend_authorization.sh.
 -- Rollback: sql/rollback/zella_invitation_resend_authorization_rollback.sql.
+-- WHY (CodeRabbit security fix, PR #213; TEN-9, REQ-LC-06): zella_resend_invitation checked only owner or admin, so an
+-- admin could renew an expired admin invitation (zella_invite_staff lets only owners invite admins) or an owner
+-- invitation (members never invite owners). Renewing reopens the invitation for 14 days.
+-- VERSION GUARD (DB-3): production's md5 bc0872cbffde6dc83f1bb89943aef9bf (zella_invitation_limits) or the date cosmetics
+-- version a0c7a9e4e89dbbe930f0b1a1aa41781b; new md5 9bac27f52a66cdc8211352dfad9d2396 or 969860489ef3702d74d58988c103af75.
+-- ORDER: sql/zella_date_cosmetics.sql (built, not applied) pins production's md5, so after this file it refuses
+-- (VERSION_MISMATCH, nothing changes): apply date cosmetics first, or rebuild its guard to keep this check.
+-- WHO CAN DO WHAT AFTER: owners renew any staff, manager, viewer or admin invitation; admins all but admin ones; owner
+-- invitations only through the Zella Voice owner flow; others NOT_ALLOWED. Stable codes (DB-12) the app already words.
+-- VERIFY: select md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure));
 begin;
 do $$
 declare

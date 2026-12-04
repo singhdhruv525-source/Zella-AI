@@ -4,6 +4,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=zsec_invitation_resend
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 bash "$REPO/tests/lib/build_live.sh" "$DB"
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
@@ -33,6 +34,9 @@ declare
   own uuid := gen_random_uuid();
   adm uuid := gen_random_uuid();
   recipient uuid := gen_random_uuid();
+  stf uuid := gen_random_uuid();
+  other_owner uuid := gen_random_uuid();
+  other_biz uuid;
   test record;
   invite_before public.business_invitations;
   invite_after public.business_invitations;
@@ -41,15 +45,21 @@ begin
   insert into public.businesses (name) values ('Resend test') returning id into biz;
   insert into auth.users (id, email) values
     (own, 'owner@resend.test'), (adm, 'admin@resend.test'), (recipient, 'recipient@resend.test');
+  insert into auth.users (id, email) values (stf, 'staff@example.com'), (other_owner, 'other-owner@example.com');
+  insert into public.businesses (name) values ('Other resend test') returning id into other_biz;
   insert into public.business_members (business_id, user_id, role, status)
-    values (biz, own, 'owner', 'active'), (biz, adm, 'admin', 'active');
+    values (biz, own, 'owner', 'active'), (biz, adm, 'admin', 'active'), (biz, stf, 'staff', 'active'),
+           (other_biz, other_owner, 'owner', 'active');
 
   for test in select * from (values
     (adm, 'admin', 'ONLY_OWNER_CAN_INVITE_ADMIN'),
     (adm, 'owner', 'NOT_ALLOWED'),
     (own, 'owner', 'NOT_ALLOWED'),
     (own, 'admin', 'renewed'),
-    (adm, 'staff', 'renewed')
+    (adm, 'staff', 'renewed'),
+    (stf, 'staff', 'NOT_ALLOWED'),          -- wrong role
+    (other_owner, 'staff', 'NOT_ALLOWED'),  -- another business's owner (TEN-7)
+    (other_owner, 'admin', 'NOT_ALLOWED')
   ) as t(actor, invited_role, expected) loop
     insert into public.business_invitations
       (business_id, email, owner_name, invited_by, auth_user_id, role, status, invited_at, expires_at)
