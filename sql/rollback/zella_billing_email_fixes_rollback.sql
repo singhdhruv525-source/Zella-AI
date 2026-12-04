@@ -2,6 +2,7 @@
 -- drops the four new triggers and five new functions. Notices already queued stay (they are the record).
 -- Refuses (ROLLBACK_DRIFT) if a function that file made or replaced has changed since. Safe to run twice.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text;
