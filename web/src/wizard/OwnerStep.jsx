@@ -8,7 +8,7 @@ import { DOCUMENT_KINDS, DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardin
 import { callOwnerFunction } from "./api";
 import { Badge, Field, Section } from "./fields";
 import { DOC_STATUS } from "./options";
-import { CHECKS, checksComplete, decideError } from "../admin/verification.js";
+import { CHECKS, checksComplete, decideError, listOutdated } from "../admin/verification.js";
 import { reasonReady, reviewRequest } from "./documentReview";
 
 // The invitation's stored status, in words people read
@@ -44,7 +44,8 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
   );
 }
 
-export function DocumentsSection({ businessId, documents, available, onChange }) {
+// onRefresh: reloads the documents from the server (a refused review shows the decision someone else made)
+export function DocumentsSection({ businessId, documents, available, onChange, onRefresh }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [rejecting, setRejecting] = useState(null);
@@ -109,6 +110,14 @@ export function DocumentsSection({ businessId, documents, available, onChange })
       setNote("");
     } catch (err) {
       setProblem(decideError(err));
+      // someone decided (or replaced, or removed) the document first: show their decision, so a retry isn't refused again
+      if (listOutdated(err)) {
+        setRejecting(null);
+        setVerifying(null);
+        setChecks({});
+        setNote("");
+        await onRefresh?.().catch(() => {});
+      }
     } finally {
       setBusy("");
     }

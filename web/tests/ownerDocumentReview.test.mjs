@@ -38,7 +38,7 @@ test("a reject needs a reason of 10 to 500 characters, trimmed", () => {
 
 test("the owner step shows the desk's checklist and says refusals in words", () => {
   const owner = src("wizard/OwnerStep.jsx");
-  assert.match(owner, /import \{ CHECKS, checksComplete, decideError \} from "\.\.\/admin\/verification\.js";/);
+  assert.match(owner, /import \{ CHECKS, checksComplete, decideError, listOutdated \} from "\.\.\/admin\/verification\.js";/);
   assert.match(owner, /CHECKS\.map\(/);
   assert.match(owner, /disabled=\{!checksComplete\(checks\) \|\| Boolean\(busy\)\}/);
   assert.match(owner, /disabled=\{!reasonReady\(note\) \|\| Boolean\(busy\)\}/);
@@ -52,4 +52,13 @@ test("the reject reason shows its length rule on screen, tied to the box", () =>
   const input = owner.match(/<input value=\{note\}[\s\S]*?\/>/)?.[0] ?? "";
   assert.match(input, /aria-describedby=\{`reject-hint-\$\{doc\.id\}`\}/);
   assert.match(owner, /<p id=\{`reject-hint-\$\{doc\.id\}`\} className="wiz-hint wiz-doc-reject-hint">10 to 500 characters\. The owner sees it\.<\/p>/);
+});
+
+test("a review refused because someone decided first reloads the documents and closes the controls (#182 4794560474)", () => {
+  const owner = src("wizard/OwnerStep.jsx");
+  assert.match(owner, /import \{ CHECKS, checksComplete, decideError, listOutdated \} from "\.\.\/admin\/verification\.js";/);
+  assert.match(owner, /if \(listOutdated\(err\)\) \{\n\s+setRejecting\(null\);\n\s+setVerifying\(null\);\n\s+setChecks\(\{\}\);\n\s+setNote\(""\);\n\s+await onRefresh\?\.\(\)/);
+  const wiz = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(wiz, /<DocumentsSection [^>]*onRefresh=\{refreshDocuments\}/);
+  assert.match(wiz, /async function refreshDocuments\(\) \{\n\s+const data = await callOwnerFunction\("setup_load", \{ businessId \}\);/);
 });

@@ -1913,8 +1913,11 @@ part reports `available: false` on its own when its table or function is missing
 (`old_data`) and after (`new_data`). A business's contact fields are recorded by name only (`contact_fields_changed`)
 and people's emails masked. Receptionist edits record `config_hash` before and after (what calls got; edits apply to
 the next call, COM-04 option B). The before values travel to the audit builder on a Symbol key, which JSON leaves out,
-so they never reach the browser. A failed audit write never undoes the action (it has already happened): it raises an
-urgent `audit_write_failed` platform alert (deduplicated per action) and the response carries `auditWarning`.
+so they never reach the browser. The nine setup saves are different: each writes its audit row in its own database
+transaction, so a failed audit write rolls the data and the saved-step marker back with it (nothing is saved, no
+`auditWarning`). For the actions that still audit from the edge after acting (the lifecycle actions and the rest), a
+failed audit write never undoes the action (it has already happened): it raises an urgent `audit_write_failed` platform
+alert (deduplicated per action) and the response carries `auditWarning`.
 Suspensions, reactivations and cancellations are also recorded by the database trigger `zella_audit_privileged` on the
 businesses row, so they are never unrecorded.
 
@@ -1934,10 +1937,12 @@ after, no file contents) is written in the same transaction (DB-13). A rejected 
 failed identity check on the owner's onboarding step (`zella_onboarding_document_rejected`). The edge actions
 `documents_page` and `document_decide` (`owner-provision-business/platform.ts`) call both as the admin; the older
 `documents_queue` and `document_review` stay for older web apps (DB-6). `document_review` (the setup wizard's owner
-step, `onboarding.ts`) keeps its request and answer but decides through `zella_admin_document_decide` too, as the
+step, `onboarding.ts`) keeps its request and answer shape but decides through `zella_admin_document_decide` too, as the
 admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
 read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
-(CHECKS_INCOMPLETE) and the database writes the audit row. The edge never writes a decision itself: until the function
+(CHECKS_INCOMPLETE) and the database writes the audit row. What still works for an older web app: a reject with a
+reason of 10 to 500 characters; its Verify, which sends no checks, is refused (CHECKS_INCOMPLETE) until it is updated.
+The edge never writes a decision itself: until the function
 is applied, `document_review` is refused (NOT_INSTALLED, 503, nothing changed), so the status, reviewer, checklist and
 audit row are only ever written together in that one transaction, every decision replaces the checklist (a decision
 without one clears it), and a decision whose audit write failed rolled back with it and can simply be sent again (I8;
@@ -2127,7 +2132,9 @@ admin's own session, businesses.manage and the two step sign in (MFA is enforced
 service key, naming the admin as `p_actor`. The save re-checks that `p_actor` is an active platform admin with
 businesses.manage (by user id, fail closed), locks the business row, writes the step's data, merges only its own marker
 into `businesses.setup_data.saved_steps` and writes its audit row, all in one transaction: a failure anywhere leaves
-nothing saved. The audit row says what was saved (read back from the rows), and the request's IP and user agent are
+nothing saved. The audit row says what was saved: read back from the rows for the terminology, integrations,
+automations, receptionist and spam saves; for the business save, the after values are the cleaned request fields it
+just wrote (contact fields named only), and the before values come from the locked row. The request's IP and user agent are
 stored marked as client reported. The request's claims are never changed: the functions a save calls see the server,
 as when the edge function called them itself. For the inner audit writers the save sets the transaction local setting
 `zella.actor` (cleared before it returns); `sql/zella_setup_actor.sql` makes `zella_audit_privileged`,

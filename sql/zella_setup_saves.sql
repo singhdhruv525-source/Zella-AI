@@ -53,11 +53,11 @@ declare s text; known constant jsonb := '{
   "public.zella_setup_transfer_patch(text,text,text,text,text,text)": "04ec98a1e93a5708b48391ce48ad5476",
   "public.zella_setup_fallback_patch(text,text,text)": "5b7823a0df14c266d629f332b632a488",
   "public.zella_setup_automation_status(text,boolean,text,text,boolean,timestamp with time zone,timestamp with time zone,boolean)": "65c67f532bb7221f9343f9bc6a66ab01",
-  "public.zella_setup_live_sync(uuid)": "32e3bb69e2ce38cb5b41aa89333e24c7",
-  "public.zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)": "df3fcb53812e62a9aae196151f73f46a",
-  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "257727beac5eb7cc3802b44b129b4451",
+  "public.zella_setup_live_sync(uuid)": "f8e2be04513879fdccc763f4b2291e59",
+  "public.zella_setup_save_business(uuid,uuid,jsonb,uuid,jsonb)": "162976162241982e0547847de1e3f988",
+  "public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)": "8136623f895eeddb37c9869b532f2dbf",
   "public.zella_setup_save_operations(uuid,uuid,jsonb,jsonb)": "e45c1bba3ccbbe1776b94e8d72c39a92",
-  "public.zella_setup_save_team(uuid,uuid,jsonb,jsonb)": "9b269701b29a9567b9821709dfda0643",
+  "public.zella_setup_save_team(uuid,uuid,jsonb,jsonb)": "b7e3e6d7f60cacf2a0485c1feea3eb77",
   "public.zella_setup_save_receptionist(uuid,uuid,jsonb,jsonb)": "23d5ab43b9928dd7c81412cc4cc12c7f",
   "public.zella_setup_save_integrations(uuid,uuid,jsonb,jsonb)": "ebffe00d08fda3016f3655b5364c0ea4",
   "public.zella_setup_save_spam(uuid,uuid,jsonb,jsonb)": "c0c1c2308b0c30c70ecf7cfe7f64a303",
@@ -207,10 +207,13 @@ create or replace function public.zella_setup_live_sync(p_business_id uuid) retu
 language plpgsql security definer set search_path = public as $$
 declare b public.businesses; c public.ai_agent_configs; v_rules jsonb; v_patch jsonb; v_fb jsonb; v_lang jsonb; v_warn text[] := '{}';
 begin
-  select * into b from public.businesses where id = p_business_id;
+  -- the business row first, as every save takes it: a sync started during a save waits for it, then reads what it
+  -- committed, so it never writes an older language or number back (and two syncs never cross)
+  select * into b from public.businesses where id = p_business_id for update;
   if not found then return jsonb_build_object('warnings', jsonb_build_array('business not found')); end if;
   select cfg.* into c from public.ai_agents a join public.ai_agent_configs cfg on cfg.agent_id = a.id
-   where a.business_id = p_business_id and a.agent_type = 'receptionist' order by a.is_default desc nulls last, a.created_at limit 1;
+   where a.business_id = p_business_id and a.agent_type = 'receptionist' order by a.is_default desc nulls last, a.created_at limit 1
+     for update of cfg;
   if not found then return jsonb_build_object('warnings', jsonb_build_array('no receptionist')); end if;
   v_rules := coalesce(c.escalation_rules, '{}'::jsonb);
   begin
@@ -267,7 +270,8 @@ begin
         raise exception 'CREATION_KEY_USED';
       end if;
       perform set_config('zella.actor', '', true);
-      return jsonb_build_object('businessId', v_id, 'created', false, 'industryChanged', false, 'values', p_values);
+      return jsonb_build_object('businessId', v_id, 'created', false, 'industryChanged', false,
+        'values', (select jsonb_object_agg(c.col, coalesce(to_jsonb(b) ->> c.col, '')) from unnest(v_cols) as c(col)));   -- as stored, read only
     else
       select * into b from public.businesses where id = v_id for update;
       foreach k in array v_cols loop
@@ -329,6 +333,8 @@ begin
   select id, email, status into v_inv from public.business_invitations
    where business_id = p_business_id and role = 'owner' order by created_at desc limit 1 for update;
   if found and v_inv.status in ('sent', 'accepted') and v_inv.email is distinct from v_email then raise exception 'INVITE_EMAIL_LOCKED'; end if;
+  -- one owner email at a time across businesses: a second save for the same email waits here, then sees the first
+  perform pg_advisory_xact_lock(hashtextextended('zella_owner_invite:' || v_email, 0));
   if exists (select 1 from public.business_invitations i where i.email = v_email and i.role = 'owner' and i.business_id <> p_business_id
                and i.status in ('pending', 'sent')) then
     raise exception 'INVITE_ELSEWHERE';
@@ -394,7 +400,7 @@ create or replace function public.zella_setup_save_team(p_actor uuid, p_business
 language plpgsql security definer set search_path = public as $$
 declare
   v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; m jsonb; n int := 0; v_id uuid;
-  v_kept uuid[] := '{}'; v_added int := 0; v_removed int; v_working jsonb := '{}'; v_has_hours boolean; d int; v_day text; h record;
+  v_kept uuid[] := '{}'; v_reserved uuid[]; v_added int := 0; v_removed int; v_working jsonb := '{}'; v_has_hours boolean; d int; v_day text; h record;
   v_colors jsonb := coalesce(p_input -> 'colors', '[]'::jsonb);
 begin
   if jsonb_typeof(p_input -> 'team') is distinct from 'array' or jsonb_array_length(p_input -> 'team') > 50
@@ -411,6 +417,11 @@ begin
     v_working := v_working || jsonb_build_object(v_day, case when h.start is null then jsonb_build_object('on', false)
                    else jsonb_build_object('on', true, 'start', to_char(h.start, 'HH24:MI'), 'end', to_char(h.finish, 'HH24:MI')) end);
   end loop;
+  -- every id the request names for one of this business's active members is that entry's own: an entry without an id
+  -- is never matched to it
+  select coalesce(array_agg(s.id), '{}') into v_reserved from public.staff_members s
+   where s.business_id = p_business_id and s.is_active
+     and s.id::text in (select x ->> 'id' from jsonb_array_elements(p_input -> 'team') x where nullif(btrim(coalesce(x ->> 'name', '')), '') is not null);
   for m in select x from jsonb_array_elements(p_input -> 'team') x loop
     continue when nullif(btrim(coalesce(m ->> 'name', '')), '') is null;
     v_id := null;
@@ -418,7 +429,7 @@ begin
     -- a request without the member's id (a retry whose first answer was lost) finds them by name and email
     if v_id is null or not exists (select 1 from public.staff_members where id = v_id and business_id = p_business_id and is_active) then
       select id into v_id from public.staff_members
-       where business_id = p_business_id and is_active and id <> all (v_kept) and lower(name) = lower(m ->> 'name')
+       where business_id = p_business_id and is_active and id <> all (v_kept) and id <> all (v_reserved) and lower(name) = lower(m ->> 'name')
          and coalesce(lower(email), '') = coalesce(lower(nullif(m ->> 'email', '')), '')
        order by sort_order, created_at limit 1;
     end if;
