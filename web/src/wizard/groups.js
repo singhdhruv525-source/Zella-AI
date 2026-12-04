@@ -88,6 +88,10 @@ export function saveOutcome(err, wrote) {
   if (wrote) return "partial";
   return refusedAnswer(err) ? "refused" : "unconfirmed";
 }
+// The header while a save's live receptionist update isn't confirmed (setup_data.live_sync_pending, owner decision 4 Dec
+// 2026): the step is saved, the receptionist may not have it yet; reopening goes back to that step.
+export const liveUpdateWords = (pending) => (pending && typeof pending === "object" && Object.keys(pending).length
+  ? "Saved. The receptionist update isn't confirmed yet." : "");
 export const savedHeader = (outcome) => ({ refused: "Not saved", unconfirmed: "Save not confirmed", partial: "Partly saved" })[outcome] ?? "";
 
 // A save that didn't go through says whether anything was saved (UX-10). checked: stopped by the screen's own check

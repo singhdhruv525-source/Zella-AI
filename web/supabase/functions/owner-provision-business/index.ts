@@ -8,7 +8,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
-import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
+import { ONBOARDING_PERMISSIONS, cleanSpam, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
 import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
@@ -753,6 +753,8 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
 
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
+    // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
+    ...(fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
     audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
   } });
   // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning

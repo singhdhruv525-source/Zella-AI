@@ -1,10 +1,11 @@
--- Undoes sql/zella_admin_setup_state.sql: drops zella_admin_setup_state(uuid), only if it is exactly that file's
+-- Undoes sql/zella_admin_setup_state.sql: drops zella_admin_setup_state(uuid) and zella_admin_setup_resume(uuid[]), only if each is exactly that file's
 -- version (otherwise ROLLBACK_DRIFT and nothing changes). The function only reads, so no data is touched. Safe to run
 -- twice. The Setup builder then reads through the edge action setup_load again.
 begin;
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e"
+  "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e",
+  "public.zella_admin_setup_resume(uuid[])": "2ef612d341bd6ceca97c4c1e2e63fa17"
 }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -13,5 +14,6 @@ begin
     end if;
   end loop;
   drop function if exists public.zella_admin_setup_state(uuid);
+  drop function if exists public.zella_admin_setup_resume(uuid[]);
 end $$;
 commit;

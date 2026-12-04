@@ -79,6 +79,28 @@ const DOCUMENT_COLUMNS = "id, kind, file_name, mime_type, size_bytes, status, re
 const shownDocument = (row: Json) => Object.fromEntries(DOCUMENT_COLUMNS.split(", ").map((k) => [k, row[k] ?? null]));
 const REVIEW_STATUSES = ["pending_review", "verified", "rejected"] as const;
 
+// Spam protection chosen during setup: one row per business in spam_settings (the same row the CRM's Spam protection
+// settings edit). Values are clamped to the database's own limits; unknown keys are ignored. Used by the spam save and
+// by the Phone save, which writes them with its choices in one transaction (owner decision, 4 Dec 2026).
+export function cleanSpam(input: Json, bool: (v: unknown, fallback?: boolean) => boolean) {
+  const int = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+  return {
+    enabled: bool(input.enabled, true),
+    call_screening: input.call_screening === "screen" ? "screen" : "flag",
+    ai_spam_handling: input.ai_spam_handling === "take_message" ? "take_message" : "end_politely",
+    repeat_call_limit: int(input.repeat_call_limit, 2, 50, 5),
+    repeat_window_minutes: int(input.repeat_window_minutes, 5, 1440, 60),
+    sms_monitoring: bool(input.sms_monitoring, true),
+    sms_flood_limit: int(input.sms_flood_limit, 3, 200, 10),
+    email_monitoring: bool(input.email_monitoring, true),
+    email_flood_limit: int(input.email_flood_limit, 3, 200, 10),
+    booking_protection: bool(input.booking_protection, true),
+    booking_daily_limit: int(input.booking_daily_limit, 1, 20, 3),
+    auto_restrict: bool(input.auto_restrict, true),
+    notify_high_risk: bool(input.notify_high_risk, true),
+  };
+}
+
 // caller: the admin's own client (index.ts callerClient), for database functions that check the admin themselves.
 export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: OnboardingKit, caller?: SupabaseClient) {
   const { text, bool, obj, requireId, InputError } = kit;
@@ -283,28 +305,10 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     throw documentError(error);
   };
 
-  // Spam protection chosen during setup: one row per business in spam_settings (the same row the CRM's Spam
-  // protection settings edit). Values are clamped to the database's own limits; unknown keys are ignored.
+  // Spam protection on its own (an older wizard's second Phone call): cleanSpam, then the spam save.
   const saveSpam = async () => {
     const businessId = requireId(fields.businessId);
-    const input = obj(fields.spam);
-    const int = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-    const settings = {
-      enabled: bool(input.enabled, true),
-      call_screening: input.call_screening === "screen" ? "screen" : "flag",
-      ai_spam_handling: input.ai_spam_handling === "take_message" ? "take_message" : "end_politely",
-      repeat_call_limit: int(input.repeat_call_limit, 2, 50, 5),
-      repeat_window_minutes: int(input.repeat_window_minutes, 5, 1440, 60),
-      sms_monitoring: bool(input.sms_monitoring, true),
-      sms_flood_limit: int(input.sms_flood_limit, 3, 200, 10),
-      email_monitoring: bool(input.email_monitoring, true),
-      email_flood_limit: int(input.email_flood_limit, 3, 200, 10),
-      booking_protection: bool(input.booking_protection, true),
-      booking_daily_limit: int(input.booking_daily_limit, 1, 20, 3),
-      auto_restrict: bool(input.auto_restrict, true),
-      notify_high_risk: bool(input.notify_high_risk, true),
-    };
-    return await kit.save("setup_save_spam", { p_business_id: businessId, p_input: settings });
+    return await kit.save("setup_save_spam", { p_business_id: businessId, p_input: cleanSpam(obj(fields.spam), bool) });
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {
