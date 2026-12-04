@@ -15,12 +15,15 @@
 --   3. Nobody approves their own request (D-80). A purge run (zella_retention_run_approve, owner decision 4 Dec 2026) is
 --      approved by one approval from a Zella Voice owner who didn't ask: one owner asks, the other approves; the asker is
 --      refused (OWN_REQUEST); an admin who isn't an owner may ask but never approves (OWNER_REQUIRED). This replaces the
---      earlier rule of two approvers, one of them an owner. The approving owner (or whoever runs it) runs it, as before.
+--      earlier rule of two approvers, one of them an owner. A run half approved under the earlier rule (an owner's yes
+--      recorded, the second place empty) is approved when that owner, still an owner and not the asker, confirms it, or
+--      when the other owner approves it. The approving owner (or whoever runs it) runs it, as before.
 --      The other two-person rules already refuse the same person twice and the requester; unchanged here.
 --   4. Removing or demoting either owner needs both owners (owner ruling, 4 Dec 2026): deactivating, demoting or
 --      deleting an owner, and clearing or replacing the partner, is a request (platform_access_requests kind
 --      owner_change, target_role 'deactivate', 'clear_partner' or the new role) that one owner makes and the other
---      confirms. The asker never confirms; the owner it is about may (with two owners, they are the other one). Doing it
+--      confirms. The asker never confirms; the owner it is about may (with two owners, they are the other one); the
+--      confirming owner is checked again after the owner removal lock (APPROVER_REQUIRED). Doing it
 --      directly is refused: zella_admin_access_set and zella_platform_partner_set answer OWNER_CHANGE_NEEDS_REQUEST, and
 --      a direct write by an API role is refused by the trigger zella_owner_change_guard. Naming a partner while none is
 --      named stays one owner's action, with a reason and an audit row, as before. Audited: admin.owner_changed.
@@ -37,7 +40,15 @@
 -- Each changed function must be the version below (md5 read on the isolated copy) or this file's, otherwise
 -- VERSION_MISMATCH and nothing changes; each original is archived first (zella_function_archive). Safe to run twice.
 -- Verify: tests/partner_equal_owner/run.sh. Rollback: sql/rollback/zella_partner_equal_owner_rollback.sql.
+-- Runs only at read committed (ISOLATION_REQUIRED) and takes the schema change lock first, so two schema files never
+-- interleave (review 6194759454).
 begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 begin
@@ -58,7 +69,7 @@ insert into peo_known values
   ('public.zella_retention_switch_set(uuid,boolean,text)', 'fce745114b992f3977beae3a74876f46', '845155583060c067cb9db70a9e0d4c99'),
   ('public.zella_legal_hold_release(uuid,uuid,text)', '906697b3714e1fcebe61a7ae74cc49b0', '6fc3760dee1bb9ea16167c24d89924c8'),
   ('public.zella_recording_legal_set(uuid,boolean,text,text)', '83bfdee3e86d2829ba3f68de02a7e7f0', '675ef5b4b57a97652cdf55f2984fb2cb'),
-  ('public.zella_retention_run_approve(uuid,uuid,text)', 'eb2ce3685d80968db535e35930b93a93', 'dfc3e90a6db97975ee5c989ae9274aa9'),
+  ('public.zella_retention_run_approve(uuid,uuid,text)', 'eb2ce3685d80968db535e35930b93a93', 'd6b4c3c66cd797a382c094ec1e687c43'),
   ('public.zella_admin_refund_decide(uuid,boolean,text)', '99ef0dbd48fd24a1b9ef2aaa553a322f', 'acb1ca38aaabe00fc5a79da20fef93d0'),
   ('public.zella_admin_refund_raise(uuid,bigint,text)', '35634947680c18b9324a029c6490695e', '1664c09e4a02bc209b13a052accd1387'),
   ('public.zella_export_decide(uuid,uuid,boolean,text)', 'd629f795bb5d2cdbfe5f35ae7d3cc153', 'e013809207adebb82884b2632155f9dd'),
@@ -70,7 +81,7 @@ insert into peo_known values
   ('public.zella_platform_partner_set(uuid,uuid,text)', 'de56bfb81c7e6f539e3c28db8c2684fd', '7e280200a233711894167635282d05e6'),
   ('public.zella_platform_approvers(uuid)', '2ee94d48d54632aa6f7d64fef2c61c70', 'a5f391ab2dd5134195eb767f2b67db1b'),
   ('public.zella_access_request(uuid,text,uuid,text,text[],text)', '0399c5934496373a09f3c3557582c077', '3cfd9cf130318b9606f761c2d57d0d38'),
-  ('public.zella_access_decide(uuid,uuid,boolean,text)', 'b3d7d677a5b5018dcf6e9399d29caade', '51c33982f8682c495c6799648413541d'),
+  ('public.zella_access_decide(uuid,uuid,boolean,text)', 'b3d7d677a5b5018dcf6e9399d29caade', '647a1a15d2b7421d94fa9c639e8ef8f5'),
   ('public.zella_access_cancel(uuid,uuid)', '0d9a183ff690938e2ef1fc8edc9208e5', '74ce107666ba34f46d59ddab9072bcb6'),
   ('public.zella_access_requests(uuid)', '0a96038ccb5755f10e31f805aa0a3adc', 'c612a0edf415f9551cb1ef266913ae7f');
 
@@ -138,10 +149,14 @@ select pg_temp.peo_swap('public.zella_retention_run_approve(uuid,uuid,text)',
   $n$  -- zella_partner_equal_owner (owner decision, 4 Dec 2026): one approval from a Zella Voice owner who didn't ask approves
   -- the run. The asker never approves (OWN_REQUEST); an admin who isn't an owner may ask but never approves (OWNER_REQUIRED).
   if r.requested_by = p_actor then raise exception 'OWN_REQUEST'; end if;
-  if coalesce(p_actor = any (array_remove(array[r.owner_approved_by, r.second_approved_by], null)), false) then raise exception 'ALREADY_APPROVED'; end if;
+  if p_actor = r.second_approved_by then raise exception 'ALREADY_APPROVED'; end if;
   if not coalesce(public.zella_platform_is_approver(p_actor), false) then raise exception 'OWNER_REQUIRED'; end if;
   v_slot := 'owner';
-  if r.owner_approved_by is null then
+  if r.owner_approved_by = p_actor then
+    -- review 6194759454: this owner's yes, given under the earlier two-approver rule, is the one approval the run needs
+    -- (an owner who didn't ask, checked again just now); confirming it approves the run. Nothing else is recorded again.
+    v_slot := 'owner_confirmed';
+  elsif r.owner_approved_by is null then
     update public.retention_purge_runs set owner_approved_by = p_actor, owner_approved_at = now(), updated_at = now() where id = r.id returning * into r;
   else   -- a run an owner half approved under the earlier two-approver rule: this owner's yes goes in the second place
     update public.retention_purge_runs set second_approved_by = p_actor, second_approved_at = now(), updated_at = now() where id = r.id returning * into r;
@@ -246,6 +261,8 @@ select pg_temp.peo_swap('public.zella_access_decide(uuid,uuid,boolean,text)',
   $n$  if r.kind = 'owner_change' then
     -- zella_partner_equal_owner: the turn every owner removal takes (zella_keep_an_owner_turn) before any row, then the owner
     perform pg_advisory_xact_lock(hashtext('zella_keep_an_owner'));
+    -- review 6194759454: the confirming owner again, after the wait (a removal of them may have committed meanwhile)
+    if not coalesce(public.zella_platform_is_approver(p_actor), false) then raise exception 'APPROVER_REQUIRED'; end if;
     select * into t from public.platform_admins where user_id = r.target_user for update;
     if t.user_id is null or not coalesce(public.zella_platform_is_approver(t.user_id), false) then raise exception 'NOT_AN_OWNER'; end if;
     if r.target_role = 'deactivate' then

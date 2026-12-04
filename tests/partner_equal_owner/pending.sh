@@ -126,7 +126,8 @@ NB=$(q "insert into public.business_staff_notes (business_id, author_id, body) v
 
 # ---- setup saves, business email, billing timeline
 [ "$(srv "select public.zella_setup_save_authorize('${U}6')")" = "NOT_ALLOWED" ] && ok "a read only admin can't save setup steps" || bad "readonly setup"
-v=$(srv "select public.zella_setup_save_authorize('${U}2')"); [ "$v" != "NOT_ALLOWED" ] && ok "the partner can" || bad "partner setup: $v"
+# review 6194759454: the call succeeds and answers the partner's id (any error, empty or not, fails)
+v=$(srv "select public.zella_setup_save_authorize('${U}2')"); [ "$v" = "${U}2" ] && ok "the partner's setup save is authorized (it answers the partner's id)" || bad "partner setup: $v"
 [ "$(srv "select public.zella_business_email_actor_can('$A', '${U}2')")/$(srv "select public.zella_business_email_actor_can('$A', '${U}6')")" = "t/f" ] && ok "business email: the partner yes, a read only admin no" || bad "email actor"
 [ "$(srv "select public.zella_business_email_platform_admin('$A', '${U}2')")/$(srv "select public.zella_business_email_platform_admin('$A', '${U}6')")" = "t/f" ] && ok "mailbox links: the partner yes, a read only admin no" || bad "email platform admin"
 [ "$(srv "select public.zella_billing_actor_role('${U}2', '$A')")/$(srv "select public.zella_billing_actor_role('${U}1', '$A')")/$(srv "select public.zella_billing_actor_role('${U}4', '$A')")" = "Zella Voice owner/Zella Voice owner/Billing Admin" ] \

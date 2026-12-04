@@ -64,8 +64,13 @@ shape() { q "select md5(string_agg(conname || pg_get_constraintdef(oid), ',' ord
   (select count(*) from pg_proc where proname in ('zella_owner_change_guard','zella_keep_an_owner_partner_trg'))
   from pg_constraint where conrelid = 'public.platform_access_requests'::regclass"; }
 ORIG="$(fp)/$(shape)"
+# review 6194759454: the project convention, read committed only
+v=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
+[ "$v" = ISOLATION_REQUIRED ] && [ "$(fp)/$(shape)" = "$ORIG" ] && ok "refuses to run at repeatable read (ISOLATION_REQUIRED), changing nothing" || bad "file isolation: $v"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)/$(shape)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
 NEW="$(fp)/$(shape)"
+v=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
+[ "$v" = ISOLATION_REQUIRED ] && [ "$(fp)/$(shape)" = "$NEW" ] && ok "the rollback refuses to run at repeatable read too, changing nothing" || bad "rollback isolation: $v"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_partner_equal_owner'")" = "23" ] && ok "archives the 23 functions it changes first" || bad "archive count"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$ORIG" ] && ok "rollback restores every function, trigger and constraint exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
@@ -134,6 +139,21 @@ R2=$(run "${U}2" audit_logs)
 R3=$(run "${U}5" documents_replaced)
 [ "$(appr "${U}5" "$R3")" = "OWN_REQUEST" ] && [ "$(appr "${U}3" "$R3")" = "OWNER_REQUIRED" ] && ok "an admin who isn't an owner may ask, but never approves (their own or anyone's)" || bad "non-owner asks"
 [ "$(appr "${U}1" "$R3" " ->> 'status'")" = "approved" ] && [ "$(st "$R3")" = "approved/${U}1/-" ] && ok "and still needs an owner's approval, which completes it" || bad "owner completes non-owner's: $(st "$R3")"
+# review 6194759454: a run half approved under the earlier rule (the owner's place filled, the second empty)
+q "update public.retention_purge_runs set status = 'cancelled' where id in ('$R1','$R2','$R3')" > /dev/null   # one open run per class
+R4=$(run "${U}2" message_bodies); q "update public.retention_purge_runs set owner_approved_by = '${U}1', owner_approved_at = now() where id = '$R4'" > /dev/null
+[ "$(appr "${U}5" "$R4")" = "OWNER_REQUIRED" ] && [ "$(st "$R4")" = "requested/${U}1/-" ] && ok "a half approved run: an admin who isn't an owner still can't complete it" || bad "half approved non-owner: $(appr "${U}5" "$R4") $(st "$R4")"
+[ "$(appr "${U}1" "$R4" " ->> 'status'")" = "approved" ] && [ "$(st "$R4")" = "approved/${U}1/-" ] \
+  && ok "the owner whose earlier yes is recorded (and who didn't ask) confirms it, and the run is approved" || bad "half approved owner confirms: $(appr "${U}1" "$R4") $(st "$R4")"
+R5=$(run "${U}2" audit_logs); q "update public.retention_purge_runs set owner_approved_by = '${U}3', owner_approved_at = now() where id = '$R5'" > /dev/null
+[ "$(appr "${U}3" "$R5")" = "OWNER_REQUIRED" ] && [ "$(st "$R5")" = "requested/${U}3/-" ] && ok "a recorded yes from someone who isn't an owner now counts for nothing; the run stays waiting" || bad "half approved by a non-owner: $(appr "${U}3" "$R5") $(st "$R5")"
+[ "$(appr "${U}1" "$R5" " ->> 'status'")" = "approved" ] && [ "$(st "$R5")" = "approved/${U}3/${U}1" ] && ok "and an owner who didn't ask approves it" || bad "owner after a non-owner's yes: $(st "$R5")"
+# review 6194759454: the rollback refuses while a run approved by one owner waits to run (the earlier executor runs any approved run)
+v=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_ONE_APPROVAL_RUN')
+[ "$v" = ROLLBACK_ONE_APPROVAL_RUN ] && [ "$(fp)/$(shape)" = "$NEW" ] && ok "rollback refuses while a run approved by one owner waits to run, changing nothing" || bad "rollback one approval: $v"
+q "update public.retention_purge_runs set status = 'cancelled' where id = '$R4'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$ORIG" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$NEW" ] \
+  && ok "once those runs are cancelled (a run approved by both, the earlier way, doesn't block), it rolls back, and applies again" || bad "rollback after cancel: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 
 # ---- refunds (auth.uid() functions)
 [ "$(as 2 "select public.zella_admin_refund_raise('00000000-0000-0000-0000-000000000001', 100, 'Partner raises a refund')")" = "NOT_ELIGIBLE" ] && ok "the partner passes the refund raise check (an unknown payment: NOT_ELIGIBLE, nothing written)" \
@@ -154,7 +174,8 @@ EB=$(q "insert into public.business_export_jobs (business_id, business_name, req
 # ---- a never finished draft: the owner role, super admin, or the partner
 [ "$(srv "select public.zella_delete_draft_business('$A', '${U}4', 'Partner Test Salon', 'Billing tries')")" = "NOT_ALLOWED" ] && ok "a billing admin can't delete a draft" || bad "billing draft"
 v=$(srv "select public.zella_delete_draft_business('$A', '${U}2', 'Wrong name', 'Partner tries a wrong name')")
-[ -n "$v" ] && [ "$v" != "NOT_ALLOWED" ] && [ "$(q "select count(*) from public.businesses where id in ('$A','$B')")" = "2" ] && ok "the partner passes the draft delete check (then the typed name is checked: $v)" || bad "partner draft: $v"
+# review 6194759454: exactly the typed name refusal, so the partner got past the owner check and nothing was deleted
+[ "$v" = "NAME_MISMATCH" ] && [ "$(q "select count(*) from public.businesses where id in ('$A','$B')")" = "2" ] && ok "the partner passes the draft delete check and reaches the typed name check (NAME_MISMATCH); both businesses remain" || bad "partner draft: $v"
 
 # ---- the setup wizard's voice
 q "insert into public.business_voice (business_id, voice_id, provider, updated_by) values ('$A', 'fake-voice-a', 'cartesia', '${U}1'), ('$B', 'fake-voice-b', 'cartesia', '${U}1')
@@ -226,6 +247,11 @@ RQ=$(areq "${U}2" "${U}1" super_admin "The owner steps back")
 [ "$(adec "${U}2" "$RQ")" = "OWN_REQUEST" ] && ok "the partner, who asked, can't confirm the owner's demotion" || bad "partner own"
 [ "$(adec "${U}1" "$RQ" true null " ->> 'status'")" = "applied" ] && [ "$(q "select role from public.platform_admins where user_id = '${U}1'")" = "super_admin" ] \
   && ok "the owner confirms; the owner role becomes super admin" || bad "demote: $(adec "${U}1" "$RQ")"
+# review 6194759454: the partner is now the only owner; the earlier functions let in only the owner role, so the rollback
+# refuses until an active admin holds it again
+B4="$(fp)/$(shape)"; v=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_NO_OWNER_ROLE')
+[ "$v" = ROLLBACK_NO_OWNER_ROLE ] && [ "$(fp)/$(shape)" = "$B4" ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_owner_change_guard'")" = 1 ] \
+  && [ "$(srv "select public.zella_platform_approver_kind('${U}2')")" = "partner" ] && ok "rollback refuses while no active admin holds the owner role (ROLLBACK_NO_OWNER_ROLE), changing nothing" || bad "rollback with no owner role: $v"
 # LAST_OWNER: the partner is now the only owner
 RQ=$(areq "${U}2" "${U}2" deactivate "Leaving")
 [[ "$RQ" =~ ^[0-9a-f-]{36}$ ]] && ok "an owner may ask about themselves" || bad "self ask: $RQ"
@@ -252,6 +278,25 @@ LS=$(srv "select public.zella_live_switch_request_on('${U}1', 'sms_live', null, 
 [ "$(srv "select public.zella_live_switch_decide('${U}1', '$LS', true, 'ON', null)")" = "OWN_REQUEST" ] && ok "switching on: the owner who asked can't approve their own request" || bad "switch own"
 [ "$(srv "select public.zella_live_switch_decide('${U}2', '$LS', true, 'ON', null) ->> 'status'")" = "applied" ] && ok "the partner's yes is the second owner's" || bad "switch partner: $(srv "select public.zella_live_switch_decide('${U}2', '$LS', true, 'ON', null)")"
 q "update public.platform_settings set value = 'false' where key = 'sms_live'" > /dev/null
+
+# ---- review 6194759454: an owner whose own removal commits while their confirmation waits is refused after the wait
+# three owners (two owner role accounts and the partner); 7 confirms 1's removal and holds it; 1 confirms 7's meanwhile
+q "update public.platform_access_requests set status = 'cancelled' where status = 'requested';
+   insert into public.platform_admins (user_id, role, is_active) values ('${U}7', 'zella_owner', true) on conflict (user_id) do update set role = 'zella_owner', is_active = true" > /dev/null
+RQ7=$(areq "${U}2" "${U}7" deactivate "Remove the second owner role account"); RQ1=$(areq "${U}2" "${U}1" deactivate "Remove the first owner role account")
+TMPD=$(mktemp -d)
+( PGAPPNAME=zpeo1 "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "select public.zella_access_decide('${U}7', '$RQ1', true, null) ->> 'status'" \
+    -c "select pg_sleep(3)" -c "commit" > "$TMPD/first" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zpeo1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zpeo2 "${P[@]}" -c "set client_min_messages = warning" -c "select public.zella_access_decide('${U}1', '$RQ7', true, null) ->> 'status'" > "$TMPD/second" 2>&1 ) &
+AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zpeo2' and b.application_name = 'zpeo1'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+wait
+[ "$UP/$AW" = yes/yes ] && grep -qx applied "$TMPD/first" && grep -q 'ERROR:  APPROVER_REQUIRED' "$TMPD/second" \
+  && [ "$(q "select is_active from public.platform_admins where user_id = '${U}1'")/$(q "select is_active from public.platform_admins where user_id = '${U}7'")" = "f/t" ] \
+  && [ "$(q "select status from public.platform_access_requests where id = '$RQ7'")" = requested ] \
+  && ok "a confirmation that waited while its own owner was removed is refused (APPROVER_REQUIRED); the other owner stays" \
+  || bad "owner removed during a wait: $UP/$AW $(cat "$TMPD/first" "$TMPD/second") $(q "select string_agg(user_id::text || '=' || is_active, ' ') from public.platform_admins where user_id in ('${U}1','${U}7')")"
+rm -rf "$TMPD"
 
 echo "$passes passed, $fails failed"
 [ "$fails" -eq 0 ]

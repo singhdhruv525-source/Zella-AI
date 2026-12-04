@@ -5,10 +5,25 @@
 --   ROLLBACK_DRIFT when a function is neither this file's version nor the original (a later migration changed it: roll
 --   that back first), or an original is missing from the archive;
 --   ROLLBACK_OPEN_OWNER_CHANGE while an owner_change request waits (decide or cancel it first: the earlier functions
---   don't know that kind).
+--   don't know that kind);
+--   ROLLBACK_NO_OWNER_ROLE when no active admin holds the owner role (review 6194759454). After this file the partner
+--   may be the only owner (the owner role account stepped down through an owner_change); the earlier functions let in
+--   only the owner role, so nobody could manage admins. Recovery, with the owner's written approval (NN-4): give an
+--   active admin the owner role first, then roll back;
+--   ROLLBACK_ONE_APPROVAL_RUN while a purge run approved by one owner (the rule of this file) waits to run (review
+--   6194759454). The earlier executor runs any approved run, so it would delete data the earlier rule never approved.
+--   Run it or cancel it first (zella_retention_run_cancel).
+-- Runs only at read committed (ISOLATION_REQUIRED) and takes the schema change lock first.
 -- Requests and audit rows are never deleted (DB-4). If an owner_change request was ever made, its row stays and so do
--- the widened constraints that allow it (a notice says so); every other constraint is exactly as before. Safe to run twice.
+-- the widened constraints that allow it (a notice says so; a documented exception, sql/rollback/README.md); every other
+-- constraint is exactly as before. Safe to run twice.
 begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare k record; d text; m text; n integer := 0;
@@ -21,7 +36,7 @@ declare k record; d text; m text; n integer := 0;
     "public.zella_retention_switch_set(uuid,boolean,text)": ["fce745114b992f3977beae3a74876f46", "845155583060c067cb9db70a9e0d4c99"],
     "public.zella_legal_hold_release(uuid,uuid,text)": ["906697b3714e1fcebe61a7ae74cc49b0", "6fc3760dee1bb9ea16167c24d89924c8"],
     "public.zella_recording_legal_set(uuid,boolean,text,text)": ["83bfdee3e86d2829ba3f68de02a7e7f0", "675ef5b4b57a97652cdf55f2984fb2cb"],
-    "public.zella_retention_run_approve(uuid,uuid,text)": ["eb2ce3685d80968db535e35930b93a93", "dfc3e90a6db97975ee5c989ae9274aa9"],
+    "public.zella_retention_run_approve(uuid,uuid,text)": ["eb2ce3685d80968db535e35930b93a93", "d6b4c3c66cd797a382c094ec1e687c43"],
     "public.zella_admin_refund_decide(uuid,boolean,text)": ["99ef0dbd48fd24a1b9ef2aaa553a322f", "acb1ca38aaabe00fc5a79da20fef93d0"],
     "public.zella_admin_refund_raise(uuid,bigint,text)": ["35634947680c18b9324a029c6490695e", "1664c09e4a02bc209b13a052accd1387"],
     "public.zella_export_decide(uuid,uuid,boolean,text)": ["d629f795bb5d2cdbfe5f35ae7d3cc153", "e013809207adebb82884b2632155f9dd"],
@@ -33,7 +48,7 @@ declare k record; d text; m text; n integer := 0;
     "public.zella_platform_partner_set(uuid,uuid,text)": ["de56bfb81c7e6f539e3c28db8c2684fd", "7e280200a233711894167635282d05e6"],
     "public.zella_platform_approvers(uuid)": ["2ee94d48d54632aa6f7d64fef2c61c70", "a5f391ab2dd5134195eb767f2b67db1b"],
     "public.zella_access_request(uuid,text,uuid,text,text[],text)": ["0399c5934496373a09f3c3557582c077", "3cfd9cf130318b9606f761c2d57d0d38"],
-    "public.zella_access_decide(uuid,uuid,boolean,text)": ["b3d7d677a5b5018dcf6e9399d29caade", "51c33982f8682c495c6799648413541d"],
+    "public.zella_access_decide(uuid,uuid,boolean,text)": ["b3d7d677a5b5018dcf6e9399d29caade", "647a1a15d2b7421d94fa9c639e8ef8f5"],
     "public.zella_access_cancel(uuid,uuid)": ["0d9a183ff690938e2ef1fc8edc9208e5", "74ce107666ba34f46d59ddab9072bcb6"],
     "public.zella_access_requests(uuid)": ["0a96038ccb5755f10e31f805aa0a3adc", "c612a0edf415f9551cb1ef266913ae7f"]
   }';
@@ -51,6 +66,14 @@ begin
   if to_regclass('public.platform_access_requests') is not null
      and exists (select 1 from public.platform_access_requests where kind = 'owner_change' and status = 'requested') then
     raise exception 'ROLLBACK_OPEN_OWNER_CHANGE: an owner_change request waits; decide or cancel it first';
+  end if;
+  -- under the turn above, so no owner removal can commit between this check and the functions going back
+  if not exists (select 1 from public.platform_admins where role = 'zella_owner' and coalesce(is_active, false)) then
+    raise exception 'ROLLBACK_NO_OWNER_ROLE: no active admin holds the owner role; with the owner''s written approval give one the owner role first';
+  end if;
+  if to_regclass('public.retention_purge_runs') is not null and exists (
+       select 1 from public.retention_purge_runs where status = 'approved' and (owner_approved_by is null or second_approved_by is null)) then
+    raise exception 'ROLLBACK_ONE_APPROVAL_RUN: a purge run approved by one owner waits to run; run it or cancel it first';
   end if;
   for k in select key as sig, value ->> 0 as before, value ->> 1 as after from jsonb_each(known) loop
     if md5(pg_get_functiondef(k.sig::regprocedure)) = k.before then continue; end if;
