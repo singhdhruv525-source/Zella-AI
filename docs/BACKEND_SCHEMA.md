@@ -18,7 +18,7 @@ It reads the catalog only, never rows.
 | Row security policies | 357 |
 | Columns | 2634 |
 | Views | 1 |
-| Functions | 1267 (1173 security definer, 30 callable by `anon`) |
+| Functions | 1268 (1173 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -873,7 +873,7 @@ Phone numbers assigned to a business (and their Vapi number id).
 - Unique: `(vapi_phone_number_id)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - Row security: on; policies: business_phone_numbers_member_read (select), zella_mfa_required (all).
-- Triggers: `zella_number_assign_guard`, `zella_phone_capacity_trg`.
+- Triggers: `zella_number_assign_guard`, `zella_phone_capacity_trg`, `zella_phone_routing_identity_guard`.
 
 ### `business_verification_documents`
 
@@ -7170,7 +7170,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (201)
+### Smaller groups and older helpers (202)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7295,6 +7295,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_performance_review(p_business_id uuid, p_days integer)` | jsonb | yes | signed in |
 | `zella_permission_check()` | jsonb | yes | server only |
 | `zella_phone_capacity_trg()` | trigger | yes | server only |
+| `zella_phone_routing_identity_guard()` | trigger |  | server only |
 | `zella_pick_assignee(p_business_id uuid, p_exclude uuid)` | uuid | yes | server only |
 | `zella_pick_tables(p_business_id uuid, p_party integer, p_start timestamp with time zone, p_end timestamp with time zone, p_ignore uuid, p_section text, p_needs text[])` | uuid[] | yes | server only |
 | `zella_plain_json(j jsonb)` | jsonb |  | server only |

@@ -503,30 +503,38 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const e164 = k.text(fields.e164, 20).replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
       const vapi = k.text(fields.vapiPhoneNumberId, 100) || null;
-      const id = k.text(fields.id, 64);
+      const id = k.text(fields.id, 64) ? k.requireId(fields.id, "number") : null;
       const row = { business_id: businessId, e164, vapi_phone_number_id: vapi, label: k.text(fields.label, 60) || null };
+      const identityConflict = () => new k.InputError("A registered phone number and its saved voice provider ID can't be changed. To change businesses, use a number move.", 409);
       let before = null;
       if (id) {
-        before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
+        before = check(await admin.from("business_phone_numbers").select("business_id, e164, vapi_phone_number_id, status").eq("id", id).maybeSingle());
         if (!before) throw new k.InputError("Number not found", 404);
         // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
         // partner, a 24 hour hold), never an edit here
-        if ((before as { business_id?: string }).business_id !== businessId) {
+        if (before.business_id !== businessId) {
           throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by the owner or the partner.", 409);
         }
+        if (before.e164 !== e164 || (fields.vapiPhoneNumberId !== undefined &&
+          before.vapi_phone_number_id !== null && before.vapi_phone_number_id !== vapi)) {
+          throw identityConflict();
+        }
       }
-      // the update also matches the business, so a move completed meanwhile is never undone by this edit
-      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).eq("business_id", businessId).select("id").single()
-        : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
+      // Keep the business and E.164 out of the write. The database guard also protects a concurrent first link.
+      const edit = { label: row.label, ...(before?.vapi_phone_number_id === null && vapi !== null ? { vapi_phone_number_id: vapi } : {}) };
+      const res = id ? await admin.from("business_phone_numbers").update(edit).eq("id", id).eq("business_id", businessId).select("id, vapi_phone_number_id").single()
+        : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id, vapi_phone_number_id").single();
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
+        if (m.includes("PHONE_ROUTING_ID_IMMUTABLE")) throw identityConflict();
         if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
         if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
         // sql/zella_number_orders.sql: a number with an open release order can't be given to a business
         if (m.includes("NUMBER_RELEASE_OPEN")) throw new k.InputError("This number has an open release order, so it can't be given to a business.", 409);
         throw res.error;
       }
-      return { id: res.data.id, before, after: row, reason: k.text(fields.reason, 300) || null };
+      return { id: res.data.id, before, after: { ...row, vapi_phone_number_id: res.data.vapi_phone_number_id },
+        reason: k.text(fields.reason, 300) || null };
     },
 
     number_set_status: async () => {

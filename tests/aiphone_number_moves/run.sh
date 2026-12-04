@@ -15,6 +15,21 @@ state() { q "select (select count(*) from pg_proc where proname like 'zella_numb
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "5/true" ] && ok "applies again after the rollback" || bad "re-apply"
 
+G="$REPO/sql/zella_phone_routing_identity.sql"; GRB="$REPO/sql/rollback/zella_phone_routing_identity_rollback.sql"
+for migration in "$G" "$G" "$GRB" "$GRB" "$G"; do
+  output=$("${P[@]}" -f "$migration" 2>&1) && ok "routing identity migration: $(basename "$migration")" \
+    || { bad "$output"; finish; exit 1; }
+done
+
+for edit in "e164 = '+15125550999'" "vapi_phone_number_id = null" "vapi_phone_number_id = 'another-id'"; do
+  [ "$(srv "update public.business_phone_numbers set $edit where id = '$NA'")" = "PHONE_ROUTING_ID_IMMUTABLE" ] \
+    && ok "registered routing identity edit refused: $edit" || bad "routing identity edit: $edit"
+done
+[ "$(srv "update public.business_phone_numbers set vapi_phone_number_id = 'vapi-test-s', label = 'Linked' where id = '$NS' returning vapi_phone_number_id || '/' || label")" = "vapi-test-s/Linked" ] \
+  && ok "first provider link and label edit succeed" || bad "first provider link"
+[ "$(srv "select public.zella_business_for_number('+15125550201', 'vapi-test-a', null)")" = "$A" ] \
+  && ok "rejected identity edits leave inbound routing with the original business" || bad "inbound routing changed"
+
 prep() { srv "select public.zella_number_move_prepare('$1', '$2', '$3', ${4:-'Owner Pat agreed by email, ticket 1001'}, ${5:-now() - interval '1 hour'}, ${6:-'Business changed hands'})${7:-->> 'id'}"; }
 dec() { srv "select public.zella_number_move_decide('$1', '$2', $3, ${4:-'Consent checked'})${5:-->> 'status'}"; }
 [ "$(prep "${U}5" "$NA" "$B")" = "NOT_ALLOWED" ] && ok "a read only admin can't prepare a move" || bad "read only"
@@ -39,6 +54,10 @@ M1=$(prep "${U}3" "$NA" "$B")
 q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$M1'" > /dev/null
 [ "$(srv "select public.zella_number_move_complete('${U}1', '$M1') ->> 'number_status'")" = "paused" ] && ok "after the hold the owner completes it" || bad "complete"
 [ "$(q "select business_id || '/' || status from public.business_phone_numbers where id = '$NA'")" = "$B/paused" ] && ok "the number now belongs to Birch, paused until it is linked" || bad "moved"
+[ "$(q "select e164 || '/' || vapi_phone_number_id from public.business_phone_numbers where id = '$NA'")" = "+15125550201/vapi-test-a" ] \
+  && ok "approved move keeps both routing identities" || bad "move changed routing identities"
+[ "$(srv "select public.zella_business_for_number('+15125550201', 'vapi-test-a', '$A') is null")" = "t" ] \
+  && ok "paused moved number does not use the old business fallback" || bad "paused routing"
 [ "$(q "select count(distinct business_id) from public.audit_logs where action = 'telephony.number_move_completed' and entity_id = '$M1'")" = "2" ] && ok "completion audited on both businesses" || bad "audit complete"
 # owner prepares; owner can't approve own; reject; cancel
 M2=$(prep "${U}1" "$NB" "$C")

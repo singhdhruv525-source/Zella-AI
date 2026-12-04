@@ -69,7 +69,7 @@ Each step needs its own approval; none turns a switch or a timed job on. After `
    `sql/zella_knowledge_gap_counts.sql`, `sql/zella_ai_rollouts.sql` (needs `zella_ai_model_gate.sql`),
    `sql/zella_provider_rates.sql`, in that order.
 2. `sql/zella_aiphone_today.sql` (needs every file in step 1).
-3. Deploy `owner-provision-business` (`aiphone.ts`; number order decisions and provider rates now ask the database for
+3. Apply `sql/zella_phone_routing_identity.sql`, then deploy `owner-provision-business` (`aiphone.ts`; number order decisions and provider rates now ask the database for
    the owner or the partner). Provider rates and the usage summary fail closed until step 1 is applied.
 4. The four timed jobs (`zella_number_orders_remind`, `zella_emergency_ack_check`, `zella_call_samples_build`,
    `zella_ai_rollouts_tick`) are created switched off; each is switched on separately with the owner's approval.
