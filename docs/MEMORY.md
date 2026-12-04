@@ -633,6 +633,21 @@ most often needed:
   email (always sent), the pop-up in the app and the CRM, and one callback. When passing calls is off, an emergency is
   never transferred (D-81, unchanged). This is how the receptionist handles emergencies under `AI-4` and `AI-20`.
   Recorded in `docs/ARCHITECTURE.md` (D-83, §23.1f) and `docs/PRODUCT.md` (Reports emergencies).
+- **D-84, business data exports (owner, 4 Dec 2026):** a business exporting its own data gets everything, including
+  in sensitive industries: call summaries and call notes always, and transcripts and call recordings only if its plan
+  includes transcripts and call recording (left out when it does not). Zella Voice staff can never open or see that
+  content. Every export is recorded in the audit log (`PRV-3`). Replaces the earlier rule that sensitive industries'
+  exports leave out transcripts and summaries. The export worker is not changed yet. Recorded in `docs/ARCHITECTURE.md`
+  (D-84, §23.1f) and `docs/PRODUCT.md` (Settings, Data lifecycle).
+- **D-85, plan costs in admin (owner, 4 Dec 2026):** plan-save records that hold prices and Zella Voice costs are
+  visible on the Zella Voice admin side only to the two Zella Voice owners. Extends D-72. Recorded in
+  `docs/ARCHITECTURE.md` (D-85, §23.1f).
+- **D-86, billing history in a business (owner, 4 Dec 2026):** every billing audit record (refunds, disputes, plan
+  changes) is hidden from a business's staff and viewers. Owners, admins and managers see them (`TEN-9`). Recorded in
+  `docs/ARCHITECTURE.md` (D-86, §23.1f).
+- **D-87, Google review profiles (owner, 4 Dec 2026):** the Google sign-in that lets an owner prove they own their
+  Google Business Profile is to be built now, as its own pull request, with a plan first for the owner's approval.
+  Reviews stay off (`reviews_live`) until it is done. Recorded in `docs/ARCHITECTURE.md` (D-87, §23.1f).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -1227,7 +1242,7 @@ most often needed:
 - **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
-  owner can change.
+  owner can change. (Transcripts and recordings replaced by D-84, 4 Dec 2026.)
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
