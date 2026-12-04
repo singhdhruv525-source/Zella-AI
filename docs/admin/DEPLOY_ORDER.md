@@ -94,6 +94,13 @@ unless the transaction is read committed (`ISOLATION_REQUIRED`), then takes
 run at once then queue, and the second checks what the first committed, so nothing slips in between a check and its
 change. The lock is held to the end of the transaction. First used by `sql/zella_callback_scheduling_edit.sql` (#238).
 
+The lock orders transactions; it does not decide what the release should be. So one person owns each production change
+from start to finish (`NN-4`): the same person runs the migration or its rollback, never both at once and never
+alongside someone else's run of the same file, then checks the result (the file's VERIFY query and the function md5s)
+and only then records it in `sql/MANIFEST` and `docs/SCHEMA_STATUS.md`. A rollback that ends with "already rolled
+back, nothing to do" while an apply of the same file may still be running is not a result: wait for that run to end,
+check the md5s again, and record what is there.
+
 ## Texting sender (owner decisions D1 and D8, separate from the steps above)
 
 Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
