@@ -11,6 +11,7 @@
     "admin.message_content_viewed": "Admin viewed message content",
     "admin.mfa_added": "Admin added an authenticator app",
     "admin.mfa_removed": "Admin removed an authenticator app",
+    "admin.owner_changed": "Removed or changed a Zella Voice owner, confirmed by the other owner",
     "admin.partner_cleared": "Cleared the owner's partner",
     "admin.partner_set": "Named the owner's partner",
     "admin.password_changed": "Admin changed their password",
