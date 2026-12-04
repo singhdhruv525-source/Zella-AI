@@ -272,6 +272,14 @@ ND=$(q "select count(*) from public.business_plan_discounts"); NOW=$(snapshot) |
 [ "$(q "select count(*) from public.business_plans where tier not in ('base', 'pro')")" = 0 ] && [ "$ND" -gt 0 ] \
   && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_BLOCKED: a plan discount')" = 1 ] && same "$NOW" && [ "$(q "select count(*) from public.business_plan_discounts")" = "$ND" ] \
   && ok "rollback refuses on a discount alone (no new tier plan); every discount row is kept" || bad "discount only rollback"
+# a receipt alone blocks it too (a first 0% save leaves a receipt and no discount): receipts are customer records (DB-4)
+q "delete from public.business_plan_discounts" > /dev/null
+q "insert into public.business_plan_discount_receipts (business_id, idempotency_key, percent_bp, discount_id) values ('$BOLD2', 'disc-receipt-only', 0, null)
+   on conflict do nothing" > /dev/null
+NR=$(q "select count(*) from public.business_plan_discount_receipts"); NOW=$(snapshot) || bad "snapshot before the receipt only rollback"
+[ "$(q "select count(*) from public.business_plan_discounts")" = 0 ] && [ "$NR" -gt 0 ] \
+  && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_BLOCKED: a discount save receipt')" = 1 ] && same "$NOW" && [ "$(q "select count(*) from public.business_plan_discount_receipts")" = "$NR" ] \
+  && ok "rollback refuses on a save receipt alone (no discount, no new tier plan); every receipt is kept" || bad "receipt only rollback"
 
 # ---- drift
 q "create or replace function public.zella_admin_pricing_catalog() returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null

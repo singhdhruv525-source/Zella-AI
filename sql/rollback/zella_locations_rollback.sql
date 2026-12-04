@@ -4,7 +4,7 @@
 -- Refuses, changing nothing:
 --   ROLLBACK_DRIFT    a function this file made has changed since
 --   ROLLBACK_BLOCKED  a business has a location other than its main, a setting changed for a location, a member limited
---                     to locations, a main location renamed by someone, or a row pointing at a location other than its
+--                     to locations, a paused location, a main location renamed by someone, or a row pointing at a location other than its
 --                     business's main: that is customer data and a rollback never deletes it (DB-4). The owner decides.
 --   ROLLBACK_ORDER    a later locations file (zella_location_*.sql) is still applied: roll that back first.
 -- Main locations made by the migration hold nothing but the business's own name, so they are dropped with the table.
@@ -26,8 +26,9 @@ declare f record; t text; v boolean;
     "public.zella_location_settings(uuid)": "30551b2bbee28ac17c766bb53cdee524",
     "public.zella_location_setting_set(uuid,text,jsonb,text)": "920af8176004bfca7b0f169a3a25d1b6",
     "public.zella_location_setting_reset(uuid,text,text)": "b58261b47ea1b383aa1cd7569fa9ddee",
-    "public.zella_member_locations_set(uuid,uuid[],text)": "cc54cbf2172370249fe144091d441053",
-    "public.zella_member_locations(uuid)": "3ef0ab2e18114c106d50247ff2d92274",
+    "public.zella_member_locations_set(uuid,uuid[],text,uuid[])": "f8d39cbf96550923e7e71f296f3980f5",
+    "public.zella_member_locations(uuid)": "09092ea24589e169f04f4c0ea6034557",
+    "public.zella_member_locations_body(uuid)": "811cf9f6b967c0eb8f372dcfcad41056",
     "public.zella_location_backfill(text,integer)": "d02885514fa2011c91279ef691524794"
   }';
 begin
@@ -51,6 +52,10 @@ begin
   if exists (select 1 from public.locations where not is_main) then raise exception 'ROLLBACK_BLOCKED: a business has a location other than its main'; end if;
   if exists (select 1 from public.location_settings) then raise exception 'ROLLBACK_BLOCKED: a setting is changed for a location'; end if;
   if exists (select 1 from public.member_locations) then raise exception 'ROLLBACK_BLOCKED: a member is limited to locations'; end if;
+  -- a pause (when, until, why) is the owner's decision, kept like any other customer data
+  if exists (select 1 from public.locations where status = 'paused' or paused_at is not null or paused_until is not null or pause_reason is not null) then
+    raise exception 'ROLLBACK_BLOCKED: a location is paused';
+  end if;
   -- against the name each main was seeded with (seed_name), not the business's name today: a business renamed since
   -- leaves its untouched main droppable, and a main renamed since (or one with no seed name) is never dropped
   if exists (select 1 from public.locations l where l.name is distinct from l.seed_name) then
@@ -77,7 +82,8 @@ end $$;
 drop trigger if exists zella_location_new_business on public.businesses;
 
 drop function if exists public.zella_member_locations(uuid);
-drop function if exists public.zella_member_locations_set(uuid, uuid[], text);
+drop function if exists public.zella_member_locations_body(uuid);
+drop function if exists public.zella_member_locations_set(uuid, uuid[], text, uuid[]);
 drop function if exists public.zella_location_setting_reset(uuid, text, text);
 drop function if exists public.zella_location_setting_set(uuid, text, jsonb, text);
 drop function if exists public.zella_location_settings(uuid);

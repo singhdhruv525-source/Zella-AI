@@ -10,7 +10,7 @@ declare f record;
     "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
     "public.zella_location_pilot_problem(uuid,boolean)": "1d164adc7b5d7654d8b3eabd11c76a67",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
-    "public.zella_location_pilot_set(uuid,text)": "4572b322903bffad293058152b3f8629",
+    "public.zella_location_pilot_set(uuid,text)": "0ea940dc660a09cd10b4bcd49e9687f6",
     "public.zella_location_pilot_state()": "561a20c9dc7967c0ecc1d20ce5099d3e"
   }';
 begin

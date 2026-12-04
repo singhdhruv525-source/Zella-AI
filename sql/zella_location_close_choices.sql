@@ -29,7 +29,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_location_fit(uuid,uuid)": "ea4f71644065f22fcafc30d1788e8578",
     "public.zella_location_close_preview(uuid,uuid)": "6c180fc189a2e74e63955e45bc99480e",
-    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "e2949c840c5bfc887c40083307e8d8de"
+    "public.zella_location_close_move(uuid,uuid,boolean,text,uuid[])": "c22d3ac0c072df193f865ddc2be33968"
   }';
 begin
   if to_regprocedure('public.zella_location_open_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_business_regulated(uuid)') is null
@@ -144,7 +144,7 @@ create or replace function public.zella_location_close_move(p_location uuid, p_t
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l public.locations; t public.locations; a jsonb; r record; v_why text; v_reg boolean; v_biz text; v_when text; v_addr text;
         v_moved integer := 0; v_cancel integer := 0; v_left integer := 0; v_cb integer; v_q integer := 0; v_d integer := 0; v_reason text; v_id uuid;
-        v_only integer; v_staff integer := 0; v_now uuid[];
+        v_only integer; v_staff integer := 0; v_now uuid[]; v_cut timestamptz;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then raise exception 'NOT_ALLOWED'; end if;
@@ -159,14 +159,15 @@ begin
   if l.status = 'closed' then raise exception 'LOCATION_CLOSED'; end if;
   if l.is_main then raise exception 'MAIN_LOCATION' using hint = 'Choose another main location first.'; end if;   -- nothing moves away from main
   if t.status <> 'active' then raise exception 'TARGET_NOT_OPEN'; end if;   -- before any booking or callback moves
+  v_cut := clock_timestamp();   -- one moment after the locks, for the clash check and the moves alike
   if p_cancel_clashes and (select count(*) from public.appointments ap where ap.business_id = l.business_id and ap.location_id = l.id
-                             and ap.end_time > clock_timestamp() and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at)) > 500 then
+                             and ap.end_time > v_cut and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at)) > 500 then
     raise exception 'TOO_MANY_TO_PREVIEW' using hint = 'Move the bookings that fit first, then preview again before cancelling.';
   end if;
   if p_cancel_clashes then   -- only the clashes the admin saw: the set now, under the locks, must be exactly the one sent
     select coalesce(array_agg(x.id order by x.id), '{}') into v_now
       from (select ap.id from public.appointments ap
-             where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > clock_timestamp()
+             where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > v_cut
                and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at) for update) x
      where public.zella_location_fit(x.id, t.id) is not null;
     if p_clashes is null or v_now is distinct from (select coalesce(array_agg(distinct c order by c), '{}') from unnest(p_clashes) c where c is not null) then
@@ -177,7 +178,7 @@ begin
   select b.name into v_biz from public.businesses b where b.id = l.business_id;
   v_addr := nullif(public.zella_location_effective(t.id, 'address') ->> 'line1', '');
   for r in select ap.* from public.appointments ap
-            where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > clock_timestamp()   -- after the locks, not the call's start
+            where ap.business_id = l.business_id and ap.location_id = l.id and ap.end_time > v_cut   -- after the locks, not the call's start
               and public.zella_appointment_holds_time(ap.status, ap.booking_state, ap.hold_expires_at)
             order by ap.start_time for update loop
     v_why := public.zella_location_fit(r.id, t.id);
@@ -197,7 +198,9 @@ begin
           if v_id is not null then v_q := v_q + 1; end if;
         end if;
       end if;
-    elsif p_cancel_clashes then
+    elsif p_cancel_clashes and r.id = any (v_now) then
+      -- only a clash the owner approved (the set checked above); one that clashes only now (the target's hours changed
+      -- meanwhile) is left in place and counted, never cancelled
       update public.appointments set status = 'cancelled', cancelled_at = now(), cancel_reason = left('Location closed: ' || v_reason, 300), updated_at = now() where id = r.id;
       v_cancel := v_cancel + 1;
       if r.customer_id is not null then

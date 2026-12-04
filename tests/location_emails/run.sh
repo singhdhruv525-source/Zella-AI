@@ -108,6 +108,13 @@ q "update public.number_orders set status = 'completed' where id = '$OID'" > /de
 # ---- P15: only the person affected
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LUP']::uuid[])" > /dev/null
 [ "$(n P15)/$(people P15)/$(fact P15 locations)" = "1/${U}04/Uptown" ] && ok "P15: a person's locations changing queues one email, to that person only" || bad "P15 $(n P15) $(people P15)"
+# review 6182355085: a replacement (the old links removed, the new ones added in one save) is told with the final list
+LMN=$(q "select id from public.locations where business_id = '$BA' and is_main")
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LMN']::uuid[])" > /dev/null
+[ "$(n P15)/$(fact P15 locations "member:$MSA")" = "2/$(q "select name from public.locations where id = '$LMN'")" ] \
+  && ok "P15: moving a person from Uptown to the main location is one email that names the main location, not \"All locations\"" || bad "P15 replace: $(n P15) $(fact P15 locations "member:$MSA")"
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LUP']::uuid[])" > /dev/null
+q "delete from public.location_email_intents where code = 'P15' and dedupe_key not in (select dedupe_key from public.location_email_intents where code = 'P15' order by created_at limit 1)" > /dev/null
 S1=$(q "insert into public.staff_members (business_id, name, email) values ('$BA', 'Sam', 'sam@example.com') returning id" | head -1)
 as "${U}01" "select public.zella_staff_locations_set('$S1', array['$LUP']::uuid[])" > /dev/null
 [ "$(n P15)/$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where p ->> 'staff_id' = '$S1'")" = "2/1" ] && ok "and to a bookable staff member at their own address" || bad "P15 staff"
@@ -168,6 +175,25 @@ q "update public.business_phone_numbers set location_id = null where e164 = '+15
 [ "$(q "select string_agg(data ->> 'location', ',') from public.location_email_intents where code = 'P13' and business_id = '$BB' and data ->> 'direction' = 'in' and data ->> 'phone' like '%0177'")" = "Test Other Salon" ] \
   && [ "$(q "select count(*) from public.location_email_intents where business_id = '$BB' and data::text like '%Hidden Branch%'")" = 0 ] \
   && ok "P13 in: a stale location_id from the other business is never named; the receiving business's main is" || bad "P13 stale location: $(q "select data from public.location_email_intents where code = 'P13' and business_id = '$BB' and data ->> 'phone' like '%0177'")"
+# ---- owner decision (4 Dec 2026): a held intent goes back to the worker only through the server's re-queue, by an
+# admin who fixed its data, with a reason; audited; asking again changes nothing; one already in the outbox is never sent again
+q "update public.location_email_intents set status = 'queued'" > /dev/null
+HI=$(q "select public.zella_location_email('$BA', 'P15', 'member:requeue-test', '{}', jsonb_build_array(jsonb_build_object('user_id', '${U}04', 'role', 'staff')))" | head -1)
+srv "select count(*) from public.zella_location_email_claim(100)" > /dev/null
+srv "select public.zella_location_email_done('$HI', 'held', 'No email address for that person')" > /dev/null
+[ "$(q "select status from public.location_email_intents where id = '$HI'")" = held ] || bad "fixture: the intent is not held"
+[ "$(srv "select public.zella_location_email_requeue('${U}10', '$HI', 'Address fixed')")" = NOT_ALLOWED ] && ok "an admin without businesses.manage can't re-queue a held email" || bad "requeue no permission"
+[ "$(as "${U}01" "select public.zella_location_email_requeue('${U}01', '$HI', 'Address fixed')" | grep -c 'permission denied')" = 1 ] && ok "nobody signed in calls the re-queue directly (server only)" || bad "requeue client"
+[ "$(srv "select public.zella_location_email_requeue('${U}07', '$HI', 'x')")" = REASON_REQUIRED ] && ok "re-queueing needs a reason" || bad "requeue reason"
+R=$(srv "select public.zella_location_email_requeue('${U}07', '$HI', 'Address fixed') ->> 'result'")
+[ "$R/$(q "select status || '|' || coalesce(error, '-') from public.location_email_intents where id = '$HI'")/$(q "select count(*) from public.audit_logs where action = 'location.email_requeued' and entity_id = '$HI'")" = "requeued/pending|-/1" ] \
+  && ok "the owner re-queues the held email: back to waiting for the worker, which checks it all again; audited" || bad "requeue: $R"
+[ "$(srv "select public.zella_location_email_requeue('${U}07', '$HI', 'Address fixed') ->> 'result'")/$(q "select count(*) from public.audit_logs where action = 'location.email_requeued' and entity_id = '$HI'")" = "already_waiting/1" ] \
+  && ok "asking again changes nothing (already waiting)" || bad "requeue twice"
+srv "select count(*) from public.zella_location_email_claim(100)" > /dev/null
+srv "select public.zella_location_email_done('$HI', 'queued', null)" > /dev/null
+[ "$(srv "select public.zella_location_email_requeue('${U}07', '$HI', 'Send it again') ->> 'result'")/$(q "select status from public.location_email_intents where id = '$HI'")" = "already_sent/queued" ] \
+  && ok "an email already in the outbox is never re-queued (already sent)" || bad "requeue sent"
 # ---- held intents are kept: the rollback refuses while one is held
 q "update public.location_email_intents set status = 'queued'; update public.location_email_intents set status = 'held' where id = (select id from public.location_email_intents order by created_at limit 1)" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses while an intent is held (its facts exist only there)" || bad "held not blocked"
