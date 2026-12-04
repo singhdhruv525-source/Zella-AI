@@ -7,9 +7,16 @@ businesses) and the server sender render from the same file. Billing emails keep
 
 ## How an email will be sent (intended flow; no sender is connected yet)
 
+Every entry is data only and the one shared layout draws it (owner decision MA4, `docs/DESIGN_SYSTEM.md`, Emails):
+logos, tinted band, summary, parts, one button and the footer, with a plain text copy from the same facts. Documents
+are links to a printable page (`/documents`), never attachments.
+
 1. The server renders it (`renderEmail(code, values)`) and queues it with `zella_queue_platform_email`, keyed
    `email:<code>:<object id>:<occurrence>`, unique per business. The same key again changes nothing, so an email is
-   never sent twice.
+   never sent twice. Billing, location and number emails and the Must emails come in one step earlier: the database
+   stores an intent in `billing_email_intents` (its facts, who it is for), and the worker renders it into the outbox.
+   An intent missing a fact the email needs, or with no one to send it to, stays there as `held` with its error and
+   gets no outbox row, so a held notice is found in `billing_email_intents`, not in `platform_emails`.
 2. The sender claims due emails (`zella_claim_platform_emails`). While `email_live` is off, they are marked test mode
    (`dry_run`) and nothing is handed out.
 3. The sender sends with `<business_id>:<key>` as the provider's idempotency key (unique across businesses) and reports back (`zella_finish_platform_email`)
@@ -28,7 +35,30 @@ hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colou
 `web/src/styles/tokens.css` (email clients can't read CSS variables); a test checks they still match.
 
 
-## Every email (93)
+## Every email (108)
+
+### Locations and numbers
+
+Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATIONS.md`.
+
+| Code | Email | Sent when | Can be switched off |
+|---|---|---|---|
+| P1 | Location added | a new location is added and is setting up | No |
+| P2 | Extra location requested | a paid extra location is asked for | No |
+| P3 | Extra location not approved | a paid extra location request is declined | No |
+| P4 | Location is live | a location passes its go live checks and starts taking calls | No |
+| P5 | Location paused | a location is paused | No |
+| P6 | Location resumed | a paused location is resumed | No |
+| P7 | Location closed | a location is closed | No |
+| P8 | Held number needs a choice | 7 days before a closed location's number hold ends | No |
+| P9 | Held number decided | the owner keeps, moves or releases a closed location's number | No |
+| P10 | Main location changed | a different location becomes the main one | No |
+| P11 | New number ordered | a new number is ordered for a location | No |
+| P12 | Forwarding verified | the setup test call to a forwarded location number passes | No |
+| P13 | Number moved | a number moves to or from this business | No |
+| P14 | Number released | a number is released | No |
+| P15 | Your locations changed | where a team member works changes (sent only to that person) | No |
+| P16 | Number order declined | a new number ordered for the business is declined or canceled (P11 promised a follow up) | No |
 
 ### Notifications
 
@@ -88,6 +118,43 @@ hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colou
 | U3 | 80% of emails used | emails reach 80% of the plan | Yes |
 | U4 | Emails used up | emails reach 100% of the plan | No, always sent |
 
+### Service, access and safety (the Must emails, owner decision MA4)
+
+Queued by the database in each event's own transaction (`sql/zella_email_must.sql`), one key per event, to this
+business's people only. "Waiting" in the name: the event's own function doesn't exist yet; the template and its call
+point (`zella_business_email`) are ready and nothing calls them. M7, M19, M20 and M26 of the email review are P16, E14,
+E15 and D5. M18 is queued by the purge itself, just before the delete, in its own small queue that keeps the address
+only until the notice is finished (`sql/zella_email_purge_notice.sql`, AA29): sent, recorded as a dry run (while
+`email_live` is off the claim clears the address and sends nothing) or failed for good (after 5 tries, a claim that ran out of
+time counting as one). The footer's legal line is "Zella Voice LLC", with
+the postal address once it is set (AA30).
+
+| Code | Email | Sent when | Can be switched off |
+|---|---|---|---|
+| M1 | Account read only (waiting) | an invoice is 3 days unpaid and the account becomes read only | No, always sent |
+| M2 | Message only | Zella Voice switches the receptionist to taking messages only | No, always sent |
+| M3 | Back to full service | message only ends | No, always sent |
+| M4 | Account suspended | Zella Voice suspends the business (policy, a disputed payment, misuse) | No, always sent |
+| M5 | Suspension lifted | a suspension by Zella Voice is lifted | No, always sent |
+| M6 | Emergency not acknowledged (waiting) | an emergency call is not acknowledged for 15 minutes | No, always sent |
+| M8 | Number move notice (waiting) | a move of the business's number to another account is approved | No, always sent |
+| M9 | Texting approved (waiting) | the carriers approve the business's texting registration | No, always sent |
+| M10 | Texting needs a change (waiting) | the carriers reject the texting registration or ask for changes | No, always sent |
+| M11 | Texts paused (waiting) | outbound texts are paused for carrier spam flags or complaints | No, always sent |
+| M12 | Ownership transfer (waiting) | a transfer of ownership is requested, and when it completes | No, always sent |
+| M13 | Support access opened (waiting) | Zella Voice support opens part of the account for a ticket | No, always sent |
+| M14 | Impersonation (waiting) | Zella Voice support starts or ends acting as a team member | No, always sent |
+| M15 | New owner or admin | someone is made an owner or admin of the business | No, always sent |
+| M16 | Data export started | an export of the business's data starts | No, always sent |
+| M17 | Privacy request due | a privacy request is 21 days old, 28 days old, and when it's overdue | No, always sent |
+| M18 | Data being deleted | just before an ended business's data is deleted (the purge's own job, owner decision AA29) | No, always sent |
+| M21 | All texts or emails stopped | texts or emails reach 105%: the reserve is used too | No, always sent |
+| M22 | Industry update (waiting) | an update to the business's industry setup is available, and its reminders | No, always sent |
+| M23 | Safety wording updated (waiting) | Zella Voice changes a safety line for every business | No, always sent |
+| M24 | Your receptionist's settings changed | Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it | No, always sent |
+| M25 | Where calls go changed | the transfer or fallback number changes | No, always sent |
+| M27 | Invitation expired | an owner's invitation expires before it's accepted | No, always sent |
+
 ### Service and privacy
 
 | Code | Email | Sent when | Can be switched off |
@@ -143,6 +210,8 @@ hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colou
 | D5 | Service paused | 5 days after the failed payment | No, always sent |
 | D6 | Payment recovered | the overdue invoice is paid | No, always sent |
 | D7 | Payment reversed by the bank | a payment is reversed outside a dispute | No, always sent |
+| D8 | Account suspended for payment | the business is suspended because a payment is overdue | No, always sent |
+| D9 | Account active again | a suspension for an overdue payment is lifted | No, always sent |
 
 ### Billing: plan changes and cancelling
 
@@ -157,6 +226,12 @@ hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colou
 | E7 | Plan reactivated | an ended business subscribes again | No, always sent |
 | E8 | Data deletion warning | 7 days before an ended business's data is deleted | No, always sent |
 | E9 | Account paused or restored | an admin pauses or restores the account for billing reasons | No, always sent |
+| E10 | Please confirm a charge | a paid extra location or number waits for the business owner's confirmation | No, always sent |
+| E11 | Added to your plan | the paid invoice adds an extra location or number | No, always sent |
+| E12 | Ends at the end of this period | a paid extra location is closed or an extra number is released | No, always sent |
+| E13 | Nothing was added | a paid extra waited 7 days without payment | No, always sent |
+| E14 | Plan changed by Zella Voice | Zella Voice saves a new version of a paying business's plan | No, always sent |
+| E15 | Discount on your plan | a discount on the plan fee is entered | No, always sent |
 
 ### Billing: minutes, packs and auto reload
 

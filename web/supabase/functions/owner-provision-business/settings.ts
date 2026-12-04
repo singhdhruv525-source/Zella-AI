@@ -43,7 +43,7 @@ export const PERMISSIONS: Record<string, string> = {
   platform_profile_get: "businesses.view", platform_profile_save: "platform.configure", maintenance_save: "platform.configure",
   tenants_search: "businesses.view", businesses_list: "businesses.view", businesses_open: "businesses.view", tenant_summary: "businesses.view", onboarding_overview: "businesses.view",
   billing_overview: "billing.view", payments_list: "billing.view", subscriptions_list: "billing.view",
-  plan_entitlements_save: "plans.manage", voice_pricing_list: "billing.view", voice_pricing_add: "billing.manage",
+  plan_entitlements_save: "plans.manage", voice_pricing_list: "businesses.view", voice_pricing_add: "businesses.view",
   usage_summary: "analytics.view", numbers_list: "businesses.view", number_assign: "telephony.manage", number_set_status: "telephony.manage",
   comms_overview: "businesses.view", automation_overview: "businesses.view", security_overview: "security.view",
   alerts_list: "businesses.view", alert_set: "support.manage", analytics_overview: "analytics.view", data_quality: "analytics.view",
@@ -66,11 +66,13 @@ export const PERMISSION_CATALOG: [string, string][] = [
   ["support.manage", "Support tickets and platform alerts"],
   ["security.view", "Security overview, admins and sessions"],
   ["security.manage", "Security settings"],
+  ["calls.content", "Open call transcripts and review call samples (each opening needs a reason and is audited)"],
   ["audit.view", "Read the audit log"],
   ["analytics.view", "Analytics and usage"],
   ["reports.view", "Weekly platform report"],
   ["legal.manage", "Draft, review and publish legal documents"],
   ["platform.configure", "Platform profile, branding, maintenance and preferences"],
+  ["platform.on_call", "On call: turn live switches off and put a business in message only"],
 ];
 export const RESTRICTED_ROLES = ["platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin"];
 const ROLE_LABELS: Record<string, string> = {
@@ -114,6 +116,17 @@ export async function allRows(page: (from: number, to: number) => PromiseLike<{ 
     if (!data || data.length < 1000) return out;
   }
   throw new Error("There are too many rows to total here; ask a developer to run this report in the database.");
+}
+
+// A database answer where only the owner or the partner may act: their refusal becomes words, anything else is thrown.
+async function ownerOnly<T>(p: PromiseLike<{ data: T; error: { message?: string } | null }>, k: Kit): Promise<T> {
+  const { data, error } = await p;
+  if (error) {
+    if (/^APPROVER_REQUIRED\b/.test(String(error.message ?? ""))) throw new k.InputError("Only the Zella Voice owner or the owner's partner sees and changes provider rates.", 403);
+    if (/^INVALID_[A-Z]+\b/.test(String(error.message ?? ""))) throw new k.InputError("Check the provider, price, increment and currency.", 400);
+    throw error;
+  }
+  return data;
 }
 
 function check<T>(res: { data: T; error: unknown }): T {
@@ -180,18 +193,10 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       };
     },
 
-    roles_save: async () => {
-      const role = k.text(fields.role, 40);
-      if (!RESTRICTED_ROLES.includes(role)) throw new k.InputError("Only the restricted roles can be changed", 400);
-      const valid = new Set(PERMISSION_CATALOG.map(([p]) => p));
-      const wanted = [...new Set((Array.isArray(fields.permissions) ? fields.permissions : []).map((p) => k.text(p, 60)))].filter((p) => valid.has(p));
-      const before = ((check(await admin.from("platform_role_permissions").select("permission").eq("role", role)) ?? []) as { permission: string }[]).map((r) => r.permission);
-      const remove = before.filter((p) => !wanted.includes(p));
-      const add = wanted.filter((p) => !before.includes(p));
-      if (remove.length) check(await admin.from("platform_role_permissions").delete().eq("role", role).in("permission", remove));
-      if (add.length) check(await admin.from("platform_role_permissions").insert(add.map((permission) => ({ role, permission, updated_by: ctx.userId }))));
-      return { role, before, after: wanted };
-    },
+    // Owner decision R1 (sql/zella_admin_access_safety.sql): what a role may do changes only through a request a second
+    // person approves (safety.ts roles_request). An older web app still sending roles_save is told so; nothing changes.
+    roles_save: () =>
+      Promise.reject(new k.InputError("Changing what a role may do now needs a second person. Reload the page, then ask for approval.", 409)),
 
     admins_security: async () => {
       const rows = (check(await admin.from("platform_admins").select("user_id, role, is_active, created_at")) ?? []) as { user_id: string; role: string; is_active: boolean; created_at: string }[];
@@ -454,7 +459,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       return { planId: id, before, after };
     },
 
-    voice_pricing_list: async () => ({ rows: check(await admin.from("voice_pricing").select("*").order("effective_from", { ascending: false }).limit(100)) ?? [] }),
+    // provider rates: the owner and the partner only (AP10, sql/zella_provider_rates.sql); the database decides
+    voice_pricing_list: async () => ({ rows: await ownerOnly(admin.rpc("zella_provider_rates", { p_actor: ctx.userId }), k) ?? [] }),
 
     voice_pricing_add: async () => {
       const provider = k.text(fields.provider, 20);
@@ -466,8 +472,9 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const currency = k.text(fields.currency, 3).toUpperCase() || "USD";
       if (!CURRENCIES.includes(currency)) throw new k.InputError("Choose a supported currency");
       const from = iso(fields.effectiveFrom, "Effective date", k) ?? new Date().toISOString();
-      const row = check(await admin.from("voice_pricing").insert({ provider, unit_cost: unit, currency, billing_increment_seconds: inc, effective_from: from,
-        note: k.text(fields.note, 200) || null, created_by: ctx.userId }).select("*").single());
+      // the database checks the owner or the partner and writes the audit row (sql/zella_provider_rates.sql)
+      const row = await ownerOnly(admin.rpc("zella_provider_rate_add", { p_actor: ctx.userId, p_provider: provider, p_unit_cost: unit,
+        p_increment: inc, p_effective_from: from, p_note: k.text(fields.note, 200) || null, p_currency: currency }), k);
       return { row };
     },
 
@@ -475,7 +482,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const from = iso(fields.from, "From", k) ?? since(30);
       const to = iso(fields.to, "To", k) ?? new Date().toISOString();
       const [voice, usage] = await Promise.all([
-        admin.rpc("zella_voice_usage_summary", { p_from: from, p_to: to }),
+        // minutes for every admin; estimated cost only for the owner and the partner (AP10)
+        admin.rpc("zella_voice_usage", { p_actor: ctx.userId, p_from: from, p_to: to }),
         admin.from("usage_records").select("usage_type, quantity, unit").gte("created_at", from).lt("created_at", to).limit(5000),
       ]);
       if (voice.error) throw voice.error;
@@ -501,8 +509,14 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       if (id) {
         before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
         if (!before) throw new k.InputError("Number not found", 404);
+        // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
+        // partner, a 24 hour hold), never an edit here
+        if ((before as { business_id?: string }).business_id !== businessId) {
+          throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by the owner or the partner.", 409);
+        }
       }
-      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).select("id").single()
+      // the update also matches the business, so a move completed meanwhile is never undone by this edit
+      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).eq("business_id", businessId).select("id").single()
         : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
@@ -731,7 +745,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const ref = (url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/) ?? [])[1] ?? null;
       const settings = (check(await admin.from("platform_settings").select("key, value, updated_at").order("updated_at", { ascending: false })) ?? []) as { key: string; value: unknown; updated_at: string }[];
       // when and who only: the values themselves are in the audit log, which needs audit.view
-      const history = check(await admin.from("audit_logs").select("action, user_id, created_at, key:new_data->>key, section:new_data->>section, role:new_data->>role").in("action", ["platform.setting_updated", "platform.profile_updated", "platform.maintenance_updated", "platform.roles_updated"]).order("created_at", { ascending: false }).limit(25));
+      const history = check(await admin.from("audit_logs").select("action, user_id, created_at, key:new_data->>key, section:new_data->>section, role:new_data->>role").in("action", ["platform.setting_updated", "platform.profile_updated", "platform.maintenance_updated", "admin.access_approved"]).order("created_at", { ascending: false }).limit(25));
       return {
         projectRef: ref, environment: ref ? "production (Supabase project " + ref + ")" : "unknown",
         flags: settings.filter((s) => /_live$|_enabled$|_allowed$/.test(s.key)).map((s) => ({ key: s.key, on: s.value === true, updated_at: s.updated_at })),
@@ -741,11 +755,9 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
   };
 
   const audited: Record<string, (r: Json) => Json> = {
-    roles_save: (r) => ({ action: "platform.roles_updated", entity_type: "platform_role", old_data: { role: r.role, permissions: r.before }, new_data: { role: r.role, permissions: r.after } }),
     platform_profile_save: (r) => ({ action: "platform.profile_updated", entity_type: "platform_setting", old_data: { section: r.section, value: r.before }, new_data: { section: r.section, value: r.value } }),
     maintenance_save: (r) => ({ action: "platform.maintenance_updated", entity_type: "platform_setting", old_data: r.before as Json, new_data: { ...(r.value as Json), reason: r.reason } }),
     plan_entitlements_save: (r) => ({ action: "plan.entitlements_updated", entity_type: "plan", entity_id: r.planId, old_data: r.before as Json, new_data: r.after as Json }),
-    voice_pricing_add: (r) => ({ action: "billing.voice_pricing_added", entity_type: "voice_pricing", entity_id: (r.row as Json)?.id, new_data: r.row as Json }),
     number_assign: (r) => ({ action: "telephony.number_assigned", entity_type: "phone_number", entity_id: r.id, business_id: (r.after as Json)?.business_id, old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason } }),
     number_set_status: (r) => ({ action: "telephony.number_status", entity_type: "phone_number", entity_id: r.id, business_id: (r.before as Json)?.business_id, old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason } }),
     alert_set: (r) => ({ action: "platform.alert_" + r.status, entity_type: "platform_alert", entity_id: r.id }),
