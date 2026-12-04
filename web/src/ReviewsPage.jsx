@@ -21,6 +21,7 @@ const CODES = {
   INVALID_RATING: "Pick 1 to 5 stars.",
   REVIEW_TOO_LONG: "That review is longer than 5,000 characters.",
   TOO_MANY_REVIEWS: "That's 50 reviews added today. Try again tomorrow.",
+  GOOGLE_PROFILE_NOT_VERIFIED: "Contact the Zella Voice team to verify this profile for your business.",
   INVALID_GOOGLE_IDS: "The account and location ids are the numbers from Google Business Profile.",
 };
 const say = (error) => CODES[error?.message?.trim()] ?? friendly(error);
@@ -87,7 +88,7 @@ function GoogleSetup({ workspace, source, onClose, onSaved }) {
   }
   return (
     <Modal icon="storefront" title="Connect Google reviews" busy={busy} onClose={onClose}
-      description="First add Zella Voice's Google account as a manager of your Google Business Profile (the Zella Voice team sends you the address). Then enter the two numbers from your profile.">
+      description="First add Zella Voice's Google account as a manager of your Google Business Profile (the Zella Voice team sends you the address). Ask the team to verify the profile for this business, then enter its account and location numbers.">
       <form className="ba-form-grid ba-modal-body" onSubmit={save}>
         {error && <div className="ba-banner error full">{error}</div>}
         <Field label="Account id"><input inputMode="numeric" value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })} required /></Field>

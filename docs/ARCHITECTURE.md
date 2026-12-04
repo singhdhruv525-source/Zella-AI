@@ -2656,7 +2656,15 @@ the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_
 
 ---
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:38863dc141240600da0983afd0a52ec1bd9d0e2a125a38f2ba1ba7bc9917f3b6 -->
+
+Google review sync uses a shared credential. Before enabling it, drain outstanding jobs and verify the Google account and location against each business independently. A database operator records the verified tuple in `google_review_bindings`. Both worker claims require an exact match. Audit historical reviews and queued replies before registering or changing a binding.
+
 ## 20. Security and privacy
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 | Area | Requirement |
 |---|---|

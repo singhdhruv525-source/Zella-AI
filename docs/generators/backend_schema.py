@@ -240,6 +240,7 @@ GROUPS = [
         "offer_events": "History of offer changes.",
         "offer_job_runs": "Runs of the offer background jobs.",
         "cross_sell_rules": "'You might also need' follow-up suggestions per service.",
+        "google_review_bindings": "Independently verified Google account and location for a business. Only the database operator provisions it.",
         "review_sources": "Where a business's reviews come from (Google).",
         "reviews": "Reviews received and the reply drafts waiting for owner approval.",
     }),

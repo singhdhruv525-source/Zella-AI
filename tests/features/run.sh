@@ -18,6 +18,9 @@ run $DB < support.sql > /dev/null || exit 1
 for f in ${FEATURES:-on_call languages reviews cross_sell scorecards status notification_extras}; do
   for i in 1 2; do out=$(run $DB < "$REPO/sql/zella_$f.sql" 2>&1) || fail "zella_$f.sql run $i: $(echo "$out" | grep -m1 ERROR)"; done
   [ $FAILS = 0 ] && pass "sql/zella_$f.sql applied twice"
+  if [ "$f" = reviews ]; then
+    run "$DB" < "$REPO/sql/zella_google_review_bindings.sql" || exit 1
+  fi
   out=$(run $DB < "${f}_test.sql" 2>&1); echo "$out" | grep -o 'PASS.*'
   echo "$out" | grep -q 'ERROR' && fail "${f}_test: $(echo "$out" | grep -m1 -A2 ERROR)"
   [ -f "${f}_after.sh" ] && { . "./${f}_after.sh"; }

@@ -336,7 +336,15 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | **Reviews** | Google reviews and AI reply drafts the owner approves before anything is posted. | Built, off (`reviews_live`, `review_ai_live`) |
 | **Reports and analytics** | Calls, bookings, response times, lead sources, campaigns, usage; scheduled reports. The calls figures sit in one row of five cards and the people figures in one row; "Calls per day" marks its first, middle and last day, with today in the accent (owner, 25 Nov 2026). | Built |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ab20cd7485bcfb97e46f7a5f21ecc5155bf0dfc838742152a671b9716b7a44d4 -->
+
+Connecting Google reviews requires the Zella Voice team to verify the profile for the business. The owner or admin can then connect or disconnect it in Reviews.
+
 ### 8.6 Management
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 | Page | What it does | Status |
 |---|---|---|

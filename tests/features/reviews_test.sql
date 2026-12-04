@@ -61,6 +61,24 @@ begin
   assert v_err = 'INVALID_GOOGLE_IDS';
   begin perform zella_review_add(A, null, null, 6, 'x'); v_err := null; exception when others then v_err := sqlerrm; end;
   assert v_err = 'INVALID_RATING';
+  -- A tenant-supplied legacy association remains inert even if another business has this binding.
+  insert into google_review_bindings values ('bbbbbbbb-0000-4000-8000-000000000002', '123', '456');
+  insert into review_sources (business_id, account_id, location_id) values (A, '123', '456');
+  insert into reviews (business_id, provider, external_id, status, reply)
+    values (A, 'google', 'legacy', 'approved', 'Old approval') returning id into v;
+  update platform_settings set value = 'true' where key = 'reviews_live';
+  assert zella_review_claim_fetch(10) = '[]'::jsonb and zella_review_claim_posts(10) = '[]'::jsonb;
+  assert zella_review_work_waiting() = 0 and zella_reviews_list(A)->'source' = 'null'::jsonb;
+  begin perform zella_review_source_save(A, '123', '456', true); v_err := null; exception when others then v_err := sqlerrm; end;
+  assert v_err = 'GOOGLE_PROFILE_NOT_VERIFIED';
+  delete from reviews where id = v;
+  update platform_settings set value = 'false' where key = 'reviews_live';
+  assert not has_table_privilege('authenticated', 'google_review_bindings', 'INSERT, UPDATE, DELETE, TRUNCATE');
+  delete from google_review_bindings where business_id = 'bbbbbbbb-0000-4000-8000-000000000002';
+  insert into google_review_bindings values (A, '111', '456');
+  begin perform zella_review_source_save(A, '123', '456', true); v_err := null; exception when others then v_err := sqlerrm; end;
+  assert v_err = 'GOOGLE_PROFILE_NOT_VERIFIED', 'account must match too';
+  update google_review_bindings set account_id = '123' where business_id = A;
   perform zella_review_source_save(A, '123', '456', true);
   perform set_config('request.jwt.claim.sub', '', true);
   raise notice 'PASS owners, admins and managers handle reviews; staff and other businesses cannot; only owners/admins connect Google; bad ids and stars refused';
