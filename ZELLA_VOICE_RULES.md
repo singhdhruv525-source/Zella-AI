@@ -15,7 +15,7 @@ Zella Voice owner **or the owner's partner**. Either of them may give any approv
 owner, except that turning a live switch on needs both of them: one asks, the other approves (when another admin
 asks, both of them approve). Either of them may turn a live switch off; other admins may only ask for it to be turned
 off, which alerts both. No other platform admin approves a live switch, a number order, a number move between
-businesses, a discount above 10% or anything that costs money; they may ask and do the daily work. Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
+businesses, any discount (every discount needs their approval, owner 4 Dec 2026), a free trial, a Custom plan or anything that costs money; they may ask and do the daily work. Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
 
 **Companion:** `docs/ARCHITECTURE.md` is the required design. This rulebook and the architecture must always agree;
 a change to one updates the other in the same pull request. References like (§6) point to architecture sections.
@@ -346,7 +346,7 @@ flowchart LR
   Each class has its own access rules.
 - `PRV-3` **Sensitive personal data** is visible only to owners, admins and managers (staff by owner opt-in), never in sensitive industries' staff views, never in logs, never in AI prompts beyond what the task needs, never in exports without an audit record.
 - `PRV-4` **Retention defaults** (configurable per platform and industry; the owner may shorten, lengthening needs owner approval; **legal review before launch**, since some regulated industries may need longer periods for certain records):
-  - call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c);
+  - call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c); a plan or add-on may set its own period from the owner's price list (Nova 30 days, Apex 90 days, Custom and the longer storage add-on 1 year; ARCHITECTURE §17.0, §17.3), which is the owner's approval for that longer period;
   - transcripts: 90 days;
   - message bodies: 2 years;
   - audit and security logs: 7 years, unless the applicable legal policy requires otherwise;
@@ -629,7 +629,7 @@ stateDiagram-v2
 - `BRD-3` **American English**, consistent spelling and terms across app, emails, texts and the AI's speech.
 - `BRD-4` **One label per state**, defined once and reused everywhere.
 - `BRD-5` **No promises we can't keep**: no "guaranteed", no "never miss a call" if a provider can be down, no compliance claims.
-- `BRD-6` **No dashes or hyphens anywhere people read text** (owner, 14 Nov 2026): screens, emails, texts, notifications and what the AI receptionist says. A pause becomes a full stop or a comma, a range uses "to", compound words are written apart ("follow up", "auto reload"). The full rule is in `docs/DESIGN_SYSTEM.md` (Writing), and `npm run lint` checks the app's text.
+- `BRD-6` **No dashes or hyphens anywhere people read text** (owner, 14 Nov 2026): screens, emails, texts, notifications and what the AI receptionist says. A pause becomes a full stop or a comma, a range uses "to", compound words are written apart ("follow up", "auto reload"). **Exception (owner, 4 Dec 2026):** only these standard billing words keep their hyphen: add-on, add-ons, one-time, 6-digit, 5-day and sign-in. Long dashes stay banned everywhere. The full rule is in `docs/DESIGN_SYSTEM.md` (Writing), and `npm run lint` checks the app's text.
 
 ---
 
@@ -657,7 +657,7 @@ flowchart LR
 - `BIL-7` **Money amounts are integers in minor units with currency**, displayed in the business's locale.
 - `BIL-8` **Plans decide quantities (§17.1).** Zella Voice sells ready plans (Core, Nova, Apex), whose values come only from the owner's published price list, and Custom plans for bigger businesses, which take effect only after the owner or the partner approves them (owner, 4 Dec 2026). Every plan includes the CRM. Each plan sets the business's limits: AI minutes, callbacks, call attempts per sequence, lead-call sequences, texts and emails, AI messaging, AI drafts, team seats, phone numbers, locations, languages and premium features. Plans never raise the platform contact ceiling (`COM-4`). Upgrades start at once with a prorated charge the owner confirms first; downgrades start at the next billing period. Where a plan sets no value, the documented defaults apply.
 - `BIL-9` **Everything is metered from day one.** Voice minutes, messages and AI usage are recorded per business with estimated cost, so plans can be applied later without rework.
-- `BIL-10` **Refund eligibility and plan changes are decided by the server** under the published policy (§17.9); a greyed-out button is never the control. Real charges, refunds and auto-reloads run only through the payment provider and only after the owner switches payments on.
+- `BIL-10` **Refund eligibility and plan changes are decided by the server** under the published policy (§17.9): the plan fee is refundable within 24 hours of payment, the setup fee and unused packs too if onboarding work hasn't started, and usage is never refunded; upgrades start at once with a prorated charge, downgrades at the next billing period (owner, 4 Dec 2026); a greyed-out button is never the control. Real charges, refunds and auto-reloads run only through the payment provider and only after the owner switches payments on.
 
 ---
 
