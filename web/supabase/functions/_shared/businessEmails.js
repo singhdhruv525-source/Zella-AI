@@ -481,23 +481,53 @@ export const EMAILS = [
       tiles: [["Numbers covered", String(d.numbers), null, true]] },
     button: ["Check your texting rules", L(d, "/settings/messaging")], footer: SVC_FOOT })),
   e("M10", "must", "Texting needs a change (waiting)", "the carriers reject the texting registration or ask for changes", M, (d) => ({
-    tone: "heads", icon: "doc", label: "Needs a change", subject: "Your texting registration needs a change", preheader: `Fix it by ${d.fixBy}.`,
-    headline: "Your texting registration needs a change", summary: { text: "The phone carriers didn't approve it yet. Texts still go only to you until it's fixed.", tiles: [["Fix by", d.fixBy, null, true], ["Calls", "Not affected"]] },
+    // no fix-by date: the carriers give none (owner decision AA33)
+    tone: "heads", icon: "doc", label: "Needs a change", subject: "Your texting registration needs a change", preheader: "Texts still go only to you until it's fixed.",
+    headline: "Your texting registration needs a change", summary: { text: "The phone carriers didn't approve it yet. Texts still go only to you until it's fixed.", tiles: [["Texts to customers", "Not yet", null, true], ["Calls", "Not affected"]] },
     blocks: [alert("What the carriers said", d.carrierSaid, "info", "heads")], button: ["Fix the registration", L(d, "/settings/messaging")], footer: SVC_FOOT })),
   e("M11", "must", "Texts paused (waiting)", "outbound texts are paused for carrier spam flags or complaints", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Texts paused", subject: `Texts from ${d.business} are paused`, headline: `Texts from ${d.business} are paused`, sub: `Since ${d.since}`,
     summary: { text: "We paused outgoing texts while we look into it with the phone carriers. Calls are not affected." },
     blocks: [alert("Why", d.cause)], button: ["See your texting", L(d, "/settings/messaging")], footer: SVC_FOOT })),
-  e("M12", "must", "Ownership transfer (waiting)", "a transfer of ownership is requested, and when it completes", M, (d) => (d.stage === "completed" ? {
-    tone: "good", icon: "key", label: "Ownership", subject: `Ownership of ${d.business} was transferred`, headline: `${d.newOwnerName} is now the owner`, sub: `Completed ${d.time}`,
-    summary: { text: "The 48 hour wait ended with no cancellation, so ownership moved. Both of you get this email." },
-    blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Owner", d.changedBy, d.newOwnerName, "Billing, ownership and deletion"]] }],
-    button: ["Open Zella Voice", L(d, "/")], secondary: has(d, "documentUrl") ? [["Download the transfer record (PDF)", d.documentUrl]] : [], footer: SEC_FOOT } : {
-    tone: "heads", icon: "key", label: "Ownership", subject: `A request to transfer ownership of ${d.business}`, preheader: `It completes ${d.until} unless you cancel it.`,
-    headline: "A request to transfer ownership", sub: `Requested ${d.time}`,
-    summary: { text: `Ownership of ${d.business} moves after a 48 hour wait. If you didn't ask for this, cancel it now.`, tiles: [["Completes", d.until, null, true], ["Wait", "48 hours"]] },
-    blocks: [rows("The request", [["user", "Asked by", d.changedBy], ["mail", "New owner's email", d.newOwner]])],
-    button: ["Cancel the transfer", L(d, "/settings/team")], footer: SEC_FOOT })),
+  // M12 stages (sql/zella_ownership_transfer.sql, owner decision AA31): code (to the owner who asked), requested (the
+  // code was entered; waiting for the new owner), accepted (the 48 hour wait), cancelled, completed. The code, accepted
+  // and cancelled stages and the requested wording are new, for the owner's review before email_live (COM-9).
+  e("M12", "must", "Ownership transfer (waiting)", "a transfer of ownership is requested, and when it completes", M, (d) => {
+    const stage = has(d, "stage") ? d.stage : "requested";
+    if (stage === "completed") return {
+      tone: "good", icon: "key", label: "Ownership", subject: `Ownership of ${d.business} was transferred`, headline: `${d.newOwnerName} is now the owner`, sub: `Completed ${d.time}`,
+      summary: { text: "The 48 hour wait ended with no cancellation, so ownership moved. The previous owner stays on the team as an admin. Both of you get this email." },
+      blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Owner", d.changedBy, d.newOwnerName, "Billing, ownership and deletion"]] }],
+      button: ["Open Zella Voice", L(d, "/")], secondary: has(d, "documentUrl") ? [["Download the transfer record (PDF)", d.documentUrl]] : [], footer: SEC_FOOT };
+    if (stage === "code") return {
+      tone: "heads", icon: "key", label: "Ownership", subject: `Your code to transfer ownership of ${d.business}`, preheader: `It works until ${d.until}.`,
+      headline: "Your confirmation code", sub: `Works until ${d.until}`,
+      summary: { text: `Enter this code in Zella Voice to confirm that ownership of ${d.business} should move to ${d.newOwner}. If you didn't ask for this, don't share the code and contact us.`,
+        tiles: [["Code", d.code, null, true], ["Works until", d.until]] },
+      button: ["Open Zella Voice", L(d, "/settings/team")], footer: SEC_FOOT };
+    if (stage === "accepted") return {
+      tone: "heads", icon: "key", label: "Ownership", subject: `Ownership of ${d.business} moves on ${d.until}`, preheader: `It completes ${d.until} unless it's canceled.`,
+      headline: `${d.newOwnerName} accepted`, sub: `Accepted ${d.time}`,
+      summary: { text: `Ownership of ${d.business} moves after a 48 hour wait. Until then, the current owner or Zella Voice can cancel it.`, tiles: [["Completes", d.until, null, true], ["Wait", "48 hours"]] },
+      blocks: [rows("The request", [["user", "Asked by", d.changedBy], ["mail", "New owner's email", d.newOwner]])],
+      button: ["See the transfer", L(d, "/settings/team")], footer: SEC_FOOT };
+    if (stage === "expired") return {
+      tone: "info", icon: "key", label: "Ownership", subject: `The request to transfer ownership of ${d.business} expired`, headline: "The request to transfer ownership expired", sub: `Expired ${d.time}`,
+      summary: { text: "The new owner didn't accept it within 7 days, so nothing changed. The owner stays the same. To try again, the owner can make a new request." },
+      button: ["See your team", L(d, "/settings/team")], footer: SEC_FOOT };
+    if (stage === "cancelled") return {
+      tone: "info", icon: "key", label: "Ownership", subject: `The transfer of ownership of ${d.business} was canceled`, headline: "The transfer of ownership was canceled", sub: `Canceled ${d.time}`,
+      summary: { text: "Nothing changed. The owner stays the same." },
+      blocks: [rows("Canceled", [["user", "Canceled by", d.cancelledBy], ["clock", "When", d.time]])],
+      button: ["See your team", L(d, "/settings/team")], footer: SEC_FOOT };
+    return {
+      tone: "heads", icon: "key", label: "Ownership", subject: `A request to transfer ownership of ${d.business}`, preheader: "Nothing changes until the new owner accepts.",
+      headline: "A request to transfer ownership", sub: `Requested ${d.time}`,
+      summary: { text: `${d.changedBy} asked to transfer ownership of ${d.business}. Nothing changes until the new owner accepts. Then there's a 48 hour wait, and the current owner or Zella Voice can cancel it until it completes.`,
+        tiles: [["Waiting for", "The new owner to accept", null, true], ["Then", "48 hour wait"]] },
+      blocks: [rows("The request", [["user", "Asked by", d.changedBy], ["mail", "New owner's email", d.newOwner]])],
+      button: ["See the transfer", L(d, "/settings/team")], footer: SEC_FOOT };
+  }),
   e("M13", "must", "Support access opened (waiting)", "Zella Voice support opens part of the account for a ticket", M, (d) => ({
     tone: "info", icon: "people", label: "Support access", subject: "Zella Voice support opened your account", preheader: `For ticket ${d.ticket}, until ${d.until}.`,
     headline: "Zella Voice support opened your account", sub: `From ${d.time} until ${d.until}`,
@@ -546,7 +576,12 @@ export const EMAILS = [
       blocks: [{ t: "meter", label: `${up(w)} used this month`, pct: 100, marks: [`${d.used} used`, `${d.included} in your plan`] }],
       button: [`Add a ${w} pack`, L(d, BILLING)], footer: BILL_FOOT };
   }),
-  e("M22", "must", "Industry update (waiting)", "an update to the business's industry setup is available, and its reminders", M, (d) => ({
+  // stage "applied" (sql/zella_email_industry_updates.sql): the 90 days ended and the update applied by itself (I3); the
+  // owner can undo it for 30 days. New wording, for the owner's review with the others before email_live (COM-9).
+  e("M22", "must", "Industry update (waiting)", "an update to the business's industry setup is available, and its reminders", M, (d) => (has(d, "stage") && d.stage === "applied" ? {
+    tone: "info", icon: "refresh", label: "Update", subject: "An update to how your AI receptionist works was applied", headline: "The update to your AI receptionist was applied", sub: `Applied ${d.time}`,
+    summary: { text: "The time to review it ended, so it applied by itself. Your own changes are kept.", tiles: [["Applied", d.time, null, true], ["You can undo it until", d.undoUntil]] },
+    blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/settings/receptionist")], footer: SVC_FOOT } : {
     tone: "info", icon: "refresh", label: "Update", subject: "An update to how your AI receptionist works", headline: "An update to how your AI receptionist works",
     summary: { text: "Your own changes are kept. Review the update and accept it, or it applies by itself on the date below.", tiles: [["Accept by", d.acceptBy, null, true], ["Applies by itself", d.autoApply]] },
     blocks: [rows("What changes", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
