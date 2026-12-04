@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests sql/zella_plan_audit_member_reads.sql (CodeRabbit PR #211) on an ISOLATED copy of production's database, never
+# Tests sql/zella_plan_audit_member_reads.sql (CodeRabbit PR #211; owner decisions of 4 Dec 2026) on an ISOLATED copy of production's database, never
 # production: the cases fail without the file; the file refuses anything but read committed and a drifted policy; it
 # applies twice; the cases pass; the rollback (twice, through sql/rollback/run.sh) restores audit_logs' policies exactly
 # and refuses drift; the file applies again after it.
@@ -42,13 +42,15 @@ if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a changed m
 [[ "$out" == *VERSION_MISMATCH* && "$(state)" == "$drift" ]] || fail "member policy drift: $out"
 "${P[@]}" -c "alter policy \"business members can view audit logs\" on public.audit_logs using ((business_id is not null) and is_business_member(business_id))" > /dev/null
 [ "$(state)" = "$before" ] || fail "could not restore the member policy"
-"${P[@]}" -c "create policy zella_audit_hide_plan_saves on public.audit_logs as restrictive for select to authenticated using (true)" > /dev/null
-drift=$(state)
-if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file accepted a different policy under its name"; fi
-[[ "$out" == *VERSION_MISMATCH* && "$(state)" == "$drift" ]] || fail "same name drift: $out"
-"${P[@]}" -c "drop policy zella_audit_hide_plan_saves on public.audit_logs" > /dev/null
+for pol in zella_audit_hide_plan_saves zella_audit_billing_roles; do
+  "${P[@]}" -c "create policy $pol on public.audit_logs as restrictive for select to authenticated using (true)" > /dev/null
+  drift=$(state)
+  if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file accepted a different policy named $pol"; fi
+  [[ "$out" == *VERSION_MISMATCH* && "$(state)" == "$drift" ]] || fail "same name drift ($pol): $out"
+  "${P[@]}" -c "drop policy $pol on public.audit_logs" > /dev/null
+done
 [ "$(state)" = "$before" ] || fail "could not restore after the name drift check"
-ok "the file refuses a changed member policy and a different policy under its name, changing nothing (VERSION_MISMATCH)"
+ok "the file refuses a changed member policy and a different policy under either of its names, changing nothing (VERSION_MISMATCH)"
 
 "${P[@]}" -f "$MIG" > /dev/null; after=$(state)
 "${P[@]}" -f "$MIG" > /dev/null
@@ -57,15 +59,20 @@ ok "the file applies twice with the same result"
 
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null
 [ "$(rows)" = "$rows_before" ] || fail "audit rows changed"
-ok "cases: owner, admin, staff and viewer can't read plan save rows; automation history still reads; the other business sees only its own; server code keeps every snapshot"
+ok "cases: no member reads plan save rows; staff and viewers read no billing row, owners, admins and managers read their own business's; automation history still reads; the other business sees only its own; server code keeps every snapshot"
 
 "${P[@]}" -c "alter policy zella_audit_hide_plan_saves on public.audit_logs using (true)" > /dev/null
 drift=$(state)
 if out=$(rollback 2>&1); then fail "the rollback dropped a changed policy"; fi
 [[ "$out" == *ROLLBACK_DRIFT* && "$(state)" == "$drift" ]] || fail "rollback drift refusal: $out"
 "${P[@]}" -c "alter policy zella_audit_hide_plan_saves on public.audit_logs using (action <> 'billing.plan_saved')" > /dev/null
+"${P[@]}" -c "alter policy zella_audit_billing_roles on public.audit_logs using (true)" > /dev/null
+drift=$(state)
+if out=$(rollback 2>&1); then fail "the rollback dropped a changed billing policy"; fi
+[[ "$out" == *ROLLBACK_DRIFT* && "$(state)" == "$drift" ]] || fail "rollback drift refusal (billing): $out"
+"${P[@]}" -c "alter policy zella_audit_billing_roles on public.audit_logs using (not starts_with(action, 'billing.') or public.zella_has_role(business_id, array['owner', 'admin', 'manager']))" > /dev/null
 [ "$(state)" = "$after" ] || fail "could not restore after the rollback drift check"
-ok "the rollback refuses a changed policy and changes nothing (ROLLBACK_DRIFT)"
+ok "the rollback refuses either changed policy and changes nothing (ROLLBACK_DRIFT)"
 
 rollback > /dev/null; rollback > /dev/null
 [ "$(state)" = "$before" ] && [ "$(rows)" = "$rows_before" ] || fail "the rollback did not restore the policies exactly"

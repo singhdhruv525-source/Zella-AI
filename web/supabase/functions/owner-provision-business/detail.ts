@@ -11,6 +11,7 @@ import { PERMISSION_CATALOG, RESTRICTED_ROLES } from "./settings.ts";
 import { mask, maskText } from "./mask.ts";
 import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.ts";
 import { missingColumn } from "./config.ts";
+import { PLAN_SNAPSHOT_ACTION, seesPlanSnapshots } from "./access.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
@@ -18,6 +19,7 @@ export type DetailDeps = {
   // deno-lint-ignore no-explicit-any
   loadSetup: (admin: SupabaseClient, businessId: string) => Promise<any>;
   viewerId?: string;   // the signed in admin, for the support access record (BIZ-22)
+  viewerRole?: string | null;   // their platform role: plan save rows only for a Zella Voice owner (D-72); none = left out
 };
 
 type Row = Record<string, unknown>;
@@ -460,8 +462,9 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     Promise.resolve({ data: [] as Row[], error: null }),
     admin.from("calls").select("id", { count: "exact", head: true }).eq("business_id", businessId),
     activityAllowed
-      ? admin.from("audit_logs")
-        .select("id, action, user_id, entity_type, old_data, new_data, created_at")
+      ? (seesPlanSnapshots(deps.viewerRole)   // plan save rows only for a Zella Voice owner (D-72)
+        ? admin.from("audit_logs").select("id, action, user_id, entity_type, old_data, new_data, created_at")
+        : admin.from("audit_logs").select("id, action, user_id, entity_type, old_data, new_data, created_at").neq("action", PLAN_SNAPSHOT_ACTION))
         .eq("business_id", businessId)
         .not("action", "in", `(${SUPPORT_ACCESS_ACTIONS.join(",")})`)
         .order("created_at", { ascending: false })

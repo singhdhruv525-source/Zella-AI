@@ -290,3 +290,18 @@ Deno.test("business_detail: no caller numbers at all, calls is [] and the count 
   assertFalse(/from_number|to_number/.test(text), "no call number fields anywhere");
   assertFalse(queries.some((q) => q.table === "calls" && q.select?.includes("from_number")), "calls numbers are not read");
 });
+
+// D-72 (owner, 4 Dec 2026): the Activity tab leaves out plan save rows unless the viewer is a Zella Voice owner.
+Deno.test("business_detail: plan save rows are read only for the Zella Voice owner; any other role, or none, leaves them out", async () => {
+  const neq = (qs: { table: string; filters: unknown[][] }[]) =>
+    qs.filter((q) => q.table === "audit_logs").flatMap((q) => q.filters).filter((f) => f[0] === "neq" && f[1] === "action");
+  const all = new Set(["businesses.view", "audit.view", "billing.view"]);
+  const owner = fakeAdmin(ROWS);
+  await businessDetail(owner.client, BIZ, all, { ...deps, viewerRole: "zella_owner" });
+  assertEquals(neq(owner.queries), []);
+  for (const viewerRole of ["super_admin", "billing_admin", "read_only_admin", undefined]) {
+    const other = fakeAdmin(ROWS);
+    await businessDetail(other.client, BIZ, all, { ...deps, viewerRole });
+    assertEquals(neq(other.queries), [["neq", "action", "billing.plan_saved"]], `role ${viewerRole}`);
+  }
+});
