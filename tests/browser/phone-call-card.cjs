@@ -159,6 +159,63 @@ async function callChecks(browser, ids) {
   }
 }
 
+// 5. Opening the call pop-up draws no focus ring on the sheet or dialog (owner, 4 Dec 2026; UX-17): not on its edges,
+//    not on the handle strip or pill, not on the close button, whether it opens from a link or a click on the row. Focus
+//    still moves into the dialog, and the keyboard still gets a clear ring on the control it reaches with Tab.
+const ringsIn = (p) => p.evaluate((sel) => {
+  const dlg = document.querySelector(sel);
+  if (!dlg) return { error: "no dialog" };
+  const ring = (el, pseudo) => {
+    const c = getComputedStyle(el, pseudo);
+    const outline = c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0;
+    const shadow = /0px 0px 0px [1-9]/.test(c.boxShadow);   // a ring is a spread shadow with no offset or blur
+    return outline || shadow ? `${pseudo ?? ""}${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} outline=${c.outlineStyle} ${c.outlineWidth} shadow=${c.boxShadow}` : null;
+  };
+  const found = [];
+  for (const el of [dlg, ...dlg.querySelectorAll("*")]) {
+    const r = ring(el); if (r) found.push(r);
+    if (el.classList.contains("pn-grab")) { const b = ring(el, "::before"); if (b) found.push(b); }
+  }
+  const a = document.activeElement;
+  return { found, focusInside: dlg === a || dlg.contains(a), active: a ? `${a.tagName.toLowerCase()}.${a.className}` : "" };
+}, CARD);
+
+async function focusChecks(browser, ids) {
+  for (const w of [360, 1280]) {
+    for (const how of ["link", "click"]) {
+      const tag = `open by ${how} ${w}`;
+      const ctx = await k.context(browser, w, 900, 2);
+      const p = await k.page(ctx);
+      await k.signIn(p, EMAIL, "/app");
+      if (how === "link") await p.goto(`${k.APP}/app/calls?business=${B}&call=${ids.emergency}`);
+      else {
+        await p.goto(`${k.APP}/app/calls?business=${B}`);
+        const row = p.locator("tr", { hasText: "(555) 555 0151" }).first();
+        await row.waitFor();
+        await row.click();
+      }
+      await p.locator(CARD).first().waitFor();
+      await p.waitForTimeout(600);   // past the sheet's slide in
+      const r = await ringsIn(p);
+      k.check(`${tag}: focus moved into the pop-up`, r.focusInside, r.active);
+      k.check(`${tag}: no focus ring on the pop-up, its edges, the handle or the close button`, !r.error && r.found.length === 0, JSON.stringify(r.found ?? r.error).slice(0, 300));
+      await shot(p, `call-open-${how}-${w}`);
+      if (how === "link") {
+        // the keyboard: Tab reaches a control and it shows a clear ring
+        await p.keyboard.press("Tab");
+        const kb = await p.evaluate(() => {
+          const a = document.activeElement; const c = getComputedStyle(a);
+          return { fv: a.matches(":focus-visible"), ring: (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || /0px 0px 0px [1-9]/.test(c.boxShadow), el: `${a.tagName.toLowerCase()}.${a.className}`, label: a.getAttribute("aria-label") ?? a.innerText?.slice(0, 30) };
+        });
+        k.check(`keyboard ${w}: Tab reaches a control in the pop-up with a visible focus ring`, kb.fv && kb.ring, JSON.stringify(kb));
+        await shot(p, `call-keyboard-focus-${w}`);
+      }
+      k.check(`${tag}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
+      await ctx.close();
+    }
+  }
+}
+
 // 4. Settings > AI receptionist: the emergency check notice
 async function settingsChecks(browser) {
   for (const w of [360, 1280]) {
@@ -228,6 +285,7 @@ async function settingsChecks(browser) {
   try {
     const ids = fixtures();
     await callChecks(browser, ids);
+    await focusChecks(browser, ids);
     await settingsChecks(browser);
   } finally {
     await browser.close();
