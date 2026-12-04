@@ -3,7 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, Field, LoadState, Pill, useAsync, when } from "../settings/SettingsKit";
 import { settingLabel } from "../copy/settingLabels";
-import { evalState, failureNote } from "../copy/secondPerson";
+import { aiDecideOutcome, evalState, failureNote, listOrNull } from "../copy/secondPerson";
 import GuardDialog from "./GuardDialog";
 import RequestList from "./RequestList";
 
@@ -13,7 +13,8 @@ import RequestList from "./RequestList";
 // every request reads "Needs a passing evaluation" and can't be applied. The database refuses it regardless.
 const shown = (v) => (v === null || v === undefined ? "Not set" : typeof v === "string" ? v : JSON.stringify(v));
 
-export default function AiModelGate() {
+// onChanged: the page around it reads the settings too, so it is told when a change applied (review 6182355085)
+export default function AiModelGate({ onChanged } = {}) {
   const state = useAsync(() => callOwnerFunction("ai_models"), []);
   const [choice, setChoice] = useState({});
   const [dialog, setDialog] = useState(null);
@@ -31,8 +32,10 @@ export default function AiModelGate() {
 
   return (
     <LoadState state={state}>{(d) => {
-      const waiting = new Set((d.requests ?? []).filter((r) => r.status === "requested").map((r) => r.key));
-      const rows = (d.requests ?? []).map((r) => {
+      // a list the server didn't send is unavailable, never "Nothing is waiting" (UX-1)
+      const requests = listOrNull(d, "requests");
+      const waiting = new Set((requests ?? []).filter((r) => r.status === "requested").map((r) => r.key));
+      const rows = (requests ?? []).map((r) => {
         const ev = evalState(r.eval_state);
         return { ...r, blocked: r.status === "requested" && r.eval_state !== "passed" ? ev.text : "",
           extra: r.status === "requested" ? <span><Pill tone={ev.tone}>{ev.text}</Pill></span> : null };
@@ -71,8 +74,9 @@ export default function AiModelGate() {
           </Card>
 
           <Card title="Waiting for a second person" sub="A change applies only when its value has a recorded passing evaluation and an owner who didn't ask approves it. Requests expire after 7 days.">
-            <RequestList rows={rows} approver={d.owner} busy={cancelling} describe={(r) => `${settingLabel(r.key)}: ${shown(r.previous)} to ${r.value}`} empty="Nothing is waiting."
-              onDecide={(r, approve) => setDialog({ kind: "decide", r, approve })} onCancel={cancel} />
+            {!requests ? <Banner tone="error">The waiting requests couldn&apos;t be read. <button type="button" className="zs-link" onClick={state.reload}>Try again</button></Banner>
+              : <RequestList rows={rows} approver={d.owner} busy={cancelling} describe={(r) => `${settingLabel(r.key)}: ${shown(r.previous)} to ${r.value}`} empty="Nothing is waiting."
+              onDecide={(r, approve) => setDialog({ kind: "decide", r, approve })} onCancel={cancel} />}
           </Card>
 
           {d.owner && (
@@ -105,7 +109,8 @@ export default function AiModelGate() {
               confirmLabel={dialog.approve ? "Approve and apply" : "Reject"} onClose={() => setDialog(null)}
               onConfirm={async ({ reason }) => {
                 const r = await callOwnerFunction("ai_model_decide", { id: dialog.r.id, approve: dialog.approve, reason });
-                done(r?.status === "applied" ? "Approved and applied for every business." : r?.status === "expired" ? "That request had expired. Nothing was changed." : "Rejected. Nothing was changed.");
+                done(aiDecideOutcome(r));
+                if (r?.status === "applied") onChanged?.();
               }}>
               <p>{settingLabel(dialog.r.key)}: {shown(dialog.r.previous)} to {dialog.r.value}.</p>
               {dialog.approve && <p>This reaches every business at once.</p>}

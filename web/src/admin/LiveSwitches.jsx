@@ -3,7 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, Pill, useAsync, when } from "../settings/SettingsKit";
 import BusinessPicker from "../settings/panels/BusinessPicker";
-import { switchHint, switchText } from "../copy/liveSwitches";
+import { offAllowed, offNotice, switchHint, switchText } from "../copy/liveSwitches";
 import { failureNote, listOrNull } from "../copy/secondPerson";
 import GuardDialog from "./GuardDialog";
 import RequestList from "./RequestList";
@@ -54,7 +54,7 @@ export default function LiveSwitches() {
                   </div>
                   <div className="sp-switch-side">
                     <Pill tone={s.on ? "success" : ""}>{s.on ? "On" : "Off"}</Pill>
-                    {s.on && d.can_turn_off && (
+                    {offAllowed(s, d.can_turn_off, waiting) && (
                       <button type="button" className="owner-secondary-button op-small sp-quiet-danger" onClick={() => setDialog({ kind: "off", key: s.key })}>Turn off</button>
                     )}
                     {!s.on && waiting.has(`${s.key}:`) && <Pill tone="warning">Waiting for a second person</Pill>}
@@ -107,7 +107,7 @@ export default function LiveSwitches() {
               onClose={() => setDialog(null)}
               onConfirm={async ({ reason, word }) => {
                 const r = await callOwnerFunction("live_switch_off", { key: dialog.key, businessId: dialog.businessId, confirm: word, reason });
-                done(r?.changed === false ? "It was already off. Nothing changed." : dialog.businessId ? "The business is in message only now." : `${switchText(dialog.key, false)} now.`);
+                done(offNotice(r, dialog.businessId, dialog.key));
                 setBusiness("");
               }}>
               <p>{dialog.businessId ? "Its receptionist keeps answering and taking messages, and stops booking, changing appointments and contacting customers." : "This stops it at once for every business."} Turning it back on takes two people.</p>

@@ -37,3 +37,12 @@ export function failureNote(err) {
 
 // A list the server sent, or null when it is missing: a missing list is never shown as an empty one (UX-1).
 export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key] : null);
+
+// What an AI model decision did, from the server's answer. An answer this page doesn't know is never reported as a
+// rejection (review 6182355085)
+export function aiDecideOutcome(r) {
+  if (r?.status === "applied") return "Approved and applied for every business.";
+  if (r?.status === "expired") return "That request had expired. Nothing was changed.";
+  if (r?.status === "rejected") return "Rejected. Nothing was changed.";
+  return "Sent. Refresh the page to see where the request stands.";
+}
