@@ -1,7 +1,7 @@
 -- Zella Voice: an emergency reaches the business's owners and admins by email from Zella Voice, always, with the call
 -- it is about and the time on the business's clock (owner decisions, 4 Dec 2026; DB-10, PRV-3, COM-5, UX-2).
 -- NEEDS sql/zella_tool_policy_shared.sql (pull request #235) FIRST: zella_ai_voice must be #235's version (md5
--- 8f1de03d63fc995c75204647a128b6db). If #235 changes, recompute the guard and the patched md5 below.
+-- c477a6fa23e5324f31a5fab49d85753f). If #235 changes, recompute the guard and the patched md5 below.
 -- Purpose:
 --   Today an emergency already makes an urgent notification that is emailed (N1, "A caller needs a person now") to the
 --   owners and admins through the platform outbox (sql/zella_email_delivery.sql), keyed per notification and person and
@@ -101,7 +101,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['8f1de03d63fc995c75204647a128b6db'], array['7d94ac58257ed4805e64d5e278faaeff'], array[v_voice_old, v_voice_new]),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['c477a6fa23e5324f31a5fab49d85753f'], array['a76b6e97adb50b33f4e63971acad3126'], array[v_voice_old, v_voice_new]),
       ('public.zella_claim_notification_emails(integer)', array['3c9d72b6d43cb3e4fb44cc90d6c7714f', '6be0e9f364b62a9f1057c588d0cdd566'],
        array['664bb90d45239496daa337f69442cb4e', '63175688b3275ae6aeb5fa321e2915f4'], array[v_pref_old, v_pref_new, v_item_old, v_item_new])) t(sig, olds, mine, pairs) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_tool_policy_shared.sql first)', f.sig; end if;
