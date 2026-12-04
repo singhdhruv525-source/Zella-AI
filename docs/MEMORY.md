@@ -516,6 +516,13 @@ most often needed:
   only the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase. Still open:
   D-64 (downgrade and a paid add-on), D-65 (spend cap and add-on fees), D-67 (skipping the step), D-68 (counsel), D-69
   (Nova single-automation cap), D-70 (industry-to-pack mapping), D-71 (add-on costs for the margin view).
+- **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
+  is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
+  the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
+  business's first number is bought at once after payment and the ID check, with no separate owner or partner approval
+  (REQ-LC-03, REQ-LC-10, rulebook "Who the owner is"); it applies once payments and the ID check are live (`BIZ-9`);
+  extra numbers and number moves keep their approvals. Data is deleted 30 days after cancelling, after an export offer
+  (`PRV-4` stands; the price list's "kept until asked" is replaced).
 - **Standing order (owner, 4 Dec 2026):** every owner decision is recorded in `docs/ARCHITECTURE.md` §23.1f, in this
   section, and in every section, rule or PRD row it affects, in the same pull request. Rulebook `BIZ-9`, `UX-24`, `BIL-8`,
   `BIL-10` and `BRD-6` updated to match.
@@ -637,7 +644,8 @@ most often needed:
     switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
-  owner or the owner's partner. Only they approve live switches, number orders, discounts (every discount since 4 Dec 2026; was above
+  owner or the owner's partner. Only they approve live switches, number orders (not a self signed-up business's first
+  number, owner 4 Dec 2026), discounts (every discount since 4 Dec 2026; was above
   10%) and anything that costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
   asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
