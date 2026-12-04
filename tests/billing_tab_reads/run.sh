@@ -78,6 +78,15 @@ q "update public.subscriptions set metadata = metadata || '{\"card_brand\":\"vis
 [ "$(rd "${U}12" "$BA" "-> 'extras_open' ->> 'total'")/$(rd "${U}12" "$BA" "-> 'extras_closed' ->> 'total'")/$(as "${U}12" "select jsonb_array_length(public.zella_admin_business_billing('$BA', 2, 4) -> 'extras_closed' -> 'items')" aal2)" = "1/5/1" ] \
   && ok "extras split into open (1) and closed (5), paged (2 a page: the third page has 1)" || bad "extras $(rd "${U}12" "$BA" "-> 'extras_closed' ->> 'total'")"
 [ "$(as "${U}12" "select (public.zella_admin_business_billing('$BA') -> 'extras_open' -> 'items' @? '\$[*] ? (@.line_id == \"$LB\")')::text" aal2)" = false ] && ok "another business's extras never appear" || bad "cross extras"
+# more than 100 open extras: a page holds at most 100, and the offset reaches one beyond them (SCL-1, review of #188)
+q "insert into public.billing_extra_lines (business_id, kind, location_id, catalog_version, price_cents, status, reason, requested_by, requested_as, created_at)
+   select '$BB', 'extra_phone_number', '$MAINB', 'v11', 1500, 'requested', 'Test line', '${U}06', 'business_owner', now() - interval '1 day' + g * interval '1 second' from generate_series(1, 104) g" > /dev/null
+LFAR=$(q "insert into public.billing_extra_lines (business_id, kind, location_id, catalog_version, price_cents, status, reason, requested_by, requested_as, created_at)
+          values ('$BB', 'extra_phone_number', '$MAINB', 'v11', 1500, 'requested', 'The oldest request', '${U}06', 'business_owner', now() - interval '2 days') returning id" | head -1)
+pg() { as "${U}12" "select (public.zella_admin_business_billing('$BB', $1, $2) -> 'extras_open' $3)::text" aal2; }
+[ "$(pg 500 0 "->> 'total'")/$(pg 500 0 "-> 'items'" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')/$(pg 100 0 "-> 'items' @? '\$[*] ? (@.line_id == \"$LFAR\")'")/$(pg 100 100 "-> 'items' @? '\$[*] ? (@.line_id == \"$LFAR\")'")" = "106/100/false/true" ] \
+  && ok "106 open extras: a page holds at most 100; the oldest request is on the page at offset 100" || bad "extras past 100: $(pg 500 0 "->> 'total'")"
+q "delete from public.billing_extra_lines where business_id = '$BB' and id <> '$LB'" > /dev/null
 q "update public.billing_extra_lines set created_at = '2026-11-01 12:00Z' where business_id = '$BA'" > /dev/null   # five closed extras, one time
 XP=""; for o in 0 1 2 3 4; do XP="$XP,$(as "${U}12" "select public.zella_admin_business_billing('$BA', 1, $o) -> 'extras_closed' -> 'items' -> 0 ->> 'line_id'" aal2)"; done
 [ "$XP" = ",$(as "${U}12" "select string_agg(i ->> 'line_id', ',' order by n) from jsonb_array_elements(public.zella_admin_business_billing('$BA', 100, 0) -> 'extras_closed' -> 'items') with ordinality t(i, n)" aal2)" ] \

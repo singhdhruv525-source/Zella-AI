@@ -92,9 +92,12 @@ TMPD=$(mktemp -d)
     -c "update public.locations set is_main = false where id = '$FM'" -c "update public.locations set is_main = true where id = '$FX'" \
     -c "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id = '$FM'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
-CBX=$(q "insert into public.callbacks (business_id, due_at) values ('$BF', now()) returning location_id" | head -1)
-wait; rm -rf "$TMPD"
-[ "$UP" = yes ] && [ "$CBX" = "$FX" ] && ok "a callback added while the main changes and the old main closes waits, then is stored at the new main" || bad "callback during main change and close: $UP/$CBX (old main $FM, new $FX)"
+( PGAPPNAME=zcbx "${P[@]}" -c "insert into public.callbacks (business_id, due_at) values ('$BF', now()) returning location_id" > "$TMPD/cb" 2>&1 ) &
+# the wait is seen, not assumed: the insert waits on a lock while the main change still holds the business row
+CBW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zcbx' and wait_event_type = 'Lock'")" = 1 ] \
+  && [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsw1' and query like 'select pg_sleep%'")" = 1 ] && { CBW=yes; break; }; sleep 0.1; done
+wait; CBX=$(grep -m1 -E '^[0-9a-f-]{36}$' "$TMPD/cb"); rm -rf "$TMPD"
+[ "$UP" = yes ] && [ "$CBW" = yes ] && [ "$CBX" = "$FX" ] && ok "a callback added while the main changes and the old main closes waits (seen waiting on the lock), then is stored at the new main" || bad "callback during main change and close: $UP/$CBW/$CBX (old main $FM, new $FX)"
 [ "$(q "select count(*) from public.location_close_moves where location_id = '$LK'")/$(q "select count(*) from public.audit_logs where action = 'location.close_prepared'")" = "2/2" ] && ok "each step is recorded and audited" || bad "records"
 
 # ---- a regulated business: drafts only (COM-5)
@@ -107,6 +110,21 @@ echo "$R" | grep -q '"drafts": 2' && echo "$R" | grep -q '"messages_queued": 0' 
 [ "$(q "select count(*) from public.message_drafts where business_id = '$BD' and status = 'pending'")" = 2 ] && ok "a person approves the drafts through the existing drafts path" || bad "drafts"
 [ "$(q "select count(*) from public.message_drafts where business_id = '$BA'")" = 0 ] && ok "the salon got no drafts and the dental office no queued messages: nothing crossed" || bad "crossed"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once bookings were moved through it (DB-4)" || bad "rollback not blocked"
+
+# ---- review 6182355085: only the clashes the owner approved are cancelled. Main's hours change while the move waits
+# for a booking: one that fitted when the clashes were checked and clashes after is left in place, never cancelled
+BE=$(mkbiz 'Test Edit Salon'); industry "$BE" beauty-salon; member "$BE" "${U}04" owner > /dev/null
+read EM EK <<< "$(setup "$BE")"; CE=$(cust "$BE" '+15555550113')
+q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BE', '$EM', 'hours', '$H20')" > /dev/null
+E1=$(book "$BE" "$CE" Fits 0 "$EK"); E2=$(book "$BE" "$CE" Late 11 "$EK"); E3=$(book "$BE" "$CE" Noon 2 "$EK")
+H11=$(echo "$H20" | sed 's/"closes":"20:00"/"closes":"11:00"/g')
+TMPD=$(mktemp -d)
+( PGAPPNAME=zhr1 "${P[@]}" -c "begin" -c "update public.appointments set title = 'Noon' where id = '$E3'" \
+    -c "update public.location_settings set value = '$H11' where location_id = '$EM' and setting_key = 'hours'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zhr1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+R=$(as "${U}04" "select public.zella_location_close_move('$EK', '$EM', true, 'Lease ended', array['$E2']::uuid[])"); wait; rm -rf "$TMPD"
+[ "$UP" = yes ] && [ "$(q "select status from public.appointments where id = '$E2'")/$(q "select status from public.appointments where id = '$E3'")" = "cancelled/scheduled" ] \
+  && ok "a booking that clashes only after an hours change during the move is left in place; only the approved clash is cancelled" || bad "unapproved cancel: $UP $R E3 $(q "select status from public.appointments where id = '$E3'")"
 
 # ---- what fits, and what is refused before anything moves
 BC=$(mkbiz 'Test Gap Salon'); industry "$BC" beauty-salon; member "$BC" "${U}05" owner > /dev/null
@@ -130,6 +148,16 @@ F4=$(q "select public.zella_location_fit('$G4', '$CM')"); q "delete from public.
 G5=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Fall back short', timestamptz '2027-11-07 01:10-04', timestamptz '2027-11-07 01:25-04', '$CK') returning id" | head -1)
 [ "$F4/$(q "select coalesce(public.zella_location_fit('$G5', '$CM'), 'fits')")" = "target_closed_then/fits" ] \
   && ok "on the fall-back night, 01:10 EDT to 01:20 EST runs past the first 01:30 and doesn't fit; 01:10 to 01:25 EDT fits" || bad "fall back: $F4/$(q "select public.zella_location_fit('$G5', '$CM')")"
+# review 6182355085: the spring-forward night (14 Mar 2027): open 01:00 to 02:30, a time the clock skips; it closes at the
+# jump (03:00 EDT, 07:00 UTC), so 01:30 EST to 03:15 EDT doesn't fit and 01:10 to 01:50 EST does
+q "update public.location_settings set value = replace('$HN', '\"closes\":\"01:30\"', '\"closes\":\"02:30\"')::jsonb where location_id = '$CM' and setting_key = 'hours'" > /dev/null
+q "delete from public.appointments where id in ('$G4', '$G5')" > /dev/null
+G6=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Spring', timestamptz '2027-03-14 06:30Z', timestamptz '2027-03-14 07:15Z', '$CK') returning id" | head -1)
+F6=$(q "select public.zella_location_fit('$G6', '$CM')"); q "delete from public.appointments where id = '$G6'" > /dev/null
+G7=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BC', 'Spring short', timestamptz '2027-03-14 06:10Z', timestamptz '2027-03-14 06:50Z', '$CK') returning id" | head -1)
+[ "$F6/$(q "select coalesce(public.zella_location_fit('$G7', '$CM'), 'fits')")" = "target_closed_then/fits" ] \
+  && ok "on the spring-forward night, a booking past the skipped 02:30 close doesn't fit; one before it does" || bad "spring forward fit: $F6/$(q "select public.zella_location_fit('$G7', '$CM')")"
+q "delete from public.appointments where id = '$G7'" > /dev/null
 q "delete from public.appointments where id in ('$G3', '$G4', '$G5')" > /dev/null
 q "delete from public.location_settings where location_id = '$CM'" > /dev/null
 S1=$(q "insert into public.staff_members (business_id, name) values ('$BC', 'Lead') returning id" | head -1); S2=$(q "insert into public.staff_members (business_id, name) values ('$BC', 'Crew') returning id" | head -1)

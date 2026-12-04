@@ -246,11 +246,17 @@ export function planInfoView(info) {
 }
 
 // ---------- extras paging: open and closed, each with its own "Show more" (review of #188) ----------
-export function extrasPaging(b) {
-  const part = (x) => {
-    const shown = Array.isArray(x?.items) ? x.items.length : 0;
+// the first page comes with the bill; later pages of each list (by offset, at most 100 a page, SCL-1) are added below it
+export function extrasPaging(b, added = {}) {
+  const part = (x, more) => {
+    const shown = (Array.isArray(x?.items) ? x.items.length : 0) + (Array.isArray(more) ? more.length : 0);
     const total = Number(x?.total ?? shown);
     return { shown, total, more: total > shown };
   };
-  return { open: part(b?.extras_open), closed: part(b?.extras_closed) };
+  return { open: part(b?.extras_open, added.open), closed: part(b?.extras_closed, added.closed) };
+}
+export const EXTRAS_PAGE = 100;
+// the next page of one list: its offset is how many of that list are shown already
+export function extrasPageArgs(businessId, which, b, added = {}) {
+  return { p_business_id: businessId, p_limit: EXTRAS_PAGE, p_offset: extrasPaging(b, added)[which].shown };
 }

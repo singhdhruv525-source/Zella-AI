@@ -94,6 +94,24 @@ LHB=$(as "${U}10" "select public.zella_location_request_decide('$RID', true, 'Ap
 [ "$(q "select count(*) from public.audit_logs where action in ('location.extra_requested','location.extra_approved','location.extra_rejected')")" = 4 ] && ok "asking, approving and rejecting are audited" || bad "request audit"
 [ "$(as "${U}07" "select jsonb_array_length(public.zella_location_requests() -> 'items')" aal2)" = 0 ] && ok "the approvers' list is empty once both are decided" || bad "approver list"
 [ "$(as "${U}06" "select public.zella_location_requests('$BA')")" = NOT_ALLOWED ] && ok "another business can't read these requests" || bad "cross requests"
+# review 6182355085: a request past its 7 days is not in the approvers' list (it can't be decided), and the business's
+# history shows it expired with nothing to decide
+XR=$(q "insert into public.location_requests (business_id, name, price_cents, reason, requested_by, requested_as, created_at, expires_at)
+        values ('$BA', 'Lapsed', 3900, 'Asked long ago', '${U}01', 'business_owner', now() - interval '9 days', now() - interval '2 days') returning id" | head -1)
+[ "$(as "${U}07" "select jsonb_array_length(public.zella_location_requests() -> 'items')" aal2)" = 0 ] \
+  && [ "$(as "${U}07" "select (select x ->> 'status' || '|' || (x ->> 'can_decide') from jsonb_array_elements(public.zella_location_requests('$BA') -> 'items') x where x ->> 'id' = '$XR')" aal2)" = "expired|false" ] \
+  && ok "an expired request is left out of the approvers' list and shows as expired, not to be decided" || bad "expired in queue: $(as "${U}07" "select jsonb_array_length(public.zella_location_requests() -> 'items')" aal2)"
+q "delete from public.location_requests where id = '$XR'" > /dev/null
+# a request that expires while its approval waits for the business lock is expired at the decision, never approved
+ER=$(as "${U}01" "select public.zella_location_add('$BA', 'Eastgate', null, null, null, 'Another salon') ->> 'request_id'")
+q "update public.location_requests set expires_at = clock_timestamp() + interval '1500 milliseconds' where id = '$ER'" > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zexp1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BA' for update" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zexp1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+R=$(as "${U}10" "select public.zella_location_request_decide('$ER', true, 'Partner agrees') ->> 'result'" aal2); wait; rm -rf "$TMPD"
+[ "$UP" = yes ] && [ "$R/$(q "select count(*) from public.locations where name = 'Eastgate'")" = "REQUEST_EXPIRED/0" ] \
+  && ok "a request that expires while its approval waits for the lock is refused (REQUEST_EXPIRED); nothing is created" || bad "late approval: $UP $R"
+q "delete from public.location_requests where id = '$ER'" > /dev/null
 OLDR=$(as "${U}01" "select public.zella_location_add('$BA', 'Marina', null, null, null, 'A fourth salon') ->> 'request_id'")
 q "update public.location_requests set created_at = now() - interval '9 days', expires_at = now() - interval '2 days' where id = '$OLDR'" > /dev/null
 NEWR=$(as "${U}01" "select public.zella_location_add('$BA', 'Marina', null, null, null, 'Asking again') ->> 'request_id'")
@@ -218,10 +236,11 @@ q "delete from public.location_number_holds where id = '$H3'" > /dev/null
 # ---- extra days, metered only (LO5)
 q "update public.locations set status = 'active', went_live_at = now() - interval '10 days' where id = '$LHB'; select public.zella_location_extra_open('$LHB');
    update public.location_extra_periods set starts_at = now() - interval '10 days' where location_id = '$LHB'" > /dev/null
-NYD="(now() at time zone 'America/New_York')::date"   # the billing dates on the business's clock, whatever the session's
+# the billing dates on the business's clock, read once (review 6182355085: one date for every metering check)
+NYD="date '$(q "select (now() at time zone 'America/New_York')::date")'"
 [ "$(as "${U}01" "select public.zella_location_extra_days('$BA', $NYD - 30, $NYD) -> 'items' -> 0 ->> 'days'")" = 11 ] && ok "an extra live for 10 days counts 11 calendar days so far, by the day (LO5)" || bad "days"
-[ "$(as "${U}01" "select public.zella_location_extra_days('$BA', now()::date, now()::date) ->> 'charged'")" = false ] && ok "it is metered only: nothing is charged (payments off)" || bad "charged"
-[ "$(as "${U}02" "select public.zella_location_extra_days('$BA', now()::date, now()::date)")" = NOT_ALLOWED ] && ok "a business admin can't read billing days (TEN-9)" || bad "admin days"
+[ "$(as "${U}01" "select public.zella_location_extra_days('$BA', $NYD, $NYD) ->> 'charged'")" = false ] && ok "it is metered only: nothing is charged (payments off)" || bad "charged"
+[ "$(as "${U}02" "select public.zella_location_extra_days('$BA', $NYD, $NYD)")" = NOT_ALLOWED ] && ok "a business admin can't read billing days (TEN-9)" || bad "admin days"
 # AA18: a paused location still counts against the plan and still bills
 U0=$(al "${U}01" "$BA" used)
 as "${U}01" "select public.zella_location_pause('$LHB', null, 'Closed for repairs')" > /dev/null

@@ -25,7 +25,7 @@ declare s text; d text; v_has boolean;
     "public.zella_extra_number_release(uuid,text)": "24232e55f459eb895e75e22182513e7c",
     "public.zella_extra_number_request(uuid,uuid,text)": "871c7905b0ca9d15d0bd348c58e7b5f8",
     "public.zella_owner_extra_line_cancel(uuid,uuid)": "c3ce3a2ebdcc9e492a6f20af45e95a22",
-    "public.zella_owner_extra_line_confirm(uuid,uuid)": "6bc3f18b2c0b7f676d708a5566544ae0",
+    "public.zella_owner_extra_line_confirm(uuid,uuid)": "d4c09131013f6e60d687fec1aaf9629b",
     "public.zella_owner_extra_line_refresh(uuid,uuid)": "6954a03643c8493d506cf566add47f4e",
     "public.zella_owner_extra_line_retry(uuid,uuid)": "252e5c3d4f5196d348c44cc37ea25406",
     "public.zella_owner_extra_lines(uuid)": "5874e40d83783f223efe3c3e0c5ce619",
@@ -40,7 +40,7 @@ declare s text; d text; v_has boolean;
     "public.zella_stripe_grant_extra_line(jsonb,jsonb)": "294fb958ef93bb5177a4947f3a3af74a"
   }';
   known constant jsonb := '{
-    "public.zella_location_request_decide(uuid,boolean,text)": ["f1992bdc0af16bbc696cdff71d4066e7", "ef378ee213f5250473b017f55a938c4c"],
+    "public.zella_location_request_decide(uuid,boolean,text)": ["0adc52db4b28a5386b83f18d55e94f0b", "faa35ef93d86086ccf8f3f3918f2552c"],
     "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "aae29e690f5469f1118b9f83cbe47495"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["c9b70ddd6dfdf324e93d3f2aa79d7ab4", "2fb9b5068310359f6e63b2188a26b961"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["cd6b54170113960f975f2a5a9b9a1006", "fb36544d84d2ebdba043712a3d506212"],

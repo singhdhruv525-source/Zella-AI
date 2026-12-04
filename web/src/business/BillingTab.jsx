@@ -22,7 +22,7 @@ import { rpc, useLoad } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
 import { PAYMENTS_OFF, usdCents } from "../lib/extraLines.js";
 import {
-  PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extraRow, extrasPaging, invoiceRow, nextBillView, packRows,
+  PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extraRow, extrasPageArgs, extrasPaging, invoiceRow, nextBillView, packRows,
   planInfoView, reminderText, rolloverText, spendView, standingView, timelineRow, usageView,
 } from "./billingTab.js";
 
@@ -111,8 +111,8 @@ export default function BillingTab({ data, businessId, can, load, edit }) {
 }
 
 function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
-  const [extrasLimit, setExtrasLimit] = useState(20);
-  const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: extrasLimit, p_offset: 0 }), [businessId, extrasLimit]);
+  // the first page of each extras list comes with the bill; Extras asks for the next pages by offset (SCL-1)
+  const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }), [businessId]);
   const ov = useLoad(() => rpc("zella_billing_overview", { p_business_id: businessId }), [businessId]);
   const next = useLoad(() => rpc("zella_admin_billing_next_bill", { p_business_id: businessId }), [businessId]);
   const live = useLoad(() => rpc("zella_payments_live"), []);
@@ -142,7 +142,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
       </div>
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="bt-two">
-        <Extras bill={bill} zone={zone} narrow={narrow} onMore={() => setExtrasLimit((n) => n + 20)} />
+        <Extras bill={bill} businessId={businessId} zone={zone} narrow={narrow} />
         <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} />
       </div>
       {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsOff ? false : live.data === true ? true : null}
@@ -402,25 +402,42 @@ function Payments({ businessId, zone, narrow }) {
 }
 
 // ---------- extras: open and closed, paged by the server; decisions are in Needs attention ----------
-function Extras({ bill, zone, narrow, onMore }) {
+function Extras({ bill, businessId, zone, narrow }) {
   const b = bill.data;
-  const open = Array.isArray(b?.extras_open?.items) ? b.extras_open.items.map((x) => extraRow(x, zone)) : [];
-  const closed = Array.isArray(b?.extras_closed?.items) ? b.extras_closed.items.map((x) => extraRow(x, zone)) : [];
+  // later pages of each list, added below the first; a fresh bill starts again from its own first page
+  const [added, setAdded] = useState({ open: [], closed: [] });
+  const [paging, setPaging] = useState({ busy: "", error: "" });
+  useEffect(() => { setAdded({ open: [], closed: [] }); setPaging({ busy: "", error: "" }); }, [b]);
+  async function onMore(which) {
+    if (paging.busy) return;
+    setPaging({ busy: which, error: "" });
+    try {
+      const r = await rpc("zella_admin_business_billing", extrasPageArgs(businessId, which, b, added));
+      const items = r?.[which === "open" ? "extras_open" : "extras_closed"]?.items;
+      if (!Array.isArray(items)) throw new Error("bad answer");
+      setAdded((a) => ({ ...a, [which]: [...a[which], ...items] }));
+      setPaging({ busy: "", error: "" });
+    } catch { setPaging({ busy: "", error: "More extras didn't load. Nothing changed. Try again." }); }
+  }
+  const open = Array.isArray(b?.extras_open?.items) ? [...b.extras_open.items, ...added.open].map((x) => extraRow(x, zone)) : [];
+  const closed = Array.isArray(b?.extras_closed?.items) ? [...b.extras_closed.items, ...added.closed].map((x) => extraRow(x, zone)) : [];
   const row = (x) => (
     <div key={x.key} className="bt-xrow"><span className="bt-ii"><Icon name={x.kind === "extra_location" ? "location_on" : "call"} /></span>
       <b>{x.what}</b><small>{x.next}</small><Tag tone={x.tone}>{x.label}</Tag></div>
   );
-  const pg = extrasPaging(b);
-  const more = (p) => p.more && <div className="bt-pg"><span>{p.shown} of {p.total}</span><div><button type="button" onClick={onMore}>Show more</button></div></div>;
+  const pg = extrasPaging(b, added);
+  const more = (which) => pg[which].more && <div className="bt-pg"><span>{pg[which].shown} of {pg[which].total}</span><div>
+    <button type="button" onClick={() => onMore(which)} disabled={Boolean(paging.busy)}>{paging.busy === which ? "Loading…" : "Show more"}</button></div></div>;
   return (
     <Section icon="add_location_alt" title="Extra locations and numbers" collapsible narrow={narrow}>
       {bill.loading && !b ? <Skeleton rows={3} /> : bill.error && !b ? <Failed what="Extra locations and numbers didn't load." onRetry={bill.reload} /> : <>
         <div className="bt-xh"><span>Open {pg.open.total}</span><span>Decisions are in Needs attention</span></div>
         {open.length ? open.map(row) : <span className="bt-muted">Nothing open.</span>}
-        {more(pg.open)}
+        {more("open")}
         <div className="bt-xh"><span>Closed {pg.closed.total}</span></div>
         {closed.length ? closed.map(row) : <span className="bt-muted">Nothing closed yet.</span>}
-        {more(pg.closed)}
+        {more("closed")}
+        {paging.error && <span className="bt-muted" role="alert">{paging.error}</span>}
       </>}
     </Section>
   );

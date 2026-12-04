@@ -98,6 +98,31 @@ R=$(as "${U}05" "select public.zella_book_anyway_set('$BA', true, 'Turned on whi
 [ "$UP" = yes ] && [ "$R" = NOT_ALLOWED ] && [ "$(q "select count(*) from public.business_book_anyway where business_id = '$BA'")" = 0 ] \
   && ok "an owner suspended at the same moment can't turn it on (NOT_ALLOWED, nothing saved)" || bad "suspension race: $UP $R"
 as "${U}01" "select public.zella_book_anyway_set('$BA', true, 'Back on after the lock test')" > /dev/null
+# ---- review 6182355085
+# only the JSON boolean true is the override; the string "true" is checked like any booking
+book "${U}01" "$BA" Base4 "$SA" 90 '{}' > /dev/null
+[ "$(book "${U}02" "$BA" Str "$SA" 90 '{"allow_overlap":"true"}')" = SLOT_TAKEN ] && ok "while on, the string \"true\" is not the override (only the JSON boolean): SLOT_TAKEN" || bad "string true accepted"
+# a room added to a booked-over booking (its time unchanged) is checked: the use was for the person, not that room
+RX=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Room X', 'room', 1) returning id" | head -1)
+RY=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Room Y', 'room', 1) returning id" | head -1)
+SA3=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Third') returning id" | head -1)
+q "insert into public.appointments (business_id, title, staff_id, resource_ids, start_time, end_time) values ('$BA', 'Room busy', '$SA3', array['$RX']::uuid[], $T0 + interval '90 hours', $T0 + interval '91 hours')" > /dev/null
+OV5=$(book "${U}02" "$BA" Over5 "$SA" 90 '{"allow_overlap":true}')
+[ "$(as "${U}03" "update public.appointments set resource_ids = array['$RX']::uuid[] where id = '$OV5' returning id")" = SLOT_TAKEN ] \
+  && [ "$(q "select count(*) from public.resource_reservations where resource_id = '$RX' and active")" = 1 ] \
+  && ok "a room added to a booked-over booking is checked: the taken room is refused (SLOT_TAKEN), never double booked" || bad "room reused the use: $(q "select count(*) from public.resource_reservations where resource_id = '$RX' and active")"
+[ "$(as "${U}03" "update public.appointments set resource_ids = array['$RY']::uuid[] where id = '$OV5' returning id")" = "$OV5" ] \
+  && [ "$(q "select string_agg(case when staff_id is not null then 'staff' else 'room' end || '=' || overlap_allowed, ',' order by staff_id is null) from public.resource_reservations where appointment_id = '$OV5'")" = "staff=true,room=false" ] \
+  && ok "a free room is added; the person keeps the overlap that was booked, the room holds its time alone" || bad "free room: $(q "select string_agg(overlap_allowed::text, ',') from public.resource_reservations where appointment_id = '$OV5'")"
+# an override taken when a cancelled booking comes back (time unchanged, note already at its cap) is recorded and holds
+SA4=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Fourth') returning id" | head -1)
+OV6=$(book "${U}01" "$BA" Back "$SA4" 95 '{}')
+q "update public.appointments set status = 'cancelled' where id = '$OV6'" > /dev/null
+book "${U}01" "$BA" Took "$SA4" 95 '{}' > /dev/null
+q "update public.appointments set conflict_note = repeat('n', 500) where id = '$OV6'" > /dev/null
+R=$(as "${U}02" "update public.appointments set status = 'confirmed', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV6' returning id")
+[ "$R" = "$OV6" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV6' and kind = 'used'")" = 1 ] \
+  && ok "a cancelled booking brought back over another (note at its cap) is recorded as a use and saved" || bad "comeback override: $R"
 # ---- the other business is untouched
 book "${U}06" "$BB" First "$SB" 10 '{}' > /dev/null
 [ "$(book "${U}06" "$BB" Over "$SB" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "Acme turning it on changes nothing for another business: its attempt is refused" || bad "cross effect"
@@ -106,7 +131,7 @@ as "${U}01" "select public.zella_book_anyway_set('$BA', false, 'Back to normal')
 [ "$(book "${U}01" "$BA" Over2 "$SA" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "turned off again, attempts are refused at once" || bad "off again"
 [ "$(q "select count(*) from pg_class where relname in ('business_book_anyway','book_anyway_uses') and relrowsecurity")" = 2 ] \
   && [ "$(q "select count(*) from (values ('anon'), ('authenticated')) r(r), (values ('public.business_book_anyway'), ('public.book_anyway_uses')) t(t),
-              (values ('select'), ('insert'), ('update'), ('delete')) p(p) where has_table_privilege(r, t, p)")" = 0 ] \
-  && ok "row security on both tables, no client grants (no table privilege for signed out or signed in users)" || bad "rls or grants"
+              (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger')) p(p) where has_table_privilege(r, t, p)")" = 0 ] \
+  && ok "row security on both tables, no client grants (none of the 7 table privileges for signed out or signed in users)" || bad "rls or grants"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses once a person has used it (DB-4)" || bad "rollback not blocked"
 loc_done

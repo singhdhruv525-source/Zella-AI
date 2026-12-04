@@ -31,7 +31,7 @@ declare f record;
     "public.zella_business_regulated(uuid)": "043ee8c8dc16da4187bfbd01f3983254",
     "public.zella_location_pilot_problem(uuid,boolean)": "1d164adc7b5d7654d8b3eabd11c76a67",
     "public.zella_location_pilot_on(uuid)": "927752311e1d57f1cf6de32d41c056bf",
-    "public.zella_location_pilot_set(uuid,text)": "4572b322903bffad293058152b3f8629",
+    "public.zella_location_pilot_set(uuid,text)": "0ea940dc660a09cd10b4bcd49e9687f6",
     "public.zella_location_pilot_state()": "561a20c9dc7967c0ecc1d20ce5099d3e"
   }';
 begin
@@ -105,6 +105,19 @@ begin
     if v_problem is not null then raise exception '%', v_problem; end if;
   end if;
   update public.platform_settings set value = coalesce(to_jsonb(p_business::text), 'null'::jsonb), updated_at = now() where key = 'locations_pilot_business';
+  -- a request to switch the pilot on was asked for the business named then: a new name cancels it, so its approval can
+  -- never switch the pilot on for another business (or none). Under the setting locks above, in the order the switch
+  -- OFF takes them (setting, then request), so it never deadlocks with an OFF
+  if v_old is distinct from p_business::text and to_regclass('public.live_switch_requests') is not null then
+    declare x record; begin
+      for x in update public.live_switch_requests set status = 'cancelled', decided_by = auth.uid(), decided_at = now(),
+                      decision_reason = 'The Locations pilot business changed'
+                where switch_key = 'locations_pilot_enabled' and status = 'requested' returning id loop
+        perform public.zella_actor_audit(auth.uid(), 'platform.live_switch_request_cancelled', 'live_switch_request', x.id, null, null,
+          jsonb_build_object('key', 'locations_pilot_enabled', 'why', 'pilot_business_changed'));
+      end loop;
+    end;
+  end if;
   perform public.zella_actor_audit(auth.uid(), case when p_business is null then 'location.pilot_cleared' else 'location.pilot_set' end,
     'platform_setting', null, p_business, jsonb_build_object('business', v_old),
     jsonb_build_object('business', p_business, 'reason', v_reason, 'by', public.zella_platform_approver_kind(auth.uid())));

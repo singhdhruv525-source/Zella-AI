@@ -2057,9 +2057,11 @@ and `zella_prepare_email` refuse with reason `message_only`; a due automatic cal
 calls back; one for a do not call customer still closes as `do_not_contact` first) and a due follow up call is skipped with outcome `message_only`. Edge actions: `safety.ts` in
 `owner-provision-business`; screens: Users and access, Platform roles, System configuration (Live switches), AI
 providers. Asking for or deciding a second person's change, switching on, naming the partner and changing a model need
-a fresh authenticator code; switching off and asking to stop do not. The approvers read (`platform_approvers`) and the
-access request list (`access_requests_list`) pass the edge for `security.view`, or for the owner or the partner whatever
-their role (`APPROVER_ACTIONS`, asked of `zella_platform_is_approver`), exactly as their database functions admit. The server key can still write a listed switch
+a fresh authenticator code; switching off and asking to stop do not. The approvers read (`platform_approvers`), the
+access request list (`access_requests_list`) and deciding a live switch (`live_switch_decide`) or an access request
+(`access_request_decide`) pass the edge for their permission, or for the owner or the partner whatever their role
+(owner decision, 4 Dec 2026: the owner and the partner approve whatever their role; `APPROVER_ACTIONS`, asked of
+`zella_platform_is_approver`), exactly as their database functions admit. The server key can still write a listed switch
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
@@ -2168,6 +2170,13 @@ there is no signed in user. The automation definitions are built in the edge and
 unchanged; one whose business went past the draft stage is refused (CREATION_KEY_USED). After the save commits,
 `zella_setup_live_sync` (server only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`,
 `zella_setup_fallback_patch`) and the language to the live receptionist; its problems are a warning, never a failed save.
+Review fixes (PR #167 and #182 reviews, 4 Dec 2026): a transfer number is setup's own only while it still equals
+`transfer_number_from_setup` (a number changed in admin call routing is never replaced); the Phone choices without
+their spam settings neither record a marker nor move the ladder; a team member is matched by its id (as a UUID, never
+named twice) or by the client key the wizard gave a new member (`setup_data.team_keys`), never by name and email; a
+revoked owner invitation is left as it is; the Business save names a changed website without its URL; a save whose
+answer was lost is reported as not confirmed (`SAVE_UNCONFIRMED`), never as rolled back; and the early automations
+on/off save records no setup step.
 Owner decisions of 4 Dec 2026: the Phone save writes its spam settings in the same transaction and only then records
 the Phone marker (a spam save alone records it only once the Phone choices are saved), so a reopened draft never skips
 an unapplied spam setting; the owner, Phone and receptionist saves mark their step in `setup_data.live_sync_pending`,
