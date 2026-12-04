@@ -13,8 +13,8 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_tool_refusal(uuid,text) has changed since the migration';
   end if;
   for f in select * from (values
-      ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', '852305f8db75fc13b42a40cecc6b3ad1'),
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', 'a33d5962c03608b92ec8f3cc91f548c0')) v(sig, prod, mine) loop
+      ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', 'fa940bfd90e9e4844e7762950f52de48'),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', '8f1de03d63fc995c75204647a128b6db')) v(sig, prod, mine) loop
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if h = f.prod then continue; end if;
     if h is distinct from f.mine then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', f.sig, h; end if;

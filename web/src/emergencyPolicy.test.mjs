@@ -51,3 +51,16 @@ test("coming back within 30 seconds schedules one check for when the 30 seconds 
   assert.deepEqual(focusRecheckPlan(1000, 11000, true), {});                         // a check is already waiting: no second timer
   assert.deepEqual(focusRecheckPlan(1000, 11000, false, 60000), { waitMs: 50000 });  // a longer gap when asked for
 });
+test("only the latest answer updates the screen; each caller still gets its own answer", async () => {
+  const { policyAsker } = await import("./emergencyPolicy.js");
+  const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+  const first = deferred(), second = deferred(), shown = [];
+  const answers = [first.promise, second.promise];
+  const ask = policyAsker(() => answers.shift(), (p) => shown.push(p));
+  const mount = ask(), save = ask();          // the mount's question is still out when the save asks
+  second.resolve("always");
+  assert.equal(await save, "always");
+  first.resolve("setting");                   // the older answer arrives last
+  assert.equal(await mount, "setting");
+  assert.deepEqual(shown, ["always"]);        // and never puts the old switch back
+});

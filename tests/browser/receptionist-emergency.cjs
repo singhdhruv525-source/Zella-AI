@@ -38,6 +38,9 @@ const reloadSchema = async () => {
   const r = await fetch(k.BACKEND + "/rest/v1/__reload_schema", { method: "POST", headers: { authorization: "Bearer sb_secret_local_test_only" }, redirect: "error" });
   if (r.status !== 204) throw new Error(`schema reload refused: ${r.status}`);
 };
+// the Emergencies line of the settings summary only (its dt and dd), so a word elsewhere on the page never counts
+const emergencySummary = (p) => p.locator("dl div").filter({ has: p.locator("dt", { hasText: /^Emergencies$/ }) }).first().locator("dd").innerText().catch(() => "");
+const sumOff = (t) => /\bOff\b/.test(t);
 const lastDraftFlag = () => k.sql(`select coalesce(config -> 'escalation_rules' ->> 'emergency_enabled', 'absent') from public.agent_config_versions where agent_id = '${AGENT}' order by version desc limit 1`);
 const drafts = () => Number(k.sql(`select count(*) from public.agent_config_versions where agent_id = '${AGENT}'`));
 
@@ -56,9 +59,9 @@ async function visit(browser, state, width, { failCheck = false } = {}) {
   await p.goto(k.APP + "/app/settings/receptionist/escalation");
   await p.getByText("Emergencies", { exact: true }).first().waitFor();
   if (state !== "loading") await p.waitForFunction(() => !document.body.innerText.includes("Checking…"), null, { timeout: 15000 }).catch(() => {});
-  const summary = await p.locator("main").innerText().catch(async () => p.locator("body").innerText());
+  const summary = await emergencySummary(p);
   const want = { setting: "Off", always: "Always on: flags the call, alerts the owners at once, creates an urgent callback", unknown: "Couldn't be checked right now. Try again later.", loading: "Checking…" }[state];
-  k.check(`${tag}: the summary says "${want}"`, summary.includes(want), summary.slice(0, 300));
+  k.check(`${tag}: the summary says "${want}"`, state === "setting" ? sumOff(summary) : summary.includes(want), summary.slice(0, 300));
   if (state !== "always") k.check(`${tag}: the summary never promises "always on"`, !summary.includes("Always on"));
   await noSideways("the summary");
   await p.screenshot({ path: path.join(SHOTS, `summary-${state}-${width}.png`), fullPage: true });
@@ -117,6 +120,36 @@ async function visit(browser, state, width, { failCheck = false } = {}) {
 
 // A screen opened before the migration and left open across it: the save asks the server again and never writes the
 // setting it no longer uses; a summary left open catches up when the window comes back into view.
+// UX-1: the owner changed the emergency switch, and the check right before saving fails: nothing is saved and a retry
+// error says so; the change is kept, and once the check answers again the same save writes it
+async function failedCheckAtSave(browser) {
+  const ctx = await k.context(browser, 1280, 900, 2);
+  const p = await k.page(ctx);
+  await k.signIn(p, EMAIL, "/app");
+  await p.goto(k.APP + "/app/settings/receptionist/voice");
+  const box = p.getByLabel("Treat emergencies as urgent (flag the call and alert the owners at once)");
+  await box.waitFor();
+  const was = await box.isChecked();
+  await box.setChecked(!was);   // a change from what the editor loaded
+  await ctx.route("**/rest/v1/rpc/zella_emergencies_always_on*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"message":"unavailable"}' }));
+  const n = drafts();
+  await p.getByRole("button", { name: "Save and check" }).click();
+  await p.getByText("Couldn't check how emergencies are handled", { exact: false }).waitFor({ timeout: 10000 }).catch(() => {});
+  const text = await p.locator("body").innerText();
+  k.check("failed check at save: nothing is saved", drafts() === n);
+  k.check("failed check at save: a retry error says nothing was saved", text.includes("Couldn't check how emergencies are handled, so nothing was saved. Try again."), text.slice(0, 200));
+  k.check("failed check at save: never \"Checked and ready\"", !text.includes("Checked and ready"));
+  // while the server can't be asked the switch isn't shown (UX-1); the change is kept, and the retry below writes it
+  k.check("failed check at save: the switch isn't shown while the server can't be asked", (await box.count()) === 0);
+  await p.screenshot({ path: path.join(SHOTS, "editor-failed-check-at-save-1280.png") });
+  await ctx.unroute("**/rest/v1/rpc/zella_emergencies_always_on*");
+  await p.getByRole("button", { name: "Save and check" }).click();
+  for (let i = 0; i < 40 && drafts() === n; i++) await p.waitForTimeout(250);
+  k.check("failed check at save: once the check answers, the same save writes the change", drafts() === n + 1 && lastDraftFlag() === String(!was), lastDraftFlag());
+  k.check("failed check at save: no page errors", p.errors.length === 0, p.errors.join(" | "));
+  await ctx.close();
+}
+
 async function openAcrossTheMigration(browser) {
   const ctx = await k.context(browser, 1280, 900, 2);
   const p = await k.page(ctx);
@@ -141,19 +174,20 @@ async function openAcrossTheMigration(browser) {
   await p.goto(k.APP + "/app/settings/receptionist/escalation");
   await p.getByText("Emergencies", { exact: true }).first().waitFor();
   await p.waitForFunction(() => !document.body.innerText.includes("Checking…"), null, { timeout: 15000 }).catch(() => {});
-  k.check("summary open across the migration: says Off first", (await p.locator("body").innerText()).includes("Off"));
+  k.check("summary open across the migration: says Off first", sumOff(await emergencySummary(p)), await emergencySummary(p));
   file("sql/zella_tool_policy_shared.sql"); await reloadSchema();
   await p.waitForTimeout(31000);
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   await p.getByText("Always on: flags the call", { exact: false }).waitFor({ timeout: 10000 }).catch(() => {});
-  k.check("summary open across the migration: after the window comes back it says Always on", (await p.locator("body").innerText()).includes("Always on: flags the call"));
+  k.check("summary open across the migration: after the window comes back it says Always on", (await emergencySummary(p)).includes("Always on: flags the call"));
   // rolled back, and the window comes back within 30 seconds of that last check: the check is not dropped, it runs
   // once the 30 seconds end, without the window having to come back again
   file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema();
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   await p.waitForTimeout(33000);
+  const back = await emergencySummary(p);
   k.check("summary open across the rollback: coming back within 30 seconds still catches up (says Off, not Always on)",
-    !(await p.locator("body").innerText()).includes("Always on") && (await p.locator("body").innerText()).includes("Off"));
+    !back.includes("Always on") && sumOff(back), back);
   k.check("open across the migration: no page errors", p.errors.length === 0, p.errors.join(" | "));
   await ctx.close();
 }
@@ -161,9 +195,16 @@ async function openAcrossTheMigration(browser) {
 (async () => {
   k.guard();
   const browser = await k.chromium.launch();
+  // a run that stopped half way may have left the migration applied: start from the state before it (the rollback
+  // changes nothing when the migration isn't applied)
+  if (k.sql("select to_regprocedure('public.zella_emergencies_always_on()') is not null") === "t") {
+    file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema();
+  }
   try {
     fixtures();
     for (const w of [1280, 360]) await visit(browser, "setting", w);
+    await failedCheckAtSave(browser);
+    fixtures();   // the stored setting back to off for the cases below
     for (const w of [1280, 360]) await visit(browser, "loading", w);
     await openAcrossTheMigration(browser);
     file("sql/zella_tool_policy_shared.sql"); await reloadSchema();
@@ -172,6 +213,8 @@ async function openAcrossTheMigration(browser) {
     file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema();
     await visit(browser, "setting", 1280);   // after the rollback the switch is back, as the server decides again
   } finally {
+    // best effort: never leave the test database migrated, and never hide the original error
+    try { file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema(); } catch (e) { console.log(`cleanup: rollback failed: ${e.message}`); }
     await browser.close();
   }
   console.log(`\n${k.failures() === 0 ? "ALL PASSED" : k.failures() + " FAILED"}. Screenshots: ${SHOTS}`);

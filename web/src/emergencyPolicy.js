@@ -1,3 +1,4 @@
+import { latestOnly } from "./lib/latest.js";
 // How emergencies are handled, as the server says (UX-1, NN-11). With sql/zella_tool_policy_shared.sql applied, the
 // server answers zella_emergencies_always_on() = true: emergencies are always urgent and no business setting turns that
 // off (AI-4). Before it is applied, or after its rollback, the function doesn't exist and the business's own emergency
@@ -46,4 +47,16 @@ export function focusRecheckPlan(lastAskedAt, now, timerPending, minGapMs = 3000
   if (recheckDue(lastAskedAt, now, minGapMs)) return { check: true };
   if (timerPending) return {};
   return { waitMs: minGapMs - (now - lastAskedAt) };
+}
+
+// Asks the server and shows only the newest answer: a slower, older question (the screen's first check) never
+// overwrites a newer one (a check before saving). Each caller still gets the answer to its own question.
+export function policyAsker(ask, apply) {
+  const seq = latestOnly();
+  return async () => {
+    const t = seq.ticket();
+    const answer = await ask();
+    if (seq.isLatest(t)) apply(answer);
+    return answer;
+  };
 }
