@@ -1,6 +1,6 @@
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, FinishError, appUrlUsable, finishSetupWith } from "./owner_invite.ts";
-import { VOICE_REASONS, fallbackPatch, planLanguagesMessage, sameLine, toE164, transferPatch, voiceFitsLanguage, wizardVoice } from "./setup_sync.ts";
+import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
 import { withCors } from "../_shared/cors.ts";
 import { readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
@@ -8,23 +8,26 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
-import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
-import { PLATFORM_PERMISSIONS, platformHandlers } from "./platform.ts";
+import { ONBOARDING_PERMISSIONS, cleanSpam, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
+import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
+import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
+import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
-  DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessChange, businessDetail, detailHandlers, lifecycleOf,
+  DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
   resendAllowedAt, withBefore,
 } from "./detail.ts";
 import { MODULE_DEPENDENCIES, businessModuleProblems } from "./module_deps.ts";
 import { mask, maskText } from "./mask.ts";
-import { START_ON_SAVE_SWITCH, savedStatus, startOnSave, type LiveBusiness } from "./live.ts";
+import { START_ON_SAVE_SWITCH, startOnSave } from "./live.ts";
 import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, missingColumn, configHandlers, connectionCounts, connectionsFor, deliveriesFor, moduleUsage, switchOffCheck, switchOffMessage } from "./config.ts";
 import { supportHours, ticketTiming } from "./access.ts";
-import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
+import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
-import { LIFECYCLE_PERMISSIONS, createDraft, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
+import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
+import { liveSync, setupSave } from "./setup_saves.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -271,16 +274,16 @@ async function sendOwnerEmail(admin: SupabaseClient, email: string, name: string
   if (!error && data?.user) return { userId: data.user.id };
   if (!/already|registered|exists/i.test(error?.message ?? "")) {
     console.error("Owner invitation failed", error?.name ?? "unknown", error?.status ?? "");
-    return { error: error?.message ?? "Invitation email could not be sent" };
+    return { error: "The invitation email wasn't sent. Check the owner's email address and try again. If it still fails, check Platform operations." };
   }
   const existing = await findUserByEmail(admin, email.toLowerCase());
-  if (!existing) return { error: "This email already has a Zella Voice account, but it couldn't be found. Please try again." };
+  if (!existing) return { error: "This email has a Zella Voice account, but the account couldn't be looked up. Try again." };
   const publicClient = createClient(Deno.env.get("SUPABASE_URL") ?? "",
     Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false } });
   const { error: linkError } = await publicClient.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: ownerWelcomeUrl(appUrl) } });
   if (linkError) {
     console.error("Owner sign in link failed", linkError.name ?? "unknown", linkError.status ?? "");
-    return { error: "The sign in link could not be sent. Please try again." };
+    return { error: "This email has a Zella Voice account, and the sign in link to it couldn't be sent. Try again." };
   }
   return { userId: existing.id, existingAccount: true };
 }
@@ -334,35 +337,11 @@ async function getReceptionist(admin: SupabaseClient, businessId: string) {
   return { agent, config };
 }
 
-// What a call gets now: md5 of the assistant configuration, worked out in SQL by zella_assistant_delivery_status (the
-// same hash assistant_deliveries record). Null when it can't be read (COM-04).
-async function configHash(admin: SupabaseClient, businessId: string): Promise<string | null> {
-  const { data, error } = await admin.rpc("zella_assistant_delivery_status", { p_business_id: businessId });
-  return error ? null : (obj(data).current_config_hash as string | null) ?? null;
-}
-
 async function advance(admin: SupabaseClient, businessId: string, status: string) {
   const { error } = await admin.rpc("zella_advance_onboarding", {
     p_business_id: businessId,
     p_status: status,
   });
-  if (error) throw error;
-}
-
-async function mergeSetupData(
-  admin: SupabaseClient,
-  businessId: string,
-  key: string,
-  value: unknown,
-) {
-  const business = await getBusiness(admin, businessId);
-  const setupData = { ...obj(business.setup_data), [key]: value };
-
-  const { error } = await admin
-    .from("businesses")
-    .update({ setup_data: setupData, updated_at: new Date().toISOString() })
-    .eq("id", businessId);
-
   if (error) throw error;
 }
 
@@ -401,42 +380,6 @@ async function industryRuleList(admin: SupabaseClient, businessId: string) {
       (a.checklistNo ?? 9999) - (b.checklistNo ?? 9999) ||
       a.name.localeCompare(b.name)
     );
-}
-
-async function saveIndustryRules(admin: SupabaseClient, businessId: string, rules: unknown, business: LiveBusiness, switchOn: boolean) {
-  if (!Array.isArray(rules)) return;
-  const list = await industryRuleList(admin, businessId);
-  const known = new Map(list.map((r) => [r.name, r]));
-  const { data: presets, error } = await admin
-    .from("industry_automation_presets")
-    .select("name, description, trigger_type, trigger_config")
-    .in("name", list.map((r) => r.name));
-  if (error) throw error;
-  const presetByName = new Map((presets ?? []).map((p) => [p.name, p]));
-  const now = new Date().toISOString();
-  for (const raw of rules) {
-    const item = obj(raw);
-    const name = text(item.name, 100);
-    const preset = presetByName.get(name);
-    if (!known.has(name) || !preset) continue;
-    const enabled = bool(item.enabled, false);
-    // BIZ-07: live.ts savedStatus; with the switch off, exactly as before (active whenever is_active)
-    const saved = savedStatus({ kind: "rule", enabled, current: null, business, switchOn });
-    const status = saved.status;
-    const flag = switchOn ? { paused_by_suspension: saved.pausedBySuspension } : {};
-    const notify = oneOf(item.notifyVia, ["sms", "email", "both"] as const, "both");
-    const { data: current, error: currentError } = await admin
-      .from("automations").select("id, trigger_config").eq("business_id", businessId).eq("name", name).maybeSingle();
-    if (currentError) throw currentError;
-    const config = { ...obj(current?.trigger_config ?? preset.trigger_config), notify_via: notify };
-    const { error: writeError } = current
-      ? await admin.from("automations").update({ status, trigger_config: config, updated_at: now, ...flag }).eq("id", current.id)
-      : await admin.from("automations").insert({
-        business_id: businessId, name, description: preset.description, trigger_type: preset.trigger_type,
-        status, trigger_config: config, actions: [], conditions: {}, ...flag,
-      });
-    if (writeError) throw writeError;
-  }
 }
 
 async function loadSetup(admin: SupabaseClient, businessId: string) {
@@ -547,65 +490,19 @@ function cleanBusinessFields(fields: Json) {
   return values;
 }
 
-async function saveBusiness(admin: SupabaseClient, fields: Json) {
+// A setup save: the step's database function, as the admin, in one transaction (setup_saves.ts, sql/zella_setup_saves.sql)
+type Save = (action: string, args: Json) => Promise<Json>;
+
+async function saveBusiness(fields: Json, save: Save) {
   const values = cleanBusinessFields(obj(fields.business));
-  let existingId = text(fields.businessId, 64);
-
-  if (!existingId) {
-    // BIZ-14: one creation key per wizard session, so a retry after a timeout gets the same business back (lifecycle.ts)
-    const creationKey = text(fields.creationKey, 64);
-    if (creationKey && !UUID_RE.test(creationKey)) throw new InputError("The creation key is not valid");
-    const { data, error } = await createDraft(admin, values, creationKey);
-
-    if (error) {
-      if (error.message.includes("INDUSTRY_NOT_FOUND")) {
-        throw new InputError("The selected industry is not available");
-      }
-      throw error;
-    }
-
-    if (!data?.business_id) throw new Error("The draft was not created");
-    if (!data.existing) {
-      return { businessId: data.business_id, created: true, industryChanged: false, values };
-    }
-    existingId = data.business_id;   // a retry: save these values on the business the first try made
-  }
-
-  const businessId = requireId(existingId);
-  const business = await getBusiness(admin, businessId);
-
-  const industryChanged = business.industry_id !== values.industry_id;
-
-  if (industryChanged) {
-    if (["testing", "ready", "active"].includes(business.onboarding_status)) {
-      throw new InputError(
-        "The industry can't be changed after setup is finished",
-        409,
-      );
-    }
-
-    const { error } = await admin.rpc("zella_change_business_industry", {
-      p_business_id: businessId,
-      p_industry_id: values.industry_id,
-    });
-    if (error) throw error;
-  }
-
-  const { industry_id: _industry, ...rest } = values;
-  const update = Object.fromEntries(
-    Object.entries(rest).map(([key, value]) => [key, value === "" ? null : value]),
-  );
-
-  const { error } = await admin
-    .from("businesses")
-    .update({ ...update, updated_at: new Date().toISOString() })
-    .eq("id", businessId);
-  if (error) throw error;
-
-  return withBefore({ businessId, created: false, industryChanged, values }, Object.fromEntries(Object.keys(values).map((k) => [k, business[k] ?? null])));
+  const existingId = text(fields.businessId, 64);
+  // BIZ-14: one creation key per wizard session, so a retry after a timeout gets the same business back
+  const creationKey = existingId ? "" : text(fields.creationKey, 64);
+  if (creationKey && !UUID_RE.test(creationKey)) throw new InputError("The creation key is not valid");
+  return await save("setup_save_business", { p_business_id: existingId ? requireId(existingId) : null, p_values: values, p_creation_key: creationKey || null });
 }
 
-async function saveOwner(admin: SupabaseClient, fields: Json, adminUserId: string) {
+async function saveOwner(admin: SupabaseClient, fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const owner = obj(fields.owner);
   const ownerName = text(owner.name, 200);
@@ -619,76 +516,12 @@ async function saveOwner(admin: SupabaseClient, fields: Json, adminUserId: strin
     throw new InputError("Enter a valid owner email address");
   }
 
-  await getBusiness(admin, businessId);
-
-  const { data: current, error: currentError } = await latestOwnerInvitation(admin, businessId, "id, email, status");
-  if (currentError) throw currentError;
-
-  const alreadySent = current && ["sent", "accepted"].includes(current.status);
-
-  if (alreadySent && current.email !== ownerEmail) {
-    throw new InputError(
-      "An invitation was already sent to a different email. The owner email can't be changed here.",
-      409,
-    );
-  }
-
-  const { data: elsewhere, error: elsewhereError } = await admin
-    .from("business_invitations")
-    .select("id")
-    .eq("email", ownerEmail)
-    .eq("role", "owner")
-    .neq("business_id", businessId)
-    .in("status", ["pending", "sent"])
-    .limit(1);
-  if (elsewhereError) throw elsewhereError;
-
-  if (elsewhere?.length) {
-    throw new InputError(
-      "This email already has a pending invitation for another business",
-      409,
-    );
-  }
-
-  const now = new Date().toISOString();
-
-  if (current && !alreadySent) {
-    const { error } = await admin
-      .from("business_invitations")
-      .update({
-        email: ownerEmail,
-        owner_name: ownerName,
-        status: "pending",
-        last_error: null,
-        updated_at: now,
-      })
-      .eq("id", current.id);
-    if (error) throw error;
-  } else if (current && alreadySent) {
-    const { error } = await admin
-      .from("business_invitations")
-      .update({ owner_name: ownerName, updated_at: now })
-      .eq("id", current.id);
-    if (error) throw error;
-  } else {
-    const { error } = await admin.from("business_invitations").insert({
-      business_id: businessId,
-      email: ownerEmail,
-      owner_name: ownerName,
-      invited_by: adminUserId,
-      status: "pending",
-      role: "owner",
-    });
-    if (error) throw error;
-  }
-
-  await mergeSetupData(admin, businessId, "owner", { phone: ownerPhone });
-  await advance(admin, businessId, "owner_setup");
-  await syncSetupToLive(admin, businessId);   // its transfer number may be the one calls use (D4)
-  return withBefore({ businessId }, { email: current?.email ?? null, status: current?.status ?? null });
+  const result = await save("setup_save_owner", { p_business_id: businessId, p_input: { name: ownerName, email: ownerEmail, phone: ownerPhone } });
+  // after the save committed: its transfer number may be the one calls use (D4); a sync problem is the saved step's warning
+  return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
-async function saveTerminology(admin: SupabaseClient, fields: Json) {
+async function saveTerminology(fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const input = obj(fields.overrides);
   const overrides: Record<string, string> = {};
@@ -698,16 +531,7 @@ async function saveTerminology(admin: SupabaseClient, fields: Json) {
     if (value) overrides[key] = value;
   }
 
-  const prior = await getBusiness(admin, businessId);
-
-  const { error } = await admin
-    .from("businesses")
-    .update({ terminology_overrides: overrides, updated_at: new Date().toISOString() })
-    .eq("id", businessId);
-  if (error) throw error;
-
-  await advance(admin, businessId, "industry_setup");
-  return withBefore({ businessId }, { overrides: obj(prior.terminology_overrides) });
+  return await save("setup_save_terminology", { p_business_id: businessId, p_input: { overrides, requested: input } });
 }
 
 async function saveModules(admin: SupabaseClient, fields: Json) {
@@ -752,16 +576,10 @@ async function saveModules(admin: SupabaseClient, fields: Json) {
   return withBefore({ businessId, enabledModules: count }, { enabled_module_ids: priorIds });
 }
 
-async function saveReceptionist(admin: SupabaseClient, fields: Json, actorId: string) {
+async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const input = obj(fields.receptionist);
-  const business = await getBusiness(admin, businessId);
-  const { agent, config } = await getReceptionist(admin, businessId);
-  const kbBefore = obj(config?.knowledge_base);
-  const before = {
-    services: Array.isArray(kbBefore.services) ? kbBefore.services.length : 0, faqs: Array.isArray(kbBefore.faqs) ? kbBefore.faqs.length : 0,
-    personality: config?.personality ?? null, config_hash: await configHash(admin, businessId),
-  };
+  const { config } = await getReceptionist(admin, businessId);
 
   const services = list(input.services, 100)
     .map((item) => {
@@ -821,9 +639,7 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, actorId: st
     .map((r) => text(r, 300))
     .filter(Boolean);
 
-  const agentName = text(input.name, 80) || "AI Receptionist";
   const personality = oneOf(input.personality, PERSONALITIES, "professional");
-  const now = new Date().toISOString();
 
   // the voice chosen in the wizard becomes the business's voice (sql/zella_cartesia_voices.sql), checked against the
   // approved list by the database; only when it changed, so an owner's later choice in Settings stays
@@ -831,7 +647,7 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, actorId: st
   if ("error" in voice) throw new InputError(voice.error);
   // the languages first (sql/zella_admin_languages.sql): the business's plan decides, and a voice is accepted only in
   // the languages the receptionist speaks, so a Spanish voice can be chosen in the same save as Spanish. Other refusals
-  // (greeting) stay warnings from syncSetupToLive, as before.
+  // (greeting) stay warnings of the live sync after the save, as before.
   const wizardLanguage = oneOf(input.language, LANGUAGES, "en-US");
   if (voice.changed && voice.voiceId) {
     // a voice in a language this save doesn't choose is refused before anything is saved (the database checks again)
@@ -839,72 +655,14 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, actorId: st
     const choice = !error && Array.isArray(choices) ? (choices as Json[]).find((c) => c.id === voice.voiceId) : null;
     if (choice && !voiceFitsLanguage(choice, wizardLanguage)) throw new InputError(VOICE_REASONS.VOICE_LANGUAGE);
   }
-  // the languages as they were, exactly (the row itself, not the wizard's choice): put back if the voice is refused
-  const { data: languagesBefore, error: languagesReadError } = await admin.from("business_languages")
-    .select("primary_language, extra_languages, greeting, updated_by, updated_at").eq("business_id", businessId).maybeSingle();
-  if (languagesReadError) throw languagesReadError;
-  let languageChanged = false;
-  if (typeof input.language === "string") {
-    const { data, error } = await admin.rpc("zella_setup_language_apply", {
-      p_business_id: businessId, p_language: wizardLanguage, p_greeting: text(input.greeting, 500) || null,
-    });
-    if (!error && (data as Json | null)?.ok === false && (data as Json).reason === "PLAN_LANGUAGES") {
-      throw new InputError(planLanguagesMessage((data as Json).plan as Parameters<typeof planLanguagesMessage>[0]));
-    }
-    languageChanged = !error && (data as Json | null)?.changed === true;
-  }
-  if (voice.changed) {
-    // a refused voice puts the saved languages back exactly as they were (whatever the plan now allows), so a failed
-    // save leaves both unchanged; the restore is audited like the change it undoes
-    const undoLanguage = async () => {
-      if (!languageChanged) return;
-      const restore = languagesBefore
-        ? admin.from("business_languages").update(languagesBefore).eq("business_id", businessId)
-        : admin.from("business_languages").delete().eq("business_id", businessId);
-      const { error } = await restore;
-      if (error) {
-        console.error("setup language undo", businessId, error.message);
-        throw new InputError("The voice was refused and the earlier languages couldn't be put back. Check the business's languages on its page.", 500);
-      }
-      const { error: auditError } = await admin.from("audit_logs").insert({
-        business_id: businessId, user_id: actorId, action: "receptionist.languages_changed", entity_type: "business", entity_id: businessId,
-        old_data: null,
-        new_data: { primary: languagesBefore?.primary_language ?? null, extras: languagesBefore?.extra_languages ?? [], greeting: languagesBefore?.greeting ?? null,
-          by_platform_admin: true, source: "setup_wizard", restored_after_voice_refused: true },
-      });
-      // reported on its own: the languages are back, but the audit log doesn't show it
-      if (auditError) {
-        console.error("setup language undo audit", businessId, auditError.message);
-        throw new InputError("The voice was refused and the earlier languages are back, but putting them back couldn't be recorded in the audit log. Report this to the Zella Voice owner so it can be noted.", 503);
-      }
-    };
-    const { data, error } = await admin.rpc("zella_setup_voice_apply", { p_business_id: businessId, p_voice_id: voice.voiceId || null, p_actor: actorId });
-    if (error) {
-      await undoLanguage();
-      if (/zella_setup_voice_apply|PGRST202|schema cache/i.test(`${error.code} ${error.message}`)) throw new InputError(VOICE_REASONS.MISSING);
-      throw error;
-    }
-    const reason = (data as Json | null)?.ok === false ? String((data as Json).reason) : null;
-    if (reason) {
-      await undoLanguage();
-      throw new InputError(VOICE_REASONS[reason] ?? VOICE_REASONS.UNKNOWN_VOICE);
-    }
-  }
-
-  const { error: agentError } = await admin
-    .from("ai_agents")
-    .update({ name: agentName, updated_at: now })
-    .eq("id", agent.id);
-  if (agentError) throw agentError;
-
-  const configValues = {
+  const saveInput = {
+    agent_name: text(input.name, 80) || "AI Receptionist",
     personality,
     tone: text(input.instructions, 2000),
     capabilities,
     // Hours, services and business facts are saved on the Hours & services step; they are only replaced
     // here when this request carries them (older drafts), so saving the receptionist never wipes them.
-    knowledge_base: {
-      ...obj(config?.knowledge_base),
+    knowledge: {
       ...("about" in input ? { about: text(input.about, 3000) } : {}),
       ...("serviceArea" in input ? { service_area: text(input.serviceArea, 500) } : {}),
       ...("hours" in input ? { hours } : {}),
@@ -914,8 +672,7 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, actorId: st
       restrictions,
     },
     // other keys (transfer_number, fallback, transfer_enabled, emergency keywords) belong to admin call routing: kept
-    escalation_rules: {
-      ...obj(config?.escalation_rules),
+    escalation: {
       triggers,
       transfer_to: {
         type: oneOf(transferInput.type, TRANSFER_TYPES, "owner"),
@@ -923,87 +680,26 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, actorId: st
         phone: transferPhone,
       },
     },
-    appointment_rules: {
-      ...obj(config?.appointment_rules),
+    appointment: {
       can_book: capabilities.includes("book_appointments"),
       can_reschedule: capabilities.includes("reschedule_appointments"),
       can_cancel: capabilities.includes("cancel_appointments"),
       notes: text(input.bookingNotes, 2000),
     },
-    voice_config: {
-      ...obj(config?.voice_config),
-      greeting: text(input.greeting, 500),
-      language: oneOf(input.language, LANGUAGES, "en-US"),
-      voice_id: voice.voiceId || null,
-    },
-    business_context: {
-      ...obj(config?.business_context),
-      business_name: business.name,
-      industry_id: business.industry_id,
-      timezone: business.timezone,
-    },
-    updated_at: now,
+    // the voice only when it changed: the database merges voice_config, so an unchanged save keeps the stored voice
+    voice_config: voiceConfigOf(text(input.greeting, 500), wizardLanguage, voice),
+    // the languages first (the plan decides), then the voice; a refusal of either rolls the whole save back
+    language: typeof input.language === "string" ? wizardLanguage : null,
+    greeting: text(input.greeting, 500) || null,
+    voice: { changed: voice.changed, voice_id: voice.voiceId || null },
+    audit: { personality: text(input.personality, 40) },
   };
-
-  const { error: configError } = config
-    ? await admin.from("ai_agent_configs").update(configValues).eq("id", config.id)
-    : await admin.from("ai_agent_configs").insert({ agent_id: agent.id, ...configValues });
-  if (configError) throw configError;
-
-  await advance(admin, businessId, "ai_setup");
-  const live = await syncSetupToLive(admin, businessId);
+  const result = await save("setup_save_receptionist", { p_business_id: businessId, p_input: saveInput });
   // COM-04 option B: edits apply to the next call; the audit row shows which configuration calls got before and after
-  // what was saved: services kept from before when this request didn't carry them
-  const savedServices = Array.isArray(configValues.knowledge_base.services) ? (configValues.knowledge_base.services as unknown[]).length : 0;
-  return withBefore({ businessId, services: savedServices, faqs: faqs.length, ...live, configHash: await configHash(admin, businessId) }, before);
+  return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
-// Setup answers that the live receptionist reads from somewhere else (docs/SETUP_FIELD_TRACE_2026-11-05.md):
-// the transfer number (D4) and the language and greeting (D6). Never fails a save: a problem is returned as a warning.
-async function syncSetupToLive(admin: SupabaseClient, businessId: string) {
-  const warnings: string[] = [];
-  try {
-    const business = await getBusiness(admin, businessId);
-    const { config } = await getReceptionist(admin, businessId);
-    if (config) {
-      const rules = obj(config.escalation_rules);
-      const setupData = obj(business.setup_data);
-      const patch = transferPatch({
-        transferType: typeof obj(rules.transfer_to).type === "string" ? obj(rules.transfer_to).type as string : null,
-        transferPhone: (obj(rules.transfer_to).phone as string) ?? null,
-        integrationsNumber: (obj(setupData.integrations).transfer_number as string) ?? null,
-        ownerPhone: (obj(setupData.owner).phone as string) ?? null,
-        currentNumber: (rules.transfer_number as string) ?? null,
-        currentSource: (rules.transfer_number_source as string) ?? null,
-      });
-      const fb = fallbackPatch({
-        setupNumber: (obj(setupData.integrations).fallback_number as string) ?? null,
-        currentNumber: (rules.fallback_number as string) ?? null,
-        currentFromSetup: (rules.fallback_number_from_setup as string) ?? null,
-      });
-      if (patch || fb) {
-        const { error } = await admin.from("ai_agent_configs")
-          .update({ escalation_rules: { ...rules, ...(patch ?? {}), ...(fb ?? {}) }, updated_at: new Date().toISOString() }).eq("id", config.id as string);
-        if (error) warnings.push(`transfer and fallback numbers: ${error.message}`);
-      }
-      const voice = obj(config.voice_config);
-      if (typeof voice.language === "string") {
-        const { data, error } = await admin.rpc("zella_setup_language_apply", {
-          p_business_id: businessId, p_language: voice.language, p_greeting: typeof voice.greeting === "string" ? voice.greeting : null,
-        });
-        // before sql/zella_setup_enforcement.sql is applied the function doesn't exist: the language step is simply skipped
-        if (error && !/zella_setup_language_apply|PGRST202|schema cache/i.test(`${error.code} ${error.message}`)) warnings.push(`language: ${error.message}`);
-        else if (data && (data as Json).ok === false) warnings.push(`language: ${(data as Json).reason}`);
-      }
-    }
-  } catch (e) {
-    warnings.push(e instanceof Error ? e.message : String(e));
-  }
-  if (warnings.length) console.error("setup sync", businessId, warnings.join("; "));
-  return warnings.length ? { liveSyncWarning: "Saved. Some answers didn't reach the live receptionist yet; save this step again or check Settings." } : {};
-}
-
-async function saveIntegrations(admin: SupabaseClient, fields: Json) {
+async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const input = obj(fields.integrations);
   const phone = obj(input.phone);
@@ -1052,102 +748,69 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json) {
     },
   };
 
-  const priorChoices = obj(obj((await getBusiness(admin, businessId)).setup_data).integrations);
-  await mergeSetupData(admin, businessId, "integrations", choices);
-  await advance(admin, businessId, "communications_setup");
-  await syncSetupToLive(admin, businessId);   // its transfer number may be the one calls use (D4)
-  return withBefore({ businessId }, {
-    phone_mode: obj(priorChoices.phone).mode ?? null, calendar: priorChoices.calendar ?? null, email: priorChoices.email ?? null,
-    lead_sources: priorChoices.lead_sources ?? null,
-  });
+  const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
+    choices,
+    // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
+    ...(fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
+    audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
+  } });
+  // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning
+  return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
-async function saveAutomations(
-  admin: SupabaseClient,
-  fields: Json,
-  adminUserId: string,
-) {
+// The standard automations are built here from their definitions; the database function gives each its status
+// (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
+// industry's rules and the daily report, in one transaction.
+async function saveAutomations(fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const input = obj(fields.automations);
-  const business = await getBusiness(admin, businessId);
-
-  const { data: existing, error: existingError } = await admin
-    .from("automations")
-    .select("id, trigger_type, status")
-    .eq("business_id", businessId)
-    .in("trigger_type", AUTOMATION_TYPES);
-  if (existingError) throw existingError;
-
-  const byType = new Map((existing ?? []).map((row) => [row.trigger_type, row]));
-  const now = new Date().toISOString();
-  const switchOn = startOnSave(Deno.env.get(START_ON_SAVE_SWITCH));
-
-  for (const type of AUTOMATION_TYPES) {
+  const standard = AUTOMATION_TYPES.map((type) => {
     const definition = AUTOMATIONS[type];
     const item = obj(input[type]);
-    const enabled = bool(item.enabled, false);
-    const current = byType.get(type);
-
-    // BIZ-07 (live.ts): with the switch on, an enabled automation of a live business starts at once. With it off, as
-    // before: an enabled automation waits as "paused" until the business goes live; a live one that stays enabled runs.
-    const saved = savedStatus({ kind: "standard", enabled, current: current?.status, business, switchOn });
-    const status = saved.status;
-
-    const values = {
+    return {
+      trigger_type: type,
+      enabled: bool(item.enabled, false),
       name: definition.name,
       description: definition.description,
-      trigger_type: type,
-      status,
       // How the owner hears about what this automation did: text, email or both.
       trigger_config: {
         ...definition.settings(obj(item.settings)),
         notify_via: oneOf(obj(item.settings).notify_via, ["sms", "email", "both"] as const, "both"),
       },
       actions: definition.actions,
-      conditions: {},
-      updated_at: now,
-      ...(switchOn ? { paused_by_suspension: saved.pausedBySuspension } : {}),
     };
-
-    const { error } = current
-      ? await admin.from("automations").update(values).eq("id", current.id)
-      : await admin.from("automations").insert({
-        ...values,
-        business_id: businessId,
-        created_by: adminUserId,
-      });
-    if (error) throw error;
-  }
-
-  await saveIndustryRules(admin, businessId, fields.industryRules, business, switchOn);
-  await saveDailyReport(admin, businessId, input.daily_report);
-
-  // The early on/off step passes early: true, so it doesn't move setup progress forward.
-  if (fields.early !== true) await advance(admin, businessId, "automation_setup");
-  return withBefore({ businessId }, {
-    enabled: (existing ?? []).filter((r) => r.status !== "disabled").map((r) => r.trigger_type).sort(),
   });
+  const rules = Array.isArray(fields.industryRules)
+    ? fields.industryRules.map((raw) => {
+      const item = obj(raw);
+      return { name: text(item.name, 100), enabled: bool(item.enabled, false), notify_via: oneOf(item.notifyVia, ["sms", "email", "both"] as const, "both") };
+    })
+    : null;
+  return await save("setup_save_automations", { p_business_id: businessId, p_input: {
+    standard,
+    rules,
+    ...(input.daily_report === undefined ? {} : { daily_report: dailyReport(input.daily_report) }),
+    // The early on/off step passes early: true, so it doesn't move setup progress forward.
+    early: fields.early === true,
+    // BIZ-07 (live.ts): with the switch on, an enabled automation of a live business starts at once
+    start_on_save: startOnSave(Deno.env.get(START_ON_SAVE_SWITCH)),
+    audit: { enabled: AUTOMATION_TYPES.filter((type) => bool(obj(input[type]).enabled)) },
+  } });
 }
 
-// The daily report: sent at the hour chosen here (business time), never at an assumed one. Nothing is saved when the
-// request doesn't carry the choice (older wizards); "off" switches an existing schedule off.
-async function saveDailyReport(admin: SupabaseClient, businessId: string, raw: unknown) {
-  if (raw === undefined) return;
+// The daily report: sent at the hour chosen here (business time), never at an assumed one. Saved only when the request
+// carries the choice (older wizards don't); "off" switches an existing schedule off.
+export function dailyReport(raw: unknown) {
   const r = obj(raw);
   const enabled = bool(r.enabled, false);
-  const hour = Number(r.hour);
+  // an hour must be chosen: a missing or empty one is never taken for midnight (Number(null) and Number("") are 0)
+  const given = typeof r.hour === "number" || (typeof r.hour === "string" && /^\d{1,2}$/.test(r.hour.trim()));
+  const hour = given ? Number(r.hour) : NaN;
   const roles = list(r.roles, 3).filter((x): x is string => ["owner", "admin", "manager"].includes(String(x)));
-  if (enabled) {
-    if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new InputError("Choose the hour the daily report is sent.");
-    const { error } = await admin.rpc("zella_set_report_schedule", {
-      p_business_id: businessId, p_kind: "daily_summary",
-      p_patch: { enabled: true, local_hour: hour, recipient_roles: roles.length ? roles : ["owner"], period: oneOf(r.period, ["yesterday", "last_24_hours"] as const, "yesterday") },
-    });
-    if (error && !/does not exist|schema cache/i.test(error.message ?? "")) throw error;
-  } else {
-    const { error } = await admin.rpc("zella_set_report_schedule", { p_business_id: businessId, p_kind: "daily_summary", p_patch: { enabled: false } });
-    if (error && !/HOUR_REQUIRED|does not exist|schema cache/i.test(error.message ?? "")) throw error;   // no schedule yet: nothing to switch off
-  }
+  if (enabled && (!Number.isInteger(hour) || hour < 0 || hour > 23)) throw new InputError("Choose the hour the daily report is sent.");
+  return enabled
+    ? { enabled: true, hour, roles, period: oneOf(r.period, ["yesterday", "last_24_hours"] as const, "yesterday") }
+    : { enabled: false };
 }
 
 // Finishing setup: decisions and order in owner_invite.ts (finishSetupWith), tested with fakes. Wired here to the
@@ -1208,8 +871,8 @@ async function finishSetup(admin: SupabaseClient, fields: Json) {
         const problem = sentError ?? memberError;
         if (!problem) return null;
         console.error("Invitation bookkeeping failed", problem);
-        await admin.from("business_invitations").update({ last_error: problem.message, updated_at: iso() }).eq("id", id);
-        return problem.message;
+        await admin.from("business_invitations").update({ last_error: "The owner couldn't be linked to the business.", updated_at: iso() }).eq("id", id);
+        return "The owner couldn't be linked to the business.";
       },
       async activate() {
         // the AI receptionist stays disabled until the phone number and voice agent are connected and tested.
@@ -1249,7 +912,7 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -1290,39 +953,7 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     old_data: { key: r.key, value: r.previous },
     new_data: { key: r.key, value: r.value },
   }),
-  // BIZ-17: every setup and lifecycle row records the state before (old_data, from beforeOf) as well as after. A
-  // business's contact details and people's emails are recorded by name or masked, never in full (DB-13, PRV-2).
-  setup_save_business: (_fields, r) => ({
-    action: r.created
-      ? "business.draft_created"
-      : r.industryChanged
-      ? "business.industry_changed"
-      : "business.updated",
-    business_id: r.businessId,
-    entity_type: "business",
-    entity_id: r.businessId,
-    ...businessChange(r.created ? null : beforeOf(r), r.values),
-  }),
-  setup_save_owner: (fields, r) => {
-    const owner = obj(fields.owner);
-    const email = text(owner.email, 254).toLowerCase();
-    const before = beforeOf(r);
-    return {
-      action: "owner.saved",
-      business_id: r.businessId,
-      entity_type: "business_invitation",
-      old_data: before ? { email: mask(before.email), invitation_status: before.status ?? null } : null,
-      new_data: { name: text(owner.name, 200), email: mask(email), email_changed: (before?.email ?? null) !== email },
-    };
-  },
-  setup_save_terminology: (fields, r) => ({
-    action: "terminology.updated",
-    business_id: r.businessId,
-    entity_type: "business",
-    entity_id: r.businessId,
-    old_data: beforeOf(r),
-    new_data: { overrides: obj(fields.overrides) },
-  }),
+  // The nine setup saves write their own audit rows in their database transaction (sql/zella_setup_saves.sql).
   setup_save_modules: (fields, r) => ({
     action: "modules.updated",
     business_id: r.businessId,
@@ -1331,43 +962,6 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     new_data: {
       enabled_modules: r.enabledModules,
       enabled_module_ids: list(fields.enabledModuleIds, 100).map((id) => text(id, 64)).filter((id) => UUID_RE.test(id)).sort(),
-    },
-  }),
-  setup_save_receptionist: (fields, r) => ({
-    action: "ai_receptionist.updated",
-    business_id: r.businessId,
-    entity_type: "ai_agent",
-    old_data: beforeOf(r),
-    new_data: {
-      services: r.services,
-      faqs: r.faqs,
-      personality: text(obj(fields.receptionist).personality, 40),
-      config_hash: r.configHash ?? null,
-    },
-  }),
-  setup_save_integrations: (fields, r) => {
-    const input = obj(fields.integrations);
-    return {
-      action: "integrations.preferences_updated",
-      business_id: r.businessId,
-      entity_type: "business",
-      entity_id: r.businessId,
-      old_data: beforeOf(r),
-      new_data: {
-        phone_mode: text(obj(input.phone).mode, 40),
-        calendar: text(input.calendar, 20),
-        email: text(input.email, 20),
-        lead_sources: obj(input.leadSources),
-      },
-    };
-  },
-  setup_save_automations: (fields, r) => ({
-    action: "automations.updated",
-    business_id: r.businessId,
-    entity_type: "automations",
-    old_data: beforeOf(r),
-    new_data: {
-      enabled: AUTOMATION_TYPES.filter((type) => bool(obj(obj(fields.automations)[type]).enabled)),
     },
   }),
   industry_save: (_fields, r) => ({
@@ -1397,7 +991,7 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     action: r.reactivated ? "admin.reactivated" : "admin.added",
     entity_type: "platform_admin",
     entity_id: r.targetUserId,
-    new_data: { email: r.email, role: r.role, invitation_sent: r.invited },
+    new_data: { email: r.email, role: r.role, invitation_sent: r.invited, can_approve: r.canApprove || undefined, reason: r.reason ?? undefined },
   }),
   admin_sessions_end: (_fields, r) => ({
     action: "admin.sessions_ended",
@@ -1410,7 +1004,7 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     entity_type: "platform_admin",
     entity_id: r.targetUserId,
     old_data: r.before,
-    new_data: { ...r.after, sessions_ended: r.sessionsEnded },
+    new_data: { ...r.after, sessions_ended: r.sessionsEnded, reason: r.reason ?? undefined },
   }),
   ticket_create: (_fields, r) => ({
     action: "ticket.created",
@@ -2166,10 +1760,16 @@ async function findUserByEmail(admin: SupabaseClient, email: string) {
 }
 
 async function adminsList(admin: SupabaseClient, userId: string) {
-  const { data, error } = await admin
+  // can_approve (an approving admin, R1) arrives with sql/zella_admin_access_safety.sql; before it, the list reads without it
+  let { data, error } = await admin
     .from("platform_admins")
-    .select("user_id, role, is_active, created_by, created_at")
+    .select("user_id, role, is_active, can_approve, created_by, created_at")
     .order("created_at", { ascending: true });
+  if (error && /can_approve/.test(error.message ?? "")) {
+    const older = await admin.from("platform_admins").select("user_id, role, is_active, created_by, created_at").order("created_at", { ascending: true });
+    data = (older.data ?? []).map((r) => ({ ...r, can_approve: false }));
+    error = older.error;
+  }
   if (error) throw error;
 
   const rows = data ?? [];
@@ -2198,7 +1798,13 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
 
   const email = text(fields.email, 254).toLowerCase();
   if (!EMAIL_RE.test(email)) throw new InputError("Enter a valid email address");
-  const role = oneOf(fields.role, ADMIN_ROLES, "super_admin");
+  // C2: a new admin starts read only. Super admin needs a typed reason (recorded in the audit); the owner role is never
+  // given by an invitation: invite them, then ask for it, and a second person approves (R1, safety.ts).
+  const role = oneOf(fields.role, ADMIN_ROLES, "read_only_admin");
+  if (role === "zella_owner") throw new InputError(ACCESS_REFUSALS.SECOND_PERSON_REQUIRED[0], 409);
+  const reason = text(fields.reason, 300);
+  if (role === "super_admin" && reason.length < 3) throw new InputError(ACCESS_REFUSALS.REASON_REQUIRED[0]);
+  const canApprove = fields.canApprove === true;
 
   // Without the app's public address the email would point at the wrong place
   // (Supabase falls back to its Site URL, often localhost) and be useless.
@@ -2208,6 +1814,11 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
       "The app address is not set, so the invitation link would not open for the invited person. Add the ZELLA_APP_URL secret (the public address of the Zella Voice app) and try again.",
       503,
     );
+  }
+
+  // the database change for admin access first: no invitation goes out while access can't be saved (fails closed)
+  if (!(await accessChangesReady(admin, userId))) {
+    throw new InputError("Admin access changes need a database update that isn't applied yet. No invitation was sent and nothing was changed.", 503);
   }
 
   let target = await findUserByEmail(admin, email);
@@ -2241,7 +1852,7 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
 
   const { data: existing, error: existingError } = await admin
     .from("platform_admins")
-    .select("user_id, is_active")
+    .select("user_id, role, is_active")
     .eq("user_id", target.id)
     .maybeSingle();
   if (existingError) throw existingError;
@@ -2252,17 +1863,44 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
     throw new InputError("This person is already a platform admin", 409);
   }
 
-  const { error } = existing
-    ? await admin.from("platform_admins").update({ is_active: true, role }).eq("user_id", target.id)
-    : await admin.from("platform_admins").insert({
-      user_id: target.id,
-      role,
-      is_active: true,
-      created_by: userId,
-    });
-  if (error) throw error;
+  // the database decides and writes (sql/zella_admin_access_safety.sql): owner only, read only by default, a reason for
+  // Super admin, never the owner role
+  let saved: Json;
+  try {
+    saved = await accessSet(admin, { p_actor: userId, p_target: target.id, p_role: role, p_active: true, p_reason: reason || null,
+      p_can_approve: canApprove, p_expect_role: existing ? existing.role : null, p_expect_active: existing ? existing.is_active : null });
+  } catch (e) {
+    // the invitation already went out: say so, never "nothing was changed"
+    if (invited) throw new InputError(inviteSaveFailed(invited, e instanceof Error ? e.message : String(e)), e instanceof InputError ? e.status : 502);
+    throw e;
+  }
 
-  return { targetUserId: target.id, email, role, invited, reactivated: Boolean(existing) };
+  return { targetUserId: target.id, email, role, invited, reactivated: Boolean(existing), canApprove, reason: saved.reason ?? null };
+}
+
+// What the database says when it refuses an admin access change (sql/zella_admin_access_safety.sql), in words.
+export const ACCESS_REFUSALS: Record<string, [string, number]> = {
+  SECOND_PERSON_REQUIRED: ["Making someone a Zella Voice owner needs a second person. Add them with another role, then use Ask to make owner.", 409],
+  REASON_REQUIRED: ["Give a reason for Super admin. It goes in the audit log and is reviewed every quarter.", 400],
+  STALE: ["Their access was changed by someone else just now. Reload and try again.", 409],
+  LAST_OWNER: ["Zella Voice must keep at least one active owner", 409],
+  OWN_ACCESS: ["You can't change your own access. Ask another Zella Voice owner.", 409],
+  OWNER_REQUIRED: ["Only a Zella Voice owner can change admin access.", 403],
+  INVALID_ADMIN_ROLE: ["Choose one of the listed roles.", 400],
+  NOT_FOUND: ["Admin not found", 404],
+};
+
+async function accessSet(admin: SupabaseClient, args: Json): Promise<Json> {
+  const { data, error } = await admin.rpc("zella_admin_access_set", args);
+  if (error) {
+    const message = String(error.message ?? "");
+    const code = Object.keys(ACCESS_REFUSALS).find((c) => new RegExp(`(^|\\W)${c}(\\W|$)`).test(message));
+    if (code) throw new InputError(ACCESS_REFUSALS[code][0], ACCESS_REFUSALS[code][1]);
+    // fails closed until sql/zella_admin_access_safety.sql is applied (docs/admin/DEPLOY_ORDER.md)
+    if (error.code === "PGRST202") throw new InputError("Admin access changes need a database update that isn't applied yet. Nothing was changed.", 503);
+    throw error;
+  }
+  return (data ?? {}) as Json;
 }
 
 async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) {
@@ -2275,11 +1913,13 @@ async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) 
 
   const { data: current, error: currentError } = await admin
     .from("platform_admins")
-    .select("role, is_active")
+    .select("role, is_active, can_approve")
     .eq("user_id", targetId)
     .maybeSingle();
   if (currentError) throw currentError;
   if (!current) throw new InputError("Admin not found", 404);
+  const reason = text(fields.reason, 300);
+  const canApprove = typeof fields.canApprove === "boolean" ? fields.canApprove : null;
 
   const role = fields.role === undefined ? current.role : oneOf(fields.role, ADMIN_ROLES, current.role);
   const isActive = typeof fields.isActive === "boolean" ? fields.isActive : current.is_active;
@@ -2299,25 +1939,21 @@ async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) 
 
   // Only from the state read above: if another owner changed this admin meanwhile, nothing is saved, so the sessions
   // below are ended for the change that actually committed, never for one that didn't.
-  const { data: saved, error } = await admin
-    .from("platform_admins")
-    .update({ role, is_active: isActive })
-    .eq("user_id", targetId)
-    .eq("role", current.role)
-    .eq("is_active", current.is_active)
-    .select("user_id");
-  // the database refuses too (sql/zella_admin_sessions.sql), also when two owners remove each other at once
-  if (error && /LAST_OWNER/.test(error.message ?? "")) throw new InputError("Zella Voice must keep at least one active owner", 409);
-  if (error) throw error;
-  if (!saved?.length) throw new InputError("Their access was changed by someone else just now. Reload and try again.", 409);
+  // The database writes it (sql/zella_admin_access_safety.sql): owner only, a reason for Super admin, never the owner
+  // role (that is a request a second person approves), and STALE if another owner changed this admin meanwhile, so the
+  // sessions below are ended for the change that actually committed, never for one that didn't. The last owner rule is
+  // the database's too (sql/zella_admin_sessions.sql), also when two owners remove each other at once.
+  const saved = await accessSet(admin, { p_actor: userId, p_target: targetId, p_role: role, p_active: isActive, p_reason: reason || null,
+    p_can_approve: canApprove, p_expect_role: current.role, p_expect_active: current.is_active });
 
   // ACC-18: a removed admin, or one given another role, is signed out on every device.
   const sessions = await endSessionsAfterChange(admin, targetId, current, { role, is_active: isActive });
 
   return {
     targetUserId: targetId,
-    before: { role: current.role, is_active: current.is_active },
-    after: { role, is_active: isActive },
+    before: { role: current.role, is_active: current.is_active, can_approve: current.can_approve ?? false },
+    after: { role, is_active: isActive, can_approve: Boolean((saved.after as Json | undefined)?.can_approve) },
+    reason: saved.reason ?? null,
     ...sessions,
   };
 }
@@ -3016,7 +2652,7 @@ async function continuePlanUrl(businessId: string, cancelAt: string) {
 // must not undo the admin's action, but the result is reported back.
 async function sendToN8n(event: string, payload: Json) {
   const url = Deno.env.get("N8N_WEBHOOK_URL");
-  if (!url) return { sent: false, reason: "n8n is not connected yet (N8N_WEBHOOK_URL not set)" };
+  if (!url) return { sent: false, reason: "Email sending isn't switched on yet." };
 
   const secret = Deno.env.get("N8N_WEBHOOK_SECRET");
   try {
@@ -3031,10 +2667,10 @@ async function sendToN8n(event: string, payload: Json) {
     });
     return response.ok
       ? { sent: true, reason: null }
-      : { sent: false, reason: `n8n responded with ${response.status}` };
+      : { sent: false, reason: "The email service didn't accept it." };
   } catch (error) {
     console.error("n8n event failed", event, error);
-    return { sent: false, reason: "n8n could not be reached" };
+    return { sent: false, reason: "The email service couldn't be reached." };
   }
 }
 
@@ -3104,9 +2740,9 @@ async function businessCancel(admin: SupabaseClient, fields: Json) {
   let email = { sent: false, reason: null as string | null };
 
   if (!owner) {
-    email.reason = "This business has no owner email";
+    email.reason = "This business has no owner email.";
   } else if (!continueUrl) {
-    email.reason = "ZELLA_LINK_SECRET or ZELLA_APP_URL is not set";
+    email.reason = "Links to keep a plan aren't switched on yet.";
   } else {
     email = await sendToN8n("business.cancellation_scheduled", {
       business_id: businessId,
@@ -3245,7 +2881,7 @@ async function invitationResend(admin: SupabaseClient, fields: Json) {
     if (memberError) {
       // BIZ-02: the email went out but the owner has no seat to accept, so say so and keep it on the invitation
       console.error("Owner membership insert failed", memberError);
-      await admin.from("business_invitations").update({ last_error: `Seat not created: ${memberError.message}`.slice(0, 500) }).eq("id", invitation.id);
+      await admin.from("business_invitations").update({ last_error: "The owner's seat couldn't be created." }).eq("id", invitation.id);
       return withBefore({ businessId, email: invitation.email, invitationStatus: "sent", warning: "The invitation was sent, but the owner's seat could not be created. Check the invitation before they sign in.",
         ...(sent.existingAccount ? { existingAccount: true } : {}) }, { status: invitation.status });
     }
@@ -3285,14 +2921,9 @@ const EDITABLE_SETTINGS: Record<string, { label: string; check: (v: unknown) => 
   retention_days: { label: "Days a cancelled business's records are kept", check: (v) => intIn(v, 30, 3650) },
   payment_grace_days: { label: "Grace days after a failed payment", check: (v) => intIn(v, 0, 60) },
   payment_suspend_after_days: { label: "Days past due before a workspace is paused", check: (v) => intIn(v, 0, 120) },
-  voice_llm_provider: { label: "AI model provider for the phone assistant", check: (v) => {
-    const t = text(v, 20).toLowerCase();
-    if (!["anthropic", "openai", "google"].includes(t)) throw new InputError("Choose anthropic, openai or google");
-    return t;
-  } },
-  voice_llm_model: { label: "AI model for the phone assistant", check: modelName },
-  call_intel_model: { label: "AI model for call summaries and suggestions", check: modelName },
-  knowledge_ai_model: { label: "AI model for drafting knowledge answers", check: modelName },
+  // The AI model settings (voice_llm_provider, voice_llm_model, call_intel_model, knowledge_ai_model) are left out
+  // too (owner decision E4): they change only from an owner kept list, after a passing evaluation and an owner's
+  // approval (safety.ts ai_model_request, sql/zella_ai_model_gate.sql).
   invitation_reminder_hours: { label: "Hours after an invitation that reminders are sent", check: (v) => intList(v, 1, 336, 5, "up") },
   setup_incomplete_after_days: { label: "Days before an unfinished setup is flagged", check: (v) => intIn(v, 1, 60) },
   trial_notice_days: { label: "Days before a trial ends that the owner is told", check: (v) => intList(v, 1, 60, 5, "down") },
@@ -3322,12 +2953,6 @@ function fraction(v: unknown) {
   return Math.round(n * 1000) / 1000;
 }
 
-// A model id as the provider writes it, e.g. claude-haiku-5-5. Checked by the provider on first use.
-function modelName(v: unknown) {
-  const t = text(v, 80);
-  if (!/^[A-Za-z0-9][A-Za-z0-9.\-:_/]{2,79}$/.test(t)) throw new InputError("Enter the model id exactly as the provider lists it");
-  return t;
-}
 
 function intIn(v: unknown, min: number, max: number) {
   const n = typeof v === "number" ? v : Number(String(v ?? "").trim());
@@ -3395,7 +3020,7 @@ Deno.serve(withCors(async (req: Request) => {
     if (!supabaseUrl || !publishableKey || !serverSecretKey) {
       console.error("Required server configuration is missing");
       return respond(
-        { error: "Server configuration is incomplete" },
+        { error: "Nothing was changed. This isn't switched on yet. Ask the Zella Voice team." },
         500,
       );
     }
@@ -3403,7 +3028,7 @@ Deno.serve(withCors(async (req: Request) => {
     const authorization = req.headers.get("Authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
-      return respond({ error: "Please sign in first" }, 401);
+      return respond({ error: "Sign in first." }, 401);
     }
 
     // Verify the caller's own access token.
@@ -3427,7 +3052,7 @@ Deno.serve(withCors(async (req: Request) => {
     } = await callerClient.auth.getUser();
 
     if (userError || !user) {
-      return respond({ error: "Please sign in first" }, 401);
+      return respond({ error: "Sign in first." }, 401);
     }
 
     // Server-side client, used only after the caller's role is known.
@@ -3487,11 +3112,14 @@ Deno.serve(withCors(async (req: Request) => {
     // Every active admin may read their own role and permissions (me_admin): without it a restricted role that lacks
     // businesses.view couldn't learn what it is allowed to do. It returns nothing about other people or businesses.
     // ACC-30: an admin's own authenticator and password changes (access.ts SELF_ACTIONS) are allowed for every role too.
-    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
+    // R1: approvals reach the database for every active admin; it lets only an approver decide (platform.ts APPROVER_ACTIONS).
+    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || (APPROVER_ACTIONS as readonly string[]).includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
     if (!allowed && RESTRICTED_ROLES.includes(role)) {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
     }
+    // the owner and the partner pass where the database admits them whatever their role (safety.ts APPROVER_ACTIONS)
+    if (!allowed) allowed = await approverMayAct(adminClient, action, user.id);
     if (!allowed) {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_PERMITTED", action, permission });   // ACC-15
       return respond({ error: "Your admin role doesn't allow this. Ask a Zella Voice owner to change your role or its permissions.", code: "NOT_PERMITTED", permission }, 403);
@@ -3546,7 +3174,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (queryError) {
         console.error("Dashboard data query failed", queryError);
         return respond(
-          { error: "Unable to load platform dashboard data" },
+          { error: "The businesses didn't load. Try again." },
           500,
         );
       }
@@ -3600,15 +3228,19 @@ Deno.serve(withCors(async (req: Request) => {
       });
     }
 
+    // the nine setup saves: one database transaction each, as the admin, with this request's details for the audit row
+    const auditContext = requestContext(req, user.id);
+    // server only (owner decision, 3 Dec 2026): called with the service key after the checks above, naming the admin
+    const save: Save = (name, args) => setupSave(adminClient, name, args, { ip: auditContext.ip, user_agent: auditContext.userAgent }, InputError, user.id);
     const handlers: Record<string, () => Promise<unknown>> = {
       setup_load: () => loadSetup(adminClient, requireId(fields.businessId)),
-      setup_save_business: () => saveBusiness(adminClient, fields),
-      setup_save_owner: () => saveOwner(adminClient, fields, user.id),
-      setup_save_terminology: () => saveTerminology(adminClient, fields),
+      setup_save_business: () => saveBusiness(fields, save),
+      setup_save_owner: () => saveOwner(adminClient, fields, save),
+      setup_save_terminology: () => saveTerminology(fields, save),
       setup_save_modules: () => saveModules(adminClient, fields),
-      setup_save_receptionist: () => saveReceptionist(adminClient, fields, user.id),
-      setup_save_integrations: () => saveIntegrations(adminClient, fields),
-      setup_save_automations: () => saveAutomations(adminClient, fields, user.id),
+      setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
+      setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
+      setup_save_automations: () => saveAutomations(fields, save),
       setup_finish: () => finishSetup(adminClient, fields),
       overview_data: () => overviewData(adminClient),
       // The Businesses page opening (it then reads zella_admin_businesses_page): due cancellations take effect first,
@@ -3654,21 +3286,26 @@ Deno.serve(withCors(async (req: Request) => {
       { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE,
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
-      text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, mergeSetupData, InputError, EMAIL_RE, UUID_RE,
-    });
-    const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
+      text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, save, InputError, EMAIL_RE, UUID_RE,
+    }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
+    const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role, callerClient);
     const ops = opsHandlers(adminClient, fields);
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
+    const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, role);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
-      const result = await trackSetup(adminClient, action, fields, handler);   // SET-ONB-RETRY: setup steps are recorded
+      // SET-ONB-RETRY: setup steps are recorded (not the early automations on/off save, which moves no progress). A setup
+      // save writes its data, its saved-step marker and its audit row in its own database transaction (setup_saves.ts),
+      // so nothing here writes them.
+      const result = await trackSetup(adminClient, action, fields, handler);
 
       // Setup actions describe themselves from the request and result; settings and onboarding actions from
       // their result only (passing the request there recorded empty before/after values).
@@ -3699,13 +3336,17 @@ Deno.serve(withCors(async (req: Request) => {
       return respond(result);
     } catch (error) {
       if (error instanceof InputError) {
-        return respond({ error: error.message }, error.status);
+        // a database refusal's stable code (DB-12), when a module kept one, goes back with the words
+        const code = (error as { code?: unknown }).code;
+        // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
+        const addon = (error as { addon?: unknown }).addon;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, error);
-      return respond({ error: "The change could not be saved. Please try again." }, 500);
+      return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
     }
   } catch (error) {
     console.error("Platform dashboard function failed", error);
-    return respond({ error: "Unexpected server error" }, 500);
+    return respond({ error: "That didn't work, and it isn't clear whether anything was saved. Reload the page to check, then try again." }, 500);
   }
 }));

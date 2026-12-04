@@ -23,7 +23,7 @@ test("add only when the server says so; remove only on notes the server marks re
 });
 
 test("before the update is applied the card says so instead of failing", () => {
-  assert.match(card, /Staff notes appear here once the Zella Voice update with them is live/);
+  assert.match(card, /Staff notes aren't switched on yet\. They appear here once they are\./);
 });
 
 test("the database keeps notes and their audit away from the business", () => {

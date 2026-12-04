@@ -17,7 +17,7 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
 
   return (
     <>
-      <Section title="Opening hours" description="Used everywhere: when the AI receptionist books, when it says you're closed, and when follow ups are allowed to go out.">
+      <Section title="Opening hours" description="Used everywhere: when the AI receptionist books, when it says the business is closed, and when follow ups are allowed to go out.">
         <div className="wiz-hours">
           {DAYS.map(([day, label]) => {
             const h = value.hours[day];
@@ -38,7 +38,7 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
         <button type="button" className="wiz-link wiz-gap-top" onClick={copyMonday} disabled={!value.hours.mon.open || !value.hours.mon.close}>Copy Monday's hours to every open day</button>
       </Section>
 
-      <Section title={`About ${industryName ? `this ${industryName.toLowerCase()} business` : "the business"}`} description="Real facts only. The AI repeats them to callers.">
+      <Section title={`About ${industryName ? `this ${industryName.toLowerCase()} business` : "the business"}`} description="Real facts only. The AI receptionist repeats them to callers.">
         <div className="owner-form-grid">
           <Field label="Short description" full>
             <textarea value={value.about} onChange={(e) => onChange({ ...value, about: e.target.value })} placeholder="What the business does, who it serves and what makes it different." />
@@ -88,11 +88,11 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
           items={value.services}
           onChange={(items) => onChange({ ...value, services: items })}
           addLabel={`Add ${termFor(terminology, "service").toLowerCase()}`}
-          emptyText={`No ${services.toLowerCase()} added yet. The AI won't describe ones that aren't listed.`}
+          emptyText={`No ${services.toLowerCase()} added yet. The AI receptionist won't describe ones that aren't listed.`}
           fields={[
             { key: "name", label: "Name", required: true },
             { key: "price", label: "Price", placeholder: "Leave empty if the AI receptionist shouldn't quote it" },
-            { key: "duration", label: "Duration", placeholder: "e.g. 45 minutes" },
+            { key: "duration", label: "Duration", placeholder: "For example, 45 minutes" },
             { key: "description", label: "Description", full: true, multiline: true },
           ]}
         />

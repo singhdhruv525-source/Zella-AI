@@ -2,7 +2,7 @@
 // order, so an Undo still in its time can be reached from the keyboard while a dialog or sheet is open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { companionControls, trapTab } from "../src/useDialogFocus.js";
+import { companionControls, focusable, trapTab } from "../src/useDialogFocus.js";
 
 let current;   // the document the elements belong to in each test
 function el(name) { return { name, offsetParent: {}, focus() { current.activeElement = this; } }; }
@@ -51,5 +51,19 @@ test("with no toast showing the cycle is the dialog's own", () => {
   trapTab(e, box, [save, cancel], empty);
   assert.equal(e.prevented, true);
   assert.equal(empty.activeElement, save);
+  current = doc;
+});
+
+test("a control disabled by its fieldset is never a Tab candidate, in the dialog or the toast (#182 4794560472)", () => {
+  const off = { name: "off", offsetParent: {}, matches: (sel) => sel === ":disabled", focus() {} };
+  const on = { name: "on", offsetParent: {}, matches: () => false, focus() { current.activeElement = this; } };
+  const d2 = { activeElement: null, querySelectorAll: (sel) => (sel === "[data-dialog-companion]" ? [{ querySelectorAll: () => [off, on] }] : []) };
+  current = d2;
+  assert.deepEqual(companionControls(d2).map((x) => x.name), ["on"]);
+  assert.deepEqual([off, on].filter(focusable).map((x) => x.name), ["on"]);
+  // a forward Tab from the dialog box (busy: its own controls all disabled) reaches the toast
+  const e = key();
+  trapTab(e, { focus() {} }, [off].filter(focusable), d2);
+  assert.equal(d2.activeElement, on);
   current = doc;
 });

@@ -5,8 +5,8 @@
 import { useState } from "react";
 import { rpc, useLoad } from "../admin/adminOps";
 import { formatDateTime } from "../ownerFormat";
-import ActionDialog from "./ActionDialog";
 import { Card, Empty } from "./shared";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
 const MAX = 2000;
 const notSetUp = (e) => /needs the latest Zella Voice update/i.test(String(e ?? ""));
@@ -38,9 +38,9 @@ export default function NotesCard({ businessId }) {
     <Card title="Staff notes" description="Private to the Zella Voice team. The business never sees these.">
       {list.loading && !data ? <Empty>Loading notes…</Empty>
         : list.error || !Array.isArray(rows) ? (
-          notSetUp(list.error) ? <Empty>Staff notes appear here once the Zella Voice update with them is live.</Empty> : (
+          notSetUp(list.error) ? <Empty>Staff notes aren't switched on yet. They appear here once they are.</Empty> : (
             <div className="owner-form-error" role="alert">
-              {list.error || "Staff notes are unavailable."} <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
+              Staff notes didn't load. <button type="button" className="owner-secondary-button op-small" onClick={list.reload}>Try again</button>
             </div>
           ))
         : (
@@ -80,7 +80,7 @@ export default function NotesCard({ businessId }) {
           </>
         )}
       {removing && (
-        <ActionDialog title="Remove this note?" body="It disappears from this page for everyone. The audit log keeps who removed it and why."
+        <ActionConfirm title="Remove this note?" body="It disappears from this page for everyone. The audit log keeps who removed it and why."
           button="Remove note" danger reason={{ min: 3, max: 300 }}
           onRun={(reason) => rpc("zella_admin_business_note_remove", { p_note_id: removing.id, p_reason: reason })}
           onDone={() => { setRemoving(null); list.reload(); }}

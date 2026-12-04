@@ -8,28 +8,43 @@ const kit: PlatformKit = {
   obj: (v) => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {},
   requireId: () => "business", InputError,
 };
-Deno.test("live switches enforce role, reason and boolean values before writing", async () => {
+Deno.test("live switches: off works with boolean values; on is never one person's write here (R2)", async () => {
   for (const field of ["live", "ai_live"]) {
+    const key = field === "live" ? "spam_workflow_live" : "spam_ai_live";
     for (const role of [null, "admin", "zella_owner", "super_admin"]) {
-      for (const [value, reason] of [[true, "  approved  "], [true, " a "], [false, ""], ["true", "approved"], [1, "approved"], [null, "approved"]]) {
+      for (const [value, reason, wasOn] of [[true, "  approved  ", false], [true, " a ", false], [true, "approved", true], [false, "", false], [false, "stop", true], ["true", "approved", false], [1, "approved", false], [null, "approved", false]] as const) {
         const writes: unknown[] = [];
+        const before = wasOn ? [{ key, value: true }] : [];
         const admin = { from: () => ({
-          select: () => ({ in: async () => ({ data: [], error: null }) }),
+          select: () => ({ in: async () => ({ data: before, error: null }) }),
           upsert: async (rows: unknown) => { writes.push(rows); return { error: null }; },
         }) } as unknown as SupabaseClient;
         const run = platformHandlers(admin, { automation: { [field]: value }, reason }, kit, "user", role).handlers.spam_admin_automation_save;
-        const authorized = role === "zella_owner" || role === "super_admin";
-        if (typeof value !== "boolean" || (value && (!authorized || String(reason).trim().length < 3))) {
+        if (typeof value !== "boolean" || (value && !wasOn)) {
           const err = await assertRejects(run, InputError);
-          assertEquals((err as InputError).status, value === true && !authorized ? 403 : 400);
+          assertEquals((err as InputError).status, typeof value !== "boolean" ? 400 : 409);
           assertEquals(writes, []);
         } else {
-          assertEquals(await run(), { before: {}, after: { [field === "live" ? "spam_workflow_live" : "spam_ai_live"]: value }, reason: String(reason).trim() || null });
-          assertEquals(writes.length, 1);
+          // a switch already in the state asked for is not written (the database guard refuses any write of true)
+          const same = value === true && wasOn;
+          assertEquals(await run(), { before: wasOn ? { [key]: true } : {}, after: same ? {} : { [key]: value }, reason: String(reason).trim() || null });
+          assertEquals(writes.length, same ? 0 : 1);
         }
       }
     }
   }
+});
+Deno.test("switching one spam switch off while the other stays on writes only the one that changes", async () => {
+  const writes: unknown[] = [];
+  const admin = { from: () => ({
+    select: () => ({ in: async () => ({ data: [{ key: "spam_workflow_live", value: true }, { key: "spam_ai_live", value: true }], error: null }) }),
+    upsert: async (rows: unknown) => { writes.push(rows); return { error: null }; },
+  }) } as unknown as SupabaseClient;
+  const run = platformHandlers(admin, { automation: { live: true, ai_live: false }, reason: "AI off" }, kit, "user", "admin").handlers.spam_admin_automation_save;
+  const r = await run() as { after: Record<string, unknown> };
+  assertEquals(r.after, { spam_ai_live: false });
+  assertEquals(writes.length, 1);
+  assertEquals((writes[0] as { key: string }[]).map((w) => w.key), ["spam_ai_live"]);
 });
 Deno.test("applying a CRM preset requires an inserted count and preserves RPC errors", async () => {
   for (const count of [0, 2, -1]) {

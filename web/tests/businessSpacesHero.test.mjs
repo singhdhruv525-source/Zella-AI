@@ -10,10 +10,12 @@ const fn = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-bu
 test("the hero shows the industry's picture in its colors, and the live light when live", () => {
   const d = src("BusinessDetails.jsx");
   assert.match(d, /<IndustryArt identity=\{identityOf\(\{ identity: data\.industryIdentity \}\)\}/);
-  assert.match(d, /state\.key === "live" && !state\.cancelling \? <LiveLight live label=\{state\.label\} \/>/);
-  // the vitals tiles and the Manage menu stay as they are
+  // the live light only for an honest Live (statusOf: every check done and the AI receptionist answering)
+  assert.match(d, /status\?\.tone === "live" \? <LiveLight (key="status" )?live label=\{status\.label\} \/>/);
+  // the vitals tiles and the Manage menu stay as they are (Manage now in the top tabs header band, owner decision MA6)
   assert.match(d, /vitalTiles\(/);
-  assert.match(d, /<ManageMenu items=\{manageItems\}/);
+  assert.match(d, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
+  assert.match(src("ui/TopTabs.jsx"), /<ManageMenu items=\{menuItems\}/);
 });
 
 test("the wizard previews the business in its industry's colors", () => {

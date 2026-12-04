@@ -61,8 +61,8 @@ test("checksOf: the go live rows from a business_detail answer, the same way the
   assert.deepEqual(c.rows.map((r) => [r.key, r.ok]), [["owner", true], ["phone", false]]);
   // a role that may not see the checklist, or an older server: no rows, and live from the business's own status
   const none = checksOf({ business: { onboarding_status: "active" }, activation: { available: true, notAllowed: true } });
-  assert.deepEqual(none, { rows: null, live: true, state: null, setupDone: true });
-  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false, state: null, setupDone: true });
+  assert.deepEqual(none, { rows: null, live: true, state: null, setupDone: true, marked: true, cancelAt: null });
+  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false, state: null, setupDone: true, marked: false, cancelAt: null });
 });
 
 test("the next step follows the journey's order, so the bar and the card always agree", () => {
@@ -128,4 +128,45 @@ test("setup from the next step: 'Edit setup' once setup is done", () => {
 
 test("plain words when nothing was checked", () => {
   assert.equal(nextStepOf(null, false).note, "Checks aren't available for this business right now");
+});
+
+// Design review (1 Dec 2026): Live is honest
+test("a business marked live with open checks is 'Marked live', never Live done, and Next stays on the open step", () => {
+  const rows = ALL_OK.map((r) => (r.key === "owner" ? row("owner", false, "Invite the owner", "Owner") : r));
+  const j = journeyOf(rows, true);
+  assert.equal(j.find((s) => s.key === "live").state, "marked");
+  assert.equal(j.find((s) => s.key === "owner").state, "now");
+  // all checks done and live: Live is done
+  assert.equal(journeyOf(ALL_OK, true).find((s) => s.key === "live").state, "done");
+  // some checks unseen and live: marked, not done
+  assert.equal(journeyOf(ALL_OK.filter((r) => r.key !== "owner" && r.key !== "identity"), true).find((s) => s.key === "live").state, "marked");
+});
+
+test("statusOf: coral Live only when every check is done and the AI receptionist answers", async () => {
+  const { statusOf } = await import("../src/business/journey.js");
+  const rows = ALL_OK.map((r) => (r.key === "phone" ? row("phone", false) : r));
+  const live = (x) => ({ rows: ALL_OK, live: true, state: null, cancelAt: null, marked: true, ...x });
+  assert.deepEqual(statusOf(live({}), "active"), { label: "Live", tone: "live" });
+  // open checks: how many, never "setup unfinished" (the setup wizard can be done while checks are open)
+  assert.deepEqual(statusOf(live({ rows }), "active"), { label: "Live, 1 check open", tone: "warning" });
+  assert.deepEqual(statusOf(live({}), "disabled"), { label: "Live, AI receptionist off", tone: "warning" });
+  // checks this role can't see are not open checks (review I2)
+  const ladderOnly = ["steps", "hours", "records", "capabilities", "owner", "phone", "voice", "receptionist"].map((k) => row(k, true));
+  assert.deepEqual(statusOf(live({ rows: ladderOnly }), "active"), { label: "Live, some checks not shown", tone: "neutral" });
+  assert.deepEqual(statusOf(live({ rows: null }), "active"), { label: "Marked live, checks not shown", tone: "neutral" });
+  assert.deepEqual(statusOf(live({ state: "suspended", live: false }), "active"), { label: "Suspended", tone: "danger" });
+  assert.equal(statusOf(live({ live: false, marked: false }), "active"), null, "not marked live: the stage word stays");
+});
+
+test("statusOf: marked live but not answering is never a green Live (review I3)", async () => {
+  const { statusOf } = await import("../src/business/journey.js");
+  const ladder = ["steps", "hours", "records", "capabilities", "owner", "phone", "voice"].map((k) => row(k, true)).concat(row("receptionist", false, "AI receptionist paused", "AI receptionist"));
+  assert.deepEqual(statusOf({ rows: ladder, live: false, state: null, cancelAt: null, marked: true }, "paused"), { label: "Marked live, not answering", tone: "warning" });
+});
+
+test("statusOf: a business set to cancel keeps its date and never shows the coral Live (review I1)", async () => {
+  const { statusOf, checksOf } = await import("../src/business/journey.js");
+  const c = checksOf({ business: { onboarding_status: "active", cancel_at: "2026-12-31T12:00:00Z" }, readiness: { available: true, report: { checks: ALL_OK } }, activation: { available: true, notAllowed: false, report: { live: true, checks: [] } } });
+  assert.equal(c.cancelAt, "2026-12-31T12:00:00Z");
+  assert.deepEqual(statusOf(c, "active"), { label: "Live, cancels Dec 31", tone: "warning" });
 });

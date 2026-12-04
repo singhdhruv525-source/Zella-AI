@@ -33,12 +33,15 @@ const stepStates = (rows) => new Map(JOURNEY.filter((s) => s.key !== "live").map
 }));
 
 // rows: goLiveRows(...).rows or null; live: the server's live flag (false for a suspended or canceled business,
-// checksOf). Each step: "done", "now" (the step of the next step's check), "todo" or "unknown".
+// checksOf). Each step: "done", "now" (the step of the next step's check), "todo", "unknown" or, for Live,
+// "marked" (the server marks it live while checks are open or unseen).
 export function journeyOf(rows, live) {
   const states = stepStates(rows);
-  states.set("live", live === true ? "done" : "todo");
   const open = firstOpen(rows);
   const anyUnknown = [...states.values()].includes("unknown");
+  // the server marks a business live from its setup status alone: Live is done only once every check is done too,
+  // otherwise "marked" (Marked live), so the bar never shows Live done ahead of open steps (design review, UX-1)
+  states.set("live", live !== true ? "todo" : open || anyUnknown ? "marked" : "done");
   const nowKey = open ? stepOf(open.key) : !anyUnknown && live !== true ? "live" : null;
   return JOURNEY.map(({ key, label }) => ({ key, label, state: key === nowKey ? "now" : states.get(key) }));
 }
@@ -81,6 +84,32 @@ export function checksOf(data) {
   const ladder = data?.readiness?.available ? data.readiness.report : null;
   const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
   const g = goLiveRows(ladder, list);
-  const live = (g ? g.live : b.onboarding_status === "active") && !state;
-  return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status) };
+  const marked = b.onboarding_status === "active" && !state;   // the server's own word: marked live
+  const live = (g ? g.live : marked) && !state;
+  return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
+}
+
+// One honest status for a business marked live (design review and screen 1 review, 1 Dec 2026): the coral Live only
+// when every check is done and the AI receptionist answers. Open checks are counted ("Live, 2 checks open"); checks
+// this role can't see are said as not shown, never as open (UX-1); a business marked live that the checks say isn't
+// answering is "Marked live, not answering"; one set to cancel keeps its date and is never the coral Live. Not marked
+// live: null (the page shows its stage). checks: checksOf(data); receptionist: the AI receptionist's status.
+export function statusOf(checks, receptionist) {
+  if (checks?.state === "cancelled") return { label: "Canceled", tone: "neutral" };
+  if (checks?.state === "suspended") return { label: "Suspended", tone: "danger" };
+  const rows = rowsOf(checks?.rows);
+  let s;
+  if (checks?.live === true) {
+    const open = rows.filter((r) => !r.ok).length;
+    if (!rows.length) s = { label: "Marked live, checks not shown", tone: "neutral" };
+    else if (open) s = { label: `Live, ${open} ${open === 1 ? "check" : "checks"} open`, tone: "warning" };
+    else if ([...stepStates(rows).values()].includes("unknown")) s = { label: "Live, some checks not shown", tone: "neutral" };
+    else if (receptionist !== "active") s = { label: "Live, AI receptionist off", tone: "warning" };
+    else s = { label: "Live", tone: "live" };
+  } else if (checks?.marked) {
+    s = rows.length ? { label: "Marked live, not answering", tone: "warning" } : { label: "Marked live, checks not shown", tone: "neutral" };
+  } else return null;
+  if (!checks.cancelAt) return s;
+  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return { label: `${s.label}, cancels ${day}`, tone: "warning" };
 }

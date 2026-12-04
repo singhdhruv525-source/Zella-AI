@@ -16,7 +16,7 @@ export function ownerTile(data) {
 
 export function planTile(data) {
   const p = data?.plan;
-  if (!p) return { label: "Plan", value: "Not sent", note: "" };
+  if (!p) return { label: "Plan", value: "Not available", note: "" };
   if (!p.available) return { label: "Plan", value: "Not available", note: "Couldn't be read" };
   if (!p.plan) return { label: "Plan", value: "No plan", note: "Set it on Billing", tone: "warning" };
   return { label: "Plan", value: words(p.plan.tier), note: `${words(p.plan.billing_interval)}, version ${p.plan.version}` };
@@ -24,7 +24,7 @@ export function planTile(data) {
 
 export function numberTile(data) {
   const n = data?.numbers;
-  if (!n) return { label: "Phone number", value: "Not sent", note: "" };
+  if (!n) return { label: "Phone number", value: "Not available", note: "" };
   if (!n.available) return { label: "Phone number", value: "Not available", note: "Couldn't be read" };
   const rows = Array.isArray(n.rows) ? n.rows : [];
   if (!rows.length) return { label: "Phone number", value: "None yet", note: "Assign one on Phone & integrations", tone: "warning" };
@@ -34,8 +34,8 @@ export function numberTile(data) {
 export function callsTile(data) {
   const c = data?.callCount;
   return typeof c === "number"
-    ? { label: "Calls recorded", value: c.toLocaleString("en-US"), note: c ? "All time" : "No calls yet" }
-    : { label: "Calls recorded", value: "Not available", note: "" };
+    ? { label: "Calls", value: c.toLocaleString("en-US"), note: c ? "All time" : "No calls yet" }
+    : { label: "Calls", value: "Not available", note: "" };
 }
 
 // go live progress from the same two server reports as the Go live readiness panel

@@ -39,3 +39,17 @@ export function contrastRatio(a, b) {
 
 // The ratio as shown, to 2 places and cut rather than rounded up, so a failing ratio never reads as 4.50
 export const contrastLabel = (ratio) => (Math.floor(ratio * 100) / 100).toFixed(2);
+
+// A failed save of an industry's colors, in words, from the database's error code (sql/zella_industry_identity.sql and
+// zella_admin_require). Anything else gets one plain line, never the server's own text (UX-10, SEC-14).
+const SAVE_ERRORS = Object.freeze({
+  CONTRAST_TOO_LOW: "The colors weren't saved. The text color is too light on this background to read. Choose a darker text color or a lighter background.",
+  INVALID_IDENTITY: "The colors weren't saved. A color or the picture isn't valid. Check them and try again.",
+  NOT_ALLOWED: "The colors weren't saved. Only Zella Voice admins who can configure the platform can change an industry's colors.",
+  NOT_FOUND: "The colors weren't saved. This industry no longer exists. Reload the page.",
+});
+export function identitySaveError(error) {
+  const code = String(error?.message ?? "").split(":")[0].trim();
+  if (Object.hasOwn(SAVE_ERRORS, code)) return SAVE_ERRORS[code];
+  return "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.";
+}

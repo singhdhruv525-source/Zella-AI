@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Icon as UIIcon } from "../BusinessUI";
+import TopTabs, { PillNav } from "../ui/TopTabs";
 import "./settings.css";
 
 // The Settings workspace shared by the admin dashboard and the business app.
@@ -7,6 +8,10 @@ import "./settings.css";
 // need a registry entry. Address: <base>/<category>/<subsetting>.
 //
 // registry: [{ key, label, icon, items: [{ key, label, keywords?, render(ctx) }] }]
+//
+// layout "tabs" (the admin's Settings, owner decision MA6, the top tabs mock-up): the categories as one row of tabs, the
+// open category's pages as a second row, the search in the header band, and the page at the full width. Without it (the
+// business app) the tree stays on the left.
 
 // "read-only" and "read only" find the same pages: hyphens count as spaces on both sides
 const plain = (s) => s.toLowerCase().replace(/-/g, " ").replace(/\s+/g, " ");
@@ -15,7 +20,7 @@ function matches(text, words) {
   return words.every((w) => hay.includes(plain(w)));
 }
 
-export default function SettingsWorkspace({ title = "Settings", description, registry, category, item, base, go, Icon, context }) {
+export default function SettingsWorkspace({ title = "Settings", description, registry, category, item, base, go, Icon, context, layout = "tree" }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(() => new Set(category ? [category] : []));
 
@@ -40,6 +45,57 @@ export default function SettingsWorkspace({ title = "Settings", description, reg
   });
   const isOpen = (key) => open.has(key) || key === cat.key;
 
+  const searchBox = (
+    <label className="zs-search">
+      <Icon name="search" />
+      <input type="search" value={query} placeholder="Search settings" aria-label="Search settings"
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && results?.[0]) pick(results[0].c, results[0].i); if (e.key === "Escape") setQuery(""); }} />
+    </label>
+  );
+  const resultList = results && (
+    <ul className="zs-results" aria-label="Search results">
+      {!results.length && <li className="zs-empty">No settings match "{query.trim()}".</li>}
+      {results.map(({ c, i }) => (
+        <li key={`${c.key}/${i.key}`}>
+          <button type="button" onClick={() => pick(c, i)}>
+            <strong>{i.label}</strong><small>{c.label}</small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+  const page = (
+    <>
+      {wrongAddress && <div className="zs-banner warn" role="status">That settings page doesn't exist, so here is {sub.label}.</div>}
+      <div key={`${cat.key}/${sub.key}`} className="zs-page">
+        <h2 className="zs-title">{sub.label}</h2>
+        {sub.description && <p className="zs-desc">{sub.description}</p>}
+        {sub.render(context)}
+      </div>
+    </>
+  );
+
+  if (layout === "tabs") {
+    return (
+      <section className="zs zs-tabs">
+        <TopTabs tint="calm" label={title} mark={<Icon name={cat.icon} />} eyebrow={description} title={title}
+          actions={[{ key: "search", node: searchBox }]}
+          tabs={{
+            label: `${title} categories`, idPrefix: "zs-cat", current: cat.key, controls: () => "zs-cat-panel",
+            onSelect: (key) => { const c = registry.find((x) => x.key === key); if (c) pick(c, c.items[0]); },
+            groups: [{ key: "all", label: "", tabs: registry.map((c) => ({ key: c.key, label: c.label })) }],
+          }}
+          below={cat.items.length > 1 && (
+            <PillNav label={`${cat.label} pages`} className="zt-sub" current={sub.key} onGo={(key) => pick(cat, cat.items.find((i) => i.key === key))}
+              items={cat.items.map((i) => ({ key: i.key, label: i.label, href: href(cat, i) }))} />
+          )} />
+        {resultList && <div className="zs-results-box">{resultList}</div>}
+        <div className="zs-body" id="zs-cat-panel" role="tabpanel" aria-labelledby={`zs-cat-tab-${cat.key}`}>{page}</div>
+      </section>
+    );
+  }
+
   return (
     <section className="zs">
       <header className="zs-head">
@@ -51,12 +107,7 @@ export default function SettingsWorkspace({ title = "Settings", description, reg
 
       <div className="zs-layout">
         <nav className="zs-nav" aria-label="Settings">
-          <label className="zs-search">
-            <Icon name="search" />
-            <input type="search" value={query} placeholder="Search settings" aria-label="Search settings"
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && results?.[0]) pick(results[0].c, results[0].i); if (e.key === "Escape") setQuery(""); }} />
-          </label>
+          {searchBox}
 
           {/* Small screens: one menu instead of the tree. */}
           <select className="zs-mobile" aria-label="Choose a setting" value={`${cat.key}/${sub.key}`}
@@ -69,16 +120,7 @@ export default function SettingsWorkspace({ title = "Settings", description, reg
           </select>
 
           {results ? (
-            <ul className="zs-results" aria-label="Search results">
-              {!results.length && <li className="zs-empty">No settings match "{query.trim()}".</li>}
-              {results.map(({ c, i }) => (
-                <li key={`${c.key}/${i.key}`}>
-                  <button type="button" onClick={() => pick(c, i)}>
-                    <strong>{i.label}</strong><small>{c.label}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            resultList
           ) : (
             <ul className="zs-tree">
               {registry.map((c) => (
@@ -115,12 +157,7 @@ export default function SettingsWorkspace({ title = "Settings", description, reg
             <span>/</span>
             <strong>{sub.label}</strong>
           </div>
-          {wrongAddress && <div className="zs-banner warn" role="status">That settings page doesn't exist, so here is {sub.label}.</div>}
-          <div key={`${cat.key}/${sub.key}`} className="zs-page">
-            <h2 className="zs-title">{sub.label}</h2>
-            {sub.description && <p className="zs-desc">{sub.description}</p>}
-            {sub.render(context)}
-          </div>
+          {page}
         </div>
       </div>
     </section>

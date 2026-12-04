@@ -106,7 +106,7 @@ export async function finishSetupWith(d: FinishDeps) {
     if (!(await d.claim(inv!.id))) throw new FinishError("Setup is already being finished in another window. Reload the page to see the result.", 409);
     let sent: { userId: string; existingAccount?: boolean } | { error: string };
     try { sent = await d.sendInvite(inv!.email, inv!.owner_name); }
-    catch (e) { console.error("Owner invitation failed", e); sent = { error: "The invitation could not be sent. Please try again." }; }
+    catch (e) { console.error("Owner invitation failed", e); sent = { error: "Try again in a moment." }; }
     if ("error" in sent) {
       await d.release(inv!.id, sent.error);
       return { completed: false, invitationStatus: "failed", invitationError: sent.error };
@@ -115,7 +115,7 @@ export async function finishSetupWith(d: FinishDeps) {
     if (bookkeeping === "closed") {
       // cancelled while the email was going out: the cancel wins, nothing is activated or linked
       return { completed: false, invitationStatus: "closed",
-        invitationError: "The owner invitation was cancelled or accepted while it was being sent. Check the invitation before sending another." };
+        invitationError: "It was canceled or accepted while it was being sent. Check the invitation before sending another." };
     }
     if (bookkeeping) warning = "The invitation was sent, but the owner could not be linked to the business. Check the invitation record.";
     invitationStatus = "sent";

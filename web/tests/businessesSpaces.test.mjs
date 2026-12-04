@@ -35,7 +35,7 @@ test("the page: one primary action, the summary, Needs you chips, industry chips
   assert.match(p, /<IndustryFilterChips/);
   assert.doesNotMatch(p, /<Metric /, "the four number cards are gone");
   assert.doesNotMatch(p, /label="Industry"/, "the industry select is replaced by the chips");
-  for (const keep of ['label="Stage"', 'label="Plan"', 'label="Sort"', "Has a problem", "footerText("]) assert.ok(p.includes(keep), keep);
+  for (const keep of ['label="Stage"', 'label="Plan"', 'label="Sort"', "With a problem", "footerText("]) assert.ok(p.includes(keep), keep);
 });
 
 test("rows carry the industry badge and, for a live business, the live light", () => {

@@ -1,0 +1,24 @@
+-- Rollback of sql/zella_offer_payment_confirm.sql: puts production's zella_offer_on_payment back exactly as archived
+-- (any succeeded payment of a business again confirms every pending claim). Refuses (ROLLBACK_DRIFT) if the function is
+-- neither that file's version nor production's, and changes nothing then. Claims, payments and events are never touched
+-- (DB-4). Safe to run twice.
+begin;
+
+do $$
+declare d text; v_md5 text := md5(pg_get_functiondef('public.zella_offer_on_payment()'::regprocedure));
+begin
+  if v_md5 = '931a3274cc7cd69ab1e532eb4fa878a8' then
+    delete from public.zella_function_archive where migration = 'zella_offer_payment_confirm';
+    return;
+  end if;
+  if v_md5 <> '66d121c466e1307e0cc157d3df68f919' then
+    raise exception 'ROLLBACK_DRIFT: zella_offer_on_payment is not the version zella_offer_payment_confirm.sql made';
+  end if;
+  select definition into d from public.zella_function_archive
+   where migration = 'zella_offer_payment_confirm' and signature = 'public.zella_offer_on_payment()' and definition_md5 = '931a3274cc7cd69ab1e532eb4fa878a8';
+  if d is null then raise exception 'ROLLBACK_DRIFT: the archived zella_offer_on_payment is missing'; end if;
+  execute d;
+  delete from public.zella_function_archive where migration = 'zella_offer_payment_confirm';
+end $$;
+
+commit;
