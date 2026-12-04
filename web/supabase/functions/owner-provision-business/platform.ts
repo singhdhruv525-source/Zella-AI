@@ -827,23 +827,26 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       if (typeof input[field] !== "boolean") throw new InputError(`${field} must be true or false`);
       next[key] = input[field];
     }
-    // Switching one ON sends real alerts or data to an outside service for every business: only a Zella Voice owner or
-    // super admin may, with a reason that goes into the audit log. Switching off stays open to platform.configure.
-    const turningOn = next.spam_workflow_live === true || next.spam_ai_live === true;
+    // Switching one ON sends real alerts or data to an outside service for every business. Owner decision R2: that
+    // needs two people, so it is asked for and approved from Live switches (safety.ts, sql/zella_live_switches.sql,
+    // whose guard refuses this write too). Switching off stays open to platform.configure, with an optional reason.
+    const turningOn = (next.spam_workflow_live === true && before.spam_workflow_live !== true) || (next.spam_ai_live === true && before.spam_ai_live !== true);
     const reason = text(fields.reason, 300);
-    if (turningOn) {
-      if (!["zella_owner", "super_admin"].includes(kitRole ?? "")) throw new InputError("Only a Zella Voice owner or super admin can switch this on", 403);
-      if (reason.length < 3) throw new InputError("Give a reason (kept in the audit log)");
-    }
+    if (turningOn) throw new InputError("Turning this on needs two people. Ask for it in Settings > Live switches, and an owner or an approving admin approves it.", 409);
     if ("ai_monthly_limit" in input) {
       const n = Math.round(Number(input.ai_monthly_limit));
       if (!Number.isFinite(n) || n < 0 || n > 10000) throw new InputError("AI reviews per business per month must be between 0 and 10000");
       next.spam_ai_monthly_limit = n;
     }
     if (!Object.keys(next).length) throw new InputError("Nothing to change");
-    const now = new Date().toISOString();
-    const { error: upError } = await admin.from("platform_settings").upsert(Object.entries(next).map(([key, value]) => ({ key, value, updated_at: now })), { onConflict: "key" });
-    if (upError) throw upError;
+    // A switch already in the state asked for is not written: the database guard refuses any write of true to a live
+    // switch, even one that is on already, and that would undo the rest of this save too.
+    for (const key of ["spam_workflow_live", "spam_ai_live"]) if (key in next && next[key] === before[key]) delete next[key];
+    if (Object.keys(next).length) {
+      const now = new Date().toISOString();
+      const { error: upError } = await admin.from("platform_settings").upsert(Object.entries(next).map(([key, value]) => ({ key, value, updated_at: now })), { onConflict: "key" });
+      if (upError) throw upError;
+    }
     return { before, after: next, reason: reason || null };
   };
 

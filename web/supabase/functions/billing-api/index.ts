@@ -6,6 +6,8 @@
 //                                                                    the pack is added when Stripe confirms the payment)
 //   POST { action: "refund_options", business_id }  /  { action: "refund_request", business_id, kind, payment_id, idempotency_key }
 //                                                                    eligibility decided by the database (REQ-BIL-45)
+//   POST { action: "next_bill_preview", business_id }   -> Stripe's preview of the next bill, for billing admins and the
+//                                                                    owner or the partner (no money moves; never while payments are off)
 // Each request first runs the owner's database function with the owner's own sign in (active owner of THAT business,
 // a code verified session); only then does the server key send the commands that function queued, so the owner gets
 // the Checkout link at once. The return from Stripe is never trusted: it only triggers the same event processing the
@@ -16,6 +18,7 @@ import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { applyEvents, rpcClient, sendOutboxNow } from "../_shared/billingWorker.ts";
 import { keyIsLive, stripeClient } from "../_shared/stripe.ts";
+import { refreshNextBill } from "../_shared/billingPreview.ts";
 
 const WORDS: Record<string, string> = {
   NOT_SIGNED_IN: "Please sign in again.",
@@ -99,6 +102,9 @@ export async function handle(req: Request): Promise<Response> {
       const next = await rpc("zella_billing_pack_next_command", { p_purchase_id: bought.purchase_id }) as string | null;
       if (next) await sendOutboxNow(rpc, stripe, next);
       return reply({ purchase_id: bought.purchase_id, status: bought.status });
+    }
+    if (body.action === "next_bill_preview") {
+      return reply(await refreshNextBill((fn, args) => asOwner(url, anon, jwt, fn, args), rpc, stripe, business));
     }
     if (body.action === "refund_options") return reply(await asOwner(url, anon, jwt, "zella_owner_refund_options", { p_business_id: business }));
     if (body.action === "refund_request") {

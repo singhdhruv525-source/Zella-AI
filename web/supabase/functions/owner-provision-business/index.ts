@@ -12,6 +12,7 @@ import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandl
 import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
+import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessChange, businessDetail, detailHandlers, lifecycleOf,
@@ -1250,7 +1251,7 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -1398,7 +1399,7 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     action: r.reactivated ? "admin.reactivated" : "admin.added",
     entity_type: "platform_admin",
     entity_id: r.targetUserId,
-    new_data: { email: r.email, role: r.role, invitation_sent: r.invited },
+    new_data: { email: r.email, role: r.role, invitation_sent: r.invited, can_approve: r.canApprove || undefined, reason: r.reason ?? undefined },
   }),
   admin_sessions_end: (_fields, r) => ({
     action: "admin.sessions_ended",
@@ -1411,7 +1412,7 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     entity_type: "platform_admin",
     entity_id: r.targetUserId,
     old_data: r.before,
-    new_data: { ...r.after, sessions_ended: r.sessionsEnded },
+    new_data: { ...r.after, sessions_ended: r.sessionsEnded, reason: r.reason ?? undefined },
   }),
   ticket_create: (_fields, r) => ({
     action: "ticket.created",
@@ -2167,10 +2168,16 @@ async function findUserByEmail(admin: SupabaseClient, email: string) {
 }
 
 async function adminsList(admin: SupabaseClient, userId: string) {
-  const { data, error } = await admin
+  // can_approve (an approving admin, R1) arrives with sql/zella_admin_access_safety.sql; before it, the list reads without it
+  let { data, error } = await admin
     .from("platform_admins")
-    .select("user_id, role, is_active, created_by, created_at")
+    .select("user_id, role, is_active, can_approve, created_by, created_at")
     .order("created_at", { ascending: true });
+  if (error && /can_approve/.test(error.message ?? "")) {
+    const older = await admin.from("platform_admins").select("user_id, role, is_active, created_by, created_at").order("created_at", { ascending: true });
+    data = (older.data ?? []).map((r) => ({ ...r, can_approve: false }));
+    error = older.error;
+  }
   if (error) throw error;
 
   const rows = data ?? [];
@@ -2201,7 +2208,13 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
 
   const email = text(fields.email, 254).toLowerCase();
   if (!EMAIL_RE.test(email)) throw new InputError("Enter a valid email address");
-  const role = oneOf(fields.role, ADMIN_ROLES, "super_admin");
+  // C2: a new admin starts read only. Super admin needs a typed reason (recorded in the audit); the owner role is never
+  // given by an invitation: invite them, then ask for it, and a second person approves (R1, safety.ts).
+  const role = oneOf(fields.role, ADMIN_ROLES, "read_only_admin");
+  if (role === "zella_owner") throw new InputError(ACCESS_REFUSALS.SECOND_PERSON_REQUIRED[0], 409);
+  const reason = text(fields.reason, 300);
+  if (role === "super_admin" && reason.length < 3) throw new InputError(ACCESS_REFUSALS.REASON_REQUIRED[0]);
+  const canApprove = fields.canApprove === true;
 
   // Without the app's public address the email would point at the wrong place
   // (Supabase falls back to its Site URL, often localhost) and be useless.
@@ -2244,7 +2257,7 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
 
   const { data: existing, error: existingError } = await admin
     .from("platform_admins")
-    .select("user_id, is_active")
+    .select("user_id, role, is_active")
     .eq("user_id", target.id)
     .maybeSingle();
   if (existingError) throw existingError;
@@ -2255,17 +2268,37 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
     throw new InputError("This person is already a platform admin", 409);
   }
 
-  const { error } = existing
-    ? await admin.from("platform_admins").update({ is_active: true, role }).eq("user_id", target.id)
-    : await admin.from("platform_admins").insert({
-      user_id: target.id,
-      role,
-      is_active: true,
-      created_by: userId,
-    });
-  if (error) throw error;
+  // the database decides and writes (sql/zella_admin_access_safety.sql): owner only, read only by default, a reason for
+  // Super admin, never the owner role
+  const saved = await accessSet(admin, { p_actor: userId, p_target: target.id, p_role: role, p_active: true, p_reason: reason || null,
+    p_can_approve: canApprove, p_expect_role: existing ? existing.role : null, p_expect_active: existing ? existing.is_active : null });
 
-  return { targetUserId: target.id, email, role, invited, reactivated: Boolean(existing) };
+  return { targetUserId: target.id, email, role, invited, reactivated: Boolean(existing), canApprove, reason: saved.reason ?? null };
+}
+
+// What the database says when it refuses an admin access change (sql/zella_admin_access_safety.sql), in words.
+export const ACCESS_REFUSALS: Record<string, [string, number]> = {
+  SECOND_PERSON_REQUIRED: ["Making someone a Zella Voice owner needs a second person. Add them with another role, then use Ask to make owner.", 409],
+  REASON_REQUIRED: ["Give a reason for Super admin. It goes in the audit log and is reviewed every quarter.", 400],
+  STALE: ["Their access was changed by someone else just now. Reload and try again.", 409],
+  LAST_OWNER: ["Zella Voice must keep at least one active owner", 409],
+  OWN_ACCESS: ["You can't change your own access. Ask another Zella Voice owner.", 409],
+  OWNER_REQUIRED: ["Only a Zella Voice owner can change admin access.", 403],
+  INVALID_ADMIN_ROLE: ["Choose one of the listed roles.", 400],
+  NOT_FOUND: ["Admin not found", 404],
+};
+
+async function accessSet(admin: SupabaseClient, args: Json): Promise<Json> {
+  const { data, error } = await admin.rpc("zella_admin_access_set", args);
+  if (error) {
+    const message = String(error.message ?? "");
+    const code = Object.keys(ACCESS_REFUSALS).find((c) => new RegExp(`(^|\\W)${c}(\\W|$)`).test(message));
+    if (code) throw new InputError(ACCESS_REFUSALS[code][0], ACCESS_REFUSALS[code][1]);
+    // fails closed until sql/zella_admin_access_safety.sql is applied (docs/admin/DEPLOY_ORDER.md)
+    if (error.code === "PGRST202") throw new InputError("Admin access changes need a database update that isn't applied yet. Nothing was changed.", 503);
+    throw error;
+  }
+  return (data ?? {}) as Json;
 }
 
 async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) {
@@ -2278,11 +2311,13 @@ async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) 
 
   const { data: current, error: currentError } = await admin
     .from("platform_admins")
-    .select("role, is_active")
+    .select("role, is_active, can_approve")
     .eq("user_id", targetId)
     .maybeSingle();
   if (currentError) throw currentError;
   if (!current) throw new InputError("Admin not found", 404);
+  const reason = text(fields.reason, 300);
+  const canApprove = typeof fields.canApprove === "boolean" ? fields.canApprove : null;
 
   const role = fields.role === undefined ? current.role : oneOf(fields.role, ADMIN_ROLES, current.role);
   const isActive = typeof fields.isActive === "boolean" ? fields.isActive : current.is_active;
@@ -2302,25 +2337,21 @@ async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) 
 
   // Only from the state read above: if another owner changed this admin meanwhile, nothing is saved, so the sessions
   // below are ended for the change that actually committed, never for one that didn't.
-  const { data: saved, error } = await admin
-    .from("platform_admins")
-    .update({ role, is_active: isActive })
-    .eq("user_id", targetId)
-    .eq("role", current.role)
-    .eq("is_active", current.is_active)
-    .select("user_id");
-  // the database refuses too (sql/zella_admin_sessions.sql), also when two owners remove each other at once
-  if (error && /LAST_OWNER/.test(error.message ?? "")) throw new InputError("Zella Voice must keep at least one active owner", 409);
-  if (error) throw error;
-  if (!saved?.length) throw new InputError("Their access was changed by someone else just now. Reload and try again.", 409);
+  // The database writes it (sql/zella_admin_access_safety.sql): owner only, a reason for Super admin, never the owner
+  // role (that is a request a second person approves), and STALE if another owner changed this admin meanwhile, so the
+  // sessions below are ended for the change that actually committed, never for one that didn't. The last owner rule is
+  // the database's too (sql/zella_admin_sessions.sql), also when two owners remove each other at once.
+  const saved = await accessSet(admin, { p_actor: userId, p_target: targetId, p_role: role, p_active: isActive, p_reason: reason || null,
+    p_can_approve: canApprove, p_expect_role: current.role, p_expect_active: current.is_active });
 
   // ACC-18: a removed admin, or one given another role, is signed out on every device.
   const sessions = await endSessionsAfterChange(admin, targetId, current, { role, is_active: isActive });
 
   return {
     targetUserId: targetId,
-    before: { role: current.role, is_active: current.is_active },
-    after: { role, is_active: isActive },
+    before: { role: current.role, is_active: current.is_active, can_approve: current.can_approve ?? false },
+    after: { role, is_active: isActive, can_approve: Boolean((saved.after as Json | undefined)?.can_approve) },
+    reason: saved.reason ?? null,
     ...sessions,
   };
 }
@@ -3288,14 +3319,9 @@ const EDITABLE_SETTINGS: Record<string, { label: string; check: (v: unknown) => 
   retention_days: { label: "Days a cancelled business's records are kept", check: (v) => intIn(v, 30, 3650) },
   payment_grace_days: { label: "Grace days after a failed payment", check: (v) => intIn(v, 0, 60) },
   payment_suspend_after_days: { label: "Days past due before a workspace is paused", check: (v) => intIn(v, 0, 120) },
-  voice_llm_provider: { label: "AI model provider for the phone assistant", check: (v) => {
-    const t = text(v, 20).toLowerCase();
-    if (!["anthropic", "openai", "google"].includes(t)) throw new InputError("Choose anthropic, openai or google");
-    return t;
-  } },
-  voice_llm_model: { label: "AI model for the phone assistant", check: modelName },
-  call_intel_model: { label: "AI model for call summaries and suggestions", check: modelName },
-  knowledge_ai_model: { label: "AI model for drafting knowledge answers", check: modelName },
+  // The AI model settings (voice_llm_provider, voice_llm_model, call_intel_model, knowledge_ai_model) are left out
+  // too (owner decision E4): they change only from an owner kept list, after a passing evaluation and an owner's
+  // approval (safety.ts ai_model_request, sql/zella_ai_model_gate.sql).
   invitation_reminder_hours: { label: "Hours after an invitation that reminders are sent", check: (v) => intList(v, 1, 336, 5, "up") },
   setup_incomplete_after_days: { label: "Days before an unfinished setup is flagged", check: (v) => intIn(v, 1, 60) },
   trial_notice_days: { label: "Days before a trial ends that the owner is told", check: (v) => intList(v, 1, 60, 5, "down") },
@@ -3325,12 +3351,6 @@ function fraction(v: unknown) {
   return Math.round(n * 1000) / 1000;
 }
 
-// A model id as the provider writes it, e.g. claude-haiku-5-5. Checked by the provider on first use.
-function modelName(v: unknown) {
-  const t = text(v, 80);
-  if (!/^[A-Za-z0-9][A-Za-z0-9.\-:_/]{2,79}$/.test(t)) throw new InputError("Enter the model id exactly as the provider lists it");
-  return t;
-}
 
 function intIn(v: unknown, min: number, max: number) {
   const n = typeof v === "number" ? v : Number(String(v ?? "").trim());
@@ -3496,6 +3516,8 @@ Deno.serve(withCors(async (req: Request) => {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
     }
+    // the owner and the partner pass where the database admits them whatever their role (safety.ts APPROVER_ACTIONS)
+    if (!allowed) allowed = await approverMayAct(adminClient, action, user.id);
     if (!allowed) {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_PERMITTED", action, permission });   // ACC-15
       return respond({ error: "Your admin role doesn't allow this. Ask a Zella Voice owner to change your role or its permissions.", code: "NOT_PERMITTED", permission }, 403);
@@ -3664,11 +3686,12 @@ Deno.serve(withCors(async (req: Request) => {
     const ops = opsHandlers(adminClient, fields);
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
+    const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, role);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
