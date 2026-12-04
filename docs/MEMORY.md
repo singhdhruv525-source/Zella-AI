@@ -648,6 +648,12 @@ most often needed:
 - **D-87, Google review profiles (owner, 4 Dec 2026):** the Google sign-in that lets an owner prove they own their
   Google Business Profile is to be built now, as its own pull request, with a plan first for the owner's approval.
   Reviews stay off (`reviews_live`) until it is done. Recorded in `docs/ARCHITECTURE.md` (D-87, §23.1f).
+- **D-88, business export delivery (owner, 4 Dec 2026):** a Zella Voice owner may approve that a business export
+  runs, but sees only who asked and when, and can never open or download the file. Only the business's own owner who
+  asked gets it, sent to their email as a secure, expiring download link. When it has been mailed, they see a pop-up in
+  the app: "Your export has been mailed." Every step is audited. Replaces today's flow, where the approving Zella
+  Voice owner can download the file. Not built yet. Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
+  `docs/PRODUCT.md` (Settings, Data lifecycle).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -1242,7 +1248,7 @@ most often needed:
 - **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
-  owner can change. (Transcripts and recordings replaced by D-84, 4 Dec 2026.)
+  owner can change. (Transcripts and recordings replaced by D-84, and who gets the download by D-88, 4 Dec 2026.)
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
