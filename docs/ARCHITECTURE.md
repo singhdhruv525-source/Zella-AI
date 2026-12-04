@@ -1996,7 +1996,9 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
     4 Dec 2026). It is prefilled from `options.custom.business_actuals` and sent as `business_users`,
     `business_locations` and `business_minutes_per_month`.
   - Below the minimum, it needs a written reason (acknowledgement `custom_below_minimum`).
-  - A request already waiting is replaced only after an alert dialog (`replace_pending_request`).
+  - A request already waiting is replaced only after an alert dialog (`replace_pending_request`). The dialog names the
+    request it withdraws. If the server answers that another request is waiting (`PENDING_REQUEST_EXISTS` with its
+    id), the step reads it first and asks again about that one; "Replace and send" stays off until it does.
 - **The summary** works out what the owner pays from the server's prices, in integer cents (setup fee plus the first
   month or year).
   - It shows "Due at signup". With a trial that is $0.00, then "First charge when the 5 day trial ends: $X". No date is
@@ -2006,6 +2008,12 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
     to the two owners", D-72; Zella Voice has two owners, the owner and the partner); otherwise it is not shown at all, never "No revenue" or a 0. A
     target margin shows only when the server sends one.
 - **Free trial:** off by default. The switch is editable only when `can_set_trial` is true.
+- **While a save is on its way** the plan cards, trial, languages and Custom fields are locked, so what is saved is
+  what is on screen. The primary action has a kind (`continue`, `save` or `send`), never matched by its words. A save
+  answered after the admin left the step refreshes the plan but never moves the wizard. A plan read that finishes with
+  no data is an error with Try again; Try again after a failed read shows loading, never the last prices as current.
+- **Discount in the summary:** the saved discount comes off only the list price it was worked out on
+  (`plan_fee.list_minor`); after a price list change it says "Worked out once the plan is saved".
 - **Discounts:** every discount, Custom included, waits for approval, and the card says so.
 - **No current price list:** "No price list is published yet. Tell the Zella Voice owner."
 - **Read only:** each `read_only_reason` has its own banner.

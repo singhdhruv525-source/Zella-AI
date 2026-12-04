@@ -48,7 +48,10 @@ test("a Custom price waiting for approval is shown, and a new Custom price asks 
   // didn't expect (another request it hadn't shown) opens the same question
   const s = src("PlanStep.jsx");
   assert.match(src("plan/PlanDialogs.jsx"), /role="alertdialog" title="Replace the waiting request\?"/);
-  assert.match(s, /if \(info\.pending\?\.id\) \{ last\.current = \{ payload: body, acks \}; setDialog\(\{ type: "replace", id: info\.pending\.id \}\); return; \}/);
+  assert.match(s, /if \(info\.pending\?\.id\) \{ last\.current = \{ payload: body, acks \}; setDialog\(\{ type: "replace", id: info\.pending\.id, sent: info\.pending\.requested_at \}\); return; \}/);
+  // the server naming another request: read first, and Replace and send waits until the dialog shows it (PR #227 review)
+  assert.match(s, /if \(v\.kind === "replace"\) \{ askReplace\(v\.requestId \|\| null\); return; \}/);
+  assert.match(src("plan/PlanDialogs.jsx"), /disabled=\{busy \|\| checking\}/);
   assert.match(s, /replaceId: dialog\.id/);
   assert.match(src("plan/planModel.js"), /case "PENDING_REQUEST_EXISTS": return r\([^)]*"replace"/);
 });

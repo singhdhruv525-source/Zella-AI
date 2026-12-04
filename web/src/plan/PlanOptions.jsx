@@ -15,14 +15,15 @@ import "../billing.css";
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-export function PlanOptions({ businessId, tier, interval, trial, onTrial, languages, onLanguages, canTrial, readOnly, settings, canEditDiscount, onPricing }) {
+export function PlanOptions({ businessId, tier, interval, trial, onTrial, languages, onLanguages, canTrial, readOnly, saving = false, settings, canEditDiscount, onPricing }) {
   const id = useId();
   const t = trialView({ canTrial, readOnly, settings });
   // a trial already on in the saved plan may be kept (turned off) by someone who can't turn one on; nobody else changes it
-  const trialLocked = readOnly || (!canTrial && !trial);
+  // saving: the plan's save is on its way, so the trial and languages wait for its answer
+  const trialLocked = readOnly || saving || (!canTrial && !trial);
   const trialOffOnly = !readOnly && !canTrial && trial;
   const toggleLang = (code) => {
-    if (readOnly) return;
+    if (readOnly || saving) return;
     const on = languages.includes(code);
     if (on && languages.length === 1) return;   // at least one stays on (the database checks too)
     onLanguages(on ? languages.filter((l) => l !== code) : [...languages, code].sort());
@@ -48,7 +49,7 @@ export function PlanOptions({ businessId, tier, interval, trial, onTrial, langua
             {[["en", "English"], ["es", "Spanish"]].map(([code, text]) => {
               const on = languages.includes(code);
               return (
-                <button key={code} type="button" role="checkbox" aria-checked={on} aria-disabled={readOnly || undefined}
+                <button key={code} type="button" role="checkbox" aria-checked={on} aria-disabled={readOnly || saving || undefined}
                   onClick={() => toggleLang(code)}>{on && <Icon name="check" />}{text}</button>
               );
             })}
@@ -139,10 +140,11 @@ function DiscountCard({ businessId, tier, interval, canEdit, labelId, onPricing 
               <label htmlFor={`${labelId}-pct`}>Discount</label>
               <div className="ps-affix" data-ro={!canEdit} data-invalid={Boolean(typed.error)}>
                 <input id={`${labelId}-pct`} inputMode="decimal" value={text} readOnly={!canEdit || busy} aria-invalid={Boolean(typed.error) || undefined}
+                  aria-describedby={typed.error ? `${labelId}-pct-err` : undefined}
                   onChange={(e) => { setText(e.target.value); setSaid({ ok: "", error: "", waiting: false }); }} />
                 <em aria-hidden="true">%</em>
               </div>
-              {typed.error && <small className="is-bad" role="alert">{typed.error}</small>}
+              {typed.error && <small id={`${labelId}-pct-err`} className="is-bad" role="alert">{typed.error}</small>}
               {changed && !typed.error && !said.waiting && <small>Not requested yet. The fee after the discount shows once it is approved.</small>}
               {canEdit && <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || !changed}>{busy ? "Requesting…" : "Request discount"}</button>}
               {!canEdit && <small>Changing the discount needs billing permission.</small>}

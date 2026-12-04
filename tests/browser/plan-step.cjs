@@ -66,6 +66,9 @@ const CUSTOM_VALUES = { tier: "custom", billing_interval: "monthly", price_cents
 const REQ = { id: "11111111-1111-1111-1111-111111111111", status: "pending", requested_at: "2026-12-04T15:42:00Z", decided_at: null, note: null, values: CUSTOM_VALUES,
   below_minimum_reason: "The fourth site opens in March and brings them to 4 locations and about 12 users." };
 const PENDING = { id: REQ.id, requested_at: REQ.requested_at, requested_by: { id: "u1", email: "admin@example.com" }, values: CUSTOM_VALUES };
+// a second request another admin sent after REQ (REQ withdrawn): another id and another time
+const REQ_B = { ...REQ, id: "22222222-2222-2222-2222-222222222222", requested_at: "2026-12-04T17:05:00Z" };
+const PENDING_B = { ...PENDING, id: REQ_B.id, requested_at: REQ_B.requested_at };
 
 const S = {
   ready: { info: BASE },
@@ -105,6 +108,18 @@ const S = {
   classic: { info: BASE, theme: "classic" },
   // the step inside the real Create Business wizard (its header, step list and Save and exit)
   wizard: { info: BASE, wizard: true },
+  // PR #227 review: a plan read that completes with no data is a failed read (error with Try again), never loading
+  nullread: { info: null },
+  // PR #227 review: the waiting request changed between the dialog and the send (another admin replaced it): the
+  // dialog describes the request it now replaces before Replace and send works again
+  replacechanged: { info: { ...BASE, custom_request: REQ, pending_request: PENDING },
+    after: { ...BASE, custom_request: REQ_B, pending_request: PENDING_B }, save: [{ code: "PENDING_REQUEST_EXISTS", details: REQ_B.id }, "saved"] },
+  // PR #227 review: the choices are locked while a save is on its way, so what is saved is what is on screen
+  busylock: { info: BASE, gate: true },
+  // PR #227 review: in the wizard, Try again after a failed reload shows loading, never the old prices as ready
+  wizardretry: { info: BASE, wizard: true, gets: ["fail", "hold"], save: ["PRICE_LOCKED"] },
+  // PR #227 review: a save started on an earlier visit to the step never moves the wizard on a later visit
+  wizardstale: { info: BASE, wizard: true, gate: true },
 };
 
 function evaluate(values, noCosts = false) {
@@ -137,6 +152,10 @@ async function open(browser, name, phone) {
   await ctx.addInitScript((s) => { localStorage.setItem("sb-zlocal-auth-token", JSON.stringify(s)); }, session("aal1"));
   const log = { saves: [], evaluates: 0 };
   const saves = [...(sc.save ?? [])];
+  const gets = [...(sc.gets ?? [])];
+  // a held save: answered only once the check calls release()
+  let release = () => {};
+  const gate = sc.gate ? new Promise((r) => { release = r; }) : null;
   await ctx.route((url) => ["http:", "https:"].includes(url.protocol), async (route) => {
     const url = new URL(route.request().url());
     if (["localhost", "127.0.0.1"].includes(url.hostname)) return route.continue();
@@ -155,6 +174,9 @@ async function open(browser, name, phone) {
     if (url.pathname === "/rest/v1/rpc/zella_admin_plan_get") {
       if (sc.hold) return;   // never answered: the loading state
       if (sc.getFails) return json({ message: "upstream failed" }, 503);
+      const g = log.saves.length ? gets.shift() : undefined;   // the first reads answer; the sequence starts after a save
+      if (g === "hold") return;
+      if (g === "fail") return json({ message: "upstream failed" }, 503);
       log.gets = (log.gets ?? 0) + 1;
       return json(log.saves.length && sc.after ? sc.after : sc.info);
     }
@@ -162,17 +184,18 @@ async function open(browser, name, phone) {
     if (url.pathname === "/rest/v1/rpc/zella_plan_evaluate") { log.evaluates++; return json(evaluate(body.p_values, Boolean(sc.noCosts))); }
     if (url.pathname === "/rest/v1/rpc/zella_admin_plan_save") {
       log.saves.push(body);
+      if (gate) await gate;
       const next = saves.shift() ?? "saved";
       if (next === "lost") return route.abort("failed");
       // the real rule (backend 38f94335): a Custom request needs custom_reason, 5 to 1,000 characters
       if (body.p_values.tier === "custom" && !(String(body.p_values.custom_reason ?? "").trim().length >= 5)) return refuse("INVALID_PLAN", '["custom_reason"]');
       if (next === "saved") return json(body.p_values.tier === "custom" ? { result: "pending_approval", request_id: "r2", status: "pending" } : { result: "saved", plan_id: "p9", version: 1, catalog_version: "v11" });
-      return refuse(next);
+      return typeof next === "object" ? refuse(next.code, next.details) : refuse(next);
     }
     if (url.pathname === "/functions/v1/owner-provision-business") {
       if (body.action === "setup_load") return json({ business: { id: "00000000-0000-0000-0000-0000000000b1", name: "Test Pipe Pros", setup_data: {}, onboarding_status: "draft" },
         receptionist: {}, terminology: {}, modules: [], invitation: null, documents: [], hours: [], automations: [] });
-      if (body.action === "business_plan_pricing") return json(sc.info.plan?.tier === "nova" ? PRICING_NOVA : PRICING_NONE);
+      if (body.action === "business_plan_pricing") return json(sc.info?.plan?.tier === "nova" ? PRICING_NOVA : PRICING_NONE);
       if (body.action === "plan_discount_save") return json({ result: "saved", discount_id: "d1", percent_bp: body.discountBp, approval: { id: "a1", status: "pending" }, prices: PRICING_NOVA });
       return json({ error: "unknown action" }, 400);
     }
@@ -184,14 +207,15 @@ async function open(browser, name, phone) {
   await page.goto(`http://127.0.0.1:${PORT}/${sc.theme ? `?theme=${sc.theme}` : sc.wizard ? "?wizard=1" : ""}`);
   if (!sc.hold) await page.locator(".ps").first().waitFor();
   await page.waitForTimeout(400);
-  return { ctx, page, errors, log };
+  return { ctx, page, errors, log, release: () => release() };
 }
 
 // the steps that bring each state on screen
 async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
-  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard", "checkoutrefused"].includes(name)) await pickTier("Nova");
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard", "checkoutrefused",
+    "busylock", "wizardretry", "wizardstale"].includes(name)) await pickTier("Nova");
   if (name === "yearly") {
     await page.getByRole("radio", { name: /Yearly/ }).click();
     await page.getByRole("switch").click();
@@ -213,14 +237,15 @@ async function act(page, name, phone) {
     await page.waitForTimeout(700);
     await page.getByLabel(/Why Custom below the minimum/).fill("The fourth site opens in March and brings them to 4 locations and about 12 users.");
   }
-  if (name === "replace") {
+  if (name === "replace" || name === "replacechanged") {
     await page.getByRole("button", { name: "Change the request" }).click();
     await page.getByLabel("AI minutes", { exact: true }).fill("2600");
   }
-  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "checkoutrefused"].includes(name) || name === "replace") {
+  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "checkoutrefused", "busylock", "wizardretry", "wizardstale"].includes(name) || name === "replace" || name === "replacechanged") {
     await page.waitForTimeout(450);
-    const label = name === "replace" ? (phone ? "Send for approval" : "Send for approval") : phone ? "Save and continue" : "Save plan and continue";
-    await page.locator(phone ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: label }).click();
+    const label = name === "replace" || name === "replacechanged" ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
+    const bar = phone || S[name].wizard;   // the wizard at 1280 gives the step under 900px: the pinned bar
+    await page.locator(bar ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: bar && label === "Save plan and continue" ? "Save and continue" : label }).click();
     await page.waitForTimeout(600);
   }
   await page.waitForTimeout(500);
@@ -254,8 +279,11 @@ async function layoutChecks(page, label) {
       const b = el.getBoundingClientRect();
       const st = getComputedStyle(el);
       if (b.width === 0 || b.height === 0 || st.visibility === "hidden" || st.display === "none") continue;
-      if (el.closest(".ps-affix") && el.tagName === "INPUT") { const box = el.closest(".ps-affix").getBoundingClientRect(); if (box.height >= 44) continue; }
-      if (b.height < 44 - 0.5) small.push(`${el.tagName.toLowerCase()}${el.className ? "." + String(el.className).split(" ")[0] : ""} "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${Math.round(b.height)}px`);
+      // both sides of the element that takes the tap; a wrapping label counts, since a tap on it reaches the control
+      const big = (r) => r.width >= 44 - 0.5 && r.height >= 44 - 0.5;
+      const lab = el.closest("label");
+      if (big(b) || (lab && lab !== el && big(lab.getBoundingClientRect()))) continue;
+      small.push(`${el.tagName.toLowerCase()}${el.className ? "." + String(el.className).split(" ")[0] : ""} "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${Math.round(b.width)}x${Math.round(b.height)}px`);
     }
     return { sideways, small, out };
   });
@@ -296,16 +324,25 @@ async function barChecks(page, label) {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
+// every context ends here: its page errors are checked (including any after a dialog opened), then it closes
+async function finish(ctx, errors, label) {
+  check(`${label}: no page errors`, errors.length === 0, errors.join("; "));
+  await ctx.close();
+}
+
 (async () => {
+  // ONLY=ready,yearly runs just those states (for a quick look); the default is every state. A name that isn't a state
+  // is a mistake: refused before anything starts, never a run of nothing that passes
+  const only = (process.env.ONLY ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+  const unknown = only.filter((n) => !Object.hasOwn(S, n));
+  if (unknown.length) { console.log(`FAIL ONLY names no such state: ${unknown.join(", ")} (states: ${Object.keys(S).join(", ")})`); process.exit(1); }
   const server = await serve();
   const browser = await chromium.launch();
   try {
-    // ONLY=ready,yearly runs just those states (for a quick look); the default is every state
-    const only = (process.env.ONLY ?? "").split(",").filter(Boolean);
     for (const name of Object.keys(S).filter((n) => !only.length || only.includes(n))) {
       for (const phone of [false, true]) {
         const label = `${name} ${phone ? "390" : "1280"}`;
-        const { ctx, page, errors, log } = await open(browser, name, phone);
+        const { ctx, page, errors, log, release } = await open(browser, name, phone);
         try { await act(page, name, phone); } catch (e) {
           await page.screenshot({ path: path.join(OUT, `FAILED-${name}-${phone ? "phone" : "desktop"}.png`) });
           // the widest elements, to find what pushed the layout
@@ -336,6 +373,53 @@ async function barChecks(page, label) {
           check(`${label}: Send for approval`, /Send for approval/.test(text));
         }
         if (name === "waiting") check(`${label}: waiting band, Change the request and Continue`, /Waiting for approval/.test(text) && /You can.t approve your own request/.test(text) && /Continue to add-ons/.test(text) && /Change the request/.test(text));
+        if (name === "nullread") {
+          check(`${label}: a read with no data is an error with Try again, never loading`, /The price list didn't load\./.test(text) && !/Loading the price list/.test(text)
+            && (await page.getByRole("button", { name: "Try again" }).count()) === 1);
+        }
+        if (name === "replacechanged") {
+          await page.getByRole("button", { name: "Replace and send" }).click();
+          await page.waitForTimeout(900);
+          const dlg = page.getByRole("alertdialog");
+          const words = (await dlg.count()) ? await dlg.innerText() : "";
+          check(`${label}: the server named another waiting request: the dialog asks again about that one (its own time)`,
+            (await dlg.count()) === 1 && /Dec 4, 2026 at \d+:05/.test(words) && !/:42/.test(words), words.replace(/\s+/g, " "));
+          check(`${label}: the first try sent the request the dialog showed`, log.saves[0]?.p_acknowledgements?.replace_pending_request === REQ.id);
+          await page.getByRole("button", { name: "Replace and send" }).click();
+          await page.waitForTimeout(900);
+          check(`${label}: confirmed again, it replaces exactly the request shown`, log.saves.length === 2 && log.saves[1]?.p_acknowledgements?.replace_pending_request === REQ_B.id,
+            JSON.stringify(log.saves.map((x) => x.p_acknowledgements?.replace_pending_request)));
+        }
+        if (name === "busylock") {
+          const core = page.locator(".ps-plans [role=radio]", { hasText: "Core" }).first();
+          check(`${label}: while the save is on its way the plan cards are locked`, (await core.getAttribute("aria-disabled")) === "true");
+          await core.click({ force: true }).catch(() => {});
+          await page.waitForTimeout(200);
+          check(`${label}: a click on another plan changes nothing while saving`, (await page.locator(".ps-plans [role=radio][aria-checked=true]").innerText()).includes("Nova"));
+          release();
+          await page.waitForTimeout(800);
+          check(`${label}: the save that was shown is the one saved, then continued`, log.saves.length === 1 && log.saves[0].p_values.tier === "nova"
+            && (await page.evaluate(() => document.body.dataset.continued)) === "saved");
+        }
+        if (name === "wizardretry") {
+          check(`${label}: the reload after PRICE_LOCKED failed: error with Try again`, /The price list didn't load\./.test(text) && (await page.getByRole("button", { name: "Try again" }).count()) >= 1);
+          await page.locator(".ps").getByRole("button", { name: "Try again" }).first().click();
+          await page.waitForTimeout(500);
+          const t2 = await page.locator(".ps").first().innerText();
+          check(`${label}: Try again shows loading, never the old prices as ready`, /Loading the price list…/.test(t2) && !/\$499/.test(t2), t2.slice(0, 200).replace(/\s+/g, " "));
+        }
+        if (name === "wizardstale") {
+          // leave the step while the save is held (discarding the changes), come back, then let the answer arrive
+          await page.locator(".wiz-footer").getByRole("button", { name: "Back" }).click();
+          await page.getByRole("button", { name: "Discard changes" }).click();
+          await page.waitForTimeout(400);
+          await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /^\s*(\d+\s*)?Plan\b/.test(x.innerText) && !x.closest(".ps")); b?.click(); });
+          await page.locator(".ps").first().waitFor();
+          await page.waitForTimeout(400);
+          release();
+          await page.waitForTimeout(900);
+          check(`${label}: the earlier visit's save never moves the wizard on`, (await page.locator(".ps").count()) > 0 && /Choose a plan/.test(await page.locator(".ps").first().innerText()));
+        }
         if (name === "approved") check(`${label}: approved terms and amounts`, /Approved on/.test(text) && /\$4,899\.00/.test(text));
         if (name === "declined") check(`${label}: declined with the approver's reason`, /Declined on/.test(text) && /Their reason: "For four sites/.test(text) && /Nothing was charged/.test(text));
         if (name === "replace") {
@@ -346,12 +430,12 @@ async function barChecks(page, label) {
           const ack = log.saves[0]?.p_acknowledgements ?? {};
           check(`${label}: replace sends that request's id and the below minimum reason`, ack.replace_pending_request === REQ.id && /fourth site/.test(ack.custom_below_minimum ?? ""), JSON.stringify(ack));
           // reopen the dialog for the screenshot
-          await page.close(); await ctx.close();
+          await finish(ctx, errors, label);
           const again = await open(browser, name, phone);
           await act(again.page, name, phone);
           await again.page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), fullPage: true });
           if (phone) await again.page.screenshot({ path: path.join(OUT, `${name}-phone-viewport.png`) });
-          await again.ctx.close();
+          await finish(again.ctx, again.errors, `${label} (reopened)`);
           continue;
         }
         if (name === "loading") check(`${label}: loading words and the action waits`, /Loading the price list…/.test(text) && /Waiting for the price list\./.test(text));
@@ -384,8 +468,7 @@ async function barChecks(page, label) {
           await page.getByRole("button", { name: /withdraw it/ }).click();
           await page.waitForTimeout(700);
           check(`${label}: confirmed, then saved`, log.saves.length === 1 && (await page.evaluate(() => document.body.dataset.continued)) === "saved");
-          check(`${label}: no page errors`, errors.length === 0, errors.join("; "));
-          await ctx.close();
+          await finish(ctx, errors, label);
           continue;
         }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
@@ -401,7 +484,7 @@ async function barChecks(page, label) {
           const keys = log.saves.map((s) => s.p_idempotency_key);
           check(`${label}: after the code, the same save is sent again with the same key`, log.saves.length === 2 && keys[0] === keys[1], `${log.saves.length} saves`);
           check(`${label}: saved and continued`, (await page.evaluate(() => document.body.dataset.continued)) === "saved");
-          await ctx.close();
+          await finish(ctx, errors, label);
           continue;
         }
         if (name === "lost") check(`${label}: a lost answer never says saved`, /We couldn't confirm the save\. Reload to see what was saved\./.test(text) && (await page.evaluate(() => document.body.dataset.continued)) === undefined);
@@ -425,12 +508,38 @@ async function barChecks(page, label) {
         check(`${label}: approvals named as an approver, never the owner or the partner`, !/owner or the partner (approves|can)/i.test(text), text.match(/.{0,40}owner or the partner.{0,40}/i)?.[0]);
         if (phone && name !== "loading") await layoutChecks(page, label);
         if (phone && name === "loading") await layoutChecks(page, label);
-        check(`${label}: no page errors`, errors.length === 0, errors.join("; "));
 
         await shoot(page, path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), true);
         if (phone) await shoot(page, path.join(OUT, `${name}-phone-viewport.png`), false);
+        if (name === "ready") {
+          // PR #227 review: a selected segmented button keeps a visible focus ring for keyboard users (UX-17)
+          await page.getByRole("switch").focus();
+          await page.keyboard.press("Tab");
+          const ring = await page.evaluate(() => { const el = document.activeElement; return { text: el.innerText.trim(), checked: el.getAttribute("aria-checked"), visible: el.matches(":focus-visible"), shadow: getComputedStyle(el).boxShadow }; });
+          check(`${label}: the selected language keeps its focus ring`, /English$/.test(ring.text) && ring.checked === "true" && ring.visible && /0px 0px 0px 3px/.test(ring.shadow), JSON.stringify(ring));
+          // PR #227 review: the discount error is tied to its field (aria-describedby), not only announced
+          const pct = page.getByLabel("Discount", { exact: true });
+          await pct.fill("abc");
+          const tied = await pct.evaluate((el) => { const id = el.getAttribute("aria-describedby"); const e = id && document.getElementById(id); return { id, invalid: el.getAttribute("aria-invalid"), role: e?.getAttribute("role"), text: e?.innerText ?? "" }; });
+          check(`${label}: the discount error is described by the field`, tied.invalid === "true" && tied.role === "alert" && tied.text.length > 0, JSON.stringify(tied));
+          await pct.fill("");
+          // PR #227 review: at a fractional width just under 900px the action stays pinned
+          const frac = await page.evaluate(async () => {
+            const ps = document.querySelector(".ps"); ps.style.width = "899.5px";
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const bar = getComputedStyle(document.querySelector(".ps-bar")).display, act = getComputedStyle(document.querySelector(".ps-summary .ps-act")).display;
+            ps.style.width = ""; return { bar, act, width: ps.getBoundingClientRect().width };
+          });
+          check(`${label}: at 899.5px the pinned bar shows and the summary's action hides`, frac.bar !== "none" && frac.act === "none", JSON.stringify(frac));
+        }
+        // PR #227 review: Continue continues (never saves), whatever the next step is called
+        if (name === "waiting") {
+          await page.locator(phone ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: "Continue to add-ons" }).click();
+          await page.waitForTimeout(300);
+          check(`${label}: Continue to add-ons continues and saves nothing`, (await page.evaluate(() => document.body.dataset.continued)) === "plain" && log.saves.length === 0, `${log.saves.length} saves`);
+        }
         if (!phone && name === "wizard") await shoot(page, path.join(OUT, `${name}-desktop-viewport.png`), false);
-        await ctx.close();
+        await finish(ctx, errors, label);
       }
     }
   } finally {

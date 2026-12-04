@@ -7,15 +7,17 @@ import { Alert, Field } from "../ui/PopupParts";
 import { verifyMfaCode } from "../mfa";
 import { WARNING_TEXT } from "./planModel.js";
 
-export function ReplaceDialog({ sent, busy, onKeep, onReplace }) {
+// checking: the server named a waiting request the page hasn't shown yet; it is read first, and Replace and send waits
+export function ReplaceDialog({ sent, checking = false, busy, onKeep, onReplace }) {
   return (
     <Popup size="dialog" tint="calm" icon="swap_horiz" role="alertdialog" title="Replace the waiting request?" busy={busy} scrimCloses={false} onClose={onKeep}
       footer={<>
         <button type="button" className="zp-btn ghost" data-safe disabled={busy} onClick={onKeep}>Keep the waiting request</button>
         <span className="zp-sp" />
-        <button type="button" className="zp-btn" disabled={busy} onClick={onReplace}>{busy ? <Saving>Sending</Saving> : "Replace and send"}</button>
+        <button type="button" className="zp-btn" disabled={busy || checking} onClick={onReplace}>{busy ? <Saving>Sending</Saving> : "Replace and send"}</button>
       </>}>
-      <p className="zp-p">A Custom request{sent ? ` sent on ${sent}` : ""} is waiting for approval. Sending this one withdraws it. The approver sees only the new request, and both are kept in the record.</p>
+      {checking ? <p className="zp-p" role="status">Another Custom request is now waiting. Checking which one before anything is sent…</p>
+        : <p className="zp-p">A Custom request{sent ? ` sent on ${sent}` : ""} is waiting for approval. Sending this one withdraws it. The approver sees only the new request, and both are kept in the record.</p>}
     </Popup>
   );
 }

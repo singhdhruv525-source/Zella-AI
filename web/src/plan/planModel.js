@@ -77,7 +77,9 @@ export function readPlanInfo(raw) {
   };
 }
 
-const noPriceList = (o) => !o || o.catalog_version === null || o.catalog_version === undefined || (Array.isArray(o.plans) && o.plans.length === 0);
+// only the server's own "no list" answer (zella_plan_step_options: catalog_version null, plans []); a read with no
+// options, or options without these fields, is incomplete ("broken"), never "no price list"
+const noPriceList = (o) => Boolean(o) && typeof o === "object" && (o.catalog_version === null || (Array.isArray(o.plans) && o.plans.length === 0));
 
 // the step's identity: a new plan version or a new or decided Custom request starts the step again from the server
 export const stepKey = (info) => `${info?.plan?.version ?? ""}:${info?.customRequest?.id ?? ""}:${info?.customRequest?.status ?? ""}`;
@@ -185,12 +187,14 @@ export function languagesText(list) {
 }
 
 // The server's discount for the summary (business_plan_pricing): its own amount only when it is for exactly the plan
-// on screen; otherwise its percent and "worked out once saved". Every discount needs an approver's approval.
+// on screen, with the list price it was worked out on (plan_fee.list_minor; summaryView takes it off only that same
+// fee); otherwise its percent and "worked out once saved". Every discount needs an approver's approval.
 export function discountForSummary(pricing, tier, interval) {
   const bp = pricing?.discount?.percent_bp;
   if (!isInt(bp) || bp <= 0) return null;
-  const same = pricing?.plan?.tier === tier && pricing?.plan?.billing_interval === interval && isInt(pricing?.plan_fee?.discount_minor);
-  return same ? { bp, minor: pricing.plan_fee.discount_minor, matches: true } : { bp, matches: false };
+  const f = pricing?.plan_fee;
+  const same = pricing?.plan?.tier === tier && pricing?.plan?.billing_interval === interval && isInt(f?.discount_minor) && isInt(f?.list_minor);
+  return same ? { bp, minor: f.discount_minor, list: f.list_minor, matches: true } : { bp, matches: false };
 }
 
 // ---------- the summary: what the owner pays ----------
@@ -216,12 +220,14 @@ export function summaryView(st) {
   if (!o || !isInt(o.price_cents) || !isInt(o.setup_fee_cents)) return none("none");
   const $ = (c) => moneyText(c, cur);
   const d = st.discount ?? null;
-  const off = d?.matches ? d.minor : 0;
+  // a saved discount comes off only the fee it was worked out on: a price list changed since means "worked out once saved"
+  const matches = Boolean(d?.matches) && d.list === o.price_cents;
+  const off = matches ? d.minor : 0;
   const amounts = { planFee: o.price_cents, discount: off, after: o.price_cents - off, setup: o.setup_fee_cents };
   amounts.first = amounts.setup + amounts.after;
   const unit = per(interval);
   const rows = [{ label: "Plan fee", value: `${$(amounts.planFee)}${unit}` }];
-  if (d) rows.push(d.matches ? { label: `Discount ${bpText(d.bp)}`, value: `−${$(off)}`, minus: true }
+  if (d) rows.push(matches ? { label: `Discount ${bpText(d.bp)}`, value: `−${$(off)}`, minus: true }
     : { label: `Discount ${bpText(d.bp)}`, value: "Worked out once the plan is saved", sub: true });
   rows.push({ label: "Setup fee (one-time)", value: $(amounts.setup) });
   // no refund line: "Refundable within 48 hours" is still waiting for the owner and counsel (design note, pending 4)
@@ -427,22 +433,24 @@ export function customStatusView({ customRequest, pending }) {
 
 // ---------- the one primary action ----------
 
+// kind: "continue" (go to the next step), "save" (save a ready plan) or "send" (send a Custom request); the step acts
+// on the kind, never on the label, which is only words (PR #227 review)
 export function primaryAction({ phase, readOnly = false, tier = "", dirty = false, hasPlan = false, customStatus = "draft", editing = false, nextLabel = "Add-ons", justSaved = false }) {
-  const save = { label: "Save plan and continue", phone: "Save and continue" };
+  const save = { kind: "save", label: "Save plan and continue", phone: "Save and continue" };
   // the wizard names its step "Add ons"; the button uses the billing word "add-ons" (owner, 4 Dec 2026)
   const word = String(nextLabel).toLowerCase();
   const next = `Continue to ${word.replace(/\s+/g, "") === "addons" ? "add-ons" : word}`;
   if (phase === "loading") return { ...save, disabled: true, why: "Waiting for the price list." };
   if (phase === "error") return { ...save, disabled: true, why: "Prices didn't load. Try again above." };
   if (phase === "nolist") return { ...save, disabled: true, why: "No price list is published yet." };
-  if (readOnly || justSaved) return { label: next, phone: next, disabled: false, why: "" };
+  if (readOnly || justSaved) return { kind: "continue", label: next, phone: next, disabled: false, why: "" };
   if (!tier) return { ...save, disabled: true, why: "Choose a plan first." };
   if (tier === "custom") {
-    if (customStatus === "waiting" && !editing) return { label: next, phone: next, disabled: false, why: "You can carry on. Setup can finish once the Custom plan is approved." };
-    if (customStatus === "approved" && !editing) return { label: next, phone: next, disabled: false, why: "" };
-    return { label: "Send for approval", phone: "Send for approval", disabled: false, why: "" };
+    if (customStatus === "waiting" && !editing) return { kind: "continue", label: next, phone: next, disabled: false, why: "You can carry on. Setup can finish once the Custom plan is approved." };
+    if (customStatus === "approved" && !editing) return { kind: "continue", label: next, phone: next, disabled: false, why: "" };
+    return { kind: "send", label: "Send for approval", phone: "Send for approval", disabled: false, why: "" };
   }
-  if (!dirty && hasPlan) return { label: next, phone: next, disabled: false, why: "" };
+  if (!dirty && hasPlan) return { kind: "continue", label: next, phone: next, disabled: false, why: "" };
   return { ...save, disabled: false, why: "" };
 }
 

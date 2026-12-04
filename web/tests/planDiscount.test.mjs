@@ -96,7 +96,8 @@ test("the plan step saves with plan_discount_save in basis points and reads busi
   assert.match(s, /DISCOUNT_NOTE/);
   assert.doesNotMatch(s, /discount_percent/);
   // the discount's own button is secondary: the step's one primary action is in the summary
-  assert.doesNotMatch(s, /className="ps-btn pri/);
+  assert.doesNotMatch(s, /owner-primary-button/);
+  assert.match(s, /className="owner-secondary-button" onClick=\{save\}/);
   // a discount waiting for approval is never called saved
   assert.match(s, /discountSaveWords\(answer\)/);
 });

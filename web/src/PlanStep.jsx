@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import { Icon } from "./Icon";
@@ -27,6 +27,8 @@ export async function loadPlanInfo(businessId) {
     if (/NOT_ALLOWED/.test(error.message)) return { denied: true };
     throw new Error(friendlyError(error));
   }
+  // a read that finished with nothing is a failed read (error with Try again), never "still loading" (UX-1)
+  if (!data || typeof data !== "object") throw new Error("The plan didn't load. Nothing was changed.");
   return data;
 }
 
@@ -60,8 +62,13 @@ function Banner({ tone = "neutral", icon, title, children, action = null, role =
 }
 
 export default function PlanStep(props) {
-  const { info: raw, loadError, onReload, onContinue, nextLabel } = props;
+  const { info: raw, loadError, onReload, onContinue: continueTo, nextLabel } = props;
   const info = useMemo(() => (raw ? readPlanInfo(raw) : null), [raw]);
+  // this visit to the step: a save answered after the admin left the step (the wizard mounts the step again on each
+  // visit) never moves the wizard from a later visit; onSaved still refreshes the plan (PR #227 review)
+  const visit = useRef(true);
+  useEffect(() => { visit.current = true; return () => { visit.current = false; }; }, []);
+  const onContinue = useCallback((saved) => { if (visit.current) continueTo?.(saved); }, [continueTo]);
   if (!loadError && info && !info.denied && info.priceList === "none") return <Frame phase="nolist" onReload={onReload} />;
   if (loadError || (info && !info.denied && !info.options)) return <Frame phase="error" onReload={onReload} />;
   if (!info) return <Frame phase="loading" />;
@@ -75,7 +82,7 @@ export default function PlanStep(props) {
     );
   }
   // a new plan version or a new or decided Custom request starts the step again from what the server now holds
-  return <PlanStepBody key={stepKey(info)} {...props} info={info} />;
+  return <PlanStepBody key={stepKey(info)} {...props} info={info} onContinue={onContinue} />;
 }
 
 const langsOf = (l) => (Array.isArray(l) && l.length ? [...l].sort() : ["en"]);
@@ -164,7 +171,8 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const bar = phoneBarView(s, { tier, interval, trial });
   const changed = priceListChanged(info) || Boolean(changedAt);
 
-  const pick = (patch) => { if (readOnly) return; setSaid(null); setJustSaved(""); setChoice((c) => ({ ...c, ...patch })); };
+  // the choices are locked while a save is on its way, so what is saved is what is on screen (PR #227 review)
+  const pick = (patch) => { if (readOnly || busy) return; setSaid(null); setJustSaved(""); setChoice((c) => ({ ...c, ...patch })); };
 
   async function send(body, acks) {
     if (busy) return;
@@ -194,7 +202,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
 
   function refused(v) {
     if (v.kind === "mfa") { setDialog({ type: "mfa" }); return; }
-    if (v.kind === "replace") { setDialog({ type: "replace", id: v.requestId || info.pending?.id }); return; }
+    if (v.kind === "replace") { askReplace(v.requestId || null); return; }
     if (v.kind === "warning") { setDialog({ type: "warning", code: v.code }); return; }
     setDialog(null);
     if (v.kind === "pricechanged") { setChangedAt(formatInstant(new Date(), viewerZone(), { style: "time" })); onReload?.(); }
@@ -203,9 +211,22 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     setSaid({ kind: v.kind === "lost" ? "lost" : "refused", text: v.text, reload: RELOAD_AFTER.includes(v.code) });
   }
 
+  // Replace asks about exactly the request it withdraws: the one on the page, or, when the server names another (sent
+  // meanwhile), that one once it is read again. Replace and send waits until the dialog shows the request it sends.
+  function askReplace(id) {
+    if (id && id === info.pending?.id) { setDialog({ type: "replace", id, sent: info.pending.requested_at }); return; }
+    setDialog({ type: "replace", id, sent: null, checking: true });
+    const lost = (text) => { setDialog(null); setSaid({ kind: "refused", text, reload: true }); };
+    loadPlanInfo(businessId).then((raw) => {
+      const p = raw.denied ? null : readPlanInfo(raw).pending;
+      if (p?.id && (!id || p.id === id)) setDialog((d) => (d?.type === "replace" && d.checking ? { type: "replace", id: p.id, sent: p.requested_at } : d));
+      else lost("The waiting Custom request changed. Reload to see it. Nothing was sent.");
+    }, () => lost("We couldn't check which Custom request is waiting. Reload to try again. Nothing was sent."));
+  }
+
   function onAction() {
     if (action.disabled || busy) return;
-    if (action.label === `Continue to ${nextLabel.toLowerCase()}`) { onContinue?.(false); return; }
+    if (action.kind === "continue") { onContinue?.(false); return; }
     if (!isCustom) {
       const body = readySavePayload(choice, info.options);
       // the server withdraws a waiting Custom request when a ready plan is saved: asked first, never silently
@@ -223,7 +244,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     const body = customSavePayload(form, { interval, languages, trial });
     const acks = saveAcknowledgements({ below, reason: form.below });
     // a request already waiting is replaced only once the admin confirmed it (never a silent withdraw)
-    if (info.pending?.id) { last.current = { payload: body, acks }; setDialog({ type: "replace", id: info.pending.id }); return; }
+    if (info.pending?.id) { last.current = { payload: body, acks }; setDialog({ type: "replace", id: info.pending.id, sent: info.pending.requested_at }); return; }
     send(body, acks);
   }
 
@@ -244,7 +265,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
       <div className="ps-layout">
         <div className="ps-col">
           {banners}
-          <PlanCards options={info.options} tier={tier} interval={interval} phase="ready" disabled={readOnly} changedAt={changedAt}
+          <PlanCards options={info.options} tier={tier} interval={interval} phase="ready" disabled={readOnly || busy} changedAt={changedAt}
             onTier={(t) => pick({ tier: t })} onInterval={(i) => pick({ interval: i })} />
           {addonsNote && (
             <Banner tone="caution" icon="warning" title={`Changing from ${tierLabel(info.plan.tier)} to ${tierLabel(tier)} can change the add-ons this business has.`}>
@@ -253,11 +274,11 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
           )}
           {isCustom && (
             <CustomForm businessName={businessName} form={form} setForm={(f) => { setSaid(null); setForm(f); }} interval={interval} options={info.options} status={status}
-              editing={editing} readOnly={!formEditable} canChange={!readOnly} onChange={() => setEditing(true)} errors={showErrors ? customFormErrors(form) : []}
+              editing={editing} readOnly={!formEditable || busy} canChange={!readOnly} onChange={() => setEditing(true)} errors={showErrors ? customFormErrors(form) : []}
               below={below} belowText={belowMinimumText({ check, current, eligibility: info.options.custom.eligibility, size: sizeOf(form) })} actuals={info.actuals} reasonRef={reasonRef} reasonError={reasonError} />
           )}
           <PlanOptions businessId={businessId} tier={tier} interval={interval} trial={trial} onTrial={(on) => pick({ trial: on })} languages={languages} onLanguages={(l) => pick({ languages: l })}
-            canTrial={info.canTrial} readOnly={readOnly} settings={info.settings} canEditDiscount={info.canEdit} onPricing={setPricing} />
+            canTrial={info.canTrial} readOnly={readOnly} saving={busy} settings={info.settings} canEditDiscount={info.canEdit} onPricing={setPricing} />
         </div>
         <PlanSummary phase="ready" s={s} margin={margin} costsVisible={info.costsVisible} plan={info.plan} versions={info.versions} dirty={dirty}
           custom={isCustom && !info.plan ? { status: editing ? "draft" : status.status, sent: status.requestedAt ? sentWhen(status.requestedAt) : "" } : null}
@@ -266,9 +287,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
       <PhoneBar bar={bar} action={action} busy={busy} onAction={onAction} said={said} onReload={onReload} />
 
       {dialog?.type === "replace" && (
-        <ReplaceDialog sent={sentWhen(info.pending?.requested_at)} busy={busy}
+        <ReplaceDialog sent={sentWhen(dialog.sent)} checking={Boolean(dialog.checking)} busy={busy}
           onKeep={() => { setDialog(null); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was sent." }); }}
-          onReplace={() => last.current && send(last.current.payload, saveAcknowledgements({ below, reason: form.below, warnings: last.current.acks, replaceId: dialog.id }))} />
+          onReplace={() => !dialog.checking && last.current && send(last.current.payload, saveAcknowledgements({ below, reason: form.below, warnings: last.current.acks, replaceId: dialog.id }))} />
       )}
       {dialog?.type === "withdraw" && (
         <WithdrawDialog plan={tierLabel(tier)} busy={busy} onKeep={() => { setDialog(null); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was saved." }); }}

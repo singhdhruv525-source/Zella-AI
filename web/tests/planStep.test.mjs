@@ -95,7 +95,7 @@ test("summary amounts in cents: setup fee plus the first month, or the first yea
   assert.equal(t.total.tax, "Plus applicable sales tax.");
 
   // the server's discount, only when it is for exactly this plan
-  const d = summaryView({ ...base, discount: { bp: 1000, minor: 4990, matches: true } });
+  const d = summaryView({ ...base, discount: { bp: 1000, minor: 4990, list: 49900, matches: true } });
   assert.equal(d.amounts.after, 44910);
   assert.equal(d.amounts.first, 44910 + 34900);
   assert.ok(d.rows.some((r) => r.label === "Discount 10%" && r.value === "−$49.90"));
@@ -278,7 +278,7 @@ test("Custom status bands: not sent, waiting, approved, declined, from the serve
 });
 
 test("one primary action per state, disabled with its reason", () => {
-  assert.deepEqual(primaryAction({ phase: "loading" }), { label: "Save plan and continue", phone: "Save and continue", disabled: true, why: "Waiting for the price list." });
+  assert.deepEqual(primaryAction({ phase: "loading" }), { kind: "save", label: "Save plan and continue", phone: "Save and continue", disabled: true, why: "Waiting for the price list." });
   assert.equal(primaryAction({ phase: "error" }).why, "Prices didn't load. Try again above.");
   assert.equal(primaryAction({ phase: "ready", readOnly: true }).label, "Continue to add-ons");
   assert.equal(primaryAction({ phase: "ready", tier: "" }).disabled, true);
@@ -328,8 +328,8 @@ test("D-72 the profit check renders only with costs_visible and a server estimat
 test("small words: languages, the phone bar, the discount for the summary, a changed price list", () => {
   assert.equal(languagesText(["en"]), "English");
   assert.equal(languagesText(["es", "en"]), "English and Spanish");
-  const pricing = { plan: { tier: "nova", billing_interval: "monthly" }, plan_fee: { discount_minor: 4990 }, discount: { percent_bp: 1000 } };
-  assert.deepEqual(discountForSummary(pricing, "nova", "monthly"), { bp: 1000, minor: 4990, matches: true });
+  const pricing = { plan: { tier: "nova", billing_interval: "monthly" }, plan_fee: { list_minor: 49900, discount_minor: 4990 }, discount: { percent_bp: 1000 } };
+  assert.deepEqual(discountForSummary(pricing, "nova", "monthly"), { bp: 1000, minor: 4990, list: 49900, matches: true });
   assert.deepEqual(discountForSummary(pricing, "core", "monthly"), { bp: 1000, matches: false });
   assert.equal(discountForSummary({ ...pricing, discount: null }, "nova", "monthly"), null);
   assert.equal(discountForSummary(null, "nova", "monthly"), null);
@@ -595,8 +595,10 @@ function containerBlock(text, query) {
 }
 
 test("F1 the pinned bar and the hidden summary action start under 900px (the wizard's 760px step); the carousel stays at 640px", () => {
-  const mid = containerBlock(css(), "max-width: 899px"), narrow = containerBlock(css(), "max-width: 640px");
-  assert.ok(mid, "an @container ps (max-width: 899px) block");
+  // "width < 900px", not "max-width: 899px": a fractional width such as 899.5px is under 900 too (PR #227 review)
+  const mid = containerBlock(css(), "width < 900px"), narrow = containerBlock(css(), "max-width: 640px");
+  assert.ok(mid, "an @container ps (width < 900px) block");
+  assert.doesNotMatch(css(), /max-width: 899px/);
   assert.match(mid, /\.ps-bar \{ display: flex;/);
   assert.match(mid, /\.ps-summary \.ps-act \{ display: none; \}/);
   assert.doesNotMatch(narrow, /\.ps-bar \{|\.ps-summary \.ps-act/, "moved, not copied");
@@ -643,4 +645,51 @@ test("F4 the plan step uses the owner's billing words (4 Dec 2026): add-ons, one
     const strings = src(f).replace(/\/\/[^\n]*/g, "").match(/"[^"\n]*"|`[^`]*`|>[^<>{}\n]+</g) ?? [];
     assert.ok(!strings.some((t) => /\badd ons\b|\bone time\b|\b6 digit\b|second sign in step/.test(t)), `${f}: ${strings.filter((t) => /\badd ons\b|\bone time\b|\b6 digit\b|second sign in step/.test(t)).join(" | ")}`);
   }
+});
+
+// PR #227 review (CodeRabbit 4800698494): the step continues on the action's kind, never on its words. The wizard
+// names the next step "Add ons" and the button says "Continue to add-ons", so comparing labels saved instead.
+test("the primary action says what it does: continue or save, whatever its words", () => {
+  for (const nextLabel of ["Add ons", "Add-ons", "Locations", "Review"]) {
+    assert.equal(primaryAction({ phase: "ready", readOnly: true, nextLabel }).kind, "continue");
+    assert.equal(primaryAction({ phase: "ready", tier: "nova", hasPlan: true, nextLabel }).kind, "continue");
+    assert.equal(primaryAction({ phase: "ready", tier: "nova", justSaved: true, nextLabel }).kind, "continue");
+    assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "waiting", nextLabel }).kind, "continue");
+    assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "approved", nextLabel }).kind, "continue");
+    assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: true, nextLabel }).kind, "save");
+    assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "draft", nextLabel }).kind, "send");
+  }
+  const step = src("PlanStep.jsx");
+  assert.match(step, /action\.kind === "continue"/);
+  assert.doesNotMatch(step, /action\.label ===/);
+});
+
+// PR #227 review (CodeRabbit 4800698473): "no price list" only when the server says so; a read with no options is
+// incomplete (an error with Try again), never "no price list is published"
+test("a read without options is broken, not 'no price list'", () => {
+  const { options, ...noOptions } = RAW;
+  assert.equal(options, OPTIONS);
+  assert.equal(readPlanInfo(noOptions).priceList, "broken");
+  assert.equal(readPlanInfo({ ...RAW, options: null }).priceList, "broken");
+  assert.equal(readPlanInfo({ ...RAW, options: { currency: "USD" } }).priceList, "broken");
+  assert.equal(readPlanInfo({ ...RAW, options: { catalog_version: null, currency: "USD", plans: [], custom: null } }).priceList, "none");
+});
+
+// PR #227 review (CodeRabbit 4800698567): the saved discount is taken off only the fee it was worked out on. When the
+// price list changed since (Nova $499.00 then, $529.00 now), the summary says "worked out once the plan is saved"
+test("a saved discount is subtracted only from the list price it was worked out on", () => {
+  const pricing = { plan: { tier: "nova", billing_interval: "monthly" }, plan_fee: { list_minor: 49900, discount_minor: 4990 }, discount: { percent_bp: 1000 } };
+  const d = discountForSummary(pricing, "nova", "monthly");
+  assert.equal(d.list, 49900);
+  const now = structuredClone(OPTIONS); now.plans[1].monthly.price_cents = 52900;
+  const s = summaryView({ options: readPlanInfo({ ...RAW, options: now }).options, tier: "nova", interval: "monthly", languages: ["en"], discount: d });
+  assert.equal(s.amounts.after, 52900);
+  assert.equal(s.amounts.discount, 0);
+  assert.deepEqual(s.rows.find((r) => r.label.startsWith("Discount")), { label: "Discount 10%", value: "Worked out once the plan is saved", sub: true });
+  // the same list price: taken off as before
+  const same = summaryView({ options: readPlanInfo(RAW).options, tier: "nova", interval: "monthly", languages: ["en"], discount: d });
+  assert.equal(same.amounts.after, 44910);
+  // a pricing answer without its base is never subtracted
+  const noBase = discountForSummary({ ...pricing, plan_fee: { discount_minor: 4990 } }, "nova", "monthly");
+  assert.equal(noBase.matches, false);
 });

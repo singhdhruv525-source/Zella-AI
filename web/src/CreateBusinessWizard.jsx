@@ -166,6 +166,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setPlanStatus((cur) => ({ ...(cur ?? {}), state: "loading" }));
     planCheck(businessId).then((plan) => { if (id === planRequest.current) setPlanStatus(plan); });
     if (planStepKey === "plan") {
+      // Try again after a failed read shows loading, never the last prices as if they were current (UX-1); the step
+      // held no draft then (the error frame replaced it)
+      if (planError) setPlanInfo(null);
       setPlanError("");
       loadPlanInfo(businessId).then(
         (info) => { if (id === planRequest.current) setPlanInfo(info); },
