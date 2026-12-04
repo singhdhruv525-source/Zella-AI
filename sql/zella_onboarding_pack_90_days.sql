@@ -16,7 +16,8 @@
 -- Order: docs/admin/DEPLOY_ORDER.md.
 -- Version guard (DB-3): the grant must be that version or this file's (md5 below); the original is archived in
 -- zella_function_archive first; anything else raises VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
--- Apply and rollback take the same advisory lock first, so one never sees the other half done. Whenever this file's
+-- Apply and rollback take the billing chain's shared advisory lock first (zella_billing_chain, the same one every file
+-- of the chain takes), so neither sees this file's or another chain file's change half done. Whenever this file's
 -- version is active, a valid saved original (its text's md5 is the original's) must exist: a run on the applied state
 -- rebuilds a missing or changed one exactly (the replacement reversed, md5 checked) or refuses.
 -- Verify: tests/onboarding_pack_90_days/run.sh (isolated server only).
@@ -26,7 +27,7 @@
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
 
-select pg_advisory_xact_lock(hashtextextended('zella_onboarding_pack_90_days', 0));   -- apply and rollback, one at a time
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare
