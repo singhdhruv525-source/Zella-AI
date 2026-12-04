@@ -93,13 +93,17 @@ grant execute on function public.zella_number_release_expire_due(integer) to ser
 
 -- the timed job, created switched OFF (the owner's switch). An existing job is left as it is, so a re-run never undoes
 -- the owner's switch.
+-- (cron.job is only named inside the inner block, which runs only when pg_cron is there: Postgres resolves a relation
+-- when it prepares the statement, so it can't share an IF with the namespace check)
 do $$ declare v_id bigint; begin
-  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_number_release_expiry') then
-    v_id := cron.schedule('zella_number_release_expiry', '41 * * * *', 'select public.zella_number_release_expire_due(100)');
-    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-      perform cron.alter_job(job_id := v_id, active := false);
-    else
-      update cron.job set active = false where jobid = v_id;
+  if to_regnamespace('cron') is not null then
+    if not exists (select 1 from cron.job where jobname = 'zella_number_release_expiry') then
+      v_id := cron.schedule('zella_number_release_expiry', '41 * * * *', 'select public.zella_number_release_expire_due(100)');
+      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+        perform cron.alter_job(job_id := v_id, active := false);
+      else
+        update cron.job set active = false where jobid = v_id;
+      end if;
     end if;
   end if;
 end $$;

@@ -1828,7 +1828,7 @@ decides, and writes its audit row in the same transaction (DB-13). Request and a
   (`zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel`; `sql/zella_admin_staff_invite_manage.sql`, owner
   decision of 3 Dec 2026) let a platform admin with businesses.manage and a two step sign in send a staff invitation
   again or revoke it, for the business that owns it only (TEN-3), audited `staff_invitation.resend_requested` and
-  `invitation_revoked`; a resend goes through the same sender and email switch, so nothing is sent while it is off.
+  `invitation_revoked`; never two open staff invitations for one business and email (the resend check and the partial unique index `business_invitations_one_open_staff`); a successful send sets `invited_at`, so the resend wait and the reminders count from the email; a resend goes through the same sender and email switch, so nothing is sent while it is off.
 - **Invitation email switch (`sql/zella_invite_emails_switch.sql`, NN-3, ARC-8, PRN-6):** the platform setting
   `auth_invite_emails_live` (off by default; only the platform writes `platform_settings`, the Zella Voice owner switches
   it on) gates every team invitation email, the Supabase Auth invitation and the sign in link alike. Both senders, the

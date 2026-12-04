@@ -342,13 +342,26 @@ Deno.test("the overview and every request report to the database whether both pr
     assertEquals(d.calls.map(([f]) => f).filter((f) => f !== "zella_number_orders_list"), ["zella_number_order_request"]);
     assertEquals(seen, []);
   }
-  // a report that fails never blocks the request (the expiry then treats ordering as not live, the safe side)
-  reset(); const d = db();
-  const admin = d.admin as unknown as { rpc: (fn: string, args: Json) => Promise<unknown> };
-  const real = admin.rpc;
-  admin.rpc = async (fn, args) => fn === "zella_number_orders_report_connection" ? { data: null, error: { message: "down" } } : real(fn, args);
-  const r = await run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Not used", confirm: "RELEASE", key: KEY }, "platform_operations") as { order: Json };
-  assertEquals(r.order.status, "requested");
+  // PR #169 review: a report that fails is never taken as made. A request (which may create a release hold) is refused
+  // with nothing recorded, so a hold never rests on a connection the database didn't get; the overview says so.
+  for (const failure of ["error", "throw"] as const) {
+    reset(); const d = db();
+    const admin = d.admin as unknown as { rpc: (fn: string, args: Json) => Promise<unknown> };
+    const real = admin.rpc;
+    admin.rpc = async (fn, args) => {
+      if (fn !== "zella_number_orders_report_connection") return real(fn, args);
+      if (failure === "throw") throw new Error("network down");
+      return { data: null, error: { message: "down" } };
+    };
+    const err = await assertRejects(() => run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Not used", confirm: "RELEASE", key: KEY }, "platform_operations", env({ VAPI_API_KEY: "" })), InputError);
+    assertEquals((err as InputError).status, 503, failure);
+    assert((err as InputError).message.includes("Nothing was recorded"), (err as InputError).message);
+    assertEquals(d.calls.filter(([f]) => f === "zella_number_order_request"), [], failure);
+    const o = await run(d, "provider_overview", {}, "zella_owner") as Json;
+    assertEquals(o.connectionReported, false, failure);
+  }
+  reset(); const ok = db();
+  assertEquals((await run(ok, "provider_overview", {}, "zella_owner") as Json).connectionReported, true);
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

@@ -18,6 +18,11 @@
 -- be an owner invitation (OWNER_INVITE_NOT_HERE: it has its own flow) and must still be open (pending, sent, failed or
 -- expired; CLOSED otherwise). A cancelled business is BUSINESS_CLOSED. The reason is 5 to 300 characters
 -- (REASON_REQUIRED). The invitation row is held, so two changes to one invitation run one at a time.
+-- A resend never reopens an invitation next to another open one for the same business and email (ALREADY_INVITED,
+-- as create; PR #169 review), and the partial unique index business_invitations_one_open_staff (business, lower
+-- email, open staff invitations: pending or sent) makes two open ones impossible even for requests at the same time,
+-- also through the business app (its write is refused with a unique violation). If open duplicates already exist the
+-- migration stops with OPEN_DUPLICATES and how many, and changes nothing: they are resolved by a person first.
 -- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Safe to run twice.
 -- Verify: tests/admin_staff_invite_manage/run.sh. Rollback: sql/rollback/zella_admin_staff_invite_manage_rollback.sql
@@ -26,9 +31,9 @@
 begin;
 
 do $$
-declare s text;
+declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,text)": "93770fbe5c94039866a942098f9d0518",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,text)": "1c421c741c66133392974b92eb40146a",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,text)": "a29b3a584e079661b2c5a8af746cd649"
   }';
 begin
@@ -36,6 +41,12 @@ begin
      or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
      or to_regclass('public.business_invitations') is null or to_regclass('public.audit_logs') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  -- the index below needs no two open staff invitations for one business and email; never resolved by guessing
+  select count(*) into n from (select 1 from public.business_invitations where status in ('pending', 'sent') and role <> 'owner'
+                               group by business_id, lower(email) having count(*) > 1) d;
+  if n > 0 and to_regclass('public.business_invitations_one_open_staff') is null then
+    raise exception 'OPEN_DUPLICATES: % business and email pairs have more than one open staff invitation; resolve them first', n;
   end if;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
@@ -59,6 +70,11 @@ begin
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
   -- the business app's resend rules (zella_invitation_limits): only after an email actually went out
   if i.status = 'sent' and i.invited_at is not null and i.invited_at > now() - interval '10 minutes' then raise exception 'RESEND_TOO_SOON'; end if;
+  -- never two open invitations for one email (create's rule); the index below also holds it for requests at once
+  if i.status in ('failed', 'expired') and exists (select 1 from public.business_invitations o where o.business_id = i.business_id
+       and lower(o.email) = lower(i.email) and o.id <> i.id and o.status in ('pending', 'sent')) then
+    raise exception 'ALREADY_INVITED';
+  end if;
   if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
      or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
     raise exception 'TOO_MANY_INVITES';
@@ -93,6 +109,9 @@ begin
           jsonb_build_object('status', 'revoked', 'email', lower(i.email), 'role', i.role, 'reason', v_reason, 'by', 'platform_admin'));
   return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'status', 'revoked', 'before', i.status);
 end $$;
+
+create unique index if not exists business_invitations_one_open_staff on public.business_invitations (business_id, lower(email))
+  where status in ('pending', 'sent') and role <> 'owner';
 
 revoke all on function public.zella_admin_staff_invite_resend(uuid, uuid, text), public.zella_admin_staff_invite_cancel(uuid, uuid, text) from public, anon;
 grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, text), public.zella_admin_staff_invite_cancel(uuid, uuid, text) to authenticated, service_role;

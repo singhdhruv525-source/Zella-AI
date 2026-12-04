@@ -115,7 +115,9 @@ q "insert into public.platform_settings (key, value) values ('auth_invite_emails
 [ "$(fin 3 $IID 7)" = SWITCH_OFF ] && ok "with the switch off, still refused" || bad "switch false finalize"
 q "update public.platform_settings set value = 'true' where key = 'auth_invite_emails_live'" > /dev/null
 [ "$(fin 3 $IID 6)" = EMAIL_MISMATCH ] && ok "an account with another email can't take the invitation" || bad "email mismatch"
+q "update public.business_invitations set invited_at = now() - interval '1 hour' where id = '$IID'" > /dev/null   # asked an hour ago, sent now
 [ "$(fin 3 $IID 7)" = sent ] && [ "$(q "select status || ' ' || auth_user_id from public.business_invitations where id = '$IID'")" = "sent ${U}7" ] && ok "the invitation is sent and tied to the account that owns the email" || bad "finalize"
+[ "$(q "select invited_at > now() - interval '1 minute' from public.business_invitations where id = '$IID'")" = t ] && ok "invited_at is the send time, so the 10 minute resend wait counts from the email (PR #169 review)" || bad "invited_at not reset"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$IID' and user_id = '${U}3'")" = 1 ] && ok "sending is audited, by the admin it acted for" || bad "sent audit"
 OWN=$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, expires_at) values ('$BA', 'boss@members.test', 'Boss', '${U}1', 'owner', now() + interval '7 days') returning id" | head -1)
 [ "$(fin 1 $OWN 7)" = NOT_ALLOWED ] && ok "an owner invitation isn't finished here" || bad "owner finalize"

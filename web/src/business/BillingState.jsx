@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import ActionDialog from "./ActionDialog";
 import { Choices, ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { billingAccess, changeWords, newKey, nextSteps, planChangeOutcome, planVersions, readOnlyFact, statusTone, statusWord } from "./manage";
+import { billingAccess, changeWords, newKey, nextSteps, planChangeAnswer, planChangeOutcome, planVersions, readOnlyFact, statusTone, statusWord } from "./manage";
 import { Card, Facts } from "./shared";
 
 const PER = { monthly: "a month", yearly: "a year", annual: "a year" };
@@ -37,7 +37,7 @@ function PlanChangeDialog({ businessId, current, paymentsLive, onClose, onDone }
         ? "Choose a version already saved for this business. An upgrade then waits for a Zella Voice owner to confirm the amount; a downgrade starts at the end of the billing period."
         : "Choose a version already saved for this business. Payments are off, so this is only recorded as a test: nothing is charged and the plan stays the same."}
       reason={{ min: 5, max: 500, label: "The business's request" }} ready={Boolean(planId)} sayError={changeWords}
-      onRun={(reason) => callOwnerFunction("plan_change_start", { businessId, planId, reason, key })}
+      onRun={async (reason) => planChangeAnswer(await callOwnerFunction("plan_change_start", { businessId, planId, reason, key }))}
       onDone={(r) => onDone({ tone: r?.status === "dry_run" ? "warning" : "ok", text: planChangeOutcome(r) })}
       onClose={onClose}>
       {versions.kind === "loading" && <p className="op-muted" role="status">Loading saved versions…</p>}

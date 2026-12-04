@@ -47,6 +47,13 @@ I_ACC=$(inv "$BA" staff.accepted@sim.test staff accepted)
 I_OWN=$(inv "$BA" owner.invite@sim.test owner pending)
 I_B=$(inv "$BB" beta.staff@sim.test staff pending)
 I_C=$(inv "$BC" gone.staff@sim.test staff pending)
+I_OLD=$(inv "$BA" dup.person@sim.test staff expired)   # expired, then invited again (open): resending the old one would make two
+I_NEW=$(inv "$BA" Dup.Person@sim.test staff pending)
+# before the migration, a second open staff invitation for the same email can be written (the race the index closes)
+q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at)
+   values ('$BA', 'DUP.person@sim.test', 'Copy', '${U}4', 'pending', 'staff', now(), now() + interval '1 day')" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *OPEN_DUPLICATES* ]] && [ "$(fns)" = 0 ] && ok "the migration stops when open duplicates exist, naming them, and changes nothing" || bad "duplicates not refused"
+q "delete from public.business_invitations where owner_name = 'Copy'" > /dev/null
 REASON='Owner asked by phone'
 resend() { as "$1" "select public.zella_admin_staff_invite_resend('$2', '$3', '${4:-$REASON}') ->> 'status'" "${5:-aal2}"; }
 cancel() { as "$1" "select public.zella_admin_staff_invite_cancel('$2', '$3', '${4:-$REASON}') ->> 'status'" "${5:-aal2}"; }
@@ -87,6 +94,12 @@ q "insert into public.rate_limits (key, window_start, hits) values ('invite:busi
    on conflict (key, window_start) do update set hits = 20" > /dev/null
 [ "$(resend 3 "$BA" "$I_SENT")" = TOO_MANY_INVITES ] && ok "resend: the business's shared invitation limit applies" || bad "limit: $(resend 3 "$BA" "$I_SENT")"
 
+# an expired invitation next to a newer open one for the same email (any case) is not reopened
+[ "$(resend 3 "$BA" "$I_OLD")" = ALREADY_INVITED ] && [ "$(st "$I_OLD")" = expired ] && ok "resend: an expired invitation isn't reopened next to a newer open one" || bad "duplicate resend"
+[[ "$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at)
+       values ('$BA', 'dup.PERSON@sim.test', 'Race', '${U}4', 'pending', 'staff', now(), now() + interval '1 day')" 2>&1)" == *business_invitations_one_open_staff* ]] \
+  && ok "a second open staff invitation for one email can't be written at all (unique index, any case)" || bad "index missing"
+
 # cancel
 [ "$(cancel 3 "$BA" "$I_SENT")" = revoked ] && [ "$(st "$I_SENT")" = revoked ] && ok "cancel: a sent invitation is revoked" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and business_id = '$BA' and entity_id = '$I_SENT' and user_id = '${U}3'
@@ -97,7 +110,7 @@ q "insert into public.rate_limits (key, window_start, hits) values ('invite:busi
 # rollback, twice
 ROWS=$(q "select count(*) || '/' || count(*) filter (where status = 'revoked') from public.business_invitations")
 AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback removes both functions" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from pg_indexes where indexname = 'business_invitations_one_open_staff'")" = 0 ] && ok "rollback removes both functions and the index" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) || '/' || count(*) filter (where status = 'revoked') from public.business_invitations")" = "$ROWS" ] \
   && [ "$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")" = "$AUD" ] && ok "rollback keeps every invitation and audit row" || bad "rollback rows"

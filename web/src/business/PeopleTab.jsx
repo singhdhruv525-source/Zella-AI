@@ -54,7 +54,8 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
   const [checked, setChecked] = useState(false);
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
   const [roleFor, setRoleFor] = useState(null);   // the member whose role is being changed (PeopleManage.jsx)
-  const [inviteFor, setInviteFor] = useState(null);   // { kind: "resend" | "cancel", row }: a staff invitation (owner decision 3 Dec 2026)
+  const [inviteFor, setInviteFor] = useState(null);
+  const [seatsRead, setSeatsRead] = useState(0);   // a new key reads Team seats again after a resend or a cancel   // { kind: "resend" | "cancel", row }: a staff invitation (owner decision 3 Dec 2026)
   const inviteWho = inviteFor ? (emailOf("invitations", inviteFor.row.id, inviteFor.row.email) || "this person") : "";
   const staffActions = (data.invitations ?? []).some((i) => { const a = staffInviteActions(i, { canManage, isCancelled }); return a.resend || a.cancel; });
   const manage = canManage && !isCancelled;
@@ -67,7 +68,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
             : <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog("reveal")}>Show contact details</button>}
         </div>
       )}
-      <SeatsCard businessId={businessId} canManage={manage} onChanged={load} />
+      <SeatsCard key={seatsRead} businessId={businessId} canManage={manage} onChanged={load} />
       {roleFor && (
         <RoleDialog member={roleFor} members={data.members} businessId={businessId} platformRole={platformRole}
           onClose={() => setRoleFor(null)} onStale={async () => { setRoleFor(null); setNotice(ROLE_STALE_LOADING); setNotice((await load()) === true ? ROLE_STALE : ROLE_STALE_UNCONFIRMED); }}
@@ -78,14 +79,14 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
           body={`The invitation for ${inviteWho} is reopened for 14 days and its email is handed to the email service. While invitation emails are switched off, it is reopened and no email is sent.`}
           reason={{ min: 5, max: 300, label: "The business's request" }}
           onRun={async (reason) => resendOutcome(await callOwnerFunction("member_invite_resend", { businessId, invitationId: inviteFor.row.id, reason }), inviteFor.row.id)}
-          onDone={async (o) => { setInviteFor(null); setNotice(o.text); await load(); }} onClose={() => setInviteFor(null)} />
+          onDone={async (o) => { setInviteFor(null); setNotice(o.text); setSeatsRead((n) => n + 1); await load(); }} onClose={() => setInviteFor(null)} />
       )}
       {inviteFor?.kind === "cancel" && (
         <ActionDialog title="Cancel this invitation?" button="Cancel invitation" danger sayError={changeWords}
           body={`The link sent to ${inviteWho} stops working. They can be invited again later. Nothing is emailed.`}
           reason={{ min: 5, max: 300, label: "The business's request" }}
           onRun={async (reason) => cancelAnswer(await callOwnerFunction("member_invite_cancel", { businessId, invitationId: inviteFor.row.id, reason }), inviteFor.row.id)}
-          onDone={async () => { setInviteFor(null); setNotice("Invitation canceled. Its link no longer works."); await load(); }} onClose={() => setInviteFor(null)} />
+          onDone={async () => { setInviteFor(null); setNotice("Invitation canceled. Its link no longer works."); setSeatsRead((n) => n + 1); await load(); }} onClose={() => setInviteFor(null)} />
       )}
       {d && (
         <ActionDialog title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}

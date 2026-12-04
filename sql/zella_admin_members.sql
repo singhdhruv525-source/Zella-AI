@@ -25,7 +25,8 @@
 --     off (auth_invite_emails_live not true, or missing) the gated sender sends nothing, so it answers SWITCH_OFF and
 --     records nothing. Otherwise the same checks and answers as zella_staff_invite_finalize ('sent', NOT_FOUND, CLOSED,
 --     EXPIRED, NOT_ALLOWED for an owner invitation, BUSINESS_CLOSED, EMAIL_MISMATCH, ALREADY_MEMBER). Audit
---     staff_invitation.sent, by the actor.
+--     staff_invitation.sent, by the actor. invited_at becomes the send time, so the 10 minute resend wait and the
+--     invitation reminders (sql/zella_workflows.sql) count from the email itself.
 -- Who: the role change and the invitation: signed in platform admins with businesses.manage and a two step sign in
 -- (zella_admin_require, zella_mfa_satisfied); business members never pass; not callable signed out (SEC-5, SEC-6,
 -- SEC-9). The finalizer: service_role only (SEC-7).
@@ -44,7 +45,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_admin_member_set_role(uuid,uuid,text,text,text)": "79b039016d804c1378242431124df535",
     "public.zella_admin_staff_invite(uuid,text,text,text,text)": "5a41a85b0400cd1c97d08f7c3889426f",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ea57bc813e776777d3298d8b5472b916"
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "2c2f7cc71622bf2bd2e159c8d2685633"
   }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
@@ -154,7 +155,8 @@ begin
   if exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = p_auth_user_id and m.status = 'active') then
     return 'ALREADY_MEMBER';
   end if;
-  update public.business_invitations set status = 'sent', auth_user_id = p_auth_user_id, last_error = null, updated_at = now() where id = i.id;
+  -- invited_at is the send: the 10 minute resend wait and the reminders count from the email (PR #169 review)
+  update public.business_invitations set status = 'sent', auth_user_id = p_auth_user_id, last_error = null, invited_at = now(), updated_at = now() where id = i.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (i.business_id, v_actor, 'staff_invitation.sent', 'business_invitation', i.id,
           jsonb_build_object('email', lower(i.email), 'role', i.role, 'existing_account', coalesce(p_existing_account, false), 'by', 'platform_admin'));

@@ -126,22 +126,34 @@ BE=$(q "insert into public.businesses (name) values ('Echo Seller') returning id
 BF=$(q "insert into public.businesses (name) values ('Foxtrot Seller') returning id" | head -1)
 q "insert into public.business_phone_numbers (business_id, e164) values ('$BE', '+15550105001'), ('$BF', '+15550106001')" > /dev/null
 NE=$(q "select id from public.business_phone_numbers where e164 = '+15550105001'"); NF=$(q "select id from public.business_phone_numbers where e164 = '+15550106001'")
-q "begin; insert into public.business_phone_numbers (business_id, e164) values ('$BC', '+15550103001'); select pg_sleep(2); commit" > /dev/null 2>&1 &
-sleep 0.7
-R2=$(q "insert into public.business_phone_numbers (business_id, e164) values ('$BC', '+15550103002')" 2>&1); wait
-[[ "$R2" == *PHONE_NUMBER_LIMIT_REACHED* ]] && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
-  && ok "two numbers added to a one-number plan at once: the second waits and is refused" || bad "concurrent adds: $R2, $(q "select count(*) from public.business_phone_numbers where business_id = '$BC'") numbers"
+# explicit sync (PR #169 review): the first change marks itself ready and holds its transaction until it sees the
+# second one waiting on a lock, then commits and says whether it saw that (notice blocked=t)
+TMPN=$(mktemp -d)
+HOLD="reset role; set application_name = 's1ready'; do \$\$ declare t timestamptz := clock_timestamp(); begin
+  perform pg_stat_clear_snapshot();
+  while not exists (select 1 from pg_stat_activity where application_name = 's2' and wait_event_type = 'Lock') and clock_timestamp() < t + interval '20 seconds' loop
+    perform pg_sleep(0.05); perform pg_stat_clear_snapshot(); end loop;
+  raise notice 'blocked=%', exists (select 1 from pg_stat_activity where application_name = 's2' and wait_event_type = 'Lock'); end \$\$;"
+ready() { for _ in $(seq 1 200); do [ "$(q "select count(*) from pg_stat_activity where application_name = 's1ready'")" = 1 ] && return 0; sleep 0.1; done; return 1; }
+"${P[@]}" -c "begin; insert into public.business_phone_numbers (business_id, e164) values ('$BC', '+15550103001'); $HOLD commit" > "$TMPN/one" 2>&1 &
+ready || bad "the first add never got ready"
+R2=$("${P[@]}" -c "set application_name = 's2'; insert into public.business_phone_numbers (business_id, e164) values ('$BC', '+15550103002')" 2>&1); wait
+[[ "$R2" == *PHONE_NUMBER_LIMIT_REACHED* ]] && grep -q "blocked=t" "$TMPN/one" && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
+  && ok "two numbers added to a one-number plan at once: the second waits for the first (seen blocked), then is refused" || bad "concurrent adds: $R2, $(cat "$TMPN/one"), $(q "select count(*) from public.business_phone_numbers where business_id = '$BC'") numbers"
 q "delete from public.business_phone_numbers where business_id = '$BC'" > /dev/null
-as 1 "select public.zella_admin_number_assign('$BC', '+15550105001', null, null, '$NE', null, 'Echo sold this line to Gamma, both agreed'); select pg_sleep(2)" > /dev/null &
-sleep 0.7
-R2=$(as 1 "select public.zella_admin_number_assign('$BC', '+15550106001', null, null, '$NF', null, 'Foxtrot sold this line to Gamma, both agreed')"); wait
-[ "$R2" = PHONE_NUMBER_LIMIT_REACHED ] && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
+"${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true); set local role authenticated;
+  select public.zella_admin_number_assign('$BC', '+15550105001', null, null, '$NE', null, 'Echo sold this line to Gamma, both agreed'); $HOLD commit" > "$TMPN/two" 2>&1 &
+ready || bad "the first transfer never got ready"
+R2=$(as 1 "set application_name = 's2'; select public.zella_admin_number_assign('$BC', '+15550106001', null, null, '$NF', null, 'Foxtrot sold this line to Gamma, both agreed')"); wait
+[ "$R2" = PHONE_NUMBER_LIMIT_REACHED ] && grep -q "blocked=t" "$TMPN/two" && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
   && [ "$(q "select business_id from public.business_phone_numbers where id = '$NF'")" = "$BF" ] \
-  && ok "two transfers into a one-number plan at once: the second waits and is refused; Foxtrot keeps its number" || bad "concurrent transfers: $R2, $(q "select count(*) from public.business_phone_numbers where business_id = '$BC'") numbers"
+  && ok "two transfers into a one-number plan at once: the second waits (seen blocked) and is refused; Foxtrot keeps its number" || bad "concurrent transfers: $R2, $(cat "$TMPN/two")"
+rm -rf "$TMPN"
 
 # rollback
+AUDN=$(q "select count(*) from public.audit_logs where action like 'telephony.number_%'")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = 0/0 ] && ok "rollback drops the functions and the triggers" || bad "rollback: $(state) $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
-[ "$(q "select count(*) from public.business_phone_numbers")" = 5 ] && [ "$(q "select count(*) from public.audit_logs where action like 'telephony.number_%'")" -ge 3 ] && ok "rollback keeps every number and audit row" || bad "rollback lost rows"
+[ "$(q "select count(*) from public.business_phone_numbers")" = 5 ] && [ "$(q "select count(*) from public.audit_logs where action like 'telephony.number_%'")" = "$AUDN" ] && [ "$AUDN" -ge 5 ] && ok "rollback keeps every number and every audit row ($AUDN)" || bad "rollback lost rows"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = 0/0 ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 4/2 ] && ok "applies again after the rollback" || bad "re-apply"
 q "create or replace function public.zella_admin_business_limits(p_business_id uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null

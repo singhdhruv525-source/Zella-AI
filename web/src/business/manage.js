@@ -309,7 +309,7 @@ export function staffInviteActions(inv, { canManage, isCancelled }) {
 // member_invite_resend's answer for this invitation: reopened (pending), then what the email service was told. The
 // email is only ever said to be handed over, never delivered (BIZ-5); switched off says nothing was sent (NN-3).
 export function resendOutcome(r, id) {
-  if (!isObject(r?.invitation) || r.invitation.id !== id || r.invitation.status !== "pending" || !isObject(r.email)) {
+  if (!isObject(r?.invitation) || r.invitation.id !== id || r.invitation.status !== "pending" || !isObject(r.email) || typeof r.email.sent !== "boolean") {
     throw unreadable("the invitation was reopened");
   }
   if (r.email.sent === false && r.email.reason === "switch_off") {
@@ -335,4 +335,41 @@ export function inviteAnswer(r) {
   if (!isObject(r?.invitation) || typeof r.invitation.id !== "string" || typeof r.invitation.status !== "string"
     || !isObject(r.email) || typeof r.email.sent !== "boolean") throw unreadable("the invitation was saved");
   return r;
+}
+
+// PR #169 review (third full review): each change below is reported only from its own complete answer.
+// plan_change_start: a test while payments are off (dry_run), or a change started at Stripe (with its direction).
+export function planChangeAnswer(r) {
+  if (!isObject(r) || !["dry_run", "started"].includes(r.status) || typeof r.to_version !== "number" || typeof r.repeated !== "boolean"
+    || (r.status === "started" && typeof r.direction !== "string")) throw unreadable("the plan change was recorded");
+  return r;
+}
+// closure_add: the closed days saved for this business, with the dates and label the database stored.
+export function closureAddAnswer(r, businessId) {
+  if (!isObject(r) || typeof r.id !== "string" || r.business_id !== businessId || typeof r.starts_on !== "string"
+    || typeof r.ends_on !== "string" || typeof r.label !== "string") throw unreadable("the closed days were added");
+  return r;
+}
+// closure_remove: this closed day, removed.
+export function closureRemoveAnswer(r, id) {
+  if (!isObject(r) || r.id !== id || r.removed !== true) throw unreadable("the closed day was removed");
+  return r;
+}
+// number_assign: this number, now with this business, and whether it moved from another one.
+export function assignAnswer(r, { id, businessId }) {
+  if (!isObject(r) || r.id !== id || r.business_id !== businessId || typeof r.transferred !== "boolean") throw unreadable("the number moved");
+  return r;
+}
+
+// useManageRead's identities: base is which read, page and enabled period the data answers; key adds the reload count.
+// A read switched off and on again is a new period, so its earlier answer is never shown as this one (UX-1).
+export function readIds(action, businessId, page, period, tick) {
+  const base = `${action}|${businessId}|${page ?? ""}|${period}`;
+  return { base, key: `${base}|${tick}` };
+}
+// What the card shows: the answer for this key; while a reload of the same read and period runs, its last answer
+// (refreshing); otherwise loading.
+export function readView(got, { base, key }) {
+  if (got.key !== key) return got.data && got.base === base ? { ...got, kind: "refreshing" } : { kind: "loading", data: null };
+  return got;
 }

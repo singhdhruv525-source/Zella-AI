@@ -105,6 +105,11 @@ ROWS=$(q "select count(*) from public.number_orders"); AUD=$(q "select count(*) 
 [ "$(q "select count(*) from public.number_orders")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_expired'")" = "$AUD" ] \
   && ok "rollback keeps every order and audit row" || bad "rollback rows"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select md5(pg_get_functiondef('public.$FN'::regprocedure))")" = "$M1" ] && ok "applies again after the rollback" || bad "re-apply"
+# without pg_cron (PR #169 review: the cron.job query must sit in its own IF, or Postgres resolves it and fails)
+"${P[@]}" -f "$RB" > /dev/null 2>&1; q "alter schema cron rename to cron_away" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fn)" = 2 ] && ok "applies on a database without pg_cron (no job)" || bad "apply without cron: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && ok "rolls back on a database without pg_cron" || bad "rollback without cron: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+q "alter schema cron_away rename to cron" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$FN'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && ok "a changed function stops the rollback" || bad "rollback drift"

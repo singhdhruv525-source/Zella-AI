@@ -260,8 +260,9 @@ test("a failed page request keeps the last rows only when they are of the same p
   const other = readFailed(prev, { key: "closures_list|b|1|0", base: "closures_list|b|1" }, lost);
   assert.equal(other.kind, "error"); assert.equal(other.data, null);
   assert.equal(readFailed(prev, { key: "k", base: "closures_list|b|0" }, { kind: "refused", text: "No." }).kind, "refused");
-  const hook = src("business/useManageRead.js");
-  assert.match(hook, /got\.base === base/);   // a different page loads, never shows another page's rows as refreshing
+  // a different page loads, never shows another page's rows as refreshing (the check moved into manage.js readView)
+  assert.match(src("business/manage.js"), /got\.data && got\.base === base \? \{ \.\.\.got, kind: "refreshing" \}/);
+  assert.match(src("business/useManageRead.js"), /readView\(got, ids\)/);
 });
 
 test("a number lookup answer is used only when the field hasn't changed since it was asked", () => {
@@ -471,4 +472,61 @@ test("member_invite's answer must name the saved invitation and say what happene
   }
   const people = src("business/PeopleManage.jsx");
   assert.match(people, /onRun=\{async \(reason\) => inviteAnswer\(await callOwnerFunction\("member_invite"/);
+});
+
+// PR #169 review (third full review): an answer of {} is never a success; the dialog stays open and says so
+test("plan change, closed days and moving a number report success only from a complete answer", async () => {
+  const { planChangeAnswer, closureAddAnswer, closureRemoveAnswer, assignAnswer } = await import("../src/business/manage.js");
+  const dry = { status: "dry_run", payments_live: false, change_id: null, to_version: 3, repeated: false };
+  const started = { status: "started", payments_live: true, change_id: "c1", direction: "up", change_status: "awaiting_confirmation", to_version: 3, repeated: false };
+  assert.equal(planChangeAnswer(dry), dry);
+  assert.equal(planChangeAnswer(started), started);
+  for (const bad of [{}, null, { status: "dry_run" }, { ...started, direction: undefined }, { ...dry, repeated: "no" }, { ...dry, status: "done" }]) {
+    assert.throws(() => planChangeAnswer(bad), (e) => e.code === "UNREADABLE" && /isn't known whether the plan change was recorded/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  const add = { id: "c1", business_id: "b1", starts_on: "2026-12-24", ends_on: "2026-12-24", label: "Closed", opens: null, closes: null };
+  assert.equal(closureAddAnswer(add, "b1"), add);
+  for (const bad of [{}, null, { ...add, business_id: "b2" }, { ...add, starts_on: undefined }, { ...add, id: 7 }]) {
+    assert.throws(() => closureAddAnswer(bad, "b1"), (e) => /isn't known whether the closed days were added/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  assert.deepEqual(closureRemoveAnswer({ id: "c1", business_id: "b1", removed: true }, "c1"), { id: "c1", business_id: "b1", removed: true });
+  for (const bad of [{}, null, { id: "c2", removed: true }, { id: "c1", removed: false }]) {
+    assert.throws(() => closureRemoveAnswer(bad, "c1"), (e) => /isn't known whether the closed day was removed/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  const moved = { id: "n1", business_id: "b1", e164: "+15555550100", status: "active", transferred: true };
+  assert.equal(assignAnswer(moved, { id: "n1", businessId: "b1" }), moved);
+  for (const bad of [{}, null, { ...moved, business_id: "b2" }, { ...moved, id: "n2" }, { ...moved, transferred: undefined }]) {
+    assert.throws(() => assignAnswer(bad, { id: "n1", businessId: "b1" }), (e) => /isn't known whether the number moved/.test(changeWords(e)), JSON.stringify(bad));
+  }
+  assert.match(src("business/BillingState.jsx"), /onRun=\{async \(reason\) => planChangeAnswer\(await callOwnerFunction\("plan_change_start"/);
+  const days = src("business/ClosedDaysCard.jsx");
+  assert.match(days, /closureAddAnswer\(await callOwnerFunction\("closure_add"/);
+  assert.match(days, /closureRemoveAnswer\(await callOwnerFunction\("closure_remove", \{ businessId, closureId: dialog\.id, reason \}\), dialog\.id\)/);
+  assert.match(days, /onDone=\{\(r\) => onDone\(\{ tone: "ok", text: `Added \$\{r\.label\}, \$\{closureDays\(r\)\}\.` \}\)\}/);
+  assert.match(src("business/NumbersManage.jsx"), /assignAnswer\(await callOwnerFunction\("number_assign"/);
+});
+
+test("a resend answer must say whether the email was sent; {} for the email is not 'not sent'", async () => {
+  const { resendOutcome } = await import("../src/business/manage.js");
+  assert.throws(() => resendOutcome({ invitation: { id: "i1", status: "pending" }, email: {} }, "i1"), (e) => e.code === "UNREADABLE");
+  assert.equal(resendOutcome({ invitation: { id: "i1", status: "pending" }, email: { sent: false, reason: "switch_off" } }, "i1").tone, "warning");
+});
+
+test("Team seats reloads after an invitation is sent again or canceled", () => {
+  const tab = src("business/PeopleTab.jsx");
+  assert.match(tab, /<SeatsCard key=\{seatsRead\} businessId=\{businessId\}/);
+  assert.match(tab, /setSeatsRead\(\(n\) => n \+ 1\)/);
+});
+
+test("a read switched off and on again never shows the earlier answer as ready", async () => {
+  const { readIds, readView } = await import("../src/business/manage.js");
+  const first = readIds("billing_state", "b1", undefined, 0, 0);
+  const got = { key: first.key, base: first.base, kind: "ready", data: { a: 1 } };
+  assert.equal(readView(got, first).kind, "ready");
+  const again = readIds("billing_state", "b1", undefined, 1, 0);   // a new enabled period
+  assert.notEqual(again.base, first.base);
+  assert.deepEqual(readView(got, again), { kind: "loading", data: null });
+  const reload = readIds("billing_state", "b1", undefined, 0, 1);   // a reload in the same period keeps the last answer, as refreshing
+  assert.equal(readView(got, reload).kind, "refreshing");
+  assert.match(src("business/useManageRead.js"), /if \(!enabled\) setPeriod\(\(p\) => p \+ 1\)/);
 });

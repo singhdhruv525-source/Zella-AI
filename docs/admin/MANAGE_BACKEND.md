@@ -97,7 +97,10 @@ Answer:
   ordering isn't live no one can approve it. Ordering is live only when `number_orders_enabled` is on **and** both
   provider keys are set. The keys are edge secrets, so `owner-provision-business` reports them
   (`zella_number_orders_report_connection`, server only) on the providers overview and every number request; the
-  database keeps the report as `number_orders_connected` (starts false; a failed report reads as not live).
+  database keeps the report as `number_orders_connected` (starts false). A report that fails is never taken as
+  made: a number request then records nothing (503, "Nothing was recorded"), so no hold rests on a connection the
+  database didn't get, and the overview answers `connectionReported: false`. A key removed while nobody opens the
+  providers page is only reported at the next visit or request (an open owner question; see the review notes).
   `zella_number_release_expire_due` closes a release request still waiting 7 days after it was made while ordering isn't
   live (the switch off, or a key missing with the switch on), as `cancelled` with the reason "Expired: not decided
   within 7 days while number ordering wasn't live." and no person as decider, audited `telephony.number_order_expired`.
@@ -261,7 +264,11 @@ reason is 5 to 300 characters. A cancelled business is `BUSINESS_CLOSED`.
 Request: `{ "action": "member_invite_resend" | "member_invite_cancel", "businessId": "<uuid>", "invitationId": "<uuid>", "reason": "Owner asked by phone" }`
 
 - **Resend** reopens it the way the business app's resend does: `pending`, expires in 14 days, `RESEND_TOO_SOON` within
-  10 minutes of an email that went out, the business's shared invitation limits (`TOO_MANY_INVITES`). Audit
+  10 minutes of an email that went out (counted from the send: a successful send sets `invited_at`, and the reminders
+  count from it too), the business's shared invitation limits (`TOO_MANY_INVITES`). A failed or expired invitation is
+  not reopened while another open invitation exists for the same email (`ALREADY_INVITED`), and the unique index
+  `business_invitations_one_open_staff` (business, lower case email, open staff invitations) keeps two open ones
+  from being written even at the same time. Audit
   `staff_invitation.resend_requested`. Then the email goes through the one staff-invite path, exactly as for
   `member_invite`, so it asks the invitation email switch first: while `auth_invite_emails_live` is off nothing is
   sent, `invitation.email_dry_run` is recorded and the answer says `"email": { "sent": false, "reason": "switch_off" }`
@@ -316,7 +323,9 @@ Answer:
 - `false`: it won't, or the switch is off. `null`: the database can't tell (the other providers' suspension runs from
   a scheduled job whose state isn't stored).
 
-Show `false` as "Won't happen automatically while payments are off".
+Show `false` by the reason that applies: while `payments_live` is false, "Won't happen automatically while payments
+are off"; while payments are live, "Won't happen automatically. Its switch is off" (the billing rule for that step,
+for example automatic suspension, is off). Never say payments are off while they are live.
 
 `grace_ends_at` is when the business becomes read only, always the same moment as `read_only.since`. `grace_end_source`
 is `computed` (from the rule) or null when the business isn't past due. A grace end the provider recorded on the
@@ -377,6 +386,14 @@ Refusals:
 
 A new plan version is saved first with the existing `zella_admin_plan_save` (Plan & pricing). Prices are the owner's
 (`BIL-1`).
+
+**A business with an active Stripe subscription can't save a new version** (open product decision). Once
+`sql/zella_stripe_plan_guard.sql` is applied, `zella_admin_plan_save` refuses a new plan version for a business whose
+Stripe subscription isn't cancelled or expired (`STRIPE_PLAN_MANAGED`; Plan & pricing says why from
+`stripe_managed`). Change plan only offers versions already saved, so for such a business a plan change is possible
+only to a version saved before its subscription started. How an admin gets a new version for a business already paying
+through Stripe is not decided yet and nothing builds a way around the refusal; until the owner decides, say "This
+business pays through Stripe, so a new plan version can't be saved here yet. Ask a Zella Voice owner."
 
 **Where `planId` comes from:** the existing read `zella_admin_plan_get(business)` (billing.view; the edge reads it as
 today). Each entry of its `versions` now carries `id`, after `sql/zella_admin_plan_version_ids.sql`:
@@ -527,10 +544,16 @@ day you already have."
    `zella_number_release_expiry` job on (`cron.alter_job(job_id, active := true)`).
 
 **Rolling the senders back is tied to rolling the switch back.** The previous `staff-invite` never asks the switch, so
-it would send whatever `auth_invite_emails_live` says. Roll them back as one approved procedure: apply the hold
-(step 2), deploy the previous `owner-provision-business` and `staff-invite`, apply
-`sql/rollback/zella_invite_emails_switch_rollback.sql`, then release the hold (step 5). Never roll back only one of
-the senders, or only the switch.
+it would send whatever `auth_invite_emails_live` says. Roll them back as one approved procedure:
+1. Apply the hold and run its check (step 2).
+2. If `auth_invite_emails_live` is on, the owner switches it off first (Settings, Email, Invitation emails; audited),
+   so the new senders send nothing while the rest runs. The switch rollback keeps the setting's value, so it must be
+   off before step 4.
+3. Deploy the previous `owner-provision-business` and `staff-invite`, then drain as in step 3 (10 minutes, logs).
+4. Apply `sql/rollback/zella_invite_emails_switch_rollback.sql`.
+5. Run the hold check, confirm `auth_invite_emails_live` reads `false`, then release the hold. From then on the
+   previous `staff-invite` sends invitation emails as production did before this change: no switch is asked.
+Never roll back only one of the senders, or only the switch.
 
 Rollbacks: `sql/rollback/zella_admin_*_rollback.sql`. Roll the edge function back with the numbers rollback:
 without the function, `number_assign` answers `NOT_INSTALLED`.

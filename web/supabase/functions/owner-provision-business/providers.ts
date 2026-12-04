@@ -133,9 +133,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
 
   // Whether both provider keys are set is an edge secret the database can't see; it is reported so the database's
   // release-hold expiry knows when ordering isn't live (owner decision of 3 Dec 2026; sql/zella_number_release_expiry.sql).
-  // Only a change is written. A report that fails never blocks the request: the expiry then reads "not live".
-  const reportConnected = async () => {
-    try { await admin.rpc("zella_number_orders_report_connection", { p_connected: connected }); } catch { /* the safe side */ }
+  // Only a change is written. A report that fails (an error answer or a throw) is never taken as made: answers false.
+  const reportConnected = async (): Promise<boolean> => {
+    try {
+      const { error } = await admin.rpc("zella_number_orders_report_connection", { p_connected: connected });
+      return !error;
+    } catch {
+      return false;
+    }
   };
 
   // Refused, and nothing sent, unless both keys are set and the owner switched orders on.
@@ -164,11 +169,11 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
 
   const provider_overview = async () => {
-    await reportConnected();
+    const connectionReported = await reportConnected();
     const orders = await rpc("zella_number_orders_list", { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
-      vapiImport: Boolean(cfg.vapiCredentialId), orders, you: userId, confirmWords: CONFIRM_WORD,
+      vapiImport: Boolean(cfg.vapiCredentialId), orders, you: userId, confirmWords: CONFIRM_WORD, connectionReported,
     };
   };
 
@@ -198,8 +203,11 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (text(fields.confirm, 20) !== CONFIRM_WORD[kind]) throw new InputError(`Type ${CONFIRM_WORD[kind]} to confirm.`);
     const key = text(fields.key, 40);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
-    // recorded whether or not ordering is on (A4); nothing here calls a provider
-    await reportConnected();
+    // recorded whether or not ordering is on (A4); nothing here calls a provider. A request may create a release hold,
+    // which expires only while the database knows ordering isn't live: without a report it records nothing (PR #169).
+    if (!(await reportConnected())) {
+      throw new InputError("Whether number ordering is live couldn't be recorded, so this request wasn't saved. Nothing was recorded. Try again in a moment.", 503);
+    }
     const isOn = await enabled();
     const live = connected && isOn;
     const order = await rpc("zella_number_order_request", {

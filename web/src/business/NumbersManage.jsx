@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format";
 import ActionDialog from "./ActionDialog";
 import { ManageState, Outcome, StaleNote } from "./ManageParts";
 import { shows, useManageRead } from "./useManageRead";
-import { changeWords, limitLine, lookupGate, newKey, numberToRequest, orderAnswer, requestOutcome, searchRows } from "./manage";
+import { assignAnswer, changeWords, limitLine, lookupGate, newKey, numberToRequest, orderAnswer, requestOutcome, searchRows } from "./manage";
 import { Card } from "./shared";
 
 const clean = (v) => v.replace(/[\s().-]/g, "");
@@ -94,9 +94,9 @@ function MoveNumberDialog({ businessId, businessName, onClose, onDone }) {
     <ActionDialog title="Move a number from another business" button="Move the number" danger
       body="Use this only when both businesses asked for it. The number stops answering for the other business."
       reason={{ min: 10, max: 300, label: "Transfer reason" }} ready={Boolean(found)} sayError={changeWords}
-      onRun={(transferReason) => callOwnerFunction("number_assign", { businessId, e164: found.e164, transferReason,
-        id: found.id, vapiPhoneNumberId: found.vapi_phone_number_id ?? null, label: found.label ?? null })}
-      onDone={(r) => onDone({ tone: "ok", text: r?.transferred
+      onRun={async (transferReason) => assignAnswer(await callOwnerFunction("number_assign", { businessId, e164: found.e164, transferReason,
+        id: found.id, vapiPhoneNumberId: found.vapi_phone_number_id ?? null, label: found.label ?? null }), { id: found.id, businessId })}
+      onDone={(r) => onDone({ tone: "ok", text: r.transferred
         ? `${formatPhone(found.e164)} moved from ${found.business_name} to ${businessName}. Both businesses' activity shows the move.`
         : `${formatPhone(found.e164)} saved for ${businessName}.` })}
       onClose={onClose}>

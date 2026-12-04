@@ -13,8 +13,10 @@ begin
   if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '9defd079f2e94a348daacf92d419818d' then
     raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_release_expiry.sql made', f;
   end if;
-  if to_regnamespace('cron') is not null and exists (select 1 from cron.job where jobname = 'zella_number_release_expiry') then
-    perform cron.unschedule('zella_number_release_expiry');
+  if to_regnamespace('cron') is not null then   -- cron.job only named once pg_cron is known to be there
+    if exists (select 1 from cron.job where jobname = 'zella_number_release_expiry') then
+      perform cron.unschedule('zella_number_release_expiry');
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_number_release_expire_due(integer);

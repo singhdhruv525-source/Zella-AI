@@ -106,7 +106,10 @@ q "update public.subscriptions set status = 'paused_nonpayment' where business_i
 # paying ends it, from billing data alone
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
 [ "$(ins 1 $BA)" = inserted ] && ok "once paid, A writes again with nothing switched by hand" || bad "paid write"
-[[ "$(anon "select public.zella_billing_read_only('$BA')")" == *"permission denied"* ]] && [ "$(as 1 "select public.zella_billing_read_only('$BB')")" != f ] && ok "the rule isn't callable by signed in people or signed out callers" || bad "grants"
+# a member of A asking about A itself, so only a missing execute right can refuse it (PR #169 review)
+[[ "$(anon "select public.zella_billing_read_only('$BA')")" == *"permission denied"* ]] && [[ "$(as 1 "select public.zella_billing_read_only('$BA')")" == permission* ]] \
+  && [ "$(q "select has_function_privilege('authenticated', 'public.zella_billing_read_only(uuid)', 'execute')")" = f ] \
+  && ok "the rule isn't callable by signed in people (even A's own owner, about A) or signed out callers" || bad "grants: $(as 1 "select public.zella_billing_read_only('$BA')")"
 
 # rollback
 q "update public.subscriptions set status = 'past_due', past_due_since = now() - interval '4 days' where business_id = '$BA'" > /dev/null
