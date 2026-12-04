@@ -5,7 +5,7 @@
 // action"; then, and only then, the page falls back to dashboard_data (one unpaged list, filtered here, with no plans,
 // problems or last calls). Any other error is shown as an error, never as a shorter list.
 import { businessState, setupDone, formatDate, formatDateTime, stageLabel } from "./ownerFormat.js";
-import { resumeStep } from "./wizardProgress.js";
+import { WIZARD_STEPS, resumeStep, savedResume } from "./wizardProgress.js";
 import { humanize } from "./copy/labels.js";
 
 export const STAGE_OPTIONS = [
@@ -164,8 +164,16 @@ export function shortDate(value, now = new Date()) {
   return d.toLocaleDateString(undefined, opts);
 }
 
+// A page's rows with each draft's answer from zella_admin_setup_resume (answers: an array of { id, ... }).
+export function withResume(rows, answers) {
+  const byId = new Map((Array.isArray(answers) ? answers : []).map((a) => [a.id, a]));
+  return rows.map((r) => (byId.has(r.id) ? { ...r, resume: byId.get(r.id) } : r));
+}
+
 // The Stage cell: a one word badge, with what comes next on a quiet line below ("Draft", "Next: Hours and services").
-export function stageCell(b) {
+// resume: the business's answer from zella_admin_setup_resume. The next step is then the one the wizard opens
+// (savedResume, owner decision 4 Dec 2026); before it answers, the status ladder's guess.
+export function stageCell(b, resume = null) {
   const state = businessState(b);
   const words = (t) => String(t ?? "").replace(/ & /g, " and ");
   if (state.key === "cancelled" || state.key === "suspended") return { label: state.label, tone: state.tone, note: "" };
@@ -173,7 +181,11 @@ export function stageCell(b) {
   const label = draft ? "Draft" : stageLabel(b.onboarding_status);
   const tone = draft ? "warning" : state.tone;
   if (state.cancelling) return { label, tone: "warning", note: `Cancels ${formatDate(b.cancel_at)}` };
-  return { label, tone, note: draft ? `Next: ${words(resumeStep(b.onboarding_status)?.label)}` : "" };
+  const next = resume
+    ? WIZARD_STEPS.find((s) => s.key === savedResume(WIZARD_STEPS, { status: resume.status ?? b.onboarding_status, savedSteps: resume.savedSteps,
+        savedFrom: resume.savedFrom, pending: resume.liveSyncPending, planSaved: resume.planSaved }))
+    : resumeStep(b.onboarding_status);
+  return { label, tone, note: draft ? `Next: ${words(next?.label)}` : "" };
 }
 
 // The Plan cell: "Pro, v2" with the billing interval, or a neutral "No plan" badge. The subscription badge shows only

@@ -135,6 +135,17 @@ q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{g
 RBOUT=$("${P[@]}" -f "$RB" 2>&1); RBRC=$?
 [ $RBRC = 0 ] && [ "$(bg "$BW")|$(lg "$BW")" = "$NEW_DENTAL|$OLD_DENTAL" ] && grep -q "$BW" <<< "$RBOUT" \
   && ok "the rollback leaves a receptionist greeting the draft saved since, even with the same text, names it, and restores the language row" || bad "saved same text: $(bg "$BW") / $(lg "$BW") rc=$RBRC"
+[ "$(q "select (new_data ->> 'restored') || '/' || (new_data ->> 'skipped') from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BW' order by created_at desc limit 1")" = 1/1 ] \
+  && ok "the undo row counts what it restored and what it left (1 restored, 1 skipped)" || bad "undo counts: $(q "select new_data from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BW' order by created_at desc limit 1")"
+"${P[@]}" -f "$F" > /dev/null 2>&1
+# a draft whose receptionist and language greetings were both saved again since: nothing is restored, so no undo row
+BN=$(mk 'Draft Nothing To Undo' ai_setup false "$OLD_DENTAL")
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "update public.ai_agent_configs set voice_config = jsonb_set(voice_config, '{greeting}', to_jsonb($(lit "$NEW_DENTAL")::text)), updated_at = now() where business_id = '$BN';
+   update public.business_languages set greeting = $(lit "$NEW_DENTAL"), updated_at = now() where business_id = '$BN'" > /dev/null
+RBOUT=$("${P[@]}" -f "$RB" 2>&1)
+[ "$(q "select count(*) from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BN'")" = 0 ] && [ "$(bg "$BN")|$(lg "$BN")" = "$NEW_DENTAL|$NEW_DENTAL" ] && grep -q "$BN" <<< "$RBOUT" \
+  && ok "a rollback that restores nothing for a draft writes no undo row for it (and names it)" || bad "empty undo: $(q "select count(*) from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BN'")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 
 # an operator writes the same new text to an industry default after the migration (its updated_at moves): that write is

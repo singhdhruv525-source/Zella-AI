@@ -14,8 +14,9 @@
 --      text, is left alone and named in a notice. A business that finished setup or went live since the migration is
 --      rechecked on its locked row and left as it is (its live assistant needs the owner's approval, NN-3); it is
 --      named in a notice and no undo is recorded for it.
--- Each restore is audited (industry.greeting_rebrand_undone, receptionist.greeting_rebrand_undone), stamped with its write
--- time (clock_timestamp), so audit order follows the writes. Safe to run twice.
+-- Each restore is audited (industry.greeting_rebrand_undone, receptionist.greeting_rebrand_undone, the latter with the
+-- counts of rows restored and rows left), stamped with its write time (clock_timestamp), so audit order follows the
+-- writes; a business with nothing restored gets no undo row, only a notice. Safe to run twice.
 -- Refuses (ROLLBACK_DRIFT) if its greeting list isn't the migration's (the same md5).
 begin;
 
@@ -95,7 +96,7 @@ begin
 end $$;
 
 do $$
-declare r record; g record; v_runs int; v_lang boolean; v_cfg boolean;
+declare r record; g record; v_runs int; v_lang boolean; v_cfg boolean; v_n int; v_restored int; v_skipped int;
 begin
   -- each business whose latest greeting audit row is a rebrand (not undone since)
   for r in
@@ -118,7 +119,7 @@ begin
     end if;
     -- every run of the migration since the last undo, not only the latest: a run that found nothing new on rows an
     -- earlier run changed (run 1 the receptionist, run 2 only a language row added since) names only its own rows
-    v_runs := 0; v_lang := false; v_cfg := false;
+    v_runs := 0; v_lang := false; v_cfg := false; v_restored := 0; v_skipped := 0;
     for g in
       select a.created_at, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text,
              array(select jsonb_array_elements_text(coalesce(a.new_data -> 'config_ids', '[]'))::uuid) as config_ids,
@@ -140,6 +141,8 @@ begin
          -- recorded (the audit row's own time for a run that recorded none). A setup save since, even of the same text,
          -- wrote updated_at and is the draft's own; it is left and named in a notice
          and c.updated_at = coalesce((g.config_at ->> c.id::text)::timestamptz, g.created_at);
+      get diagnostics v_n = row_count;
+      v_restored := v_restored + v_n; v_skipped := v_skipped + cardinality(g.config_ids) - v_n;
       v_cfg := v_cfg or exists (select 1 from public.ai_agent_configs c where c.id = any(g.config_ids) and c.voice_config ->> 'greeting' = g.new_text);
       -- business_languages is keyed by business only, so a row replaced since (zella_config_migration_restore deletes it
       -- and inserts a snapshot copy, or setup writes it again) could hold the new text too. The migration recorded the
@@ -147,6 +150,8 @@ begin
       -- that row keeps it); any other row is left and named in a notice.
       update public.business_languages set greeting = g.old_text, updated_at = now()
        where g.language and business_id = r.business_id and greeting = g.new_text and updated_at = g.language_at;
+      get diagnostics v_n = row_count;
+      v_restored := v_restored + v_n; v_skipped := v_skipped + (case when g.language then 1 else 0 end) - v_n;
       v_lang := v_lang or (g.language and exists (select 1 from public.business_languages where business_id = r.business_id and greeting = g.new_text));
     end loop;
     continue when v_runs = 0;   -- its greeting list isn't this file's: not this migration's change
@@ -156,10 +161,17 @@ begin
     if v_lang then
       raise notice 'business %: its language row holds the new greeting but was written after the migration; left as it is', r.business_id;
     end if;
+    -- nothing restored: no undo row (it would read as a restoration and hide the runs from a later rollback); named
+    if v_restored = 0 then
+      raise notice 'business %: nothing restored (% rows written since); no undo recorded', r.business_id, v_skipped;
+      continue;
+    end if;
+    -- the undo row says what it did: rows restored and rows left because they were written since
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, created_at)
     values (r.business_id, null, 'receptionist.greeting_rebrand_undone', 'business', r.business_id,
             jsonb_build_object('greeting', r.new_text),
-            jsonb_build_object('greeting', r.old_text, 'runs', v_runs, 'source', 'sql/rollback/zella_greeting_brand_rollback.sql'),
+            jsonb_build_object('greeting', r.old_text, 'runs', v_runs, 'restored', v_restored, 'skipped', v_skipped,
+                               'source', 'sql/rollback/zella_greeting_brand_rollback.sql'),
             clock_timestamp());
   end loop;
 end $$;

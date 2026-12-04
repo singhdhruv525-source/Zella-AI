@@ -51,7 +51,8 @@ begin;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e"
+  "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e",
+  "public.zella_admin_setup_resume(uuid[])": "2ef612d341bd6ceca97c4c1e2e63fa17"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_business_readiness(uuid)') is null then
@@ -214,5 +215,28 @@ begin
 end $$;
 revoke all on function public.zella_admin_setup_state(uuid) from public, anon;
 grant execute on function public.zella_admin_setup_state(uuid) to authenticated, service_role;
+
+-- The Businesses list's resume read (owner decision, 4 Dec 2026): for one page of businesses (at most 100), what the
+-- wizard's resume step is computed from (web/src/wizardProgress.js savedResume), so each card names the step the wizard
+-- opens: the status, the saved-step markers, the ladder kept with the first marker, the steps whose live receptionist
+-- update isn't confirmed, and whether a plan is saved. Nothing else of setup_data (no tokens, keys or answers).
+-- businesses.view and a two step sign in, as the read above. Stable; writes nothing.
+create or replace function public.zella_admin_setup_resume(p_ids uuid[]) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.zella_admin_require('businesses.view');
+  if coalesce(auth.jwt() ->> 'aal', 'aal1') <> 'aal2' then raise exception 'MFA_REQUIRED'; end if;
+  if p_ids is null or cardinality(p_ids) > 100 then raise exception 'INVALID_INPUT'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', b.id, 'status', b.onboarding_status,
+             'savedSteps', case when jsonb_typeof(b.setup_data -> 'saved_steps') = 'object' then b.setup_data -> 'saved_steps' else '{}'::jsonb end,
+             'savedFrom', case when jsonb_typeof(b.setup_data -> 'saved_steps_from') = 'string' then b.setup_data ->> 'saved_steps_from' end,
+             'liveSyncPending', case when jsonb_typeof(b.setup_data -> 'live_sync_pending') = 'object' then b.setup_data -> 'live_sync_pending' else '{}'::jsonb end,
+             'planSaved', exists (select 1 from public.business_plans p where p.business_id = b.id)) order by b.id)
+      from public.businesses b where b.id = any (p_ids)), '[]'::jsonb);
+end $$;
+revoke all on function public.zella_admin_setup_resume(uuid[]) from public, anon;
+grant execute on function public.zella_admin_setup_resume(uuid[]) to authenticated, service_role;
 
 commit;
