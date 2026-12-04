@@ -8,7 +8,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
 T=zbmonames_$$
-for d in "${T}a" "${T}b_op" "${T}c"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
+for d in "${T}a" "${T}b_op" "${T}c" "${T}d"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 MINE=()
@@ -39,5 +39,13 @@ out=$(ZT_DB="${T}c" ZPG_TEMPLATE="${T}c" "$REPO/tests/billing_migration_order/ru
 [ $rc -ne 0 ] && [[ "$out" == *"REFUSED: ${T}c is the template database"* ]] && intact "${T}c" && kill -0 $HOLD 2>/dev/null \
   && ok "a run on the template's name is refused before anything: the template is untouched" || bad "template: rc $rc, $out"
 kill $HOLD 2>/dev/null; wait 2>/dev/null
+
+# another run holds the name (its lock file) although its database does not exist yet: refused, nothing created
+RL=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RL"
+flock -n "$RL/billing_migration_order.${T}d.lock" sleep 20 & HOLDER=$!; sleep 0.5
+out=$(ZT_DB="${T}d" ZPG_TEMPLATE=zlive "$REPO/tests/billing_migration_order/run.sh" 2>&1); rc=$?
+[ $rc -ne 0 ] && [[ "$out" == *"REFUSED: database name ${T}d is reserved by another run"* ]] && ! exists "${T}d" \
+  && ok "a run whose name another run has reserved is refused before anything, and creates nothing" || bad "reserved name: rc $rc, $out"
+kill $HOLDER 2>/dev/null; wait 2>/dev/null
 
 echo "$passes passed, $fails failed"; [ $fails -eq 0 ]

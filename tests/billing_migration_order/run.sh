@@ -24,13 +24,16 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO/tests/stripe_pipeline/lib.sh"            # q, as_user, zf_* helpers, the isolated guard
 . "$REPO/tests/billing_migration_order/flows.sh"
 BASE=${ZT_DB:-zbmo_$$}; TPL=${ZPG_TEMPLATE:-zlive}
-NAMES=("$BASE" "${BASE}_w" "${BASE}_r" "${BASE}_d" "${BASE}_op" "${BASE}_x")
+NAMES=("$BASE" "${BASE}_w" "${BASE}_r" "${BASE}_d" "${BASE}_op" "${BASE}_x" "${BASE}_u")
 CREATED=()
 passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }
-# ownership first, before anything is dropped or disconnected: the names must be test names, none the template, none there yet
+# ownership first, before anything is dropped or disconnected: the names must be test names, none the template, none
+# reserved by another run (a lock file per name, held until this run ends, so two runs never share a name), none there yet
+RLOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RLOCKS" || exit 1
 for d in "${NAMES[@]}"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1
   [ "$d" != "$TPL" ] || { echo "REFUSED: $d is the template database ($TPL); choose another ZT_DB" >&2; exit 1; }
+  exec {rfd}> "$RLOCKS/billing_migration_order.$d.lock" && flock -n "$rfd" || { echo "REFUSED: database name $d is reserved by another run" >&2; exit 1; }
   [ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$d'")" ] || { echo "REFUSED: database $d already exists; this run only uses databases it creates" >&2; exit 1; }
 done
 owned() { local c; for c in "${CREATED[@]}"; do [ "$c" = "$1" ] && return 0; done; return 1; }
@@ -167,6 +170,16 @@ run "$OP_RB" > /dev/null && [ "$(md5f "$INV")|$(md5f "$CSU")|$(md5f "$PIS")" = "
   && ok "owner-pay's rollback restores email_fixes' invoice trigger and location_number_billing's event handler exactly, and the state before it" || bad "owner-pay rollback: $(run "$OP_RB" | grep -m1 ERROR)"
 run "$OP_RB" > /dev/null && [ "$(fp)" = "$S_EMB" ] && ok "owner-pay's rollback runs twice" || bad "owner-pay rollback twice"
 run "$EMB_RB" > /dev/null && [ "$(fp)" = "$S_EF" ] && ok "the embedded checkout's rollback brings back the state before it exactly" || bad "embedded rollback: $(run "$EMB_RB" | grep -m1 ERROR)"
+# sql/zella_email_must.sql, when applied on top of email_fixes, is rolled back first (DEPLOY_ORDER.md), once no Must or
+# usage email is queued
+EM=$S/zella_email_must.sql; EM_RB=$R/zella_email_must_rollback.sql
+run "$EM" > /dev/null; W=$(fp)
+[ "$(errof "$EF_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$W" ] && ok "with zella_email_must applied, email_fixes' rollback refuses (ROLLBACK_DRIFT); nothing changed" || bad "email_fixes rollback over email_must: $(run "$EF_RB" | grep -m1 ERROR)"
+UB=$(q "insert into public.businesses (name) values ('Test Usage Email') returning id")
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$UB', 'U1', 'email:U1:' || '$UB', '{}')" > /dev/null
+[ "$(errof "$EM_RB")" = ROLLBACK_BLOCKED ] && [ "$(fp)" = "$W" ] && ok "while a usage email is queued, email_must's rollback refuses (ROLLBACK_BLOCKED); nothing changed" || bad "email_must rollback with U1: $(run "$EM_RB" | grep -m1 ERROR)"
+q "delete from public.billing_email_intents where business_id = '$UB'; delete from public.businesses where id = '$UB'" > /dev/null   # the test's own fixture
+run "$EM_RB" > /dev/null && [ "$(fp)" = "$S_EF" ] && ok "with none queued, email_must's rollback brings back the state before it exactly" || bad "email_must rollback: $(run "$EM_RB" | grep -m1 ERROR)"
 run "$EF_RB" > /dev/null && [ "$(md5f "$INV")" = $INV_PROD ] && [ "$(fp)" = "$S_PRE" ] && ok "email_fixes' rollback restores production's invoice trigger and the state before it exactly" || bad "email_fixes rollback: $(run "$EF_RB" | grep -m1 ERROR)"
 rbfail=""
 for ((i = ${#PRE[@]} - 1; i >= 0; i--)); do run "$R/${PRE[$i]}_rollback.sql" > /dev/null || { rbfail="${PRE[$i]}: $(run "$R/${PRE[$i]}_rollback.sql" | grep -m1 ERROR)"; break; }; done
@@ -191,34 +204,65 @@ dropdb_ "${BASE}_d"
 for f in "$EF" "$EMB" "$OP" "$XL" "$CAP" "$PK" "$EF_RB" "$EMB_RB" "$OP_RB" "$XL_RB" "$CAP_RB" "$PK_RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || bad "$(basename "$f") does not take the billing chain lock"
 done
-# waits up to 10 s for <n> advisory locks in <state> (granted / not granted); fails otherwise
-waitlocks() { local k=0; until [ "$(q "select count(*) from pg_locks where locktype = 'advisory' and $2")" -ge "$1" ]; do k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+# waits up to 10 s until the session named <application name> holds (granted true) or waits for (false) the billing chain
+# lock itself in this database: only this race's own sessions and that one lock count, never another test's
+waitlocks() { local k=0
+  until [ "$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                 where l.locktype = 'advisory' and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())
+                   and ((l.classid::bigint << 32) | l.objid::bigint) = $LOCK and a.application_name = '$1' and l.granted = $2")" = 1 ]; do
+    k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
 race() { # <first file> <second file>: sets RC ("<exit 1> <exit 2>"), E1, E2 (their error codes) and QUEUED (both waited)
   local o1 o2 p1 p2 h
+  local a0="bmo_hold_$$" a1="bmo_first_$$" a2="bmo_second_$$"
   o1=$(mktemp); o2=$(mktemp); QUEUED=no
-  "${P[@]}" -d "$DB" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_sleep(4); commit;" > /dev/null & h=$!
-  waitlocks 1 granted
-  "${P[@]}" -d "$DB" -f "$1" > "$o1" 2>&1 & p1=$!
-  if waitlocks 1 "not granted"; then
-    "${P[@]}" -d "$DB" -f "$2" > "$o2" 2>&1 & p2=$!
-    waitlocks 2 "not granted" && QUEUED=yes
+  PGAPPNAME=$a0 "${P[@]}" -d "$DB" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_sleep(4); commit;" > /dev/null & h=$!
+  waitlocks "$a0" true
+  PGAPPNAME=$a1 "${P[@]}" -d "$DB" -f "$1" > "$o1" 2>&1 & p1=$!
+  if waitlocks "$a1" false; then
+    PGAPPNAME=$a2 "${P[@]}" -d "$DB" -f "$2" > "$o2" 2>&1 & p2=$!
+    waitlocks "$a2" false && waitlocks "$a1" false && waitlocks "$a0" true && QUEUED=yes
   else
-    wait $p1; "${P[@]}" -d "$DB" -f "$2" > "$o2" 2>&1 & p2=$!
+    wait $p1; PGAPPNAME=$a2 "${P[@]}" -d "$DB" -f "$2" > "$o2" 2>&1 & p2=$!
   fi
   wait $h; wait $p1; local r1=$?; wait $p2; local r2=$?
-  E1=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o1" | head -1); E2=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o2" | head -1); rm -f "$o1" "$o2"
+  E1=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o1" | head -1); E2=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o2" | head -1); M2=$(grep -m1 ERROR "$o2"); rm -f "$o1" "$o2"
   RC="$r1 $r2"
 }
 clone "${BASE}_x" "$BASE"; DB=${BASE}_x
-run "$PK_RB" > /dev/null    # owner-pay and the cap applied, pack_90_days not: the two can now overlap
+# owner-pay and the cap applied, extra_line_money_rules and pack_90_days not: owner-pay's rollback has nothing else in its
+# way, so only pack_90_days' commit can make it refuse
+run "$PK_RB" > /dev/null; run "$XL_RB" > /dev/null; S_X=$(fp)
 race "$PK" "$OP_RB"
-[ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$S_PK" ] \
-  && ok "pack_90_days' apply, then owner-pay's rollback, overlapping: both waited for the lock; pack_90_days applied, the rollback saw it and refused (ROLLBACK_DRIFT); the state is exactly pack_90_days applied" || bad "race 1: rc $RC, queued $QUEUED, $E1/$E2"
-run "$PK_RB" > /dev/null; run "$XL_RB" > /dev/null   # back to owner-pay as the newest file that changes customer.subscription.updated
+[ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = ROLLBACK_DRIFT ] && [[ "$M2" == *"zella_stripe_on_payment_intent_succeeded"* ]] \
+  && [ "$(md5f "$PIS")|$(md5f "$INV")|$(md5f "$CSU")" = "$PIS_BOTH|$INV_OP|$CSU_OP" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_stripe_owner_pay'")" -gt 0 ] \
+  && ok "pack_90_days' apply, then owner-pay's rollback, overlapping: both waited for the lock; pack_90_days applied, the rollback saw its payment_intent_succeeded and refused (ROLLBACK_DRIFT); owner-pay stays whole" || bad "race 1: rc $RC, queued $QUEUED, $E1/$E2, $M2"
+run "$PK_RB" > /dev/null; [ "$(fp)" = "$S_X" ] || bad "race 1 left another state"
 race "$OP_RB" "$PK"
 [ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = VERSION_MISMATCH ] && [ "$(md5f "$PIS")|$(md5f "$INV")" = "$PIS_PROD|$INV_EF" ] && [ "$(q "select count(*) from public.zella_function_archive where migration in ('zella_stripe_owner_pay', 'zella_pack_90_days')")" = 0 ] \
   && ok "owner-pay's rollback, then pack_90_days' apply, overlapping: the rollback ran, pack_90_days saw production's function and refused (VERSION_MISMATCH); nothing of either is left half done" || bad "race 2: rc $RC, queued $QUEUED, $E1/$E2"
 dropdb_ "${BASE}_x"
+
+# ---------------------------------------------------------------- owner-pay's rollback when paid extras have history
+# extra_line_money_rules keeps its history (its own rollback refuses, ROLLBACK_HAS_DATA); owner-pay can still be rolled
+# back: only owner-pay's own changes leave the shared handler, no row is touched (DB-4, NN-10)
+clone "${BASE}_u" "$BASE"; DB=${BASE}_u
+run "$PK_RB" > /dev/null; run "$CAP_RB" > /dev/null; [ "$(fp)" = "$S_XL" ] || bad "recovery setup"
+XB=$(q "insert into public.businesses (name) values ('Test Extra History') returning id")
+q "insert into public.billing_extra_lines (business_id, kind, catalog_version, price_cents, status, reason, requested_by, requested_as, location_id, attempt_no)
+   select '$XB', 'extra_phone_number', 'v11', 1000, 'payment_failed', 'Test paid extra', gen_random_uuid(), 'platform_admin', id, 1 from public.locations where business_id = '$XB' limit 1" > /dev/null
+ROWS=$(q "select md5(string_agg(x::text, ',' order by x::text)) from public.billing_extra_lines x")
+XFN=$(q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^zella_(extra_|owner_extra|stripe_(after|failed)_extra|stripe_grant_extra|extra_line)'")
+[ "$(errof "$XL_RB")" = ROLLBACK_HAS_DATA ] && ok "extra_line_money_rules' rollback refuses while paid extras have history (ROLLBACK_HAS_DATA)" || bad "extra_line rollback with history: $(run "$XL_RB" | grep -m1 ERROR)"
+run "$OP_RB" > /dev/null && [ "$(md5f "$CSU")" = 3e960066d55e1f48c43fab6edc3e5a98 ] && [ "$(md5f "$INV")|$(md5f "$PIS")" = "$INV_EF|$PIS_PROD" ] \
+  && [ "$(q "select md5(string_agg(x::text, ',' order by x::text)) from public.billing_extra_lines x")" = "$ROWS" ] \
+  && [ "$(q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^zella_(extra_|owner_extra|stripe_(after|failed)_extra|stripe_grant_extra|extra_line)'")" = "$XFN" ] \
+  && [ -z "$(q "select to_regprocedure('public.zella_owner_autopay_set(uuid,boolean,text)')")" ] \
+  && ok "owner-pay's rollback still works: customer.subscription.updated becomes extra_line_money_rules' own version (3e960066, R4 kept), the rest of owner-pay goes, every paid-extra row and function is unchanged" || bad "owner-pay rollback under extra lines: $(run "$OP_RB" | grep -m1 ERROR)"
+run "$OP_RB" > /dev/null && [ "$(md5f "$CSU")" = 3e960066d55e1f48c43fab6edc3e5a98 ] && ok "and runs twice" || bad "owner-pay rollback twice under extra lines"
+q "delete from public.billing_extra_lines where business_id = '$XB'; delete from public.businesses where id = '$XB'" > /dev/null   # the test's own fixture
+run "$XL_RB" > /dev/null && [ "$(md5f "$CSU")" = $CSU_LNB ] && [ "$(fp)" = "$S_EMB" ] \
+  && ok "once a person clears the history, extra_line_money_rules' rollback restores location_number_billing's handler and the state before owner-pay exactly" || bad "extra_line rollback after owner-pay's: $(run "$XL_RB" | grep -m1 ERROR)"
+dropdb_ "${BASE}_u"
 
 # ---------------------------------------------------------------- behavior: the sign-up payment
 DB=${BASE}_op; bo=$(bmo_signup op minutes_100); WANT=$(bmo_signup_summary "$bo")
