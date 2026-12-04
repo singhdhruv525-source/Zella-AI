@@ -25,7 +25,11 @@ F="$REPO/sql/zella_onboarding_pack_90_days.sql"; RB="$REPO/sql/rollback/zella_on
 OPRB="$REPO/sql/rollback/zella_stripe_owner_pay_rollback.sql"
 SIG="public.zella_billing_checkout_addons_grant(billing_checkouts,billing_periods)"
 
-for f in zella_stripe_embedded_checkout zella_stripe_owner_pay; do
+# the billing chain before owner-pay (owner decisions, 4 Dec 2026; docs/admin/DEPLOY_ORDER.md): email_fixes on its prerequisites
+for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers zella_locations \
+         zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway \
+         zella_location_time_zone zella_location_screens zella_location_close_choices zella_location_numbers zella_location_emails \
+         zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; finish; }
 done
 # the grant's fingerprint: body, owner and privileges; and every public function, so nothing else changes
@@ -175,6 +179,16 @@ W=$(waiting); wait $j1; r1=$?; wait $j2; r2=$?
 [ "$W" = 1 ] && [ $r1 = 0 ] && [ $r2 = 0 ] && [ "$(state)" = "old:0" ] && [ "$(fp)" = "$BEFORE" ] \
   && ok "a rollback started during an apply waits for it, then restores the original (never the new grant without its saved original)" || bad "apply then rollback: waiting $W, exits $r1 $r2, $(state)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "new:1" ] || bad "re-apply after the race"
+# ---- the one lock of the whole billing chain (review of #233): this file waits for any other file of the chain
+CHAIN="select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));"
+grep -qF "$CHAIN" "$F" && grep -qF "$CHAIN" "$RB" && ! grep -q "hashtextextended('zella_onboarding_pack_90_days'" "$F" "$RB" \
+  && ok "apply and rollback take the billing chain's shared lock (zella_billing_chain), not a lock of their own" || bad "chain lock statement"
+"${P[@]}" -c "begin; $CHAIN select pg_sleep(3); commit;" > /dev/null 2>&1 & j1=$!; sleep 1   # another file of the chain, mid-change
+"${P[@]}" -f "$RB" > /dev/null 2>&1 & j2=$!; sleep 1
+W=$(waiting); wait $j1; wait $j2; r2=$?
+[ "$W" = 1 ] && [ $r2 = 0 ] && [ "$(state)" = "old:0" ] && [ "$(fp)" = "$BEFORE" ] \
+  && ok "a rollback started while another billing chain file holds the lock waits for it, then restores the original" || bad "chain lock wait: waiting $W, exit $r2, $(state)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "new:1" ] || bad "re-apply after the chain lock check"
 
 # ---- across the period boundary: the onboarding pack is carried into the next month with its 90-day end and is used
 D=$(biz Delta "{minutes_100}"); grant "$D"
