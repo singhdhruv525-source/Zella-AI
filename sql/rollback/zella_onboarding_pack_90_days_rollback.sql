@@ -1,10 +1,14 @@
 -- Rollback of sql/zella_onboarding_pack_90_days.sql: puts zella_billing_checkout_addons_grant back exactly as archived
 -- (an onboarding add-on pack ends with the first period again). Refuses (ROLLBACK_DRIFT) if the grant is neither that
--- file's version nor the original, or if the archived original is missing, and changes nothing then. Owner, privileges
--- and search_path are kept (CREATE OR REPLACE). No pack, bucket or period is touched (DB-4): a pack granted while the file
--- was applied keeps the 90-day end recorded on its own row. Safe to run twice. Run it before the rollback of
--- sql/zella_stripe_owner_pay.sql (that rollback refuses while this file is applied).
+-- file's version nor the original, or if the saved original is missing or its text is not the original (md5 checked),
+-- and changes nothing then. Takes the same advisory lock as the apply first, so it never sees an apply half done (and
+-- never removes the saved original of a grant an apply is installing). Owner, privileges and search_path are kept
+-- (CREATE OR REPLACE). No pack, bucket or period is touched (DB-4): a pack granted while the file was applied keeps the
+-- 90-day end recorded on its own row. Safe to run twice. Run it before the rollback of sql/zella_stripe_owner_pay.sql
+-- (that rollback refuses while this file is applied) and before that of sql/zella_pack_90_days.sql.
 begin;
+
+select pg_advisory_xact_lock(hashtextextended('zella_onboarding_pack_90_days', 0));   -- apply and rollback, one at a time
 
 do $$
 declare
@@ -18,8 +22,8 @@ begin
   if md5(d) not in (v_old, v_new) then raise exception 'ROLLBACK_DRIFT: % is not the version zella_onboarding_pack_90_days.sql made', s; end if;
   if md5(d) = v_new then
     select definition into d from public.zella_function_archive
-     where migration = 'zella_onboarding_pack_90_days' and signature = s and definition_md5 = v_old;
-    if d is null then raise exception 'ROLLBACK_DRIFT: the archived % is missing', s; end if;
+     where migration = 'zella_onboarding_pack_90_days' and signature = s and definition_md5 = v_old and md5(definition) = v_old;
+    if d is null then raise exception 'ROLLBACK_DRIFT: the saved original of % is missing or changed (run the apply file again to rebuild it)', s; end if;
     execute d;
     if md5(pg_get_functiondef(s::regprocedure)) <> v_old then raise exception 'ROLLBACK_DRIFT: % was not restored exactly', s; end if;
   end if;
