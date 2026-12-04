@@ -60,7 +60,7 @@ declare
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
     "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["8244d5d1f3edeb9d5d134761da49ae44", "9b4b56a56de1ded957a81eeaba0dea90"],
     "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["8ade1352b4f6aa5de1577458acc2d44a", "b824d2db878752c0b21849b62680cb49"],
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["7460bd96b11a0954306e0df84f77d388", "f008463c518d16fb1f5d00391c569598"],
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["7460bd96b11a0954306e0df84f77d388", "1625bccb0750bff3bb843a8c94b9d714"],
     "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
   }';
 begin
@@ -432,6 +432,11 @@ begin
   -- the switch's lock first (the one switching off takes), then the request, read again under it (review 6182355085)
   select * into r from public.live_switch_requests where id = p_id;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
+  -- this admin's own row before the switch's lock, so a role change of theirs in flight is waited for here and never
+  -- holds up a switch off (review 6195833250); then read who this admin is again
+  perform 1 from public.platform_admins where user_id = p_actor for share;
+  v_kind := public.zella_platform_approver_kind(p_actor);
+  if v_kind is null then raise exception 'APPROVER_REQUIRED'; end if;
   perform public.zella_live_switch_lock(r.switch_key, r.business_id);
   select * into r from public.live_switch_requests where id = p_id for update;
   -- and a role change of anyone whose yes is counted waits too; then read who this admin is again

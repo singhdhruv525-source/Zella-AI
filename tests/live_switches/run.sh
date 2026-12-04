@@ -229,6 +229,33 @@ v=$("${P[@]}" -c "set client_min_messages = warning" -c "begin" \
   && ok "a request that expires while its decision runs expires instead of applying" || bad "expiry during the decision: $v value=$(val calls_live)"
 q "update public.platform_settings set value = 'false' where key = 'calls_live'" > /dev/null 2>&1
 
+# Review 6195833250: a decision that starts before the deadline and waits on the switch's lock until after it expires;
+# the same wait with the deadline far off applies (control). The lock is the one a switch off holds.
+for kind in late control; do
+  q "update public.platform_admins set can_approve = true where user_id = '${U}5'" > /dev/null
+  RW=$(req "${U}2" calls_live null "'Ready, the $kind case'")
+  [ "$kind" = late ] && q "update public.live_switch_requests set expires_at = clock_timestamp() + interval '1500 milliseconds' where id = '$RW'" > /dev/null
+  TMPD=$(mktemp -d)
+  ( PGAPPNAME=zlk_$kind "${P[@]}" -c "begin" -c "select public.zella_live_switch_lock('calls_live', null)" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+  UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zlk_$kind' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+  ( PGAPPNAME=zdw_$kind "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" \
+      -c "select public.zella_live_switch_decide('${U}5', '$RW', true, 'ON', null) ->> 'status'" > "$TMPD/d" 2>&1 ) &
+  AW=no; for i in $(seq 10); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zdw_$kind' and b.application_name = 'zlk_$kind'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+  # the decision was waiting before the deadline (the late case's deadline is 1.5 seconds after it was set)
+  BEFORE=$(q "select (expires_at > clock_timestamp())::text from public.live_switch_requests where id = '$RW'")
+  wait
+  if [ "$kind" = late ]; then
+    [ "$UP/$AW/$BEFORE" = yes/yes/true ] && grep -qx expired "$TMPD/d" && [ "$(val calls_live)" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$RW'")" = expired ] \
+      && ok "a decision that waits on the switch's lock past the deadline is expired, and the switch stays off" || bad "late wait: $UP/$AW/$BEFORE $(cat "$TMPD/d") value=$(val calls_live)"
+  else
+    [ "$UP/$AW/$BEFORE" = yes/yes/true ] && grep -qx applied "$TMPD/d" && [ "$(val calls_live)" = "true" ] \
+      && ok "the same wait well before the deadline applies (control)" || bad "control wait: $UP/$AW/$BEFORE $(cat "$TMPD/d") value=$(val calls_live)"
+    q "update public.platform_settings set value = 'false' where key = 'calls_live'" > /dev/null 2>&1
+  fi
+  srv "select public.zella_live_switch_cancel('${U}2', '$RW')" > /dev/null   # only if a check above failed
+  rm -rf "$TMPD"
+done
+
 # the page's read
 v=$(srv "select (j ->> 'can_turn_off') || (j ->> 'can_request') || (j ->> 'approver') || '/' || jsonb_array_length(j -> 'switches') from public.zella_live_switches('${U}3') j")
 [ "$v" = "truefalsefalse/17" ] && ok "the page read says what on call may do, with 17 listed switches" || bad "read: $v"
