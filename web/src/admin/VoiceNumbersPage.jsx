@@ -3,7 +3,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { navigate } from "../router";
 import { TelephonyProviders, VoiceCosts, VoiceUsage } from "../settings/AdminPanels";
 import ProviderOrders from "./ProviderOrders";
-import { assignFields, transferNeeded, transferProblem } from "./numberTransfer";
+import { assignFields, expectedOwner, transferNeeded, transferProblem } from "./numberTransfer";
 import { switchHint } from "../copy/liveSwitches";
 import {
   AlertList, DataTable, Drawer, ErrorNote, Facts, Filters, Metric, NotAvailable, PAGE, PageHeader, Pager, Panel, PERIODS, Pill,
@@ -203,7 +203,7 @@ function AssignDialog({ edit: initial, options, onClose, onDone }) {
   const [edit, setEdit] = useState(initial);
   // moving a number from another business needs a transfer reason (TRANSFER_REASON_REQUIRED); a new number this page
   // can't see is found to be another business's by the server's refusal, and the field shows then
-  const [transfer, setTransfer] = useState({ text: "", refused: false });
+  const [transfer, setTransfer] = useState({ text: "", refused: false, owner: null });
   const moving = transferNeeded(initial, edit, [], transfer.refused);
   const field = (k) => (e) => setEdit({ ...edit, [k]: e.target.value });
   return (
@@ -212,9 +212,16 @@ function AssignDialog({ edit: initial, options, onClose, onDone }) {
         if (!/^\+[1-9]\d{6,14}$/.test(edit.e164.replace(/[\s()-]/g, ""))) throw new Error("Enter the number with its country code, like +15551234567.");
         if (!edit.businessId) throw new Error("Choose a business.");
         if (moving && transferProblem(transfer.text)) throw new Error(transferProblem(transfer.text));
-        try { await callOwnerFunction("number_assign", assignFields({ ...edit, e164: edit.e164.replace(/[\s()-]/g, "") }, reason, transfer.text, moving)); }
+        const e164 = edit.e164.replace(/[\s()-]/g, "");
+        try { await callOwnerFunction("number_assign", assignFields({ ...edit, e164 }, reason, transfer.text, moving, expectedOwner(initial, edit, [], transfer.owner))); }
         catch (err) {
-          if (err?.code === "TRANSFER_REASON_REQUIRED") setTransfer((x) => ({ ...x, refused: true }));
+          if (err?.code === "TRANSFER_REASON_REQUIRED" || err?.code === "EXPECTED_OWNER_REQUIRED") {
+            // a number this page doesn't list belongs to another business: find which, so the move names it (STALE if it
+            // moves again before the save)
+            const r = await rpc("zella_admin_numbers", { p_q: e164, p_status: null, p_business: null, p_limit: 5, p_offset: 0 }).catch(() => null);
+            const row = Array.isArray(r?.rows) ? r.rows.find((x) => x.e164 === e164) ?? null : null;
+            setTransfer((x) => ({ ...x, refused: true, owner: row }));
+          }
           throw err;
         }
         onDone(initial.id ? "Number updated." : "Number assigned.");
@@ -235,7 +242,7 @@ function AssignDialog({ edit: initial, options, onClose, onDone }) {
           </label>
         )}
       </div>
-      {moving && <p className="ic-warning" role="status">This number belongs to another business. Moving it sends that business's calls here. Use this only when both businesses asked for it.</p>}
+      {moving && <p className="ic-warning" role="status">This number belongs to {transfer.owner?.business_name ?? "another business"}. Moving it sends that business's calls here. Use this only when both businesses asked for it.</p>}
       <p className="op-muted">The number must already be bought in Telnyx or Vapi; Zella Voice doesn't buy numbers.{initial.id ? " Calls reach the new business's AI receptionist once Vapi points at it." : ""}</p>
     </ReasonDialog>
   );

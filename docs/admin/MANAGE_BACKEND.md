@@ -323,9 +323,17 @@ Answer:
 - `false`: it won't, or the switch is off. `null`: the database can't tell (the other providers' suspension runs from
   a scheduled job whose state isn't stored).
 
-Show `false` by the reason that applies: while `payments_live` is false, "Won't happen automatically while payments
-are off"; while payments are live, "Won't happen automatically. Its switch is off" (the billing rule for that step,
-for example automatic suspension, is off). Never say payments are off while they are live.
+Show each step's "how" in this order (`nextSteps` in `web/src/business/manage.js`):
+1. `by: "person"` (for example `person_decides`, `first_payment` or `dispute_review`): "A person does this". A switch
+   has nothing to do with it, whatever `automatic` says.
+2. `automatic: true`: "Happens automatically".
+3. `automatic: false`, for a step the system runs: while `payments_live` is false, "Won't happen automatically while
+   payments are off"; while payments are live, "Won't happen automatically. Its switch is off" (for example the
+   Stripe nonpayment sweep isn't live: `policy.sweep_live`). Never say payments are off while they are live.
+4. `automatic: null`: "Not known whether this runs on its own".
+
+With `auto_suspend` off there is no `suspended` step to describe: the database lists `person_decides` instead, which
+is case 1.
 
 `grace_ends_at` is when the business becomes read only, always the same moment as `read_only.since`. `grace_end_source`
 is `computed` (from the rule) or null when the business isn't past due. A grace end the provider recorded on the
@@ -492,10 +500,17 @@ day you already have."
    already obeys: before any invitation email, today's `staff-invite` and the new senders ask `zella_rate_limit` for the
    key `invite-email:business:<business>:3600` (`staff-invite/logic.ts` `SEND_LIMITS`, 30 an hour) and send nothing
    when it is refused ("Too many invitation emails were sent from this workspace. Try again later."). The hold fills
-   that counter for every business for this hour and the next two; invitations are still saved, and can be sent again
-   after the release. A business created during the window isn't held: don't create businesses during it.
+   that counter for every business for this hour and the next two, after saving each business's real counters; the
+   release gives those counters back (owner decision 4 Dec 2026), so no business gets a fresh hourly allowance.
+   Invitations are still saved, and can be sent again after the release. A business created during the window isn't held: don't create businesses during it.
    ```sql
    -- invite-email pause: hold (the owner's approval; production data only, no code change; safe to run twice)
+   -- first keep each business's real counters, so the release gives back what was used (never a fresh allowance)
+   insert into public.platform_settings (key, value)
+   select 'invite_email_pause_saved', coalesce(jsonb_agg(jsonb_build_object('key', r.key, 'window_start', r.window_start, 'hits', r.hits)), '[]'::jsonb)
+     from public.rate_limits r where r.key like 'invite-email:business:%:3600' and r.hits < 1000
+   on conflict (key) do update set value = (select coalesce(jsonb_agg(distinct e), '[]'::jsonb)
+     from jsonb_array_elements(public.platform_settings.value || excluded.value) e);
    insert into public.rate_limits (key, window_start, hits)
    select 'invite-email:business:' || b.id::text || ':3600', to_timestamp((floor(extract(epoch from now()) / 3600) + g) * 3600), 1000
      from public.businesses b cross join generate_series(0, 2) g
@@ -535,8 +550,14 @@ day you already have."
    `auth_invite_emails_live` off.
 5. First the hold check (step 2). Then confirm the switch is in place and off: `select value from public.platform_settings where key = 'auth_invite_emails_live';` answers `false`. Only then release the hold. From now on the switch, which is off, is what keeps invitation emails from going out.
    ```sql
-   -- invite-email pause: release (removes exactly the hold's rows; safe to run twice)
+   -- invite-email pause: release (removes the hold's rows and gives back each business's saved counter; safe to run twice)
    delete from public.rate_limits where key like 'invite-email:business:%:3600' and hits >= 1000;
+   insert into public.rate_limits (key, window_start, hits)
+   select e ->> 'key', (e ->> 'window_start')::timestamptz, max((e ->> 'hits')::integer)
+     from public.platform_settings s, jsonb_array_elements(s.value) e where s.key = 'invite_email_pause_saved'
+    group by 1, 2
+   on conflict (key, window_start) do update set hits = greatest(public.rate_limits.hits, excluded.hits);
+   delete from public.platform_settings where key = 'invite_email_pause_saved';
    ```
 6. Deploy the web app with the new screens (after the plan guard in step 1).
 7. Separate owner decisions, each its own approval, not part of this deploy: switch `auth_invite_emails_live` on

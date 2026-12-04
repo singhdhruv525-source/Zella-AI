@@ -481,7 +481,9 @@ test("plan change, closed days and moving a number report success only from a co
   const started = { status: "started", payments_live: true, change_id: "c1", direction: "up", change_status: "awaiting_confirmation", to_version: 3, repeated: false };
   assert.equal(planChangeAnswer(dry), dry);
   assert.equal(planChangeAnswer(started), started);
-  for (const bad of [{}, null, { status: "dry_run" }, { ...started, direction: undefined }, { ...dry, repeated: "no" }, { ...dry, status: "done" }]) {
+  assert.equal(planChangeAnswer({ ...started, direction: "down" }).direction, "down");
+  for (const bad of [{}, null, { status: "dry_run" }, { ...started, direction: undefined }, { ...started, direction: "" }, { ...started, direction: "sideways" },
+    { ...dry, repeated: "no" }, { ...dry, status: "done" }]) {
     assert.throws(() => planChangeAnswer(bad), (e) => e.code === "UNREADABLE" && /isn't known whether the plan change was recorded/.test(changeWords(e)), JSON.stringify(bad));
   }
   const add = { id: "c1", business_id: "b1", starts_on: "2026-12-24", ends_on: "2026-12-24", label: "Closed", opens: null, closes: null };

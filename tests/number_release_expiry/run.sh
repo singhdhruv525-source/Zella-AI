@@ -76,6 +76,14 @@ q "update public.platform_settings set value = 'true' where key = 'number_orders
 [ "$(srv "select public.zella_number_orders_report_connection(true)")" = t ] && [ "$(conn)" = true ] && ok "the server reports both keys set" || bad "report true"
 [ "$(srv "select public.zella_number_orders_report_connection(true)")" = f ] && ok "an unchanged report writes nothing" || bad "report again"
 [ "$(srv "select public.zella_number_release_expire_due(100)")" = 0 ] && [ "$(st "$R_OLD")" = requested ] && ok "with the switch on and the keys set, nothing expires" || bad "expired while live"
+# freshness (owner decision 4 Dec 2026): a report is only believed for 24 hours. An old "set" report reads as not live,
+# so a key removed while nobody opens the providers page can't keep a hold for ever. Checked in a transaction rolled back.
+q "update public.platform_settings set updated_at = now() - interval '2 hours' where key = 'number_orders_connected'" > /dev/null
+srv "select public.zella_number_orders_report_connection(true)" > /dev/null
+[ "$(q "select updated_at > now() - interval '1 minute' from public.platform_settings where key = 'number_orders_connected'")" = t ] && ok "every report refreshes its time, changed or not" || bad "report time"
+OLDN=$("${P[@]}" -c "begin" -c "update public.platform_settings set updated_at = now() - interval '25 hours' where key = 'number_orders_connected'" \
+  -c "set local role service_role" -c "select public.zella_number_release_expire_due(100)" -c "rollback" 2>&1 | grep -E '^[0-9]+$')
+[ "$OLDN" = 2 ] && [ "$(st "$R_OLD")" = requested ] && ok "a 'keys set' report older than 24 hours reads as not live: the holds expire (rolled back here)" || bad "stale report: $OLDN"
 [ "$(srv "select public.zella_number_orders_report_connection(false)")" = t ] && [ "$(conn)" = false ] && ok "the server reports a key missing" || bad "report false"
 
 [ "$(srv "select public.zella_number_release_expire_due(0)")" = 0 ] && [ "$(srv "select public.zella_number_release_expire_due(null)")" = 0 ] && ok "a limit under 1 does nothing" || bad "zero limit"

@@ -9,7 +9,7 @@ import OauthAppsPanel from "./panels/OauthApps";
 import N8nStatus from "./panels/N8nStatus";
 import AlertRulesPanel from "./panels/AlertRules";
 import { GO_LIVE_PATH } from "../admin/GoLiveChecklist";
-import { assignFields, transferNeeded, transferProblem } from "../admin/numberTransfer";
+import { assignFields, expectedOwner, transferNeeded, transferProblem } from "../admin/numberTransfer";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, MissingSettings, Needs, Pill, SaveBar, SectionSaveBar, SettingRow, Table, Toggle, money, useAsync, useForm, when, words } from "./SettingsKit";
 import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
@@ -704,7 +704,7 @@ export function PhoneNumbers({ me }) {
         {edit && <Confirm title={edit.id ? "Reassign this number?" : "Assign a number"} reason={Boolean(edit.id)} confirmLabel="Save" onClose={() => setEdit(null)}
           onConfirm={async (reason) => {
             if (moving && transferProblem(transfer.text)) throw new Error(transferProblem(transfer.text));
-            try { await call("number_assign", assignFields(edit, reason, transfer.text, moving)); }
+            try { await call("number_assign", assignFields(edit, reason, transfer.text, moving, expectedOwner(origin, edit, n.rows))); }
             catch (err) {
               // a number this page didn't know belongs to another business: ask for the transfer reason, then try again
               if (err?.code === "TRANSFER_REASON_REQUIRED") setTransfer((x) => ({ ...x, refused: true }));

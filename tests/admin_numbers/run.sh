@@ -62,9 +62,9 @@ q "insert into public.number_orders (kind, e164, business_id, idempotency_key, r
 [[ "$(anon "select public.zella_admin_business_limits('$BA')")" == *"permission denied"* ]] && ok "signed out callers can't read it" || bad "anon read"
 
 # ---- assign
-# assign <user> <business> <e164> <number id or null> <transfer reason or null> [aal]
-assign() { local id="null" tr="null"; [ "$4" != null ] && id="'$4'"; [ "$5" != null ] && tr="'$5'"
-  as "$1" "select public.zella_admin_number_assign('$2', '$3', null, 'Front desk', $id, 'Set up for the owner', $tr)::text" "${6:-aal2}"; }
+# assign <user> <business> <e164> <number id or null> <transfer reason or null> [aal] [expected current business or null]
+assign() { local id="null" tr="null" ex="null"; [ "$4" != null ] && id="'$4'"; [ "$5" != null ] && tr="'$5'"; [ "${7:-null}" != null ] && ex="'$7'"
+  as "$1" "select public.zella_admin_number_assign('$2', '$3', null, 'Front desk', $id, 'Set up for the owner', $tr, $ex)::text" "${6:-aal2}"; }
 audits() { q "select count(*) from public.audit_logs where action like 'telephony.number_%' and action in ('telephony.number_assigned','telephony.number_transferred')"; }
 [ "$(assign 2 $BA +15550101002 null null)" = NOT_ALLOWED ] && ok "businesses.view can't assign" || bad "view assigned"
 [ "$(assign 3 $BA +15550101002 null null)" = NOT_ALLOWED ] && ok "a member can't assign" || bad "member assigned"
@@ -86,9 +86,14 @@ NA2=$(echo "$R" | jq -r .id)
 [ "$(assign 1 $BB +15550101001 null 'short')" = TRANSFER_REASON_REQUIRED ] && ok "a transfer reason needs 10 characters" || bad "short reason"
 [ "$(assign 1 $BA +15550102001 "$NB" null)" = TRANSFER_REASON_REQUIRED ] && ok "editing B's number into A by its id is refused without a transfer reason" || bad "silent move by id"
 [ "$(q "select business_id from public.business_phone_numbers where id = '$NB'")" = "$BB" ] && ok "B keeps its number" || bad "B lost it"
-[ "$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed')" = PHONE_NUMBER_LIMIT_REACHED ] && ok "a transfer still respects the receiving plan's limit" || bad "transfer over limit"
+# PR #169 review (owner decision 4 Dec 2026): a transfer names the business the operator saw as the current owner;
+# none is EXPECTED_OWNER_REQUIRED, another one is STALE, and nothing moves
+[ "$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed')" = EXPECTED_OWNER_REQUIRED ] && ok "a transfer without the owner the page showed is refused" || bad "no expected owner"
+[ "$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed' aal2 "$BN")" = STALE ] \
+  && [ "$(q "select business_id from public.business_phone_numbers where id = '$NB'")" = "$BB" ] && ok "a transfer naming another owner than the real one is STALE, and B keeps it" || bad "stale owner"
+[ "$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed' aal2 "$BB")" = PHONE_NUMBER_LIMIT_REACHED ] && ok "a transfer still respects the receiving plan's limit" || bad "transfer over limit"
 q "update public.business_phone_numbers set status = 'paused' where id = '$NA2'" > /dev/null   # room on A's plan
-T=$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed')
+T=$(assign 1 $BA +15550102001 "$NB" 'B sold this line to A, both owners agreed' aal2 "$BB")
 [ "$(echo "$T" | jq -r .transferred)" = true ] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NB'")" = "$BA" ] && ok "with a transfer reason, a Zella Voice owner moves it" || bad "transfer: $T"
 # PR #169 review (NN-1, TEN-8): the full record (both businesses and the reasons) is one platform-only row; each
 # business's own row holds only its own side, with no other business's id and no reason
@@ -142,9 +147,9 @@ R2=$("${P[@]}" -c "set application_name = 's2'; insert into public.business_phon
   && ok "two numbers added to a one-number plan at once: the second waits for the first (seen blocked), then is refused" || bad "concurrent adds: $R2, $(cat "$TMPN/one"), $(q "select count(*) from public.business_phone_numbers where business_id = '$BC'") numbers"
 q "delete from public.business_phone_numbers where business_id = '$BC'" > /dev/null
 "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}1', 'role', 'authenticated', 'aal', 'aal2')::text, true); set local role authenticated;
-  select public.zella_admin_number_assign('$BC', '+15550105001', null, null, '$NE', null, 'Echo sold this line to Gamma, both agreed'); $HOLD commit" > "$TMPN/two" 2>&1 &
+  select public.zella_admin_number_assign('$BC', '+15550105001', null, null, '$NE', null, 'Echo sold this line to Gamma, both agreed', '$BE'); $HOLD commit" > "$TMPN/two" 2>&1 &
 ready || bad "the first transfer never got ready"
-R2=$(as 1 "set application_name = 's2'; select public.zella_admin_number_assign('$BC', '+15550106001', null, null, '$NF', null, 'Foxtrot sold this line to Gamma, both agreed')"); wait
+R2=$(as 1 "set application_name = 's2'; select public.zella_admin_number_assign('$BC', '+15550106001', null, null, '$NF', null, 'Foxtrot sold this line to Gamma, both agreed', '$BF')"); wait
 [ "$R2" = PHONE_NUMBER_LIMIT_REACHED ] && grep -q "blocked=t" "$TMPN/two" && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$BC' and status = 'active'")" = 1 ] \
   && [ "$(q "select business_id from public.business_phone_numbers where id = '$NF'")" = "$BF" ] \
   && ok "two transfers into a one-number plan at once: the second waits (seen blocked) and is refused; Foxtrot keeps its number" || bad "concurrent transfers: $R2, $(cat "$TMPN/two")"

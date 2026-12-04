@@ -5,6 +5,7 @@ import { type AuthUser, type Deps, type Invitation, sendInvitation } from "./log
 const OWNER = "u-owner", ADMIN = "u-admin";
 function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
   const calls: string[] = [];
+  const released: string[] = [];   // the send claim's releases, kept apart from the email calls
   const invitation: Invitation = { id: "i1", business_id: "b1", email: "Person@Example.com", owner_name: "Pat", role: "staff", status: "pending", expires_at: null, ...inv };
   const deps: Deps = {
     mfaSatisfied: async () => true,
@@ -18,11 +19,12 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     finalize: async (_i, actor, user, existing) => { calls.push(`finalize:${actor}:${user}:${existing}`); return "sent"; },
     fail: async (_i, e) => { calls.push(`fail:${e}`); return "failed"; },
     rateLimit: async () => true,
-    emailGate: async () => ({ live: true }),   // the invitation email switch on: the tests below that send
+    emailGate: async () => ({ live: true, claim: "claim-1" }),   // the invitation email switch on, with the send claim
+    releaseSend: async (_i, claim) => { released.push(`release:${claim}`); return true; },
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
   };
-  return { deps, calls };
+  return { deps, calls, released };
 }
 
 Deno.test("new person: invitation email, then atomic finalize", async () => {
@@ -216,7 +218,7 @@ Deno.test("switch off: no Auth call, no rate limit used, the invitation untouche
 
 Deno.test("switch on: the database is asked, then the email goes through Auth as before", async () => {
   const asked: string[] = [];
-  const { deps, calls } = fake({ emailGate: async (id, actor) => { asked.push(`${id}:${actor}`); return { live: true }; } });
+  const { deps, calls } = fake({ emailGate: async (id, actor) => { asked.push(`${id}:${actor}`); return { live: true, claim: "claim-1" }; } });
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
   assertEquals([asked, calls], [["i1:u-owner"], ["invite:person@example.com", "finalize:u-owner:u-new:false"]]);
@@ -256,4 +258,25 @@ Deno.test("the invitation is marked sent only after the email call returned, and
   const off = fake({ finalize: async () => "SWITCH_OFF" });
   const r = await sendInvitation(off.deps, OWNER, "i1", "platform_admin");
   assertEquals([r.status, r.body.code, r.body.emailSent], [409, "SWITCH_OFF", true]);
+});
+
+// Owner decision of 4 Dec 2026 (PR #169 review): the gate's send claim. A send of an invitation already in flight finds
+// it busy and sends nothing; the sender always ends its own claim, whatever happened.
+Deno.test("a send already in flight is refused as busy, with no email; the sender always releases its own claim", async () => {
+  const busy = fake({ emailGate: async () => ({ live: true, busy: true }) });
+  const b = await sendInvitation(busy.deps, OWNER, "i1");
+  assertEquals([b.status, b.body.code, busy.calls], [409, "SEND_IN_PROGRESS", []]);
+  assertEquals(busy.released, []);   // no claim of its own to release
+  const ok = fake();
+  await sendInvitation(ok.deps, OWNER, "i1");
+  assertEquals(ok.released, ["release:claim-1"]);
+  const limited = fake({ rateLimit: async () => false });
+  const l = await sendInvitation(limited.deps, OWNER, "i1");
+  assertEquals([l.status, limited.calls, limited.released], [429, [], ["release:claim-1"]]);
+  const failing = fake({ inviteNewUser: async () => { throw new Error("auth down"); } });
+  await sendInvitation(failing.deps, OWNER, "i1");
+  assertEquals(failing.released, ["release:claim-1"]);
+  const lost = fake({ releaseSend: async () => { throw new Error("db down"); } });
+  const r = await sendInvitation(lost.deps, OWNER, "i1");
+  assertEquals(r.status, 200);   // a release that fails is left to lapse (2 minutes); the send's answer stands
 });

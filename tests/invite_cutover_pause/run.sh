@@ -25,7 +25,8 @@ BB=$(q "insert into public.businesses (name) values ('Pause Beta') returning id"
 # what every sender asks before an email (staff-invite/logic.ts SEND_LIMITS: the business's 30 an hour)
 send_ok() { q "select public.zella_rate_limit('invite-email:business:$1:3600', 30, 3600)"; }
 q "select public.zella_rate_limit('invite:business:$BA:h', 20, 3600)" > /dev/null   # another limit, to stay untouched
-[ "$(send_ok "$BA")" = t ] && ok "before: invitation emails are allowed" || bad "before"
+[ "$(send_ok "$BA")" = t ] && send_ok "$BA" > /dev/null && send_ok "$BA" > /dev/null && ok "before: invitation emails are allowed (A has used 3 this hour)" || bad "before"
+hits() { q "select coalesce((select hits from public.rate_limits where key = 'invite-email:business:$1:3600' and window_start = to_timestamp(floor(extract(epoch from now()) / 3600) * 3600)), 0)"; }
 "${P[@]}" -c "$HOLD" > /dev/null && ok "the hold runs" || bad "hold: $("${P[@]}" -c "$HOLD" 2>&1 | grep -m1 ERROR)"
 [ "$(send_ok "$BA")$(send_ok "$BB")" = ff ] && ok "during the hold every business's invitation emails are refused (nothing is sent)" || bad "hold didn't refuse"
 [ "$(q "select count(distinct window_start) from public.rate_limits where key = 'invite-email:business:$BA:3600' and hits >= 1000")" = 3 ] \
@@ -43,6 +44,9 @@ q "update public.rate_limits set window_start = window_start - interval '3 hours
 "${P[@]}" -c "$HOLD" > /dev/null && [ "$(chk)" = 0 ] && [ "$(send_ok "$BA")$(send_ok "$BB")" = ff ] && ok "re-applying the hold extends it to the new windows" || bad "re-apply: $(chk)"
 "${P[@]}" -c "$RELEASE" > /dev/null && ok "the release runs" || bad "release: $("${P[@]}" -c "$RELEASE" 2>&1 | grep -m1 ERROR)"
 [ "$(q "select count(*) from public.rate_limits where key like 'invite-email:business:%' and hits >= 1000")" = 0 ] && ok "the release removes the hold's rows" || bad "rows left"
+# owner decision 4 Dec 2026: the release gives back each business's own count, never a fresh hourly allowance
+[ "$(hits "$BA")" = 3 ] && [ "$(hits "$BB")" = 0 ] && ok "the release restores each business's counter as it was before the hold (A: 3 used)" || bad "counters: A $(hits "$BA"), B $(hits "$BB")"
+[ "$(q "select count(*) from public.platform_settings where key = 'invite_email_pause_saved'")" = 0 ] && ok "the saved counters are removed with the release" || bad "saved counters left"
 [ "$(send_ok "$BA")$(send_ok "$BB")" = tt ] && ok "after the release invitation emails are allowed again" || bad "still refused"
 [ "$(q "select hits from public.rate_limits where key = 'invite:business:$BA:h'")" = 1 ] && ok "the release leaves other limits alone" || bad "release touched other"
 "${P[@]}" -c "$RELEASE" > /dev/null && [ "$(send_ok "$BA")" = t ] && ok "the release runs twice" || bad "second release"

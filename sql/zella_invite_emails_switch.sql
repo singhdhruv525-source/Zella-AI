@@ -23,9 +23,13 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_invite_email_gate(uuid,uuid)": "b96e78259b70bd09ce4a6904329bbf03"
+    "public.zella_invite_email_gate(uuid,uuid)": "bfd08deec930f0267091bac2a10f2ac8",
+    "public.zella_invite_send_release(uuid,uuid)": "53ce22e46e38dcdc111e9cacd97466d2"
   }';
 begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'business_invitations' and column_name = 'send_claim_until') then
+    raise exception 'VERSION_MISMATCH: the send claim columns are missing: apply sql/zella_admin_staff_invite_manage.sql first';
+  end if;
   if to_regprocedure('public.zella_setting(text,jsonb)') is null or to_regclass('public.business_invitations') is null
      or to_regclass('public.audit_logs') is null or to_regclass('public.platform_settings') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
@@ -41,12 +45,17 @@ insert into public.platform_settings (key, value) values ('auth_invite_emails_li
 
 create or replace function public.zella_invite_email_gate(p_invitation_id uuid, p_actor uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare i public.business_invitations;
+declare i public.business_invitations; v_claim uuid;
 begin
   select * into i from public.business_invitations where id = p_invitation_id;
   if i.id is null then raise exception 'NOT_FOUND'; end if;
   if coalesce(public.zella_setting('auth_invite_emails_live', 'false'::jsonb) = 'true'::jsonb, false) then
-    return jsonb_build_object('live', true);
+    -- the send claim (owner decision 4 Dec 2026): one sender at a time, for 2 minutes; another finds it busy
+    update public.business_invitations set send_claim = gen_random_uuid(), send_claim_until = now() + interval '2 minutes'
+     where id = i.id and (send_claim_until is null or send_claim_until <= now())
+    returning send_claim into v_claim;
+    if v_claim is null then return jsonb_build_object('live', true, 'busy', true); end if;
+    return jsonb_build_object('live', true, 'claim', v_claim);
   end if;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (i.business_id, p_actor, 'invitation.email_dry_run', 'business_invitation', i.id, null,
@@ -54,7 +63,15 @@ begin
   return jsonb_build_object('live', false, 'reason', 'switch_off');
 end $$;
 
-revoke all on function public.zella_invite_email_gate(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.zella_invite_email_gate(uuid, uuid) to service_role;
+-- the sender ends its claim when it is done (sent, failed or refused); only its own claim
+create or replace function public.zella_invite_send_release(p_invitation_id uuid, p_claim uuid)
+returns boolean language sql security definer set search_path = public as $$
+  with r as (update public.business_invitations set send_claim = null, send_claim_until = null
+              where id = p_invitation_id and send_claim = p_claim returning 1)
+  select exists (select 1 from r);
+$$;
+
+revoke all on function public.zella_invite_email_gate(uuid, uuid), public.zella_invite_send_release(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.zella_invite_email_gate(uuid, uuid), public.zella_invite_send_release(uuid, uuid) to service_role;
 
 commit;

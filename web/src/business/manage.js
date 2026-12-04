@@ -341,7 +341,7 @@ export function inviteAnswer(r) {
 // plan_change_start: a test while payments are off (dry_run), or a change started at Stripe (with its direction).
 export function planChangeAnswer(r) {
   if (!isObject(r) || !["dry_run", "started"].includes(r.status) || typeof r.to_version !== "number" || typeof r.repeated !== "boolean"
-    || (r.status === "started" && typeof r.direction !== "string")) throw unreadable("the plan change was recorded");
+    || (r.status === "started" && !["up", "down"].includes(r.direction))) throw unreadable("the plan change was recorded");
   return r;
 }
 // closure_add: the closed days saved for this business, with the dates and label the database stored.

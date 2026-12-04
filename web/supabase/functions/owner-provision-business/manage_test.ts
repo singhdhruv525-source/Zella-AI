@@ -56,9 +56,12 @@ Deno.test("every handler calls exactly one database function as the caller, with
   const cases: [string, Record<string, unknown>, string, Record<string, unknown>][] = [
     ["business_limits", { businessId: BIZ, extra: 1 }, "zella_admin_business_limits", { p_business_id: BIZ }],
     ["number_assign", { businessId: BIZ, e164: " +1 (555) 010-0001 ", label: " Front ", reason: " Owner asked ", id: NUM, transferReason: " B sold it to A " },
-      "zella_admin_number_assign", { p_business_id: BIZ, p_e164: "+1 (555) 010-0001", p_vapi_id: null, p_label: "Front", p_number_id: NUM, p_reason: "Owner asked", p_transfer_reason: "B sold it to A" }],
+      "zella_admin_number_assign", { p_business_id: BIZ, p_e164: "+1 (555) 010-0001", p_vapi_id: null, p_label: "Front", p_number_id: NUM, p_reason: "Owner asked", p_transfer_reason: "B sold it to A", p_expected_business: null }],
+    // owner decision 4 Dec 2026: a transfer names the business the page showed as the current owner (STALE otherwise)
+    ["number_assign", { businessId: BIZ, e164: "+15550100001", id: NUM, transferReason: "B sold it to A", expectedBusinessId: USER },
+      "zella_admin_number_assign", { p_business_id: BIZ, p_e164: "+15550100001", p_vapi_id: null, p_label: null, p_number_id: NUM, p_reason: null, p_transfer_reason: "B sold it to A", p_expected_business: USER }],
     ["number_assign", { businessId: BIZ, e164: "+15550100001" }, "zella_admin_number_assign",
-      { p_business_id: BIZ, p_e164: "+15550100001", p_vapi_id: null, p_label: null, p_number_id: null, p_reason: null, p_transfer_reason: null }],
+      { p_business_id: BIZ, p_e164: "+15550100001", p_vapi_id: null, p_label: null, p_number_id: null, p_reason: null, p_transfer_reason: null, p_expected_business: null }],
     ["member_role_set", { businessId: BIZ, userId: USER, role: "manager", expectedRole: "staff", reason: " Owner asked " }, "zella_admin_member_set_role",
       { p_business_id: BIZ, p_user_id: USER, p_role: "manager", p_expected_role: "staff", p_reason: "Owner asked" }],
     ["billing_state", { businessId: BIZ }, "zella_admin_billing_state", { p_business_id: BIZ }],
@@ -93,6 +96,7 @@ Deno.test("malformed input is refused before the database is asked", async () =>
   await refused("number_assign", { businessId: BIZ });
   await refused("number_assign", { businessId: BIZ, e164: "+15550100001", id: "x" });
   await refused("number_assign", { businessId: BIZ, e164: "+15550100001", transferReason: 42 });
+  await refused("number_assign", { businessId: BIZ, e164: "+15550100001", transferReason: "B sold it to A", expectedBusinessId: "x" });
   await refused("member_role_set", { businessId: BIZ, userId: USER, role: "boss", expectedRole: "staff", reason: "Owner asked" });
   await refused("member_role_set", { businessId: BIZ, userId: USER, role: "manager", reason: "Owner asked" });
   await refused("member_role_set", { businessId: BIZ, userId: "x", role: "manager", expectedRole: "staff", reason: "Owner asked" });
@@ -119,7 +123,7 @@ Deno.test("the rules stay in the database: short reasons, owner roles and past d
 });
 
 Deno.test("database refusals come back in words with their stable code", async () => {
-  for (const code of ["NOT_ALLOWED", "MFA_REQUIRED", "TRANSFER_REASON_REQUIRED", "PHONE_NUMBER_LIMIT_REACHED", "LAST_OWNER", "STALE", "OWNER_CHANGE_NOT_ALLOWED",
+  for (const code of ["EXPECTED_OWNER_REQUIRED", "SEND_IN_PROGRESS", "NOT_ALLOWED", "MFA_REQUIRED", "TRANSFER_REASON_REQUIRED", "PHONE_NUMBER_LIMIT_REACHED", "LAST_OWNER", "STALE", "OWNER_CHANGE_NOT_ALLOWED",
     "TEAM_LIMIT_REACHED", "OVERLAPS", "IN_THE_PAST", "KEY_REUSED", "NO_ACTIVE_SUBSCRIPTION", "DOWNGRADE_SCHEDULED"]) {
     const c = caller({ error: { message: `${code}`, code: "P0001" } });
     const e = await assertRejects(() => run("number_assign", { businessId: BIZ, e164: "+15550100001" }, c.client), InputError) as InputError & { code?: string };

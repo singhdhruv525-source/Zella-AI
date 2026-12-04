@@ -74,7 +74,14 @@ export function invitationDeps(o: { admin: SupabaseClient; caller: SupabaseClien
         if (error.code === "PGRST202" || /could not find the function/i.test(error.message ?? "")) throw Object.assign(new Error("zella_invite_email_gate is not installed"), { code: "NOT_INSTALLED" });
         throw new Error(`zella_invite_email_gate: ${error.message}`);
       }
-      return { live: (data as { live?: unknown } | null)?.live === true };
+      const g = (data ?? {}) as { live?: unknown; claim?: unknown; busy?: unknown };
+      return { live: g.live === true, claim: typeof g.claim === "string" ? g.claim : null, busy: g.busy === true };
+    },
+    // ends this send's claim (zella_invite_send_release, server only); a claim it can't end lapses after 2 minutes
+    async releaseSend(invitationId, claim) {
+      const { data, error } = await admin.rpc("zella_invite_send_release", { p_invitation_id: invitationId, p_claim: claim });
+      if (error) throw new Error(`zella_invite_send_release: ${error.message}`);
+      return data === true;
     },
     now: () => new Date(),
   };

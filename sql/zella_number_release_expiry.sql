@@ -6,8 +6,10 @@
 -- AND both provider keys (Telnyx, Vapi) are set. The keys are edge secrets the database can't read, so:
 --   zella_number_orders_report_connection(p_connected) (server only): owner-provision-business reports whether both keys
 --     are set whenever it reads its configuration (the providers overview and every number request, including the one
---     that creates a hold). It keeps it in the platform setting number_orders_connected, written only when it changes
---     (answers true when it changed). The setting starts false: not reported is not live.
+--     that creates a hold). It keeps it in the platform setting number_orders_connected with the time of the report;
+--     every report refreshes the time and answers whether the value changed. The setting starts false: not reported
+--     is not live, and a report older than 24 hours is not believed (owner decision 4 Dec 2026): a key removed while
+--     nobody uses the page can't keep a hold for ever.
 --   zella_number_release_expire_due(p_limit): while ordering isn't live (the switch off, or the keys not reported set),
 --     closes release requests still
 --     'requested' 7 days after they were made (the same 7 days as location_requests and platform_access_requests,
@@ -37,10 +39,10 @@ begin
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'idempotency_key') then
     raise exception 'VERSION_MISMATCH: number_orders (sql/zella_number_orders.sql) is missing';
   end if;
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '9defd079f2e94a348daacf92d419818d' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '17b04ef53bbcef25911485d08d46665a' then
     raise exception 'VERSION_MISMATCH: a different % already exists', f;
   end if;
-  if to_regprocedure(r) is not null and md5(pg_get_functiondef(to_regprocedure(r))) <> 'cb4cd71495794c3b0c0ba7ce0c6393e6' then
+  if to_regprocedure(r) is not null and md5(pg_get_functiondef(to_regprocedure(r))) <> 'e0cc5e565a15925d4953f74c01acf899' then
     raise exception 'VERSION_MISMATCH: a different % already exists', r;
   end if;
 end $$;
@@ -50,12 +52,13 @@ insert into public.platform_settings (key, value) values ('number_orders_connect
 
 create or replace function public.zella_number_orders_report_connection(p_connected boolean) returns boolean
 language plpgsql security definer set search_path = public as $$
-declare v jsonb := to_jsonb(coalesce(p_connected, false));
+declare v jsonb := to_jsonb(coalesce(p_connected, false)); v_changed boolean;
 begin
-  update public.platform_settings set value = v, updated_at = now() where key = 'number_orders_connected' and value is distinct from v;
-  if found then return true; end if;
-  insert into public.platform_settings (key, value) values ('number_orders_connected', v) on conflict (key) do nothing;
-  return found;
+  -- every report refreshes its time (a report is only believed for 24 hours); the answer says whether the value changed
+  select value is distinct from v into v_changed from public.platform_settings where key = 'number_orders_connected';
+  insert into public.platform_settings (key, value, updated_at) values ('number_orders_connected', v, now())
+  on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at;
+  return coalesce(v_changed, true);
 end $$;
 revoke all on function public.zella_number_orders_report_connection(boolean) from public, anon, authenticated;
 grant execute on function public.zella_number_orders_report_connection(boolean) to service_role;
@@ -69,7 +72,8 @@ begin
   if p_limit is null or p_limit < 1 then return 0; end if;
   -- while ordering is live (the switch on and both provider keys reported set), an owner decides; nothing expires
   if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false)
-     and coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_connected'), false) then
+     and coalesce((select value = 'true'::jsonb and updated_at > now() - interval '24 hours'
+                    from public.platform_settings where key = 'number_orders_connected'), false) then
     return 0;
   end if;
   select coalesce(array_agg(id), '{}') into v_ids

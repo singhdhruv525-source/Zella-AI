@@ -23,6 +23,10 @@
 -- email, open staff invitations: pending or sent) makes two open ones impossible even for requests at the same time,
 -- also through the business app (its write is refused with a unique violation). If open duplicates already exist the
 -- migration stops with OPEN_DUPLICATES and how many, and changes nothing: they are resolved by a person first.
+-- The send claim (owner decision 4 Dec 2026): business_invitations.send_claim and send_claim_until, taken by
+-- zella_invite_email_gate (sql/zella_invite_emails_switch.sql, applied later) for 2 minutes right before an email goes
+-- out and released by the sender when it ends. Send again is refused (SEND_IN_PROGRESS) while a claim is active, so it
+-- never reopens an invitation whose email may be on its way. A claim whose sender was lost lapses by itself.
 -- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Safe to run twice.
 -- Verify: tests/admin_staff_invite_manage/run.sh. Rollback: sql/rollback/zella_admin_staff_invite_manage_rollback.sql
@@ -33,7 +37,7 @@ begin;
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,text)": "1c421c741c66133392974b92eb40146a",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,text)": "ca186d59d49fcc2983f8847655cfdb53",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,text)": "a29b3a584e079661b2c5a8af746cd649"
   }';
 begin
@@ -68,6 +72,8 @@ begin
   if i.role = 'owner' then raise exception 'OWNER_INVITE_NOT_HERE'; end if;
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
+  -- an email of it may be on its way: never reopen it under a sender that holds its claim
+  if i.send_claim_until is not null and i.send_claim_until > now() then raise exception 'SEND_IN_PROGRESS'; end if;
   -- the business app's resend rules (zella_invitation_limits): only after an email actually went out
   if i.status = 'sent' and i.invited_at is not null and i.invited_at > now() - interval '10 minutes' then raise exception 'RESEND_TOO_SOON'; end if;
   -- never two open invitations for one email (create's rule); the index below also holds it for requests at once
@@ -109,6 +115,9 @@ begin
           jsonb_build_object('status', 'revoked', 'email', lower(i.email), 'role', i.role, 'reason', v_reason, 'by', 'platform_admin'));
   return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'status', 'revoked', 'before', i.status);
 end $$;
+
+alter table public.business_invitations add column if not exists send_claim uuid;
+alter table public.business_invitations add column if not exists send_claim_until timestamptz;
 
 create unique index if not exists business_invitations_one_open_staff on public.business_invitations (business_id, lower(email))
   where status in ('pending', 'sent') and role <> 'owner';

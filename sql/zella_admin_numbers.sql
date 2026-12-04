@@ -14,13 +14,15 @@
 --     the edge action number_assign now calls this instead of writing the table. New number: added active (the plan
 --     limit trigger and the release-order guard apply). Same business: an edit (e164, provider id, label). A number of
 --     another business (found by id or by e164): TRANSFER_REASON_REQUIRED unless a transfer reason of 10 to 300
---     characters is given; then it moves, still within the receiving plan's limit (PHONE_NUMBER_LIMIT_REACHED), and
+--     characters is given, and the business the operator saw as its current owner (p_expected_business: missing is
+--     EXPECTED_OWNER_REQUIRED, another one is STALE; owner decision 4 Dec 2026); then it moves, still within the receiving plan's limit (PHONE_NUMBER_LIMIT_REACHED), and
 --     telephony.number_transferred is written three times: each business gets its own side only (the number as it left,
 --     moved out; or as it arrived, moved in), never the other business's id or the reasons, which its members can read;
 --     the full record (both businesses, the reason and the transfer reason) is one platform-only row (business_id null;
 --     NN-1, TEN-8; PR #169 review). Codes: NOT_ALLOWED, MFA_REQUIRED, INVALID_NUMBER,
 --     NOT_FOUND, BUSINESS_CLOSED, ALREADY_ASSIGNED, TRANSFER_REASON_REQUIRED, PHONE_NUMBER_LIMIT_REACHED,
---     NUMBER_RELEASE_OPEN, NUMBER_IN_USE, REASON_TOO_LONG. Answer { id, business_id, e164, status, before, after,
+--     NUMBER_RELEASE_OPEN, NUMBER_IN_USE, REASON_TOO_LONG, EXPECTED_OWNER_REQUIRED, STALE. Answer { id, business_id, e164,
+--     status, before, after,
 --     transferred }.
 --   zella_number_move_guard (trigger, before update of business_id on business_phone_numbers): a number changes business
 --     only inside zella_admin_number_assign (a transaction-local marker naming that number), and only within the
@@ -42,7 +44,7 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_admin_business_limits(uuid)": "8b574d059b9d843e65e05bb8626b6462",
-    "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text)": "62d92925ed498edb11223e859ebe1eb2",
+    "public.zella_admin_number_assign(uuid,text,text,text,uuid,text,text,uuid)": "aabaafbab827f2333ea97ea8a5822d89",
     "public.zella_number_move_guard()": "c146de8f5f67a4d964aa0ccb9ce50be1",
     "public.zella_number_capacity_lock()": "1cb14ea15770e76aad34c7865774ae49"
   }';
@@ -122,7 +124,8 @@ create trigger zella_number_move_guard before update of business_id on public.bu
   for each row execute function public.zella_number_move_guard();
 
 create or replace function public.zella_admin_number_assign(p_business_id uuid, p_e164 text, p_vapi_id text, p_label text,
-                                                            p_number_id uuid, p_reason text, p_transfer_reason text)
+                                                            p_number_id uuid, p_reason text, p_transfer_reason text,
+                                                            p_expected_business uuid default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_actor uuid; v_e text; b public.businesses; n public.business_phone_numbers; a public.business_phone_numbers;
   v_reason text := nullif(btrim(coalesce(p_reason, '')), ''); v_tr text := btrim(coalesce(p_transfer_reason, ''));
@@ -156,6 +159,10 @@ begin
     else
       -- another business's number: only an explicit, audited transfer
       if length(v_tr) < 10 then raise exception 'TRANSFER_REASON_REQUIRED'; end if;
+      -- the business the operator saw as the current owner (PR #169 review, owner decision 4 Dec 2026): another transfer
+      -- in between makes it STALE, so a third business's calls never move by surprise
+      if p_expected_business is null then raise exception 'EXPECTED_OWNER_REQUIRED'; end if;
+      if n.business_id is distinct from p_expected_business then raise exception 'STALE'; end if;
       perform set_config('zella.number_transfer', n.id::text, true);
       update public.business_phone_numbers set business_id = p_business_id, e164 = v_e, vapi_phone_number_id = v_vapi, label = v_label
        where id = n.id returning * into a;
@@ -189,8 +196,8 @@ begin
 end $$;
 
 revoke all on function public.zella_number_move_guard(), public.zella_number_capacity_lock() from public, anon, authenticated;
-revoke all on function public.zella_admin_business_limits(uuid), public.zella_admin_number_assign(uuid, text, text, text, uuid, text, text) from public, anon;
-grant execute on function public.zella_admin_business_limits(uuid), public.zella_admin_number_assign(uuid, text, text, text, uuid, text, text)
+revoke all on function public.zella_admin_business_limits(uuid), public.zella_admin_number_assign(uuid, text, text, text, uuid, text, text, uuid) from public, anon;
+grant execute on function public.zella_admin_business_limits(uuid), public.zella_admin_number_assign(uuid, text, text, text, uuid, text, text, uuid)
   to authenticated, service_role;
 
 commit;

@@ -95,7 +95,7 @@ function MoveNumberDialog({ businessId, businessName, onClose, onDone }) {
       body="Use this only when both businesses asked for it. The number stops answering for the other business."
       reason={{ min: 10, max: 300, label: "Transfer reason" }} ready={Boolean(found)} sayError={changeWords}
       onRun={async (transferReason) => assignAnswer(await callOwnerFunction("number_assign", { businessId, e164: found.e164, transferReason,
-        id: found.id, vapiPhoneNumberId: found.vapi_phone_number_id ?? null, label: found.label ?? null }), { id: found.id, businessId })}
+        id: found.id, vapiPhoneNumberId: found.vapi_phone_number_id ?? null, label: found.label ?? null, expectedBusinessId: found.business_id }), { id: found.id, businessId })}
       onDone={(r) => onDone({ tone: "ok", text: r.transferred
         ? `${formatPhone(found.e164)} moved from ${found.business_name} to ${businessName}. Both businesses' activity shows the move.`
         : `${formatPhone(found.e164)} saved for ${businessName}.` })}

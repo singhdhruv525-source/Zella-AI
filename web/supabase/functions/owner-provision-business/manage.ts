@@ -53,6 +53,8 @@ export const MANAGE_ERRORS: Record<string, [string, number]> = {
   // numbers
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567. Nothing was changed.", 400],
   ALREADY_ASSIGNED: ["This business already has that number. Nothing was changed.", 409],
+  EXPECTED_OWNER_REQUIRED: ["Moving a number needs the business it belongs to now. Reload the page and try again. Nothing was changed.", 409],
+  SEND_IN_PROGRESS: ["This invitation is being sent right now. Wait a minute, then check its status. Nothing was changed.", 409],
   TRANSFER_REASON_REQUIRED: ["That number belongs to another business. Moving it sends that business's calls here, so give a transfer reason of at least 10 characters. Nothing was changed.", 409],
   PHONE_NUMBER_LIMIT_REACHED: ["This business's plan has no room for another number. Nothing was changed.", 409],
   NUMBER_RELEASE_OPEN: ["This number has an open release order, so it can't be given to a business. Nothing was changed.", 409],
@@ -176,6 +178,10 @@ export function manageHandlers(fields: Json, kit: ManageKit, caller: SupabaseCli
         p_business_id: businessId, p_e164: e164, p_vapi_id: optional(fields.vapiPhoneNumberId, "provider number id", 100),
         p_label: optional(fields.label, "label", 60), p_number_id: id, p_reason: whole(fields.reason, "reason"),
         p_transfer_reason: whole(fields.transferReason, "transfer reason"),
+        // the business the page showed as the number's current owner: the database refuses a transfer without it, or
+        // STALE when the number moved meanwhile (owner decision 4 Dec 2026)
+        p_expected_business: fields.expectedBusinessId === undefined || fields.expectedBusinessId === null || fields.expectedBusinessId === ""
+          ? null : requireId(fields.expectedBusinessId, "current business"),
       });
     },
 

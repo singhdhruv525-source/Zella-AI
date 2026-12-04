@@ -52,6 +52,16 @@ Deno.test("before the switch migration is applied, the gate reads as NOT_INSTALL
     catch (e) { code = (e as { code?: string }).code; }
     assertEquals(code, undefined, mode);   // logic.ts answers EMAIL_SWITCH_UNAVAILABLE and sends nothing
     const off = { rpc: async () => ({ data: { live: false }, error: null }) } as unknown as SupabaseClient;
-    assertEquals(await invitationDeps({ admin: off, caller: off, publicClient: off, appUrl: "https://app.example.test", mode }).emailGate("i1", "u1"), { live: false });
+    assertEquals(await invitationDeps({ admin: off, caller: off, publicClient: off, appUrl: "https://app.example.test", mode }).emailGate("i1", "u1"), { live: false, claim: null, busy: false });
   }
+});
+
+Deno.test("the gate's claim and the release reach the database with the server key", async () => {
+  const log: string[] = [];
+  const admin = { rpc: async (fn: string, args: Record<string, unknown>) => { log.push(`${fn}:${JSON.stringify(args)}`);
+    return { data: fn === "zella_invite_email_gate" ? { live: true, claim: "c1" } : true, error: null }; } } as unknown as SupabaseClient;
+  const d = invitationDeps({ admin, caller: admin, publicClient: admin, appUrl: "https://app.example.test", mode: "member" });
+  assertEquals(await d.emailGate("i1", "u1"), { live: true, claim: "c1", busy: false });
+  assertEquals(await d.releaseSend("i1", "c1"), true);
+  assertEquals(log, ['zella_invite_email_gate:{"p_invitation_id":"i1","p_actor":"u1"}', 'zella_invite_send_release:{"p_invitation_id":"i1","p_claim":"c1"}']);
 });

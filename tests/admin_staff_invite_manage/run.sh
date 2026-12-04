@@ -82,6 +82,10 @@ done
 
 # resend
 [ "$(resend 3 "$BA" "$I_JUST")" = RESEND_TOO_SOON ] && ok "resend: 10 minutes after an email went out, it waits (as the business app)" || bad "too soon"
+# a send in flight (owner decision 4 Dec 2026): the claim the gate takes holds Send again off until it ends or lapses
+q "update public.business_invitations set send_claim = gen_random_uuid(), send_claim_until = now() + interval '2 minutes' where id = '$I_FAIL'" > /dev/null
+[ "$(resend 3 "$BA" "$I_FAIL")" = SEND_IN_PROGRESS ] && [ "$(st "$I_FAIL")" = failed ] && ok "resend: refused while a send of it is in flight" || bad "in flight resend"
+q "update public.business_invitations set send_claim_until = now() - interval '1 second' where id = '$I_FAIL'" > /dev/null
 [ "$(resend 3 "$BA" "$I_FAIL")" = pending ] && [ "$(q "select status || '|' || (expires_at > now() + interval '13 days')::text || '|' || coalesce(last_error, '-') from public.business_invitations where id = '$I_FAIL'")" = "pending|true|-" ] \
   && ok "resend: a failed invitation is pending again for 14 days, its error cleared" || bad "resend failed"
 [ "$(resend 1 "$BA" "$I_EXP")" = pending ] && ok "resend: a Zella Voice owner reopens an expired invitation" || bad "resend expired"

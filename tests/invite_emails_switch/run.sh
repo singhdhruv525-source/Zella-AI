@@ -33,6 +33,9 @@ IA=$(q "insert into public.business_invitations (business_id, email, owner_name,
 IB=$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, expires_at) values ('$BB', 'other.staff@switch.test', 'Sam', '${U}3', 'manager', now() + interval '7 days') returning id" | head -1)
 
 [ "$(fn)/$(setting)" = "0/missing" ] && ok "before: no switch and nothing to ask, so invitation emails go straight to Auth (the gap)" || bad "before: $(fn)/$(setting)"
+# the send claim (owner decision 4 Dec 2026) lives on the invitation, added by zella_admin_staff_invite_manage.sql (step 1)
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(fn)" = 0 ] && ok "without the send claim columns the migration stops (apply zella_admin_staff_invite_manage.sql first)" || bad "applied without claim columns"
+"${P[@]}" -f "$REPO/sql/zella_admin_staff_invite_manage.sql" > /dev/null 2>&1 || bad "step 1 migration"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fn)" = 1 ] && ok "applies (one function, one setting)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 [ "$(setting)" = false ] && ok "off by default" || bad "default: $(setting)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fn)" = 1 ] && [ "$(setting)" = false ] && ok "applies again (idempotent)" || bad "second apply"
@@ -60,7 +63,17 @@ done
 # on (the platform, as the owner would at go live): live true, nothing recorded
 before=$(dry)
 srv "update public.platform_settings set value = 'true'::jsonb where key = 'auth_invite_emails_live'" > /dev/null
-[ "$(srv "select public.zella_invite_email_gate('$IA', '${U}2')::text")" = '{"live": true}' ] && [ "$(dry)" = "$before" ] && ok "on: live true and no dry run" || bad "on"
+G1=$(srv "select public.zella_invite_email_gate('$IA', '${U}2')::text")
+C1=$(echo "$G1" | jq -r .claim)
+[ "$(echo "$G1" | jq -r .live)" = true ] && [[ "$C1" =~ ^[0-9a-f-]{36}$ ]] && [ "$(dry)" = "$before" ] && ok "on: live true with a send claim, and no dry run" || bad "on: $G1"
+# a second send of the same invitation while the first is in flight finds it busy and sends nothing
+[ "$(srv "select public.zella_invite_email_gate('$IA', '${U}1')::text")" = '{"busy": true, "live": true}' ] && ok "a second send while one is in flight is busy (no claim)" || bad "busy: $(srv "select public.zella_invite_email_gate('$IA', '${U}1')::text")"
+[ "$(srv "select public.zella_invite_send_release('$IA', gen_random_uuid())")" = f ] && [ "$(q "select send_claim::text from public.business_invitations where id = '$IA'")" = "$C1" ] && ok "another claim's token can't release it" || bad "wrong release"
+[ "$(srv "select public.zella_invite_send_release('$IA', '$C1')")" = t ] && [ "$(q "select coalesce(send_claim::text, 'none') from public.business_invitations where id = '$IA'")" = none ] && ok "the sender releases its own claim" || bad "release"
+C2=$(srv "select public.zella_invite_email_gate('$IA', '${U}2') ->> 'claim'"); q "update public.business_invitations set send_claim_until = now() - interval '1 second' where id = '$IA'" > /dev/null
+C3=$(srv "select public.zella_invite_email_gate('$IA', '${U}2') ->> 'claim'")
+[[ "$C3" =~ ^[0-9a-f-]{36}$ ]] && [ "$C3" != "$C2" ] && ok "a claim lapses after its 2 minutes, so a lost sender never blocks the invitation for good" || bad "lapse: $C2 $C3"
+[[ "$(as 2 "select public.zella_invite_send_release('$IA', '$C3')")" == permission* ]] && ok "only the server releases a claim" || bad "member release"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = true ] && ok "applying again never switches it back off" || bad "reapply reset the owner's value"
 
 # rollback

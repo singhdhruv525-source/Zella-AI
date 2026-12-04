@@ -7,10 +7,10 @@ begin;
 do $$
 declare f constant text := 'public.zella_number_release_expire_due(integer)'; r constant text := 'public.zella_number_orders_report_connection(boolean)';
 begin
-  if to_regprocedure(r) is not null and md5(pg_get_functiondef(to_regprocedure(r))) <> 'cb4cd71495794c3b0c0ba7ce0c6393e6' then
+  if to_regprocedure(r) is not null and md5(pg_get_functiondef(to_regprocedure(r))) <> 'e0cc5e565a15925d4953f74c01acf899' then
     raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_release_expiry.sql made', r;
   end if;
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '9defd079f2e94a348daacf92d419818d' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '17b04ef53bbcef25911485d08d46665a' then
     raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_release_expiry.sql made', f;
   end if;
   if to_regnamespace('cron') is not null then   -- cron.job only named once pg_cron is known to be there
