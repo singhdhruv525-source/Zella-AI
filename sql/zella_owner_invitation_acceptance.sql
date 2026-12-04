@@ -3,6 +3,16 @@
 -- Authenticated callers still need email proof; only a matching, open owner invitation can activate their seat.
 -- Verify with tests/security/invitations_test.sql on an isolated database.
 -- Rollback: sql/rollback/zella_owner_invitation_acceptance_rollback.sql.
+-- WHY (CodeRabbit security fix, PR #218; TEN-3, SEC-19): production's zella_accept_my_invitations
+-- (sql/zella_invitation_hardening.sql, md5 d7649fe0f057b69d8643c4f84ff8dbef) activated an invited owner seat when NO
+-- owner invitation for that person existed. When a Zella Voice admin moves an owner invitation to a new recipient,
+-- the former recipient's seat is left with no invitation bound to them, so that branch made them an active owner.
+-- WHAT: an invited owner seat becomes active only with an open, unexpired owner invitation bound to this account and
+-- its current address, locked first; the invitation is marked accepted and audited. Invited seats with no invitation
+-- at all (none are created today: every owner seat comes with its invitation) stay invited until a new invitation is
+-- sent.
+-- VERSION GUARD (DB-3): production's md5 or this file's (cfa4400e99c3dc222b96278e62240057); otherwise VERSION_MISMATCH.
+-- WHO CAN DO WHAT AFTER: unchanged grants (authenticated, service_role). VERIFY: md5 above.
 begin;
 do $$
 declare v_version text := md5(pg_get_functiondef(to_regprocedure('public.zella_accept_my_invitations()')));
