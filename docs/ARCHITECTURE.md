@@ -808,6 +808,8 @@ stateDiagram-v2
 | A32 | Self-checks | schedule | — | — | tenant isolation and permission tests on live metadata | — | Admin alerts |
 | A33 | Growth: prospect follow-up | event → work | Zella Voice website lead | prospect consent | sales task / email | converted, opted out | Growth (platform only) |
 
+**Calendar links are set by calendar sync only** (owner, 4 Dec 2026; replaces CodeRabbit PR #210): trigger `zella_appointment_link_guard` refuses a signed in member's write that sets an appointment's `external_event_id`, or changes an existing appointment's `id` or `business_id` (`CALENDAR_LINK_SERVER_ONLY`); a member can still choose a new appointment's `id` when creating it, so calendar sync can never be pointed at an unrelated event in the business's calendar. It doesn't depend on the column list, so later columns (the Locations work's `location_id`) are unaffected; calendar sync still saves the event id; the n8n calendar workflow is unchanged (`sql/zella_calendar_link_guard.sql`, built, not applied). It covers writes from the moment it is applied; event ids stored before are checked with the read only, counts only `tests/calendar_link_guard/pre_apply_check.sql` before applying, and a person looks at any it counts.
+
 ---
 
 ## 9. Communication core
