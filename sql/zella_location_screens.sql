@@ -31,7 +31,7 @@ declare f record;
     "public.zella_staff_locations_set(uuid,uuid[],text)": "da32edbabf1dee781ce7ecd869a86a93",
     "public.zella_location_period_next(date,time,time,text,timestamptz)": "122f85c7afda98439505cf34409aebde",
     "public.zella_location_local_first(timestamp,text,timestamptz)": "ed5f3760072469e123cca6afc600419d",
-    "public.zella_location_open_at(uuid,timestamptz)": "7598555b503afae202badca64100b7d4",
+    "public.zella_location_open_at(uuid,timestamptz)": "a7e63b4e6093957f9c52c4bc7721fc0c",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
     "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",
@@ -140,7 +140,7 @@ revoke all on function public.zella_location_period_next(date, time, time, text,
 create or replace function public.zella_location_open_at(p_location uuid, p_at timestamptz default now())
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare l public.locations; v_tz text; v_local timestamp; v_day date; v_t time; v_hours jsonb; v_extra jsonb; v_lbl text; v_co time; v_cc time; v_closed_day boolean;
-        v_today jsonb; v_next timestamptz; d integer; v_label text;
+        v_today jsonb; v_next timestamptz; d integer; v_label text; v_end time; v_more time;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then return null; end if;
@@ -176,9 +176,16 @@ begin
   elsif jsonb_array_length(v_hours) = 0 then
     return jsonb_build_object('open', true, 'reason', 'no_hours_set', 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'), 'today_hours', '[]'::jsonb);
   elsif exists (select 1 from jsonb_array_elements(v_today) h where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time) then
+    -- the end of the continuous opening: a period that starts at or before the current end and runs past it (09:00 to
+    -- 12:00 then 12:00 to 17:00 closes at 17:00); the end only moves later, so this stops
+    select max((h ->> 'closes')::time) into v_end from jsonb_array_elements(v_today) h where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time;
+    loop
+      select max((h ->> 'closes')::time) into v_more from jsonb_array_elements(v_today) h where (h ->> 'opens')::time <= v_end and (h ->> 'closes')::time > v_end;
+      exit when v_more is null;
+      v_end := v_more;
+    end loop;
     return jsonb_build_object('open', true, 'reason', 'open', 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'), 'today_hours', v_today,
-      'closes_at', (select (v_day + (h ->> 'closes')::time) at time zone v_tz from jsonb_array_elements(v_today) h
-                     where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time limit 1));
+      'closes_at', (v_day + v_end) at time zone v_tz);
   else
     -- every opening today, as its first moment after now (a repeated wall time can still be ahead, even past v_t)
     select min(public.zella_location_period_next(v_day, (h ->> 'opens')::time, (h ->> 'closes')::time, v_tz, p_at)) into v_next from jsonb_array_elements(v_today) h;

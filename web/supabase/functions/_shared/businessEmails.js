@@ -578,9 +578,11 @@ export const EMAILS = [
     button: ["View your receipt", L(d, BILLING)], footer: BILL_FOOT })),
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
-    summary: { text: `Nothing is charged today. Unless you cancel, we will charge ${d.hasCard ? `your ${cardText(d)}` : "the card you saved"} ${d.amount} on ${d.trialEnd}.`,
+    // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
+    summary: { text: d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
+      : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
       tiles: [["Trial ends", d.trialEnd], ["First charge", d.amount, null, true]] },
-    button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
+    button: d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)

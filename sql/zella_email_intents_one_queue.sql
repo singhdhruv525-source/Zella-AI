@@ -8,8 +8,8 @@
 --   1. billing_email_intents: the code and key checks also allow P1 to P99 and S7; a new column people (null: the
 --      business's active owners, the billing rule, unchanged; otherwise the people named, as the location emails name
 --      them: the owners and the acting admin, or one person for P15).
---   2. Rows waiting in location_email_intents move into billing_email_intents with their status, facts, people and
---      times; location_email_intents is dropped.
+--   2. Every row of location_email_intents (queued, held or waiting alike) moves into billing_email_intents with its
+--      status, facts, people and times; location_email_intents is dropped.
 --   3. zella_location_email (replaced, archived first) writes into billing_email_intents.
 --   4. zella_billing_email_claim (replaced, archived first; its result gains two columns, so it is dropped and made
 --      again with the same grants): for a billing intent (people null) every value it returned before is returned

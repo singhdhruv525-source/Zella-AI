@@ -133,6 +133,19 @@ q "update public.billing_extra_lines set preview_expires_at = now() - interval '
 as "${U}01" "select public.zella_owner_extra_line_refresh('$BA', '$NA')" aal2 > /dev/null
 sentk "$BA" extra_preview upcoming_a2 '{"total":1100}' > /dev/null
 Q2=$(own "$NA" quote_id)
+if [ "$BEFORE" != 1 ]; then
+  # review of #188: past pay_by the owner is offered no action (each would refuse); the deadline is read on the wall clock
+  PB=$(line "$NA" pay_by)
+  q "update public.billing_extra_lines set pay_by = now() - interval '1 second' where id = '$NA'" > /dev/null
+  [ "$(own "$NA" can_confirm)/$(own "$NA" can_refresh)/$(own "$NA" can_retry)" = "false/false/false" ] && ok "past pay_by the owner is offered no confirm, new amount or retry" \
+    || bad "pay_by flags $(own "$NA" can_confirm)/$(own "$NA" can_refresh)/$(own "$NA" can_retry)"
+  q "update public.billing_extra_lines set pay_by = clock_timestamp() + interval '1 second' where id = '$NA'" > /dev/null
+  ( PGAPPNAME=zlk1 "${P[@]}" -c "begin" -c "select 1 from public.billing_extra_lines where id = '$NA' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+  UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zlk1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+  RC=$(confirm "$NA" "${Q2:-0}"); wait
+  [ "$UP" = yes ] && [ "$RC" = PREVIEW_EXPIRED ] && [ "$(updates "$NA")" = 0 ] && ok "a confirm that waited on the line past pay_by is refused (PREVIEW_EXPIRED), nothing sent" || bad "wall clock: $UP $RC"
+  q "update public.billing_extra_lines set pay_by = '$PB' where id = '$NA'" > /dev/null
+fi
 [ "$(confirm "$NA" "${Q1:-0}")" = QUOTE_CHANGED ] && [ "$(updates "$NA")" = 0 ] && ok "R3 tab A confirms the old quote after tab B refreshed: QUOTE_CHANGED, nothing sent" || bad "R3 stale quote confirmed"
 [ "$(confirm "$NA" "${Q2:-0}")/$(confirm "$NA" "${Q2:-0}")" = "true/false" ] && [ "$(updates "$NA")" = 1 ] && ok "R3 the quote seen confirms once; again changes nothing" || bad "R3 confirm Q2"
 [ "$(confirm "$NA" "${Q1:-0}")" = QUOTE_CHANGED ] && ok "R3 the old quote after the confirm: still QUOTE_CHANGED" || bad "R3 old quote after confirm"
@@ -242,6 +255,8 @@ CH=$(q "insert into public.billing_plan_changes (business_id, subscription_id, f
         select '$BA', s.id, (select id from public.business_plans where business_id = '$BA' order by version limit 1), (select id from public.business_plans where business_id = '$BA' order by version desc limit 1),
                'down', 'scheduled', 'sub_sched_A', 'Fewer calls now' from public.subscriptions s where s.business_id = '$BA' returning id" | head -1)
 [ "$(q "select count(*) from public.billing_extra_lines where business_id = '$BA' and stripe_price = 'price_XNA' and status = 'active'")" = 3 ] && ok "R7 three extra numbers on the plan, a downgrade scheduled" || bad "R7 setup"
+# the reverts of the R2 cancels go to Stripe first (the worker sends them within a minute): a Price's ends wait for them
+for i in 1 2 3 4; do [ "$(sentk "$BA" extra_revert sub_A)" = none ] && break; done
 [ "$(as "${U}01" "select public.zella_extra_number_release('$NC', 'Not needed') ->> 'status'" aal2)" = ending ] && ok "R7 the owner releases one" || bad "R7 release"
 SB=$(q "select body from public.billing_outbox where kind = 'extra_schedule' and local_id = '$NC'")
 [ "$(q "select path || ' ' || idempotency_key from public.billing_outbox where kind = 'extra_schedule' and local_id = '$NC'")" = "/v1/subscription_schedules/sub_sched_A extra_schedule:$NC:$CH" ] \
@@ -285,6 +300,33 @@ if [ -z "${ZT_NO_FAKE:-}" ]; then
   echo "$FOUT" | grep -E '\.\.\. (ok|FAILED)' | sed 's/^/  fake: /'
   echo "$FOUT" | grep -qE '^ok \| [0-9]+ passed \| 0 failed' && ok "the fake Stripe flow: $(echo "$FOUT" | grep -oE '[0-9]+ passed \| [0-9]+ failed' | tail -1)" \
     || bad "the fake Stripe flow: $(echo "$FOUT" | grep -E 'error|AssertionError|FAILED' | head -5)"
+fi
+
+# ================================================================================================================
+# Review of #188: one quantity change per Price on its way to Stripe; a void left held is settled by the sweep
+# ================================================================================================================
+if [ "$BEFORE" != 1 ]; then
+  for i in 1 2 3 4 5; do [ "$(sentk "$BA" extra_end sub_A)" = none ] && break; done   # every end sent so far
+  read -r N2 N3 <<< "$(q "select string_agg(id::text, ' ' order by created_at) from public.billing_extra_lines where business_id = '$BA' and stripe_price = 'price_XNA' and status = 'active'")"
+  [ -n "$N2" ] && [ -n "$N3" ] || bad "fixture: two active lines of price_XNA"
+  [ "$(as "${U}01" "select public.zella_extra_number_release('$N2', 'Not needed') ->> 'status'" aal2)" = ending ] || bad "fixture: first release"
+  [ "$(as "${U}01" "select public.zella_extra_number_release('$N3', 'Not needed either') ->> 'status'" aal2)" = EXTRA_CHARGE_PENDING ] && [ "$(line "$N3" status)" = active ] \
+    && ok "a second end of the same Price while the first is still on its way to Stripe is refused (EXTRA_CHARGE_PENDING), nothing changed" || bad "serialize: $(line "$N3" status)"
+  sentk "$BA" extra_end sub_A > /dev/null
+  [ "$(as "${U}01" "select public.zella_extra_number_release('$N3', 'Not needed either') ->> 'status'" aal2)" = ending ] \
+    && [ "$(q "select (body #>> '{items,0,quantity}')::text || '|' || coalesce(body #>> '{items,0,deleted}', '-') from public.billing_outbox where kind = 'extra_end' and local_id = '$N2'")/$(q "select coalesce(body #>> '{items,0,deleted}', '-') from public.billing_outbox where kind = 'extra_end' and local_id = '$N3'")" = "1|-/true" ] \
+    && ok "once it is sent, the next end goes through: quantities 1, then the item removed" || bad "serialize after: $(q "select string_agg(body::text, ' ; ') from public.billing_outbox where kind = 'extra_end' and local_id in ('$N2', '$N3')")"
+  # a void whose reply was lost past Stripe's idempotency window is held by the claim: the hourly sweep settles it like a
+  # refused void (cancelled VOID_FAILED, an admin told to void it by hand), so the line never stays cancelling
+  XH=$(q "insert into public.billing_extra_lines (business_id, kind, location_id, catalog_version, price_cents, status, reason, requested_by, requested_as, stripe_price, stripe_invoice_id, failure_code)
+          select '$BB', 'extra_phone_number', l.id, 'v-test', 1500, 'cancelling', 'Test fixture line', '${U}06', 'business_owner', 'price_XNH', 'in_H1', 'CANCELLED_BY_OWNER'
+            from public.locations l where l.business_id = '$BB' and l.is_main returning id" | head -1)
+  [ -n "$XH" ] || bad "fixture: held void line"
+  q "insert into public.billing_outbox (business_id, kind, idempotency_key, method, path, local_kind, local_id, status, attempts, error)
+     values ('$BB', 'extra_void', 'extra_void:$XH:in_H1', 'POST', '/v1/invoices/in_H1/void', 'extra_line', '$XH', 'held', 1, 'reply lost after Stripe''s idempotency window')" > /dev/null
+  q "select public.zella_extra_line_expire_due()" > /dev/null
+  [ "$(line "$XH" "status || ',' || failure_code")" = "cancelled,VOID_FAILED" ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'billing_extra_void_failed' and detail like '%in_H1%by hand in Stripe%'")" = 1 ] \
+    && ok "a void left held (reply lost) is settled by the hourly sweep: cancelled VOID_FAILED, an admin told to void it by hand" || bad "held void: $(line "$XH" "status || ',' || coalesce(failure_code, '-')")"
 fi
 
 # ================================================================================================================

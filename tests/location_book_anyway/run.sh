@@ -74,6 +74,30 @@ SA2=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Se
 R=$(as "${U}02" "update public.appointments set staff_id = '$SA2', metadata = metadata || '{\"allow_overlap\":true}' where id = '$OV' returning id")
 [ "$R" = "$OV" ] && [ "$(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'")" = 2 ] \
   && ok "a cancelled booking (capped note, flag set, staff changed) records no use: the guard accepted no override" || bad "cancelled use: $R, $(q "select count(*) from public.book_anyway_uses where appointment_id = '$OV' and kind = 'used'") uses"
+# ---- a use counts only where it was made: moved away and back without book anyway is checked again (review of #188)
+book "${U}01" "$BA" Base2 "$SA" 20 '{}' > /dev/null
+OV2=$(book "${U}02" "$BA" Over3 "$SA" 20 '{"allow_overlap":true}')
+[ "$(as "${U}03" "update public.appointments set location_id = location_id where id = '$OV2' returning id")" = "$OV2" ] && ok "a location only update keeps the recorded use" || bad "location only update"
+[ "$(as "${U}03" "update public.appointments set start_time = start_time + interval '20 hours', end_time = end_time + interval '20 hours' where id = '$OV2' returning id")" = "$OV2" ] || bad "fixture: move away"
+[ "$(as "${U}03" "update public.appointments set start_time = start_time - interval '20 hours', end_time = end_time - interval '20 hours' where id = '$OV2' returning id")" = SLOT_TAKEN ] \
+  && ok "moved away and back without book anyway: refused (SLOT_TAKEN)" || bad "stale use reused"
+# the same move past the older conflict guard (as an older path would): the reservations' exclusion refuses it too, as
+# the old use no longer counts there
+R=$(q "begin; alter table public.appointments disable trigger zella_appointment_conflict_guard;
+  update public.appointments set start_time = start_time - interval '20 hours', end_time = end_time - interval '20 hours' where id = '$OV2' returning id;
+  alter table public.appointments enable trigger zella_appointment_conflict_guard; commit;" 2>&1)
+echo "$R" | grep -qE 'SLOT_TAKEN|exclusion constraint|conflicting key' && [ "$(q "select count(*) from public.appointments where id = '$OV2' and start_time = $T0 + interval '40 hours'")" = 1 ] \
+  && ok "and below that guard the reservation exclusion refuses it as well: the stale use gives no exemption" || bad "stale exemption: $(echo "$R" | grep -m1 -E 'ERROR|^[0-9a-f-]{36}$')"
+[ "$(q "select count(*) || '|' || count(superseded_at) from public.book_anyway_uses where appointment_id = '$OV2'")" = "1|1" ] && ok "the old use is kept, marked superseded" || bad "superseded"
+# an owner suspended while turning it on: the check waits for the suspension and refuses (the member row is locked)
+as "${U}01" "select public.zella_book_anyway_set('$BA', false, 'Off for the lock test')" > /dev/null
+member "$BA" "${U}05" owner > /dev/null
+( PGAPPNAME=zsus1 "${P[@]}" -c "begin" -c "update public.business_members set status = 'suspended' where business_id = '$BA' and user_id = '${U}05'" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zsus1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+R=$(as "${U}05" "select public.zella_book_anyway_set('$BA', true, 'Turned on while being suspended') ->> 'book_anyway'"); wait
+[ "$UP" = yes ] && [ "$R" = NOT_ALLOWED ] && [ "$(q "select count(*) from public.business_book_anyway where business_id = '$BA'")" = 0 ] \
+  && ok "an owner suspended at the same moment can't turn it on (NOT_ALLOWED, nothing saved)" || bad "suspension race: $UP $R"
+as "${U}01" "select public.zella_book_anyway_set('$BA', true, 'Back on after the lock test')" > /dev/null
 # ---- the other business is untouched
 book "${U}06" "$BB" First "$SB" 10 '{}' > /dev/null
 [ "$(book "${U}06" "$BB" Over "$SB" 10 '{"allow_overlap":true}')" = SLOT_TAKEN ] && ok "Acme turning it on changes nothing for another business: its attempt is refused" || bad "cross effect"

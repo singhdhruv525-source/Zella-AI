@@ -39,6 +39,9 @@ BE=$(mkbiz "$LONG79 Again")
 [ "$(q "select name from public.locations where business_id = '$BE'")" = "$LONG79" ] && ok "and so is a new business's" || bad "long name new"
 BN=$(mkbiz 'Test New Bakery')
 [ "$(q "select name || '|' || is_main from public.locations where business_id = '$BN'")" = "Test New Bakery|true" ] && ok "a new business gets its main location at once" || bad "new business main"
+[ "$(q "select count(*) from public.locations where is_main and seed_name is distinct from name")" = 0 ] && ok "every main keeps the name it was seeded with (seed_name), the trigger's and the seed's alike" || bad "seed_name"
+TL=$(grep -n '^create trigger zella_location_new_business' "$REPO/sql/$M.sql" | cut -d: -f1); SL=$(grep -n '^insert into public.locations' "$REPO/sql/$M.sql" | head -1 | cut -d: -f1)
+[ -n "$TL" ] && [ -n "$SL" ] && [ "$TL" -lt "$SL" ] && ok "the new business trigger is installed before the seed, so a business committed during the seed still gets its main" || bad "trigger after seed ($TL, $SL)"
 LA=$(q "select id from public.locations where business_id = '$BA'"); LB=$(q "select id from public.locations where business_id = '$BB'")
 q "insert into public.locations (business_id, name, is_main) values ('$BA', 'Second Main', true)" > /dev/null 2>&1 && bad "a second main was allowed" || ok "a business can't have two main locations"
 q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'test' where id = '$LA'" > /dev/null 2>&1 && bad "main closed" || ok "the main location can't be closed"
@@ -192,6 +195,8 @@ q "delete from public.location_settings; update public.calls set location_id = n
 q "update public.locations set name = 'Main' where id = '$LA'" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "rollback refuses when a main location was renamed to 'Main' (the owner's name is kept)" || bad "renamed to Main"
 q "update public.locations set name = 'Test Acme Salons' where id = '$LA'" > /dev/null
+# the business renamed after the apply: its untouched main still matches its seed, so the rollback below is not blocked
+q "update public.businesses set name = 'Test Acme Salons and Spa' where id = '$BA'" > /dev/null
 # a business created while the rollback runs: the rollback takes the businesses lock first, so the two never deadlock
 TMPD=$(mktemp -d)
 ( PGAPPNAME=zbz1 "${P[@]}" -c "begin" -c "lock table public.businesses in row exclusive mode" -c "select pg_sleep(3)" \
@@ -200,7 +205,7 @@ UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity whe
 ( PGAPPNAME=zrb1 "${P[@]}" -f "$REPO/sql/rollback/${M}_rollback.sql" > "$TMPD/r1" 2>&1 ) &
 wait
 [ "$UP" = yes ] && ! grep -q ERROR "$TMPD/b1" && ! grep -q ERROR "$TMPD/r1" && [ "$(q "select to_regclass('public.locations') is null")/$(q "select count(*) from public.businesses where name = 'Test Late Bakery'")" = t/1 ] \
-  && ok "rollback works once the extra data is gone, even with a business created at the same time (no deadlock)" || bad "rollback with a new business: $(grep -m1 ERROR "$TMPD/b1") $(grep -m1 ERROR "$TMPD/r1")"
+  && ok "rollback works once the extra data is gone, after the business was renamed, and with a business created at the same time (no deadlock)" || bad "rollback with a new business: $(grep -m1 ERROR "$TMPD/b1") $(grep -m1 ERROR "$TMPD/r1")"
 rm -rf "$TMPD"
 # a staged index left invalid by a failed concurrent build stops the apply (INDEX_INVALID); nothing is applied
 q "alter table public.calls add column location_id uuid; create index calls_location_idx on public.calls (business_id, location_id);

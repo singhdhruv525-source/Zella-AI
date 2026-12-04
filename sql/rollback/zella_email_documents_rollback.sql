@@ -7,7 +7,7 @@ do $$
 declare s text; d boolean;
   owned constant jsonb := '{
     "public.zella_document_create(uuid,text,text,jsonb)": "1071761f16ca4a8c447a0509a6bc88de",
-    "public.zella_document_email_trg()": "5742b6373bcbf5a0097345056781874e",
+    "public.zella_document_email_trg()": "2eed35de4bc1e045acb86e38e8a4e1b5",
     "public.zella_document_link_new(uuid)": "b5c104da9a9995667d53bb8cb86cd18d",
     "public.zella_document_link_url(uuid,uuid)": "f4c3aac23891995b06ccca854f31f13e",
     "public.zella_document_open(uuid,text)": "79459c70c0c306bf5acb88ffa1f049de"
