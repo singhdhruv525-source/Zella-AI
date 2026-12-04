@@ -15,6 +15,18 @@ echo "PASS the test fails without the migration"
 before=$(fp)
 "${P[@]}" -f "$F"; "${P[@]}" -f "$F"
 "${P[@]}" -f "$HERE/test.sql"
+# a message log view changed since: the file refuses (VERSION_MISMATCH) and the rollback refuses (ROLLBACK_DRIFT),
+# both leaving the view as it is
+"${P[@]}" -c "create or replace view public.sms_message_log with (security_invoker = false, security_barrier = true) as
+  select * from public.sms_message_log where false"
+vd() { "${P[@]}" -c "select md5(pg_get_viewdef('public.sms_message_log'::regclass))"; }
+drifted=$(vd)
+out=$("${P[@]}" -f "$F" 2>&1) && { echo "FAIL the file replaced a changed view"; exit 1; }
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(vd)" = "$drifted" ] || { echo "FAIL drift on apply: $out"; exit 1; }
+out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback dropped a changed view"; exit 1; }
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(vd)" = "$drifted" ] || { echo "FAIL drift on rollback: $out"; exit 1; }
+echo "PASS a changed message log view stops the file and the rollback, and stays as it is"
+"${P[@]}" -c "drop view public.sms_message_log"; "${P[@]}" -f "$F"
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
 [ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }

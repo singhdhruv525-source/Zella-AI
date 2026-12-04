@@ -20,7 +20,7 @@
 --   Stored rows are never changed: what was sent stays on record, and senders keep using the prepared message.
 --   Direct reads of the tables themselves are unchanged here; closing them is a separate decision (docs/MEMORY.md).
 -- VERSION GUARD (DB-3): each patched function must be production's version (md5s below) or this file's; the helper
--- and views absent or this file's. Otherwise VERSION_MISMATCH and nothing changes.
+-- and the two views absent or exactly this file's (md5 of their definitions). Otherwise VERSION_MISMATCH and nothing changes.
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: as before; reads show the code masked.
 -- VERIFY: select public.zella_mask_booking_codes('Your confirmation code is K7Q2MP.');  -- Your confirmation code is ••••••.
 -- TESTS: tests/message_code_mask/run.sh (isolated local test database only).
@@ -51,6 +51,15 @@ begin
   if to_regprocedure('public.zella_mask_booking_codes(text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_mask_booking_codes(text)'))) <> '17a155436fe200aa38e027c2cc234942' then
     raise exception 'VERSION_MISMATCH: a different zella_mask_booking_codes(text) already exists';
+  end if;
+  -- the two views: absent, or exactly this file's (a changed view is never replaced silently)
+  if to_regclass('public.sms_message_log') is not null
+     and md5(pg_get_viewdef(to_regclass('public.sms_message_log'))) <> '22f06197821d72b35baa56b361b04a39' then
+    raise exception 'VERSION_MISMATCH: a different sms_message_log already exists';
+  end if;
+  if to_regclass('public.email_message_log') is not null
+     and md5(pg_get_viewdef(to_regclass('public.email_message_log'))) <> '8c76271bef53bd1ae30d1810cdbd6ba8' then
+    raise exception 'VERSION_MISMATCH: a different email_message_log already exists';
   end if;
 end $$;
 

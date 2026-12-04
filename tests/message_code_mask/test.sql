@@ -5,14 +5,19 @@ begin;
 insert into auth.users (id, email, invited_at) values
   ('e1000000-0000-0000-0000-0000000000a1', 'owner-a@example.com', now()), ('e1000000-0000-0000-0000-0000000000a2', 'staff-a@example.com', now()),
   ('e1000000-0000-0000-0000-0000000000a3', 'viewer-a@example.com', now()), ('e1000000-0000-0000-0000-0000000000b1', 'owner-b@example.com', now()),
-  ('e1000000-0000-0000-0000-0000000000f1', 'zv-owner@example.com', now());
+  ('e1000000-0000-0000-0000-0000000000f1', 'zv-owner@example.com', now()),
+  ('e1000000-0000-0000-0000-0000000000a4', 'mfa-staff-a@example.com', now()), ('e1000000-0000-0000-0000-0000000000a5', 'suspended-a@example.com', now());
 insert into public.platform_admins (user_id, role) values ('e1000000-0000-0000-0000-0000000000f1', 'zella_owner');
 insert into public.businesses (id, name) values ('e2000000-0000-0000-0000-00000000000a', 'Codes A'), ('e2000000-0000-0000-0000-00000000000b', 'Codes B');
 insert into public.business_members (business_id, user_id, role, status) values
   ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a1', 'owner', 'active'),
   ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a2', 'staff', 'active'),
   ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a3', 'viewer', 'active'),
-  ('e2000000-0000-0000-0000-00000000000b', 'e1000000-0000-0000-0000-0000000000b1', 'owner', 'active');
+  ('e2000000-0000-0000-0000-00000000000b', 'e1000000-0000-0000-0000-0000000000b1', 'owner', 'active'),
+  -- a staff member with an authenticator (needs a code each session) and a suspended one
+  ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a4', 'staff', 'active'),
+  ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a5', 'staff', 'suspended');
+insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_random_uuid(), 'e1000000-0000-0000-0000-0000000000a4', 'totp', 'verified');
 insert into public.customers (id, business_id, first_name) values
   ('e3000000-0000-0000-0000-00000000000a', 'e2000000-0000-0000-0000-00000000000a', 'Ana'),
   ('e3000000-0000-0000-0000-00000000000b', 'e2000000-0000-0000-0000-00000000000b', 'Ben');
@@ -29,8 +34,8 @@ insert into public.email_messages (id, business_id, customer_id, direction, stat
 create temp table raw_before as select 's' k, md5(row(s.*)::text) h from public.sms_messages s where id::text like 'e4%' union all
   select 'e', md5(row(e.*)::text) from public.email_messages e where id::text like 'e5%';
 
-create function pg_temp.as_user(p uuid) returns void language sql as $$
-  select set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated', 'aal', 'aal2')::text, true) $$;
+create function pg_temp.as_user(p uuid, p_aal text default 'aal2') returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated', 'aal', p_aal)::text, true) $$;
 
 set local role authenticated;
 do $$
@@ -46,6 +51,17 @@ begin
     select body_text || ' | ' || body_html into r from public.email_message_log where id = 'e5000000-0000-0000-0000-0000000000a1';
     assert r = 'Friday at 3. Your confirmation code is ••••••. | <p>Friday at 3. Your confirmation code is ••••••.</p>', 'email for ' || u || ': ' || coalesce(r, 'none');
   end loop;
+
+  -- a member who needs a code but signed in without one, and a suspended member, get none of A's rows from either view
+  perform pg_temp.as_user('e1000000-0000-0000-0000-0000000000a4', 'aal1');
+  assert not exists (select 1 from public.sms_message_log where id::text like 'e4%'), 'sms rows without the code (aal1)';
+  assert not exists (select 1 from public.email_message_log where id::text like 'e5%'), 'email rows without the code (aal1)';
+  perform pg_temp.as_user('e1000000-0000-0000-0000-0000000000a4', 'aal2');
+  assert (select count(*) from public.sms_message_log where id::text like 'e4%') = 2, 'the same member with the code sees A''s texts';
+  assert (select count(*) from public.email_message_log where id::text like 'e5%') = 1, 'the same member with the code sees A''s email';
+  perform pg_temp.as_user('e1000000-0000-0000-0000-0000000000a5');
+  assert not exists (select 1 from public.sms_message_log where id::text like 'e4%'), 'a suspended member read texts';
+  assert not exists (select 1 from public.email_message_log where id::text like 'e5%'), 'a suspended member read email';
 
   -- another business's owner sees only B's rows (masked), never A's
   perform pg_temp.as_user('e1000000-0000-0000-0000-0000000000b1');
