@@ -3,6 +3,7 @@
 -- function is neither that file's version nor the original, and changes nothing then. No balance, bucket or period is
 -- touched (DB-4). Safe to run twice.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text;

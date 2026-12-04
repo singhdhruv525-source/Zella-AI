@@ -9,8 +9,12 @@
 -- ons is still in progress; with ROLLBACK_DRIFT if anything differs from what the file made. Data is untouched: a pack
 -- an owner reopened stays as it is; the owners' agreements (billing_payment_consents) and the add ons sold
 -- (billing_checkout_addons) are kept when they hold rows, and the pack source constraint keeps checkout_addon while
--- such packs exist. Safe to run twice.
+-- such packs exist. Safe to run twice. zella_billing_email_invoice_trg and zella_stripe_on_customer_subscription_updated
+-- go back to the versions owner-pay was applied on (sql/zella_billing_email_fixes.sql's and
+-- sql/zella_location_number_billing.sql's, owner decision 4 Dec 2026). Run it after sql/zella_pack_90_days.sql's
+-- rollback; takes the billing chain lock first.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 -- a write barrier first (review): no Auto pay change, card command or checkout start can run between the checks below and
 -- the column removal. Taken in the order zella_owner_autopay_set takes them (the subscription, then the outbox), so the
@@ -70,33 +74,69 @@ end $x$;
 
 drop trigger if exists zella_billing_checkout_autopay on public.billing_checkouts;
 
--- every function the file changed in another file goes back to its archived version (checked both ways)
+-- every function the file changed in another file goes back to its archived version (checked both ways). One recovery
+-- path (4 Dec 2026): when sql/zella_extra_line_money_rules.sql is applied on top (its customer.subscription.updated is
+-- e6430626…) and keeps paid-extra history its own rollback won't drop (ROLLBACK_HAS_DATA; with no such history that
+-- rollback comes first and this one refuses), only owner-pay's two changes
+-- leave that handler. What is left is exactly that file's own version on sql/zella_location_number_billing.sql's
+-- (3e960066…), so its R4 record keeps working, and its archived starting point becomes location_number_billing's version,
+-- so its own rollback still restores exactly later. No row is touched (DB-4, NN-10).
 do $x$
-declare r record; d text; cur text;
+declare r record; d text; cur text; v_history boolean := false;
+  v_csu constant text := 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)';
+  v_x0 constant text := $q$'days_until_due', (o ->> 'days_until_due')::int, 'stripe_item', v_plan ->> 'id',$q$;
+  v_y0 constant text := $q$'stripe_item', v_plan ->> 'id',$q$;
+  v_x1 constant text := $q$  perform public.zella_stripe_autopay_check(e, o);   -- the owner's latest Auto pay choice against Stripe's
+$q$;
 begin
   for r in select * from (values
       ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', 'e7a39b17547fe5eefda25aa12c7fc0d2', 'aa9d3e91554cb0a8286017c849a982c1'),
       ('public.zella_owner_pack_buy(uuid,text,text)', 'ce968b09b251a2192c48fefd2de0cb52', 'd10a9c769091f776da0989ecff14ccde'),
-      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', 'c9b70ddd6dfdf324e93d3f2aa79d7ab4', 'a803f166b2a317d4b061ef01de4a3a04'),
-      ('public.zella_billing_email_invoice_trg()', 'cc75a8987f19e2ae96c066395b79af45', 'e71bf72e22f1e906f1022c5e94f44f5e'),
+      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', '2fb9b5068310359f6e63b2188a26b961', '9042c946437586ef1d83865854cb3221'),
+      ('public.zella_billing_email_invoice_trg()', '99a227f5a5d3ccdb061917bc2e52e4d9', '9ed45258cca4a2d0e85fb4b82d0d6d64'),
       ('public.zella_owner_invoices(uuid)', '60c0659f065c58b03dc279ffb007825c', 'effc5ab4a36f94ac7429909fd534849b'),
       ('public.zella_stripe_grant_subscription_create(jsonb,jsonb)', '617d28551ada05a996984777eae97aa2', '29290a1596d10b6e9bd9a83acc886ef9'),
       ('public.zella_billing_checkout_continue(uuid,boolean)', '9b3ed39a3089059057a2ef7c36a96a19', 'ddb4d65d201aca53f66b55d52180eced'),
       ('public.zella_stripe_on_checkout_session_completed(billing_events,jsonb)', 'f73812ee1419833c6ec08db5011e5a2a', '02e0e712449f8c36e35777ba760ea618'),
       ('public.zella_stripe_event_types()', '72349917704935916bf10c4cbe7f7be1', '1a4b6e49cbb33ef2925eb62e9405d29f')) t(sig, orig, made) loop
     cur := md5(pg_get_functiondef(r.sig::regprocedure));
-    if cur not in (r.orig, r.made) then raise exception 'ROLLBACK_DRIFT: % is not the version zella_stripe_owner_pay.sql made', r.sig; end if;
+    if r.sig = v_csu and cur = 'e64306267ea6a37c57961973e2575d95' then
+      -- zella_extra_line_money_rules.sql is on top: its own rollback comes first, unless it keeps paid-extra history
+      execute 'select exists (select 1 from public.billing_extra_lines where attempt_no > 0 or attempt_key is not null or failure_code = ''VOID_FAILED'')' into v_history;
+      if not v_history then raise exception 'ROLLBACK_DRIFT: % is zella_extra_line_money_rules.sql''s; roll that file back first', r.sig; end if;
+    elsif r.sig = v_csu and cur = '3e960066d55e1f48c43fab6edc3e5a98'
+          and exists (select 1 from public.zella_function_archive where migration = 'zella_extra_line_money_rules' and signature = r.sig and definition_md5 = r.orig) then
+      null;   -- the recovery path already ran (a second run changes nothing)
+    elsif cur not in (r.orig, r.made) then
+      raise exception 'ROLLBACK_DRIFT: % is not the version zella_stripe_owner_pay.sql made', r.sig;
+    end if;
   end loop;
   for r in select * from (values
       ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', 'e7a39b17547fe5eefda25aa12c7fc0d2', 'aa9d3e91554cb0a8286017c849a982c1'),
       ('public.zella_owner_pack_buy(uuid,text,text)', 'ce968b09b251a2192c48fefd2de0cb52', 'd10a9c769091f776da0989ecff14ccde'),
-      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', 'c9b70ddd6dfdf324e93d3f2aa79d7ab4', 'a803f166b2a317d4b061ef01de4a3a04'),
-      ('public.zella_billing_email_invoice_trg()', 'cc75a8987f19e2ae96c066395b79af45', 'e71bf72e22f1e906f1022c5e94f44f5e'),
+      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', '2fb9b5068310359f6e63b2188a26b961', '9042c946437586ef1d83865854cb3221'),
+      ('public.zella_billing_email_invoice_trg()', '99a227f5a5d3ccdb061917bc2e52e4d9', '9ed45258cca4a2d0e85fb4b82d0d6d64'),
       ('public.zella_owner_invoices(uuid)', '60c0659f065c58b03dc279ffb007825c', 'effc5ab4a36f94ac7429909fd534849b'),
       ('public.zella_stripe_grant_subscription_create(jsonb,jsonb)', '617d28551ada05a996984777eae97aa2', '29290a1596d10b6e9bd9a83acc886ef9'),
       ('public.zella_billing_checkout_continue(uuid,boolean)', '9b3ed39a3089059057a2ef7c36a96a19', 'ddb4d65d201aca53f66b55d52180eced'),
       ('public.zella_stripe_on_checkout_session_completed(billing_events,jsonb)', 'f73812ee1419833c6ec08db5011e5a2a', '02e0e712449f8c36e35777ba760ea618'),
       ('public.zella_stripe_event_types()', '72349917704935916bf10c4cbe7f7be1', '1a4b6e49cbb33ef2925eb62e9405d29f')) t(sig, orig, made) loop
+    if r.sig = v_csu and v_history and md5(pg_get_functiondef(r.sig::regprocedure)) = 'e64306267ea6a37c57961973e2575d95' then   -- the recovery path above
+      d := pg_get_functiondef(r.sig::regprocedure);
+      if (length(d) - length(replace(d, v_x0, ''))) / length(v_x0) <> 1 or (length(d) - length(replace(d, v_x1, ''))) / length(v_x1) <> 1 then
+        raise exception 'ROLLBACK_DRIFT: owner-pay''s changes are not in % exactly once', r.sig;
+      end if;
+      execute replace(replace(d, v_x0, v_y0), v_x1, '');
+      if md5(pg_get_functiondef(r.sig::regprocedure)) <> '3e960066d55e1f48c43fab6edc3e5a98' then
+        raise exception 'ROLLBACK_DRIFT: % is not zella_extra_line_money_rules.sql''s own version without owner-pay', r.sig;
+      end if;
+      update public.zella_function_archive x set definition = o.definition, definition_md5 = o.definition_md5
+        from public.zella_function_archive o
+       where x.migration = 'zella_extra_line_money_rules' and x.signature = r.sig
+         and o.migration = 'zella_stripe_owner_pay' and o.signature = r.sig and o.definition_md5 = r.orig;
+      if not found then raise exception 'ROLLBACK_DRIFT: the archived % is missing', r.sig; end if;
+      continue;
+    end if;
     if md5(pg_get_functiondef(r.sig::regprocedure)) = r.made then
       select definition into d from public.zella_function_archive where migration = 'zella_stripe_owner_pay' and signature = r.sig and definition_md5 = r.orig;
       if d is null then raise exception 'ROLLBACK_DRIFT: the archived % is missing', r.sig; end if;
