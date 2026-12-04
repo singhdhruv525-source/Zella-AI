@@ -4,7 +4,8 @@
 # the jobs table is server only; an admin requests, a second open request is refused; the requester can't approve
 # their own request, a super admin can't approve, a Zella Voice owner can (or reject with a reason); a claim takes the
 # approved export; rows come without secret tables or columns, without recording links, and without transcripts in a
-# sensitive industry (with them otherwise); files list both buckets for that business only; a stale claim can't write;
+# sensitive industry (with them otherwise); the summary patch guards pre-fix jobs and removes summaries from
+# calls, call insights and callbacks; files list both buckets for that business only; a stale claim can't write;
 # a failure goes back to approved and resumes from its progress; three stops end it failed; a finish makes it ready for
 # 7 days; ready exports past 7 days expire; each step is audited; only the server may call the functions; the
 # business's own row is exported; pages are read by key; a pause isn't a try; the rollback refuses while an export is
@@ -18,8 +19,9 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_business_export.sql"; RB="$REPO/sql/rollback/zella_business_export_rollback.sql"
+PRIV="$REPO/sql/zella_business_export_summary_privacy.sql"; PRIV_RB="$REPO/sql/rollback/zella_business_export_summary_privacy_rollback.sql"
 ADM=e6000000-0000-0000-0000-000000000001; OWN=e6000000-0000-0000-0000-000000000002; SUP=e6000000-0000-0000-0000-000000000003; OUT=e6000000-0000-0000-0000-000000000004
-q "insert into auth.users (id, email) values ('$ADM', 'support@zella.test'), ('$OWN', 'owner@zella.test'), ('$SUP', 'super@zella.test'), ('$OUT', 'someone@else.test');
+q "insert into auth.users (id, email, invited_at) values ('$ADM', 'support@zella.test', now()), ('$OWN', 'owner@zella.test', now()), ('$SUP', 'super@zella.test', now()), ('$OUT', 'someone@else.test', null);
    insert into public.platform_admins (user_id, role, is_active) values ('$ADM', 'support_admin', true), ('$OWN', 'zella_owner', true), ('$SUP', 'super_admin', true);
    insert into storage.buckets (id, name) values ('business-documents', 'business-documents'), ('record-files', 'record-files') on conflict do nothing" > /dev/null || exit 1
 PLAIN=$(q "select id from public.industries where slug not in ('dental','healthcare','pet-care-veterinary','legal','financial-services','insurance','childcare') order by name limit 1")
@@ -27,7 +29,13 @@ SENS=$(q "select id from public.industries where slug = 'dental' limit 1")
 B=$(q "insert into public.businesses (name, industry_id) values ('Export Test Studio', '$PLAIN') returning id" | head -1)
 D=$(q "insert into public.businesses (name, industry_id) values ('Export Dental Studio', '$SENS') returning id" | head -1)
 O=$(q "insert into public.businesses (name, industry_id) values ('Other Studio', '$PLAIN') returning id" | head -1)
-for x in $B $D; do q "insert into public.calls (business_id, direction, transcript, summary, recording_url) values ('$x', 'inbound', 'Caller said hello', 'A greeting', 'https://rec.example/1')" > /dev/null; done
+for x in $B $D; do
+  call=$(q "insert into public.calls (business_id, direction, transcript, summary, recording_url)
+            values ('$x', 'inbound', 'Caller said hello', 'A greeting', 'https://rec.example/1') returning id") || exit 1
+  q "insert into public.call_insights (business_id, call_id, summary) values ('$x', '$call', 'Insight test summary')
+       on conflict (call_id) do update set summary = excluded.summary;
+     insert into public.callbacks (business_id, call_id, summary) values ('$x', '$call', 'Callback test summary')" > /dev/null || exit 1
+done
 q "insert into public.integrations (business_id, provider, integration_type, credentials) values ('$B', 'test', 'calendar', '{\"k\": \"secret-value\"}'::jsonb)" > /dev/null 2>&1 || { echo "FAIL fixture: integrations"; exit 1; }
 q "insert into storage.objects (bucket_id, name) values ('business-documents', '$B/owner_identity/a.pdf'), ('record-files', '$B/r/b.png'), ('business-documents', '$O/owner_identity/c.pdf')" > /dev/null
 
@@ -47,11 +55,23 @@ q "update public.platform_admins set role = 'zella_owner' where user_id = '$SUP'
 [ "$(q "select public.zella_export_decide('$J2', '$SUP', true, null)")" = "approved" ] && ok "another owner approves the owner's own request" || bad "approve 2"
 c=$(q "select public.zella_export_claim()"); T=$(q "select '$c'::jsonb ->> 'token'"); CJ=$(q "select '$c'::jsonb ->> 'id'")
 [ "$CJ" = "$J" ] && [ "$(q "select status from public.business_export_jobs where id = '$J'")" = "running" ] && ok "a claim takes the oldest approved export" || bad "claim: $c"
+# An already started sensitive job can have old parts even after the worker hands it back as approved.
+q "update public.business_export_jobs set started_at = now() where id = '$J2'" > /dev/null || exit 1
+out=$("${P[@]}" -d "$DB" -f "$PRIV" 2>&1); [[ "$out" == *EXPORT_REMEDIATION_REQUIRED* ]] && ok "privacy patch refuses resumable sensitive exports" || bad "privacy guard: $out"
+q "update public.business_export_jobs set status = 'ready', expires_at = now() + interval '1 day' where id = '$J2'" > /dev/null || exit 1
+out=$("${P[@]}" -d "$DB" -f "$PRIV" 2>&1); [[ "$out" == *EXPORT_REMEDIATION_REQUIRED* ]] && ok "privacy patch refuses downloadable sensitive exports" || bad "ready privacy guard: $out"
+q "update public.business_export_jobs set status = 'approved', started_at = null, expires_at = null where id = '$J2'" > /dev/null || exit 1
+"${P[@]}" -d "$DB" -f "$PRIV" && "${P[@]}" -d "$DB" -f "$PRIV" && ok "privacy patch applies twice" || exit 1
 tabs=$(q "select array_to_string(public.zella_export_tables(), ',')")
 [[ ",$tabs," != *",integration_secrets,"* && ",$tabs," != *",crm_record_secrets,"* && ",$tabs," != *",business_export_jobs,"* && ",$tabs," == *",calls,"* ]] && ok "secret tables are never exported" || bad "tables"
 rows() { q "select (public.zella_export_rows('$1', '$2', '$3', null, 100) -> 'rows')::text"; }
 r=$(rows $J $T calls)
-[[ "$r" == *"Caller said hello"* && "$r" != *recording_url* && "$r" != *rec.example* ]] && ok "calls come with transcripts in a plain industry, never with recording links" || bad "calls: $r"
+[[ "$r" == *"Caller said hello"* && "$r" == *"A greeting"* && "$r" != *recording_url* && "$r" != *rec.example* ]] && ok "calls come with transcripts in a plain industry, never with recording links" || bad "calls: $r"
+for spec in 'call_insights:Insight test summary' 'callbacks:Callback test summary'; do
+  table=${spec%%:*}; summary=${spec#*:}
+  r=$(rows "$J" "$T" "$table")
+  [[ "$r" == *"$summary"* ]] && ok "plain industry retains $table summaries" || bad "plain $table: $r"
+done
 r=$(rows $J $T integrations); [[ "$r" == *'"provider": "test"'* && "$r" != *secret-value* && "$r" != *credentials* ]] && ok "secret columns are left out (the row itself is there)" || bad "integrations: $r"
 out=$(q "select public.zella_export_rows('$J', '$T', 'integration_secrets', null, 10)" 2>&1); [[ "$out" == *NOT_EXPORTED* ]] && ok "a secret table can't be asked for" || bad "secret table: $out"
 r=$(rows $J $T businesses); [[ "$r" == *"Export Test Studio"* && "$r" != *"Other Studio"* && "$r" != *"Export Dental Studio"* ]] && ok "the business's own row is exported, and no other business's" || bad "businesses: $r"
@@ -85,6 +105,12 @@ T=$(q "select '$c'::jsonb ->> 'token'")
 [ "$(q "select public.zella_export_finish('$J', '$T', true, '$J/manifest.json', null)")" = "ready" ] && [ "$(q "select count(*) from public.business_export_rows where job_id = '$J'")" = "0" ] && [ "$(q "select (expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute')::text from public.business_export_jobs where id = '$J'")" = "true" ] && ok "a finish makes it ready for 7 days" || bad "ready"
 c=$(q "select public.zella_export_claim()"); T2=$(q "select '$c'::jsonb ->> 'token'")
 r=$(rows $J2 $T2 calls); [[ "$r" == *'"direction": "inbound"'* ]] || bad "dental rows missing: $r"; [[ "$r" != *"Caller said hello"* && "$r" != *"A greeting"* ]] && ok "a sensitive industry's transcripts and summaries are left out" || bad "dental: $r"
+for table in calls call_insights callbacks; do
+  r=$(rows "$J2" "$T2" "$table")
+  [[ "$r" == *'"id":'* && "$r" != *'"summary":'* ]] \
+    && [ "$(q "select count(*) from public.business_export_rows where job_id = '$J2' and table_name = '$table' and r ? 'summary'")" = "0" ] \
+    && ok "sensitive $table rows remain, without summary in the snapshot or export page" || bad "sensitive $table: $r"
+done
 q "update public.business_export_jobs set claimed_at = now() - interval '1 hour' where id = '$J2'" > /dev/null
 q "select public.zella_export_claim()" > /dev/null; q "update public.business_export_jobs set claimed_at = now() - interval '1 hour' where id = '$J2'" > /dev/null; q "select public.zella_export_claim()" > /dev/null
 q "update public.business_export_jobs set claimed_at = now() - interval '1 hour' where id = '$J2'" > /dev/null; q "select public.zella_export_claim()" > /dev/null
@@ -93,6 +119,9 @@ a=$(q "select string_agg(action, ',' order by created_at) from public.audit_logs
 [ "$a" = "export.requested,export.approved,export.ready" ] && ok "each step is audited" || bad "audit: $a"
 g=$(q "select bool_or(has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))::text from pg_proc p where proname in ('zella_export_request', 'zella_export_decide', 'zella_export_claim', 'zella_export_progress', 'zella_export_finish', 'zella_export_tables', 'zella_export_rows', 'zella_export_files')")
 [ "$g" = "false" ] && ok "only the server may call the export functions" || bad "grants: $g"
+"$REPO/sql/rollback/run.sh" "$PRIV_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q \
+  && "$REPO/sql/rollback/run.sh" "$PRIV_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q \
+  && ok "privacy rollback restores the original version and runs twice" || bad "privacy rollback"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *EXPORTS_EXIST* ]] && ok "the rollback refuses while an export is ready" || bad "rollback guard: $out"
 q "update public.business_export_jobs set expires_at = now() - interval '1 minute' where id = '$J'" > /dev/null; q "select public.zella_export_claim()" > /dev/null
 [ "$(q "select status from public.business_export_jobs where id = '$J'")" = "expired" ] && ok "a ready export past 7 days expires" || bad "expire"
