@@ -558,6 +558,11 @@ most often needed:
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
+  before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
+  calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
+  plan, as the price list; the add-ons list's "9 Essentials" is the subset naming. The onboarding pack expiry (packs
+  bought with the first payment must last 90 days, P9) is fixed in its own small pull request, approved by the owner.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

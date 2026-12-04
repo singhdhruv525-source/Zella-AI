@@ -771,9 +771,8 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 ## 13. Billing, plans and usage
 
 **The plans (price list v11 with the owner's decisions; full detail in `docs/ARCHITECTURE.md` §17.0).** Every plan
-includes the AI receptionist in English and Spanish, the standard automations and the CRM. Automation counts below are
-the price list's (10 standard); the add-ons list counts 9 Essentials, and which count the screens show is still open
-(`docs/ARCHITECTURE.md` §17.0).
+includes the AI receptionist in English and Spanish, the 10 standard automations and the CRM. Screens show the price
+list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a subset, not the screen count.
 
 | | Core | Nova | Apex | Custom |
 |---|---|---|---|---|
@@ -782,7 +781,7 @@ the price list's (10 standard); the add-ons list counts 9 Essentials, and which 
 | AI minutes, texts, emails per month | 200, 400, 1,000 | 600, 800, 2,500 | 1,750, 1,750, 5,000 | 4,000, 3,500, 10,000 at the starting price |
 | Users | 2 | 5 | unlimited | 10 or more |
 | Locations and numbers | 1 | 1 | 3 | 5, up to 10 |
-| Automations (price list count; the screen count is open) | 10 | 12 | 15 | 15 plus up to 10 custom workflows |
+| Automations | 10 | 12 | 15 | 15 plus up to 10 custom workflows |
 | CRM contacts | 1,000 | 10,000 | 50,000 | 100,000 |
 | Recordings | add-on | 30 days | 90 days | 1 year |
 | Support | email | chat and email | priority, named manager | priority, named account manager |
