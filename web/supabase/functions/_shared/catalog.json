@@ -378,6 +378,7 @@
     "calendar_disconnected": "Calendar disconnected",
     "calendar_sync_failed": "Calendar sync failed",
     "call_not_summarized": "Call not summarized",
+    "call_routing_conflict": "Call routing conflict",
     "call_volume_spike": "Call volume spike",
     "dispute_lost": "Card dispute lost",
     "draft_abandoned": "Draft business looks abandoned",
