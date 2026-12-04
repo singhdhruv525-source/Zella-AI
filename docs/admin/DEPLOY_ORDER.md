@@ -86,6 +86,14 @@ In reverse order: redeploy the previous web build, then the previous edge functi
 `sql/rollback/` (newest first). The identity rollback refuses while an owner has changed an industry's colors
 (`ROLLBACK_WOULD_LOSE_EDITS`).
 
+## One schema change at a time (convention for every migration and rollback)
+
+A migration or rollback that checks a definition and then replaces it starts, right after `begin`, by refusing to run
+unless the transaction is read committed (`ISOLATION_REQUIRED`), then takes
+`select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));` before its version check. Two such files
+run at once then queue, and the second checks what the first committed, so nothing slips in between a check and its
+change. The lock is held to the end of the transaction. First used by `sql/zella_callback_scheduling_edit.sql` (#238).
+
 ## Texting sender (owner decisions D1 and D8, separate from the steps above)
 
 Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,

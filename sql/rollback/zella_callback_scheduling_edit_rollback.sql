@@ -1,6 +1,14 @@
 -- Exact rollback of sql/zella_callback_scheduling_edit.sql. Restores the previous membership-only checks
 -- (including viewer access). Safe to run twice; refuses unexpected function bodies. No data changes.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   r record;

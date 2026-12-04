@@ -49,3 +49,55 @@ echo "PASS the migration and the rollback both refuse a function that drifted (V
 rollback > /dev/null; "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply again after the rollback"; exit 1; }
 echo "PASS applies again after the rollback"
+
+# ---- one schema change at a time: both files take the project's schema change lock before their version check
+LOCK="hashtextextended('zella_schema_change', 0)"
+for f in "$F" "$RB"; do
+  grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }
+done
+echo "PASS the migration and the rollback take the schema change lock"
+KEY=$("${P[@]}" -c "select $LOCK")
+# waits up to 10 s for <n> sessions <granted / not granted> the schema change lock in this database; fails otherwise
+waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
+  where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
+  k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+# race <holder sql> <first command> [<second command>]: a holder takes the lock and runs its sql, then waits on a gate
+# (another advisory lock a gate session holds); the commands start in turn. Once both are seen waiting (or after the
+# 10 s timeout, which leaves QUEUED=no) the gate session is ended, so the holder commits. Sets RC, E1 and QUEUED.
+race() {
+  local o1 o2 g h p1 p2="" r1=0 r2=0 n=1 gate="zgate_$$"; o1=$(mktemp); o2=$(mktemp); QUEUED=no
+  PGAPPNAME=$gate "${P[@]}" -c "select pg_advisory_lock(hashtextextended('$gate', 0)); select pg_sleep(60)" > /dev/null 2>&1 & g=$!
+  local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where application_name = '$gate' and query like '%pg_sleep%'")" = 1 ]; do
+    k=$((k + 1)); [ $k -gt 50 ] && { echo "FAIL the gate session did not start"; exit 1; }; sleep 0.2; done
+  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); $1 select pg_advisory_xact_lock(hashtextextended('$gate', 0)); commit;" > /dev/null & h=$!
+  waitlocks 1 granted || { echo "FAIL the holding session did not take the lock"; exit 1; }
+  eval "$2" > "$o1" 2>&1 & p1=$!
+  if waitlocks 1 "not granted"; then
+    if [ -n "${3:-}" ]; then eval "$3" > "$o2" 2>&1 & p2=$!; n=2; fi
+    waitlocks "$n" "not granted" && QUEUED=yes
+  fi
+  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$gate'" > /dev/null; wait $g || true
+  wait $h; wait $p1 || r1=$?; if [ -n "$p2" ]; then wait $p2 || r2=$?; fi
+  E1=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o1" | head -1); rm -f "$o1" "$o2"; RC="$r1 $r2"
+}
+rollback > /dev/null; [ "$(fns)" = "$before_fns" ]
+def=$(saved)
+# a privileged edit of the function, holding the lock, while the migration starts: it waits, then sees the edit
+race "do \$\$ begin execute regexp_replace(pg_get_functiondef($CS), 'begin', 'begin perform 1;'); end \$\$;" '"${P[@]}" -f "$F"'
+[ "$QUEUED" = yes ] && [ "${RC% *}" != 0 ] && [ "$E1" = VERSION_MISMATCH ] \
+  || { echo "FAIL a schema edit in flight: queued $QUEUED, rc $RC, error $E1"; exit 1; }
+printf '%s;\n' "$def" | "${P[@]}" -f - > /dev/null; [ "$(fns)" = "$before_fns" ]
+echo "PASS a function edit holding the lock: the migration waited, then saw it and refused (VERSION_MISMATCH), changing nothing"
+# the migration and its rollback overlapping: both wait, run one after the other, and end where they started
+race "" '"${P[@]}" -f "$F"' 'rollback'
+[ "$QUEUED" = yes ] && [ "$RC" = "0 0" ] && [ "$(fns)" = "$before_fns" ] \
+  || { echo "FAIL apply and rollback overlapping: queued $QUEUED, rc $RC"; exit 1; }
+echo "PASS the migration and the rollback overlapping: both waited, ran in turn, and the functions are back exactly"
+
+# both run only at read committed, so a statement after the lock sees what the session before it committed
+for f in "$F" "$RB"; do
+  if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1); then echo "FAIL $(basename "$f") ran at repeatable read"; exit 1; fi
+  [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL $(basename "$f") at repeatable read: $out"; exit 1; }
+done
+[ "$(fns)" = "$before_fns" ] || { echo "FAIL a refused run changed something"; exit 1; }
+echo "PASS the migration and the rollback refuse to run unless the transaction is read committed (ISOLATION_REQUIRED)"
