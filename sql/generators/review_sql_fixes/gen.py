@@ -23,6 +23,7 @@ db = sys.argv[4] if len(sys.argv) > 4 else "zrevstate"
 sp = importlib.util.spec_from_file_location("spec", spec_path)
 spec = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(spec)
+keep_on_rollback = getattr(spec, "KEEP_ON_ROLLBACK", ())
 
 guards, ups, downs = [], [], []
 for sig, reps in spec.FUNCS:
@@ -50,14 +51,16 @@ for sig, reps in spec.FUNCS:
     guards.append((sig, old_md5, new_md5))
     num = getattr(spec, "ORDER", {}).get(sig.replace("public.", "").split("(")[0])
     ups.append((f"-- CodeRabbit #{int(num)}\n" if num is not None else "") + new_def + ";\n")
-    downs.append(fdef + ";\n")
+    if sig not in keep_on_rollback:
+        downs.append(fdef + ";\n")
 
 
-def guard_block(accept_label):
+def guard_block(accept_label, rollback=False):
     lines = ["do $guard$", "declare v text;", "begin"]
     for sig, o, n in guards:
         lines.append(f"  select md5(pg_get_functiondef(oid)) into v from pg_proc where oid = to_regprocedure({lit(sig)});")
-        lines.append(f"  if v is null or v not in ('{o}', '{n}') then")
+        accepted = lit(n) if rollback and sig in keep_on_rollback else f"{lit(o)}, {lit(n)}"
+        lines.append(f"  if v is null or v not in ({accepted}) then")
         lines.append(f"    raise exception 'VERSION_MISMATCH: {sig} is not the version this file was written against ({accept_label})';")
         lines.append("  end if;")
     lines += ["end $guard$;", ""]
@@ -74,7 +77,7 @@ with open(out_up, "w") as f:
 
 with open(out_down, "w") as f:
     f.write(spec.ROLLBACK_HEADER.rstrip() + "\n\nbegin;\n\n")
-    f.write(guard_block("rollback"))
+    f.write(guard_block("rollback", rollback=True))
     f.write("\n" + spec.EXTRA_DOWN.strip() + "\n\n")
     f.write("\n".join(downs))
     f.write("\ncommit;\n")

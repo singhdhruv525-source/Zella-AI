@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks sql/zella_review_sql_fixes.sql on an ISOLATED copy of the production state: tests/lib/build_full.sh plus every
 # file applied since (tests/deploy/run_all.sh's pending list, Batch 1, Batch 3, the 9 Nov brand-name patch), then the migration twice,
-# tests/review_sql/test.sql, the rollback (every function and grant back exactly), and a second apply after it.
+# tests/review_sql/test.sql, the rollback (retaining the admin email check), and a second apply after it.
 # Never point this at production.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -18,8 +18,10 @@ done
 # the platform wording rows (#8 changes the dental ones); the baseline is schema only
 out=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_industry_templates.sql" 2>&1) || { echo "FAIL templates: $(echo "$out" | grep -m1 ERROR)"; exit 1; }
 SNAP="select md5(string_agg(p.oid::regprocedure::text || pg_get_functiondef(p.oid) || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(p.proacl) x), ''), '' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace"
+ADMIN_GUARD="p.oid = 'public.zella_platform_admin_email_check()'::regprocedure"
 TRG="select count(*) from pg_trigger where tgname = 'zella_audit_privileged_trg'"
 before=$("${P[@]}" -d "$DB" -c "$SNAP"); t0=$("${P[@]}" -d "$DB" -c "$TRG"); fails=0
+before_other=$("${P[@]}" -d "$DB" -c "$SNAP and not ($ADMIN_GUARD)") || exit 1
 # A definition attribute drift must fail before any migration changes.
 original=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef('public.zella_claim_events(integer)'::regprocedure)")
 "${P[@]}" -d "$DB" -c "alter function public.zella_claim_events(integer) stable" || exit 1
@@ -31,11 +33,14 @@ fi
 "${P[@]}" -d "$DB" -c "$original" || exit 1
 echo 'PASS version guard rejects attribute drift without changing SNAP'
 for i in 1 2; do out=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_review_sql_fixes.sql" 2>&1) && echo "PASS migration run $i" || { echo "FAIL migration run $i: $(echo "$out" | grep -m1 ERROR)"; exit 1; }; done
+hardened_guard=$("${P[@]}" -d "$DB" -c "$SNAP and $ADMIN_GUARD") || exit 1
 out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); code=$?
 echo "$out" | grep -oE 'PASS .*'
 [ $code -ne 0 ] && { echo "FAIL test.sql: $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; fails=$((fails + 1)); }
 out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_review_sql_fixes_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) || { echo "FAIL rollback: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); }
-[ "$("${P[@]}" -d "$DB" -c "$SNAP")" = "$before" ] && echo "PASS rollback restores every function and grant exactly" || { echo "FAIL rollback differs"; fails=$((fails + 1)); }
+[ "$("${P[@]}" -d "$DB" -c "$SNAP and not ($ADMIN_GUARD)")" = "$before_other" ] && echo "PASS rollback restores other functions and grants exactly" || { echo "FAIL rollback differs"; fails=$((fails + 1)); }
+[ "$("${P[@]}" -d "$DB" -c "$SNAP and $ADMIN_GUARD")" = "$hardened_guard" ] && echo "PASS rollback retains the hardened admin email check and grants" || { echo "FAIL admin email check changed"; fails=$((fails + 1)); }
 [ "$("${P[@]}" -d "$DB" -c "$TRG")" = "$t0" ] && echo "PASS rollback removes the platform_admins audit trigger" || { echo "FAIL trigger left"; fails=$((fails + 1)); }
+out=$("${P[@]}" -d "$DB" -f "$HERE/rollback_admin_email.sql" 2>&1) && echo "$out" || { echo "FAIL rollback admin email: $out"; fails=$((fails + 1)); }
 out=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_review_sql_fixes.sql" 2>&1) && echo "PASS applies again after the rollback" || { echo "FAIL re-apply: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); }
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

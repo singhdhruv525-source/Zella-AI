@@ -74,9 +74,12 @@ HEADER = """-- Review fixes for the SQL migrations (CodeRabbit full-repository r
 -- Who can do what afterwards: as before, except where listed above. Nothing is sent, and no live flag changes.
 -- Verify: tests/review_sql/run.sh (isolated copy only)."""
 
-ROLLBACK_HEADER = """-- Rollback of sql/zella_review_sql_fixes.sql: puts back every function exactly as it was, the grants, the legacy
--- zella_calendar_connect, and removes the platform_admins audit trigger. Keeps every row. Needs the owner's approval
--- before it is run on production; run it with sql/rollback/run.sh."""
+ROLLBACK_HEADER = """-- Rollback of sql/zella_review_sql_fixes.sql: restores the previous functions, grants and legacy zella_calendar_connect,
+-- and removes the platform_admins audit trigger. Keeps the hardened platform admin email check: automatic signup
+-- confirmation is not proof of mailbox ownership (REQ-LC-06). Keeps every row. Needs the owner's approval before it
+-- is run on production; run it with sql/rollback/run.sh."""
+
+KEEP_ON_ROLLBACK = {"public.zella_platform_admin_email_check()"}
 
 FUNCS = [
   # ---------------- security ----------------

@@ -1,6 +1,7 @@
--- Rollback of sql/zella_review_sql_fixes.sql: puts back every function exactly as it was, the grants, the legacy
--- zella_calendar_connect, and removes the platform_admins audit trigger. Keeps every row. Needs the owner's approval
--- before it is run on production; run it with sql/rollback/run.sh.
+-- Rollback of sql/zella_review_sql_fixes.sql: restores the previous functions, grants and legacy zella_calendar_connect,
+-- and removes the platform_admins audit trigger. Keeps the hardened platform admin email check: automatic signup
+-- confirmation is not proof of mailbox ownership (REQ-LC-06). Keeps every row. Needs the owner's approval before it
+-- is run on production; run it with sql/rollback/run.sh.
 
 begin;
 
@@ -188,7 +189,7 @@ begin
     raise exception 'VERSION_MISMATCH: public.zella_dispatch_n8n() is not the version this file was written against (rollback)';
   end if;
   select md5(pg_get_functiondef(oid)) into v from pg_proc where oid = to_regprocedure('public.zella_platform_admin_email_check()');
-  if v is null or v not in ('8afa557d293ef3e92a310842c461b6d6', 'b90210c5a2693e974f284f9f33b5fe26') then
+  if v is null or v not in ('b90210c5a2693e974f284f9f33b5fe26') then
     raise exception 'VERSION_MISMATCH: public.zella_platform_admin_email_check() is not the version this file was written against (rollback)';
   end if;
   select md5(pg_get_functiondef(oid)) into v from pg_proc where oid = to_regprocedure('public.zella_session_proved_email()');
@@ -2066,25 +2067,6 @@ begin
     v_res := v_res || jsonb_build_object(w.name, n);
   end loop;
   return v_res;
-end $function$;
-
-CREATE OR REPLACE FUNCTION public.zella_platform_admin_email_check()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare u record;
-begin
-  if not new.is_active then return new; end if;
-  if tg_op = 'UPDATE' and old.is_active and old.user_id = new.user_id then return new; end if;   -- unchanged grant
-  select email_confirmed_at, last_sign_in_at into u from auth.users where id = new.user_id;
-  if not found then raise exception 'ADMIN_ACCOUNT_NOT_FOUND' using errcode = '23503'; end if;
-  if u.email_confirmed_at is null and u.last_sign_in_at is not null then
-    raise exception 'ADMIN_EMAIL_NOT_CONFIRMED' using errcode = '42501',
-      hint = 'This account''s email address was never confirmed, so it can''t be made an admin.';
-  end if;
-  return new;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.zella_session_proved_email()
