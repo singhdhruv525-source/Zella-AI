@@ -931,7 +931,7 @@ test('calendar: a failed refresh keeps the old busy times and reports a short re
   assert.equal(cpMap({ connection_id: null }, {}).error, null);
 });
 test('calendar workflow: token boxes use credentials and other calls use dynamic access tokens', () => {
-  const w = wfJson('zella-calendar-sync.json'); const boxes = w.nodes.filter((n) => ['Get Google token', 'Google call', 'Google delete', 'Get pull token', 'List events'].includes(n.name));
+  const w = wfJson('zella-calendar-sync.json'); const boxes = w.nodes.filter((n) => ['Get Google token', 'Find existing event', 'Reconciled call', 'Get pull token', 'List events'].includes(n.name));
   assert.equal(boxes.length, 5);
   for (const n of boxes) assert.equal(!!n.credentials, ['Get Google token', 'Get pull token'].includes(n.name), n.name);
   const t = w.nodes.find((n) => n.name === 'Get Google token'); const s = JSON.stringify(t.parameters);
@@ -960,7 +960,7 @@ test('outlook: a new booking is created in the default calendar in UTC, marked a
   const c = csPlan(OSI); assert.equal(c.provider, 'outlook'); assert.equal(c.google.method, 'POST'); assert.equal(c.google.url, 'https://graph.microsoft.com/v1.0/me/events');
   assert.deepEqual(c.google.body.start, { dateTime: '2026-11-02T15:00:00', timeZone: 'UTC' }); assert.equal(c.google.body.subject, 'Haircut - Ana');
   assert.deepEqual(c.google.body.singleValueExtendedProperties, [{ id: MS_PROP, value: 'ap1' }]);
-  const u = csPlan({ ...OSI, event_id: 'AAMk=/x' }); assert.equal(u.google.method, 'PATCH'); assert.equal(u.google.url, 'https://graph.microsoft.com/v1.0/me/events/AAMk%3D%2Fx');
+  const u = csPlan({ ...OSI, event_id: 'AAMk=/x' }); assert.equal(u.google.method, 'PATCH'); assert.equal(u.google.url, 'https://graph.microsoft.com/v1.0/me/calendar/events/AAMk%3D%2Fx');
   const d = csPlan({ ...OSI, action: 'delete', event_id: 'AAMk' }); assert.equal(d.google.method, 'DELETE');
   assert.ok(csPlan({ ...OSI, calendar_id: 'AQMk group' }).google.url.startsWith('https://graph.microsoft.com/v1.0/me/calendars/AQMk%20group/events'));
 });
@@ -2389,6 +2389,55 @@ test('calendar reconciliation patches existing events and refuses uncertain look
     assert.equal(workflow.connections['Lookup succeeded'].main[0][0].node, 'Reconciled call');
   }
 });
+test('calendar writes to a stored event require its exact id and marker in the connected calendar', () => {
+  for (const [provider, calendar_id, base] of [
+    ['google', 'team calendar', 'https://www.googleapis.com/calendar/v3/calendars/team%20calendar/events'],
+    ['outlook', 'primary', 'https://graph.microsoft.com/v1.0/me/calendar/events'],
+    ['outlook', 'team calendar', 'https://graph.microsoft.com/v1.0/me/calendars/team%20calendar/events'],
+  ]) for (const action of ['upsert', 'delete']) {
+    const plan = csPlan({ ...CSI, provider, calendar_id, action, event_id: 'stored-id' });
+    const lookup = new URL(plan.lookup_url);
+    assert.equal(lookup.origin + lookup.pathname, base + '/stored-id');
+    if (provider === 'outlook') assert.equal(lookup.searchParams.get('$expand'), "singleValueExtendedProperties($filter=id eq '" + MS_PROP + "')");
+    const marker = (id) => provider === 'outlook'
+      ? { singleValueExtendedProperties: [{ id: MS_PROP, value: id }] }
+      : { extendedProperties: { private: { zella_appointment_id: id } } };
+    const resolve = (body, statusCode = 200) => runCode('calendar-sync-resolve.js', {
+      json: { body, statusCode }, nodes: { 'Plan sync': plan },
+    }).json;
+    const verified = resolve({ id: 'stored-id', ...marker(CSI.appointment_id) });
+    assert.equal(verified.google.method, action === 'delete' ? 'DELETE' : 'PATCH');
+    assert.equal(verified.google.url, base + '/stored-id');
+    for (const rejected of [
+      resolve({ id: 'stored-id', ...marker('other-booking') }),
+      resolve({ id: 'other-id', ...marker(CSI.appointment_id) }),
+      resolve({ id: 'stored-id' }),
+      resolve({ id: 'stored-id', ...marker(CSI.appointment_id) }, 403),
+      resolve({}, 503),
+    ]) {
+      assert.equal(rejected.google, undefined);
+      assert.equal(rejected.record.p_error, 'calendar_reconciliation_failed');
+    }
+    for (const status of [404, 410]) {
+      const absent = resolve({}, status);
+      assert.equal(absent.google, undefined);
+      if (action === 'delete') {
+        const tokenNode = provider === 'outlook' ? 'Get Microsoft token' : 'Get Google token';
+        const result = runCode('calendar-sync-after.js', {
+          json: absent, nodes: { 'Plan sync': plan, [tokenNode]: { body: { access_token: 'test' } } },
+        }).json.record;
+        assert.equal(result.p_ok, true);
+        assert.equal(result.p_event_id, null);
+      } else assert.equal(absent.record.p_ok, false);
+    }
+  }
+  const w = wfJson('zella-calendar-sync.json');
+  assert.deepEqual(w.connections['Token ok'].main.map(branch => branch.map(edge => edge.node)), [['Find existing event'], ['Read result']]);
+  const writes = w.nodes.filter(n => n.type === 'n8n-nodes-base.httpRequest' && n.parameters.url.includes('google.url'));
+  assert.deepEqual(writes.map(n => n.name), ['Reconciled call']);
+  assert.equal(writes[0].parameters.sendBody, "={{ $json.google.method !== 'DELETE' }}");
+});
+
 test('calendar unhandled failures use the imported sanitized error workflow', () => {
   const alert = wfJson('zella-failure-alert.json');
   assert.equal(wfJson('zella-calendar-sync.json').settings.errorWorkflow, alert.id);

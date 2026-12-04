@@ -205,12 +205,21 @@ approver grants, Custom requests, catalog versions, price notices, a code turned
 changing its id or business, from the moment it is applied. It doesn't look at event ids already stored. Each step
 needs the owner's approval (`NN-4`):
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:00eecba788926fa8ebbe0a213c883ab339aa8fd0bac7d7dc878efd1dc695c0aa -->
+
 1. Read only, before applying: run `tests/calendar_link_guard/pre_apply_check.sql` on production. It returns three
    counts and nothing else: appointments with an event id, those whose event id no finished calendar sync recorded,
-   and how many businesses they belong to. Zero means every stored link came from calendar sync. Above zero, a person
-   looks at those appointments (with the business, through the audited admin tools) before calendar sync is switched
-   on for them; the count alone is not proof of misuse. Nothing is changed by the check.
+   and how many businesses they belong to. A match means the ID was recorded by a completed sync. It does not
+   establish which event that sync targeted. Review unmatched links with the business through the audited admin tools
+   before enabling sync. The check makes no changes.
 2. Apply `sql/zella_calendar_link_guard.sql`. Verify: `select tgname from pg_trigger where tgname = 'zella_appointment_link_guard';`
-3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
-   changed since).
+3. After separate review and owner approval, update the deployed Calendar Sync workflow from
+   `n8n/workflows/zella-calendar-sync.json` before enabling sync. It verifies a stored event's appointment marker
+   in the connected calendar before updating or deleting it. A mismatch follows the existing retry and alert flow.
+4. Database rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its
+   function changed since).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
