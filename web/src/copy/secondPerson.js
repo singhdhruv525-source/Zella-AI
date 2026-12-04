@@ -38,6 +38,20 @@ export function failureNote(err) {
 // A list the server sent, or null when it is missing: a missing list is never shown as an empty one (UX-1).
 export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key] : null);
 
+// What a decision on switching on did, from the server's answer (sql/zella_platform_approvers.sql): switching on needs
+// the owner and the partner, so a first yes is saved and waits for the other one. An answer this page doesn't know is
+// never reported as a rejection.
+export function decideOutcome(r) {
+  if (r?.status === "applied") return "Approved and on.";
+  if (r?.status === "waiting") {
+    const who = r.waiting_for === "owner" ? "the owner" : r.waiting_for === "partner" ? "the partner" : "the other approver";
+    return `Your yes is saved. It switches on once ${who} says yes too.`;
+  }
+  if (r?.status === "expired") return "That request had expired. Nothing was changed.";
+  if (r?.status === "rejected") return "Rejected. Nothing was changed.";
+  return "Sent. Refresh the page to see where the request stands.";
+}
+
 // What an AI model decision did, from the server's answer. An answer this page doesn't know is never reported as a
 // rejection (review 6182355085)
 export function aiDecideOutcome(r) {

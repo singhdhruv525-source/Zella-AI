@@ -13,13 +13,14 @@ import { verifyMfaCode } from "./mfa";
 import SecurityRefusals from "./settings/panels/SecurityRefusals";
 import { RESTRICTED, ROLE_LABELS } from "./copy/adminRoles";
 import AccessRequests from "./admin/AccessRequests";
-import GuardDialog from "./admin/GuardDialog";
+import { GuardConfirm } from "./ui/ConfirmPopup";
 
 // What each restricted role can do is set in Settings > Users, roles & access > Platform roles.
 // C2: a new admin starts read only, so it comes first; Super admin last, and it needs a reason. The owner role is never
 // chosen here: it is asked for on an existing admin and a second person approves it (R1).
 const INVITE_ROLES = ["read_only_admin", ...RESTRICTED.filter((r) => r !== "read_only_admin"), "super_admin"];
-const NEW_INVITE = { email: "", role: "read_only_admin", reason: "", canApprove: false };
+// Approving admins are retired (AA1): only the owner and the owner's partner approve, so an invite never asks for one.
+const NEW_INVITE = { email: "", role: "read_only_admin", reason: "" };
 
 // What a role may do, in words, from the server's own role definitions (roles_get: the permission catalog and each
 // restricted role's permissions). The owner and super admin rules match the server's check in owner-provision-business.
@@ -180,10 +181,6 @@ export default function UsersAccess() {
                 <small className="op-muted">Kept in the audit log and reviewed every quarter.</small>
               </label>
             )}
-            <label className="owner-field us-check">
-              <span><input type="checkbox" checked={invite.canApprove} onChange={(e) => setInvite({ ...invite, canApprove: e.target.checked })} /> Can approve other admins&apos; requests</span>
-              <small className="op-muted">An approving admin can say yes to a request someone else made: a new owner, role permissions, a live switch on. Never their own.</small>
-            </label>
           </div>
           <p className="wiz-note op-gap">To make someone a Zella Voice owner, add them with another role first, then use Ask to make owner. A second person approves it.</p>
           <p className="wiz-note op-gap" role="status" aria-live="polite" data-role-explanation>
@@ -287,7 +284,7 @@ export default function UsersAccess() {
                     ) : (
                       ROLE_LABELS[a.role] ?? a.role
                     )}
-                    {a.can_approve && a.is_active && <> <Pill tone="neutral">Approver</Pill></>}
+                    {a.can_approve && a.is_active && <> <Pill tone="neutral">Old approver mark</Pill></>}
                   </td>
                   <td><Pill tone={a.is_active ? "success" : "neutral"}>{a.is_active ? "Active" : "Removed"}</Pill></td>
                   <td>{a.last_sign_in_at ? timeAgo(a.last_sign_in_at) : "Never"}</td>
@@ -296,14 +293,16 @@ export default function UsersAccess() {
                     {isOwner && !a.isYou && a.is_active && a.role !== "zella_owner" && (
                       <button type="button" className="op-link us-action" disabled={busy} onClick={() => setOwnerAsk(a)}>Ask to make owner</button>
                     )}
-                    {isOwner && !a.isYou && a.is_active && (
+                    {/* Only the owner and the partner approve now (AA1); the server refuses to mark anyone else, so only
+                        an old mark can be removed here. */}
+                    {isOwner && !a.isYou && a.is_active && a.can_approve && (
                       <button type="button" className="op-link us-action" disabled={busy}
                         onClick={() => setConfirm({
-                          message: a.can_approve ? `Stop ${a.email} approving other admins' requests?` : `Let ${a.email} approve other admins' requests (a new owner, role permissions, a live switch on)? Never their own.`,
-                          label: a.can_approve ? "Stop approving" : "Make approver",
-                          run: () => run("admin_update", { userId: a.user_id, canApprove: !a.can_approve }, () => a.can_approve ? `${a.email} can no longer approve requests.` : `${a.email} can now approve other admins' requests.`),
+                          message: `Remove the old approver mark from ${a.email}? It no longer lets them approve anything: only the owner and the partner approve.`,
+                          label: "Remove the mark",
+                          run: () => run("admin_update", { userId: a.user_id, canApprove: false }, () => `${a.email} no longer has the old approver mark.`),
                         })}>
-                        {a.can_approve ? "Stop approving" : "Make approver"}
+                        Remove old approver mark
                       </button>
                     )}
                     {isOwner && !a.isYou && (
@@ -346,14 +345,14 @@ export default function UsersAccess() {
       </section>
 
       {ownerAsk && (
-        <GuardDialog title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
+        <GuardConfirm title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
           onConfirm={async ({ reason }) => {
             await callOwnerFunction("admin_owner_request", { userId: ownerAsk.user_id, reason });
             setNotice(`Asked. ${ownerAsk.email} becomes an owner once another owner or an approving admin approves it. Nothing has changed yet.`);
             setRequestsKey((k) => k + 1);
           }}>
           <p>An owner can add and remove admins and change what every role may do. Another owner or an approving admin has to approve this; you can&apos;t approve it yourself.</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
 
       <AccessRequests catalog={roles?.catalog} refreshKey={requestsKey} onChanged={load} />

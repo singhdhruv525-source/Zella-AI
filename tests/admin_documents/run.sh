@@ -174,6 +174,25 @@ N=$(as 1 "select jsonb_array_length(public.zella_admin_documents_page('{\"size\"
 [ "$(j '{"size":100,"page":999}' page)" = 10 ] && ok "a page past the end is the last page" || bad "page clamp: $(j '{"size":100,"page":999}' page)"
 [ "$(j '{"size":25,"page":1}' rows,0,file_name)" = many-0026.pdf ] && ok "pages don't overlap or skip" || bad "page 2: $(j '{"size":25,"page":1}' rows,0,file_name)"
 
+# ---- a decision whose audit write fails is undone with it, so the same request can simply be sent again (PR #167)
+R_DOC=$(doc "$BD" owner_identity d-id.pdf 100 pending_review 1)
+q "update public.business_verification_documents set review_checks = '{\"readable\":false}' where id = '$R_DOC'" > /dev/null
+q "create function public.zt_audit_fails() returns trigger language plpgsql as \$\$ begin raise exception 'zt audit down'; end \$\$;
+   create trigger zt_audit_fails before insert on public.audit_logs for each row when (new.entity_id::text = '$R_DOC') execute function public.zt_audit_fails()" > /dev/null
+FIRST=$(decide 1 "$R_DOC" verify null "$ALL" pending_review)
+ROW=$(q "select status || '|' || coalesce(reviewed_by::text, '-') || '|' || review_checks::text from public.business_verification_documents where id = '$R_DOC'")
+[ "$ROW" = 'pending_review|-|{"readable": false}' ] && [ "$(q "select count(*) from public.audit_logs where entity_id = '$R_DOC'")" = 0 ] \
+  && ok "an audit write that fails undoes the decision: status, reviewer and checklist unchanged ($FIRST)" || bad "half written decision: $ROW / $FIRST"
+q "drop trigger zt_audit_fails on public.audit_logs; drop function public.zt_audit_fails()" > /dev/null
+AGAIN=$(decide 1 "$R_DOC" verify null "$ALL" pending_review)
+ROW=$(q "select status || '|' || reviewed_by::text || '|' || review_checks::text from public.business_verification_documents where id = '$R_DOC'")
+[ "$(echo "$AGAIN" | jq -r .status 2>/dev/null)" = verified ] && [ "$ROW" = "verified|${U}1|$(q "select '$ALL'::jsonb::text")" ] \
+  && [ "$(q "select count(*) from public.audit_logs where entity_id = '$R_DOC' and action = 'business.document_verified'")" = 1 ] \
+  && ok "the same request sent again decides once, with its checklist and one audit row" || bad "retry: $AGAIN / $ROW"
+OUT=$(decide 1 "$R_DOC" reject 'The photo is too dark to read' null verified)
+[ "$(q "select coalesce(review_checks::text, 'null') from public.business_verification_documents where id = '$R_DOC'")" = null ] \
+  && ok "every decision replaces the checklist: a reject with none clears the earlier one" || bad "stale checklist kept: $OUT"
+
 # ---- drift
 q "create or replace function public.zella_admin_documents_page(p jsonb default '{}'::jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"

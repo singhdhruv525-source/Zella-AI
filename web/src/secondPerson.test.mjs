@@ -1,6 +1,6 @@
 // node web/src/secondPerson.test.mjs: the words for requests that wait for a second person.
 import assert from "node:assert/strict";
-import { EVAL_STATE, REQUEST_STATUS, aiDecideOutcome, evalState, failureNote, listOrNull, requestStatus, whyNotYou } from "./copy/secondPerson.js";
+import { EVAL_STATE, REQUEST_STATUS, aiDecideOutcome, decideOutcome, evalState, failureNote, listOrNull, requestStatus, whyNotYou } from "./copy/secondPerson.js";
 
 for (const s of ["requested", "applied", "rejected", "cancelled", "expired"]) assert.ok(REQUEST_STATUS[s].text, s);
 assert.equal(requestStatus("requested").text, "Waiting for a second person");
@@ -28,6 +28,14 @@ assert.deepEqual(listOrNull({ requests: [1] }, "requests"), [1]);
 assert.equal(listOrNull({}, "requests"), null);
 assert.equal(listOrNull({ requests: "x" }, "requests"), null);
 assert.equal(listOrNull(null, "requests"), null);
+// a decision on switching on: a half approved request is never reported as rejected or as on
+assert.equal(decideOutcome({ status: "applied" }), "Approved and on.");
+assert.equal(decideOutcome({ status: "waiting", waiting_for: "partner" }), "Your yes is saved. It switches on once the partner says yes too.");
+assert.equal(decideOutcome({ status: "waiting", waiting_for: "owner" }), "Your yes is saved. It switches on once the owner says yes too.");
+assert.doesNotMatch(decideOutcome({ status: "waiting" }), /reject|on\.$/i);
+assert.equal(decideOutcome({ status: "rejected" }), "Rejected. Nothing was changed.");
+assert.match(decideOutcome({ status: "expired" }), /expired/);
+assert.doesNotMatch(decideOutcome({}), /reject/i);
 // review 6182355085: an AI model decision this page doesn't recognise is never reported as rejected
 assert.equal(aiDecideOutcome({ status: "applied" }), "Approved and applied for every business.");
 assert.equal(aiDecideOutcome({ status: "rejected" }), "Rejected. Nothing was changed.");

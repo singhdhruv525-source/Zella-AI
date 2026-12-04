@@ -1,0 +1,114 @@
+// Edit price list (owner decision O5): a draft of the next version, review, publish with the two choices, history and
+// restore, through the pricing versions actions (docs/admin/PLANS_OFFERS_BACKEND.md section 3). Amounts typed as text
+// become integer cents by text, never floating point. Pure rules in src/admin/priceDraft.js.
+//   cd web && node --test tests/priceDraft.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { priceCatalog } from "./fixtures/priceCatalog.mjs";
+import {
+  DRAFT_FIELDS, applyReview, centsFromText, draftBase, draftDiff, draftErrors, draftPayload, historyRows, publishBody, publishText,
+  reviewRows, draftRefusal,
+} from "../src/admin/priceDraft.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("dollars typed as text become integer cents exactly", () => {
+  assert.equal(centsFromText("529"), 52900);
+  assert.equal(centsFromText("1,099"), 109900);
+  assert.equal(centsFromText(" 0.4 "), 40);
+  assert.equal(centsFromText("19.99"), 1999);
+  for (const bad of ["", "abc", "1.999", "-5", "1e3", "$"]) assert.equal(centsFromText(bad), null, bad);
+});
+
+test("the draft starts as the current price list, as text", () => {
+  const b = draftBase(priceCatalog);
+  assert.deepEqual(Object.keys(b), ["plan_core", "plan_nova", "plan_apex", "plan_custom"]);
+  assert.deepEqual(b.plan_core, { monthly: "239", yearly: "2390", setup: "199", minutes: "200", texts: "400", emails: "1000", users: "2" });
+  assert.equal(b.plan_apex.users, "Unlimited");
+  assert.deepEqual(DRAFT_FIELDS.map((f) => f.key), ["monthly", "yearly", "setup", "minutes", "texts", "emails", "users"]);
+});
+
+test("changes list old to new in words; a value typed back is no change", () => {
+  const base = draftBase(priceCatalog);
+  const d = structuredClone(base);
+  d.plan_nova.monthly = "529"; d.plan_core.minutes = "250";
+  const ch = draftDiff(base, d);
+  assert.deepEqual(ch.map((c) => [c.plan, c.label, c.from, c.to]), [["Core", "Minutes a month", "200", "250"], ["Nova", "Price a month", "$499", "$529"]]);
+  d.plan_nova.monthly = "499.00";
+  assert.equal(draftDiff(base, d).length, 1);
+});
+
+test("a value that isn't a number is named before review; users may be Unlimited", () => {
+  const base = draftBase(priceCatalog);
+  const d = structuredClone(base);
+  d.plan_core.monthly = "abc"; d.plan_core.users = "unlimited"; d.plan_nova.minutes = "1.5";
+  assert.deepEqual(draftErrors(d), ["Core price a month", "Nova minutes a month"]);
+});
+
+test("the save sends every field of each touched plan, as cents and limits", () => {
+  const base = draftBase(priceCatalog);
+  const d = structuredClone(base);
+  d.plan_nova.monthly = "529"; d.plan_apex.users = "Unlimited";
+  const p = draftPayload(base, d, new Set(["plan_nova"]));
+  assert.deepEqual(p, { plans: { plan_nova: { monthly_price_cents: 52900, yearly_price_cents: 499000, setup_fee_cents: 34900,
+    limits: { minutes: 600, texts: 800, emails: 2500, users: 5 } } } });
+});
+
+test("an existing draft's review changes are laid over the price list when it's opened again", () => {
+  const base = draftBase(priceCatalog);
+  const d = applyReview(base, { changes: [{ plan_code: "plan_nova", field: "monthly_price_cents", old: 49900, new: 52900 },
+    { plan_code: "plan_core", field: "minutes", old: 200, new: 250 }, { plan_code: "plan_core", field: "users", old: 2, new: "unlimited" },
+    { plan_code: "plan_core", field: "rollover_percent", old: 20, new: 25 }] });
+  assert.equal(d.plan_nova.monthly, "529");
+  assert.equal(d.plan_core.minutes, "250");
+  assert.equal(d.plan_core.users, "Unlimited");
+  assert.equal(base.plan_nova.monthly, "499");
+});
+
+test("the review shows the server's changes in words, money from cents", () => {
+  const rows = reviewRows({ changes: [{ plan_code: "plan_nova", field: "monthly_price_cents", old: 49900, new: 52900 },
+    { plan_code: "plan_core", field: "minutes", old: 200, new: 250 }, { plan_code: "plan_core", field: "users", old: 2, new: "unlimited" },
+    { plan_code: "plan_core", field: "knowledge_words", old: 5000, new: 6000 }], businesses_by_plan: { nova: 14, core: 21 } }, priceCatalog);
+  assert.deepEqual(rows.map((r) => r.plan), ["Core", "Nova"]);
+  assert.equal(rows[0].businesses, "21 businesses on it");
+  assert.deepEqual(rows[0].changes.map((c) => [c.label, c.from, c.to]), [["Minutes a month", "200", "250"], ["Team members", "2", "Unlimited"], ["Knowledge words", "5,000", "6,000"]]);
+  assert.deepEqual(rows[1].changes.map((c) => [c.label, c.from, c.to]), [["Price a month", "$499", "$529"]]);
+});
+
+test("publishing sends the version typed again and the choice; new prices for new businesses is the default", () => {
+  assert.deepEqual(publishBody("v12", "new_only", " v12 "), { version: "v12", scope: "new_only", confirm: "v12" });
+  assert.deepEqual(publishBody("v12", "move_all", "v12"), { version: "v12", scope: "move_all", confirm: "v12" });
+  assert.equal(publishBody("v12", "move_all", "v11"), null);
+  assert.equal(publishText({ status: "published", version: "v12", scope: "new_only" }), "Published v12. New businesses get v12 prices now. Current businesses keep their price for 12 months, with 30 days' notice before it changes.");
+  assert.equal(publishText({ status: "published", version: "v12", scope: "move_all", notices: 41 }), "Published v12. 41 businesses get a price change notice. Nothing is sent yet.");
+  assert.equal(publishText({ status: "scheduled", version: "v12", scheduled_for: "2027-01-01T05:00:00Z" }), "Scheduled v12 for Jan 1, 2027.");
+  assert.equal(publishText({}), "");
+});
+
+test("history: newest first with who and when, current marked, earlier published versions can be restored", () => {
+  const rows = historyRows({ versions: [
+    { version: "v12", status: "draft", is_current: false, created_at: "2026-12-02T15:00:00Z", created_by: { email: "owner@example.com" } },
+    { version: "v11", status: "published", is_current: true, published_at: "2026-12-02T12:00:00Z", published_by: { email: "owner@example.com" }, scope: "new_only" },
+    { version: "v10", status: "superseded", is_current: false, published_at: "2026-11-01T12:00:00Z", published_by: null, scope: "move_all" },
+  ] });
+  assert.deepEqual(rows.map((r) => [r.version, r.state, r.restore]), [["v12", "Draft", false], ["v11", "Current", false], ["v10", "Earlier", true]]);
+  assert.equal(rows[1].line, "Published Dec 2, 2026 by owner@example.com. New businesses only.");
+  assert.equal(rows[2].line, "Published Nov 1, 2026. Everyone moved.");
+});
+
+test("refusals in words, a lost answer never claims either way", () => {
+  assert.equal(draftRefusal({ status: 403, message: "OWNER_ONLY" }), "Only a Zella Voice owner can change the price list. Nothing was changed.");
+  assert.equal(draftRefusal({ status: 403, message: "Not allowed" }), "Your role can't change the price list. Nothing was changed.");
+  assert.equal(draftRefusal({ status: 400, message: "CONFIRM_MISMATCH" }), "The version typed doesn't match. Nothing was changed.");
+  assert.equal(draftRefusal({ status: 409, message: "DRAFT_EXISTS" }), "A draft already exists. Reload to continue it. Nothing was changed.");
+  assert.equal(draftRefusal({ status: 503, message: "NOT_INSTALLED" }), "Price list versions aren't on this server yet. Nothing was changed.");
+  assert.match(draftRefusal(new TypeError("Failed to fetch")), /may or may not have been saved/);
+});
+
+test("the editor uses the pricing versions actions and is owner only", () => {
+  const s = src("admin/PriceDraft.jsx");
+  for (const a of ["pricing_history", "pricing_draft_create", "pricing_draft_save", "pricing_review", "pricing_publish", "pricing_restore", "pricing_draft_discard"]) {
+    assert.match(s, new RegExp(`callOwnerFunction\\("${a}"`), a);
+  }
+});

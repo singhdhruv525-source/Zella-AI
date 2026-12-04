@@ -5,7 +5,7 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
-import { OFF_WORD, ON_WORD, SAFETY_PERMISSIONS, safetyHandlers, SAFETY_REFUSALS } from "./safety.ts";
+import { APPROVER_ACTIONS, approverMayAct, OFF_WORD, ON_WORD, SAFETY_PERMISSIONS, safetyHandlers, SAFETY_REFUSALS } from "./safety.ts";
 import { FRESH_CODE_ACTIONS } from "./mfa_gate.ts";
 import { PERMISSION_CATALOG } from "./settings.ts";
 
@@ -116,4 +116,70 @@ Deno.test("database refusals become words with their status, matched on the code
 
 Deno.test("no message names a provider or a model", () => {
   for (const [, [words]] of Object.entries(SAFETY_REFUSALS)) assertEquals(/claude|gpt|gemini|openai|anthropic/i.test(words), false, words);
+});
+
+Deno.test("the owner's partner and asking to stop (sql/zella_platform_approvers.sql)", async () => {
+  // naming the partner: the owner only (the database checks), a fresh code, the signed in admin as the actor
+  assertEquals(SAFETY_PERMISSIONS.platform_partner_set, "admins.manage");
+  assertEquals(FRESH_CODE_ACTIONS.includes("platform_partner_set"), true);
+  let d = db();
+  await run(d, "platform_partner_set", { userId: ID, reason: "Business partner", p_actor: "someone-else" });
+  assertEquals(d.calls, [["zella_platform_partner_set", { p_actor: "signed-in-admin", p_user: ID, p_reason: "Business partner" }]]);
+  d = db();
+  await run(d, "platform_partner_set", { userId: null, reason: "No partner for now" });
+  assertEquals(d.calls[0][1].p_user, null);
+  await assertRejects(() => run(db(), "platform_partner_set", { userId: ID, reason: "x" }), InputError, "reason");
+  // asking to stop: any admin who can see switches may ask; the database decides who may (configure, on call)
+  d = db(() => ({ data: { id: ID, status: "open" } }));
+  await run(d, "live_switch_ask_stop", { key: "sms_live", reason: "Wrong texts going out" });
+  assertEquals(d.calls, [["zella_live_switch_ask_stop", { p_actor: "signed-in-admin", p_key: "sms_live", p_business: null, p_reason: "Wrong texts going out" }]]);
+  d = db();
+  await run(d, "live_switch_ask_stop", { businessId: BIZ, reason: "Wrong bookings" });
+  assertEquals(d.calls[0][1], { p_actor: "signed-in-admin", p_key: "full_service", p_business: BIZ, p_reason: "Wrong bookings" });
+  await assertRejects(() => run(db(), "live_switch_ask_stop", { key: "sms_live" }), InputError, "reason");
+  d = db(() => ({ data: "dismissed" }));
+  assertEquals(await run(d, "live_switch_stop_dismiss", { id: ID, reason: "Checked, fine" }), { status: "dismissed" });
+  // the database's refusals become words, with their status
+  for (const [code, status] of [["APPROVER_REQUIRED", 403], ["PARTNER_NOT_SET", 409], ["ALREADY_APPROVED", 409], ["PARTNER_IS_OWNER", 400], ["ALREADY_OFF", 409]] as const) {
+    const e = await assertRejects(() => run(db(() => ({ error: `${code}: refused` })), "live_switch_off", { key: "sms_live", confirm: "OFF", reason: "Wrong texts" }), InputError);
+    // the status the test expects, not the map's own: a changed status in SAFETY_REFUSALS fails here
+    assertEquals((e as InputError).status, status, code);
+    assertEquals(e.message, SAFETY_REFUSALS[code][0]);
+  }
+  // half approved: the database's answer passes through as it is
+  d = db(() => ({ data: { id: ID, status: "waiting", waiting_for: "partner" } }));
+  assertEquals(await run(d, "live_switch_decide", { id: ID, approve: true, confirm: "ON" }), { id: ID, status: "waiting", waiting_for: "partner" });
+});
+
+Deno.test("the approvers read admits exactly whom the database admits: security.view, or the owner or the partner", async () => {
+  // a security admin with security.view but not businesses.view gets through the role check
+  assertEquals(SAFETY_PERMISSIONS.platform_approvers, "security.view");
+  // the owner or the partner without that permission: the dispatcher asks the database, which decides
+  const d = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
+  assertEquals(await approverMayAct(d.admin, "platform_approvers", "signed-in-admin"), true);
+  assertEquals(d.calls, [["zella_platform_is_approver", { p_user: "signed-in-admin" }]]);
+  // anyone else is refused, and so is everyone when the database can't answer (fails closed)
+  assertEquals(await approverMayAct(db(() => ({ data: false })).admin, "platform_approvers", "x"), false);
+  assertEquals(await approverMayAct(db(() => ({ error: "Could not find the function" })).admin, "platform_approvers", "x"), false);
+  // only for the actions listed: no other action is opened to approvers this way
+  const other = db(() => ({ data: true }));
+  assertEquals(await approverMayAct(other.admin, "live_switch_off", "x"), false);
+  assertEquals(other.calls.length, 0);
+  // owner decision (4 Dec 2026): the owner and the partner decide live switches and access requests whatever their
+  // role, as the database admits them (zella_live_switch_decide, zella_access_decide)
+  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide"]);
+  for (const a of ["live_switch_decide", "access_request_decide"]) {
+    const d2 = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
+    assertEquals(await approverMayAct(d2.admin, a, "partner-without-the-permission"), true);
+    assertEquals(await approverMayAct(db(() => ({ data: false })).admin, a, "someone-else"), false);
+  }
+  // the access request list admits the owner and the partner too, as zella_access_requests does
+  assertEquals(SAFETY_PERMISSIONS.access_requests_list, "security.view");
+  const list = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
+  assertEquals(await approverMayAct(list.admin, "access_requests_list", "signed-in-admin"), true);
+});
+
+Deno.test("an ask to stop sent while the database change is being undone says so in words", async () => {
+  const e = await assertRejects(() => run(db(() => ({ error: "NOT_INSTALLED: gone" })), "live_switch_ask_stop", { key: "sms_live", reason: "Wrong texts" }), InputError);
+  assertEquals([e.message, (e as InputError).status], SAFETY_REFUSALS.NOT_INSTALLED);
 });

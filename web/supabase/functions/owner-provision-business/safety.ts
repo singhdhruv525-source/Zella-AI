@@ -1,6 +1,9 @@
-// Admin safety actions (owner decisions C2, R1, R2, D2 and E4, 2 Dec 2026): requests for a second person (the owner
-// role and the permission matrix), live switches and per business "message only", and AI model changes behind a
-// recorded passing evaluation. sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql, sql/zella_ai_model_gate.sql.
+// Admin safety actions (owner decisions C2, D2 and E4, 2 Dec 2026, and AA1, AA2, AA12 and AA13): requests for a second
+// person (the owner role and the permission matrix), live switches and per business "message only", the owner's
+// partner, and AI model changes behind a recorded passing evaluation. sql/zella_admin_access_safety.sql,
+// sql/zella_live_switches.sql, sql/zella_platform_approvers.sql, sql/zella_ai_model_gate.sql.
+// Only the owner and the partner approve (zella_platform_is_approver): switching on needs both of them, switching off
+// is either of them, and other admins ask to stop.
 //
 // Every action runs after index.ts has checked the caller's sign in, two step sign in, platform role and the permission
 // in SAFETY_PERMISSIONS. Each one asks a single database function, passing the signed in admin as the actor; the
@@ -25,12 +28,30 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
   live_switch_request: "businesses.view",
   live_switch_decide: "businesses.view",
   live_switch_cancel: "businesses.view",
+  live_switch_ask_stop: "businesses.view",
+  live_switch_stop_dismiss: "businesses.view",
+  platform_approvers: "security.view",
+  platform_partner_set: "admins.manage",
   ai_models: "businesses.view",
   ai_model_request: "ai.configure",
   ai_model_decide: "businesses.view",
   ai_model_cancel: "businesses.view",
   ai_model_choice_add: "ai.configure",
 };
+
+// Actions whose database function also admits the owner and the partner, whatever their role's permissions: the
+// approvers read and the access request list (security.view, or an approver), and deciding a live switch or an access
+// request (owner decision, 4 Dec 2026: the owner and the partner approve whatever their role; zella_live_switch_decide
+// and zella_access_decide check that the actor is the owner or the partner). For these, when the role lacks the
+// permission, index.ts asks the database whether the signed in admin is the owner or the partner, so the two checks
+// admit the same people.
+export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide"];
+
+export async function approverMayAct(admin: SupabaseClient, action: string, userId: string): Promise<boolean> {
+  if (!APPROVER_ACTIONS.includes(action)) return false;
+  const { data, error } = await admin.rpc("zella_platform_is_approver", { p_user: userId });
+  return !error && data === true;   // fails closed, also before sql/zella_platform_approvers.sql is applied
+}
 
 // What the admin types to confirm. The database checks it too.
 export const OFF_WORD = "OFF";
@@ -40,12 +61,18 @@ export const AI_MODEL_KEYS = ["voice_llm_provider", "voice_llm_model", "call_int
 export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
   OWNER_REQUIRED: ["Only a Zella Voice owner can do this.", 403],
-  APPROVER_REQUIRED: ["Only a Zella Voice owner or an approving admin can decide this.", 403],
+  APPROVER_REQUIRED: ["Only the Zella Voice owner or the owner's partner can do this. You can ask them.", 403],
+  ALREADY_APPROVED: ["You've already approved this. It waits for the other person.", 409],
+  PARTNER_NOT_SET: ["Switching on needs the owner and the partner, and no partner is named yet. Nothing was changed.", 409],
+  PARTNER_IS_OWNER: ["The partner has to be a different person from the owner's accounts, and can't be made an owner. Clear or change the partner first. Nothing was changed.", 400],
+  PARTNER_FUNCTION_REQUIRED: ["Approving admins are replaced by the owner's partner. Name the partner instead.", 409],
+  OWN_ACCESS: ["You can't do this for your own account.", 403],
+  ALREADY_OFF: ["This is already off.", 409],
   OWN_REQUEST: ["Someone else has to decide this. Nobody approves their own request, or one about themselves.", 403],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   DECISION_REQUIRED: ["Choose approve or reject.", 400],
   CONFIRM_MISMATCH: ["What you typed doesn't match the word the dialog asks for.", 400],
-  SECOND_PERSON_REQUIRED: ["This needs a second person. Ask for it, and an owner or an approving admin approves it.", 409],
+  SECOND_PERSON_REQUIRED: ["This needs a second person. Ask for it, and the owner or the partner approves it.", 409],
   REQUEST_OPEN: ["There is already a request waiting for this. Decide or cancel that one first.", 409],
   NOT_REQUESTED: ["This request was already decided, cancelled or expired.", 409],
   ALREADY_OWNER: ["This person is already a Zella Voice owner.", 409],
@@ -62,6 +89,7 @@ export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   ALREADY_LISTED: ["That value is already on the list.", 409],
   NOT_IN_ALLOWED_LIST: ["Choose a value from the allowed list.", 400],
   NEEDS_PASSING_EVAL: ["Needs a passing evaluation. There is no recorded passing evaluation run for this value, so nothing was changed.", 409],
+  NOT_INSTALLED: ["This isn't installed on the database right now, so nothing was changed.", 503],
   NOT_FOUND: ["Not found.", 404],
 };
 
@@ -153,6 +181,19 @@ export function safetyHandlers(admin: SupabaseClient, fields: Json, kit: Platfor
       return rpc("zella_live_switch_decide", { p_actor: userId, p_id: id, p_approve: approve, p_confirm: approve ? confirm : null, p_reason: r });
     },
     live_switch_cancel: async () => ({ status: await rpc("zella_live_switch_cancel", { p_actor: userId, p_id: requireId(fields.id, "request") }) }),
+    live_switch_ask_stop: () => {
+      const t = target();
+      return rpc("zella_live_switch_ask_stop", { p_actor: userId, p_key: t.key, p_business: t.business, p_reason: reason() });
+    },
+    live_switch_stop_dismiss: async () => ({
+      status: await rpc("zella_live_switch_stop_dismiss", { p_actor: userId, p_id: requireId(fields.id, "ask"), p_reason: reason() }),
+    }),
+
+    platform_approvers: () => rpc("zella_platform_approvers", { p_actor: userId }),
+    // null clears the partner; the database checks the caller is the owner
+    platform_partner_set: () => rpc("zella_platform_partner_set", {
+      p_actor: userId, p_user: fields.userId === null ? null : requireId(fields.userId, "admin"), p_reason: reason(),
+    }),
 
     ai_models: () => rpc("zella_ai_model_overview", { p_actor: userId }),
     ai_model_request: async () => {

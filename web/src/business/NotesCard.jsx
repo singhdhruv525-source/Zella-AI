@@ -5,8 +5,8 @@
 import { useState } from "react";
 import { rpc, useLoad } from "../admin/adminOps";
 import { formatDateTime } from "../ownerFormat";
-import ActionDialog from "./ActionDialog";
 import { Card, Empty } from "./shared";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
 const MAX = 2000;
 const notSetUp = (e) => /needs the latest Zella Voice update/i.test(String(e ?? ""));
@@ -80,7 +80,7 @@ export default function NotesCard({ businessId }) {
           </>
         )}
       {removing && (
-        <ActionDialog title="Remove this note?" body="It disappears from this page for everyone. The audit log keeps who removed it and why."
+        <ActionConfirm title="Remove this note?" body="It disappears from this page for everyone. The audit log keeps who removed it and why."
           button="Remove note" danger reason={{ min: 3, max: 300 }}
           onRun={(reason) => rpc("zella_admin_business_note_remove", { p_note_id: removing.id, p_reason: reason })}
           onDone={() => { setRemoving(null); list.reload(); }}

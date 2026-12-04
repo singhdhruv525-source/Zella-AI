@@ -1,5 +1,6 @@
-// The business page's side rail (owner approved the redesign mock-up, 1 Dec 2026): sections grouped as Run it, Set up,
-// Money and support, each with what's missing beside its name, worked out from what business_detail already sent.
+// The business page's sections (owner approved the redesign mock-up, 1 Dec 2026; moved from a side rail to top tabs by
+// owner decision MA6): grouped as Run it, Set up, Money and support, each with what's missing beside its name, worked out
+// from what business_detail already sent.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,7 +24,8 @@ test("groupedTabs keeps only the sections this admin may open, and drops empty g
 
 test("sectionHints: what's missing, only from what the server sent", () => {
   const empty = { members: [], invitation: null, numbers: { available: true, rows: [] }, plan: { available: true, plan: null }, receptionist: { status: "disabled" } };
-  assert.deepEqual(sectionHints(empty), { people: "No owner", phone: "No number", billing: "No plan", receptionist: "Off" });
+  // Billing's badge no longer comes from here: it is the Billing tab's own standing (billingHint, below; UX-1)
+  assert.deepEqual(sectionHints(empty), { people: "No owner", phone: "No number", receptionist: "Off" });
   const ok = { members: [{ role: "owner", status: "active", email: "o@x.test" }], numbers: { available: true, rows: [{ e164: "+15555550100" }] }, plan: { available: true, plan: { tier: "pro" } }, receptionist: { status: "active" } };
   assert.deepEqual(sectionHints(ok), {});
   // a read that wasn't sent or failed gives no hint, never a guess
@@ -37,21 +39,25 @@ test("vertical sections: up and down move too", () => {
   assert.equal(tabKeyTarget("ArrowUp", 0, 8), 7);
 });
 
-test("sections running across (under 900 px) leave up and down to scroll the page (WAI-ARIA tabs)", () => {
+test("sections running across (the top tabs, at every width) leave up and down to scroll the page (WAI-ARIA tabs)", () => {
   assert.equal(tabKeyTarget("ArrowDown", 2, 8, "horizontal"), null);
   assert.equal(tabKeyTarget("ArrowUp", 2, 8, "horizontal"), null);
   assert.equal(tabKeyTarget("ArrowRight", 2, 8, "horizontal"), 3);
   assert.equal(tabKeyTarget("ArrowLeft", 0, 8, "horizontal"), 7);
   assert.equal(tabKeyTarget("ArrowDown", 2, 8, "vertical"), 3);
-  assert.match(src("BusinessDetails.jsx"), /tabKeyTarget\(event\.key, i, flat\.length, wide \? "vertical" : "horizontal"\)/);
+  // the page's tabs are the shell's, which always run across and use tabKeyTarget (ui/topTabsLogic.js)
+  assert.match(src("BusinessDetails.jsx"), /<TopTabs/);
+  assert.match(src("ui/topTabsLogic.js"), /tabKeyTarget\(key, index, count, "horizontal"\)/);
+  assert.match(src("ui/TopTabs.jsx"), /aria-orientation="horizontal"/);
 });
 
-test("the page: a side rail with the grouped sections, a slim header, the full summary only on Overview", () => {
+test("the page: a header band and one row of the grouped sections, a slim header, the full summary only on Overview", () => {
   const d = src("BusinessDetails.jsx");
-  assert.match(d, /className="sp-bpage"/);
-  assert.match(d, /<aside className="sp-brail"/);
+  // the side rail moved to the top (owner decision MA6): the business in its industry's colors, then the grouped tabs
+  assert.doesNotMatch(d, /sp-brail/);
+  assert.match(d, /<TopTabs\s+tint="ind"/);
+  assert.match(d, /label: "Business sections", idPrefix: "bd"/);
   assert.match(d, /groupedTabs\(tabs\)/);
-  assert.match(d, /aria-orientation=\{wide \? "vertical" : "horizontal"\}/);
   assert.match(d, /sectionHints\(data\)/);
   assert.match(d, /<h2 className="sp-bpage-title"/);
   assert.match(d, /\{shown === "overview" && \(/);
@@ -63,7 +69,7 @@ test("the page: a side rail with the grouped sections, a slim header, the full s
 test("one honest status on the page and in the preview; coral only when Zella Voice answers", () => {
   const d = src("BusinessDetails.jsx"), pv = src("admin/spaces/BusinessPreview.jsx");
   for (const s of [d, pv]) assert.match(s, /statusOf\(checks, (r|data\.receptionist)\?\.status\)/);
-  assert.match(d, /status\?\.tone === "live" \? <LiveLight live label=\{status\.label\} \/>/);
+  assert.match(d, /status\?\.tone === "live" \? <LiveLight (key="status" )?live label=\{status\.label\} \/>/);
 });
 
 test("one primary button per screen: setup in the rail is secondary; the next step card is the primary", () => {
@@ -78,11 +84,16 @@ test("go live checks not done yet are grey 'to do', red stays for failures", () 
 
 test("selected chips and tabs: the soft tint with a hairline, never a midnight fill (DESIGN_SYSTEM.md, Tabs)", () => {
   const css = src("admin/spaces/spaces.css");
-  for (const sel of [".sp-stage.is-on", ".sp-ind-chip.is-on", ".sp-brail-tab.is-on"]) {
+  for (const sel of [".sp-stage.is-on", ".sp-ind-chip.is-on"]) {
     const rule = css.match(new RegExp(sel.replace(/\./g, "\\.") + " \\{([^}]*)\\}"))?.[1] ?? "";
     assert.match(rule, /background: var\(--zella-primary-soft\)/, sel);
     assert.doesNotMatch(rule, /background: var\(--zella-primary\)/, sel);
   }
+  // the section tabs are the shell's pills now (ui/topTabs.css)
+  const tab = src("ui/topTabs.css").match(/\.zt-tab\[aria-selected="true"\] \.zt-pill,[^{]*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(tab, /background: var\(--zella-primary-soft\)/);
+  assert.match(tab, /var\(--zella-primary-border\)/, "the hairline");
+  assert.doesNotMatch(tab, /background: var\(--zella-primary\)/);
 });
 
 test("no admin text under 12 px in the spaces styles, no middle dots in labels", () => {
@@ -98,19 +109,46 @@ test("an AI receptionist that doesn't exist is 'Not set up', not 'Off'", () => {
   assert.equal(sectionHints({ receptionist: { status: "paused" } }).receptionist, "Off");
 });
 
-test("the status pills sit on the surface, not the industry tint (Glass contrast), and the rail scrolls within the window", () => {
+test("the status pills sit on the surface, not the industry tint (Glass contrast), and the header stays in view", () => {
   const d = src("BusinessDetails.jsx");
-  const card = d.slice(d.indexOf('<div className="sp-brail-id">'), d.indexOf('<div className="sp-brail-actions">'));
-  assert.ok(d.indexOf('className="op-header-pills sp-brail-status"') > d.indexOf('<div className="sp-brail-id">'));
-  assert.doesNotMatch(card.split('className="op-header-pills')[0], /<Pill /, "no pill inside the tinted card");
-  const css = src("admin/spaces/spaces.css");
-  assert.match(css, /\.sp-brail \{ position: sticky; top: 12px; max-height: calc\(100vh - 24px\); overflow-y: auto; \}/);
-  assert.match(css, /\.sp-brail-tab\.is-on em \{ color: var\(--text-primary\); \}/);
+  // the statuses are the band's chips, and the shell puts each chip on the surface, never straight on the tint
+  assert.match(d, /chips=\{\[\s*status\?\.tone === "live"/);
+  const shell = src("ui/TopTabs.jsx"), css = src("ui/topTabs.css");
+  assert.match(shell, /<span key=\{i\} className="zt-chip">\{c\}<\/span>/);
+  assert.match(css, /\.zt-chip \{[^}]*background: var\(--zella-card\);[^}]*color: var\(--zella-text\);/);
+  // the header and the tabs pin to the top while the page scrolls (in place of the rail that stayed in view)
+  assert.match(css, /\.zt \{[^}]*position: sticky; top: var\(--zt-top, 0px\);/);
+  assert.match(css, /\.zt-badge \{[^}]*color: var\(--zella-warning\)/, "a hint is a warning chip beside its tab");
 });
 
-test("docs/PRODUCT.md describes the page as built: the grouped rail, its hints, and what only Overview shows", () => {
+test("docs/PRODUCT.md describes the page as built: the grouped top tabs, their hints, and what only Overview shows", () => {
   const doc = readFileSync(new URL("../../docs/PRODUCT.md", import.meta.url), "utf8");
   const page = doc.slice(doc.indexOf("### 9.1 One business's page"), doc.indexOf("- **Header:**", doc.indexOf("### 9.1 One business's page")));
   for (const g of ["Run it", "Set up", "Money and support"]) assert.ok(page.includes(`**${g}**`), g);
-  for (const words of ["No owner", "No number", "No plan", "next step card", "vital tiles", "Up and Down"]) assert.ok(page.includes(words), words);
+  for (const words of ["No owner", "No number", "Payment failed", "next step card", "vital tiles", "Up and Down"]) assert.ok(page.includes(words), words);
+});
+
+// Coordinator note (UX-1): the Billing tab's badge comes from the same read the Billing tab shows
+// (zella_admin_business_billing), in its own words, never from a second guess such as business_detail's plan.
+test("the Billing badge is the Billing tab's own standing, only when something is wrong", async () => {
+  const { billingHint } = await import("../src/business/sections.js");
+  const at = (word) => ({ standing: { word } });
+  assert.deepEqual(billingHint(at("payment_failed")), { text: "Payment failed", tone: "danger" });
+  assert.deepEqual(billingHint(at("read_only")), { text: "Read only", tone: "danger" });
+  assert.deepEqual(billingHint(at("paused")), { text: "Paused", tone: "danger" });
+  assert.deepEqual(billingHint(at("suspended")), { text: "Suspended", tone: "danger" });
+  for (const w of ["paid_up", "canceled", "no_subscription", "waiting_for_first_payment", "something_new"]) assert.equal(billingHint(at(w)), null, w);
+  // loading, failed or not on this server: no badge, never a guess
+  assert.equal(billingHint(null), null);
+  assert.equal(billingHint(undefined), null);
+  assert.equal(billingHint({}), null);
+  // a read that failed says so on the tab, never the quiet of "nothing wrong" (UX-1)
+  assert.deepEqual(billingHint(null, { error: "Couldn't reach the server." }), { text: "Not available", tone: "quiet" });
+  assert.deepEqual(billingHint(at("payment_failed"), { error: "" }), { text: "Payment failed", tone: "danger" });
+  // the old separate guess is gone from business_detail's hints
+  assert.equal(sectionHints({ plan: { available: true, plan: null } }).billing, undefined);
+  const d = src("BusinessDetails.jsx");
+  assert.match(d, /rpc\("zella_admin_business_billing", \{ p_business_id: businessId, p_limit: 20, p_offset: 0 \}\)/);
+  assert.match(d, /billingHint\(billRead\.data \?\? \(billRead\.loading \? lastBill : null\), billRead\)/);
+  assert.match(src("business/sections.js"), /import \{ standingView \} from "\.\/billingTab\.js";/);
 });
