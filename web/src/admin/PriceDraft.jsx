@@ -9,7 +9,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { addLeaveGuard } from "../router";
 import { AreaTop } from "./PlansHome";
-import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftErrors, draftPayload, draftRefusal, draftSaveQueue, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
+import { DRAFT_FIELDS, applyReview, draftBase, draftDiff, draftDirty, draftErrors, draftPayload, draftRefusal, draftSaveQueue, historyRows, keepStored, publishBody, publishText, reviewRows } from "./priceDraft.js";
 
 const tierOf = (code) => code.replace(/^plan_/, "");
 const nextVersion = (v) => { const m = /^v(\d+)$/.exec(String(v ?? "")); return m ? `v${Number(m[1]) + 1}` : ""; };
@@ -70,7 +70,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   const changes = draftDiff(base, draft);
   const bad = draftErrors(draft, stored);
   const dirty = useRef(false);
-  useEffect(() => { dirty.current = changes.length > 0 && step !== "done"; });
+  useEffect(() => { dirty.current = draftDirty({ base, stored, draft, step, saving: saves.pending() }); });
   useEffect(() => addLeaveGuard(() => dirty.current), []);
 
   const save = useCallback(async (next) => {
@@ -117,7 +117,14 @@ export default function PriceDraft({ catalog, counts, onClose }) {
     setBusy(true); setError("");
     try {
       const a = await callOwnerFunction("pricing_publish", body);
-      setDone(publishText(a) || "Published.");
+      // success only on a status the server confirmed (published or scheduled); anything else stays in review
+      const text = publishText(a);
+      if (!text) {
+        setError("We couldn't confirm the publication. It may or may not have been published. Check the version history before trying again.");
+        callOwnerFunction("pricing_history").then(setHistory).catch(() => {});
+        return;
+      }
+      setDone(text);
       setStep("done");
       callOwnerFunction("pricing_history").then(setHistory).catch(() => {});
     } catch (e) {
@@ -178,7 +185,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
         <HistoryFold history={history} canRestore={false} onRestored={(t) => onClose(t)} />
         <div className="po-savebar">
           <span className={`po-msg${status.bad || error ? " is-bad" : ""}`} role="status">{error || `${changes.length} ${changes.length === 1 ? "change" : "changes"} in the draft. ${status.text}`}</span>
-          <button type="button" className="owner-primary-button" onClick={toReview} disabled={busy}>{busy ? "Working…" : "Review changes"}</button>
+          <button type="button" className="owner-primary-button" onClick={toReview} disabled={busy || opening}>{busy ? "Working…" : "Review changes"}</button>
         </div>
       </div>
     );

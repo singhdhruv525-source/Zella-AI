@@ -92,7 +92,11 @@ export function quoteView(q, names = {}) {
   if (d && mo.discount_minor > 0) lines.push([`Discount on the plan fee, ${bpText(d.percent_bp)}`, `-${m(mo.discount_minor)}`]);
   for (const a of q?.monthly_addons ?? []) lines.push([`${a.name}${a.quantity > 1 ? ` x ${a.quantity}` : ""}`, isAmount(a.amount) ? m(a.amount.amount_minor) : "Not priced"]);
   lines.push(["Before the discount", m(mo.before_discount_minor)], ["After the discount", m(mo.after_discount_minor)]);
-  const first = [["First month's fees", m(mo.after_discount_minor)], ["Setup fee, once, never discounted", m(fm.setup_fee_minor)]];
+  // the first month's plan fee (a yearly plan's whole year), add ons and the discount on the plan fee; the setup fee and
+  // one-off packs stay on their own lines
+  const firstFees = [fm.plan_fee_minor, fm.addons_minor, fm.discount_minor].every(Number.isSafeInteger)
+    ? fm.plan_fee_minor + fm.addons_minor - fm.discount_minor : mo.after_discount_minor;
+  const first = [["First month's fees", m(firstFees)], ["Setup fee, once, never discounted", m(fm.setup_fee_minor)]];
   for (const p of q?.one_off_packs ?? []) first.push([`${p.name}${p.quantity > 1 ? ` x ${p.quantity}` : ""}, once`, isAmount(p.amount) ? m(p.amount.amount_minor) : "Not priced"]);
   return {
     monthly: complete ? m(mo.after_discount_minor) : "Not final", first: complete ? m(fm.after_discount_minor) : "Not final",
@@ -143,6 +147,25 @@ export function noticeLines(q, names = {}) {
     }
   });
 }
+
+// A quote the screens can show: the plan, the add on list and both totals. Anything less is unavailable (null), never
+// an empty list or a zero (UX-1); a valid quote with monthly_addons: [] is the real "no add ons yet".
+export function readQuote(q) {
+  const t = q?.totals;
+  const obj = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
+  if (!obj(q) || !obj(q.plan) || !Array.isArray(q.monthly_addons) || !obj(t) || !obj(t.monthly) || !obj(t.first_month)) return null;
+  return q;
+}
+
+// A save is reported only on a recognized result that carries a valid saved quote; null otherwise, so the screen keeps
+// the draft and its idempotency key and says the save wasn't confirmed (UX-2, NN-11).
+export function saveReceipt(a) {
+  if (!["saved", "duplicate", "unchanged"].includes(a?.result)) return null;
+  const quote = readQuote(a.quote);
+  return quote ? { text: saveText(a), quote } : null;
+}
+
+export const SAVE_UNCONFIRMED = "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
 
 export function saveText(a) {
   return a?.result === "unchanged" ? "No changes to save." : ["saved", "duplicate"].includes(a?.result) ? "Add ons saved." : "";

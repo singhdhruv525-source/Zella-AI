@@ -10,7 +10,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { readPriceList } from "./priceList.js";
-import { addonRefusal, cardChanges, changeLines, numbersNeeded, quoteView, stepLimit, withNumbers } from "../wizard/addonsRules.js";
+import { SAVE_UNCONFIRMED, addonRefusal, cardChanges, changeLines, numbersNeeded, quoteView, readQuote, saveReceipt, stepLimit, withNumbers } from "../wizard/addonsRules.js";
 import NumberPicker from "../wizard/NumberPicker";
 import { Stepper } from "../wizard/AddonsStep";
 
@@ -31,7 +31,10 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
   const load = useCallback(async () => {
     try {
       const [q, c] = await Promise.all([callOwnerFunction("business_addons_quote", { businessId }), callOwnerFunction("pricing_catalog").catch(() => null)]);
-      setQuote(q?.available === false ? null : q);
+      if (q?.available === false) { setQuote(null); return; }
+      // an incomplete answer is an error, never "no add ons yet"
+      if (!readQuote(q)) { setQuote(false); setError("The add ons answer was incomplete, so they can't be shown."); return; }
+      setQuote(q);
       setCatalog(c && c.available !== false ? readPriceList(c) : null);
       setError("");
     } catch (e) {
@@ -57,8 +60,11 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
     setBusy(true); setSaid({ lines: [], bad: "" });
     try {
       const a = await callOwnerFunction("business_addons_set", { businessId, changes: body, reason: reason.trim(), idempotencyKey: key.current.key });
-      setSaid({ lines: a?.result === "unchanged" ? ["No changes to save."] : changeLines(a, names), bad: "" });
-      if (a?.quote) setQuote(a.quote);
+      // only a recognized answer with a valid saved quote clears the draft; otherwise the draft and its key stay
+      const got = saveReceipt(a);
+      if (!got) { setSaid({ lines: [], bad: SAVE_UNCONFIRMED }); return; }
+      setSaid({ lines: a.result === "unchanged" ? ["No changes to save."] : changeLines(a, names), bad: "" });
+      setQuote(got.quote);
       setWant({}); setKeep([]); setReason(""); setNumbers([]); key.current = null;
     } catch (e) {
       setSaid({ lines: [], bad: addonRefusal(e, names) });

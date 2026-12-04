@@ -9,9 +9,17 @@ import { moneyText } from "../lib/money.js";
 import { bpText, percentToBp } from "./planDiscount.js";
 
 const count = (n) => Number(n || 0).toLocaleString("en-US");
-const date = (iso, year = true) => {
+// an offer's dates are calendar dates in the offer's own time zone (its start and end are set there), not the viewer's;
+// an unknown zone falls back to the viewer's clock rather than failing
+const date = (iso, year = true, timeZone = undefined) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
+  if (Number.isNaN(d.getTime())) return "";
+  const opts = { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) };
+  try {
+    return d.toLocaleDateString("en-US", timeZone ? { ...opts, timeZone } : opts);
+  } catch {
+    return d.toLocaleDateString("en-US", opts);
+  }
 };
 
 // the one honest line while payments are off (NN-11): a claim is a record, never money off a charge
@@ -23,11 +31,12 @@ export const paymentsOffersLine = (state) => (state === "on" ? PAYMENTS_ON_OFFER
 export const chargesNote = (state) => (state === "on" ? "Offers don't reach charges yet" : state === "off" ? "Payments are off" : "Payments status unavailable");
 
 // An offer read by id (zella_offer_detail) in the shape of a listed one, with claims counted as zella_offers_list
-// counts them (pending and confirmed); null when the answer has no offer.
+// counts them (pending and confirmed); null when the answer has no offer. Claims are null (unavailable, never 0) when
+// the answer has no claims list (UX-1).
 export function offerFromDetail(d) {
   const o = d?.offer;
   if (!o || typeof o !== "object" || !o.id) return null;
-  const claims = Array.isArray(d.redemptions) ? d.redemptions.filter((r) => r?.status === "pending" || r?.status === "confirmed").length : 0;
+  const claims = Array.isArray(d.redemptions) ? d.redemptions.filter((r) => r?.status === "pending" || r?.status === "confirmed").length : null;
   return { ...o, claims, problems: Array.isArray(o.problems) ? o.problems : [] };
 }
 
@@ -59,16 +68,18 @@ export function offerValue(o) {
 export function whenText(o, now = new Date()) {
   const s = o?.status;
   if (s === "paused") return "Paused";
-  if (s === "expired" || s === "archived") return o.ends_at ? `Ended ${date(o.ends_at)}` : "Ended";
+  const tz = o?.timezone || undefined;
+  if (s === "expired" || s === "archived") return o.ends_at ? `Ended ${date(o.ends_at, true, tz)}` : "Ended";
   if (s === "active") {
     if (!o.ends_at) return "No end date";
     const days = Math.ceil((new Date(o.ends_at).getTime() - now.getTime()) / 86400000);
-    return `Ends ${date(o.ends_at, false)}${days >= 0 ? `, in ${days} ${days === 1 ? "day" : "days"}` : ""}`;
+    return `Ends ${date(o.ends_at, false, tz)}${days >= 0 ? `, in ${days} ${days === 1 ? "day" : "days"}` : ""}`;
   }
-  return o?.starts_at ? `Starts ${date(o.starts_at)}` : "No dates yet";
+  return o?.starts_at ? `Starts ${date(o.starts_at, true, tz)}` : "No dates yet";
 }
 
 export function claimsBar(o) {
+  if (o?.claims === null) return { text: "Claims count unavailable", percent: 0 };
   const n = Number(o?.claims) || 0;
   const max = Number(o?.max_redemptions);
   if (!Number.isSafeInteger(max) || max <= 0) return { text: `${count(n)} claimed, no total limit`, percent: 0 };

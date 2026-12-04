@@ -241,15 +241,19 @@ export default function OffersPage({ onOpenBusiness }) {
   const listed = openId ? (rows?.find((r) => r.id === openId) ?? null) : null;
   const [byId, setById] = useState(null);   // { id, attempt, row, error }: the answer to the latest read by id
   const [byIdTry, setByIdTry] = useState(0);
+  // counts up after a change to the open offer: it is read again, the last answer staying on screen meanwhile
+  const [byIdTick, setByIdTick] = useState(0);
   const isListed = Boolean(listed);
   useEffect(() => {
     // zella_offer_detail reads by id on its own, so a failed or loading list doesn't stop it
     if (!openId || isListed) return undefined;
     let live = true;
-    const done = (row, err) => live && setById({ id: openId, attempt: byIdTry, row, error: row ? "" : err });
+    const done = (row, err) => live && setById((was) => (
+      // a refresh that failed keeps the offer it had (the error shows only when there is nothing to show)
+      !row && was?.id === openId && was.attempt === byIdTry && was.row ? was : { id: openId, attempt: byIdTry, row, error: row ? "" : err }));
     rpc("zella_offer_detail", { p_id: openId }).then((d) => done(offerFromDetail(d), "This offer didn't load.")).catch((err) => done(null, friendly(err)));
     return () => { live = false; };
-  }, [openId, isListed, byIdTry]);
+  }, [openId, isListed, byIdTry, byIdTick]);
   // only the answer for this offer and this attempt; anything else is still loading
   const fromId = !listed && byId?.id === openId && byId.attempt === byIdTry ? byId : null;
   const shown = listed ?? (fromId?.row ? { id: openId, name: fromId.row.name, offer: fromId.row } : null);
@@ -272,8 +276,10 @@ export default function OffersPage({ onOpenBusiness }) {
   });
   const openOffer = (id) => { focusTo.current = "detail"; setOpenId(id); window.scrollTo?.(0, 0); };
   const back = () => { focusTo.current = openId; setOpenId(null); };
-  // a hero action (OfferTop) also refreshes the lower detail, which keeps its own form state
+  // a hero action (OfferTop) also refreshes the lower detail, which keeps its own form state; a claim given, canceled
+  // or reversed in the lower detail reloads the hero's claims card; either change reads an offer opened by id again
   const [detailTick, setDetailTick] = useState(0);
+  const [claimsTick, setClaimsTick] = useState(0);
   const tabKeys = (e) => {
     const to = chipMove(TABS.indexOf(tab), TABS.length, e.key === "ArrowUp" || e.key === "ArrowDown" ? "" : e.key);
     if (to === null) return;
@@ -314,19 +320,23 @@ export default function OffersPage({ onOpenBusiness }) {
       {/* a new offer stays mounted while another tab shows, so what was typed is there on return; leaving the page
           still asks first (addLeaveGuard in NewOffer) */}
       {newOffer && isOwner && (
-        <div hidden={tab !== "Offers"}>
+        <div hidden={tab !== "Offers" || Boolean(openId)}>
           <NewOffer taken={codes} start={newOffer.start} onCancel={() => setEditing(null)}
             onCreated={async (id, msg) => { setEditing(null); say(msg); await load(); setOpenId(id); }} />
         </div>
       )}
       {tab === "Offers" && (
-        newOffer && isOwner ? null : shown ? (
+        // an offer opened while a new one is being written (from Monitoring, say) shows; the draft stays mounted, hidden,
+        // and is back after Back to all offers
+        newOffer && isOwner && !openId ? null : shown ? (
           <div className="po-stack">
             <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()} headingRef={detailHead}>
               <button type="button" className="po-link" onClick={back}>Back to all offers</button>
             </AreaTop>
             <OfferTop key={shown.id} row={shown.offer} me={list?.me ?? userId} isOwner={isOwner} canManage={canManageBilling} payments={payments}
-              onChanged={() => { load(); setDetailTick((n) => n + 1); }} onCopy={(o) => { setOpenId(null); setEditing({ start: copyStart(o) }); }} />
+              refresh={claimsTick}
+              onChanged={() => { load(); setDetailTick((n) => n + 1); setByIdTick((n) => n + 1); }}
+              onCopy={(o) => (newOffer ? say("Finish or cancel the new offer you started first. Nothing was changed.") : (setOpenId(null), setEditing({ start: copyStart(o) })))} />
             <OfferDetail
               key={`d-${shown.id}`}
               offerId={shown.id}
@@ -338,7 +348,7 @@ export default function OffersPage({ onOpenBusiness }) {
               refresh={detailTick}
               heroAction={stateAction(shown.offer, { isOwner, canManage: canManageBilling })?.action ?? ""}
               onEdit={(id) => setEditing({ id })}
-              onChanged={load}
+              onChanged={() => { load(); setClaimsTick((n) => n + 1); setByIdTick((n) => n + 1); }}
               onOpenBusiness={onOpenBusiness}
             />
           </div>
@@ -754,12 +764,19 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
   const [claimAsk, setClaimAsk] = useState(null);   // { claim, status }
   const [result, setResult] = useState("");
 
+  // only the newest read writes: one that started before an action's own refresh and answers after it is dropped
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++reads.current;
     try {
       const d = await rpc("zella_offer_detail", { p_id: offerId });
+      if (mine !== reads.current) return;
       setData(d); setReadError("");
-      setAudience(await rpc("zella_offer_audience", { p_id: offerId }));
+      const a = await rpc("zella_offer_audience", { p_id: offerId });
+      if (mine !== reads.current) return;
+      setAudience(a);
     } catch (err) {
+      if (mine !== reads.current) return;
       setReadError(friendly(err));
     }
   }, [offerId]);

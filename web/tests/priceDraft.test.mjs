@@ -98,6 +98,32 @@ test("history: newest first with who and when, current marked, earlier published
   assert.equal(rows[1].line, "Published Dec 2, 2026 by owner@example.com. New businesses only.");
   // move_all records notices; it doesn't move anyone by itself (publishText says the same)
   assert.equal(rows[2].line, "Published Nov 1, 2026. Price change notices recorded.");
+  // a scheduled move_all version records its notices only when it is published: future tense until then
+  const sch = historyRows({ versions: [{ version: "v13", status: "scheduled", is_current: false, created_at: "2026-12-03T12:00:00Z", scope: "move_all" }] });
+  assert.equal(sch[0].line, "Scheduled Dec 3, 2026. Price change notices will be recorded when it is published.");
+});
+
+import { draftDirty } from "../src/admin/priceDraft.js";
+
+test("leaving the draft asks while anything isn't confirmed saved, even a change back to the price list", () => {
+  const base = { plan_nova: { monthly: "499.00" } };
+  const at = (v) => ({ plan_nova: { monthly: v } });
+  // saved at 529, then typed back to 499: no change from the price list, but the server still holds 529
+  assert.equal(draftDirty({ base, stored: at("529.00"), draft: at("499.00"), step: "edit" }), true);
+  assert.equal(draftDirty({ base, stored: at("499.00"), draft: at("499.00"), step: "edit" }), false);
+  assert.equal(draftDirty({ base, stored: at("499.00"), draft: at("499.00"), step: "edit", saving: true }), true);
+  assert.equal(draftDirty({ base, stored: at("529.00"), draft: at("529.00"), step: "edit" }), true);
+  assert.equal(draftDirty({ base, stored: at("529.00"), draft: at("499.00"), step: "done" }), false);
+  const q = draftSaveQueue({ onStatus: () => {} });
+  assert.equal(q.pending(), false);
+});
+
+test("price draft screen: review waits for the draft to open; publication shows only a confirmed status", () => {
+  const d = src("admin/PriceDraft.jsx");
+  assert.match(d, /onClick=\{toReview\} disabled=\{busy \|\| opening\}/);
+  assert.match(d, /const text = publishText\(a\);\s*if \(!text\) \{/);
+  assert.doesNotMatch(d, /publishText\(a\) \|\| "Published\."/);
+  assert.match(d, /dirty\.current = draftDirty\(/);
 });
 
 test("refusals in words, a lost answer never claims either way", () => {
@@ -236,4 +262,10 @@ test("a queued save made stale by a newer edit is dropped, and never says Saved 
   server.sent[1].land(); await tick(); server.sent[2].land(); await latest;
   assert.deepEqual(server.sent.map((r) => r.values), ["600", "800", "900"]);
   assert.deepEqual(ui.status, { text: "Saved in the draft.", bad: false });
+});
+
+test("plans page: a price list draft stays mounted, hidden, while another tab shows, so it never reopens on an old catalog", () => {
+  const p = src("PlansPage.jsx");
+  assert.match(p, /\{\(view === "home" \|\| keepDraft\) && <div id=\{view === "home" \? "pd-view" : undefined\} role="tabpanel" aria-labelledby="pd-view-home" hidden=\{view !== "home"\}>/);
+  assert.match(p, /view === "home" \? null : view === "prices"/);
 });

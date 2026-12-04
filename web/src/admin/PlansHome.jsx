@@ -80,13 +80,16 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
       ]);
       if (mine !== ask.current) return;
       const val = (r) => (r.status === "fulfilled" ? r.value : null);
-      setCatalog(val(c) ? readPriceList(val(c)) : null);
       setTotals(val(pp)?.totals ?? null);
       setPricing(val(bp));
       setReport(val(dr));
       if (ap.status === "fulfilled") { setQueue(ap.value); setQueueError(""); } else { setQueue(false); setQueueError(ap.reason?.message || "What's waiting didn't load."); }
+      // a malformed price list answer is an error in its own place; it never stops the queue and the rest above
+      let cat = null, catError = "";
+      try { cat = val(c) ? readPriceList(val(c)) : null; } catch (e) { catError = e?.message || "The price list answer wasn't valid."; }
+      setCatalog(cat);
       const failed = c.status === "rejected" ? c : pp.status === "rejected" ? pp : null;
-      setError(failed ? failed.reason?.message || "Plans didn't load. Try again." : "");
+      setError(failed ? failed.reason?.message || "Plans didn't load. Try again." : catError);
     } finally {
       if (mine === ask.current) setLoading(false);
     }
@@ -123,7 +126,8 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
         ))}
       </div>
       {loading && !catalog ? <p className="po-muted" role="status">Loading plans…</p> : !catalog ? (
-        <p className="po-note" role="status">The price list isn't on this server yet, so the plans can't be shown.</p>
+        // a failed or malformed answer says so above (with Try again); only no answer at all means not on this server
+        error ? null : <p className="po-note" role="status">The price list isn't on this server yet, so the plans can't be shown.</p>
       ) : (
         <div className="po-pgrid">
           {cards.map((c) => (
@@ -230,7 +234,9 @@ function Approvers({ list, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
-  const rows = list ? approverRows(list) : null;
+  // a list with nobody in it (not even you) is an unusable answer: shown as not loaded, never as no admins
+  const all = list ? approverRows(list) : [];
+  const rows = all.length ? all : null;
   async function confirm() {
     setBusy(true); setError("");
     try {

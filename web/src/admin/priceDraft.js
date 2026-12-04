@@ -173,7 +173,10 @@ export function historyRows(h) {
     const who = v.published_by?.email ?? v.created_by?.email;
     const when = v.published_at ?? v.created_at;
     const verb = v.status === "draft" ? "Started" : v.status === "scheduled" ? "Scheduled" : "Published";
-    const scope = v.status === "draft" ? "" : v.scope === "move_all" ? " Price change notices recorded." : v.scope === "new_only" ? " New businesses only." : "";
+    // a scheduled move_all version records its notices only when it is published
+    const scope = v.status === "draft" ? "" : v.scope === "move_all"
+      ? (v.status === "scheduled" ? " Price change notices will be recorded when it is published." : " Price change notices recorded.")
+      : v.scope === "new_only" ? " New businesses only." : "";
     return { version: v.version, state, line: `${verb} ${day(when)}${who && v.status !== "draft" ? ` by ${who}` : ""}.${scope}`, restore: state === "Earlier" };
   });
 }
@@ -233,5 +236,13 @@ export function draftSaveQueue({ onStatus, onSaved }) {
       return running;
     },
     idle() { return running ?? Promise.resolve(); },
+    pending() { return running !== null || next !== null; },
   };
+}
+
+// Leaving the draft asks first while anything isn't confirmed saved: a save on its way, values that differ from what
+// the server holds (a change typed back to the price list included), or changes from the price list. Never once done.
+export function draftDirty({ base, stored, draft, step, saving = false }) {
+  if (step === "done") return false;
+  return saving || draftDiff(base, draft).length > 0 || draftDiff(stored ?? base, draft).length > 0;
 }

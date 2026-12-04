@@ -153,6 +153,8 @@ Answer:
 
 - Lines are in the price list's order. `amount` = `unit_price` × `quantity`; no other rounding. The only rounding is
   the plan fee's discount: `(list × (10000 − bp) + 5000) / 10000`, whole cents, half up.
+- **The quote shows the setup discount only.** An offer a business holds is not part of this preview (the effective
+  plan price, `zella_plan_effective_price`, adds it), so for such a business the quote's total is the higher one.
 - **The discount applies to the plan fee only** (P3, O1), never add-ons, packs or the setup fee. `discount` is `null`
   when none (or 0%) was entered. Its `status` follows the effective price's approval rule (O2): `waiting_for_approval`
   for the newest discount while it waits for an approver (show both totals and say the lower one waits for approval),
@@ -185,7 +187,10 @@ Answer: `{ "result": "saved | unchanged | duplicate", "saved_step": "addons", "c
 <the quote above, source "saved"> }`. Say "Number requested. Nothing is bought until another owner approves it." The database records
 `setup_data.saved_steps.addons` in the same transaction (every other key kept), so `recordSavedStep` in
 `saved_steps.ts` (branch `claude/admin-setup-builder`) needs no entry for it; add `{ key: "addons", label: "Add ons" }`
-after `plan` in `WIZARD_STEPS`. Say "Add ons saved." on `saved`; on `unchanged`, "No changes to save."
+after `plan` in `WIZARD_STEPS`. Say "Add ons saved." on `saved`; on `unchanged`, "No changes to save." Only a new or
+increased add-on is checked against the plan's rules: a stop or a decrease is never refused, even when what stays is still
+over the plan's allowance (kept from before a downgrade). The screens report a save only on one of the three results
+with a valid saved quote; anything else keeps the draft and its key and says the save wasn't confirmed.
 
 ### `business_addons_set` (billing.manage)
 

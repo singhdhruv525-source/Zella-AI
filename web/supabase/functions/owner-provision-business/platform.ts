@@ -103,6 +103,12 @@ export const OFFER_STATUSES = ["all", "draft", "pending_approval", "scheduled", 
 export const OFFER_TYPES = ["percent_discount", "fixed_discount", "annual_promo", "business_specific", "industry_specific", "size_specific",
   "promo_code", "custom_negotiated", "intro_pricing", "referral", "win_back", "free_trial"] as const;
 export const PLANS_PAGE_SIZES = [25, 50, 100] as const;
+// The one paging rule for every page read: page a whole number from 0, at most 100,000; size one of `sizes`, else 25.
+export function pageAndSize(f: { page?: unknown; size?: unknown }, sizes: readonly number[]): { page: number; size: number } {
+  const page = Math.floor(Number(f.page));
+  const size = Number(f.size);
+  return { page: Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0, size: sizes.includes(size) ? size : 25 };
+}
 export const PLANS_SEARCH_MAX = 80;
 export const PLANS_ERRORS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role can't see plans and offers (it needs billing.view).", 403],
@@ -442,10 +448,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!(DOCUMENT_PAGE_STATUSES as readonly string[]).includes(status)) throw new InputError("Unknown status filter");
     const p: Json = { status };
     if (fields.businessId !== undefined && fields.businessId !== null && fields.businessId !== "") p.businessId = requireId(fields.businessId);
-    const page = Math.floor(Number(fields.page));
-    p.page = Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0;
-    const size = Number(fields.size);
-    p.size = (DOCUMENT_PAGE_SIZES as readonly number[]).includes(size) ? size : 25;
+    Object.assign(p, pageAndSize(fields, DOCUMENT_PAGE_SIZES));
     const { data, error } = await needCaller().rpc("zella_admin_documents_page", { p });
     if (error?.code === "PGRST202") return { available: false };
     if (error) throw documentError(error);
@@ -494,11 +497,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const search = typeof fields.search === "string" ? fields.search.trim() : "";
     if (search.length > PLANS_SEARCH_MAX) throw new InputError(`Keep the search to ${PLANS_SEARCH_MAX} characters`);
     if (search) p.search = search;
-    const page = Math.floor(Number(fields.page));
-    p.page = Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0;
-    const size = Number(fields.size);
-    p.size = (PLANS_PAGE_SIZES as readonly number[]).includes(size) ? size : 25;
-    return p;
+    return Object.assign(p, pageAndSize(fields, PLANS_PAGE_SIZES));
   };
   const pageRead = async (fn: string, p: Json) => {
     const { data, error } = await needCaller().rpc(fn, { p });
@@ -605,11 +604,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   // sql/zella_discount_controls.sql: report, claims, codes, plan change preview, support's view
   const discountReport = () => pricingCall("zella_admin_discount_report", {});
   const offerClaimsPage = async () => {
-    const p: Json = { offer_id: requireId(fields.offerId, "offer"), status: oneOf(fields.status, OFFER_CLAIM_STATUSES, "all", "claim status") };
-    const page = Math.floor(Number(fields.page));
-    p.page = Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0;
-    const size = Number(fields.size);
-    p.size = (PLANS_PAGE_SIZES as readonly number[]).includes(size) ? size : 25;
+    const p: Json = { offer_id: requireId(fields.offerId, "offer"), status: oneOf(fields.status, OFFER_CLAIM_STATUSES, "all", "claim status"),
+      ...pageAndSize(fields, PLANS_PAGE_SIZES) };
     return await pricingCall("zella_admin_offer_claims_page", { p });
   };
   const offerCodeGenerate = async () => await pricingWrite("zella_admin_offer_code_generate", { p_offer_id: requireId(fields.offerId, "offer") });
@@ -669,12 +665,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (note.length > DISCOUNT_NOTE_MAX) throw new InputError(`Keep the note to ${DISCOUNT_NOTE_MAX} characters`);
     return await pricingWrite("zella_admin_custom_plan_decide", { p_id: id, p_decision: decision, p_note: note || null });
   };
-  const approvalsPage = async () => {
-    const page = Math.floor(Number(fields.page));
-    const size = Number(fields.size);
-    return await pricingCall("zella_admin_approvals_page", { p: { page: Number.isFinite(page) && page > 0 ? Math.min(page, 100_000) : 0,
-      size: (PLANS_PAGE_SIZES as readonly number[]).includes(size) ? size : 25 } });
-  };
+  const approvalsPage = async () => await pricingCall("zella_admin_approvals_page", { p: pageAndSize(fields, PLANS_PAGE_SIZES) });
   const approverGrant = async () => {
     const userId = requireId(fields.userId, "admin");
     if (typeof fields.approver !== "boolean") throw new InputError("Say whether this admin may approve");

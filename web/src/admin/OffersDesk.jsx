@@ -92,7 +92,7 @@ export function OfferCards({ offers, onOpen }) {
 }
 
 // the top of one offer's page: its value, its one action, its numbers, what it does and doesn't, its code and who used it
-export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", onChanged, onCopy }) {
+export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", refresh = 0, onChanged, onCopy }) {
   const v = offerValue(row);
   const [audience, setAudience] = useState(null);
   const [ownSubmission, setOwnSubmission] = useState(false);
@@ -101,16 +101,27 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
+  // a switch made here counts up, so a detail read that started before it never puts back the older state
+  const switches = useRef(0);
   useEffect(() => {
     let live = true;
+    const seq = switches.current;
     rpc("zella_offer_audience", { p_id: row.id }).then((a) => live && setAudience(a)).catch(() => {});
     rpc("zella_offer_detail", { p_id: row.id }).then((d) => {
       if (!live) return;
       setOwnSubmission(Boolean(d?.offer?.submitted_by) && d.offer.submitted_by === me);
+      if (!live || seq !== switches.current) return;
       if (codeEnabled(d?.offer) !== null) setCodeOn(codeEnabled(d.offer));
     }).catch(() => {});
     return () => { live = false; };
   }, [row.id, me]);
+  // a refreshed row (Refresh, another admin's change) says whether the code works now: followed while rendering, when
+  // the row's own answer changes
+  const [seenCode, setSeenCode] = useState(row.code_enabled);
+  if (seenCode !== row.code_enabled) {
+    setSeenCode(row.code_enabled);
+    if (codeEnabled(row) !== null) setCodeOn(codeEnabled(row));
+  }
   const action = stateAction(row, { isOwner, canManage, ownSubmission });
   // an open confirmation stays bound to the action it opened for; if the offer's action changed since (another admin
   // acted, a refresh), it closes rather than run the new action under the old words
@@ -154,7 +165,7 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
         </div>
       )}
       <div className="po-nums">
-        <div className="po-num"><span>Claimed</span><b>{Number(row.claims || 0).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
+        <div className="po-num"><span>Claimed</span><b>{row.claims == null ? "Not available" : Number(row.claims).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
         <div className="po-num"><span>Can claim today</span><b>{audience ? Number(audience.eligible).toLocaleString("en-US") : "Not shown"}</b><small>{who}</small></div>
         <div className="po-num"><span>Taken off charges</span><b>None</b><small>{chargesNote(payments)}</small></div>
         <div className="po-num"><span>Per business</span><b>{row.max_per_business ?? "Not shown"}</b><small>{Number(row.max_per_business) === 1 ? "Use" : "Uses"} each</small></div>
@@ -171,8 +182,8 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", on
           <li>Never touches the setup fee, usage, packs or add ons.</li>
         </ul></div>
       </div>
-      {row.code && <CodeSwitch offerId={row.id} code={row.code} on={codeOn} isOwner={isOwner} canManage={canManage} onSwitched={(on) => { setCodeOn(on); onChanged(); }} />}
-      <WhoUsed offerId={row.id} />
+      {row.code && <CodeSwitch offerId={row.id} code={row.code} on={codeOn} isOwner={isOwner} canManage={canManage} onSwitched={(on) => { switches.current += 1; setCodeOn(on); onChanged(); }} />}
+      <WhoUsed offerId={row.id} refresh={refresh} />
     </>
   );
 }
@@ -221,8 +232,8 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
   );
 }
 
-// who used it: offer_claims_page, one page at a time
-function WhoUsed({ offerId }) {
+// who used it: offer_claims_page, one page at a time; `refresh` counts up after a claim changes below, so it reloads
+function WhoUsed({ offerId, refresh = 0 }) {
   const [page, setPage] = useState(0);
   const [data, setData] = useState(undefined);
   useEffect(() => {
@@ -231,7 +242,7 @@ function WhoUsed({ offerId }) {
       .then((a) => live && setData(a?.available === false ? null : claimsPage(a) ?? false))
       .catch((e) => live && setData(isUnknownAction(e) || e?.status === 503 ? null : false));
     return () => { live = false; };
-  }, [offerId, page]);
+  }, [offerId, page, refresh]);
   const rows = data ? usedRows(data) : [];
   const total = Number(data?.total) || 0;
   return (
@@ -306,7 +317,7 @@ export function NewOffer({ taken, start: startWith, onCancel, onCreated }) {
     const on = months === 1 ? "The next plan fee" : `The plan fee for ${months} months`;
     return (
       <div className="po-stack">
-        <div className="po-top"><h2>Review the new offer</h2><span className="po-sub po-muted">{f.name.trim()}</span><button type="button" className="po-link" onClick={() => setStep("form")}>Back to the form</button></div>
+        <div className="po-top"><h2>Review the new offer</h2><span className="po-sub po-muted">{f.name.trim()}</span><button type="button" className="po-link" onClick={() => setStep("form")} disabled={busy}>Back to the form</button></div>
         <section className="po-sumcard">
           <span className="po-muted">{f.start ? `Starts ${fd(f.start)}` : "Saved as a draft, no dates yet"}</span>
           <span className="po-val">{valueText}</span><b>{on}</b>

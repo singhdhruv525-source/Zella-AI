@@ -225,8 +225,9 @@ export function approverRows(list) {
 
 // how many people besides you can approve your request: other active owners (zella_can_approve: an owner approves as
 // an owner) and granted admins; null when any admin's status is unknown or stale (never counted as zero)
+// A valid list always holds the signed-in owner, so an empty one means the answer was unusable: null (fail closed).
 export function approverCount(rows) {
-  if (!Array.isArray(rows) || rows.some((r) => r.state === NOT_SHOWN || r.state === STALE || r.state === CHECKING)) return null;
+  if (!Array.isArray(rows) || rows.length === 0 || rows.some((r) => r.state === NOT_SHOWN || r.state === STALE || r.state === CHECKING)) return null;
   return rows.filter((r) => !r.you && (r.owner || r.state === "Approver")).length;
 }
 

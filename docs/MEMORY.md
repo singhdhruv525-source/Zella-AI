@@ -134,7 +134,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   discount rules (`sql/zella_plan_discount_rule.sql`: `billing_discount_policy`, `discount_approvals`,
   `platform_admin_grants`), locked tiers and Custom requests (`sql/zella_plan_catalog_lock.sql`: `custom_plan_requests`,
   `business_plans.catalog_version` and `request_hash`), add-ons (`sql/zella_business_addons.sql`), the reads, discount
-  controls and price list versions; order and rollback in `docs/admin/DEPLOY_ORDER.md`. CodeRabbit's review fixes are
+  controls and price list versions; order and rollback in `docs/admin/DEPLOY_ORDER.md`, except add-ons:
+  `sql/zella_business_addons.sql` is not in that list, and its apply and rollback, with its `sql/zella_pack_90_days.sql`
+  prerequisite, are in `docs/admin/ADDONS_BACKEND.md`. CodeRabbit's review fixes are
   in (locks before checks, retries across a new price list, the invoice reference for a claim, the approval lock after a
   paid invoice). **`docs/BACKEND_SCHEMA.md` is not regenerated for these tables yet:** the owner has a pending decision
   to regenerate it only after the migrations are applied (it is generated from the live schema's isolated copy); the

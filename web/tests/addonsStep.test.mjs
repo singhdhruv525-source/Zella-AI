@@ -201,3 +201,44 @@ test("a number search without a rows list is an error, never 'no numbers found'"
   assert.match(pick, /searchRows\(r\)/);
   assert.doesNotMatch(pick, /Array\.isArray\(r\?\.rows\) \? r\.rows : \[\]/);
 });
+
+import { readQuote, saveReceipt } from "../src/wizard/addonsRules.js";
+
+test("a yearly plan's first month carries the year's plan fee, after its discount; the monthly line has only add ons", () => {
+  const y = quote({ plan: { tier: "nova", name: "Nova", billing_interval: "yearly" },
+    totals: { currency: "USD", complete: true,
+      monthly: { plan_fee_minor: 0, addons_minor: 5500, before_discount_minor: 5500, discount_minor: 0, after_discount_minor: 5500 },
+      first_month: { plan_fee_minor: 499000, addons_minor: 5500, packs_minor: 7000, setup_fee_minor: 34900, before_discount_minor: 546400, discount_minor: 49900, after_discount_minor: 496500 } } });
+  const v = quoteView(y);
+  // 499000 - 49900 + 5500 = 454600: plan fee and add ons after the discount; setup fee and packs on their own lines
+  assert.deepEqual(v.firstLines[0], ["First month's fees", "$4,546.00"]);
+  assert.equal(v.first, "$4,965.00");
+  // a monthly plan's first month line is still the monthly total
+  assert.deepEqual(quoteView(quote()).firstLines[0], ["First month's fees", "$504.10"]);
+});
+
+test("an incomplete quote is unavailable, never an empty list; a valid one with no add ons is the empty case", () => {
+  assert.equal(readQuote({ available: true }), null);
+  assert.equal(readQuote({ ...quote(), monthly_addons: undefined }), null);
+  assert.equal(readQuote({ ...quote(), totals: { complete: true } }), null);
+  assert.equal(readQuote(null), null);
+  const empty = quote({ monthly_addons: [] });
+  assert.equal(readQuote(empty), empty);
+  const a = src("admin/BusinessAddons.jsx"), s = src("wizard/AddonsStep.jsx");
+  assert.match(a, /readQuote\(q\)/);
+  assert.match(s, /readQuote\(q\)/);
+});
+
+test("a save is reported only on a recognized result with a valid saved quote; otherwise the draft and key stay", () => {
+  assert.deepEqual(saveReceipt({ result: "saved", quote: quote() }), { text: "Add ons saved.", quote: quote() });
+  assert.deepEqual(saveReceipt({ result: "unchanged", quote: quote() }), { text: "No changes to save.", quote: quote() });
+  assert.equal(saveReceipt({ result: "duplicate", quote: quote() }).text, "Add ons saved.");
+  assert.equal(saveReceipt({}), null);
+  assert.equal(saveReceipt({ result: "saved" }), null);
+  assert.equal(saveReceipt({ result: "saved", quote: { available: true } }), null);
+  assert.equal(saveReceipt({ result: "maybe", quote: quote() }), null);
+  const a = src("admin/BusinessAddons.jsx"), s = src("wizard/AddonsStep.jsx");
+  assert.doesNotMatch(s, /saveText\(a\) \|\| "Add ons saved\."/);
+  assert.match(s, /const got = saveReceipt\(a\);\s*if \(!got\) \{/);
+  assert.match(a, /const got = saveReceipt\(a\);\s*if \(!got\) \{/);
+});

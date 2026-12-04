@@ -52,6 +52,7 @@ export default function PlansPage({ onOpenBusiness }) {
   const [homeKey, setHomeKey] = useState(0);
   const [homeSaid, setHomeSaid] = useState("");
   const [me, setMe] = useState(null);
+  const keepDraft = Boolean(draftOf) && me?.role === "zella_owner";
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
   useEffect(() => {
@@ -231,13 +232,16 @@ export default function PlansPage({ onOpenBusiness }) {
         ))}
       </div>
 
-      {view === "home" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-home">
+      {/* a price list draft stays mounted (hidden) while another tab shows: it keeps its catalog and saved state and is
+          never reopened on an older catalog; leaving it still asks first (its own leave guard) */}
+      {(view === "home" || keepDraft) && <div id={view === "home" ? "pd-view" : undefined} role="tabpanel" aria-labelledby="pd-view-home" hidden={view !== "home"}>
         {homeSaid && <div className="ic-notice op-gap" role="status">{homeSaid}</div>}
-        {draftOf && me?.role === "zella_owner"
+        {keepDraft
           ? <PriceDraft catalog={draftOf.catalog} counts={draftOf.counts} onClose={(said) => { setDraftOf(null); setHomeSaid(said); setHomeKey((k) => k + 1); }} />
           : <PlansHome key={homeKey} me={me} isOwner={me?.role === "zella_owner"} onOpenBusiness={onOpenBusiness}
             onEditPriceList={(catalog, counts) => { setHomeSaid(""); setDraftOf({ catalog, counts }); }} />}
-      </div> : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
+      </div>}
+      {view === "home" ? null : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
 
       {editing && (
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">

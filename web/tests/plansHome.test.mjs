@@ -178,8 +178,21 @@ test("approvers: the count is unknown while any admin's status is unknown, never
   const some = approverRows({ admins: [{ user_id: "u2", role: "billing", approver: false }, { user_id: "u3", role: "billing" }] });
   assert.equal(approverCount(some), null);
   assert.equal(approverCount(null), null);
+  // a valid list always holds the signed-in owner: an empty one (an answer without admins) is unknown, never zero
+  assert.equal(approverCount([]), null);
+  assert.equal(approverCount(approverRows({})), null);
   const h = src("admin/PlansHome.jsx");
   assert.match(h, /approverCount\(/);
+});
+
+test("plans overview: a malformed price list answer is an error in its own place; the queue and the rest still show", () => {
+  const h = src("admin/PlansHome.jsx");
+  // the catalog is read inside its own try, after the other states are set
+  assert.match(h, /try \{ cat = val\(c\) \? readPriceList\(val\(c\)\) : null; \} catch \(e\) \{ catError = /);
+  assert.match(h, /setError\(failed \? failed\.reason\?\.message \|\| "Plans didn't load\. Try again\." : catError\)/);
+  // and is never shown as "not on this server"; an admins list with nobody in it is shown as not loaded
+  assert.match(h, /error \? null : <p className="po-note" role="status">The price list isn't on this server yet/);
+  assert.match(h, /const rows = all\.length \? all : null;/);
 });
 
 test("a yearly fee says a year", () => {

@@ -46,6 +46,24 @@ test("each state has a word and a time line", () => {
   assert.equal(whenText(o({ status: "paused" }), NOW), "Paused");
 });
 
+test("offer dates are the offer's own calendar dates, in its time zone, wherever the viewer is", () => {
+  // 11:59 pm on Dec 31 in New York is already Jan 1 in UTC (this test's clock)
+  assert.equal(whenText(o({ status: "expired", ends_at: "2027-01-01T04:59:00Z", timezone: "America/New_York" }), NOW), "Ended Dec 31, 2026");
+  assert.equal(whenText(o({ status: "scheduled", starts_at: "2026-12-05T08:00:00Z", timezone: "America/Los_Angeles" }), NOW), "Starts Dec 5, 2026");
+  assert.equal(whenText(o({ status: "scheduled", starts_at: "2026-12-05T02:00:00Z", timezone: "America/Los_Angeles" }), NOW), "Starts Dec 4, 2026");
+  // an unknown zone falls back to the viewer's clock rather than failing
+  assert.equal(whenText(o({ status: "scheduled", starts_at: "2027-01-05T05:00:00Z", timezone: "Not/AZone" }), NOW), "Starts Jan 5, 2027");
+});
+
+test("an offer read by id without its claims list shows the claims as unavailable, never zero (UX-1)", () => {
+  assert.equal(offerFromDetail({ offer: { id: "o1" } }).claims, null);
+  assert.equal(offerFromDetail({ offer: { id: "o1" }, redemptions: "x" }).claims, null);
+  assert.equal(offerFromDetail({ offer: { id: "o1" }, redemptions: [] }).claims, 0);
+  assert.equal(offerFromDetail({ offer: { id: "o1" }, redemptions: [{ status: "pending" }, { status: "cancelled" }] }).claims, 1);
+  assert.deepEqual(claimsBar(o({ claims: null, max_redemptions: 500 })), { text: "Claims count unavailable", percent: 0 });
+  assert.match(src("admin/OffersDesk.jsx"), /row\.claims == null \? "Not available"/);
+});
+
 test("the claims bar: a share of the total limit, or no total limit, with thousands separators", () => {
   assert.deepEqual(claimsBar(o({ claims: 1284, max_redemptions: 1500 })), { text: "1,284 of 1,500 claimed", percent: 85 });
   assert.deepEqual(claimsBar(o({ claims: 7, max_redemptions: null })), { text: "7 claimed, no total limit", percent: 0 });
@@ -256,8 +274,7 @@ test("Copy as new carries the terms, never the old code or dates", () => {
 test("Offers page: a draft survives a tab change; the detail follows a hero action; focus moves on open and back", () => {
   const o = src("OffersPage.jsx");
   // the new offer form stays mounted (hidden) on other tabs, so what was typed is still there on return
-  assert.match(o, /<div hidden=\{tab !== "Offers"\}>\s*<NewOffer/);
-  assert.match(o, /newOffer && isOwner \? null/);
+  assert.match(o, /<div hidden=\{tab !== "Offers"[^}]*\}>\s*<NewOffer/);
   // a hero action refreshes the lower detail too, without remounting it
   assert.match(o, /refresh=\{detailTick\}/);
   assert.match(o, /useEffect\(\(\) => \{ load\(\); \}, \[load, refresh\]\)/);
@@ -270,4 +287,32 @@ test("Offers page: a draft survives a tab change; the detail follows a hero acti
   assert.match(src("admin/PlansHome.jsx"), /export function AreaTop\(\{ title, sub, children, headingRef \}\)/);
   // an offer opened by id is read by id even when the list failed
   assert.match(o, /if \(!openId \|\| isListed\) return undefined;/);
+});
+
+test("Offers page: an offer opened while a draft is open shows; the draft stays mounted and comes back", () => {
+  const o = src("OffersPage.jsx");
+  assert.match(o, /<div hidden=\{tab !== "Offers" \|\| Boolean\(openId\)\}>\s*<NewOffer/);
+  assert.match(o, /newOffer && isOwner && !openId \? null/);
+  // Copy as new never replaces a draft that is still open
+  assert.match(o, /onCopy=\{\(o\) => \(newOffer \? say\(/);
+});
+
+test("Offers page: reads that were overtaken never overwrite newer ones; an action refreshes what it changed", () => {
+  const o = src("OffersPage.jsx");
+  // the detail keeps only the newest read (an older reply after an action's own refresh is dropped)
+  assert.match(o, /const mine = \+\+reads\.current;/);
+  assert.match(o, /if \(mine !== reads\.current\) return;/);
+  // an offer opened by id (Monitoring) is read again after a change, keeping the last answer on screen meanwhile
+  assert.match(o, /\[openId, isListed, byIdTry, byIdTick\]/);
+  assert.match(o, /setByIdTick\(\(n\) => n \+ 1\)/);
+  // a claim given, canceled or reversed below reloads the hero's claims card
+  assert.match(o, /refresh=\{claimsTick\}/);
+  const d = src("admin/OffersDesk.jsx");
+  assert.match(d, /<WhoUsed offerId=\{row\.id\} refresh=\{refresh\} \/>/);
+  assert.match(d, /\[offerId, page, refresh\]/);
+  // the coupon switch follows a refreshed row, and a detail read older than a switch never undoes it
+  assert.match(d, /if \(seenCode !== row\.code_enabled\) \{/);
+  assert.match(d, /if \(!live \|\| seq !== switches\.current\) return;/);
+  // Back can't leave the review while the create is saving
+  assert.match(d, /onClick=\{\(\) => setStep\("form"\)\} disabled=\{busy\}/);
 });
