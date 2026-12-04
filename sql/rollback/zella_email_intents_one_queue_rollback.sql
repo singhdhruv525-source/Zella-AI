@@ -8,7 +8,9 @@ do $$
 declare s text;
   mine constant jsonb := '{
     "public.zella_billing_email_claim(integer)": "35e78a1eb480b1b820a4a96a829fdbb8",
-    "public.zella_location_email(uuid,text,text,jsonb,jsonb)": "2f762f4fbd32d782fb34bd9ab2c394ea"
+    "public.zella_location_email(uuid,text,text,jsonb,jsonb)": "2f762f4fbd32d782fb34bd9ab2c394ea",
+    "public.zella_location_email_people_trg()": "0753c49b8ec2419d08543e22ff394b70",
+    "public.zella_location_email_requeue(uuid,uuid,text)": "334c35a0ee5efa7c3aef9b21d19eb8c4"
   }';
 begin
   if not exists (select 1 from public.zella_function_archive where migration = 'zella_email_intents_one_queue') then return; end if;   -- already rolled back

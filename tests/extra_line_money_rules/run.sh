@@ -324,6 +324,10 @@ if [ "$BEFORE" != 1 ]; then
   [ -n "$XH" ] || bad "fixture: held void line"
   q "insert into public.billing_outbox (business_id, kind, idempotency_key, method, path, local_kind, local_id, status, attempts, error)
      values ('$BB', 'extra_void', 'extra_void:$XH:in_H1', 'POST', '/v1/invoices/in_H1/void', 'extra_line', '$XH', 'held', 1, 'reply lost after Stripe''s idempotency window')" > /dev/null
+  # 200 older held voids of earlier invoices come first: the sweep picks only voids of each line's current invoice
+  q "insert into public.billing_outbox (business_id, kind, idempotency_key, method, path, local_kind, local_id, status, attempts, error, created_at)
+     select '$BB', 'extra_void', 'extra_void:$XH:in_old' || g, 'POST', '/v1/invoices/in_old' || g || '/void', 'extra_line', '$XH', 'held', 1, 'old', now() - interval '1 day' + g * interval '1 second'
+       from generate_series(1, 200) g" > /dev/null
   q "select public.zella_extra_line_expire_due()" > /dev/null
   [ "$(line "$XH" "status || ',' || failure_code")" = "cancelled,VOID_FAILED" ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'billing_extra_void_failed' and detail like '%in_H1%by hand in Stripe%'")" = 1 ] \
     && ok "a void left held (reply lost) is settled by the hourly sweep: cancelled VOID_FAILED, an admin told to void it by hand" || bad "held void: $(line "$XH" "status || ',' || coalesce(failure_code, '-')")"

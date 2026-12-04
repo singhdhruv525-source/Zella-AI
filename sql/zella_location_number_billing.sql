@@ -62,7 +62,7 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_location_request_decide(uuid,boolean,text)": ["f1992bdc0af16bbc696cdff71d4066e7", "ef378ee213f5250473b017f55a938c4c"],
+    "public.zella_location_request_decide(uuid,boolean,text)": ["0adc52db4b28a5386b83f18d55e94f0b", "faa35ef93d86086ccf8f3f3918f2552c"],
     "public.zella_stripe_bind_lines(jsonb,uuid)": ["d20af37d876578dbdd72a9d8e5ed37cf", "aae29e690f5469f1118b9f83cbe47495"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["c9b70ddd6dfdf324e93d3f2aa79d7ab4", "2fb9b5068310359f6e63b2188a26b961"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["cd6b54170113960f975f2a5a9b9a1006", "fb36544d84d2ebdba043712a3d506212"],
@@ -91,7 +91,7 @@ declare s text; d text;
     "public.zella_extra_number_release(uuid,text)": "24232e55f459eb895e75e22182513e7c",
     "public.zella_extra_number_request(uuid,uuid,text)": "871c7905b0ca9d15d0bd348c58e7b5f8",
     "public.zella_owner_extra_line_cancel(uuid,uuid)": "c3ce3a2ebdcc9e492a6f20af45e95a22",
-    "public.zella_owner_extra_line_confirm(uuid,uuid)": "6bc3f18b2c0b7f676d708a5566544ae0",
+    "public.zella_owner_extra_line_confirm(uuid,uuid)": "d4c09131013f6e60d687fec1aaf9629b",
     "public.zella_owner_extra_line_refresh(uuid,uuid)": "6954a03643c8493d506cf566add47f4e",
     "public.zella_owner_extra_line_retry(uuid,uuid)": "252e5c3d4f5196d348c44cc37ea25406",
     "public.zella_owner_extra_lines(uuid)": "5874e40d83783f223efe3c3e0c5ce619",
@@ -444,7 +444,7 @@ begin
   select * into r from public.location_requests where id = p_request for update;   -- read again under both locks
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   if r.requested_by = auth.uid() then raise exception 'OWN_REQUEST'; end if;
-  if r.expires_at < now() then
+  if r.expires_at <= clock_timestamp() then   -- the moment of the decision, after the locks (not the call's start)
     update public.location_requests set status = 'expired' where id = r.id;
     raise exception 'REQUEST_EXPIRED';
   end if;
@@ -525,7 +525,8 @@ begin
   if x.id is null then raise exception 'NOT_FOUND'; end if;
   if x.status = 'confirmed' then return jsonb_build_object('line_id', x.id, 'status', x.status, 'changed', false); end if;
   if x.status <> 'previewed' then raise exception 'INVALID_INPUT'; end if;
-  if x.preview_expires_at <= now() or x.pay_by <= now() then raise exception 'PREVIEW_EXPIRED'; end if;
+  -- read on the wall clock, after the line's lock: a confirm that waited past a deadline is refused
+  if x.preview_expires_at <= clock_timestamp() or x.pay_by <= clock_timestamp() then raise exception 'PREVIEW_EXPIRED'; end if;
   if exists (select 1 from public.billing_plan_changes c where c.subscription_id = x.subscription_id and c.status in ('preparing', 'previewed', 'confirmed', 'scheduled')
                and not (c.status = 'previewed' and c.preview_expires_at <= now())) then raise exception 'PLAN_CHANGE_OPEN'; end if;
   -- the subscription must still be what the preview priced
