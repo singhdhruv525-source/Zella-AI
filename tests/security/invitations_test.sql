@@ -1,4 +1,4 @@
--- Regression tests for sql/zella_invitation_hardening.sql, on a restored baseline (tests/security/run.sh).
+-- Regression tests for invitation hardening and owner acceptance, on a restored baseline (tests/security/run.sh).
 -- Each block prints PASS <name> or stops with an error. Test data only.
 \set ON_ERROR_STOP 1
 set client_min_messages = notice;
@@ -198,6 +198,34 @@ do $$ declare n int; r jsonb; begin
   assert (select status from public.business_members where business_id = 'b3000000-0000-0000-0000-000000000002' and user_id = 'f0000000-0000-0000-0000-000000000001') = 'invited', 'expired owner invitation activated';
   assert (select status from public.business_invitations where business_id = 'b3000000-0000-0000-0000-000000000001') = 'accepted';
   raise notice 'PASS owner seats: password session refused and reported as waiting; invite link activates only the unexpired invitation';
+end $$;
+
+-- Replace the recipient of the expired invitation without removing the previous seat.
+insert into auth.users (id, email) values ('f0000000-0000-0000-0000-000000000002', 'replacement@biz.test');
+update public.business_invitations
+   set email = 'replacement@biz.test', auth_user_id = 'f0000000-0000-0000-0000-000000000002',
+       expires_at = now() + interval '7 days'
+ where business_id = 'b3000000-0000-0000-0000-000000000002' and role = 'owner';
+insert into public.business_members (business_id, user_id, role, status)
+values ('b3000000-0000-0000-0000-000000000002', 'f0000000-0000-0000-0000-000000000002', 'owner', 'invited');
+do $$
+declare n int; biz uuid := 'b3000000-0000-0000-0000-000000000002';
+begin
+  perform pg_temp.act('f0000000-0000-0000-0000-000000000001', 'otp');
+  n := public.zella_accept_my_invitations();
+  reset role;
+  assert n = 0, 'former recipient still accepted the seat';
+  assert (select status from public.business_members where business_id = biz and user_id = 'f0000000-0000-0000-0000-000000000001') = 'invited';
+  assert (select status from public.business_invitations where business_id = biz and role = 'owner') = 'sent';
+
+  perform pg_temp.act('f0000000-0000-0000-0000-000000000002', 'otp');
+  n := public.zella_accept_my_invitations();
+  assert n = 1, 'replacement recipient could not accept';
+  assert public.zella_accept_my_invitations() = 0, 'the same seat was accepted twice';
+  reset role;
+  assert (select status from public.business_members where business_id = biz and user_id = 'f0000000-0000-0000-0000-000000000002') = 'active';
+  assert (select status from public.business_invitations where business_id = biz and role = 'owner') = 'accepted';
+  raise notice 'PASS rebinding invalidates the former seat and the replacement recipient can accept once';
 end $$;
 
 -- Platform admins need a confirmed email (or a fresh, never-used invitation)

@@ -101,9 +101,11 @@ types, no plans.
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:9e7f82a2344a79e99bb8059dd7bea910ddfc525e6c55c22836f01fc57314405d -->
+<!-- coderabbit-ai-generated-section:v1:863056d280ef77f79a51766aeda220b38952f0b65cd98c59ebdfa1f853f89840 -->
 
 **App address secrets:** current owner invitation code rejects an unusable `ZELLA_APP_URL` with 503 before Resend resets status or sends, and before the setup-finish send plan claims, sends or activates (BIZ-01). Production deployment and the live `ZELLA_APP_URL` value remain unresolved verification items. The earlier Codespace configuration note does not establish their current state. A new Codespace has a new address, so its `ZELLA_ALLOWED_ORIGINS` entry must be updated when used.
+
+**Owner invitation acceptance (pending apply):** `sql/zella_owner_invitation_acceptance.sql` requires a current owner invitation bound to the account and matching its email. Reassigning an invitation invalidates the former recipient's pending seat even if the membership row remains. Existing active memberships are unchanged; review any earlier unexpected activation separately.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
