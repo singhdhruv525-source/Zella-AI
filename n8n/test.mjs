@@ -1214,6 +1214,13 @@ test('inbound email: the fetched email becomes a small plain message, with auto-
   assert.equal(h.p_message.text, 'Hi there'); assert.equal(h.p_message.auto_submitted, false); assert.deepEqual(h.p_message.to, ['c@d.com']);
   assert.equal(ieMap({ statusCode: 404, body: {} }).record, null);
 });
+test('inbound email: From is forwarded whole or rejected when oversized', () => {
+  const from = 'Ana <ana@x.com>';
+  assert.equal(ieMap({ statusCode: 200, body: { from } }).record.p_message.from, from);
+  const oversized = 'ana@x.com'.padEnd(301);
+  assert.equal(ieMap({ statusCode: 200, body: { from: oversized } }).record.p_message.from, '');
+  assert.equal(ieMap({ statusCode: 200, body: {} }, { hint: { from: oversized } }).record.p_message.from, '');
+});
 test('inbound email: the workflow is open only through a secret key, answers 200, and the SQL protects customers', () => {
   const w = wfJson('zella-inbound-email.json'); const t = w.nodes.find((n) => n.name === 'Resend inbound');
   assert.equal(t.parameters.path, 'zella/inbound-email'); assert.equal(t.parameters.responseMode, 'responseNode');

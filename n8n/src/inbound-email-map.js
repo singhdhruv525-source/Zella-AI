@@ -9,6 +9,8 @@ const h = e.headers && typeof e.headers === 'object' && !Array.isArray(e.headers
 const lower = {};
 for (const k of Object.keys(h)) lower[k.toLowerCase()] = h[k];
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+// The receiver validates the entire From value. Reject oversized values instead of truncating them.
+const from = e.from || (plan.hint && plan.hint.from);
 const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 20) : typeof v === 'string' ? [v] : []);
 const messageId = str(lower['message-id'] || e.message_id || (plan.hint && plan.hint.message_id) || '', 300).replace(/[<>\s]/g, '');
 const inReplyTo = str(lower['in-reply-to'] || '', 300).replace(/[<>\s]/g, '');
@@ -57,7 +59,7 @@ return {
       p_key: plan.key,
       p_sig: plan.sig,
       p_message: {
-        message_id: messageId, from: str(e.from || (plan.hint && plan.hint.from) || '', 300), to: list(e.to || (plan.hint && plan.hint.to)),
+        message_id: messageId, from: typeof from === 'string' && from.length <= 300 ? from : '', to: list(e.to || (plan.hint && plan.hint.to)),
         subject: str(e.subject || (plan.hint && plan.hint.subject) || '', 300), text, in_reply_to: inReplyTo, auto_submitted: auto,
       },
     },
