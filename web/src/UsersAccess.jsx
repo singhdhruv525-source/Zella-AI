@@ -266,7 +266,8 @@ export default function UsersAccess() {
                   <td>
                     {a.platform_owner === true && a.is_active ? (
                       // either Zella Voice owner: their role and their place change only through the other owner (D-80)
-                      <>{ROLE_LABELS[a.role] ?? a.role} <Pill tone="info">Zella Voice owner</Pill></>
+                      // the partner's own role first; the owner role account's label already says it
+                      <>{ROLE_LABELS[a.role] !== ROLE_LABELS.zella_owner && <>{ROLE_LABELS[a.role] ?? a.role} </>}<Pill tone="info">Zella Voice owner</Pill></>
                     ) : isOwner && !a.isYou && a.is_active ? (
                       <select
                         className="us-role"
