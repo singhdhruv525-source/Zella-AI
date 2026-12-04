@@ -24,7 +24,7 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
     finally { setCancelling(false); state.reload(); }
   };
   return (
-    <Card title="Waiting for a second person" sub="Making someone a Zella Voice owner and changing what a role may do need an owner's request and a yes from an owner or an approving admin who didn't ask.">
+    <Card title="Waiting for a second person" sub="Making someone a Zella Voice owner and changing what a role may do need one Zella Voice owner to ask and the other owner to say yes. Removing or changing an owner works the same way.">
       <Banner tone={notice.tone}>{notice.text}</Banner>
       <LoadState state={state}>{(d) => {
         const rows = listOrNull(d, "requests");

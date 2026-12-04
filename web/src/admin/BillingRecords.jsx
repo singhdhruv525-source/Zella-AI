@@ -75,7 +75,7 @@ function Refunds({ me }) {
         ]} />
       {mayDecide && deciding && (
         <div className="wiz-section op-gap" role="group" aria-label="Refund decision">
-          <p><strong>{deciding.business_name}</strong>: {REFUND_KIND[deciding.kind] ?? deciding.kind}, {usd(deciding.amount_minor)}. Only the Zella Voice owner can decide; the rules are checked again.</p>
+          <p><strong>{deciding.business_name}</strong>: {REFUND_KIND[deciding.kind] ?? deciding.kind}, {usd(deciding.amount_minor)}. Only a Zella Voice owner can decide; the rules are checked again.</p>
           <label className="owner-field wiz-field-full"><span>Reason (kept in the audit log)</span>
             <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} /></label>
           {err && <div className="owner-form-error" role="alert">{err}</div>}

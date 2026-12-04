@@ -9,7 +9,7 @@ assert.equal(requestStatus("nonsense").text, "Unknown state");
 assert.notEqual(requestStatus("requested").tone, "success");
 assert.match(requestStatus("expired").text, /nothing changed/);
 assert.equal(whyNotYou({ status: "requested", mine: true }, true), "You asked for this, so someone else decides it.");
-assert.match(whyNotYou({ status: "requested", mine: false }, false), /approving admin/);
+assert.equal(whyNotYou({ status: "requested", mine: false }, false), "A Zella Voice owner decides this.");   // D-80: the two owners, nobody else
 assert.equal(whyNotYou({ status: "requested", mine: false }, true), "");
 assert.equal(whyNotYou({ status: "applied", mine: true }, true), "");
 // no evaluation run means it can't be applied, in those words
@@ -30,8 +30,9 @@ assert.equal(listOrNull({ requests: "x" }, "requests"), null);
 assert.equal(listOrNull(null, "requests"), null);
 // a decision on switching on: a half approved request is never reported as rejected or as on
 assert.equal(decideOutcome({ status: "applied" }), "Approved and on.");
-assert.equal(decideOutcome({ status: "waiting", waiting_for: "partner" }), "Your yes is saved. It switches on once the partner says yes too.");
-assert.equal(decideOutcome({ status: "waiting", waiting_for: "owner" }), "Your yes is saved. It switches on once the owner says yes too.");
+// D-80: one name for both owners on screen, whichever of the two is missing
+assert.equal(decideOutcome({ status: "waiting", waiting_for: "partner" }), "Your yes is saved. It switches on once the other Zella Voice owner says yes too.");
+assert.equal(decideOutcome({ status: "waiting", waiting_for: "owner" }), "Your yes is saved. It switches on once the other Zella Voice owner says yes too.");
 assert.doesNotMatch(decideOutcome({ status: "waiting" }), /reject|on\.$/i);
 assert.equal(decideOutcome({ status: "rejected" }), "Rejected. Nothing was changed.");
 assert.match(decideOutcome({ status: "expired" }), /expired/);

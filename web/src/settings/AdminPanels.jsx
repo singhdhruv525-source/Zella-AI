@@ -359,11 +359,11 @@ function RoleMatrix({ data, reload, canEdit }) {
               }
               done.push(r);
             }
-            setAsked(`Asked for ${done.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
+            setAsked(`Asked for ${done.map((r) => r.label).join(", ")}. Nothing changes until the other Zella Voice owner approves it.`);
             form.rebase(initial);
             reload();
           }}>
-          <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>
+          <p>Changes for {changed.map((r) => r.label).join(", ")}. The other Zella Voice owner approves them; you can&apos;t approve your own request.</p>
         </GuardConfirm>
       )}
     </Card>

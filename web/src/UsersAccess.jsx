@@ -185,7 +185,7 @@ export default function UsersAccess() {
               </label>
             )}
           </div>
-          <p className="wiz-note op-gap">To make someone a Zella Voice owner, add them with another role first, then use Ask to make owner. A second person approves it.</p>
+          <p className="wiz-note op-gap">To make someone a Zella Voice owner, add them with another role first, then use Ask to make owner. The other Zella Voice owner approves it.</p>
           <p className="wiz-note op-gap" role="status" aria-live="polite" data-role-explanation>
             <strong>{ROLE_LABELS[invite.role]}:</strong> {roleExplanation(invite.role, roles)}
           </p>
@@ -310,7 +310,7 @@ export default function UsersAccess() {
                     {isOwner && !a.isYou && a.is_active && a.can_approve && (
                       <button type="button" className="op-link us-action" disabled={busy}
                         onClick={() => setConfirm({
-                          message: `Remove the old approver mark from ${a.email}? It no longer lets them approve anything: only the owner and the partner approve.`,
+                          message: `Remove the old approver mark from ${a.email}? It no longer lets them approve anything: only the two Zella Voice owners approve.`,
                           label: "Remove the mark",
                           run: () => run("admin_update", { userId: a.user_id, canApprove: false }, () => `${a.email} no longer has the old approver mark.`),
                         })}>
@@ -352,7 +352,7 @@ export default function UsersAccess() {
         </div>
         <div className="owner-panel-footer">
           <span>{data ? `${data.admins?.filter((a) => a.is_active).length ?? 0} active admins` : loading ? "Loading admins…" : "Admins didn't load. Try again"}</span>
-          <span>Zella Voice always keeps at least one active owner, and nobody can change their own access.</span>
+          <span>Zella Voice always keeps at least one active owner. Removing or changing an owner needs the two owners, and nobody can change their own access.</span>
         </div>
       </section>
 
@@ -360,10 +360,10 @@ export default function UsersAccess() {
         <GuardConfirm title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
           onConfirm={async ({ reason }) => {
             await callOwnerFunction("admin_owner_request", { userId: ownerAsk.user_id, reason });
-            setNotice(`Asked. ${ownerAsk.email} becomes an owner once another owner or an approving admin approves it. Nothing has changed yet.`);
+            setNotice(`Asked. ${ownerAsk.email} becomes an owner once the other Zella Voice owner approves it. Nothing has changed yet.`);
             setRequestsKey((k) => k + 1);
           }}>
-          <p>An owner can add and remove admins and change what every role may do. Another owner or an approving admin has to approve this; you can&apos;t approve it yourself.</p>
+          <p>An owner can add and remove admins and change what every role may do. The other Zella Voice owner has to approve this; you can&apos;t approve it yourself.</p>
         </GuardConfirm>
       )}
 

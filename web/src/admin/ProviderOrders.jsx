@@ -23,7 +23,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   const done = (m) => { say(m); data.reload(); };
   return (
     <>
-      <Panel title="Buy and release numbers" description="An admin asks, the owner or the partner approves, and only then is Telnyx or Vapi called. If no one decides within 48 hours, both are reminded again; nothing approves itself. Every step is in the audit log."
+      <Panel title="Buy and release numbers" description="An admin asks, either Zella Voice owner approves, and only then is Telnyx or Vapi called. If no one decides within 48 hours, both are reminded again; nothing approves itself. Every step is in the audit log."
         action={manage && o && <span className="ao-actions">
           <button type="button" className="owner-secondary-button" disabled={Boolean(blocked)} onClick={() => setDialog({ kind: "purchase", key: newKey() })}>Buy a number</button>
           <button type="button" className="owner-secondary-button" disabled={Boolean(blocked)} onClick={() => setDialog({ kind: "release", key: newKey() })}>Release a number</button>
@@ -122,7 +122,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
         const e164 = f.e164.replace(/[\s()-]/g, "");
         if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error(buy ? "Search and choose a number first." : "Enter the number with its country code, like +15551234567.");
         await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "BUY" : "RELEASE", key: dialog.key });
-        onDone("Sent. The owner or the partner approves it before anything is bought or released.");
+        onDone("Sent. Either Zella Voice owner approves it before anything is bought or released.");
       }}>
       <div className="ao-form">
         {buy ? (

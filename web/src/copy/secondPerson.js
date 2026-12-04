@@ -15,7 +15,7 @@ export const requestStatus = (status) => REQUEST_STATUS[status] ?? { text: "Unkn
 export function whyNotYou(row, approver) {
   if (row.status !== "requested") return "";
   if (row.mine) return "You asked for this, so someone else decides it.";
-  if (!approver) return "A Zella Voice owner or an approving admin decides this.";
+  if (!approver) return "A Zella Voice owner decides this.";
   return "";
 }
 
@@ -44,8 +44,7 @@ export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key]
 export function decideOutcome(r) {
   if (r?.status === "applied") return "Approved and on.";
   if (r?.status === "waiting") {
-    const who = r.waiting_for === "owner" ? "the owner" : r.waiting_for === "partner" ? "the partner" : "the other approver";
-    return `Your yes is saved. It switches on once ${who} says yes too.`;
+    return "Your yes is saved. It switches on once the other Zella Voice owner says yes too.";
   }
   if (r?.status === "expired") return "That request had expired. Nothing was changed.";
   if (r?.status === "rejected") return "Rejected. Nothing was changed.";
