@@ -19,8 +19,10 @@ test("one owner asks, the other owner approves; the asker and admins who aren't 
   // owner, who didn't ask, may confirm their recorded yes, which the server now accepts as the one approval
   assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "p" }), { you: "o", owner: true, manage: true }).approve, true);
   assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, true);
-  // someone already in the second place is never offered it again (the server answers ALREADY_APPROVED)
-  assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "p", second_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, false);
+  // review 6194759454 (follow up): an owner recorded in the second place under the earlier rule (they weren't an owner
+  // then) may approve afresh; their old yes doesn't count by itself
+  assert.equal(runActions(run({ requested_by: "x", second_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, true);
+  assert.equal(runActions(run({ requested_by: "x", second_approved_by: "a" }), { you: "a", owner: false, manage: true }).approve, false);
   assert.equal(RUN_STATUS.approved[0], "Approved by an owner");
 });
 

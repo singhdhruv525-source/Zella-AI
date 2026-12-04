@@ -2762,8 +2762,8 @@ isolated copies, **not applied** (`docs/SCHEMA_STATUS.md`); deploy order in `doc
   who didn't ask: an admin asks (either owner, or an admin with `security.manage`), and one owner who didn't ask approves.
   The asker is refused (`OWN_REQUEST`). An admin who isn't an owner may ask, never approve (`OWNER_REQUIRED`), so their
   run still needs an owner. This replaces the earlier two-approver rule; the approving owner runs it. A run an owner half
-  approved under that rule is completed by the other owner's one approval, or by that owner confirming their recorded
-  yes while still an owner and not the asker (review 6194759454).
+  approved under that rule is completed by one approval given now by an owner who didn't ask, including someone whose yes
+  is already recorded in either place; a recorded yes never counts by itself (review 6194759454).
 - **Removing or demoting an owner needs both owners.** Deactivating, demoting or deleting either owner, and clearing or
   replacing the partner, is a `platform_access_requests` row of kind `owner_change` (`target_role` `deactivate`,
   `clear_partner`, or the owner role account's new role). One owner asks (about the other, or about themselves); the

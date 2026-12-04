@@ -154,6 +154,14 @@ v=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_ONE_APPROVAL_RUN')
 q "update public.retention_purge_runs set status = 'cancelled' where id = '$R4'" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$ORIG" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$NEW" ] \
   && ok "once those runs are cancelled (a run approved by both, the earlier way, doesn't block), it rolls back, and applies again" || bad "rollback after cancel: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+# review 6194759454 (follow up): under the earlier rule an admin who wasn't an owner filled the second place of the
+# owner's run, then became the partner. Their old yes doesn't count by itself; as an owner now, they may approve afresh.
+R6=$(run "${U}1" message_bodies); q "update public.retention_purge_runs set second_approved_by = '${U}2', second_approved_at = now() - interval '1 day' where id = '$R6'" > /dev/null
+[ "$(st "$R6")" = "requested/-/${U}2" ] && [ "$(appr "${U}1" "$R6")" = "OWN_REQUEST" ] && ok "a run with only a second place yes from before stays waiting; its asker still can't approve" || bad "second place waiting: $(st "$R6")"
+[ "$(appr "${U}2" "$R6" " ->> 'status'")" = "approved" ] && [ "$(st "$R6")" = "approved/-/${U}2" ] \
+  && [ "$(q "select second_approved_at > now() - interval '1 minute' from public.retention_purge_runs where id = '$R6'")" = "t" ] \
+  && ok "the partner recorded in the second place approves afresh as an owner who didn't ask (the time is now)" || bad "second place approves afresh: $(appr "${U}2" "$R6") $(st "$R6")"
+q "update public.retention_purge_runs set status = 'cancelled' where id = '$R6'" > /dev/null
 
 # ---- refunds (auth.uid() functions)
 [ "$(as 2 "select public.zella_admin_refund_raise('00000000-0000-0000-0000-000000000001', 100, 'Partner raises a refund')")" = "NOT_ELIGIBLE" ] && ok "the partner passes the refund raise check (an unknown payment: NOT_ELIGIBLE, nothing written)" \
