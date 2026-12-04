@@ -250,7 +250,7 @@ and 105% are always sent. The other Must emails that touch money are E14 (plan c
 D5 without a fallback number and M1 (the read only stage). **M1 (sql/zella_email_read_only.sql, built, not applied;
 needs sql/zella_billing_read_only.sql from claude/business-manage-backend first):** a database sweep every 15 minutes
 queues it once per unpaid spell, when the source's own read only moment has come (3 days, `read_only_after_days`) and
-the pause (5 days, `pause_after_days`) has not, with the unpaid invoice's number and amount due, the read only day and
+the pause (5 days, `pause_after_days`; the owner decided on 4 Dec 2026 that everything stops at the first failed plan payment, `BIL-6`, so the read only stage and this email must change) has not, with the unpaid invoice's number and amount due, the read only day and
 the pause moment on the business's clock; Stripe subscriptions only; no unpaid invoice on file means no email and an
 alert for a person; the start is audited (`billing.read_only_started`).
 
