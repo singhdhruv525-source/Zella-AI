@@ -1,7 +1,23 @@
--- After zella_privacy_retention.sql, include customer_requests.resolution_note in the
--- existing customer and business scoped scrub. Keep workflow state and Vapi deletion intact.
--- This changes future erasures only. Review previously fulfilled erasures separately.
--- Rollback: sql/rollback/zella_erase_customer_resolution_note_rollback.sql.
+-- Zella Voice: erasing a customer also scrubs customer_requests.resolution_note (PRV-5; CodeRabbit security fix,
+-- PR #215).
+--
+-- WHY: zella_erase_customer (production's version from sql/zella_privacy_retention.sql, md5
+-- cb3dea72734a983fefb44551d09f95fe) scrubs the descriptive columns of customer_requests from a fixed list
+-- ('title', ..., 'resolution', ...), but the table's free text column is resolution_note, which staff write when they
+-- resolve a request and which can hold personal details. It was left after an erasure.
+-- WHAT: adds 'resolution_note' to that list; nothing else in the function changes. Request status, links and other
+-- customers' and businesses' rows are untouched. It changes future erasures only: notes left by erasures already done
+-- need a separate, owner approved clean up.
+-- VERSION GUARD (DB-3): the function must be exactly production's version (cb3dea72...) or this file's
+-- (389b0421fde19766c8f8223e27aeec5b), otherwise VERSION_MISMATCH and nothing changes.
+-- ORDER: apply before sql/zella_customer_erasure_hold.sql (PR #223), which accepts this file's version.
+-- SAFE TO RUN TWICE (DB-2): a second run finds this file's version and stops.
+-- WHO CAN DO WHAT AFTER: unchanged (business owners and admins, with approval where the business needs it).
+-- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure));  -- 389b0421fde19766c8f8223e27aeec5b
+-- TESTS: tests/erase_customer_resolution_note/run.sh (isolated local test database only).
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_resolution_note_rollback.sql restores the function exactly
+-- (notes already scrubbed stay scrubbed). DEPLOY: database only, with the owner's approval (NN-4).
+-- Rules: PRV-5, TEN-3, DB-1 to DB-4, QA-3.
 begin;
 do $$
 declare

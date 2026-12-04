@@ -3,9 +3,15 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zerase_resolution_note
+DB=zpr_erase_resolution_note
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 bash "$REPO/tests/lib/build_live.sh" "$DB" --until zella_erase_customer_resolution_note
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+# without the migration the flow must fail (QA-3): the note is not scrubbed
+if "${P[@]}" -f "$REPO/tests/erase_customer_resolution_note/flow.sql" > /dev/null 2>&1; then
+  echo "FAIL: the flow passed without the migration"; exit 1
+fi
 MIG="$REPO/sql/zella_erase_customer_resolution_note.sql"
 ROLLBACK="$REPO/sql/rollback/zella_erase_customer_resolution_note_rollback.sql"
 snapshot() {
