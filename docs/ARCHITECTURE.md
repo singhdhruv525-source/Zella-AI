@@ -2164,6 +2164,11 @@ changed in the dashboard.
 | Extra connector | not available | $49/month | $49/month |
 | Custom integration (two-way sync) | not available | not available | $149/month |
 
+**Most popular** (shown first and marked in the screens): Follow-up Plus pack, Win-back and recall pack, call recordings
+and transcripts, call intelligence, website and Google leads, Facebook and Instagram leads, extra phone number, extra user.
+Add-on automations send from the plan's own texts and emails first, then rollover, then packs. On the Custom plan,
+add-ons are priced inside the contract.
+
 *Only by upgrading* (never sold as add-ons): pipeline stages, tasks, team roles and approvals, suggested reply drafts and
 chat support (Nova); AI call-back to new leads, calls routed by location, reports for each location, webhooks and API access,
 priority support with a named manager (Apex).
