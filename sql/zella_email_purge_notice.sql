@@ -18,7 +18,7 @@
 -- Dependencies: sql/zella_business_purge.sql and sql/zella_retention_purge.sql (live).
 -- Version guard (DB-3): each new function absent or this file's. Safe to run twice (DB-2).
 -- Verify: tests/email_system/purge.sh, platform-emails/logic_test.ts.
--- Rollback: sql/rollback/zella_email_purge_notice_rollback.sql (exact; refused while a notice still holds an address).
+-- Rollback: sql/rollback/zella_email_purge_notice_rollback.sql (exact; refused while any notice row exists, finished ones included).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here.
 begin;
 

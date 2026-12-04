@@ -70,7 +70,7 @@ alter table public.billing_email_intents add constraint billing_email_intents_pe
   check (people is null or (jsonb_typeof(people) = 'array' and jsonb_array_length(people) between 1 and 50));
 comment on column public.billing_email_intents.people is 'Zella Voice: who an intent is for; null = the business''s active owners (sql/zella_email_intents_one_queue.sql)';
 
--- 2. waiting location intents move over, unchanged
+-- 2. every location intent moves over, unchanged: each row (queued, held or waiting alike) with its status
 do $$ begin
   if to_regclass('public.location_email_intents') is not null then
     lock table public.location_email_intents in access exclusive mode;
