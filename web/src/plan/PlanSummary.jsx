@@ -1,5 +1,5 @@
-// One summary, four parts: what the owner pays, the profit check (approvers only), where the save stands, and the one
-// primary action. On a narrow screen the action moves to a bar pinned to the bottom. Amounts are worked out from the
+// One summary, four parts: what the owner pays, the profit check (the Zella Voice owner and the partner only, D-72),
+// where the save stands, and the one primary action. On a narrow screen the action moves to a bar pinned to the bottom. Amounts are worked out from the
 // price list's prices in integer cents (planModel.summaryView); nothing is shown as saved until the database says so
 // (UX-2). Shared pieces: the owner buttons and Badge.
 import { useId } from "react";
@@ -51,7 +51,7 @@ function Profit({ m }) {
   return (
     <div className="ps-sec" aria-live="polite">
       <div className="ps-profit-head"><h3>Profit check</h3><Icon name="lock" /></div>
-      <p className="ps-small is-tight">Visible only to the Zella Voice owner and approvers they choose.</p>
+      <p className="ps-small is-tight">Visible only to the Zella Voice owner and the partner.</p>
       <div className="ps-profit">
         <Badge tone={BADGE[m.tone] ?? "neutral"}>{m.word}</Badge>
         {Number.isFinite(m.pct) ? <span>Estimated margin <strong>{m.pct}%</strong></span> : <span className="ps-small is-flush">{m.note}</span>}
@@ -105,7 +105,7 @@ export function PlanSummary({ phase, s, margin, costsVisible, plan, versions, di
   return (
     <aside className="ps-card ps-summary" aria-label="Summary">
       <div className="ps-sec"><h2>What the owner pays</h2><Pay phase={phase} s={s} /></div>
-      {costsVisible && phase === "ready" && <Profit m={margin} />}
+      {costsVisible && phase === "ready" && margin && <Profit m={margin} />}
       {phase === "ready" && <SaveState plan={plan} versions={versions} dirty={dirty} custom={custom} said={said} justSaved={justSaved} />}
       <div className="ps-act">
         <button type="button" className="owner-primary-button is-wide" aria-disabled={action.disabled || busy || undefined} aria-describedby={action.why ? `${id}-why` : undefined}

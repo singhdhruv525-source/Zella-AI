@@ -114,8 +114,9 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
     needs 9). It supersedes `sql/zella_stripe_plan_guard.sql`, which is never applied: that file and step 6 refuse each
     other in either order (`VERSION_MISMATCH`). It adds the Stripe refusal (`STRIPE_PLAN_MANAGED`) to the save and to
     Custom approval, the plan step's read (`stripe_managed`, `read_only_reason`, `options`, `custom_request`, version
-    ids), trials by an approver only (`TRIAL_OWNER_ONLY`), every plan-fee discount approved (threshold 0), costs for
-    approvers only, and Custom below the minimum only with a written reason (`CUSTOM_REASON_REQUIRED`). If
+    ids), trials by an approver only (`TRIAL_OWNER_ONLY`), every plan-fee discount approved (threshold 0), costs and
+    profit for the Zella Voice owner and the partner only (D-72; the owner only until `sql/zella_platform_approvers.sql`
+    is applied), and Custom below the minimum only with a written reason (`CUSTOM_REASON_REQUIRED`). If
     `sql/zella_stripe_plan_guard.sql` was ever applied, run its rollback before step 6.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).

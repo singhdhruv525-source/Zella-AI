@@ -259,7 +259,10 @@ export function marginView(check, { current, checking = false, target = null, id
   if (!current || checking || !check) return { word: "Checking…", tone: "", note: "Checking these choices." };
   if (check.failed) return { word: "Unavailable", tone: "", note: "Couldn't check right now." };
   if (!check.ok) return { word: "Incomplete", tone: "", note: "Fill in the price and allowances to see the margin." };
-  const m = check.estimate?.margin_percent;
+  // D-72: costs are the owner's and the partner's only. When the server leaves them out, there is no profit check to
+  // show: null hides it, never "No revenue", a blank or a 0 in place of an answer the server didn't give (UX-1)
+  if (check.costs_visible === false || !check.estimate || typeof check.estimate !== "object") return null;
+  const m = check.estimate.margin_percent;
   if (m === null || m === undefined) return { word: "No revenue", tone: "", note: "The plan has no price, so there is no margin." };
   if (!check.estimate.costs_complete) return { word: "Incomplete estimate", tone: "caution", pct: m, note: "Some unit costs aren't set, so the margin isn't complete." };
   if (m < 0) return { word: "Loses money", tone: "bad", pct: m };

@@ -20,8 +20,12 @@
 --        (default 0), and zella_admin_discount_policy_save accepts only 0 (INVALID_INPUT otherwise). The value before
 --        is kept in zella_function_archive for the rollback. The approvers' alert (zella_discount_approval_request)
 --        now says "Every discount needs approval".
---      - Profit check: costs and margins only for approvers (costs_visible) in zella_plan_evaluate,
---        zella_admin_plan_get, zella_admin_plan_save and zella_admin_approvals_page (was: the Zella Voice owner only).
+--      - Profit check (D-72): costs and margins only for the Zella Voice owner and the partner (costs_visible), never
+--        for a delegated approver (an admin granted approvals.decide) or any other admin, in zella_plan_evaluate,
+--        zella_admin_plan_get, zella_admin_plan_save and zella_admin_approvals_page. One rule, zella_can_see_costs:
+--        zella_platform_approver_kind(user) is 'owner' or 'partner' when sql/zella_platform_approvers.sql is applied;
+--        until it is (built, not applied), it fails closed to the Zella Voice owner only (zella_is_zella_owner).
+--        Delegated approvers still approve trials, Custom prices and discounts; only the cost and profit fields are hidden.
 --      - Custom below the minimum: the minimum is at least eligibility_min_users users AND (at least
 --        eligibility_min_locations locations OR at least eligibility_min_minutes minutes a month) (price list v11: 10,
 --        4, 3,000; confirmed by the owner, 4 Dec 2026). Below it,
@@ -47,7 +51,8 @@
 -- Dependencies: sql/zella_pricing_v11.sql ... sql/zella_pricing_versions.sql (docs/admin/DEPLOY_ORDER.md, Plans and
 -- offers steps 1 to 9; built, not applied: apply them first). This is step 9a.
 -- Who can do what after it: billing.manage saves Core, Nova and Apex from the price list and asks for Custom; only an
--- approver turns a trial on, approves a Custom price or a discount (never their own), and sees costs; billing.view reads.
+-- approver turns a trial on, approves a Custom price or a discount (never their own); only the Zella Voice owner and the
+-- partner see costs and profit (D-72); billing.view reads.
 -- Business members get nothing new.
 -- Version guard (DB-3): each function changed must be the version zella_plan_catalog_lock.sql / zella_plan_discount_rule.sql
 -- left (md5 below) or exactly this file's; the function it makes absent or this file's. Otherwise VERSION_MISMATCH and
@@ -77,15 +82,16 @@ declare s text;
   -- [the version this file was written against, this file's version]
   changed constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
-    "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "95a74d5aea6bc9c0e36a511cd0388fed"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "2b19b32b348f84565d7883e55ba891a0"],
-    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "378c528d1449a58dc6e4b9249d712835"],
+    "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "0148b80f3aae9bf5f635c37231a5ec7b"],
+    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "dffe04103840cfd0e595616ea7f29afe"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
-    "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "e7888533b7380a9b31807a7354002c2b"],
+    "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
     "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
   }';
-  owned constant jsonb := '{"public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996"}';
+  owned constant jsonb := '{"public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
+                            "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.custom_plan_requests') is null
      or to_regclass('public.billing_discount_policy') is null or to_regprocedure('public.zella_admin_pricing_publish(text,text,timestamp with time zone,text,text)') is null then
@@ -183,11 +189,26 @@ $o$, $n$  -- zella_plan_step_guard (owner, 4 Dec 2026): a Custom request states 
 $n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 3. Costs and margins for approvers only (the owner and the partner)
+-- 3. Costs and margins for the Zella Voice owner and the partner only (D-72), never a delegated approver
 -- ---------------------------------------------------------------------------------------------------------------
+-- the one rule (ARC-7). The partner rule (sql/zella_platform_approvers.sql) is built, not applied: until
+-- zella_platform_approver_kind exists, only the Zella Voice owner sees costs (fails closed, SEC-9). Server only.
+create or replace function public.zella_can_see_costs() returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare v_kind text;
+begin
+  if auth.uid() is null then return false; end if;
+  if to_regprocedure('public.zella_platform_approver_kind(uuid)') is null then
+    return coalesce(public.zella_is_zella_owner(), false);
+  end if;
+  execute 'select public.zella_platform_approver_kind($1)' into v_kind using auth.uid();
+  return coalesce(v_kind in ('owner', 'partner'), false);
+end $$;
+revoke all on function public.zella_can_see_costs() from public, anon, authenticated;
+
 select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate(jsonb)', '5600b52b78fae899728f2b7ec97b22d8',
   $o$  if auth.uid() is null or public.zella_is_zella_owner() then$o$,
-  $n$  if auth.uid() is null or public.zella_can_approve() /* zella_plan_step_guard: costs for approvers only */ then$n$);
+  $n$  if auth.uid() is null or public.zella_can_see_costs() /* zella_plan_step_guard: costs for the owner and the partner only (D-72) */ then$n$);
 select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate(jsonb)', '5600b52b78fae899728f2b7ec97b22d8',
   $o$  r := public.zella_plan_evaluate_internal(p_values);$o$,
   $n$  -- zella_plan_step_guard: the business's real size comes from the server only; business_id (optional) names it
@@ -198,7 +219,7 @@ select pg_temp.zella_plan_step_swap('public.zella_plan_evaluate(jsonb)', '5600b5
   r := public.zella_plan_evaluate_internal(p_values - 'business_id');$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 'e1fc20f4c526a7c089919d8db004019b',
   $o$v_owner boolean := public.zella_is_zella_owner();$o$,
-  $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: costs for approvers only */$n$);
+  $n$v_owner boolean := public.zella_can_see_costs();   /* zella_plan_step_guard: costs for the owner and the partner only (D-72) */$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 'e1fc20f4c526a7c089919d8db004019b',
   $o$           (c.plan_values - 'contact_limits') || case when v_owner then jsonb_build_object('estimate', c.estimate) else '{}'::jsonb end$o$,
   $n$           (c.plan_values - 'contact_limits') || case when v_owner then jsonb_build_object('estimate', c.estimate) else '{}'::jsonb end
@@ -206,11 +227,12 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 
                                                           where a ->> 'code' = 'custom_below_minimum' limit 1))$n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 4. Saving: costs for approvers, Stripe, trial, the reason below the minimum
+-- 4. Saving: costs for the owner and the partner, Stripe, trial for approvers, the reason below the minimum
 -- ---------------------------------------------------------------------------------------------------------------
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
   $o$v_owner boolean := public.zella_is_zella_owner();$o$,
-  $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: an approver (costs, trial) */$n$);
+  $n$v_owner boolean := public.zella_can_see_costs();   /* zella_plan_step_guard: costs for the owner and the partner only (D-72) */
+        v_approver boolean := public.zella_can_approve();   /* zella_plan_step_guard: an approver turns a trial on */$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
 $o$  prev := null; cr := null;
 $o$, $n$  prev := null; cr := null;
@@ -225,7 +247,7 @@ $o$, $n$  prev := null; cr := null;
   p_values := (p_values - 'business_actuals' - 'business_id') || jsonb_build_object('business_actuals', public.zella_business_actuals(p_business_id));
   -- zella_plan_step_guard (owner, 4 Dec 2026): no plan includes a trial; only an approver turns one on (one already on
   -- in the plan in force may be kept)
-  if coalesce(p_values ->> 'trial_enabled', '') = 'true' and not v_owner
+  if coalesce(p_values ->> 'trial_enabled', '') = 'true' and not v_approver
      and not coalesce((public.zella_billing_plan_current(p_business_id)).trial_enabled, false) then
     raise exception 'TRIAL_OWNER_ONLY';
   end if;
@@ -307,7 +329,7 @@ grant execute on function public.zella_plan_step_options() to service_role;
 
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee782ea52c23eee80b8efb94aaf3f',
   $o$v_owner boolean := public.zella_is_zella_owner();$o$,
-  $n$v_owner boolean := public.zella_can_approve();   /* zella_plan_step_guard: an approver (costs, trial) */$n$);
+  $n$v_owner boolean := public.zella_can_see_costs();   /* zella_plan_step_guard: costs for the owner and the partner only (D-72) */$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee782ea52c23eee80b8efb94aaf3f',
   $o$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'), 'costs_visible', v_owner,$o$,
   $n$  return jsonb_build_object('can_edit', public.zella_admin_can('billing.manage'), 'costs_visible', v_owner,
@@ -315,7 +337,7 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee7
     'stripe_managed', exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')),
     'read_only_reason', case when not public.zella_admin_can('billing.manage') then 'no_permission'
       when exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then 'stripe_managed' end,
-    'can_set_trial', v_owner and public.zella_admin_can('billing.manage'),
+    'can_set_trial', public.zella_can_approve() and public.zella_admin_can('billing.manage'),
     'options', public.zella_plan_step_options(),
     'business_actuals', public.zella_business_actuals(p_business_id),
     'custom_request', (select jsonb_build_object('id', c.id, 'status', c.status, 'requested_at', c.requested_at, 'decided_at', c.decided_at,
@@ -331,14 +353,15 @@ do $$
 declare s text;
   made constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "8374ce32766ae16d1f6f23f7edf5b098",
-    "public.zella_plan_evaluate(jsonb)": "95a74d5aea6bc9c0e36a511cd0388fed",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "2b19b32b348f84565d7883e55ba891a0",
-    "public.zella_admin_plan_get(uuid)": "378c528d1449a58dc6e4b9249d712835",
+    "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "0148b80f3aae9bf5f635c37231a5ec7b",
+    "public.zella_admin_plan_get(uuid)": "dffe04103840cfd0e595616ea7f29afe",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "37cd83179a54cc9c9a64df765e903727",
-    "public.zella_admin_approvals_page(jsonb)": "e7888533b7380a9b31807a7354002c2b",
+    "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",
     "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
     "public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652",
     "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
+    "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d"
   }';
 begin

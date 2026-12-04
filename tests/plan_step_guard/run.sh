@@ -1,7 +1,7 @@
 #!/bin/bash
 # The plan step (sql/zella_plan_step_guard.sql): the Stripe guard merged into the catalog-locked plan functions, the
 # plan step's one server read, and the owner decisions of 4 Dec 2026 (trial, every discount approved, costs for
-# approvers only, Custom below the minimum with a written reason).
+# the owner and the partner only (D-72), Custom below the minimum with a written reason).
 # Isolated server only (tests/lib/build_live.sh and tests/lib/isolated_guard.sh); never production (QA-1). Every email,
 # id and reason below is fake (SEC-4). Nothing calls Stripe: "Stripe" subscriptions are plain rows.
 set -u
@@ -86,15 +86,18 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate(
 # 4. People and businesses (fake)
 # ---------------------------------------------------------------------------------------------------------------
 U=c9400000-0000-0000-0000-00000000000
-q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@example.com',now()), ('${U}2','partner@example.com',now()),
+# 1 the Zella Voice owner, 2 a delegated approver (an admin the owner granted approvals.decide), 3 a billing admin,
+# 4 a business's own owner, 5 a read-only admin, 6 support, 7 a second billing admin, 8 the partner to be (named in 10)
+q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@example.com',now()), ('${U}2','approver@example.com',now()),
    ('${U}3','billing@example.com',now()), ('${U}4','bizowner@example.com',now()), ('${U}5','reader@example.com',now()),
-   ('${U}6','support@example.com',now()), ('${U}7','billing2@example.com',now())" > /dev/null
+   ('${U}6','support@example.com',now()), ('${U}7','billing2@example.com',now()), ('${U}8','partner@example.com',now())" > /dev/null
 q "insert into public.platform_admins (user_id, role) values ('${U}1','zella_owner'), ('${U}2','billing_admin'), ('${U}3','billing_admin'),
-   ('${U}5','read_only_admin'), ('${U}6','support_admin'), ('${U}7','billing_admin')" > /dev/null
+   ('${U}5','read_only_admin'), ('${U}6','support_admin'), ('${U}7','billing_admin'), ('${U}8','billing_admin')" > /dev/null
 q "delete from public.platform_role_permissions where role in ('billing_admin','read_only_admin','support_admin');
    insert into public.platform_role_permissions (role, permission) values ('billing_admin','billing.view'), ('billing_admin','billing.manage'),
    ('read_only_admin','billing.view'), ('support_admin','businesses.view')" > /dev/null
-# the partner: the approver the owner chose (zella_can_approve: the approvals.decide grant)
+# the delegated approver: the approver the owner chose (zella_can_approve: the approvals.decide grant). Approves
+# trials, Custom prices and discounts, but never sees costs or profit (D-72)
 q "insert into public.platform_admin_grants (user_id, grant_key, granted_by) values ('${U}2','approvals.decide','${U}1')" > /dev/null
 as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
@@ -135,18 +138,24 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 echo "$G" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a billing admin" || ok "no cost or margin field in the read for a billing admin"
 [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'can_set_trial'")" = true ] && [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = true ] \
   && ok "owner: trial switch and costs" || bad "owner flags"
-[ "$(as 2 "select public.zella_admin_plan_get('$BA') -> 'can_set_trial'")" = true ] && [ "$(as 2 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = true ] \
-  && ok "partner (the owner's chosen approver): trial switch and costs" || bad "partner flags"
+# D-72 (owner, 4 Dec 2026): costs and profit only for the Zella Voice owner and the partner, never a delegated approver
+G2=$(as 2 "select public.zella_admin_plan_get('$BA')")
+[ "$(echo "$G2" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "true,false,true" ] \
+  && ok "delegated approver: trial switch and approves, but no costs (D-72)" || bad "delegated approver flags: $(echo "$G2" | jq -c '{can_set_trial,costs_visible,can_approve}')"
+echo "$G2" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a delegated approver" || ok "no cost or margin field in the read for a delegated approver"
+[ "$(as 8 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = false ] \
+  && ok "fails closed: with no partner rule applied (zella_platform_approver_kind absent), only the owner sees costs" || bad "partner to be sees costs before the partner rule"
 GS=$(as 3 "select public.zella_admin_plan_get('$BS')")
 [ "$(echo "$GS" | jq -r '[.stripe_managed, .read_only_reason] | join(",")')" = "true,stripe_managed" ] && ok "Stripe business: stripe_managed, read only reason stripe_managed" || bad "stripe read: $(echo "$GS" | jq -c '{stripe_managed,read_only_reason}')"
 [ "$(as 5 "select public.zella_admin_plan_get('$BA') ->> 'read_only_reason'")" = no_permission ] && ok "read-only admin: read only reason no_permission" || bad "reader reason"
 [ "$(as 4 "select public.zella_admin_plan_get('$BA')")" = NOT_ALLOWED ] && ok "a business's own owner (not staff) is refused NOT_ALLOWED" || bad "member read"
 [ "$(as 6 "select public.zella_admin_plan_get('$BA')")" = NOT_ALLOWED ] && ok "staff without billing.view are refused" || bad "support read"
 
-# the evaluator: costs only for approvers
-E3=$(as 3 "select public.zella_plan_evaluate('$CUST')"); E2=$(as 2 "select public.zella_plan_evaluate('$CUST')")
+# the evaluator: costs only for the owner and the partner (D-72)
+E3=$(as 3 "select public.zella_plan_evaluate('$CUST')"); E2=$(as 2 "select public.zella_plan_evaluate('$CUST')"); E1=$(as 1 "select public.zella_plan_evaluate('$CUST')")
 echo "$E3" | grep -Eq "$COSTKEYS" && bad "evaluate gives a billing admin costs" || ok "evaluate: no cost for a billing admin (costs_visible $(echo "$E3" | jq -r .costs_visible))"
-[ "$(echo "$E2" | jq -r .costs_visible)" = true ] && echo "$E2" | jq -e '.estimate | has("monthly_cost_cents")' > /dev/null && ok "evaluate: the partner sees the cost estimate" || bad "partner evaluate: $E2"
+[ "$(echo "$E2" | jq -r .costs_visible)" = false ] && ! echo "$E2" | grep -Eq "$COSTKEYS" && ok "evaluate: no cost for a delegated approver (D-72)" || bad "delegated approver evaluate: $E2"
+[ "$(echo "$E1" | jq -r .costs_visible)" = true ] && echo "$E1" | jq -e '.estimate | has("monthly_cost_cents")' > /dev/null && ok "evaluate: the owner sees the cost estimate" || bad "owner evaluate: $E1"
 
 # ---------------------------------------------------------------------------------------------------------------
 # 6. Saving: roles, the price list lock, retries, Stripe
@@ -173,7 +182,7 @@ as 3 "select public.zella_admin_plan_save('$BL', '{\"tier\":\"core\",\"billing_i
 [ "$(q "select price_cents || ',' || setup_fee_cents from business_plans where business_id = '$BL'")" = "23900,19900" ] && ok "a saved English and Spanish Core plan is charged the Core price" || bad "saved language price"
 
 # ---------------------------------------------------------------------------------------------------------------
-# 7. Trial: off by default; only the owner or the partner turns it on
+# 7. Trial: off by default; only an approver (the owner or an admin the owner granted approvals.decide) turns it on
 # ---------------------------------------------------------------------------------------------------------------
 CORE_T='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enabled":true}'
 [ "$(q "select (public.zella_plan_evaluate_internal('$CORE') -> 'values' ->> 'trial_enabled')")" = false ] && ok "no plan includes a trial" || bad "trial default"
@@ -181,12 +190,12 @@ CORE_T='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_en
 CUST_T=$(echo "$CUST" | jq -c '.trial_enabled = true')
 [ "$(as 3 "select public.zella_admin_plan_save('$BT', '$CUST_T', '{}', 'key-tri-00002')")" = TRIAL_OWNER_ONLY ] && ok "billing admin asking for Custom with a trial: TRIAL_OWNER_ONLY" || bad "custom trial by billing admin"
 [ "$(q "select count(*) from business_plans where business_id = '$BT'")/$(q "select count(*) from custom_plan_requests where business_id = '$BT'")" = 0/0 ] && ok "nothing saved by the refused trials" || bad "refused trial saved"
-[ "$(as 2 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00003') ->> 'result'")" = saved ] && ok "the partner turns a trial on" || bad "partner trial"
-# a trial the owner or partner turned on is kept by a later save; only turning one on is theirs
+[ "$(as 2 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00003') ->> 'result'")" = saved ] && ok "a delegated approver turns a trial on" || bad "delegated approver trial"
+# a trial an approver turned on is kept by a later save; only turning one on is theirs
 NOVA_T='{"tier":"nova","billing_interval":"monthly","languages":["en"],"trial_enabled":true}'
 [ "$(as 3 "select public.zella_admin_plan_save('$BT', '$NOVA_T', '{}', 'key-tri-00004') ->> 'result'")" = saved ] && ok "billing admin may keep a trial already on" || bad "keep trial"
 as 3 "select public.zella_admin_plan_save('$BT', '$CORE', '{}', 'key-tri-00005')" > /dev/null
-[ "$(as 3 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00006')")" = TRIAL_OWNER_ONLY ] && ok "after it was turned off, turning it on again is the owner's or partner's" || bad "trial back on"
+[ "$(as 3 "select public.zella_admin_plan_save('$BT', '$CORE_T', '{}', 'key-tri-00006')")" = TRIAL_OWNER_ONLY ] && ok "after it was turned off, turning it on again is an approver's" || bad "trial back on"
 
 # ---------------------------------------------------------------------------------------------------------------
 # 8. Custom: a request with no effect until an approver approves; below the minimum only with a written reason
@@ -261,6 +270,11 @@ RB_ID=$(echo "$SR" | jq -r .request_id)
   && [ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' -> 'values' ->> 'custom_reason'")" = "Fake: needs a bespoke contract" ] \
   && ok "\"Why Custom\" is kept on the request, in the audit, in the approvers' list and in the read" || bad "custom_reason stored"
 echo "$(as 3 "select public.zella_admin_approvals_page('{}')")" | grep -Eq "$COSTKEYS" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
+AP2=$(as 2 "select public.zella_admin_approvals_page('{}')")
+[ "$(echo "$AP2" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | [.can_decide, (.detail | has("estimate"))] | join(",")')" = "true,false" ] && ! echo "$AP2" | grep -Eq "$COSTKEYS" \
+  && ok "approvals list: a delegated approver can decide but sees no cost (D-72)" || bad "approvals list for a delegated approver: $(echo "$AP2" | jq -c --arg id "$RB_ID" '.rows[] | select(.id == $id)')"
+[ "$(as 1 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail | has("estimate")')" = true ] \
+  && ok "approvals list: the owner sees the estimate" || bad "approvals list estimate for the owner"
 
 # a request id from business B can't touch business A
 RA_BEFORE=$(q "select status from custom_plan_requests where id = '$RA'")
@@ -283,13 +297,13 @@ RC=$(as 3 "select public.zella_admin_plan_save('$BC', '$CUST', '{\"minutes_high\
 q "insert into public.subscriptions (business_id, status, provider, external_subscription_id) values ('$BC','active','stripe','sub_test_2')" > /dev/null
 [ "$(as 1 "select public.zella_admin_custom_plan_decide('$RC','approve',null)")" = STRIPE_PLAN_MANAGED ] && [ "$(q "select count(*) from business_plans where business_id = '$BC'")" = 0 ] \
   && ok "a request approved after Stripe started billing is refused, nothing saved" || bad "decide stripe"
-# the requester can't approve their own; the partner approves the owner's
+# the requester can't approve their own; a delegated approver approves the owner's
 RD=$(as 1 "select public.zella_admin_plan_save('$BD', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-cust-delt') ->> 'request_id'")
 [ "$(as 1 "select public.zella_admin_custom_plan_decide('$RD','approve',null)")" = SECOND_PERSON_REQUIRED ] && ok "the owner can't approve their own request" || bad "self approve"
-[ "$(as 2 "select public.zella_admin_custom_plan_decide('$RD','approve',null) ->> 'status'")" = approved ] && ok "the partner approves the owner's request" || bad "partner approve"
+[ "$(as 2 "select public.zella_admin_custom_plan_decide('$RD','approve',null) ->> 'status'")" = approved ] && ok "a delegated approver approves the owner's request" || bad "delegated approver approve"
 
 # ---------------------------------------------------------------------------------------------------------------
-# 9. Discounts: every plan-fee discount waits for the owner or the partner
+# 9. Discounts: every plan-fee discount waits for an approver (the owner or a delegated approver)
 # ---------------------------------------------------------------------------------------------------------------
 [ "$(q "select approval_above_bp from billing_discount_policy")" = 0 ] && ok "the discount rule: approval above 0%, so every discount" || bad "policy value"
 as 3 "select public.zella_admin_plan_save('$BE', '$CORE', '{}', 'key-epsi-0001')" > /dev/null
@@ -302,13 +316,37 @@ AL=$(q "select title || ' | ' || detail from platform_alerts where kind = 'disco
 [ "$(as 1 "select public.zella_admin_discount_policy_save('{\"approval_above_bp\": 1000}')")" = INVALID_INPUT ] && ok "the threshold can't be raised again (INVALID_INPUT)" || bad "policy raise"
 [ "$(as 3 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve',null)")" = APPROVER_ONLY ] && ok "a billing admin can't approve a discount" || bad "discount approver"
 [ "$(as 2 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve','Fake approval') ->> 'status'")" = approved ] \
-  && [ "$(q "select (public.zella_plan_effective_price('$BE') ->> 'amount_minor')")" = 22705 ] && ok "approved by the partner, the fee is 5% off (239.00 to 227.05)" || bad "approved discount"
+  && [ "$(q "select (public.zella_plan_effective_price('$BE') ->> 'amount_minor')")" = 22705 ] && ok "approved by a delegated approver, the fee is 5% off (239.00 to 227.05)" || bad "approved discount"
 
 # a Custom plan can have a plan-fee discount, approved like every discount (owner, 4 Dec 2026)
 DC=$(as 3 "select public.zella_admin_plan_discount_set('$BB', 500, 'key-disc-cust')")
 [ "$(echo "$DC" | jq -r '.approval.status')" = pending ] && ok "a 5% discount on a Custom plan waits for approval" || bad "custom discount: $DC"
 [ "$(as 2 "select public.zella_admin_discount_decide('$(echo "$DC" | jq -r .approval.id)','approve','Fake approval') ->> 'status'")" = approved ] \
   && [ "$(q "select (public.zella_plan_effective_price('$BB') ->> 'amount_minor')")" = 247000 ] && ok "approved, the Custom fee is 5% off (2,600.00 to 2,470.00)" || bad "custom discount approved"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 10. Costs and profit with the partner rule applied (sql/zella_platform_approvers.sql; D-72): the owner and the
+#     partner see them; a delegated approver and a plain billing admin never do
+# ---------------------------------------------------------------------------------------------------------------
+for f in zella_admin_access_safety zella_live_switches zella_platform_approvers; do
+  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "the partner rule needs $f.sql: $(err "$DB" "$REPO/sql/$f.sql")"; break; }
+done
+"${P[@]}" -c "set role service_role" -c "select public.zella_platform_partner_set('${U}1', '${U}8', 'Fake partner for the cost check')" > /dev/null 2>&1 || bad "naming the partner"
+[ "$(q "select public.zella_platform_approver_kind('${U}8')")" = partner ] && ok "the partner is named (zella_platform_approver_kind)" || bad "partner kind"
+# one Custom request waiting, so the approvals list has a row to show (or hide) costs in
+BX=$(mk 'Test Step Costs')
+[ "$(as 3 "select public.zella_admin_plan_save('$BX', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-cost-0001') ->> 'result'")" = pending_approval ] || bad "a Custom request for the cost check"
+costs() { as "$1" "select (public.zella_admin_plan_get('$BA') ->> 'costs_visible') || ',' || (public.zella_plan_evaluate('$CUST') -> 'estimate' ? 'monthly_cost_cents')::text || ','
+  || coalesce((select bool_or(r -> 'detail' ? 'estimate') from jsonb_array_elements(public.zella_admin_approvals_page('{}') -> 'rows') r where r ->> 'kind' = 'custom_plan')::text, 'none')"; }
+[ "$(costs 1)" = "true,true,true" ] && ok "owner sees costs in the read, the evaluator and the approvals list" || bad "owner costs: $(costs 1)"
+[ "$(costs 8)" = "true,true,true" ] && ok "partner sees costs in the read, the evaluator and the approvals list (D-72)" || bad "partner costs: $(costs 8)"
+# no cost or profit value anywhere in the read (a version's estimate and margin_after_discount answer null)
+[[ "$(costs 2)" == "false,false,"* ]] && [ "$(as 2 "select public.zella_admin_plan_get('$BA')" | jq --arg k "^($COSTKEYS|estimate)$" '[.. | objects | to_entries[] | select((.key | test($k)) and .value != null)] | length')" = 0 ] \
+  && ok "delegated approver (approvals.decide) still sees no costs with the partner rule applied (D-72)" || bad "delegated approver costs: $(costs 2)"
+[[ "$(costs 3)" == "false,false,"* ]] && ok "a plain billing admin sees no costs" || bad "billing admin costs: $(costs 3)"
+[ "$(as 2 "select public.zella_admin_plan_get('$BA') ->> 'can_set_trial'")" = true ] && ok "the delegated approver keeps the trial switch (only costs are hidden)" || bad "delegated approver trial"
+q "update public.platform_admins set is_active = false where user_id = '${U}8'" > /dev/null
+[ "$(as 8 "select public.zella_admin_plan_get('$BA') ->> 'costs_visible'")" != true ] && ok "a partner no longer active sees no costs (fails closed)" || bad "inactive partner costs"
 
 echo "$passes passed, $fails failed"
 "${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null

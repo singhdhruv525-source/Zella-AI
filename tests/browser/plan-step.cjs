@@ -81,6 +81,12 @@ const S = {
   readonly: { info: { ...BASE, can_edit: false, can_set_trial: false, read_only_reason: "no_permission", plan: novaPlan(2), versions: versions(2) } },
   stripe: { info: { ...BASE, stripe_managed: true, read_only_reason: "stripe_managed", plan: novaPlan(3), versions: versions(3) } },
   noprofit: { info: { ...BASE, costs_visible: false, can_approve: false, can_set_trial: false } },
+  // D-72 (owner, 4 Dec 2026): a delegated approver (approvals.decide) approves and turns trials on, but the server
+  // sends no costs: costs_visible false and an evaluate answer with no estimate
+  approver: { info: { ...BASE, costs_visible: false, can_approve: true, can_set_trial: true }, noCosts: true },
+  // costs_visible true but the evaluate answer leaves the estimate out (the role changed meanwhile): no profit check,
+  // never "No revenue" or a 0 in place of the server's answer (UX-1)
+  costsomitted: { info: BASE, noCosts: true },
   // the real path: the list changes while the page is open; the save sends the prices the card showed and the
   // server refuses them (PRICE_LOCKED); the step shows the banner and reads the new list
   pricechanged: { info: BASE, after: { ...BASE, options: NEW_LIST }, save: ["PRICE_LOCKED"] },
@@ -98,7 +104,7 @@ const S = {
   wizard: { info: BASE, wizard: true },
 };
 
-function evaluate(values) {
+function evaluate(values, noCosts = false) {
   const custom = values.tier === "custom";
   // owner decision, 4 Dec 2026: the minimum is the business's real size, not the allowances
   // the server counts the greater of the stated size and today's real count (users 8 here)
@@ -107,6 +113,7 @@ function evaluate(values) {
   const warnings = below ? [{ code: "custom_below_minimum", level: "caution", business_size: size, minimum: { min_users: 10, min_locations: 4, min_minutes: 3000 } }] : [];
   if (custom && values.business_id !== "00000000-0000-0000-0000-0000000000b1") return { ok: false, errors: ["business_id"], values, warnings: [] };
   // example margins for the screenshots; the real number is the server's (zella_plan_evaluate)
+  if (noCosts) return { ok: true, values, warnings, costs_visible: false };
   return { ok: true, values, warnings, estimate: { margin_percent: custom ? 41 : 68, costs_complete: true, monthly_cost_cents: 15000, monthly_revenue_cents: 49900 } };
 }
 
@@ -149,7 +156,7 @@ async function open(browser, name, phone) {
       return json(log.saves.length && sc.after ? sc.after : sc.info);
     }
     if (url.pathname === "/rest/v1/rpc/zella_setup_plan_saved") return json({ saved: false, version: null });
-    if (url.pathname === "/rest/v1/rpc/zella_plan_evaluate") { log.evaluates++; return json(evaluate(body.p_values)); }
+    if (url.pathname === "/rest/v1/rpc/zella_plan_evaluate") { log.evaluates++; return json(evaluate(body.p_values, Boolean(sc.noCosts))); }
     if (url.pathname === "/rest/v1/rpc/zella_admin_plan_save") {
       log.saves.push(body);
       const next = saves.shift() ?? "saved";
@@ -181,7 +188,7 @@ async function open(browser, name, phone) {
 async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
-  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "pricechanged", "withdraw", "classic", "wizard"].includes(name)) await pickTier("Nova");
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard"].includes(name)) await pickTier("Nova");
   if (name === "yearly") {
     await page.getByRole("radio", { name: /Yearly/ }).click();
     await page.getByRole("switch").click();
@@ -310,6 +317,7 @@ async function barChecks(page, label) {
           check(`${label}: Nova from the price list, $848.00 due at signup`, /\$499\/month/.test(text) && /\$848\.00/.test(text) && /Due at signup/.test(text));
           check(`${label}: no casual billing words`, !/\ba (month|year)\b|, once\b|Each month/.test(text));
           check(`${label}: tax line under the total`, /Plus applicable sales tax\./.test(text));
+          check(`${label}: the owner sees the profit check (D-72)`, /Profit check/.test(text) && /Visible only to the Zella Voice owner and the partner\./.test(text) && /Estimated margin 68%/.test(text));
           check(`${label}: no price inputs for a ready plan`, (await page.locator(".ps input[inputmode=decimal]").count()) === 1, "only the discount percent");
         }
         if (name === "yearly") {
@@ -354,6 +362,11 @@ async function barChecks(page, label) {
           check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));
           check(`${label}: trial read only with the reason`, /Only the Zella Voice owner or the partner can give a free trial\./.test(text) && (await page.getByRole("switch").isDisabled()));
         }
+        if (name === "approver" || name === "costsomitted") {
+          check(`${label}: no profit check, margin, cost or "No revenue" (D-72)`, !/Profit check|margin|No revenue|cost/i.test(text), text.match(/.{0,40}(?:Profit check|margin|No revenue|cost).{0,40}/i)?.[0]);
+          check(`${label}: the plan step still works (Nova chosen, the action ready)`, /Nova/.test(text) && (await page.locator(".ps-summary .owner-primary-button").count()) === 1);
+        }
+        if (name === "approver") check(`${label}: the trial switch stays theirs`, !(await page.getByRole("switch").isDisabled()));
         if (name === "pricechanged") {
           check(`${label}: the save sent the prices the card showed`, log.saves[0]?.p_values?.price_cents === 49900 && log.saves[0]?.p_values?.setup_fee_cents === 34900, JSON.stringify(log.saves[0]?.p_values));
           check(`${label}: PRICE_LOCKED shows the banner and the new list`, /The price list changed\./.test(text) && /Review the new prices before saving\./.test(text) && /\$529/.test(text) && /Price list v12/.test(text));

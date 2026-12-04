@@ -293,6 +293,21 @@ test("profit check: a label only from a current, complete server answer", () => 
   assert.equal(marginView({ ok: true, estimate: { margin_percent: 70, costs_complete: false } }, { current: true, target: 60 }).word, "Incomplete estimate");
   // no target set: never "below target"
   assert.equal(marginView({ ok: true, estimate: { margin_percent: 10, costs_complete: true } }, { current: true, target: null }).word, "Healthy");
+  // D-72: when the server leaves the costs out (costs_visible false, or no estimate), the profit check is hidden: never
+  // "No revenue", a blank margin or a 0 standing in for an answer it didn't give (UX-1)
+  assert.equal(marginView({ ok: true, costs_visible: false, values: {} }, { current: true, target: 60 }), null);
+  assert.equal(marginView({ ok: true, values: {} }, { current: true, target: 60 }), null);
+  assert.equal(marginView({ ok: true, estimate: null }, { current: true, target: 60 }), null);
+  // an estimate with no price is still an answer: "No revenue"
+  assert.equal(marginView({ ok: true, estimate: { margin_percent: null, costs_complete: true } }, { current: true }).word, "No revenue");
+});
+
+test("D-72 the profit check renders only with costs_visible and a server estimate", () => {
+  assert.equal(readPlanInfo({ ...RAW, costs_visible: false }).costsVisible, false);
+  assert.equal(readPlanInfo({ ...RAW, costs_visible: undefined }).costsVisible, false);
+  assert.equal(readPlanInfo({ ...RAW, costs_visible: "true" }).costsVisible, false);
+  const sum = src("plan/PlanSummary.jsx");
+  assert.match(sum, /\{costsVisible && phase === "ready" && margin && <Profit m=\{margin\} \/>\}/);
 });
 
 test("small words: languages, the phone bar, the discount for the summary, a changed price list", () => {
@@ -418,7 +433,8 @@ test("R8 the server's 'reason required' holds only for the terms it refused", ()
 });
 
 test("R9, R10 profit check wording; the discount card isn't removed on Custom (not an owner decision yet)", () => {
-  assert.match(src("plan/PlanSummary.jsx"), /Visible only to the Zella Voice owner and approvers they choose\./);
+  // D-72 (owner, 4 Dec 2026) replaces "and approvers they choose": costs are the owner's and the partner's only
+  assert.match(src("plan/PlanSummary.jsx"), /Visible only to the Zella Voice owner and the partner\./);
   assert.match(src("plan/PlanSummary.jsx"), /Target margin: \$\{m\.target\}%/);
   assert.doesNotMatch(src("plan/PlanSummary.jsx"), /Only you and the partner see this|Only approvers see this/);
   assert.doesNotMatch(src("plan/PlanOptions.jsx"), /Custom plans have no discount/);
@@ -582,7 +598,9 @@ test("F1 the pinned bar and the hidden summary action start under 900px (the wiz
 });
 
 test("F2, F3 who sees the profit check, and the warning dialog without 'the server'", () => {
-  assert.match(src("plan/PlanSummary.jsx"), />Visible only to the Zella Voice owner and approvers they choose\.</);
+  // D-72 (owner, 4 Dec 2026): costs and profit are the owner's and the partner's only, never a delegated approver's
+  assert.match(src("plan/PlanSummary.jsx"), />Visible only to the Zella Voice owner and the partner\.</);
+  assert.ok(!src("plan/PlanSummary.jsx").includes("approvers they choose"));
   assert.ok(src("plan/PlanDialogs.jsx").includes("It can be saved only with a written reason, kept in the audit record. Nothing has been saved yet."));
   assert.ok(!src("plan/PlanDialogs.jsx").includes("The server saves it only"));
 });
