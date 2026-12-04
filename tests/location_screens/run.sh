@@ -24,6 +24,12 @@ oa() { q "select public.zella_location_open_at('$1', '$2'::timestamptz) ->> '$3'
 [ "$(oa "$LCH" '2027-01-04 14:30Z' next_open)" = "2027-01-04T15:00:00+00:00" ] && ok "Chicago's next opening is 9:00 AM Chicago time (15:00 UTC)" || bad "next $(oa "$LCH" '2027-01-04 14:30Z' next_open)"
 [ "$(q "select public.zella_location_open_at('$LCH', '2027-01-04 16:00Z') -> 'today_hours' -> 0 ->> 'opens'")" = "09:00" ] && ok "today's hours are given in the location's own time" || bad "today hours"
 [ "$(oa "$LNY" '2027-01-09 15:00Z' open)/$(oa "$LNY" '2027-01-09 15:00Z' next_open)" = "false/2027-01-11T14:00:00+00:00" ] && ok "Saturday: closed, next open Monday 9:00 AM New York" || bad "weekend $(oa "$LNY" '2027-01-09 15:00Z' next_open)"
+# back to back periods are one opening: closes_at is the end of the continuous run (review of #188)
+LSP=$(q "insert into public.locations (business_id, name, status) values ('$BB', 'Split', 'active') returning id" | head -1)
+as "${U}06" "select public.zella_location_setting_set('$LSP', 'hours', '[{\"weekday\":2,\"opens\":\"09:00\",\"closes\":\"12:00\"},{\"weekday\":2,\"opens\":\"12:00\",\"closes\":\"17:00\"},{\"weekday\":4,\"opens\":\"09:00\",\"closes\":\"12:00\"}]')" > /dev/null
+[ "$(oa "$LSP" '2027-01-05 15:00Z' closes_at)/$(oa "$LSP" '2027-01-05 18:30Z' closes_at)" = "2027-01-05T22:00:00+00:00/2027-01-05T22:00:00+00:00" ] \
+  && ok "open 9 to 12 then 12 to 5: at 10 AM and at 1:30 PM it closes at 5 PM" || bad "continuous close $(oa "$LSP" '2027-01-05 15:00Z' closes_at)"
+[ "$(oa "$LSP" '2027-01-07 15:00Z' closes_at)" = "2027-01-07T17:00:00+00:00" ] && ok "a lone 9 to 12 period still closes at 12" || bad "lone close $(oa "$LSP" '2027-01-07 15:00Z' closes_at)"
 as "${U}01" "select public.zella_location_setting_set('$LCH', 'closures', '[{\"starts_on\":\"2027-01-05\",\"ends_on\":\"2027-01-05\",\"label\":\"Inventory\"}]')" > /dev/null
 [ "$(oa "$LCH" '2027-01-05 18:00Z' reason)/$(oa "$LCH" '2027-01-05 18:00Z' label)/$(oa "$LNY" '2027-01-05 18:00Z' open)" = "closed_day/Inventory/true" ] \
   && ok "the branch's own closed day closes only the branch" || bad "own closed day"

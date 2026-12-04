@@ -28,17 +28,21 @@ O1=$(book "$BA" "'$SA'" 0); O2=$(q "begin; alter table public.appointments disab
   insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Over', '$SA', $T0 + interval '30 minutes', $T0 + interval '90 minutes') returning id;
   alter table public.appointments enable trigger zella_appointment_conflict_guard; commit;" | grep -E '^[0-9a-f-]{36}$')   # written by an older path
 
+# two bookings sharing a resource within its capacity (3): valid, so the seed must not mark them as allowed overlaps
+RS3=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Shared Bay', 'space', 3) returning id" | head -1)
+SH1=$(book "$BA" null 70 ", resource_ids" ", array['$RS3']::uuid[]"); SH2=$(book "$BA" null 70 ", resource_ids" ", array['$RS3']::uuid[]")
+
 BEFORE=$(snapshot)
 apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly (btree_gist removed too)" || bad "rollback: $(rollback_err $M)"
-[ "$(q "select count(*) from public.appointments where business_id = '$BA'")" = 2 ] && ok "rollback changes no booking" || bad "bookings changed"
+[ "$(q "select count(*) from public.appointments where business_id = '$BA'")" = 4 ] && ok "rollback changes no booking" || bad "bookings changed"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 
 # ---- existing bookings
-[ "$(q "select count(*) from public.resource_reservations")" = 2 ] && ok "existing future bookings get their reservations once" || bad "backfill count $(q "select count(*) from public.resource_reservations")"
+[ "$(q "select count(*) from public.resource_reservations")" = 4 ] && ok "existing future bookings get their reservations once" || bad "backfill count $(q "select count(*) from public.resource_reservations")"
 [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")/$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O1'")" = "t/f" ] \
   && ok "an overlap that already existed is kept and marked on the later booking, never cancelled" || bad "existing overlap"
 [ "$(as "${U}01" "select public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'")" = 1 ] && ok "the owner can see 1 overlap was kept" || bad "conflicts read"
@@ -70,6 +74,8 @@ R1=$(book "$BA" null 20 ", resource_ids" ", array['$RA']::uuid[]")
 [ "$(book "$BA" null 20 ", resource_ids" ", array['$RA']::uuid[]")" = SLOT_TAKEN ] && ok "an exclusive room can't be booked twice at once" || bad "room"
 book "$BA" null 22 ", resource_ids" ", array['$RS']::uuid[]" > /dev/null; book "$BA" null 22 ", resource_ids" ", array['$RS']::uuid[]" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where resource_id = '$RS' and not exclusive")" = 2 ] && ok "a shared resource (capacity 12) is not exclusive; its count stays with the capacity check" || bad "shared"
+[ -n "$SH1" ] && [ -n "$SH2" ] && [ "$(q "select count(*) || '|' || count(*) filter (where overlap_allowed) from public.resource_reservations where resource_id = '$RS3'")" = "2|0" ] \
+  && ok "the seed marks no allowed overlap on a shared resource used within its capacity (only exclusive holders are grandfathered)" || bad "shared seed: $SH1 $SH2 $(q "select count(*) || '|' || count(*) filter (where overlap_allowed) from public.resource_reservations where resource_id = '$RS3'")"
 q "update public.appointments set start_time = start_time + interval '5 hours', end_time = end_time + interval '5 hours' where id = '$A1'" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where appointment_id = '$A1' and lower(period) = $T0 + interval '15 hours'")" = 1 ] && ok "moving a booking moves its reservation" || bad "move"
 q "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Past', '$SA', now() - interval '2 hours', now() - interval '1 hour')" > /dev/null \

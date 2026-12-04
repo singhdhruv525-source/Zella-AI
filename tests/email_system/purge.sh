@@ -89,4 +89,9 @@ sleep 0.7
 RB=$(rollback_try $M); wait
 [ "$RB" = ROLLBACK_BLOCKED ] && [ "$(q "select count(*) from public.business_purge_notices where to_email = 'race@example.com'")" = 1 ] \
   && ok "the rollback locks out new notices before it checks: a notice written meanwhile blocks it, never lost" || bad "rollback race: $RB"
+# finished notices are the record that the deletion notice went (or why not): the rollback keeps them too (review of #188)
+q "update public.business_purge_notices set status = 'sent', to_email = null, data = '{}', finished_at = now()" > /dev/null
+NN=$(q "select count(*) from public.business_purge_notices")
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && [ "$(q "select count(*) from public.business_purge_notices")" = "$NN" ] \
+  && ok "the rollback refuses while any notice is kept, finished ones included (never dropped)" || bad "finished notices dropped: $(rollback_err $M)"
 loc_done

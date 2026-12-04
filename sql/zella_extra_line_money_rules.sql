@@ -43,7 +43,7 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_extra_line_begin(uuid)": ["2f04981582edfc0397c520e6ef19fcb4", "3fbf1b0438b2f4b34453d211c676b8b8"],
-    "public.zella_owner_extra_lines(uuid)": ["5874e40d83783f223efe3c3e0c5ce619", "a62c558ff9e0eae9abffd3628cb5a592"],
+    "public.zella_owner_extra_lines(uuid)": ["5874e40d83783f223efe3c3e0c5ce619", "cf5d80069bbab6fc7920d5c3963f141e"],
     "public.zella_owner_extra_line_refresh(uuid,uuid)": ["6954a03643c8493d506cf566add47f4e", "1170573cf178d920a5a28c024d48cdd6"],
     "public.zella_stripe_after_extra_update(billing_outbox)": ["8168dc9ccd1c45119e0a342e6418ee3b", "68cc835f35c305ef2bce824e20a83bc3"],
     "public.zella_stripe_after_extra_void(billing_outbox)": ["21e2c7371b530b45f94c617ab5c13396", "f148ea9afca1930880d9af9dee14f6c9"],
@@ -53,8 +53,9 @@ declare s text; d text;
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": ["a20c53a31d29fd9a6c5562e1936f0edf", "79fba1e1a20dfa10a25a6243421722f8"],
     "public.zella_stripe_on_invoice_payment_failed(billing_events,jsonb)": ["ea433b09813c3176bb3b408dba00794f", "34d69f1abca531e6b669a6ef86e656ab"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"],
-    "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "e6bace4786ce9cce02e806684aed6476"],
-    "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"]
+    "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "29f33d6cc100414429503af11ba3072d"],
+    "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"],
+    "public.zella_extra_line_expire_due()": ["1f40db5171934fe4b4ccf2891ffcebdd", "ec54bc30a96f3eb27d1eeab838706de5"]
   }';
   dropped constant jsonb := '{
     "public.zella_owner_extra_line_confirm(uuid,uuid)": "6bc3f18b2c0b7f676d708a5566544ae0"
@@ -66,7 +67,7 @@ declare s text; d text;
     "public.zella_extra_line_invoice_problem(jsonb,text)": "9d1e5cb376370a14ddbf18d9eb7bd94e",
     "public.zella_extra_line_refund_payment(uuid,jsonb,jsonb,text,text)": "d2f3fdb42944e7403e6f986efb865798",
     "public.zella_extra_schedule_phases(billing_plan_changes)": "bc72e3c0db99da7539faef3717897249",
-    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "305c68b5610775faaaf7b2433835cb4b",
+    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "9bd772d2e29d395e956b450bbfdfacd0",
     "public.zella_stripe_failed_extra_void(billing_outbox)": "6ee5653e2567d45b68af05efd3f3d669",
     "public.zella_stripe_failed_extra_schedule(billing_outbox)": "2e06eb4b28250b3eacbe60c34bb079ad"
   }';
@@ -278,11 +279,12 @@ begin
         'confirm_by', case when x.status = 'previewed' then x.preview_expires_at end, 'pay_by', x.pay_by, 'ends_at', x.ends_at,
         'pay_url', case when x.status = 'payment_failed' and x.failure_code = 'PAYMENT_NEEDS_ACTION' then
                           (select i.hosted_invoice_url from public.billing_invoices i where i.stripe_invoice_id = x.stripe_invoice_id and i.business_id = p_business_id) end,
-        'can_confirm', x.status = 'previewed' and x.preview_expires_at > now() and v_auto,
-        'can_refresh', v_auto and (x.status = 'approved' or (x.status = 'previewed' and x.preview_expires_at <= now())
+        -- none is offered past pay_by: each would refuse there (PREVIEW_EXPIRED, REQUEST_EXPIRED)
+        'can_confirm', x.status = 'previewed' and x.preview_expires_at > now() and x.pay_by > now() and v_auto,
+        'can_refresh', v_auto and x.pay_by > now() and (x.status = 'approved' or (x.status = 'previewed' and x.preview_expires_at <= now())
                        or (x.status = 'payment_failed' and (x.failure_code in ('PAYMENT_NOT_COMPLETED', 'STRIPE_REFUSED')
                                                             or (x.failure_code = 'PAYMENT_FAILED' and x.stripe_invoice_id is null)))),
-        'can_retry', x.status = 'payment_failed' and x.failure_code in ('PAYMENT_FAILED', 'PAYMENT_NEEDS_ACTION') and x.stripe_invoice_id is not null,
+        'can_retry', x.status = 'payment_failed' and x.failure_code in ('PAYMENT_FAILED', 'PAYMENT_NEEDS_ACTION') and x.stripe_invoice_id is not null and x.pay_by > now(),
         'can_cancel', x.status in ('approved', 'preparing', 'previewed', 'confirmed', 'payment_failed'),
         'created_at', x.created_at) order by x.created_at desc)
       from (select * from public.billing_extra_lines where business_id = p_business_id
@@ -306,7 +308,8 @@ begin
   if x.status = 'confirmed' and x.proration_date = p_quote then return jsonb_build_object('line_id', x.id, 'status', x.status, 'changed', false); end if;
   if x.status in ('preparing', 'previewed', 'confirmed', 'payment_failed') and x.proration_date is distinct from p_quote then raise exception 'QUOTE_CHANGED'; end if;
   if x.status <> 'previewed' then raise exception 'INVALID_INPUT'; end if;
-  if x.preview_expires_at <= now() or x.pay_by <= now() then raise exception 'PREVIEW_EXPIRED'; end if;
+  -- read on the wall clock, after the line's lock: a confirm that waited past a deadline is refused
+  if x.preview_expires_at <= clock_timestamp() or x.pay_by <= clock_timestamp() then raise exception 'PREVIEW_EXPIRED'; end if;
   if not public.zella_extra_auto_debit_on(x.business_id) then raise exception 'AUTO_DEBIT_OFF'; end if;   -- R4
   if exists (select 1 from public.billing_plan_changes c where c.subscription_id = x.subscription_id and c.status in ('preparing', 'previewed', 'confirmed', 'scheduled')
                and not (c.status = 'previewed' and c.preview_expires_at <= now())) then raise exception 'PLAN_CHANGE_OPEN'; end if;
@@ -396,6 +399,31 @@ begin
   perform public.zella_platform_alert('billing_extra_void_failed', 'An extra line invoice could not be voided at Stripe',
     'Void invoice ' || v_inv || ' by hand in Stripe so it can''t be paid. If it is paid first, the payment is refunded automatically.', 'urgent', x.business_id,
     'extra_void_failed:' || r.id, jsonb_build_object('line_id', x.id, 'invoice', v_inv, 'error', left(r.error, 150)));
+end $$;
+
+-- the hourly sweep (sql/zella_location_number_billing.sql), as before, and it settles a void left held (R5, review of #188)
+create or replace function public.zella_extra_line_expire_due() returns integer
+language plpgsql security definer set search_path = public as $$
+declare v uuid; x public.billing_extra_lines; n integer := 0; v_ended integer; r public.billing_outbox;
+begin
+  for v in select id from public.billing_extra_lines where status in ('approved', 'preparing', 'previewed', 'confirmed', 'payment_failed') and pay_by <= now()
+             order by pay_by limit 200 for update skip locked loop
+    x := public.zella_extra_line_withdraw(v, 'NOT_PAID');
+    perform public.zella_billing_email(x.business_id, 'E13', x.id::text, '1', jsonb_strip_nulls(jsonb_build_object('what', public.zella_extra_line_label(x),
+      'date', public.zella_business_time_text(x.business_id, x.pay_by, false))));
+    n := n + 1;
+  end loop;
+  update public.billing_extra_lines set status = 'ended', closed_at = now(), updated_at = now() where status = 'ending' and ends_at <= now();
+  get diagnostics v_ended = row_count;
+  -- a void left held without its failure step (the reply was lost past Stripe's idempotency window, so the claim held
+  -- it): settled like a refused void (R5), so the line never stays cancelling with no way out
+  for r in select b.* from public.billing_outbox b join public.billing_extra_lines l on l.id = b.local_id and l.business_id = b.business_id
+            where b.kind = 'extra_void' and b.local_kind = 'extra_line' and b.status = 'held' and l.status = 'cancelling'
+            order by b.created_at limit 200 loop
+    perform public.zella_stripe_failed_extra_void(r);
+    n := n + 1;
+  end loop;
+  return n + v_ended;
 end $$;
 
 -- R7: Stripe refused the schedule update after a release: a person removes the extra from the next phase by hand.
@@ -542,6 +570,14 @@ begin
   -- one release at a time per business (the same order as the paid grant: the line, then the business), so this count
   -- sees an end another release just committed and two releases never both send the same quantity
   perform 1 from public.businesses where id = x.business_id for update;
+  -- each end sends this Price's whole quantity: while an earlier end or revert of the Price is still on its way to
+  -- Stripe, a second one could arrive first and be undone. One at a time per Price (an add in flight is refused above;
+  -- a held command waits for a person and is not sent again, so it does not block)
+  if exists (select 1 from public.billing_outbox b join public.billing_extra_lines o on o.id = b.local_id and o.business_id = b.business_id
+              where b.business_id = x.business_id and b.local_kind = 'extra_line' and b.kind in ('extra_revert', 'extra_end')
+                and b.status in ('pending', 'sending', 'retry_wait') and o.stripe_price = x.stripe_price) then
+    raise exception 'EXTRA_CHARGE_PENDING';
+  end if;
   select * into s from public.subscriptions where id = x.subscription_id;
   update public.billing_extra_lines set status = 'ending', ended_by = auth.uid(), end_reason = left(btrim(p_reason), 300), updated_at = now(),
          ends_at = coalesce(s.current_period_end, (public.zella_billing_period_bounds(x.business_id, now()) ->> 'to')::timestamptz)
@@ -656,7 +692,7 @@ end $$;
 do $$
 declare s text; known constant jsonb := '{
     "public.zella_extra_line_begin(uuid)": "3fbf1b0438b2f4b34453d211c676b8b8",
-    "public.zella_owner_extra_lines(uuid)": "a62c558ff9e0eae9abffd3628cb5a592",
+    "public.zella_owner_extra_lines(uuid)": "cf5d80069bbab6fc7920d5c3963f141e",
     "public.zella_owner_extra_line_refresh(uuid,uuid)": "1170573cf178d920a5a28c024d48cdd6",
     "public.zella_stripe_after_extra_update(billing_outbox)": "68cc835f35c305ef2bce824e20a83bc3",
     "public.zella_stripe_after_extra_void(billing_outbox)": "f148ea9afca1930880d9af9dee14f6c9",
@@ -666,15 +702,16 @@ declare s text; known constant jsonb := '{
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": "79fba1e1a20dfa10a25a6243421722f8",
     "public.zella_stripe_on_invoice_payment_failed(billing_events,jsonb)": "34d69f1abca531e6b669a6ef86e656ab",
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "3e960066d55e1f48c43fab6edc3e5a98",
-    "public.zella_extra_line_end(uuid,text)": "e6bace4786ce9cce02e806684aed6476",
+    "public.zella_extra_line_end(uuid,text)": "29f33d6cc100414429503af11ba3072d",
     "public.zella_stripe_after_schedule(billing_outbox)": "7d2aa47f22bcdcac52cb4f524782d9fd",
+    "public.zella_extra_line_expire_due()": "ec54bc30a96f3eb27d1eeab838706de5",
     "public.zella_extra_auto_debit_on(uuid)": "a278b9bfd02cf1e80cef37cb0159db4c",
     "public.zella_extra_attempt_key(jsonb)": "a2fe8926c1ddc1084c27323826a3c3ea",
     "public.zella_extra_line_void_stray(billing_extra_lines,text)": "800d72303151c553603841cb58d66720",
     "public.zella_extra_line_invoice_problem(jsonb,text)": "9d1e5cb376370a14ddbf18d9eb7bd94e",
     "public.zella_extra_line_refund_payment(uuid,jsonb,jsonb,text,text)": "d2f3fdb42944e7403e6f986efb865798",
     "public.zella_extra_schedule_phases(billing_plan_changes)": "bc72e3c0db99da7539faef3717897249",
-    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "305c68b5610775faaaf7b2433835cb4b",
+    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "9bd772d2e29d395e956b450bbfdfacd0",
     "public.zella_stripe_failed_extra_void(billing_outbox)": "6ee5653e2567d45b68af05efd3f3d669",
     "public.zella_stripe_failed_extra_schedule(billing_outbox)": "2e06eb4b28250b3eacbe60c34bb079ad"
   }';

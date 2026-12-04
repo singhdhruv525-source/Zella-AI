@@ -13,7 +13,10 @@ BA=$(mkbiz 'Test Acme Salons' 'America/Los_Angeles'); BB=$(mkbiz 'Test Other Sal
 for b in "$BA" "$BB" "$BZ"; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
 member "$BA" "${U}01" owner > /dev/null; member "$BB" "${U}06" owner > /dev/null; member "$BZ" "${U}11" owner > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
-q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+# payments are stubbed on in this isolated copy: zella_payments_live answers true for the run and is put back at the
+# end; the payments_live flag itself is never switched on (NN-3)
+PL_DEF=$(q "select pg_get_functiondef('public.zella_payments_live()'::regprocedure)")
+q "create or replace function public.zella_payments_live() returns boolean language sql stable security definer set search_path = public as \$\$ select true \$\$" > /dev/null
 stripe_setup() { # business n
   local plan_id; plan_id=$(q "select id from public.business_plans where business_id = '$1' order by version desc limit 1")
   q "select public.zella_stripe_link_add('cus_$2', 'customer', '$1', false); select public.zella_stripe_link_add('sub_$2', 'subscription', '$1', false, 'checkout', null, null);
@@ -148,4 +151,7 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
 [ "$(srv "select count(*) from public.zella_claim_platform_emails(20)")/$(q "select status from public.platform_emails where dedupe_key = 'email:D8:test:${U}01'")" = "0/dry_run" ] \
   && ok "with email_live off nothing is handed to the provider (NN-3)" || bad "email_live"
 [ -n "$(as "${U}01" "select public.zella_decline_words('expired_card')" | grep -i 'permission denied')" ] && ok "signed in users can't run the email functions" || bad "grants"
+q "$PL_DEF" > /dev/null
+[ "$(q "select coalesce((select value::text from public.platform_settings where key = 'payments_live'), 'unset')")" != true ] && [ "$(q "select public.zella_payments_live()")" = f ] \
+  && ok "the test never switches payments_live on (the lookup was stubbed and is put back)" || bad "payments_live"
 loc_done
