@@ -255,6 +255,7 @@ test('email plan builds the prepare request with business-time date and time', (
   const p = eplan(ER);
   assert.equal(p.finish, null); assert.equal(p.prepare.p_template_key, 'appointment_reminder'); assert.equal(p.prepare.p_vars.date, 'Tue, Nov 3'); assert.equal(p.prepare.p_vars.time, '10:00 AM'); assert.equal(p.prepare.p_purpose, 'transactional');
 });
+test('confirmations and reminders ask for the Confirm, Reschedule and Cancel buttons', () => { for (const kind of ['reminder', 'confirmation', 'confirmation_request']) assert.equal(eplan({ ...ER, kind }).prepare.p_vars.action_buttons, 'true', kind); });
 test('email confirmation uses the confirmation template', () => assert.equal(eplan({ ...ER, kind: 'confirmation' }).prepare.p_template_key, 'appointment_confirmation'));
 test('a text reminder is never emailed', () => { const p = eplan({ ...ER, channel: 'sms' }); assert.equal(p.finish.rpc, 'zella_skip_reminder'); assert.match(p.finish.body.p_reason, /channel_not_email:sms/); assert.equal(p.prepare, undefined); });
 test('email unknown kind and bad time are skipped', () => { assert.equal(eplan({ ...ER, kind: 'weird' }).finish.rpc, 'zella_skip_reminder'); assert.equal(eplan({ ...ER, appointment: { title: 'x', start_time: 'nope' } }).finish.rpc, 'zella_skip_reminder'); });
@@ -268,6 +269,19 @@ test('email live without a sender address fails loudly', () => { const d = edeci
 test('email without consent or address is skipped, not retried', () => { for (const reason of ['no_consent', 'no_valid_email', 'marketing_email_not_ready']) { const d = edecide(200, { allowed: false, reason, live: true }); assert.equal(d.finish.rpc, 'zella_skip_reminder'); assert.equal(d.finish.body.p_reason, reason); assert.equal(d.log, undefined); } });
 test('email prepare failure is a retryable failure and leaks nothing', () => { const d = edecide(500, { message: 'SECRETDETAIL' }); assert.equal(d.finish.rpc, 'zella_complete_reminder'); assert.equal(d.finish.body.p_ok, false); assert.equal(JSON.stringify(d).includes('SECRETDETAIL'), false); });
 
+// the business's own address (sql/zella_business_email_send.sql): the sender and its transport are carried and logged
+test('email: the sender route and transport go into the log', () => {
+  const d = edecide(200, { ...okEmail, live: true, from: 'hello@salon.example', transport: 'resend', sender_route: 'domain' });
+  assert.equal(d.transport, 'resend'); assert.equal(d.log.p_meta.transport, 'resend'); assert.equal(d.log.p_meta.sender_route, 'domain'); assert.equal(d.log.p_from, 'hello@salon.example');
+});
+test('email: an older database (no transport) still sends through Resend as the fallback', () => { const d = edecide(200, { ...okEmail, live: true, from: 'x@y.example' }); assert.equal(d.transport, 'resend'); assert.equal(d.log.p_meta.sender_route, 'fallback'); });
+test('email: a mailbox email is logged with its transport, queued when live and a dry run when not', () => {
+  const live = edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', sender_route: 'mailbox' });
+  assert.equal(live.finish, null); assert.equal(live.log.p_status, 'queued'); assert.equal(live.log.p_meta.transport, 'gmail'); assert.equal(live.transport, 'gmail');
+  const dry = edecide(200, { ...okEmail, live: false, from: 'salon@gmail.example', transport: 'outlook', sender_route: 'mailbox' });
+  assert.equal(dry.log.p_status, 'dry_run'); assert.equal(dry.log.p_meta.transport, 'outlook');
+});
+test('email: an odd transport value is not trusted', () => assert.equal(edecide(200, { ...okEmail, transport: 'x"; y' }).transport, 'resend'));
 const eAfterLog = (statusCode, body, d) => runCode('email-after-log.js', { json: { statusCode, body }, nodes: { Decide: { reminder_id: R.reminder_id, live: true, from: 'hello@zella.example', from_name: 'Test Salon', reply_to: null, to: 'ana@example.com', subject: 'Reminder', text: 'Hi', html: '<p>Hi</p>', ...d } } }).json;
 test('live new email builds the provider payload', () => {
   const a = eAfterLog(200, { id: 'm1', duplicate: false, status: 'queued' });
@@ -298,8 +312,11 @@ test('only the Resend node talks to the email provider', () => {
   assert.deepEqual(t.map((n) => n.name), ['Send via Resend']);
 });
 test('Resend node can only be reached after the live check and ships with no credential', () => {
+  // Send for real (true) -> Is mailbox (false: a Resend email) -> Send via Resend
   const into = Object.entries(emFile.connections).filter(([, v]) => v.main.flat().some((l) => l.node === 'Send via Resend')).map(([k]) => k);
-  assert.deepEqual(into, ['Send for real']);
+  assert.deepEqual(into, ['Is mailbox']); assert.deepEqual(emFile.connections['Is mailbox'].main[1].map((l) => l.node), ['Send via Resend']);
+  assert.deepEqual(Object.entries(emFile.connections).filter(([, v]) => v.main.flat().some((l) => l.node === 'Is mailbox')).map(([k]) => k), ['Send for real']);
+  assert.deepEqual(emFile.connections['Send for real'].main[0].map((l) => l.node), ['Is mailbox']);
   const n = emFile.nodes.find((x) => x.name === 'Send via Resend'); assert.equal(n.parameters.authentication, 'none'); assert.equal(n.credentials, undefined);
 });
 test('email workflow uses the email database functions and no text ones', () => {
@@ -372,6 +389,40 @@ test('email task dry run never builds a provider payload', () => { const a = teA
 test('email task already sent completes as email_sent, not sent twice', () => { const a = teAfterLog(200, { id: 'm1', duplicate: true, status: 'sent' }); assert.equal(a.resend, undefined); assert.equal(a.finish.body.p_outcome, 'email_sent'); });
 test('email task in-flight duplicate is suppressed and log failure sends nothing', () => { assert.equal(teAfterLog(200, { id: 'm1', duplicate: true, status: 'queued' }).finish.body.p_reason, 'duplicate_suppressed'); const a = teAfterLog(500, {}); assert.equal(a.resend, undefined); assert.equal(a.finish.body.p_outcome, 'failed'); });
 
+test('follow up email: the business email is the Reply-To, so replies reach its inbox', () => {
+  const d = tedecide(200, { allowed: true, live: true, from: 'no-reply@zv.example', from_name: 'Test Salon', reply_to: 'front@salon.example', to: 'ana@example.com', subject: 'S', body_text: 'T', body_html: '<p>T</p>', transport: 'resend', sender_route: 'fallback' });
+  assert.equal(d.reply_to, 'front@salon.example'); assert.equal(d.log.p_meta.transport, 'resend');
+  assert.equal(teAfterLog(200, { id: 'm1', duplicate: false }, { reply_to: 'front@salon.example' }).resend.reply_to, 'front@salon.example');
+  assert.equal(teAfterLog(200, { id: 'm1', duplicate: false }).resend.reply_to, undefined);
+});
+test('follow up email: a mailbox email is logged with its transport', () => {
+  const d = tedecide(200, { allowed: true, live: true, from: 's@outlook.example', to: 'a@b.example', subject: 'S', body_text: 'T', body_html: 'T', transport: 'outlook' });
+  assert.equal(d.finish, null); assert.equal(d.log.p_meta.transport, 'outlook'); assert.equal(d.transport, 'outlook');
+});
+// pacing (owner, 27 Nov 2026; sql/zella_business_email_caps.sql): at 20 mailbox emails a minute the database answers
+// pace_until; the reminder or follow up waits until then (its try given back), nothing is logged or sent, and it is
+// never sent from the fallback instead
+test('pacing: a paced mailbox reminder waits, with nothing logged or sent', () => {
+  const d = edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', sender_route: 'mailbox', sender_note: 'mailbox_paced', pace_until: '2026-11-27T10:00:30.5+00:00' });
+  assert.deepEqual(d.finish, { rpc: 'zella_business_email_paced', body: { p_item: 'reminder', p_id: R.reminder_id, p_until: '2026-11-27T10:00:30.5+00:00' } });
+  assert.equal(d.log, undefined); assert.equal(d.transport, undefined);
+});
+test('pacing: a paced mailbox follow up waits the same way', () => {
+  const d = tedecide(200, { ...okEmail, live: true, from: 's@outlook.example', transport: 'outlook', sender_route: 'mailbox', pace_until: '2026-11-27T10:00:30+00:00' });
+  assert.deepEqual(d.finish, { rpc: 'zella_business_email_paced', body: { p_item: 'task', p_id: T.task_id, p_until: '2026-11-27T10:00:30+00:00' } });
+  assert.equal(d.log, undefined);
+});
+test('pacing: without pace_until (or an empty one) the email goes on as before; consent still comes first', () => {
+  assert.equal(edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', pace_until: '' }).finish, null);
+  assert.equal(tedecide(200, { ...okEmail, live: true, from: 's@outlook.example', transport: 'outlook' }).finish, null);
+  assert.equal(edecide(200, { allowed: false, reason: 'no_consent', pace_until: '2026-11-27T10:00:30+00:00' }).finish.rpc, 'zella_skip_reminder');
+});
+test('pacing: both email workflows carry the paced step in their generated definitions', () => {
+  for (const f of ['zella-email-sender.json', 'zella-followup-emails.json']) {
+    const w = JSON.parse(readFileSync(new URL('./workflows/' + f, import.meta.url), 'utf8'));
+    assert.ok(w.nodes.find((n) => n.name === 'Decide').parameters.jsCode.includes('zella_business_email_paced'), f);
+  }
+});
 const teAfterSend = (statusCode, body) => runCode('email-task-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { task_id: T.task_id, message_id: 'm1' } } }).json;
 test('email task provider success completes as email_sent', () => { const a = teAfterSend(200, { id: 're-1' }); assert.deepEqual(a.update, { p_id: 'm1', p_status: 'sent', p_external_id: 're-1', p_error: null }); assert.equal(a.finish.body.p_outcome, 'email_sent'); });
 test('email task provider rejection fails and retries, keeping only a short error name', () => { const a = teAfterSend(422, { name: 'validation_error', message: 'PRIVATE' }); assert.equal(a.update.p_status, 'failed'); assert.equal(a.finish.body.p_outcome, 'failed'); assert.equal(a.finish.body.p_retry_in_minutes, 15); assert.equal(JSON.stringify(a).includes('PRIVATE'), false); });
@@ -386,7 +437,8 @@ test('follow-up email workflow claims email tasks only, for the listed kinds', (
 test('follow-up emails never claim the quick text replies', () => assert.ok(!feFile.nodes.find((x) => x.name === 'Claim follow-up emails').parameters.jsonBody.includes('reply_')));
 test('follow-up email Resend box is reachable only after the live check and ships with no credential', () => {
   const into = Object.entries(feFile.connections).filter(([, v]) => v.main.flat().some((l) => l.node === 'Send via Resend')).map(([k]) => k);
-  assert.deepEqual(into, ['Send for real']);
+  assert.deepEqual(into, ['Is mailbox']); assert.deepEqual(feFile.connections['Is mailbox'].main[1].map((l) => l.node), ['Send via Resend']);
+  assert.deepEqual(feFile.connections['Send for real'].main[0].map((l) => l.node), ['Is mailbox']);
   const n = feFile.nodes.find((x) => x.name === 'Send via Resend'); assert.equal(n.parameters.authentication, 'none'); assert.equal(n.credentials, undefined);
 });
 test('follow-up email workflow only uses task and email functions', () => {
@@ -426,9 +478,110 @@ for (const file of ['zella-event-gateway.json', 'zella-event-router.json', 'zell
     for (const n of w.nodes.filter((x) => x.type === 'n8n-nodes-base.code')) new Function('$json', '$', n.parameters.jsCode);
   });
   test(file + ': HTTP nodes use a credential, not pasted keys', () => {
-    for (const n of w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest' && !['Send via Telnyx', 'Send via Resend'].includes(x.name))) {
+    // the provider send boxes ship with no credential on purpose (added by hand at go live, or, for the mailbox, the
+    // access token the token box just got goes in its header); each has its own test below
+    for (const n of w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest' && !['Send via Telnyx', 'Send via Resend', 'Send via mailbox'].includes(x.name))) {
       assert.equal(n.parameters.authentication, 'genericCredentialType'); assert.ok(n.credentials?.httpCustomAuth || n.credentials?.httpHeaderAuth);
     }
+  });
+}
+
+// ---------------- the business's own mailbox (Gmail, Outlook): sql/zella_business_email.sql
+const MB = { reminder_id: 'r1', task_id: 't1', message_id: '7d0f2d3e-0000-4000-8000-000000000001', finish: null, transport: 'gmail',
+  mail: { from: 'salon@gmail.example', from_name: 'Café "Ana" <x>', to: 'ana@example.com', reply_to: 'salon@gmail.example', subject: 'Reminder: café\r\nBcc: evil@x.example', text: 'Hi Ana', html: '<p>Hi Ana</p>' } };
+test('mailbox: the after log step hands the mailbox path the email, never a Resend payload', () => {
+  const a = eAfterLog(200, { id: 'm1', duplicate: false }, { transport: 'gmail', from: 'salon@gmail.example', reply_to: 'salon@gmail.example' });
+  assert.equal(a.resend, undefined); assert.equal(a.transport, 'gmail'); assert.deepEqual([a.mail.from, a.mail.to, a.mail.reply_to], ['salon@gmail.example', 'ana@example.com', 'salon@gmail.example']);
+  assert.equal(eAfterLog(200, { id: 'm1', duplicate: false }).transport, 'resend');
+  const t = teAfterLog(200, { id: 'm1', duplicate: false }, { transport: 'outlook', unsubscribe_url: 'https://app.example.com/u/' + 'a'.repeat(32) });
+  assert.equal(t.resend, undefined); assert.equal(t.mail.unsubscribe_url, 'https://app.example.com/u/' + 'a'.repeat(32));
+  const dry = eAfterLog(200, { id: 'm1', duplicate: false }, { transport: 'gmail', live: false });
+  assert.equal(dry.mail, undefined); assert.match(dry.finish.body.p_reason, /dry_run/);
+});
+const mplan = (statusCode, body, prev = MB) => runCode('mailbox-plan.js', { json: { statusCode, body }, nodes: { 'After log': prev } }).json;
+test('mailbox: the token is used only when the database handed it out for this provider', () => {
+  assert.deepEqual(mplan(200, { ok: true, provider: 'gmail', refresh_token: 'rt' }), { mailbox_fail: null, provider: 'gmail', token_form: { refresh_token: 'rt' } });
+  for (const [s, b] of [[200, { ok: false, reason: 'mailbox_not_connected' }], [500, {}], [200, { ok: true, provider: 'outlook', refresh_token: 'rt' }], [200, { ok: true, provider: 'gmail' }]]) assert.equal(mplan(s, b).mailbox_fail, 'not_connected');
+});
+const mbuild = (statusCode, body, provider = 'gmail', prev = MB) => runCode('mailbox-build.js', { json: { statusCode, body }, nodes: { 'After log': prev, 'Plan mailbox': { provider } } }).json;
+const decodeRaw = (raw) => Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+test('mailbox: Gmail gets one safe email (no header can be added through a value)', () => {
+  const r = mbuild(200, { access_token: 'at' });
+  assert.equal(r.request.url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send'); assert.equal(r.access_token, 'at');
+  assert.match(r.request.body.raw, /^[A-Za-z0-9_-]+$/);
+  const mime = decodeRaw(r.request.body.raw);
+  const head = mime.split('\r\n\r\n')[0].split('\r\n');
+  assert.equal(head.filter((h) => /^bcc:/i.test(h)).length, 0);
+  assert.ok(head.includes('To: ana@example.com')); assert.ok(head.includes('Reply-To: salon@gmail.example'));
+  assert.ok(head.some((h) => /^From: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <salon@gmail\.example>$/.test(h)));   // a name that isn't plain ASCII is encoded
+  assert.ok(head.some((h) => /^Subject: =\?UTF-8\?B\?/.test(h)));
+  assert.equal(Buffer.from(head.find((h) => h.startsWith('Subject:')).slice(19, -2), 'base64').toString('utf8'), 'Reminder: café Bcc: evil@x.example');
+  assert.ok(mime.includes(Buffer.from('<p>Hi Ana</p>').toString('base64')) && mime.includes(Buffer.from('Hi Ana').toString('base64')));
+});
+test('mailbox: a plain ASCII name is quoted, and the unsubscribe header goes with marketing', () => {
+  const r = mbuild(200, { access_token: 'at' }, 'gmail', { ...MB, mail: { ...MB.mail, from_name: 'Test Salon', subject: 'Hi', unsubscribe_url: 'https://app.example.com/u/' + 'b'.repeat(32) } });
+  const head = decodeRaw(r.request.body.raw).split('\r\n\r\n')[0].split('\r\n');
+  assert.ok(head.includes('From: "Test Salon" <salon@gmail.example>')); assert.ok(head.includes('Subject: Hi'));
+  assert.ok(head.includes('List-Unsubscribe: <https://app.example.com/u/' + 'b'.repeat(32) + '>'));
+});
+test('mailbox: Outlook gets a Graph message (Reply-To, HTML) and saves it to Sent Items', () => {
+  const r = mbuild(200, { access_token: 'at' }, 'outlook');
+  assert.equal(r.request.url, 'https://graph.microsoft.com/v1.0/me/sendMail');
+  assert.deepEqual(r.request.body, { message: { subject: 'Reminder: café Bcc: evil@x.example', body: { contentType: 'HTML', content: '<p>Hi Ana</p>' }, toRecipients: [{ emailAddress: { address: 'ana@example.com' } }], replyTo: [{ emailAddress: { address: 'salon@gmail.example' } }] }, saveToSentItems: true });
+});
+test('mailbox: no access token means no send; a revoked sign in is told apart', () => {
+  assert.deepEqual(mbuild(400, { error: 'invalid_grant', error_description: 'PRIVATE' }), { mailbox_fail: 'sign_in' });
+  assert.deepEqual(mbuild(500, {}), { mailbox_fail: 'token_failed' });
+  assert.deepEqual(mbuild(200, { access_token: 'at' }, 'gmail', { ...MB, mail: { ...MB.mail, to: 'not an address' } }), { mailbox_fail: 'token_failed' });
+});
+const mAfter = (statusCode, body, transport = 'gmail', extra = {}) => runCode('email-after-send.js', { json: { statusCode, body, ...extra }, nodes: { 'After log': { ...MB, transport } } }).json;
+const mTaskAfter = (statusCode, body, transport = 'gmail', extra = {}) => runCode('email-task-after-send.js', { json: { statusCode, body, ...extra }, nodes: { 'After log': { ...MB, transport } } }).json;
+test('mailbox: Gmail accepted is sent, with its id', () => {
+  const a = mAfter(200, { id: '18c0abc' });
+  assert.deepEqual(a.update, { p_id: MB.message_id, p_status: 'sent', p_external_id: 'gmail:18c0abc', p_error: null }); assert.equal(a.finish.rpc, 'zella_complete_reminder'); assert.equal(a.finish.body.p_ok, true);
+});
+test('mailbox: Graph accepted (202, no body) is sent, with our own id', () => {
+  const a = mAfter(202, null, 'outlook');
+  assert.equal(a.update.p_status, 'sent'); assert.equal(a.update.p_external_id, 'graph:' + MB.message_id);
+});
+test('mailbox: the daily limit sends this email and the rest of the day through the fallback', () => {
+  for (const [s, b, t] of [[429, {}, 'gmail'], [403, { error: { errors: [{ reason: 'dailyLimitExceeded' }], message: 'PRIVATE' } }, 'gmail'], [400, { error: { status: 'RESOURCE_EXHAUSTED' } }, 'gmail'],
+    [429, null, 'outlook'], [403, { error: { code: 'ErrorExceededMessageLimit', message: 'PRIVATE' } }, 'outlook']]) {
+    const a = mAfter(s, b, t);
+    assert.equal(a.update.p_status, 'failed'); assert.deepEqual(a.finish, { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: MB.message_id, p_reason: 'quota' } }, t + s);
+    assert.equal(JSON.stringify(a).includes('PRIVATE'), false);
+  }
+  assert.deepEqual(mTaskAfter(429, {}).finish, { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: MB.message_id, p_reason: 'quota' } });
+});
+test('mailbox: a sign in that no longer works asks for a reconnect and uses the fallback', () => {
+  for (const [s, b, t, extra] of [[401, {}, 'gmail', {}], [401, { error: { code: 'InvalidAuthenticationToken' } }, 'outlook', {}], [undefined, undefined, 'gmail', { mailbox_fail: 'sign_in' }]]) {
+    assert.deepEqual(mAfter(s, b, t, extra).finish, { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: MB.message_id, p_reason: 'sign_in' } });
+  }
+});
+test('mailbox: any other failure is a normal retry (never a silent drop)', () => {
+  const a = mAfter(500, { error: { errors: [{ reason: 'backendError' }] } });
+  assert.equal(a.finish.rpc, 'zella_complete_reminder'); assert.equal(a.finish.body.p_ok, false); assert.match(a.update.p_error, /Gmail returned 500 \(backendError\)/);
+  assert.equal(mAfter(undefined, undefined, 'gmail', { mailbox_fail: 'not_connected' }).finish.rpc, 'zella_complete_reminder');
+  assert.equal(mAfter(undefined, undefined, 'gmail', { mailbox_fail: 'token_failed' }).finish.body.p_ok, false);
+  const t = mTaskAfter(503, {}, 'outlook'); assert.equal(t.finish.rpc, 'zella_complete_followup_task'); assert.equal(t.finish.body.p_outcome, 'failed');
+});
+test('Resend emails are read as before', () => { const a = mAfter(200, { id: 're-1' }, 'resend'); assert.equal(a.update.p_external_id, 're-1'); assert.equal(a.finish.body.p_ok, true); });
+for (const [label, w] of [['email sender', emFile], ['follow-up emails', feFile]]) {
+  test(label + ': the mailbox send box is reached only after the live check, a mailbox email, its key and a token', () => {
+    const into = (n) => Object.entries(w.connections).filter(([, v]) => v.main.flat().some((l) => l.node === n)).map(([k]) => k);
+    assert.deepEqual(into('Send via mailbox'), ['Can send']); assert.deepEqual(w.connections['Can send'].main[0].map((l) => l.node), ['Send via mailbox']);
+    assert.deepEqual(into('Can send'), ['Build mailbox send']); assert.deepEqual(into('Build mailbox send').sort(), ['Get Google mail token', 'Get Microsoft mail token']);
+    assert.deepEqual(into('Get mailbox key'), ['Is mailbox']); assert.deepEqual(w.connections['Is mailbox'].main[0].map((l) => l.node), ['Get mailbox key']);
+    const send = w.nodes.find((n) => n.name === 'Send via mailbox'); assert.equal(send.parameters.authentication, 'none'); assert.equal(send.credentials, undefined);
+  });
+  test(label + ': only the token boxes and the send box talk to Google and Microsoft, with the mail app credentials', () => {
+    const talk = w.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest' && /googleapis\.com|microsoftonline\.com|graph\.microsoft\.com/.test(JSON.stringify(n.parameters))).map((n) => n.name).sort();
+    assert.deepEqual(talk, ['Get Google mail token', 'Get Microsoft mail token']);   // the send box takes its address from the built request
+    assert.equal(w.nodes.find((n) => n.name === 'Get Google mail token').credentials.httpCustomAuth.name, 'Zella Google mail client');
+    assert.equal(w.nodes.find((n) => n.name === 'Get Microsoft mail token').credentials.httpCustomAuth.name, 'Zella Microsoft mail client');
+  });
+  test(label + ': a mailbox token passes through, so no run data is kept, failed or manual runs included', () => {
+    assert.deepEqual([w.settings.saveDataSuccessExecution, w.settings.saveDataErrorExecution, w.settings.saveManualExecutions, w.settings.saveExecutionProgress], ['none', 'none', false, false]);
   });
 }
 
@@ -750,6 +903,27 @@ test('calendar: busy times skip cancelled, free, and Zella-made events; all-day 
   ];
   const m = cpMap(p, { statusCode: 200, body: { items } }); assert.deepEqual(m.events.p_events.map((e) => [e.id, e.all_day]), [['a', false], ['e', true]]); assert.equal(m.error, null);
 });
+test('calendar: an all-day event is sent as its days, never as UTC midnights; the database reads them on the business clock (F4)', () => {
+  const m = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }] } });
+  assert.deepEqual(m.events.p_events, [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }]);
+  // over 500 intervals the day is kept as its day (the database turns it into the business's own midnights, so it is
+  // busy whatever the business's zone); only the timed blocks are joined
+  const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000 + 60000).toISOString() } }))];
+  const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
+  assert.ok(blocks.length <= 500);
+  assert.deepEqual(blocks.filter((b) => b.all_day), [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }], 'the day as its day, in any business zone');
+});
+test('calendar: over 500 events, an all-day event keeps its exact days when the timed events merge small enough', () => {
+  // 600 overlapping hour-long events (each starts 5 minutes after the last) merge into one interval: 1 all-day + 1 fits
+  const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i,
+    start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000 + 3600000).toISOString() } }))];
+  const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
+  assert.deepEqual(blocks.filter((b) => b.all_day), [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }], 'the business\'s own day, not a widened one');
+  assert.deepEqual(blocks.filter((b) => !b.all_day).map((b) => [b.start, b.end]), [['2027-04-01T00:00:00.000Z', new Date(Date.UTC(2027, 3, 1) + 599 * 300000 + 3600000).toISOString()]]);
+  // a bad timed event still fails the import, as before
+  const bad = [...many, { id: 'bad', start: { dateTime: 'not a time' }, end: { dateTime: '2027-04-02T00:00:00Z' } }];
+  assert.equal(cpMap(cpPlan(CPC), { statusCode: 200, body: { items: bad } }).error.p_error, 'google_bad_event_time');
+});
 test('calendar: a failed refresh keeps the old busy times and reports a short reason; lost access is fatal', () => {
   const p = cpPlan(CPC);
   const a = cpMap(p, { statusCode: 500, body: {} }); assert.equal(a.events, null); assert.equal(a.error.p_error, 'google_500'); assert.equal(a.error.p_fatal, false);
@@ -815,10 +989,121 @@ test('outlook: busy times skip cancelled, free and Zella-made events; refused to
     { id: 'd', showAs: 'busy', singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap1' }], start: { dateTime: '2026-11-03T18:00:00' }, end: { dateTime: '2026-11-03T19:00:00' } },
     { id: 'e', showAs: 'oof', isAllDay: true, start: { dateTime: '2026-11-04T00:00:00.0000000' }, end: { dateTime: '2026-11-05T00:00:00.0000000' } },
   ] } });
-  assert.deepEqual(r.events.p_events, [{ id: 'a', start: '2026-11-03T14:00:00Z', end: '2026-11-03T15:00:00Z', all_day: false }, { id: 'e', start: '2026-11-04T00:00:00Z', end: '2026-11-05T00:00:00Z', all_day: true }]);
+  assert.deepEqual(r.events.p_events, [{ id: 'a', start: '2026-11-03T14:00:00Z', end: '2026-11-03T15:00:00Z', all_day: false }, { id: 'e', start: '2026-11-04', end: '2026-11-05', all_day: true }]);
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_error, 'microsoft_token_invalid_grant');
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_fatal, true);
   assert.equal(map({ statusCode: 401, body: {} }).error.p_error, 'microsoft_401');
+});
+test('outlook: an all-day event keeps its own days, read back from its UTC midnights (Graph sends them in UTC); where two days are possible both are blocked', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  assert.ok(decodeURIComponent(p.url).includes('originalStartTimeZone,originalEndTimeZone'));
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000' }, end: { dateTime: end + '.0000000' } });
+  assert.deepEqual(map([
+    ev('tokyo', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'Asia/Tokyo'),
+    ev('tokyo-win', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'Tokyo Standard Time'),
+    ev('ny-win', '2027-03-15T04:00:00', '2027-03-16T04:00:00', 'Eastern Standard Time'),
+    ev('honolulu-win', '2027-03-15T10:00:00', '2027-03-16T10:00:00', 'Hawaiian Standard Time'),
+    ev('auckland-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'New Zealand Standard Time'),
+    ev('utc', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'UTC'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['tokyo', '2027-03-15', '2027-03-16'], ['tokyo-win', '2027-03-15', '2027-03-16'], ['ny-win', '2027-03-15', '2027-03-16'],
+    // 10:00 to 12:00 UTC could be either day: the zone it was made in may be stale, so both are blocked
+    ['honolulu-win', '2027-03-15', '2027-03-17'], ['auckland-win', '2027-03-14', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
+  ]);
+});
+test('outlook: an all-day event moved to another zone is read from its current midnights, not the zone it was made in', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone, now = 'UTC') => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000', timeZone: now }, end: { dateTime: end + '.0000000', timeZone: now } });
+  assert.deepEqual(map([
+    // made in UTC, then moved to Tokyo's 15 Mar: its midnights are 15:00 UTC, not UTC midnights, so the made-in zone is stale
+    ev('moved-to-tokyo', '2027-03-14T15:00:00', '2027-03-15T15:00:00', 'UTC'),
+    // made in New York, moved to Los Angeles's 15 Mar (07:00 UTC)
+    ev('moved-to-la', '2027-03-15T07:00:00', '2027-03-16T07:00:00', 'America/New_York'),
+    // the current zone, when Graph sends it, decides first
+    ev('current-zone', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'America/New_York', 'Europe/London'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['moved-to-tokyo', '2027-03-15', '2027-03-16'], ['moved-to-la', '2027-03-15', '2027-03-16'], ['current-zone', '2027-03-15', '2027-03-16'],
+  ]);
+});
+test('outlook: an all-day event with a bound that can\'t be read fails the refresh instead of being left out', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json;
+  const ok = { id: 'ok', showAs: 'busy', isAllDay: true, start: { dateTime: '2027-03-15T00:00:00' }, end: { dateTime: '2027-03-16T00:00:00' } };
+  const bad = { id: 'bad', showAs: 'busy', isAllDay: true, start: { dateTime: 'not a time' }, end: { dateTime: '2027-03-16T00:00:00' } };
+  const r = map([ok, bad]);
+  assert.equal(r.events, null);
+  assert.equal(r.error.p_error, 'microsoft_bad_event_time');
+  assert.equal(r.error.p_fatal, false);
+});
+test('over 500 events, an all-day span whose end isn\'t after its start fails the refresh instead of being kept', () => {
+  const g = cpPlan(CPC);
+  const timed = Array.from({ length: 500 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000 + 3600000).toISOString() } }));
+  for (const bad of [{ start: { date: '2027-03-16' }, end: { date: '2027-03-15' } }, { start: { date: '2027-03-16' }, end: { date: '2027-03-16' } }]) {
+    const r = cpMap(g, { statusCode: 200, body: { items: [...timed, { id: 'bad', ...bad }] } });
+    assert.equal(r.events, null);
+    assert.equal(r.error.p_error, 'google_bad_event_time');
+  }
+});
+test('over 500 entries that still don\'t fit, all-day events stay their own days; only the timed blocks are joined', () => {
+  const g = cpPlan(CPC);
+  // one all-day event on 15 Mar and 500 separate half-hour events inside that day (UTC): 501 entries after merging
+  const timed = Array.from({ length: 500 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 2, 15) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 2, 15) + i * 120000 + 60000).toISOString() } }));
+  const ev = cpMap(g, { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...timed] } }).events.p_events;
+  assert.ok(ev.length <= 500);
+  assert.deepEqual(ev.filter((e) => e.all_day).map((e) => [e.start, e.end]), [['2027-03-15', '2027-03-16']], 'the day, never widened');
+  const t = ev.filter((e) => !e.all_day);
+  assert.ok(t.every((e) => e.start >= '2027-03-15T00:00:00.000Z' && e.end <= '2027-03-15T16:40:00.000Z'), 'no timed block reaches outside the events');
+  assert.equal(t.length, 499);
+});
+test('more than 500 all-day events on the same days are merged as days first: no time on the days around them is blocked', () => {
+  const g = cpPlan(CPC);
+  const items = Array.from({ length: 501 }, (_, i) => ({ id: 'd' + i, start: { date: '2027-03-15' }, end: { date: i % 2 ? '2027-03-16' : '2027-03-17' } }));
+  const ev = cpMap(g, { statusCode: 200, body: { items } }).events.p_events;
+  assert.deepEqual(ev.map((e) => [e.start, e.end, e.all_day]), [['2027-03-15', '2027-03-17', true]]);
+});
+test('outlook: an all-day event whose zone can\'t be read covers both days its UTC time could mean, never only the eastern one', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  const ev = (id, start, end, zone) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: zone, originalEndTimeZone: zone,
+    start: { dateTime: start + '.0000000' }, end: { dateTime: end + '.0000000' } });
+  assert.deepEqual(map([
+    // a custom zone at UTC-10: 15 Mar is 10:00 UTC on the 15th to 10:00 UTC on the 16th (UTC+14 would read the 16th)
+    ev('custom-west', '2027-03-15T10:00:00', '2027-03-16T10:00:00', 'tzone://Microsoft/Custom'),
+    // a custom zone at UTC+13: 15 Mar is 11:00 UTC on the 14th to 11:00 UTC on the 15th
+    ev('custom-east', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'tzone://Microsoft/Custom'),
+    ev('no-zone', '2027-03-15T12:00:00', '2027-03-16T12:00:00', undefined),
+    // outside 10:00 to 12:00 UTC a midnight belongs to one day only, so an unknown zone still reads it exactly
+    ev('custom-ny', '2027-03-15T04:00:00', '2027-03-16T04:00:00', 'tzone://Microsoft/Custom'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['custom-west', '2027-03-15', '2027-03-17'], ['custom-east', '2027-03-14', '2027-03-16'], ['no-zone', '2027-03-15', '2027-03-17'],
+    ['custom-ny', '2027-03-15', '2027-03-16'],
+  ]);
+  // a zone name the event was made in can be stale (it may have moved), so in that window both days are blocked
+  assert.deepEqual(map([
+    ev('samoa-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'Samoa Standard Time'),
+    ev('fiji-win', '2027-03-14T12:00:00', '2027-03-15T12:00:00', 'Fiji Standard Time'),
+    ev('kiribati-win', '2027-03-14T10:00:00', '2027-03-15T10:00:00', 'Line Islands Standard Time'),
+    ev('dateline-win', '2027-03-15T12:00:00', '2027-03-16T12:00:00', 'Dateline Standard Time'),
+    ev('utc-11-win', '2027-03-15T11:00:00', '2027-03-16T11:00:00', 'UTC-11'),
+  ]).map((e) => [e.id, e.start, e.end]), [
+    ['samoa-win', '2027-03-14', '2027-03-16'], ['fiji-win', '2027-03-14', '2027-03-16'], ['kiribati-win', '2027-03-14', '2027-03-16'],
+    ['dateline-win', '2027-03-15', '2027-03-17'], ['utc-11-win', '2027-03-15', '2027-03-17'],
+  ]);
+});
+test('outlook: an event made in Honolulu and moved to Kiritimati blocks both days its UTC midnight could mean, unless Graph sends its current zone', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  // 14 Mar 10:00 UTC is midnight on the 14th in Honolulu and on the 15th in Kiritimati
+  const ev = (id, now) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: 'Pacific/Honolulu', originalEndTimeZone: 'Pacific/Honolulu',
+    start: { dateTime: '2027-03-14T10:00:00.0000000', timeZone: now }, end: { dateTime: '2027-03-15T10:00:00.0000000', timeZone: now } });
+  assert.deepEqual(map([ev('moved', 'UTC'), ev('current', 'Pacific/Kiritimati')]).map((e) => [e.id, e.start, e.end]), [
+    ['moved', '2027-03-14', '2027-03-16'],       // the real day (15th) is blocked, and the stale zone's 14th too
+    ['current', '2027-03-15', '2027-03-16'],     // its current zone is known: exactly its day
+  ]);
 });
 test('outlook: the workflow sends Microsoft items to Microsoft\'s token box and Google\'s to Google\'s', () => {
   const w = JSON.parse(readFileSync(new URL('./workflows/zella-calendar-sync.json', import.meta.url), 'utf8'));
@@ -1824,6 +2109,13 @@ test('reviews: the workflow posts nothing without an approved claim and ships wi
   assert.equal(w.active, false);
 });
 
+test('a booking start without its offset gets a retry instruction it can follow', () => {
+  const ctx = sharedBrain.vapiCallContext({});
+  const p = sharedBrain.planBrainTool({ id: 'x', name: 'book_appointment', arguments: { start: '2027-07-20T19:00:00' } }, ctx);
+  assert.match(p.invalid, /offset/);
+  assert.match(p.invalid, /followed by the offset check_availability gave/);
+  assert.match(p.invalid, /take a message/);
+});
 test('brain tools preserve seating constraints and accept three-digit parties for database handoff', () => {
   const ctx = sharedBrain.vapiCallContext({});
   for (const seating of [null, 12, [], {}]) {
@@ -2136,6 +2428,25 @@ test('runs that carry a spoken confirmation code are never saved (booking and br
     const st = wfJson(f).settings;
     assert.deepEqual([st.saveDataSuccessExecution, st.saveDataErrorExecution, st.saveManualExecutions, st.saveExecutionProgress], ['none', 'none', false, false], f);
   }
+});
+
+// ---------------- times in messages name the business's zone when the customer's own zone differs (audit row 37, COM-3)
+test('reminder text: a customer in another zone reads the time with the business\'s zone; in the same or an unknown zone, no label', () => {
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: 'America/Los_Angeles' } }).prepare.p_vars.time, '10:00 AM EST');
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: 'America/New_York' } }).prepare.p_vars.time, '10:00 AM');
+  assert.equal(plan({ ...R, customer: { ...R.customer, timezone: null } }).prepare.p_vars.time, '10:00 AM');
+});
+test('reminder email: the same zone label', () => {
+  assert.equal(eplan({ ...R, channel: 'email', customer: { ...R.customer, timezone: 'America/Chicago' } }).prepare.p_vars.time, '10:00 AM EST');
+  assert.equal(eplan({ ...R, channel: 'email' }).prepare.p_vars.time, '10:00 AM');
+});
+test('waitlist offer text: the offered time names the business\'s zone for a customer elsewhere', () => {
+  assert.match(tplan({ ...WO, business: { ...WO.business, timezone: 'America/New_York' }, customer: { ...WO.customer, timezone: 'America/Los_Angeles' } }).prepare.p_vars.time, / E[SD]T$/);
+  assert.doesNotMatch(tplan({ ...WO, business: { ...WO.business, timezone: 'America/New_York' } }).prepare.p_vars.time, /[SD]T$/);
+});
+test('outbound call: the appointment time the assistant reads names the business\'s zone for a customer elsewhere', () => {
+  assert.match(cplan({ ...CT, customer: { ...CT.customer, timezone: 'America/Denver' } }).call.assistantOverrides.variableValues.appointment_time, / E[SD]T$/);
+  assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);

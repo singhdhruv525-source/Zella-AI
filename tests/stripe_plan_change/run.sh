@@ -15,7 +15,8 @@ inv() { echo "{\"id\":\"$1\",\"object\":\"invoice\",\"status\":\"paid\",\"curren
 [ "$(zf_apply evt_u0 invoice.paid "$(inv in_U0 1000 price_PC)")" = "quarantined" ] && ok "before: an upgrade's invoice can't be granted" || bad "before"
 zf_cycle zella_stripe_plan_change zella_stripe_plan_change_rollback 'public.zella_stripe_grant_subscription_update(jsonb,jsonb)' '^zella_(admin_plan_change|plan_change_next|owner_plan_change|stripe_(after_change_price|after_preview|after_schedule|failed_upgrade|grant_subscription_update|on_customer_subscription_updated|on_customer_subscription_pending))'
 admin=f5000000-0000-0000-0000-000000000001; ro=f5000000-0000-0000-0000-000000000002
-q "insert into auth.users (id, email) values ('$admin', 'owner@change.test'), ('$ro', 'ro@change.test'); insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner'), ('$ro', 'read_only_admin')" > /dev/null
+zf_person "$admin" owner@change.test; zf_person "$ro" ro@change.test
+q "insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner'), ('$ro', 'read_only_admin')" > /dev/null
 [ "$(as_user_e "$ro" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'More minutes needed')")" = "NOT_ALLOWED" ] && ok "an admin without billing.manage can't start a change" || bad "ro"
 [ "$(as_user_e "$u" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'More minutes needed')")" = "NOT_ALLOWED" ] && ok "a business owner can't start one" || bad "owner start"
 [ "$(as_user_e "$admin" aal2 "select public.zella_admin_plan_change_start('$b', '$v2', 'no')")" = "REASON_REQUIRED" ] && ok "a reason is required" || bad "reason"

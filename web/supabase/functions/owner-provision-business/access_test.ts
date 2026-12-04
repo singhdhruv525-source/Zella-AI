@@ -331,3 +331,24 @@ Deno.test("the setting is read safely, and overdue means no first reply after 4 
   assertEquals(ticketTiming({ created_at: "2026-11-16T14:00:00Z", first_response_at: "2026-11-16T15:30:00Z", status: "in_progress" }, H, "2026-11-17T18:00:00Z"), { ageHours: 12, firstResponseHours: 1.5, overdue: false });
   assertEquals(ticketTiming({ created_at: "2026-11-16T14:00:00Z", status: "resolved" }, H, "2026-11-18T18:00:00Z").overdue, false);
 });
+
+// review 6182355085: the invitation is sent only once admin access changes can be saved, and a failure after it was
+// sent says so (never "Nothing was changed")
+import { accessChangesReady, inviteSaveFailed } from "./access.ts";
+Deno.test("admin access readiness is asked before any invitation is sent", async () => {
+  const ready = fake({ data: true, error: null });
+  assertEquals(await accessChangesReady(ready.admin, "owner-id"), true);
+  assertEquals(ready.calls, [["zella_actor_can", { p_actor: "owner-id", p_permission: "admins.manage" }]]);
+  assertEquals(await accessChangesReady(fake({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }).admin, "x"), false);
+});
+Deno.test("an access save that fails after the invitation was sent says the email went out", () => {
+  const sent = inviteSaveFailed(true, "Their access was changed by someone else just now.");
+  assertEquals(/invitation email was sent/.test(sent) && /access wasn't saved/.test(sent) && !/Nothing was changed/.test(sent), true);
+  assertEquals(inviteSaveFailed(false, "Their access was changed by someone else just now."), "Their access was changed by someone else just now.");
+});
+Deno.test("adminInvite checks readiness before inviteUserByEmail and reports a sent invitation", () => {
+  const src = Deno.readTextFileSync(new URL("./index.ts", import.meta.url));
+  const fn = src.slice(src.indexOf("async function adminInvite"), src.indexOf("export const ACCESS_REFUSALS"));
+  assertEquals(fn.indexOf("accessChangesReady(") > 0 && fn.indexOf("accessChangesReady(") < fn.indexOf("inviteUserByEmail("), true);
+  assertEquals(fn.includes("inviteSaveFailed(invited"), true);
+});

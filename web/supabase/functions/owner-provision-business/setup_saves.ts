@@ -1,0 +1,103 @@
+// The setup wizard's nine saves, one database transaction each (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026).
+// Each save's data, its saved-step marker and its audit row are written by one database function, all or nothing. The
+// saves are server only (owner decision, 3 Dec 2026): after the function's own checks of the admin's session,
+// businesses.manage and the two step sign in, this module calls the save with the server's client, naming the admin as
+// p_actor (the database checks that admin again), and puts its answer in words (BE-1). After a save commits, the live sync
+// (zella_setup_live_sync) carries the transfer and fallback numbers and the language to the live receptionist; its
+// problems are only a warning, so a save that committed is never reported as failed. Tested in setup_saves_test.ts.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { VOICE_REASONS, planLanguagesMessage } from "./setup_sync.ts";
+import { industryGateWords } from "./lifecycle.ts";
+
+type Json = Record<string, unknown>;
+type InputErrorClass = new (message: string, status?: number) => Error;
+
+export const SAVE_FUNCTIONS: Record<string, string> = {
+  setup_save_business: "zella_setup_save_business",
+  setup_save_owner: "zella_setup_save_owner",
+  setup_save_operations: "zella_setup_save_operations",
+  setup_save_team: "zella_setup_save_team",
+  setup_save_receptionist: "zella_setup_save_receptionist",
+  setup_save_integrations: "zella_setup_save_integrations",
+  setup_save_spam: "zella_setup_save_spam",
+  setup_save_automations: "zella_setup_save_automations",
+  setup_save_terminology: "zella_setup_save_terminology",
+};
+
+// The database's refusals (DB-12), in words. Each refusal rolled the whole save back, so nothing was saved.
+const REFUSALS: Record<string, [string, number]> = {
+  NOT_ALLOWED: ["Your admin role can't change business setup (it needs businesses.manage).", 403],
+  NOT_FOUND: ["Business not found", 404],
+  INDUSTRY_NOT_FOUND: ["The selected industry is not available", 400],
+  INDUSTRY_LOCKED: ["The industry can't be changed after setup is finished", 409],
+  INVITE_EMAIL_LOCKED: ["An invitation was already sent to a different email. The owner email can't be changed here.", 409],
+  INVITE_ELSEWHERE: ["This email already has a pending invitation for another business", 409],
+  NO_RECEPTIONIST: ["This business has no AI receptionist", 409],
+  CREATION_KEY_USED: ["This setup session was already used for a business that finished setup. Nothing was saved. Close the wizard and start a new business.", 409],
+  INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again. Nothing was saved.", 400],
+};
+const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
+const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";
+export const LIVE_SYNC_WARNING = "Saved. Some answers didn't reach the live receptionist yet; save this step again or check Settings.";
+
+// The audit row's request details, from the function's own request context (never caller-written values: index.ts).
+export type SaveContext = { ip?: string | null; user_agent?: string | null };
+
+// server: the service key client; actor: the signed in admin's user id (checked by the function before this call)
+export async function setupSave(server: SupabaseClient, action: string, args: Json, context: SaveContext, InputError: InputErrorClass, actor: string): Promise<Json> {
+  const fn = SAVE_FUNCTIONS[action];
+  if (!fn) throw new InputError("Unknown action", 400);
+  const coded = (code: string, message: string, status: number) => Object.assign(new InputError(message, status), { code });
+  // a lost answer (the request or its reply didn't make it: no database error code) may have committed, so it is never
+  // called rolled back (UX-2, NN-11); the admin reloads to see what was saved
+  const unconfirmed = () => coded("SAVE_UNCONFIRMED", SAVE_UNCONFIRMED, 503);
+  let answer;
+  try { answer = await server.rpc(fn, { p_actor: actor, ...args, p_context: context }); } catch (e) {
+    console.error(`Setup save ${action}: no answer`, e instanceof Error ? e.message : String(e));
+    throw unconfirmed();
+  }
+  const { data, error } = answer;
+  if (!error) return (data ?? {}) as Json;
+  if (error.code === "PGRST202") throw coded("NOT_INSTALLED", NOT_INSTALLED, 503);
+  const message = String(error.message ?? "");
+  if (message.startsWith("PLAN_LANGUAGES")) {
+    let plan: unknown = null;
+    try { plan = JSON.parse(String((error as { details?: unknown }).details ?? "null")); } catch { plan = null; }
+    throw coded("PLAN_LANGUAGES", planLanguagesMessage(plan as Parameters<typeof planLanguagesMessage>[0]), 400);
+  }
+  if (message.startsWith("VOICE_REFUSED")) {
+    const reason = String((error as { details?: unknown }).details ?? "");
+    throw coded("VOICE_REFUSED", VOICE_REASONS[reason] ?? VOICE_REASONS.UNKNOWN_VOICE, 400);
+  }
+  // the industry launch gate (sql/zella_industry_launch_gate.sql): a business can't be created in or moved to an
+  // industry that isn't launched, unless an owner marked it a pilot with a reason
+  const gate = industryGateWords({ message });
+  if (gate) throw coded(message.includes("PILOT_REASON_REQUIRED") ? "PILOT_REASON_REQUIRED" : "INDUSTRY_NOT_LAUNCHED", gate, 409);
+  const code = Object.keys(REFUSALS).find((c) => message === c || message.startsWith(`${c}:`) || message.startsWith(`${c} `));
+  if (code) throw coded(code, REFUSALS[code][0], REFUSALS[code][1]);
+  // only a database error (a five character SQLSTATE) proves the transaction rolled back
+  if (!/^[0-9A-Z]{5}$/.test(String(error.code ?? ""))) {
+    console.error(`Setup save ${action}: answer lost`, error.code, message);
+    throw unconfirmed();
+  }
+  // anything else: the transaction rolled back. The database's own text (relation and constraint names) stays in the
+  // server log; the error the function answers and records for the step says nothing internal (CWE-209)
+  console.error(`Setup save ${action} failed`, error.code, message);
+  throw Object.assign(new Error("The setup save failed. Nothing was saved."), { code: error.code });
+}
+
+// After a save committed: never throws; any problem is the warning admins already know.
+export async function liveSync(admin: SupabaseClient, businessId: string): Promise<{ liveSyncWarning?: string }> {
+  try {
+    const { data, error } = await admin.rpc("zella_setup_live_sync", { p_business_id: businessId });
+    const warnings = Array.isArray((data as Json | null)?.warnings) ? (data as Json).warnings as unknown[] : [];
+    if (error || warnings.length) {
+      console.error("setup sync", businessId, error?.message ?? warnings.join("; "));
+      return { liveSyncWarning: LIVE_SYNC_WARNING };
+    }
+    return {};
+  } catch (e) {
+    console.error("setup sync", businessId, e instanceof Error ? e.message : String(e));
+    return { liveSyncWarning: LIVE_SYNC_WARNING };
+  }
+}

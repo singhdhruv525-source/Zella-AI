@@ -1,6 +1,7 @@
 // Shared labels and formatting for the owner admin pages. Numbers, times, phones and time zones come from
 // lib/format.js, re-exported here so pages have one import.
 import { RESUME_AT, resumeStep } from "./wizardProgress.js";
+import { formatInstant, viewerZone } from "./lib/time.js";
 import { formatRelative } from "./lib/format.js";
 
 export { formatCount, formatRelative, formatPhone, formatTimeZone, formatDateTime as formatFullDateTime } from "./lib/format.js";
@@ -71,23 +72,17 @@ export function stageTone(status) {
   return "warning";
 }
 
+// The platform admin has no business clock: its times are the viewer's (their profile's zone, else the device's),
+// labelled (owner decision AA23; F14). "Nov 16, 2026"
 export function formatDate(value) {
   if (!value) return "None";
-  return new Date(value).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatInstant(value, viewerZone(), { style: "date" });
 }
 
+// "Nov 16, 2026 at 2:49 PM PT"
 export function formatDateTime(value) {
   if (!value) return "None";
-  return new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatInstant(value, viewerZone(), { label: true });
 }
 
 // "5 days ago", "Yesterday" (lib/format.js). Put formatDateTime in a title for the exact time.

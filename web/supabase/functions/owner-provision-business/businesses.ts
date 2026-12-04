@@ -26,7 +26,7 @@ export type ListKit = {
 
 export const STAGES = ["draft", "complete", "live", "paused", "failed", "cancelling", "suspended", "cancelled"] as const;
 export const SORTS = ["newest", "oldest", "name", "problems"] as const;
-export const PLAN_FILTERS = ["base", "pro", "none"] as const;
+export const PLAN_FILTERS = ["core", "nova", "apex", "custom", "base", "pro", "none"] as const;   // base and pro until the contract step (DB-6)
 export const PAGE_SIZES = [25, 50, 100] as const;
 
 // Setup counts as finished from "testing" on, whatever the business's suspension or cancellation (BIZ-24).

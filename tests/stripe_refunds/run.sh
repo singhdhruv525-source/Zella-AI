@@ -15,7 +15,8 @@ b2=$(zf_business "Refund Two"); u2=$(owner_of "$b2")
 q "insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key) values ('$b', '$plan', 'pay', 'paid', 89800, 59900, 'refund-test-1')" > /dev/null
 pay=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata) values ('$b', 898, 89800, 'usd', 'succeeded', 'stripe', 'pi_F1', now() - interval '1 hour', '{\"bound\":true,\"billing_reason\":\"subscription_create\",\"stripe_invoice\":\"in_F1\"}') returning id")
 owner=f1000000-0000-0000-0000-000000000001; badmin=f1000000-0000-0000-0000-000000000002
-q "insert into auth.users (id, email) values ('$owner', 'owner@refund.test'), ('$badmin', 'billing@refund.test'); insert into public.platform_admins (user_id, role) values ('$owner', 'zella_owner'), ('$badmin', 'billing_admin');
+zf_person "$owner" owner@refund.test; zf_person "$badmin" billing@refund.test
+q "insert into public.platform_admins (user_id, role) values ('$owner', 'zella_owner'), ('$badmin', 'billing_admin');
    insert into public.platform_role_permissions (role, permission) values ('billing_admin', 'billing.manage'), ('billing_admin', 'billing.view') on conflict do nothing" > /dev/null
 [ -n "$(as_user "$u" aal2 "select public.zella_owner_refund_options('$b')" 2>&1 | grep 'does not exist')" ] && ok "before: no refund request exists" || bad "before"
 zf_cycle zella_stripe_refunds zella_stripe_refunds_rollback 'public.zella_refund_options(uuid)' '^zella_(refund_|owner_refund|admin_refund|stripe_(after_refund|failed_refund|on_refund))'

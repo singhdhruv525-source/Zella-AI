@@ -13,7 +13,7 @@ test("answer rate: a rate only when the server gives one; otherwise why not, nev
   assert.equal(answerRateNote({ answer_rate: null, answer_rate_reason: "not_enough_calls" }), "Not enough calls for an answer rate");
   assert.equal(answerRateNote({ answer_rate: null, answer_rate_reason: "no_calls" }), "No calls yet");
   assert.equal(answerRateNote({ answer_rate: null }), "No answer rate yet");
-  assert.match(src("admin/VoiceNumbersPage.jsx"), /answerRateNote\(o, pct\)/);
+  assert.match(src("admin/aiphone/CallsView.jsx"), /answerRateNote\(o, pct\)/);
 });
 
 test("Sent: only messages the provider accepted (sent or delivered), never every outbound row", () => {
@@ -31,7 +31,7 @@ test("Missing routing: with no receptionist it says so, it never claims every re
   assert.equal(routingEmptyWords({ total: 0, receptionists: 3 }), "All 3 AI receptionists have a transfer and a fallback number.");
   assert.equal(routingEmptyWords({ total: 0, receptionists: 1 }), "The 1 AI receptionist has a transfer and a fallback number.");
   assert.equal(routingEmptyWords({ total: 0 }), "None missing. Checking how many receptionists exist needs the latest Zella Voice update.");
-  assert.match(src("admin/VoiceNumbersPage.jsx"), /routingEmptyWords\(list\.data\)/);
+  assert.match(src("admin/aiphone/ReceptionistsView.jsx"), /routingEmptyWords\(d\)/);
 });
 
 test("the bell's count: the server's count of open alerts, not the length of a 40 row list", () => {

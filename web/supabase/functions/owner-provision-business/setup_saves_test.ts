@@ -1,0 +1,153 @@
+// cd web/supabase/functions/owner-provision-business && deno test --no-lock --allow-read=index.ts,onboarding.ts setup_saves_test.ts
+// The nine setup saves are one database transaction each (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026). The edge
+// function only authenticates, validates, calls the save as the admin, translates its answer, then runs the live sync.
+import { assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { LIVE_SYNC_WARNING, SAVE_FUNCTIONS, liveSync, setupSave } from "./setup_saves.ts";
+
+class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
+const A = "11111111-1111-4111-8111-111111111111";
+const ACTOR = "22222222-2222-4222-8222-222222222222";   // the signed in admin the server saves for
+
+function caller(answer: { data?: unknown; error?: { code?: string; message?: string; details?: string } | null }) {
+  const calls: [string, unknown][] = [];
+  const client = { rpc: async (name: string, args: unknown) => { calls.push([name, args]); return { data: answer.data ?? null, error: answer.error ?? null }; } };
+  return { client: client as unknown as SupabaseClient, calls };
+}
+
+Deno.test("each of the nine saves has its one database function", () => {
+  assertEquals(SAVE_FUNCTIONS, {
+    setup_save_business: "zella_setup_save_business", setup_save_owner: "zella_setup_save_owner", setup_save_operations: "zella_setup_save_operations",
+    setup_save_team: "zella_setup_save_team", setup_save_receptionist: "zella_setup_save_receptionist", setup_save_integrations: "zella_setup_save_integrations",
+    setup_save_spam: "zella_setup_save_spam", setup_save_automations: "zella_setup_save_automations", setup_save_terminology: "zella_setup_save_terminology",
+  });
+});
+
+Deno.test("a save calls its function as the server, naming the admin as p_actor, and answers what it answered", async () => {
+  const c = caller({ data: { businessId: A, team: 2, added: 1, removed: 0 } });
+  const out = await setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: { team: [] } }, { ip: "203.0.113.7", user_agent: "t" }, InputError, ACTOR);
+  assertEquals(c.calls, [["zella_setup_save_team", { p_actor: ACTOR, p_business_id: A, p_input: { team: [] }, p_context: { ip: "203.0.113.7", user_agent: "t" } }]]);
+  assertEquals(out, { businessId: A, team: 2, added: 1, removed: 0 });
+});
+
+Deno.test("the database's refusals are answered in words with their stable code; nothing was saved", async () => {
+  const cases: [string, number, RegExp][] = [
+    ["NOT_ALLOWED", 403, /businesses\.manage/], ["NOT_FOUND", 404, /Business not found/],   // MFA is checked by the function before any save (mfaGate)
+    ["INDUSTRY_NOT_FOUND", 400, /industry is not available/], ["INDUSTRY_LOCKED", 409, /can't be changed after setup is finished/],
+    ["INVITE_EMAIL_LOCKED", 409, /already sent to a different email/], ["INVITE_ELSEWHERE", 409, /pending invitation for another business/],
+    ["NO_RECEPTIONIST", 409, /no AI receptionist/], ["INVALID_INPUT", 400, /wasn't valid/],
+    ["CREATION_KEY_USED", 409, /already used for a business that finished setup/],
+  ];
+  for (const [code, status, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [status, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+});
+
+Deno.test("a plan's languages and a refused voice say why, from the refusal's detail", async () => {
+  const plan = caller({ error: { code: "P0001", message: "PLAN_LANGUAGES", details: JSON.stringify({ allowance: 1, plan_languages: ["en-US"] }) } });
+  const e1 = await assertRejects(() => setupSave(plan.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+  assertEquals(/This plan includes 1 language/.test(e1.message), true, e1.message);
+  const voice = caller({ error: { code: "P0001", message: "VOICE_REFUSED", details: "UNKNOWN_VOICE" } });
+  const e2 = await assertRejects(() => setupSave(voice.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+  assertEquals(e2.message, "Pick a voice from the list.");
+});
+
+Deno.test("before the database update the save is refused, never done the older way", async () => {
+  const c = caller({ error: { code: "PGRST202", message: "Could not find the function" } });
+  const err = await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+  assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [503, "NOT_INSTALLED"]);
+  assertEquals(/Nothing was saved/.test(err.message), true);
+});
+
+Deno.test("any other database error becomes generic words; the database's own text stays in the server log (CWE-209)", async () => {
+  const c = caller({ error: { code: "23505", message: 'duplicate key value violates unique constraint "staff_members_pkey"' } });
+  const err = await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+  assertEquals((err as Error).message, "The setup save failed. Nothing was saved.");
+  assertEquals((err as Error).message.includes("staff_members"), false);
+});
+
+Deno.test("the live sync runs after the save: its problems are only a warning with today's words", async () => {
+  const ok = caller({ data: { warnings: [] } });
+  assertEquals(await liveSync(ok.client, A), {});
+  assertEquals(ok.calls, [["zella_setup_live_sync", { p_business_id: A }]]);
+  assertEquals(await liveSync(caller({ data: { warnings: ["language: GREETING_TEXT"] } }).client, A), { liveSyncWarning: LIVE_SYNC_WARNING });
+  assertEquals(await liveSync(caller({ error: { code: "XX000", message: "down" } }).client, A), { liveSyncWarning: LIVE_SYNC_WARNING });
+  const throwing = { rpc: () => { throw new Error("socket closed"); } } as unknown as SupabaseClient;
+  assertEquals(await liveSync(throwing, A), { liveSyncWarning: LIVE_SYNC_WARNING });
+  assertEquals(LIVE_SYNC_WARNING, "Saved. Some answers didn't reach the live receptionist yet; save this step again or check Settings.");
+});
+
+Deno.test("the edge function writes no setup data, marker or audit row itself for the nine saves", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  const onboarding = await Deno.readTextFile(new URL("./onboarding.ts", import.meta.url));
+  for (const gone of ["recordSavedStep", "ladderBefore", "mergeSetupData", "step_not_recorded", "syncSetupToLive", "transferPatch", "fallbackPatch", "savedStatus("]) {
+    assertEquals(index.includes(gone), false, `index.ts still has ${gone}`);
+  }
+  for (const gone of ['from("staff_members").insert', 'from("spam_settings").upsert', 'rpc("zella_replace_business_hours"', "mergeSetupData"]) {
+    assertEquals(onboarding.includes(gone), false, `onboarding.ts still has ${gone}`);
+  }
+  for (const action of ["setup_save_business", "setup_save_owner", "setup_save_terminology", "setup_save_receptionist", "setup_save_integrations", "setup_save_automations"]) {
+    assertEquals(new RegExp(`^  ${action}: \\(`, "m").test(index), false, `AUDITED still writes ${action}`);
+  }
+  for (const action of ["setup_save_operations", "setup_save_team", "setup_save_spam"]) {
+    assertEquals(new RegExp(`^    ${action}: \\(r\\) =>`, "m").test(onboarding), false, `onboarding audited still writes ${action}`);
+  }
+});
+
+Deno.test("the saves are called with the server's client after the function's own admin checks, never the admin's token", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(/const save: Save = \(name, args\) => setupSave\(adminClient, name, args, \{ ip: auditContext\.ip, user_agent: auditContext\.userAgent \}, InputError, user\.id\)/.test(index), true);
+  assertEquals(/setupSave\(callerClient/.test(index), false);
+  // the admin's session, permission and two step sign in are checked before any handler runs
+  const gate = index.indexOf("const gate = mfaGate(");
+  const permission = index.indexOf("const permission = permissionFor(action);");
+  const handlers = index.indexOf("const save: Save = ");
+  assertEquals(gate > 0 && permission > gate && handlers > permission, true);
+});
+
+Deno.test("owner and integrations saves answer the live sync's warning with the saved result, as the receptionist does", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(index.match(/return \{ \.\.\.result, \.\.\.\(await liveSync\(admin, businessId\)\) \};/g)?.length, 3);
+  assertEquals(/^  await liveSync\(admin, businessId\);/m.test(index), false, "no live sync answer is dropped");
+});
+
+Deno.test("an enabled daily report needs an hour chosen: missing or empty is refused, 0 (midnight) is kept", async () => {
+  (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+  const { dailyReport } = await import("./index.ts");
+  for (const hour of [null, "", undefined, " ", "8am", 24, -1, 1.5]) {
+    assertThrows(() => dailyReport({ enabled: true, hour }), Error, "Choose the hour");
+  }
+  assertEquals(dailyReport({ enabled: true, hour: 0 }).hour, 0);
+  assertEquals(dailyReport({ enabled: true, hour: "7" }).hour, 7);
+  assertEquals(dailyReport({ enabled: false, hour: null }), { enabled: false });
+});
+
+Deno.test("the Phone save carries its spam settings, cleaned like the spam save's, so one save writes both (owner decision, 4 Dec 2026)", async () => {
+  const { cleanSpam } = await import("./onboarding.ts");
+  const spam = cleanSpam({ repeat_call_limit: 999, call_screening: "screen", sms_flood_limit: "x", extra: "dropped" }, (v: unknown, d = false) => (typeof v === "boolean" ? v : d));
+  assertEquals([spam.repeat_call_limit, spam.call_screening, spam.sms_flood_limit, "extra" in spam], [50, "screen", 10, false]);
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(/\.\.\.\(fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
+});
+
+
+// #167 4794912789, #182 4794949679: a save whose answer was lost (a transport failure: no database error code) may have
+// committed, so it is never called rolled back; a database refusal (a five character SQLSTATE) still is
+Deno.test("a lost answer is 'could not be confirmed', never 'Nothing was saved'; a database error still says nothing was saved", async () => {
+  for (const lost of [{ code: "", message: "TypeError: fetch failed" }, { message: "FetchError: network" }]) {
+    const c = caller({ error: lost });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+    assertEquals((err as Error).message, "The save couldn't be confirmed. Reload the page to check what was saved before you try again.");
+    assertEquals((err as unknown as { code: string }).code, "SAVE_UNCONFIRMED");
+    assertEquals((err as Error).message.includes("Nothing was saved"), false);
+  }
+  const thrown = { client: { rpc: async () => { throw new TypeError("fetch failed"); } } as unknown as SupabaseClient };
+  const e2 = await assertRejects(() => setupSave(thrown.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+  assertEquals((e2 as unknown as { code: string }).code, "SAVE_UNCONFIRMED");
+  const refused = caller({ error: { code: "P0001", message: "some_unlisted_failure" } });
+  const e3 = await assertRejects(() => setupSave(refused.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+  assertEquals((e3 as Error).message, "The setup save failed. Nothing was saved.");
+});

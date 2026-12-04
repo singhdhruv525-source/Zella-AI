@@ -2,6 +2,8 @@
 // Each helper returns plain text, or "" when there is no value, so callers choose the empty word
 // (EmptyValue: "None", "Not set" or "Never").
 
+import { formatCalendarDate, formatInstant, screenZone } from "./time.js";
+
 const LOCALE = "en-US";
 const empty = (v) => v === null || v === undefined || v === "";
 
@@ -20,26 +22,20 @@ const toDate = (value) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
-// "Nov 16, 2026 at 2:49 PM"
-export function formatDateTime(value) {
-  const d = toDate(value);
-  if (!d) return "";
-  const date = d.toLocaleDateString(LOCALE, { month: "short", day: "numeric", year: "numeric" });
-  // Some runtimes put a narrow no break space before AM or PM; one plain space everywhere.
-  const time = d.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }).replace(/\s+/g, " ");
-  return `${date} at ${time}`;
+// "Nov 16, 2026 at 2:49 PM" on the given zone's clock. Without a zone: the screen's zone (the open business's, else the
+// viewer's), labelled ("Nov 16, 2026 at 2:49 PM ET"), so a time never silently shows the device's clock (F14).
+export function formatDateTime(value, zone) {
+  return formatInstant(value, zone ?? screenZone(), { label: !zone });
 }
 
 // "Nov 16, 2026"
-export function formatDate(value) {
-  const d = toDate(value);
-  return d ? d.toLocaleDateString(LOCALE, { month: "short", day: "numeric", year: "numeric" }) : "";
+export function formatDate(value, zone) {
+  return formatInstant(value, zone ?? screenZone(), { style: "date" });
 }
 
-// "2:44 PM"
-export function formatTime(value) {
-  const d = toDate(value);
-  return d ? d.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }) : "";
+// "2:44 PM" (labelled "2:44 PM ET" without a zone, as formatDateTime)
+export function formatTime(value, zone) {
+  return formatInstant(value, zone ?? screenZone(), { style: "time", label: !zone });
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -50,12 +46,11 @@ export function countWord(n, one, many) {
   return `${n} ${n === 1 ? one : many ?? `${one}s`}`;
 }
 
-// A calendar day with no time: "2026-11-23" -> "Nov 23". Read in UTC so the day never shifts with the viewer's zone.
+// A calendar day with no time: "2026-11-23" -> "Nov 23". Never shifted by any zone (lib/time.js formatCalendarDate).
 export function formatMonthDay(value) {
   if (empty(value)) return "";
-  const d = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : toDate(value);
-  if (!d || Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(LOCALE, { month: "short", day: "numeric", timeZone: "UTC" });
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatCalendarDate(value, "monthDay");
+  return toDate(value) ? formatInstant(value, "UTC", { style: "monthDay" }) : "";
 }
 
 // "Just now", "5 minutes ago", "3 hours ago", "Yesterday", "5 days ago", then the date. Never "5 d ago".

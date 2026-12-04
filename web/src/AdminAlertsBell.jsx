@@ -4,6 +4,8 @@ import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
 import { alertTotal, bellCount, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
+import { Popup } from "./ui/Popup";
+import { Alert, Done, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -29,9 +31,7 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const [listGen, setListGen] = useState(0);   // the refresh that read the list shown
   const retries = useRef(0);   // re-reads after "updating" in a row (bellRetry); reset by a load that agrees or the timer
   const seen = useRef(null);
-  const box = useRef(null);
   const bell = useRef(null);
-  const dialog = useRef(null);
 
   async function load() {
     const gen = ++refresh.current;
@@ -71,15 +71,6 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     const r = rows ?? [];
     tabCount(countBadge(alertTotal(counts?.loud, r.filter((a) => a.severity !== "info").length, r.length >= LIST_LIMIT)));
   }, [rows, counts]);
-  useEffect(() => {
-    if (!open) return undefined;
-    dialog.current?.focus();
-    const close = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
-    const key = (e) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", key); bell.current?.focus(); };
-  }, [open]);
 
   async function acknowledge(alert) {
     setBusy(true);
@@ -109,45 +100,45 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const head = total.atLeast ? `At least ${openTotal} open, exact count unavailable`
     : openTotal ? `${openTotal} open${openTotal > list.length ? `, newest ${list.length} shown` : ""}` : "";
   return (
-    <div className="owner-bell" ref={box}>
+    <div className="owner-bell">
       <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : badge === "?" ? "Platform alerts (count unavailable)" : loud ? `${loudTotal.atLeast ? "At least " : ""}${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
         <Icon name="notifications" />
         {badge && <span className={`owner-bell-count ${urgent ? "urgent" : ""}`}>{badge}</span>}
       </button>
+      {/* a side panel (the pop-up system, owner decision MA3): Escape, Close and the scrim close it and focus goes back to the bell */}
       {open && (
-        <div ref={dialog} tabIndex={-1} className="owner-bell-panel" role="dialog" aria-label="Platform alerts">
-          <div className="owner-bell-head"><strong>Platform alerts</strong><span>{head}</span></div>
-          {error && <p className="owner-bell-error" role="alert">{error}</p>}
-          {loadFailed && <p className="owner-bell-error" role="alert">Alerts couldn't be loaded, so this list may be out of date.{" "}
-            <button type="button" className="owner-bell-ack" onClick={load}>Try again</button></p>}
+        <Popup size="narrow" tint={urgent ? "danger" : "calm"} icon="notifications" title="Platform alerts" onClose={() => setOpen(false)}
+          eyebrow={<span>Monitoring</span>}
+          sub={head ? <Tag tone={urgent ? "d" : loud ? "w" : ""}>{head}</Tag> : null}
+          footer={<>
+            <button type="button" className="zp-btn ghost" onClick={() => setOpen(false)}>Close</button>
+            <span className="zp-sp" />
+            <button type="button" className="zp-btn" onClick={() => { setOpen(false); onOpenMonitoring(); }}>Open monitoring</button>
+          </>}>
+          {error && <Alert tone="d" title="Not acknowledged">{error}</Alert>}
+          {loadFailed && <Alert tone="d" title="Couldn't load">Alerts couldn&apos;t be loaded, so this list may be out of date. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>}
           {panel === "loading" ? (
-            <p className="owner-bell-empty">Loading alerts…</p>
+            <div className="zp-box" role="status"><Tag>Loading</Tag><span className="zp-muted">Loading alerts…</span></div>
           ) : panel === "failed" ? null : panel === "calm" ? (
-            <p className="owner-bell-empty"><Icon name="verified" /> All systems calm. Nothing needs you right now.</p>
+            <Done title="All systems calm."><p className="zp-muted">Nothing needs you right now.</p></Done>
           ) : panel === "updating" ? (
-            <p className="owner-bell-empty" role="status">New alerts are coming in. Updating the list…</p>
+            <div className="zp-box" role="status"><span className="zp-muted">New alerts are coming in. Updating the list…</span></div>
           ) : panel === "checking" ? (
-            <p className="owner-bell-empty" role="status">Checking for alerts…</p>
+            <div className="zp-box" role="status"><span className="zp-muted">Checking for alerts…</span></div>
           ) : panel === "uncounted" ? (
-            <p className="owner-bell-empty">No alerts in the list, but they couldn't be counted, so a new one may not show yet.{" "}
-              <button type="button" className="owner-bell-ack" onClick={load}>Try again</button></p>
+            <Alert tone="w" title="Not counted">No alerts in the list, but they couldn&apos;t be counted, so a new one may not show yet. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>
           ) : (
-            <ul>
+            <Timeline label="Open alerts">
               {list.map((a) => (
-                <li key={a.id} className={a.severity}>
-                  <span className="owner-bell-icon"><Icon name={ICON[a.kind] ?? (a.severity === "urgent" ? "error" : "info")} size="sm" /></span>
-                  <div>
-                    <strong>{a.title}</strong>
-                    {a.detail && <small>{a.detail}</small>}
-                    <small>{LABEL[a.severity] ?? a.severity}, {ago(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}</small>
-                  </div>
-                  <button type="button" className="owner-bell-ack" disabled={busy} onClick={() => acknowledge(a)} title="Acknowledge">Got it</button>
-                </li>
+                <TimelineItem key={a.id} state={a.severity === "urgent" ? "bad" : a.severity === "warning" ? "now" : ""} icon={ICON[a.kind] ?? (a.severity === "urgent" ? "error" : "info")}
+                  title={a.title}
+                  tag={<Tag tone={a.severity === "urgent" ? "d" : a.severity === "warning" ? "w" : ""}>{LABEL[a.severity] ?? "Info"}</Tag>}
+                  note={<>{a.detail && <>{a.detail}<br /></>}{ago(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}{" "}
+                    <button type="button" className="zp-link" disabled={busy} onClick={() => acknowledge(a)} title="Acknowledge">Got it</button></>} />
               ))}
-            </ul>
+            </Timeline>
           )}
-          <div className="owner-bell-foot"><button type="button" onClick={() => { setOpen(false); onOpenMonitoring(); }}>Open monitoring</button></div>
-        </div>
+        </Popup>
       )}
     </div>
   );

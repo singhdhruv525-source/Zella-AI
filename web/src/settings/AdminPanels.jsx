@@ -13,7 +13,13 @@ import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Missin
 import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
+import AccessRequests from "../admin/AccessRequests";
+import { failureNote } from "../copy/secondPerson";
+import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { fromZoneInputKeeping, toZoneInput, viewerZone, zoneName } from "../lib/time";
+import { planLimitsBody } from "./planLimits.js";
+import { GuardConfirm } from "../ui/ConfirmPopup";
 
 
 // Admin Settings content. Every panel reads and writes through the
@@ -142,16 +148,25 @@ export function Maintenance({ me }) {
   return <LoadState state={state}>{(d) => <MaintenanceForm initial={d.maintenance} allowed={allowed} reload={state.reload} />}</LoadState>;
 }
 
-const localInput = (v) => (v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+// datetime-local fields on the viewer's own clock (their profile's zone, else the device's; AA23), named in the hint.
+// Each editor keeps the zone its fields were filled in (viewerZone() when it opened), so a profile zone that loads
+// later never moves what is saved away from what the fields show.
+const localInput = (v, zone) => toZoneInput(v, zone);
+// a field still showing the stored instant saves that instant (a repeated-hour time never moves on an unrelated save)
+const fromLocalKeeping = (v, zone, original) => fromZoneInputKeeping(v, zone, original);
+const yourClock = (zone) => `In your time zone, ${zoneName(zone)}.`;
 
 function MaintenanceForm({ initial, allowed, reload }) {
-  const [draft, setDraft] = useState({ message: initial.message ?? "", starts: localInput(initial.starts_at), ends: localInput(initial.ends_at) });
+  const [draft, setDraft] = useState(() => {
+    const zone = viewerZone();
+    return { zone, message: initial.message ?? "", starts: localInput(initial.starts_at, zone), ends: localInput(initial.ends_at, zone) };
+  });
   const [confirm, setConfirm] = useState(null);
   const active = Boolean(initial.active) && (!initial.ends_at || new Date(initial.ends_at) > new Date());
   const now = active && (!initial.starts_at || new Date(initial.starts_at) <= new Date());
   const save = (on) => async (reason) => {
-    await call("maintenance_save", { active: on, message: draft.message, startsAt: draft.starts ? new Date(draft.starts).toISOString() : null,
-      endsAt: draft.ends ? new Date(draft.ends).toISOString() : null, reason });
+    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocalKeeping(draft.starts, draft.zone, initial.starts_at),
+      endsAt: fromLocalKeeping(draft.ends, draft.zone, initial.ends_at), reason });
     reload();
   };
   return (
@@ -165,8 +180,8 @@ function MaintenanceForm({ initial, allowed, reload }) {
         <fieldset disabled={!allowed} style={{ border: 0, padding: 0, margin: 0 }}>
           <div className="zs-grid">
             <Field label="Message people will see" full><textarea rows={2} maxLength={300} value={draft.message} onChange={(e) => setDraft({ ...draft, message: e.target.value })} placeholder="Zella Voice will be unavailable from 10 PM to 11 PM ET for an upgrade." /></Field>
-            <Field label="Starts" hint="Empty: now"><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
-            <Field label="Ends" hint="Empty: until you turn it off"><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
+            <Field label="Starts" hint={`Empty: now. ${yourClock(draft.zone)}`}><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
+            <Field label="Ends" hint={`Empty: until you turn it off. ${yourClock(draft.zone)}`}><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
           </div>
         </fieldset>
         {allowed && (
@@ -266,35 +281,44 @@ export function Provisioning({ openBusiness }) {
 // Data lifecycle: its own file (Lane B)
 export { default as DataLifecycle } from "./panels/DataLifecycle";
 
-// One editable platform setting (owner only on the server).
-export function SettingNumber({ me, keyName, label, current, hint }) {
-  const form = useForm({ value: String(current ?? "") });
-  const owner = me?.role === "zella_owner";
-  return (
-    <Card>
-      <SettingRow label={label} help={owner ? hint : [hint, "Only a Zella Voice owner can change this."].filter(Boolean).join(" ")} technical={<>Setting key <code>{keyName}</code></>}>
-        <input className="zs-input zs-input-num" aria-label={label} value={form.values.value} onChange={form.set("value")} inputMode="numeric" disabled={!owner} />
-      </SettingRow>
-      {owner && <SectionSaveBar form={form} onSave={() => form.save(async (v) => { await call("platform_setting_save", { key: keyName, value: v.value }); })} />}
-    </Card>
-  );
-}
+// SettingNumber lives in its own module so panels/DataLifecycle can use it without importing this file back.
+import { SettingNumber } from "./SettingNumber";
+export { SettingNumber };
 
 /* ---------------- 3. Users and access ---------------- */
 
 
 export function PlatformRoles({ me }) {
   const state = useAsync(() => call("roles_get"), []);
-  return <LoadState state={state}>{(d) => <RoleMatrix data={d} reload={state.reload} canEdit={d.canEdit && can(me, "roles.manage")} />}</LoadState>;
+  const [asked, setAsked] = useState(0);   // a new request reloads the waiting list too
+  const reloadAll = () => { state.reload(); setAsked((n) => n + 1); };
+  return <LoadState state={state}>{(d) => (
+    <>
+      <RoleMatrix data={d} reload={reloadAll} canEdit={d.canEdit && can(me, "roles.manage")} />
+      <AccessRequests kind="role_permissions" catalog={d.catalog} refreshKey={asked} onChanged={state.reload} />
+    </>
+  )}</LoadState>;
 }
 
 function RoleMatrix({ data, reload, canEdit }) {
   const initial = Object.fromEntries(data.roles.map((r) => [r.key, r.permissions]));
   const form = useForm(initial);
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState("");
+  // the permissions the form started from; when the server's ones change (an approval), an untouched form follows them,
+  // and edits in progress are kept but can't be sent until discarded, so old permissions never read as new edits
+  const serverKey = JSON.stringify(initial);
+  const [base, setBase] = useState(serverKey);
+  const stale = serverKey !== base;
+  const restart = () => { form.rebase(initial); setBase(serverKey); };
+  if (stale && !form.dirty) restart();   // an untouched form follows the server (set during render, React's pattern for derived state)
+  const changed = stale ? [] : data.roles.filter((r) => !r.fixed && JSON.stringify([...form.values[r.key]].sort()) !== JSON.stringify([...initial[r.key]].sort()));
   const toggle = (role, perm) => form.setValues((v) => ({ ...v, [role]: v[role].includes(perm) ? v[role].filter((p) => p !== perm) : [...v[role], perm] }));
   return (
-    <Card title="Permission matrix" sub="Zella Voice owner and super admin are fixed. The five restricted roles only get what is ticked. Checked on the server for every action.">
-      {!canEdit && <Banner tone="warn">Only a Zella Voice owner can change role permissions.</Banner>}
+    <Card title="Permission matrix" sub="Zella Voice owner and super admin are fixed. The five restricted roles only get what is ticked. Checked on the server for every action. A change applies once a second person approves it.">
+      {!canEdit && <Banner tone="warn">Only a Zella Voice owner can ask to change role permissions.</Banner>}
+      <Banner tone="success">{asked}</Banner>
+      {stale && <Banner tone="warn">These permissions changed since you started editing. Discard your changes to see the current ones, then edit again. <button type="button" className="zs-link" onClick={restart}>Discard my changes</button></Banner>}
       <div className="zs-table-wrap" tabIndex={0}>
         <table className="zs-matrix">
           <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.key}>{r.label}<br /><small className="zs-muted">{r.admins} admin{r.admins === 1 ? "" : "s"}</small></th>)}</tr></thead>
@@ -308,12 +332,39 @@ function RoleMatrix({ data, reload, canEdit }) {
           </tbody>
         </table>
       </div>
-      {canEdit && <SaveBar form={form} onSave={() => form.save(async (v) => {
-        for (const r of data.roles.filter((x) => !x.fixed)) {
-          if (JSON.stringify([...v[r.key]].sort()) !== JSON.stringify([...initial[r.key]].sort())) await call("roles_save", { role: r.key, permissions: v[r.key] });
-        }
-        reload();
-      })} />}
+      {canEdit && (
+        <div className="ic-actions">
+          <button type="button" className="owner-secondary-button" disabled={!changed.length} onClick={() => form.setValues(initial)}>Discard changes</button>
+          <button type="button" className="owner-primary-button" disabled={!changed.length} onClick={() => setAsking(true)}>Ask for approval</button>
+        </div>
+      )}
+      {asking && (
+        <GuardConfirm title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
+          onConfirm={async ({ reason }) => {
+            // the form changed under it (a role approved meanwhile) or has nothing left to ask: nothing is sent and the
+            // unsent changes are kept until the person resolves it (review 6182355085)
+            if (stale) throw Object.assign(new Error("These permissions changed since you started editing. Nothing was asked. Discard your changes to see the current ones, then edit again."), { handled: true });
+            if (!changed.length) throw Object.assign(new Error("There are no changes left to ask for. Nothing was asked."), { handled: true });
+            // one request per role; a role already asked for leaves the form, so trying again sends only the rest
+            const done = [];
+            for (const r of changed) {
+              try { await call("roles_request", { role: r.key, permissions: form.values[r.key], reason }); }
+              catch (e) {
+                if (!done.length) throw e;
+                form.setValues((v) => ({ ...v, ...Object.fromEntries(done.map((x) => [x.key, initial[x.key]])) }));
+                reload();
+                const rest = changed.filter((x) => !done.includes(x)).map((x) => x.label).join(", ");
+                throw Object.assign(new Error(`Asked for ${done.map((x) => x.label).join(", ")}. ${e.message} ${failureNote(e)} Not asked yet: ${rest}. Try again to ask for ${rest} only.`), { handled: true });
+              }
+              done.push(r);
+            }
+            setAsked(`Asked for ${done.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
+            form.rebase(initial);
+            reload();
+          }}>
+          <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>
+        </GuardConfirm>
+      )}
     </Card>
   );
 }
@@ -359,7 +410,7 @@ export function AuthPolicies() {
 /* ---------------- 4. Plans ---------------- */
 
 const NUMBER_LIMITS = [["voice_minutes", "AI voice minutes per period"], ["sms_messages", "Texts per period"], ["phone_numbers", "Phone numbers"], ["team_members", "Team seats (including the owner)"],
-  ["locations", "Business locations"], ["automations", "Active automations"], ["integrations", "Connected integrations"]];
+  ["automations", "Active automations"], ["integrations", "Connected integrations"]];
 const CHOICE_LIMITS = [["reporting", "Reporting", ["standard", "advanced"]], ["support_level", "Support level", ["standard", "priority", "dedicated"]], ["onboarding", "Onboarding service", ["self", "guided", "done_for_you"]]];
 
 export function PlanManagement({ me, onNavigate }) {
@@ -424,7 +475,8 @@ function EntitlementForm({ plan, canEdit, onSaved }) {
       </fieldset>
       {canEdit && <SaveBar form={form} onSave={() => form.save(async (x) => {
         await call("plan_entitlements_save", { planId: plan.id, priceMonthly: x.priceMonthly, priceYearly: x.priceYearly, currency: x.currency,
-          limits: Object.fromEntries([...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => [k, x[k]])) });
+          // a limit the form doesn't show (Locations) goes back as stored, so a price edit never erases it
+          limits: planLimitsBody(x, [...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => k), plan.limits) });
         onSaved();
       })} />}
     </Card>
@@ -546,32 +598,6 @@ export function BillingConfig({ me }) {
 
 /* ---------------- 6. AI ---------------- */
 
-export function AiProviders({ me }) {
-  const state = useAsync(() => Promise.all([call("platform_settings_list"), call("platform_status"), supabase.rpc("zella_platform_health_summary").then((r) => r.data ?? null)]), []);
-  return (
-    <LoadState state={state}>{([s, status, health]) => {
-      const row = (k) => s.settings.find((x) => x.key === k);
-      const vapi = status.configuration?.find((c) => c.key === "VAPI_API_KEY");
-      return (
-        <>
-          <Card title="Providers">
-            <Facts rows={[["Voice (calls)", vapi?.set ? "Vapi: key configured" : "Vapi: key not set"],
-              ["Phone assistant model", `${row("voice_llm_provider")?.value ?? "None"}, ${row("voice_llm_model")?.value ?? "None"}`],
-              ["Call summaries", `${row("call_intel_model")?.value ?? "None"}, ${row("call_intel_live")?.value === true ? "on" : "off"}`],
-              ["Knowledge drafting", `${row("knowledge_ai_model")?.value ?? "None"}, ${row("knowledge_ai_live")?.value === true ? "on" : "off"}`],
-              ...((health?.providers ?? []).map((p) => [`${p.provider} health`, `${p.ok ? "OK" : "Failing"}, checked ${when(p.checked_at)}`]))]} />
-            {!(health?.providers ?? []).length && <p className="zs-muted">No provider health checks have run yet (they run once provider checks are switched on).</p>}
-          </Card>
-          {["voice_llm_provider", "voice_llm_model", "call_intel_model", "knowledge_ai_model"].map((k) => row(k) && (
-            <SettingText key={k} me={me} row={row(k)} />
-          ))}
-          <Needs title="Usage, costs and errors per AI provider aren't collected yet." have="AI tool calls and their results are recorded per business." />
-        </>
-      );
-    }}</LoadState>
-  );
-}
-
 const settingText = (value) => (typeof value === "string" ? value : Array.isArray(value) ? value.join(", ") : JSON.stringify(value));
 
 function SettingText({ me, row, hint = "Checked by the provider on first use." }) {
@@ -625,172 +651,22 @@ function SettingGroup({ me, title, rows }) {
 }
 
 
-export function AgentConfiguration({ onNavigate }) {
+/* ---------------- 7. AI and phone: provider keys (owner decision AP1) ---------------- */
+
+// Settings keeps only the provider keys for AI and phone, shown as added or not added, never their values (SEC-1, SEC-2).
+// The owner adds them as function secrets; everything else is in the AI and phone area.
+export function ProviderKeys() {
+  const state = useAsync(() => call("platform_status"), []);
   return (
-    <>
-      <Card title="How AI receptionist settings are layered" sub="Global changes never overwrite a business's own instructions.">
-        <Facts rows={[["Industry defaults", "Words, starter wording and modules per industry (Industry configuration)"], ["Each business", "Its own versions: draft, check, publish, restore (business Settings, AI receptionist)"],
-          ["Deployment", "A published version is synced to Vapi by n8n; it's live when the sync succeeds"]]} />
-      </Card>
-      <LinkRows rows={[{ title: "Industry defaults", detail: "Industry configuration page", onClick: () => onNavigate("Industry configuration") }]} />
-      <Needs title="A global default prompt that rolls out to businesses isn't built" have="Each business edits and publishes its own AI receptionist; nothing global overwrites it.">
-        Rolling out a global change safely needs a migration that creates a draft in every business for its owner to approve.
-      </Needs>
-    </>
-  );
-}
-
-export function AiTesting() {
-  return <Needs title="AI evaluation results aren't shown here yet" have="Each business can store test questions with expected answers (ai_eval_cases), and the database can run them (zella_brain_run_evals). Tool calls record whether their result was verified (ai_tool_calls.verified).">An admin view needs a server action that runs and stores evaluations across businesses with a defined pass rule (expected text present, nothing invented).</Needs>;
-}
-
-export function AiGuardrails() {
-  return (
-    <Card title="Guardrails in place" sub="These are built into the AI receptionist's tools and Zella Voice's checks, not settings.">
-      <Facts rows={[["Knowledge", "Answers only from knowledge the business approved; otherwise says it doesn't know and logs the question"],
-        ["Bookings", "Never says booked until the calendar confirms; checks free time first"], ["Transfers", "Only to a number the business set, only when someone is reachable; otherwise a callback is created"],
-        ["Actions", "Every tool call is recorded with its result (ai_tool_calls)"], ["Sensitive data", "Recordings and transcripts are for managers and above; secrets in instructions are rejected"],
-        ["Prompt injection", "Tool inputs are checked by the database, never run as instructions"]]} />
-    </Card>
-  );
-}
-
-/* ---------------- 7. Telephony ---------------- */
-
-export function TelephonyProviders() {
-  const state = useAsync(() => Promise.all([call("numbers_list"), call("platform_settings_list")]), []);
-  return (
-    <LoadState state={state}>{([n, s]) => {
-      const val = (k) => s.settings.find((x) => x.key === k)?.value;
-      return (
-        <>
-          <Card title="Providers">
-            <Facts rows={[["Telnyx (numbers, texts)", n.telnyx ? "Key configured" : "Key not set"], ["Vapi (AI voice)", n.vapi ? "Key configured" : "Key not set"],
-              ["Numbers in Zella Voice", n.rows.length], ["Outbound calls", <span key="c" title={switchHint("calls_live")}>{val("calls_live") === true ? "On" : "Off until go live"}</span>], ["Inbound routing", "Vapi answers each assigned number with that business's AI receptionist"]]} />
-          </Card>
-          <Needs title="Buying numbers and provider error logs are off until the keys are added" have="Voice & numbers > Providers: an admin asks, a Zella Voice owner approves, then Telnyx and Vapi are called. Numbers are assigned to businesses under Numbers.">
-            Both keys, and number_orders_enabled switched on by a Zella Voice owner, are needed before anything is bought or released.
-          </Needs>
-        </>
-      );
-    }}</LoadState>
-  );
-}
-
-export function PhoneNumbers({ me }) {
-  const state = useAsync(() => Promise.all([call("numbers_list"), call("tenants_search", {})]), []);
-  const [edit, setEdit] = useState(null);
-  const [confirm, setConfirm] = useState(null);
-  const manage = can(me, "telephony.manage");
-  return (
-    <LoadState state={state}>{([n, t]) => (
+    <LoadState state={state}>{(p) => (
       <>
-        <Card title="Phone numbers" actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ e164: "", businessId: "", vapiPhoneNumberId: "", label: "" })}>Assign a number</button>}>
-          <Table rows={n.rows} empty={<>No numbers yet.{manage && <> <button type="button" className="zs-btn sm" onClick={() => setEdit({ e164: "", businessId: "", vapiPhoneNumberId: "", label: "" })}>Assign a number</button></>}</>} columns={[
-            ["Number", (r) => r.e164], ["Business", (r) => r.business_name ?? "None"], ["Label", (r) => r.label ?? "None"], ["Provider id", (r) => r.vapi_phone_number_id ? <code>{r.vapi_phone_number_id}</code> : "None"],
-            ["Status", (r) => <Pill tone={r.status === "active" ? "success" : ""}>{words(r.status)}</Pill>], ["Added", (r) => when(r.created_at)],
-            ["", (r) => manage && <span className="zs-actions">
-              <button type="button" className="zs-btn sm" onClick={() => setEdit({ id: r.id, e164: r.e164, businessId: r.business_id, vapiPhoneNumberId: r.vapi_phone_number_id ?? "", label: r.label ?? "" })}>Reassign</button>
-              <button type="button" className="zs-btn sm" onClick={() => setConfirm(r)}>{r.status === "active" ? "Pause" : "Activate"}</button></span>],
-          ]} />
+        <Card title="Provider keys" sub="Whether each key is added on the server. Values are never shown or entered here: the owner adds them as function secrets.">
+          <Table rowKey={(k) => k.key} rows={keyRows(p.configuration)} empty="No provider keys are listed on this server." columns={[
+            ["Provider", (k) => k.label], ["Key", (k) => <Pill tone={k.state === "Added" ? "success" : ""}>{k.state}</Pill>]]} />
         </Card>
-        {edit && <Confirm title={edit.id ? "Reassign this number?" : "Assign a number"} reason={Boolean(edit.id)} confirmLabel="Save" onClose={() => setEdit(null)}
-          onConfirm={async (reason) => { await call("number_assign", { ...edit, reason }); state.reload(); }}>
-          <div className="zs-grid">
-            <Field label="Number" hint="With country code"><input value={edit.e164} onChange={(e) => setEdit({ ...edit, e164: e.target.value })} disabled={Boolean(edit.id)} /></Field>
-            <Field label="Business"><select value={edit.businessId} onChange={(e) => setEdit({ ...edit, businessId: e.target.value })}><option value="">Choose…</option>{t.rows.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
-            <Field label="Vapi phone number id" hint="From the Vapi dashboard"><input value={edit.vapiPhoneNumberId} onChange={(e) => setEdit({ ...edit, vapiPhoneNumberId: e.target.value })} /></Field>
-            <Field label="Label"><input value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} placeholder="Main line" /></Field>
-          </div>
-          {edit.id && <p className="zs-muted">Calls to this number will reach the new business's AI receptionist once Vapi is updated.</p>}
-        </Confirm>}
-        {confirm && <Confirm title={confirm.status === "active" ? `Pause ${confirm.e164}?` : `Activate ${confirm.e164}?`} reason confirmLabel={confirm.status === "active" ? "Pause" : "Activate"} danger={confirm.status === "active"}
-          onClose={() => setConfirm(null)} onConfirm={async (reason) => { await call("number_set_status", { id: confirm.id, status: confirm.status === "active" ? "paused" : "active", reason }); state.reload(); }}>
-          {confirm.status === "active" ? "Zella Voice stops treating this as the business's number. Releasing it at the carrier is done in Telnyx." : "The business's plan must include another number."}
-        </Confirm>}
+        <LinkRows rows={[{ title: "AI and phone", detail: "Numbers, receptionists, calls, quality, providers and switches", onClick: () => navigate("/ai-phone") }]} />
       </>
     )}</LoadState>
-  );
-}
-
-// The businesses with the most AI calls come first; the rest are one click away (UI-18).
-const USAGE_TOP = 20;
-export function VoiceUsage() {
-  const [range, setRange] = useState(30);
-  const [all, setAll] = useState(false);
-  const state = useAsync(() => call("usage_summary", { from: new Date(Date.now() - range * 86400000).toISOString() }), [range]);
-  return (
-    <Card title="AI voice usage" sub="From recorded calls answered by AI receptionists. Costs are estimates from the pricing inputs (Voice cost configuration), not provider charges.">
-      <Field label="Period" fit><select value={range} onChange={(e) => { setAll(false); setRange(Number(e.target.value)); }}>{[7, 30, 90].map((d) => <option key={d} value={d}>Last {d} days</option>)}</select></Field>
-      <LoadState state={state}>{(u) => (
-        <>
-          <Facts rows={[["Calls", u.voice.calls], ["Minutes", u.voice.minutes], ["Estimated cost", u.voice.priced ? moneyMap(u.voice.estimated_cost) : "No pricing inputs yet"],
-            ["Provider reported usage", u.providerReportedAvailable ? Object.entries(u.providerReported).map(([k, v]) => `${words(k)}: ${v}`).join(", ") : "Not available yet"],
-            ["Reconciliation", u.providerReportedAvailable ? "Compare the two figures above" : "Needs provider reported usage"]]} />
-          <h3 style={{ fontSize: 14, margin: "14px 0 6px" }}>By business</h3>
-          {(() => {
-            const rows = [...(u.voice.by_business ?? [])].sort((a, b) => (Number(b.calls) || 0) - (Number(a.calls) || 0) || (Number(b.minutes) || 0) - (Number(a.minutes) || 0));
-            const more = rows.length > USAGE_TOP;
-            return (
-              <>
-                <Table rowKey={(b) => b.business_id} rows={all ? rows : rows.slice(0, USAGE_TOP)} empty="No AI calls in this period." columns={[["Business", (b) => b.name], ["Calls", (b) => b.calls], ["Minutes", (b) => b.minutes]]} />
-                {more && (
-                  <div className="zs-table-more">
-                    <span className="zs-muted">{all ? `All ${rows.length} businesses` : `Top ${USAGE_TOP} of ${rows.length} businesses, by calls`}</span>
-                    <button type="button" className="zs-btn sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `Show top ${USAGE_TOP}` : `See all ${rows.length}`}</button>
-                  </div>
-                )}
-              </>
-            );
-          })()}
-          <h3 style={{ fontSize: 14, margin: "14px 0 6px" }}>Estimated by provider</h3>
-          <Table rowKey={(p) => p.provider + p.currency} rows={u.voice.by_provider} empty="No priced usage." columns={[["Provider", (p) => words(p.provider)], ["Estimated", (p) => money(p.estimated_cost, p.currency)]]} />
-        </>
-      )}</LoadState>
-    </Card>
-  );
-}
-
-export function VoiceCosts({ me }) {
-  const state = useAsync(() => call("voice_pricing_list"), []);
-  const [add, setAdd] = useState(null);
-  const manage = can(me, "billing.manage");
-  return (
-    <>
-      <Card title="Pricing inputs" sub="Each change is a new version from its effective date; earlier calls keep the price that applied then."
-        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setAdd({ provider: "vapi", unitCost: "", currency: "USD", incrementSeconds: 60, effectiveFrom: "", note: "" })}>Add a price</button>}>
-        <LoadState state={state}>{(d) => (
-          <Table rows={d.rows} empty="No prices entered. Voice costs can't be estimated until you add the providers' per minute prices." columns={[
-            ["Provider", (r) => words(r.provider)], ["Per minute", (r) => money(r.unit_cost, r.currency)], ["Billed per", (r) => `${r.billing_increment_seconds} s`],
-            ["Effective from", (r) => when(r.effective_from)], ["Note", (r) => r.note ?? "None"],
-          ]} />
-        )}</LoadState>
-      </Card>
-      {add && <Confirm title="Add a price" confirmLabel="Add" onClose={() => setAdd(null)} onConfirm={async () => {
-        await call("voice_pricing_add", { ...add, effectiveFrom: add.effectiveFrom ? new Date(add.effectiveFrom).toISOString() : null }); state.reload();
-      }}>
-        <div className="zs-grid">
-          <Field label="Provider"><select value={add.provider} onChange={(e) => setAdd({ ...add, provider: e.target.value })}>{["vapi", "telnyx", "twilio", "llm", "other"].map((p) => <option key={p} value={p}>{words(p)}</option>)}</select></Field>
-          <Field label="Price per minute"><input inputMode="decimal" value={add.unitCost} onChange={(e) => setAdd({ ...add, unitCost: e.target.value })} placeholder="0.05" /></Field>
-          <Field label="Currency"><select value={add.currency} onChange={(e) => setAdd({ ...add, currency: e.target.value })}>{["USD", "CAD", "GBP", "EUR", "AUD"].map((c) => <option key={c}>{c}</option>)}</select></Field>
-          <Field label="Billed in steps of (seconds)"><input inputMode="numeric" value={add.incrementSeconds} onChange={(e) => setAdd({ ...add, incrementSeconds: e.target.value })} /></Field>
-          <Field label="Effective from" hint="Empty: now"><input type="datetime-local" value={add.effectiveFrom} onChange={(e) => setAdd({ ...add, effectiveFrom: e.target.value })} /></Field>
-          <Field label="Note"><input value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} placeholder="From the provider's pricing page" /></Field>
-        </div>
-      </Confirm>}
-    </>
-  );
-}
-
-export function UsageLimits() {
-  return (
-    <>
-      <Card title="Usage limits" sub="Allowances come from each plan; each business owner chooses what happens past them.">
-        <Facts rows={[["Included allowances", "Plans, subscriptions & entitlements > Plan entitlements"], ["Business choice", "Stop, pay as you go, or automatic top up, with a spending limit (the owner authorizes it)"],
-          ["Notices", "80% and 100% to the owners"], ["Additional usage rates", "Voice cost configuration"]]} />
-      </Card>
-      <Needs title="Charging for extra usage and cutting off calls aren't available yet." have="Choices and limits are saved and audited; nothing is ever charged from Zella Voice today." />
-    </>
   );
 }
 
@@ -1211,12 +1087,12 @@ export function LegalDocuments({ me }) {
   return (
     <>
       <Card title="Documents" sub="Draft and edit here. Publishing needs a review step; businesses are never marked as having accepted anything automatically."
-        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ kind: "terms", version: "1.0", title: "Terms of Service", body: "", requiresAcceptance: true, effectiveAt: "" })}>New draft</button>}>
+        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ zone: viewerZone(), kind: "terms", version: "1.0", title: "Terms of Service", body: "", requiresAcceptance: true, effectiveAt: "" })}>New draft</button>}>
         <LoadState state={state}>{(d) => (
           <Table rows={d.docs} empty="No documents yet." columns={[["Document", (x) => LEGAL_LABELS[x.kind]], ["Version", (x) => x.version], ["Title", (x) => x.title],
             ["Status", (x) => <Pill tone={x.status === "published" ? "success" : x.status === "in_review" ? "warning" : ""}>{words(x.status)}</Pill>], ["Effective", (x) => when(x.effective_at)],
             ["Acceptances", (x) => (x.requires_acceptance ? x.acceptances : "Not required")],
-            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => setEdit({ id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at) })}>Edit</button>]]} />
+            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => { const zone = viewerZone(); setEdit({ zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone), original: x.effective_at }); }}>Edit</button>]]} />
         )}</LoadState>
       </Card>
       {edit && <LegalEditor edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
@@ -1233,7 +1109,7 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <Field label="Document"><select value={v.kind} onChange={(e) => form.setValues({ ...v, kind: e.target.value, title: LEGAL_LABELS[e.target.value] })} disabled={Boolean(edit.id)}>{Object.entries(LEGAL_LABELS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         <Field label="Version"><input value={v.version} onChange={form.set("version")} disabled={Boolean(edit.id)} /></Field>
         <Field label="Title"><input value={v.title} onChange={form.set("title")} /></Field>
-        <Field label="Effective date"><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
+        <Field label="Effective date" hint={yourClock(edit.zone)}><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
         <label className="zs-check full"><input type="checkbox" checked={v.requiresAcceptance} onChange={form.set("requiresAcceptance")} /><span>Business owners must accept this version</span></label>
         <Field label="Text" full><textarea rows={14} value={v.body} onChange={form.set("body")} /></Field>
       </div>
@@ -1241,7 +1117,8 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <span className="zs-savebar-state">{form.status.error && <span className="zs-error-text">{form.status.error}</span>}</span>
         <button type="button" className="zs-btn" onClick={() => { form.cancel(); onClose(); }}>Cancel</button>
         <button type="button" className="zs-btn primary" disabled={form.busy} onClick={() => form.save(async (x) => {
-          await call("legal_save", { ...x, effectiveAt: x.effectiveAt ? new Date(x.effectiveAt).toISOString() : null });
+          const { zone, original, ...rest } = x;
+          await call("legal_save", { ...rest, effectiveAt: fromLocalKeeping(rest.effectiveAt, zone, original) });
           onSaved();
         })}>{form.busy ? "Saving…" : "Save draft"}</button>
       </div>
@@ -1307,8 +1184,10 @@ export function SystemConfig() {
   return (
     <LoadState state={state}>{(d) => (
       <>
-        <Card title="Feature switches" sub="Read only here. They're switched on at go live in order (n8n/GO LIVE.md).">
-          <Table rowKey={(f) => f.key} rows={d.flags} columns={[["Switch", (f) => <code>{f.key}</code>], ["State", (f) => <Pill tone={f.on ? "success" : ""}>{f.on ? "On" : "Off"}</Pill>], ["Changed", (f) => when(f.updated_at)]]} />
+        {/* the live switches and per business message only are in AI and phone > Switches (owner decisions AP1, AA2, AA12) */}
+        <LinkRows rows={[{ title: "Switches", detail: "Turn off, ask to stop, ask to turn on and message only: AI and phone > Switches", onClick: () => navigate("/ai-phone/switches") }]} />
+        <Card title="Every feature setting" sub="Read only list of every on and off setting. Change them above, or on their own owner only pages (payments, data purges).">
+          <Table rowKey={(f) => f.key} rows={d.flags} columns={[["Setting", (f) => <code>{f.key}</code>], ["State", (f) => <Pill tone={f.on ? "success" : ""}>{f.on ? "On" : "Off"}</Pill>], ["Changed", (f) => when(f.updated_at)]]} />
         </Card>
         <Card title="Change history">
           <Table rowKey={(h) => h.created_at + h.action} rows={d.history} empty="No configuration changes recorded yet." columns={[["When", (h) => when(h.created_at)], ["Change", (h) => words(h.action.replace(/\./g, " "))],

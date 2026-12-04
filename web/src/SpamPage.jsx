@@ -6,6 +6,8 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { Empty, Notice, PageHead, friendly, loadPeople, orThrow } from "./BusinessShared";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
+import { daysBackStart, zoneMidnight } from "./lib/time";
+import { useZoneDay } from "./lib/useZoneDay";
 import { formatMonthDay } from "./lib/format";
 import { useRoster } from "./BusinessLeads";
 import { timeAgoLabel } from "./businessTime";
@@ -28,7 +30,6 @@ const ACTION = { allowed: "Allowed", flagged: "Flagged for review", held: "Held 
 const EVENT = { detected: "Detected", occurrence: "Happened again", status: "Status changed", note: "Note", listed: "Added to a list", unlisted: "Removed from a list", assigned: "Assigned", notified: "Team notified", workflow: "Automatic follow up" };
 const AI_LABEL = { spam: "likely spam", not_spam: "may be genuine", unsure: "not sure" };
 const ref = (id) => `#${String(id).slice(0, 8).toUpperCase()}`;
-const sinceDays = (days) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (Number(days) - 1)); return d; };
 const missingFn = (e) => e && (e.code === "PGRST202" || e.code === "PGRST205" || e.code === "42P01" || /could not find|does not exist/i.test(e.message ?? ""));
 
 export default function SpamPage({ workspace, onNotice, onOpenPerson }) {
@@ -37,14 +38,20 @@ export default function SpamPage({ workspace, onNotice, onOpenPerson }) {
   const [overview, setOverview] = useState({ loading: true });
   const [setup, setSetup] = useState(null);
   const [setupError, setSetupError] = useState("");
-  const from = useMemo(() => sinceDays(range), [range]);
+  // "today" and "the last N days" start at the business's midnight, whoever is looking (F15), and move on at the next one
+  const today = useZoneDay(workspace.timezone);
+  const from = useMemo(() => daysBackStart(range, workspace.timezone, zoneMidnight(today, workspace.timezone)), [range, workspace.timezone, today]);
 
+  // only the newest request's answer is shown: one for an earlier day or range that answers late is dropped
+  const overviewSeq = useRef(0);
   const loadOverview = useCallback(async () => {
+    const seq = ++overviewSeq.current;
     setOverview((o) => ({ ...o, loading: true }));
     const [ov, st] = await Promise.all([
       supabase.rpc("zella_spam_overview", { p_business_id: workspace.id, p_from: from.toISOString(), p_to: new Date(Date.now() + 60000).toISOString() }),
       supabase.rpc("zella_spam_settings_get", { p_business_id: workspace.id }),
     ]);
+    if (seq !== overviewSeq.current) return;
     // a failed settings read keeps the last good settings and says so; it never empties the page
     if (!st.error) setSetup(st.data);
     setSetupError(st.error ? friendly(st.error) : "");
@@ -157,8 +164,15 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
   const [busy, setBusy] = useState(false);
   const roster = useRoster(workspace);
   const set = (k) => (e) => { setFilters({ ...filters, [k]: e.target.value }); setPage(0); setPicked([]); };
+  // a new day or range starts again on page 1 with nothing picked, like a new filter (the old page may not exist)
+  const fromKey = from.getTime();
+  const [rangeKey, setRangeKey] = useState(fromKey);
+  if (rangeKey !== fromKey) { setRangeKey(fromKey); setPage(0); setPicked([]); }
 
+  // only the newest request's answer is shown: one for an earlier day, range, filter or page that answers late is dropped
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setState((s) => ({ ...s, loading: true, error: "" }));
     let q = supabase.from("spam_incidents").select("*", { count: "exact" }).eq("business_id", workspace.id).gte("last_seen_at", from.toISOString());
     if (filters.channel) q = q.eq("channel", filters.channel);
@@ -173,10 +187,18 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
     }
     q = filters.sort === "risk" ? q.order("risk_score", { ascending: false }).order("last_seen_at", { ascending: false }) : q.order("last_seen_at", { ascending: false });
     const res = await q.range(page * PAGE, page * PAGE + PAGE - 1);
-    if (res.error) { setState({ loading: false, rows: [], total: 0, error: friendly(res.error) }); return; }
-    setState({ loading: false, rows: res.data ?? [], total: res.count ?? 0 });
-    try { setPeople(await loadPeople((res.data ?? []).map((r) => r.customer_id))); } catch { setPeople({}); }
-  }, [workspace.id, from, filters, page]);
+    if (seq !== loadSeq.current) return;
+    if (res.error) { setState({ loading: false, rows: [], total: 0, error: friendly(res.error), key: fromKey }); return; }
+    setState({ loading: false, rows: res.data ?? [], total: res.count ?? 0, key: fromKey });
+    let names = {};
+    try { names = await loadPeople((res.data ?? []).map((r) => r.customer_id)); } catch { names = {}; }
+    if (seq === loadSeq.current) setPeople(names);
+  }, [workspace.id, from, fromKey, filters, page]);
+  // rows belong to the day and range they were read for: until the new day's answer arrives, the old rows are not
+  // shown or actionable (loading), so nothing from yesterday can be picked and resolved under "Today"
+  const current = state.key === fromKey;
+  const rows = current ? state.rows : [];
+  const loading = state.loading || !current;
 
   useEffect(() => { load(); }, [load]);
 
@@ -195,7 +217,7 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
   }
 
   const pages = Math.max(1, Math.ceil(state.total / PAGE));
-  const allOnPage = state.rows.length > 0 && state.rows.every((r) => picked.includes(r.id));
+  const allOnPage = rows.length > 0 && rows.every((r) => picked.includes(r.id));
 
   return (
     <section className="ba-panel sp-inbox">
@@ -218,15 +240,15 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
       )}
 
       <Notice error={state.error} onRetry={load} />
-      {state.rows.length ? (
+      {rows.length ? (
         <div className="ba-table-wrap" tabIndex={0}>
           <table className="ba-table sp-table">
             <thead><tr>
-              <th className="sp-check"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={(e) => setPicked(e.target.checked ? state.rows.map((r) => r.id) : [])} /></th>
+              <th className="sp-check"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.id) : [])} /></th>
               <th>Incident</th><th>From</th><th>Risk</th><th>Why</th><th>Status</th><th>Last seen</th>
             </tr></thead>
             <tbody>
-              {state.rows.map((r) => {
+              {rows.map((r) => {
                 const person = people[r.customer_id];
                 return (
                   <tr key={r.id} className="sp-row" onClick={() => setOpen(r)}>
@@ -245,12 +267,12 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
             </tbody>
           </table>
         </div>
-      ) : !state.loading && (
+      ) : !loading && (
         <Empty icon="verified_user" title={filters.status === "open" && !filters.q && !filters.channel && !filters.risk ? "Nothing needs attention" : "No incidents match"}>
           {filters.status === "open" ? "Suspicious calls, texts, emails and bookings show up here when Zella Voice flags them." : "Try another filter or a longer date range."}
         </Empty>
       )}
-      {state.loading && !state.rows.length && <p className="ba-muted sp-quiet">Loading incidents…</p>}
+      {loading && !rows.length && <p className="ba-muted sp-quiet">Loading incidents…</p>}
       {state.total > PAGE && (
         <div className="sp-pager">
           <span className="ba-muted">{page * PAGE + 1} to {Math.min(state.total, page * PAGE + PAGE)} of {state.total}</span>

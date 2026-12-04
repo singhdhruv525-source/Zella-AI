@@ -7,12 +7,13 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=zt_admin_businesses_scale
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1   # this process too, not only the builder's
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 # a fixture step that fails stops the test: timings on a partial dataset would prove nothing
 setup() { "${P[@]}" -c "$1" > /dev/null || { echo "FAIL fixture setup: ${1:0:60}..."; exit 1; }; }
-q "truncate public.industries cascade" > /dev/null 2>&1
+setup "truncate public.industries cascade"
 "$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || exit 1
 for f in zella_industry_identity zella_admin_businesses_page; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { echo "FAIL $f"; exit 1; }; done
 setup "insert into auth.users (id, email, invited_at) values ('d4000000-0000-0000-0000-000000000001','o@scale.test',now())"

@@ -71,17 +71,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type RpcResult = { data: { business_id?: string; existing?: boolean } | null; error: { code?: string; message: string } | null };
 
-// BIZ-14: creates the draft with the wizard's creation key, so the same key always gives the same business
-// (sql/zella_business_creation_key.sql). Before that migration is applied the two argument function doesn't exist
-// (PGRST202), and the draft is made the old way, so either deploy order works.
-export async function createDraft(admin: SupabaseClient, values: Json, creationKey: string): Promise<RpcResult> {
-  if (creationKey) {
-    const keyed = await admin.rpc("zella_create_business_draft", { p_fields: values, p_creation_key: creationKey }) as RpcResult;
-    if (keyed.error?.code !== "PGRST202") return keyed;
-  }
-  return await admin.rpc("zella_create_business_draft", { p_fields: values }) as RpcResult;
-}
-
 // BIZ-13b default (owner can change): a draft with no change for this many days is Abandoned. The platform setting
 // draft_abandon_days (editable on Settings, Operational rules) overrides it. Nothing is ever deleted automatically: a
 // person uses Delete draft.
@@ -247,7 +236,9 @@ async function beginAttempt(admin: SupabaseClient, businessId: string, step: str
 }
 
 export async function trackSetup<T>(admin: SupabaseClient, action: string, fields: Json, run: () => Promise<T>): Promise<T> {
-  const step = SETUP_STEPS[action];
+  // the early on/off automations save doesn't move setup progress, so it records no step: Automations is never marked
+  // done before its own save (#182 4794949660)
+  const step = action === "setup_save_automations" && fields.early === true ? undefined : SETUP_STEPS[action];
   if (!step) return await run();
   const given = typeof fields.businessId === "string" && UUID.test(fields.businessId) ? fields.businessId : null;
   const attempt = given ? await beginAttempt(admin, given, step) : null;
@@ -413,12 +404,27 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     if (dError) throw dError;
     const missing = missingDocuments((docs ?? []) as { kind: string; status: string }[]);
     if (!missing.length) throw new InputError("This business has every required document.", 409);
-    const tooSoon = (at: string) => new InputError(`Documents were already requested ${at} UTC. Ask again after ${DOCUMENT_REQUEST_COOLDOWN_HOURS} hours.`, 429);
-    const { data: invite } = await admin.from("business_invitations").select("email").eq("business_id", businessId).eq("role", "owner")
+    // "2026-11-19 00:10" (UTC, from the database) -> "Nov 19, 2026 at 12:10 AM UTC", American style and labelled (AA27, F22)
+    const utcWords = (at: string) => {
+      const d = new Date(at.replace(" ", "T") + ":00Z");
+      if (Number.isNaN(d.getTime())) return at;
+      const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleString("en-US", { timeZone: "UTC", ...o }).replace(/\s+/g, " ");
+      return `${f({ month: "short", day: "numeric", year: "numeric" })} at ${f({ hour: "numeric", minute: "2-digit" })} UTC`;
+    };
+    const tooSoon = (at: string) => new InputError(`Documents were already requested ${utcWords(at)}. Ask again after ${DOCUMENT_REQUEST_COOLDOWN_HOURS} hours.`, 429);
+    const { data: invite } = await admin.from("business_invitations").select("email, status").eq("business_id", businessId).eq("role", "owner")
       .in("status", ["pending", "sent", "accepted"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const to = text((invite as { email?: string } | null)?.email ?? b.email, 254).toLowerCase();
+    const inv = invite as { email?: string; status?: string } | null;
+    const to = text(inv?.email ?? b.email, 254).toLowerCase();
     const masked = to ? `${to.slice(0, 1)}…@${to.split("@")[1] ?? ""}` : null;
-    const m = to ? renderEmail("S4", { business: String(b.name), appUrl: Deno.env.get("ZELLA_APP_URL") ?? "" } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
+    // S4 goes to the business's owner (the owner invitation's address, or the business's own): the footer says so; an
+    // invitation not yet accepted is "invited", never "the owner"
+    const role = inv?.email && inv.status !== "accepted" ? "invited" : "owner";
+    // the footer's legal line names the postal address once it is set (AA30), as every other email does
+    const { data: la } = await admin.from("platform_settings").select("value").eq("key", "legal_postal_address").maybeSingle();
+    const legalAddress = typeof (la as { value?: unknown } | null)?.value === "string" ? String((la as { value: string }).value).trim() : "";
+    const m = to ? renderEmail("S4", { business: String(b.name), role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
+      ...(legalAddress ? { legalAddress } : {}) } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.
     const one = await admin.rpc("zella_request_documents", {

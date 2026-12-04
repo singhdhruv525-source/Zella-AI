@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NEEDS_YOU, needsYouRows, needsYouTotal } from "../src/admin/needsYou.js";
+import { NEEDS_YOU, attentionAnswer, needsYouRows, needsYouTotal } from "../src/admin/needsYou.js";
 
 const sql = readFileSync(new URL("../../sql/zella_admin_attention.sql", import.meta.url), "utf8");
 const body = sql.slice(sql.indexOf("create or replace function public.zella_admin_attention"));
@@ -52,4 +52,11 @@ test("the total is a real count or null, never a made-up zero", () => {
   assert.equal(needsYouTotal([], 0), 0);
   assert.equal(needsYouTotal(null, null), null);
   assert.equal(needsYouTotal(null, 2), 2);
+});
+
+test("an attention answer that isn't a list is a failed read, never an empty Needs you", () => {
+  for (const bad of [null, undefined, {}, "[]", 0]) assert.throws(() => attentionAnswer(bad), /couldn't be read/);
+  assert.deepEqual(attentionAnswer([]), []);
+  const rows = [{ kind: "alert_urgent", count: 1, oldest_at: null }];
+  assert.equal(attentionAnswer(rows), rows);
 });

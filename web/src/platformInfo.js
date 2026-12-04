@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { formatInstant, screenZone } from "./lib/time.js";
 
 // Zella Voice's public details (name, support contacts, logo, sign-in headline) and
 // any maintenance notice, set by admins in Settings. Safe for anyone to read.
@@ -19,7 +20,7 @@ export function usePlatformInfo() {
   return info ?? {};
 }
 
-const when = (v) => new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (v) => formatInstant(v, screenZone(), { label: true });   // the open business's zone, else the viewer's, labelled
 
 // Text for the maintenance banner, or "" when there is none.
 export function maintenanceText(info) {

@@ -26,6 +26,10 @@ GROUPS = [
         "time_off_requests": "Staff time off, requested and decided by a manager.",
         "platform_admins": "Zella Voice staff who can use the platform admin, and their platform role.",
         "platform_role_permissions": "Which named permissions each platform role has.",
+        "platform_admin_grants": "Per-admin grants a Zella Voice owner gives (approvals.decide: may approve discounts and Custom prices); revoked, never deleted.",
+        "platform_partner": "The Zella Voice owner's partner: at most one platform admin, named or cleared only by the owner with a reason; with the owner, the only approver (server only).",
+        "live_switch_approvals": "Each yes to a request to switch a live switch on, with the role it was given in; on needs the owner's and the partner's (server only).",
+        "live_switch_stop_asks": "An admin's ask to the owner and the partner to switch something off, open until switched off or dismissed with a reason (server only).",
         "sensitive_approvals": "Two-person approval for risky actions (exports, erasure, role changes).",
         "legal_documents": "Versions of the terms and policies people accept.",
         "legal_acceptances": "Who accepted which legal document version, and when.",
@@ -34,9 +38,16 @@ GROUPS = [
         "zella_migration_values": "Values a migration replaced (for example retention periods), kept so its rollback puts back exactly what it found (server only, no tenant data).",
         "platform_report_runs": "One weekly platform summary per week for Zella Voice admins (counts only; server only, read through zella_admin_weekly_reports with reports.view).",
         "zella_text_archive": "Every stored text value the writing cleanup changed, with the original, kept for its exact rollback (server only).",
+        "zella_mfa_policy_gap_prior": "Previous row security and anon and authenticated grants of production's backup tables (with each table's oid), kept so the two step sign in fix's rollback restores them exactly; dropped by that rollback (server only, no tenant data).",
         "rate_limits": "Counters that slow down repeated requests per key and window.",
         "zella_migration_settings": "Platform settings a migration inserted, so its rollback removes only those (server only).",
         "oauth_states": "Calendar sign ins in progress: hash of a single use value per person, business and provider, 5 minutes (server only).",
+        "platform_access_requests": "Requests that need a second person: the owner role and changes to the permission matrix (server only).",
+        "platform_partner": "The Zella Voice owner's partner, the second approver: at most one, set only by a Zella Voice owner (server only).",
+        "live_switch_catalog": "Every live switch: an admin turns it off, switching it on needs the owner and the partner (server only).",
+        "live_switch_requests": "Requests to switch a live switch on, or a business back to full service, for a second person (server only).",
+        "live_switch_approvals": "Each yes to a request to switch on; on needs both the owner and the partner (server only).",
+        "live_switch_stop_asks": "An admin's ask to switch something off, for the owner or the partner (server only).",
     }),
     ("Business setup and industry configuration", {
         "industries": "The 28 industries Zella Voice serves.",
@@ -128,6 +139,14 @@ GROUPS = [
         "on_call_shifts": "The on-call rota: who takes transfers, when.",
         "on_call_reminders_sent": "Reminders sent to on-call staff, so each is sent once.",
         "store_lookup_guards": "Limits on order lookups by phone, per call and caller.",
+        "business_message_only": "Businesses whose receptionist only takes messages until a second person returns them to full service (server only).",
+        "ai_model_choices": "Allowed values for each platform AI model setting, kept by the owner (server only).",
+        "ai_model_eval_runs": "Evaluation results per AI model setting and value, written only by a future evaluation runner (server only).",
+        "ai_model_change_requests": "Requests to change a platform AI model setting: a passing evaluation and the owner's approval first (server only).",
+        "ai_change_rollouts": "How a platform AI change reaches businesses, as states only: evaluation, owner, one pilot, 5% for 48 hours, owner again. Changes no setting (server only).",
+        "call_samples": "Weekly sampled calls for review (2% a business, at most 5, never a sensitive industry) and each verdict, note masked (server only).",
+        "emergency_ack_alerts": "Emergency calls alerted again because nobody acknowledged them in 15 minutes: how many times, when (server only).",
+        "setup_test_calls": "Test calls asked for during setup: the number called and the mode (dry run while the switch is off). Nothing here places a call (server only).",
     }),
     ("Knowledge", {
         "knowledge_items": "Approved answers the receptionist may use.",
@@ -148,6 +167,9 @@ GROUPS = [
         "waitlist_entries": "People waiting for a time to free up.",
         "waitlist_offer_links": "Private links offering a freed time to someone on the waitlist.",
         "calendar_connections": "Connected Google or Outlook calendars (tokens in Vault, not here).",
+        "business_email_senders": "The business's own email address for emails to its customers: a verified domain (Resend) or a connected Gmail or Outlook mailbox (tokens in Vault, not here).",
+        "business_email_mailbox_links": "One time \"Connect your mailbox\" links a Zella Voice admin emails to a business owner (a hash of the token only, 7 days, used once).",
+        "business_email_domain_removals": "Resend domains of expired or admin removed unverified business email domains, waiting to be removed at Resend.",
         "calendar_sync_queue": "Calendar sync work waiting for the calendar worker.",
         "restaurant_tables": "A restaurant's tables and seats.",
         "table_combinations": "Tables that can be joined for larger parties.",
@@ -194,6 +216,23 @@ GROUPS = [
         "integration_secrets": "References to secrets for integrations (values in Vault).",
         "provider_health": "Latest health check per provider.",
     }),
+    ("Locations (sql/zella_location*.sql; built, not applied: listed once applied)", {
+        "locations": "A business's locations: one main named after it, more within its plan; status setting up, live, paused or closed.",
+        "location_settings": "Only what is changed for one location (time zone, address, hours, closed days, greeting, transfers, services, knowledge).",
+        "member_locations": "Members limited to chosen locations; no rows means every location.",
+        "staff_locations": "Bookable staff linked to chosen locations; no rows means every location.",
+        "resource_reservations": "Each booking's hold on its staff member and exclusive resources, kept by exclusion constraints (no double booking).",
+        "business_book_anyway": "Whether a business's owner turned on 'book anyway' (off by default).",
+        "book_anyway_uses": "Each overlap booked with 'book anyway', and the ones that existed before, append-only.",
+        "location_requests": "Paid extra locations asked for, approved or rejected by the owner or the partner; a pending one holds its name.",
+        "location_number_holds": "A closed location's number held 30 days, then the business owner's keep, move or release choice.",
+        "location_extra_periods": "The days a paid extra location is live, metered only (never charged here).",
+        "location_go_live_checks": "Go-live steps a person confirms for a location (the owner's sign-off).",
+        "location_test_calls": "Setup test calls asked for a location's own number, in request order, with the number choice they tested.",
+        "location_number_choices": "How each location gets its own number: a new number order or its own number forwarded, with its revision.",
+        "location_close_moves": "What a closing location's bookings and callbacks became: moved, canceled, left, callbacks moved, messages or drafts.",
+        "location_email_intents": "Location and number confirmation emails waiting to be written into the platform outbox, one per event.",
+    }),
     ("Offers, reviews and growth", {
         "offers": "Platform offers and promotions.",
         "offer_rules": "Who an offer applies to and when.",
@@ -208,6 +247,24 @@ GROUPS = [
         "plans": "Shared (standard) plans, for later. Readable only by billing admins and members of a business on that plan.",
         "business_plans": "Each business's own plan, versioned: tier label, price, setup fee, allowances, languages, trial; a change is a new version.",
         "billing_pack_catalog": "The fixed add-on pack prices (minutes, texts, emails).",
+        "pricing_catalog_versions": "Price list versions; exactly one is current. Rows never change except which one is current.",
+        "pricing_plans": "The price list's plans (Core, Nova, Apex, Custom) per catalog version, prices in integer cents. Never edited.",
+        "pricing_plan_limits": "Each catalog plan's limits (a value or unlimited). Never edited.",
+        "pricing_addons": "Add-ons and usage packs in the price list, with their prices. Never edited.",
+        "pricing_addon_plans": "Whether each add-on is included, priced or not offered on each plan, and how many. Never edited.",
+        "pricing_overage": "Overage per resource and plan, in thousandths of a cent. Never edited.",
+        "pricing_automation_packs": "The automation packs in the price list. Never edited.",
+        "pricing_automation_pack_plans": "Whether each automation pack is included or an add-on on each plan. Never edited.",
+        "pricing_automations": "The automations in each pack. Never edited.",
+        "business_plan_discounts": "A business's plan-fee discount in basis points, who entered it and when; append-only, the newest applies.",
+        "business_plan_discount_receipts": "The key of a discount save that changed nothing, so its retry answers the same.",
+        "billing_discount_policy": "The owner's discount rules as one settings row: setup discount and offers, the approval threshold, expiry, yearly offers, daily limit.",
+        "discount_approvals": "Setup discounts and offer claims above the threshold, waiting for an approver other than the requester; approved, declined, withdrawn or expired.",
+        "custom_plan_requests": "A Custom plan price waiting for an approver; saved as a plan version only when approved.",
+        "business_addons": "A business's add-ons: catalog version and code, quantity, chosen, active or stopped, and a stop or decrease scheduled at the period end. No prices.",
+        "business_addon_requests": "Each add-ons save's idempotency key and answer. Server only.",
+        "business_addon_notices": "Records about a business's add-ons (over a seat or number limit after a stop, a downgrade stop, a pack waiting); nothing is sent.",
+        "price_change_notices": "A notice per business whose locked price changes when a price list is published to everyone. Records only.",
         "billing_periods": "One row per business per monthly allowance period (yearly plans too); usage is serialised on it.",
         "allowance_buckets": "Current balances per period: rolled-over minutes, plan, packs and the 5% buffer for appointment messages.",
         "pack_purchases": "Packs added to a business (step 2: admin grants only, with a reason; purchases come with payments).",
@@ -221,6 +278,9 @@ GROUPS = [
         "billing_quarantine": "Stripe events that failed the binding check or stayed unresolved: nothing granted until a person decides. Server only.",
         "billing_invoices": "Every Stripe invoice of a business, recorded from the object fetched from Stripe: status, totals in cents, lines, links. Server only.",
         "ledger_operation_keys": "One row per money operation posted to the ledger (invoice:, payment:, refund: ...), so none is posted twice. Server only.",
+        "billing_owner_requests": "The owner's request keys for billing changes made from the CRM (Auto pay today): one row per operation and key with the value asked, so a double submit changes nothing and the same key with another value is refused. Server only (RLS on, no policies).",
+        "billing_payment_consents": "The owner's agreement before each payment (the required I agree box): who, when, which business and payment, the exact words shown and their sha256, the terms version, the amount today, whether it recurs and the recurring amount, the add ons covered, and for Pay now when it went with the payment to Stripe (submitted_at: only that agreement buys add ons). One row per agreement: unique on the payment kind, the payment, the sha256 of the words and the exact add ons (codes, keys, prices), so two selections with the same total are two agreements. payment_intent: the PaymentIntent a Pay now press confirms; a paid invoice's add ons come only from the agreement submitted with the intent that paid it. Written only by the owner payment functions after rebuilding the words from server figures; read by the business's active owner; no client writes.",
+        "billing_checkout_addons": "The add on packs chosen for an onboarding checkout, at the catalogue price when it started; lines of the same Checkout Session, granted once from that checkout's verified first invoice. Server only.",
         "billing_checkouts": "One Stripe Checkout attempt for a business's first payment or trial: the plan version, the amount from the plan, the session and its link; one open at a time. Server only.",
         "billing_refunds": "Refund requests and refunds: the payment, the kind (guarantee, setup fee, pack, yearly, error, made outside Zella Voice), the reserved amount in cents, the Zella Voice owner's decision and the Stripe refund. Server only.",
         "billing_disputes": "Chargebacks from Stripe: the payment, amount in cents, reason, respond by date and outcome (open, won, lost); the account is suspended while one is open. Server only.",
@@ -256,9 +316,28 @@ GROUPS = [
         "provider_deletions": "Calls queued for deletion at Vapi (retention, customer erasure, account deletion); sent only while vapi_deletion_live is on.",
         "legal_holds": "Businesses whose data must be kept whatever the retention periods say, until a Zella Voice owner releases the hold (server only).",
         "number_orders": "Phone number purchases and releases through Telnyx and Vapi: who asked, which owner approved, the provider's answer (server only).",
+        "number_moves": "Moving a Zella Voice number between businesses: prepared with consent, approved by the owner or the partner, a 24 hour hold (server only).",
         "support_ticket_messages": "The conversation on a support ticket that the business sees: Zella Voice replies and the business's answers (never the internal notes).",
     }),
 ]
+
+# function -> one-line purpose, shown under its name. Optional: a function without one is listed as before.
+FUNCTION_PURPOSES = {
+    "zella_zone_place": "A zone's place name for people: 'America/Los_Angeles' is 'Los Angeles'.",
+    "zella_local_words": "A wall-clock time in words, American style: 'Feb 1, 2027 at 9:00 AM, Chicago time'.",
+    "zella_when_words": "An instant in words on a zone's clock (zella_local_words).",
+    "zella_offset_instant": "Reads an ISO time only when it carries Z or an offset; otherwise null (booking starts).",
+    "zella_wall_instants": "The instants whose wall-clock time in a zone falls in a range, split at the offset change.",
+    "zella_open_ranges": "The instants a business is open for the hours that start on the given local days (hours past "
+                         "midnight and closures included).",
+    "zella_auto_reload_spent": "What auto reload spent in the business's own calendar month (the monthly cap).",
+    "zella_appointment_timezone_trg": "Trigger: a new or moved appointment carries its business's current zone.",
+    "zella_business_timezone_follow_trg": "Trigger: a business's coming appointments follow its new zone.",
+    "zella_rate_limit_day": "A limit per business day, local midnight to local midnight (invitations).",
+    "zella_profile_timezone_trg": "Trigger: a person's display time zone must be a known zone (BAD_TIMEZONE).",
+    "zella_save_my_display_timezone": "The signed-in person saves their own display time zone (display only; null "
+                                      "follows the device).",
+}
 
 SQL = r"""
 with t as (
@@ -452,7 +531,9 @@ def main():
             callers = [name for name, ok in (("anon", f["anon"]), ("signed in", f["auth"])) if ok]
             who = ", ".join(callers) if callers else "server only"
             kind = " (procedure)" if f["k"] == "p" else ""
-            w(f"| `{f['n']}({esc(f['a'])})`{kind} | {esc(f['r'] or '')} | {'yes' if f['sd'] else ''} | {who} |\n")
+            purpose = FUNCTION_PURPOSES.get(f["n"])
+            note = f"<br>{esc(purpose)}" if purpose else ""
+            w(f"| `{f['n']}({esc(f['a'])})`{kind}{note} | {esc(f['r'] or '')} | {'yes' if f['sd'] else ''} | {who} |\n")
         w("\n")
 
 

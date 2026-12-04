@@ -47,8 +47,8 @@ test("the desk: documents_page, the old screen as the fallback, decisions with t
   assert.match(d, /if \(answer && answer\.available === false\) return <VerificationQueue/);
   assert.match(d, /callOwnerFunction\("document_decide", \{ documentId: doc\.id, decision, expectedStatus: doc\.status/);
   assert.match(d, /disabled=\{busy \|\| !checksComplete\(checks\)\}/);
-  // reject asks for a reason in a dialog; the reason must be 10 to 500 characters
-  assert.match(d, /role="dialog"/);
+  // reject asks for a reason in a dialog (the pop-up system's danger dialog); the reason must be 10 to 500 characters
+  assert.match(d, /<Popup size="dialog" tint="danger" icon="gpp_bad" title="Reject this document"/);
   assert.match(d, /reason\.trim\(\)\.length < 10/);
   // nothing is opened until the admin chooses a document (opening one asks for a link that is recorded)
   assert.match(d, /const shown = rows\.find\(\(r\) => r\.id === chosenId\) \?\? null;/);
@@ -57,7 +57,7 @@ test("the desk: documents_page, the old screen as the fallback, decisions with t
 
 test("a document that can't be shown says so in its own words, with Try again (not a save error)", () => {
   const d = src("admin/VerificationDesk.jsx");
-  assert.match(d, /The document can't be shown right now\. Nothing was changed\./);
+  assert.match(d, /The document can&apos;t be shown right now\. Nothing was changed\./);
   assert.doesNotMatch(d, /The document can't be shown: \{view\.error\}/);
   assert.match(d, /onClick=\{showAgain\}>Try again<\/button>/);
 });
@@ -93,7 +93,9 @@ test("I3: the panel isn't sticky; the decision bar stays in view", () => {
 
 test("I4: focus moves to the document on open, back to its row on Back, to the notice after a decision", () => {
   const d = src("admin/VerificationDesk.jsx");
-  assert.match(d, /<h2 id="sp-doc-title" tabIndex=\{-1\} ref=\{titleRef\}>/);
+  // the document opens in a side panel (the pop-up system): focus moves into it and Back or Escape closes it
+  assert.match(d, /<Popup size="narrow" tint="cust" icon="description"[^\n]*onClose=\{onBack\}/);
+  assert.match(src("ui/Popup.jsx"), /useDialogFocus\(request, busy/);
   assert.match(d, /rowRefs\.current\.get\(id\)\?\.focus\(\)/);
   assert.match(d, /noticeRef\.current\?\.focus\(\)/);
 });
@@ -138,6 +140,17 @@ test("a decision says what the server recorded: a first approval is never shown 
   assert.match(src("admin/VerificationDesk.jsx"), /decidedWords\(decision, answer, doc\)/);
 });
 
+test("both Verification pages show the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
+  for (const f of ["admin/VerificationDesk.jsx", "VerificationQueue.jsx"]) {
+    const d = src(f);
+    assert.match(d, /<Fill label="Before you verify"/, f);
+    assert.match(d, /\{CHECKS\.map\(\(c\) => \(\s*<CheckRow key=\{c\.key\} checked=\{checks\[c\.key\] === true\}/, f);
+    assert.match(d, /reason\.trim\(\)\.length < 10/, f);
+  }
+  // the server's rule says the same (verification.js REFUSAL.REASON_REQUIRED)
+  assert.match(decideError({ code: "REASON_REQUIRED" }), /10 to 500 characters/);
+});
+
 // review fix pass (pull request 166): the business filter from a business's page, and reloads after a filter change
 import { sameBusiness } from "../src/admin/verification.js";
 
@@ -166,5 +179,32 @@ test("a decision that ends after the admin changed the list reloads the list now
   const d = src("admin/VerificationDesk.jsx");
   assert.match(d, /useEffect\(\(\) => \{ loadRef\.current = load; \}, \[load\]\);/);
   assert.match(d, /const decided = async \(message\) => \{ say\(message\); setChosenId\(null\); await loadRef\.current\(\); \};/);
-  assert.match(d, /const unsure = async \(message\) => \{ say\(message\); await loadRef\.current\(\); \};/);
+  assert.match(d, /const unsure = async \(message\) => \{ tell\(message\); await loadRef\.current\(\); \};/);
+});
+
+// review 6167018733: a refusal that means the open document is out of date (another admin decided it, a newer copy
+// replaced it, it was deleted) reloads the list and closes the dialog, in the older Verification queue too, so a retry
+// never sends the same stale expectedStatus again. A refusal the admin can correct keeps the dialog and its reason.
+import { listOutdated } from "../src/admin/verification.js";
+test("STALE, REPLACED and NOT_FOUND reload the list and close the dialog in both review screens", () => {
+  for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.equal(listOutdated({ code }), true, code);
+  for (const code of ["NO_CHANGE", "CHECKS_INCOMPLETE", "REASON_REQUIRED", "NOT_ALLOWED", "MFA_REQUIRED", "INVALID_INPUT", undefined]) assert.equal(listOutdated({ code }), false, String(code));
+  assert.equal(listOutdated(null), false);
+  const q = src("VerificationQueue.jsx");
+  assert.match(q, /if \(listOutdated\(err\)\) \{\n\s+const words = decideError\(err\);\n\s+setReason\(""\); returnFocus\.current = heading\.current; closeDialog\(\);\n\s+await load\(\);\n\s+setError\(\(cur\) => \(cur \? `\$\{words\} \$\{cur\}` : words\)\);/);
+  assert.match(src("admin/VerificationDesk.jsx"), /if \(listOutdated\(e\)\) await onDecided\(words\);/);
+});
+
+// review 6176095590: while the document's pop-up stays open (Ask for a new copy, a decision whose answer was lost), what
+// happened is shown inside it and focus stays in it; the page's notice is for a decision that closed it
+test("feedback for an open document stays inside its pop-up; the page notice shows once it is closed", () => {
+  const d = src("admin/VerificationDesk.jsx");
+  assert.match(d, /const tell = \(message\) => setNotice\(message\);/, "no focus move while the pop-up is open");
+  assert.match(d, /const say = \(message\) => \{ focusNotice\.current = true; setNotice\(message\); \};/);
+  assert.match(d, /onDecided=\{decided\} onUnsure=\{unsure\} onNotice=\{tell\} notice=\{notice\} \/>/);
+  assert.match(d, /\{notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex=\{-1\} ref=\{noticeRef\}>\{notice\}<\/div>\}/);
+  assert.match(d, /function DocumentPanel\(\{ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice, notice \}\)/);
+  assert.match(d, /\{notice && <div tabIndex=\{-1\} ref=\{noticeBox\}><Alert tone="n" role="status">\{notice\}<\/Alert><\/div>\}/);
+  // the button that asked waits while saving and loses focus; focus goes to the notice inside the pop-up, never the page
+  assert.match(d, /useEffect\(\(\) => \{ if \(notice\) noticeBox\.current\?\.focus\(\); \}, \[notice\]\);/);
 });

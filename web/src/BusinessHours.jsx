@@ -8,6 +8,10 @@ import { addLeaveGuard } from "./router";
 // Opening hours, split shifts and holidays (sql/zella_business_settings.sql).
 // The phone assistant reads these to tell callers whether the business is open.
 
+// Owner decision (3 Dec 2026): hours belong to the day they start on. "Closed all day" closes that date's own hours;
+// a shift that started the day before (Friday 6 PM to 2 AM) still runs past midnight into it.
+export const CARRY_OVER = "A shift that starts the day before still finishes.";
+
 export const SAY = {
   NAME_REQUIRED: "Enter the business name.",
   BAD_EMAIL: "That email address doesn't look right.",
@@ -16,8 +20,8 @@ export const SAY = {
   BAD_COUNTRY: "Choose a country.",
   BAD_TIMEZONE: "Choose a time zone from the list.",
   BAD_HOURS: "Check the opening and closing times.",
-  CLOSES_BEFORE_OPENS: "A closing time must be later than the opening time.",
-  HOURS_OVERLAP: "Two time ranges on the same day overlap.",
+  CLOSES_BEFORE_OPENS: "The closing time can't be the same as the opening time. A closing time earlier than the opening time means the next morning.",
+  HOURS_OVERLAP: "Two time ranges overlap. Check ranges that continue into the next day.",
   BAD_DATES: "Check the dates: the last day can't be before the first, and at most a year apart.",
   IN_THE_PAST: "That date has already passed.",
   NO_PHONE: "Add your mobile number under My account first.",
@@ -150,7 +154,7 @@ export function HoursSection({ workspace, settings, onSaved }) {
                   <strong>{c.label}</strong>
                   <small>
                     {calendarDay(c.starts_on)}{c.ends_on !== c.starts_on ? ` to ${calendarDay(c.ends_on)}` : ""}
-                    {", "}{c.opens ? `${c.opens} to ${c.closes}` : "Closed all day"}
+                    {", "}{c.opens ? `${c.opens} to ${c.closes}` : "Closed all day"}{c.opens ? "" : `. ${CARRY_OVER}`}
                   </small>
                 </div>
                 {canEdit && <button type="button" className="ba-btn sm" onClick={() => removeClosure(c)} disabled={busy}>Remove</button>}
@@ -163,7 +167,7 @@ export function HoursSection({ workspace, settings, onSaved }) {
             <Field label="First day"><input type="date" required value={closure.starts_on} onChange={(e) => setClosure({ ...closure, starts_on: e.target.value })} /></Field>
             <Field label="Last day" hint="Leave empty for one day."><input type="date" value={closure.ends_on} min={closure.starts_on || undefined} onChange={(e) => setClosure({ ...closure, ends_on: e.target.value })} /></Field>
             <Field label="Name" hint="For example: Christmas Day"><input value={closure.label} maxLength={80} onChange={(e) => setClosure({ ...closure, label: e.target.value })} /></Field>
-            <Field label="That day">
+            <Field label="That day" hint={closure.special ? undefined : CARRY_OVER}>
               <select value={closure.special ? "special" : "closed"} onChange={(e) => setClosure({ ...closure, special: e.target.value === "special" })}>
                 <option value="closed">Closed all day</option>
                 <option value="special">Open special hours</option>

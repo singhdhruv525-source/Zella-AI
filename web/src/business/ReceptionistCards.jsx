@@ -12,7 +12,7 @@ export function RoutingCard({ routing }) {
   if (!routing) return null;
   return (
     <Card title="Call routing" description="Where a caller goes when they ask for a person, as the Voice page shows it."
-      action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/voice/routing")}>Open call routing</button>}>
+      action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/ai-phone/receptionists")}>Open call routing</button>}>
       <Facts items={[
         ["Put callers through", yesNo(routing.transfer_enabled)],
         ["Transfer number", routing.transfer_number],

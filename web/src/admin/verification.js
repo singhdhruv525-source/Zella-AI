@@ -60,6 +60,10 @@ const UNKNOWN = "We couldn't confirm the decision. It may or may not have been s
 // the server's code in words; anything else keeps the server's own words (already plain)
 export const decideError = (e) => REFUSAL[e?.code] ?? (outcomeUnknown(e) ? UNKNOWN : e?.message || "That didn't work. Nothing was changed. Try again.");
 
+// A refusal that means the open document is out of date (decided by someone else, replaced by a newer copy, deleted):
+// the screen reloads the list and closes the dialog, so a retry never sends the same stale expectedStatus again.
+export const listOutdated = (e) => ["STALE", "REPLACED", "NOT_FOUND"].includes(e?.code);
+
 // What the list shows (UX-1): a first load that failed is an error, never an empty list; a refresh that failed keeps
 // the last list with a warning.
 export function deskState({ answer, error, loading }) {

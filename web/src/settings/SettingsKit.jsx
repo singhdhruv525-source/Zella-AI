@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { formatInstant, screenZone } from "../lib/time.js";
 import { useDialogFocus } from "../useDialogFocus";
 import { addLeaveGuard } from "../router";
 import { Icon } from "../BusinessUI";
 import { humanize } from "../copy/labels";
+import { ConfirmPopup } from "../ui/ConfirmPopup";
+import { AdminPopups } from "../ui/popupContext.js";
 
 // Building blocks for settings pages in both apps. Styling comes from
 // settings.css, which maps to each app's own colour tokens.
@@ -146,7 +149,9 @@ export function useForm(initial) {
     }
   }
   const cancel = () => { setValues(saved); setStatus({ text: "", error: "" }); };
-  return { values, setValues, set, dirty, busy, status, save, cancel, saved };
+  // start again from values the server now holds (nothing unsaved is kept)
+  const rebase = (next) => { setSaved(next); setValues(next); };
+  return { values, setValues, set, dirty, busy, status, save, cancel, rebase, saved };
 }
 
 export function SaveBar({ form, onSave, disabled, label = "Save changes" }) {
@@ -235,7 +240,24 @@ export function MissingSettings({ items }) {
 
 // Confirmation for consequential actions. With `word`, the person types it;
 // with `reason`, a reason is required and passed to onConfirm.
-export function Confirm({ title, children, confirmLabel = "Confirm", danger, word, reason, onConfirm, onClose, keepOpenOnFalse = false }) {
+export function Confirm(props) {
+  // in the admin the confirm is the Popup (owner decision MA3); the business CRM keeps its approved look below
+  return useContext(AdminPopups) ? <AdminConfirm {...props} /> : <CrmConfirm {...props} />;
+}
+
+// The same rules as the CRM's: a reason of at least 3 characters when asked, the exact word, and the action waits
+// until both are filled in. onConfirm(reason) returning false keeps it open when keepOpenOnFalse is set.
+function AdminConfirm({ title, children, confirmLabel = "Confirm", danger, word, reason, onConfirm, onClose, keepOpenOnFalse = false }) {
+  return (
+    <ConfirmPopup title={title} icon={danger ? "warning" : "task_alt"} danger={danger} word={word || ""} confirmLabel={confirmLabel}
+      reason={reason ? { label: "Reason", hint: "Kept in the audit log.", min: 3, rows: 2 } : null}
+      onConfirm={({ reason: why }) => onConfirm(why)} after={(r) => (r === false && keepOpenOnFalse ? { stay: true } : null)} onClose={onClose}>
+      {children}
+    </ConfirmPopup>
+  );
+}
+
+function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, reason, onConfirm, onClose, keepOpenOnFalse = false }) {
   const [typed, setTyped] = useState("");
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -304,5 +326,6 @@ export function LinkRows({ rows }) {
 }
 
 export const words = humanize;
-export const when = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "None");
+// the screen's zone (the open business's, else the viewer's), labelled: "Nov 16, 2026 at 2:49 PM ET" (AA23, F14)
+export const when = (v) => (v ? formatInstant(v, screenZone(), { label: true }) : "None");
 export const money = (n, currency = "USD") => (n === null || n === undefined ? "None" : Number(n).toLocaleString("en-US", { style: "currency", currency: currency || "USD" }));
