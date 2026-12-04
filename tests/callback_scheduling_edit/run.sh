@@ -11,7 +11,9 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_
 # the state just before this file: production now while it is not in sql/MANIFEST, and the state before it once it
 # is listed there after rollout, so the before, apply and rollback checks keep testing the change
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_callback_scheduling_edit
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+GATE=zgate_$$   # the race's gate session (below): ended on exit too, before this run's own database is dropped
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1
+      psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_callback_scheduling_edit.sql"; RB="$REPO/sql/rollback/zella_callback_scheduling_edit_rollback.sql"
 T="$REPO/tests/security/callback_scheduling_test.sql"
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
@@ -61,24 +63,35 @@ KEY=$("${P[@]}" -c "select $LOCK")
 waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
   where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
   k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
-# race <holder sql> <first command> [<second command>]: a holder takes the lock and runs its sql, then waits on a gate
-# (another advisory lock a gate session holds); the commands start in turn. Once both are seen waiting (or after the
-# 10 s timeout, which leaves QUEUED=no) the gate session is ended, so the holder commits. Sets RC, E1 and QUEUED.
+# race <holder sql> <first command> [<second command>]: a gate session takes a gate lock and keeps it until it is ended
+# (no time limit of its own); once the gate lock is seen granted to that session, a holder takes the schema change
+# lock, runs its sql and waits for the gate. The commands start in turn. Once all are seen waiting (or after the 10 s
+# timeout, which leaves QUEUED=no) the observer ends the gate session, which must still be holding the gate, so the
+# holder commits. Sets RC, E1 and QUEUED.
+GATE_SQL="select pg_advisory_lock(hashtextextended('$GATE', 0)); do \$\$ begin loop perform pg_sleep(1); end loop; end \$\$;"
+gate_held() {   # the gate lock is granted to the gate session itself
+  "${P[@]}" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where a.application_name = '$GATE' and a.datname = '$DB' and l.locktype = 'advisory' and l.granted
+      and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('$GATE', 0)"
+}
 race() {
-  local o1 o2 g h p1 p2="" r1=0 r2=0 n=1 gate="zgate_$$"; o1=$(mktemp); o2=$(mktemp); QUEUED=no
-  PGAPPNAME=$gate "${P[@]}" -c "select pg_advisory_lock(hashtextextended('$gate', 0)); select pg_sleep(60)" > /dev/null 2>&1 & g=$!
-  local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where application_name = '$gate' and query like '%pg_sleep%'")" = 1 ]; do
-    k=$((k + 1)); [ $k -gt 50 ] && { echo "FAIL the gate session did not start"; exit 1; }; sleep 0.2; done
-  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); $1 select pg_advisory_xact_lock(hashtextextended('$gate', 0)); commit;" > /dev/null & h=$!
+  local o1 o2 g h p1 p2="" r1=0 r2=0 n=1 k=0 ended=no; o1=$(mktemp); o2=$(mktemp); QUEUED=no
+  PGAPPNAME=$GATE "${P[@]}" -c "$GATE_SQL" > /dev/null 2>&1 & g=$!
+  until [ "$(gate_held)" = 1 ]; do
+    k=$((k + 1)); [ $k -gt 50 ] && { echo "FAIL the gate session did not take its lock"; exit 1; }; sleep 0.2; done
+  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); $1 select pg_advisory_xact_lock(hashtextextended('$GATE', 0)); commit;" > /dev/null & h=$!
   waitlocks 1 granted || { echo "FAIL the holding session did not take the lock"; exit 1; }
   eval "$2" > "$o1" 2>&1 & p1=$!
   if waitlocks 1 "not granted"; then
     if [ -n "${3:-}" ]; then eval "$3" > "$o2" 2>&1 & p2=$!; n=2; fi
     waitlocks "$n" "not granted" && QUEUED=yes
   fi
-  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$gate'" > /dev/null; wait $g || true
+  [ "$(gate_held)" = 1 ] && ended=yes
+  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$GATE' and datname = '$DB'" > /dev/null
+  wait $g || true
   wait $h; wait $p1 || r1=$?; if [ -n "$p2" ]; then wait $p2 || r2=$?; fi
   E1=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o1" | head -1); rm -f "$o1" "$o2"; RC="$r1 $r2"
+  [ "$ended" = yes ] || { echo "FAIL the gate was not still holding its lock when the observer released it"; exit 1; }
 }
 rollback > /dev/null; [ "$(fns)" = "$before_fns" ]
 def=$(saved)
