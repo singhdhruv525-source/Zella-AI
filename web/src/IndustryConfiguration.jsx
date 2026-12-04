@@ -264,6 +264,7 @@ export default function IndustryConfiguration() {
     setDraftState(toDraft(industry));
     setPendingId(null);
     setNotice("");
+    setCreating(false);   // from the New industry form: the industry chosen opens (review thread 4794443375)
   }
 
   // Try again after a failed refresh: a successful answer replaces the open draft, so unsaved changes are confirmed first.

@@ -207,3 +207,12 @@ test("Industries: picking the industry that was open before closes New industry 
   assert.ok(sel.indexOf("if (id === selectedId)") < sel.indexOf("if (unsaved)"), "the same industry needs no unsaved question: its draft stays");
   assert.match(sel, /if \(unsaved\) \{\n\s+setPendingReload\(false\);\n\s+setPendingId\(id\);/);
 });
+
+// review thread 4794443375: Discard and switch from the New industry form opens the industry chosen, never leaves the
+// New industry form on screen
+test("Industries: Discard and switch closes New industry", () => {
+  const page = src("IndustryConfiguration.jsx");
+  const fn = page.slice(page.indexOf("function discardAndSwitch() {"), page.indexOf("\n  }\n", page.indexOf("function discardAndSwitch() {")));
+  assert.match(fn, /setSelectedId\(pendingId\);/);
+  assert.match(fn, /setCreating\(false\);/);
+});

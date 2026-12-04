@@ -609,3 +609,35 @@ test("a saved Locations step tells the wizard it has nothing unsaved in the save
   assert.match(save, /setForms\(\[\]\); setReason\(""\); onDirty\?\.\(false\);/);
   assert.match(step, /\}, \[saveRef, forms, reason, businessId, load, readRequests, onDirty\]\);/);
 });
+
+// review thread 4794445581: the total stays the same on every page and each page holds what its offset says, else the
+// read failed (a later page with a smaller total never makes a short list look complete)
+test("collectPages: a total that changes between pages, or a page that doesn't match its offset, is a failed read", async () => {
+  // page 1: 50 of 200; page 2: none, now saying 50 in all
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 200, items: Array.from({ length: 50 }, (_, k) => ({ id: `a${k}` })) } : { total: 50, items: [] })), { code: "LIST_INCOMPLETE" });
+  // a full first page, then a total that shrank so the second page looks like the last
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 230, items: Array.from({ length: 100 }, (_, k) => ({ id: `b${k}` })) } : { total: 130, items: Array.from({ length: 30 }, (_, k) => ({ id: `c${k}` })) })), { code: "LIST_INCOMPLETE" });
+  // a short first page while more are said to exist
+  await assert.rejects(collectPages(async () => ({ total: 230, items: Array.from({ length: 60 }, (_, k) => ({ id: `d${k}` })) })), { code: "LIST_INCOMPLETE" });
+  // a last page with more than the total leaves room for
+  await assert.rejects(collectPages(async () => ({ total: 1, items: [{ id: "a" }, { id: "b" }] })), { code: "LIST_INCOMPLETE" });
+  // a page that answers for another offset
+  const all = Array.from({ length: 150 }, (_, k) => ({ id: `e${k}` }));
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 150, offset: 0, items: all.slice(offset, offset + limit) })), { code: "LIST_INCOMPLETE" });
+  // pages that agree still read in full
+  assert.equal((await collectPages(async (limit, offset) => ({ total: 150, offset, items: all.slice(offset, offset + limit) }))).items.length, 150);
+});
+
+// review thread 4794446232: a second "off" read while the forms are still unsaved keeps the hold, so the step and its
+// draft stay until they are saved or discarded
+test("two Locations \"off\" reads in a row keep the step while its forms are unsaved", () => {
+  const on = locationsAfterRead({ confirmed: null, failed: false, hold: false }, "on", false);
+  const off1 = locationsAfterRead(on, "off", true);
+  const off2 = locationsAfterRead(off1, "off", true);
+  assert.deepEqual(off2, { confirmed: "off", failed: false, hold: true });
+  assert.equal(locationsStepShown(off2, true), true);
+  // a failed read between them keeps it too
+  assert.equal(locationsStepShown(locationsAfterRead(locationsAfterRead(off1, "unavailable", true), "off", true), true), true);
+  // once saved or discarded, the next "off" read lets it go
+  assert.equal(locationsAfterRead(off2, "off", false).hold, false);
+});
