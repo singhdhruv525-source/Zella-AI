@@ -73,7 +73,8 @@ ok "applies twice (guarded)"
   && ok "still server only" || bad "callable from the browser"
 
 # the billing checks, with 14b replaced by the new expectations
-T="$(mktemp)"; trap 'rm -f "$T"' EXIT
+# kept next to tests/billing/test.sql: its \ir includes (../../sql/...) resolve from the file's own folder
+T="$(mktemp "$REPO/tests/billing/.retry_checks_XXXXXX.sql")"; trap 'rm -f "$T"' EXIT
 awk -v repl="$HERE/no_period.sql" '
   /^-- 14b\./ { skip = 1; while ((getline l < repl) > 0) print l; next }
   skip && /^end \$\$;/ { skip = 0; next }
