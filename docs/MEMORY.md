@@ -142,6 +142,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   to regenerate it only after the migrations are applied (it is generated from the live schema's isolated copy); the
   generator already carries each new table's purpose. Regenerate it in the pull request that records the apply. Open for
   the owner: approving each migration in order.
+  **Owner's decisions (4 Dec 2026), built in #177:** a standard tier saved withdraws a waiting Custom request; a new Custom
+  price while one waits needs "Replace it?" (`PENDING_REQUEST_EXISTS`, `pending_request` in the plan read); the add-on
+  quote uses the effective price; publishing a price list is bound to the review's hash (`REVIEW_STALE`); a failed extra
+  number order is replaced by a save naming a new number, and removing or lowering the add-on cancels unplaced orders
+  (approved ones too). Nothing places a real order (NN-3).
   **Owner's decisions (3 Dec 2026), follow-ups after the stack merges, not built in #177:**
   - Offer tier eligibility: an offer's `plan` rule names shared plans, not the core, nova and apex tiers, so the plan
     change preview can't tell whether an offer excludes the target tier. A separate follow-up pull request adds a tier

@@ -153,8 +153,18 @@ Answer:
 
 - Lines are in the price list's order. `amount` = `unit_price` × `quantity`; no other rounding. The only rounding is
   the plan fee's discount: `(list × (10000 − bp) + 5000) / 10000`, whole cents, half up.
-- **The quote shows the setup discount only.** An offer a business holds is not part of this preview (the effective
-  plan price, `zella_plan_effective_price`, adds it), so for such a business the quote's total is the higher one.
+- **The quote's plan fee is the effective price** (owner decision, 4 Dec 2026): with `sql/zella_plan_discount_rule.sql`
+  applied it is `zella_plan_effective_price` (the setup discount in force, else an offer in force), so the quote always
+  matches the real price. `discount` is the one taken off (`source` setup or offer, with `offer_name`); a setup discount
+  still waiting for an approver is never taken off: it is `discount` with status `waiting_for_approval` when nothing else
+  applies, or `pending_discount` beside the one in force.
+- **Extra numbers' orders** (owner decisions, 4 Dec 2026): the quote carries `number_orders: { open_slots, orders: [{ id,
+  e164, status, requested_at }] }` (newest 20). Live orders (requested, approved, placing, completed, needs_check) hold a
+  slot; a failed one leaves its slot open, and a save at the same quantity naming a new number asks for a replacement
+  (a purchase request only; another owner approves it). A save may name numbers up to the open slots (`NUMBERS_REQUIRED`
+  past that). Removing or lowering the add-on cancels at once every order beyond the new quantity that isn't placed yet,
+  approved ones included (`zella_addons_number_orders_sync`, audited `telephony.number_order_cancelled`); the change row
+  lists them as `number_orders_cancelled`, and a cancelled order can't be placed. Nothing here calls a provider (NN-3).
 - **The discount applies to the plan fee only** (P3, O1), never add-ons, packs or the setup fee. `discount` is `null`
   when none (or 0%) was entered. Its `status` follows the effective price's approval rule (O2): `waiting_for_approval`
   for the newest discount while it waits for an approver (show both totals and say the lower one waits for approval),
@@ -217,7 +227,7 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 ## 5. Tests
 
 - `tests/business_addons/run.sh` (isolated database `zella_addbe` from `tests/lib/build_live.sh`, then the plans page
-  pricing and closed plan limits files): 118 checks. Apply, re-apply, exact rollback (a failed fingerprint never matches),
+  pricing and closed plan limits files): 125 checks. Apply, re-apply, exact rollback (a failed fingerprint never matches),
   rollback refusal with data, an add-on committed during the rollback blocks it, drift; row security and
   grants; roles (non admin, business owner, staff, another business's owner, view only, no two step sign in); every
   rule above per plan; quote math (10% applies, 15% waits, 33.33% rounds half up, yearly plan, packs one-off; with the

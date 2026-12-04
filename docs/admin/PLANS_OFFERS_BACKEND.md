@@ -33,6 +33,12 @@ Apply order: `zella_admin_plans_page` → `zella_pricing_v11` → `zella_offers_
 - A plan version saved before `zella_plan_catalog_lock.sql` (no request fingerprint) and retried after it with the same
   key answers `duplicate` when the request matches it (tier, interval, values) and `IDEMPOTENCY_CONFLICT` otherwise, even
   for a retired base or pro tier.
+- Owner decisions of 4 Dec 2026 on Custom requests: saving Core, Nova or Apex withdraws a waiting Custom request for that
+  business (audited `billing.custom_plan_withdrawn`, the answer carries `withdrawn_request_id`), so an older request can
+  never replace a newer plan. A new Custom price while one waits is refused (`PENDING_REQUEST_EXISTS`, detail: its id)
+  unless the admin confirmed replacing that very request (acknowledgement `replace_pending_request` = its id; the plan
+  step asks "Replace it?"). `zella_admin_plan_get` returns it as `pending_request` `{ id, requested_at, requested_by:
+  { id, email }, values }` with no cost.
 - A Custom price is a request too: `zella_admin_plan_save` with tier `custom` answers `{ result: "pending_approval",
   request_id, status: "pending" }` and saves nothing; an approver other than the requester approves it
   (`custom_plan_decide`), which saves the plan version (made by the requester, approver recorded).
@@ -165,7 +171,7 @@ updated_at, updated_by, pending_approvals }`.
 ### `pricing_review` `{ version }` and `pricing_history` (billing.view)
 
 Review: `{ version, status, current_version, based_on, changes: [{ plan_code, field, old, new }], other_rows_changed:
-{ <table>: n }, businesses_by_plan: { core: n, … }, businesses_on_older_price, note }`. A limit's `old` or `new` may be
+{ <table>: n }, businesses_by_plan: { core: n, … }, businesses_on_older_price, note, review_hash }` (`review_hash`: every row of the draft, sent with the publish). A limit's `old` or `new` may be
 `"unlimited"`. History: `{ versions: [{ version, status: draft | scheduled | published | superseded, is_current,
 based_on, note, created_at, created_by, published_at, published_by, scope: new_only | move_all, scheduled_for,
 superseded_at, notices: { scheduled, cancelled } }] }`, newest first.
@@ -184,7 +190,7 @@ superseded_at, notices: { scheduled, cancelled } }] }`, newest first.
 | `pricing_draft_create` | owner | `note?` | `{ version, based_on, status: "draft" }` |
 | `pricing_draft_save` | owner | `version`, `plans: { plan_core: { monthly_price_cents?, yearly_price_cents?, setup_fee_cents?, limits?: { minutes: 250, users: "unlimited" } } }` | `{ version, changed }`; locks the version row first, so a save racing a publish waits and then answers `NOT_DRAFT` |
 | `pricing_draft_discard` | owner | `version` | `{ version, discarded: true }` |
-| `pricing_publish` | owner | `version`, `scope?: new_only (default) \| move_all`, `scheduledFor?` (ISO, 5 minutes to 1 year ahead), `confirm` (the version typed again) | now: `{ version, replaced, scope, notices, status: "published" }`; scheduled: `{ version, status: "scheduled", scheduled_for, scope }` |
+| `pricing_publish` | owner | `version`, `scope?: new_only (default) \| move_all`, `scheduledFor?` (ISO, 5 minutes to 1 year ahead), `confirm` (the version typed again), `reviewHash` (the review's `review_hash`: what is published is what was reviewed; any edit after the review is `REVIEW_STALE`) | now: `{ version, replaced, scope, notices, status: "published" }`; scheduled: `{ version, status: "scheduled", scheduled_for, scope }` |
 | `pricing_restore` | owner | `version` (an earlier one), `confirm` | `{ version, replaced, scope, notices, restored_from, notices_cancelled, status }` |
 | rpc `zella_admin_plan_save` (PlanStep) | billing.manage | as before; Core, Nova, Apex need only tier, interval, languages, trial | adds `catalog_version`; `estimate` only for the owner; Custom: `pending_approval` with `request_id` (no plan version yet: not "saved"). A retry with the same key and the same request answers `duplicate` even after a new price list is current; a different request with that key is `IDEMPOTENCY_CONFLICT` |
 
@@ -201,7 +207,7 @@ The edge lets every active admin reach `discount_decide`, `custom_plan_decide` a
 ## 4. Refusals (code → HTTP, words in `PRICING_ERRORS`, `platform.ts`)
 
 `NOT_ALLOWED` 403, `MFA_REQUIRED` 403, `OWNER_ONLY` 403, `APPROVER_ONLY` 403, `SECOND_PERSON_REQUIRED` 403, `INVALID_INPUT` 400, `NOT_FOUND` 404, `IDEMPOTENCY_CONFLICT`
-409, `NOT_PENDING` 409, `APPROVAL_EXPIRED` 409, `DISCOUNT_LOCKED` 409, `OFFER_HELD` 409, `ONE_PER_YEAR` 409, `DAILY_LIMIT_REACHED` 429,
+409, `NOT_PENDING` 409, `APPROVAL_EXPIRED` 409, `REVIEW_STALE` 409, `PENDING_REQUEST_EXISTS` 409, `DISCOUNT_LOCKED` 409, `OFFER_HELD` 409, `ONE_PER_YEAR` 409, `DAILY_LIMIT_REACHED` 429,
 `NOT_DRAFT` 409, `NO_CODE` 409, `NOTE_REQUIRED` 400, `NO_PLAN` 409, `CUSTOM_IS_QUOTED` 400, `DRAFT_EXISTS` 409,
 `CONFIRM_MISMATCH` 400, `NOT_INSTALLED` 503 (writes only).
 

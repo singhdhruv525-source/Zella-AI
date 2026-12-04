@@ -112,8 +112,8 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   }
 
   async function publish() {
-    const body = publishBody(version, scope, typed);
-    if (!body) { setError(`Type ${version} to publish it.`); return; }
+    const body = publishBody(version, scope, typed, review?.review_hash);
+    if (!body) { setError(review?.review_hash ? `Type ${version} to publish it.` : "This review can't be published. Go back and review the draft again."); return; }
     setBusy(true); setError("");
     try {
       const a = await callOwnerFunction("pricing_publish", body);

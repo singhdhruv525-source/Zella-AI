@@ -143,6 +143,8 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   CUSTOM_IS_QUOTED: ["Custom is priced per business. Save it from the plan step instead.", 400],
   DRAFT_EXISTS: ["A price list draft is already open. Finish or discard it first. Nothing was changed.", 409],
   CONFIRM_MISMATCH: ["Type the version exactly to confirm. Nothing was changed.", 400],
+  REVIEW_STALE: ["The draft changed after this review. Review it again before publishing. Nothing was changed.", 409],
+  PENDING_REQUEST_EXISTS: ["A Custom price is already waiting for approval. Confirm that the new one replaces it. Nothing was changed.", 409],
   APPROVER_ONLY: ["Only the owner or an admin the owner chose can approve this. Nothing was changed.", 403],
   SECOND_PERSON_REQUIRED: ["You asked for this, so someone else must approve it. Nothing was changed.", 403],
   DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
@@ -652,7 +654,10 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       if (!Number.isFinite(t)) throw new InputError("Choose a valid date and time");
       when = new Date(t).toISOString();
     }
-    return await pricingWrite("zella_admin_pricing_publish", { p_version: version, p_scope: scope, p_scheduled_for: when, p_confirm: typeof fields.confirm === "string" ? fields.confirm : null });
+    // publication is bound to what was reviewed (owner decision, 4 Dec 2026): the review's hash, checked again by the database
+    if (typeof fields.reviewHash !== "string" || !/^[0-9a-f]{32}$/.test(fields.reviewHash)) throw new InputError("Review the draft before publishing it");
+    return await pricingWrite("zella_admin_pricing_publish", { p_version: version, p_scope: scope, p_scheduled_for: when,
+      p_confirm: typeof fields.confirm === "string" ? fields.confirm : null, p_review_hash: fields.reviewHash });
   };
   const pricingRestore = async () => await pricingWrite("zella_admin_pricing_restore", { p_version: versionOf(fields.version), p_confirm: typeof fields.confirm === "string" ? fields.confirm : null });
 

@@ -78,6 +78,13 @@ export function whenText(o, now = new Date()) {
   return o?.starts_at ? `Starts ${date(o.starts_at, true, tz)}` : "No dates yet";
 }
 
+// Reads that a newer event made old: start() stamps a read, bump() marks a newer row (Refresh) or a switch made here, and
+// current(stamp) says whether that read may still be applied (a delayed answer after a bump never is).
+export function readGate() {
+  let n = 0;
+  return { start: () => n, bump: () => { n += 1; }, current: (stamp) => stamp === n };
+}
+
 export function claimsBar(o) {
   if (o?.claims === null) return { text: "Claims count unavailable", percent: 0 };
   const n = Number(o?.claims) || 0;

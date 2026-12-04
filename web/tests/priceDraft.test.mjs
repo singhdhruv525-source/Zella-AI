@@ -79,9 +79,10 @@ test("the review shows the server's changes in words, money from cents", () => {
 });
 
 test("publishing sends the version typed again and the choice; new prices for new businesses is the default", () => {
-  assert.deepEqual(publishBody("v12", "new_only", " v12 "), { version: "v12", scope: "new_only", confirm: "v12" });
-  assert.deepEqual(publishBody("v12", "move_all", "v12"), { version: "v12", scope: "move_all", confirm: "v12" });
-  assert.equal(publishBody("v12", "move_all", "v11"), null);
+  const rh = "fedcba9876543210fedcba9876543210";
+  assert.deepEqual(publishBody("v12", "new_only", " v12 ", rh), { version: "v12", scope: "new_only", confirm: "v12", reviewHash: rh });
+  assert.deepEqual(publishBody("v12", "move_all", "v12", rh), { version: "v12", scope: "move_all", confirm: "v12", reviewHash: rh });
+  assert.equal(publishBody("v12", "move_all", "v11", rh), null);
   assert.equal(publishText({ status: "published", version: "v12", scope: "new_only" }), "Published v12. New businesses get v12 prices now. Current businesses keep their price for 12 months, with 30 days' notice before it changes.");
   assert.equal(publishText({ status: "published", version: "v12", scope: "move_all", notices: 41 }), "Published v12. 41 businesses get a price change notice. Nothing is sent yet.");
   assert.equal(publishText({ status: "scheduled", version: "v12", scheduled_for: "2027-01-01T05:00:00Z" }), "Scheduled v12 for Jan 1, 2027.");
@@ -268,4 +269,13 @@ test("plans page: a price list draft stays mounted, hidden, while another tab sh
   const p = src("PlansPage.jsx");
   assert.match(p, /\{\(view === "home" \|\| keepDraft\) && <div id=\{view === "home" \? "pd-view" : undefined\} role="tabpanel" aria-labelledby="pd-view-home" hidden=\{view !== "home"\}>/);
   assert.match(p, /view === "home" \? null : view === "prices"/);
+});
+
+test("publication is bound to the review: its hash goes with the publish, and a stale review is refused in words", () => {
+  const h = "0123456789abcdef0123456789abcdef";
+  assert.deepEqual(publishBody("v12", "new_only", "v12", h), { version: "v12", scope: "new_only", confirm: "v12", reviewHash: h });
+  assert.equal(publishBody("v12", "new_only", "v12", undefined), null);
+  assert.equal(publishBody("v12", "new_only", "v12", "nope"), null);
+  assert.equal(draftRefusal({ status: 409, message: "REVIEW_STALE" }), "The draft changed after this review. Review it again before publishing. Nothing was changed.");
+  assert.match(src("admin/PriceDraft.jsx"), /publishBody\(version, scope, typed, review\?\.review_hash\)/);
 });

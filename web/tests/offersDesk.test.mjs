@@ -309,10 +309,32 @@ test("Offers page: reads that were overtaken never overwrite newer ones; an acti
   assert.match(o, /refresh=\{claimsTick\}/);
   const d = src("admin/OffersDesk.jsx");
   assert.match(d, /<WhoUsed offerId=\{row\.id\} refresh=\{refresh\} \/>/);
-  assert.match(d, /\[offerId, page, refresh\]/);
+  assert.match(d, /\[offerId, page, refresh, key\]/);
   // the coupon switch follows a refreshed row, and a detail read older than a switch never undoes it
   assert.match(d, /if \(seenCode !== row\.code_enabled\) \{/);
-  assert.match(d, /if \(!live \|\| seq !== switches\.current\) return;/);
+  assert.match(d, /if \(!live \|\| !gate\.current\(seq\)\) return;/);
   // Back can't leave the review while the create is saving
   assert.match(d, /onClick=\{\(\) => setStep\("form"\)\} disabled=\{busy\}/);
+});
+
+import { readGate } from "../src/admin/offersDesk.js";
+
+test("a coupon state from a detail read that started before a refresh or a switch is never applied", () => {
+  const g = readGate();
+  const early = g.start();          // the detail read starts
+  g.bump();                         // Refresh brings a newer row (or the owner switches the code)
+  assert.equal(g.current(early), false);   // the delayed answer arrives: ignored
+  const late = g.start();
+  assert.equal(g.current(late), true);
+  const d = src("admin/OffersDesk.jsx");
+  assert.match(d, /gate\.bump\(\)/);
+  assert.match(d, /if \(!live \|\| !gate\.current\(seq\)\) return;/);
+});
+
+test("after a claim changes, the claims card reloads at once and never shows the old list as current", () => {
+  const o = src("OffersPage.jsx"), d = src("admin/OffersDesk.jsx");
+  // the claims card is told before the detail's own reads finish
+  assert.match(o, /onChanged\(\);[^\n]*\n\s*await load\(\);/);
+  // the card keys its answer to the offer, page and refresh it was read for: anything older reads as loading
+  assert.match(d, /const data = got\.key === key \? got\.value : undefined;/);
 });

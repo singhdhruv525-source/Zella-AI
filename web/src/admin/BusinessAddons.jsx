@@ -10,7 +10,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { readPriceList } from "./priceList.js";
-import { SAVE_UNCONFIRMED, addonRefusal, cardChanges, changeLines, numbersNeeded, quoteView, readQuote, saveReceipt, stepLimit, withNumbers } from "../wizard/addonsRules.js";
+import { SAVE_UNCONFIRMED, addonRefusal, cardChanges, changeLines, numberOrderLines, numbersNeeded, quoteView, readQuote, replacementChange, saveReceipt, stepLimit, withNumbers } from "../wizard/addonsRules.js";
 import NumberPicker from "../wizard/NumberPicker";
 import { Stepper } from "../wizard/AddonsStep";
 
@@ -71,6 +71,26 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
     } finally { setBusy(false); }
   }
 
+  // a failed number order is replaced by a save at the same quantity naming a new number (owner decision, 4 Dec 2026)
+  const [replace, setReplace] = useState(null);   // { picked: [], reason, key }
+  const orders = quote ? numberOrderLines(quote) : [];
+  const extra = lines.find((l) => l.code === "extra_phone_number");
+  const extraFinal = extra ? (extra.stop_at ? extra.quantity_after_stop : extra.quantity) : 0;
+  async function askReplacement() {
+    if (!replace || replace.picked.length !== 1 || replace.reason.trim().length < 5) return;
+    setBusy(true); setSaid({ lines: [], bad: "" });
+    try {
+      const a = await callOwnerFunction("business_addons_set", { businessId, changes: replacementChange(extraFinal, replace.picked[0]),
+        reason: replace.reason.trim(), idempotencyKey: replace.key });
+      const got = saveReceipt(a);
+      if (!got) { setSaid({ lines: [], bad: SAVE_UNCONFIRMED }); return; }
+      setSaid({ lines: [`Replacement number requested: ${replace.picked[0]}. Nothing is bought until another owner approves it.`], bad: "" });
+      setQuote(got.quote); setReplace(null);
+    } catch (e) {
+      setSaid({ lines: [], bad: addonRefusal(e, names) });
+    } finally { setBusy(false); }
+  }
+
   const v = quote ? quoteView(quote, names) : null;
   return (
     <section className="po-card" aria-labelledby="po-bao-title">
@@ -81,9 +101,9 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
             : (
               <>
                 {v.notices.length > 0 && <ul className="po-does po-doesnt po-mb" role="note">{v.notices.map((t) => <li key={t}>{t}</li>)}</ul>}
-                {v.pending
+                {v.pending && v.waitingInTotal
                   ? <p className="po-muted po-mb">Monthly: <b>{v.before}</b>. After the discount on the plan fee, pending approval: {v.monthly}. {v.waiting} {v.charging} Starting or adding one is immediate; stopping or lowering one runs to the end of the month.</p>
-                  : <p className="po-muted po-mb">Monthly, after the discount on the plan fee: <b>{v.monthly}</b>. {v.charging} Starting or adding one is immediate; stopping or lowering one runs to the end of the month.</p>}
+                  : <p className="po-muted po-mb">Monthly, after the discount on the plan fee: <b>{v.monthly}</b>. {v.pending ? `${v.waiting} ` : ""}{v.charging} Starting or adding one is immediate; stopping or lowering one runs to the end of the month.</p>}
                 {!lines.length ? <p className="po-muted">No add ons yet.</p> : (
                   <div className="po-rows">
                     {lines.map((l) => {
@@ -101,6 +121,31 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                         </div>
                       );
                     })}
+                  </div>
+                )}
+                {orders.length > 0 && (
+                  <div className="po-mt" aria-labelledby="po-bao-orders">
+                    <h4 id="po-bao-orders" className="po-m0">Number orders for extra numbers</h4>
+                    <ul className="po-does po-doesnt po-m0">{orders.map((o) => (
+                      <li key={o.id}><span>{o.text}</span>
+                        {o.retry && canManage && canTelephony && !replace && (
+                          <button type="button" className="po-link" onClick={() => setReplace({ picked: [], reason: "", key: newKey() })} disabled={busy}>Ask for a replacement number</button>
+                        )}
+                      </li>))}
+                    </ul>
+                    {orders.some((o) => o.retry) && !canTelephony && <p className="po-muted po-m0">Asking for a replacement number needs telephony permission.</p>}
+                  </div>
+                )}
+                {replace && (
+                  <div className="bd-confirm" role="group" aria-labelledby="po-bao-replace">
+                    <h3 id="po-bao-replace">Ask for a replacement number?</h3>
+                    <p>The failed order stays on record. Nothing is bought until another owner approves the new request.</p>
+                    <NumberPicker need={1} chosen={replace.picked} onChange={(picked) => setReplace((r) => ({ ...r, picked }))} disabled={busy} />
+                    <label className="po-field"><span>What the business asked for</span><span className="po-inp"><input value={replace.reason} maxLength={300} onChange={(e) => setReplace((r) => ({ ...r, reason: e.target.value }))} disabled={busy} /></span></label>
+                    <div className="ic-actions">
+                      <button type="button" className="owner-secondary-button" onClick={() => setReplace(null)} disabled={busy}>Go back</button>
+                      <button type="button" className="owner-secondary-button" onClick={askReplacement} disabled={busy || replace.picked.length !== 1 || replace.reason.trim().length < 5}>{busy ? "Asking…" : "Ask for this number"}</button>
+                    </div>
                   </div>
                 )}
                 {canManage && changes.length > 0 && (

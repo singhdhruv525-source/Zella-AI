@@ -77,16 +77,37 @@ export function discountKey(held, bp, make) {
 
 // zella_admin_plan_save's answer in words. `saved` is true only when a plan version is in force: a Custom price is a
 // request (pending_approval, no version) until an approver approves it, and an unknown answer is never called saved.
+// A Custom price waiting for approval (zella_admin_plan_get pending_request), in words; "" when none
+export function pendingRequestText(info) {
+  const r = info?.pending_request;
+  if (!r || typeof r !== "object" || !r.id) return "";
+  const v = r.values ?? {};
+  const price = Number.isSafeInteger(v.price_cents) ? `${moneyText(v.price_cents, "USD")} ${v.billing_interval === "yearly" ? "a year" : "a month"}` : "an amount not shown";
+  const d = new Date(r.requested_at);
+  const when = Number.isNaN(d.getTime()) ? "" : ` on ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+  return `A Custom price of ${price}, asked for by ${r.requested_by?.email || "an admin"}${when}, is waiting for approval.`;
+}
+// a new Custom price replaces the one waiting only once the admin confirmed it (owner decision, 4 Dec 2026)
+export const replaceNeeded = (info, values) => values?.tier === "custom" && Boolean(info?.pending_request?.id);
+// the acknowledgements sent: the warnings' reasons, plus the confirmed request's id when the admin confirmed replacing it
+export function planAcknowledgements(reasons, info, confirmed) {
+  const out = { ...(reasons ?? {}) };
+  if (confirmed && info?.pending_request?.id) out.replace_pending_request = info.pending_request.id;
+  return out;
+}
+
 export function planSaveResult(data) {
   const v = Number.isSafeInteger(data?.version) ? data.version : null;
   const waiting = { saved: false, text: "Sent for approval. This Custom price isn't in force until an approver approves it, so the owner can't be invited yet." };
-  if (data?.result === "pending_approval") return waiting;
+  if (data?.result === "pending_approval") {
+    return data.withdrawn_request_id ? { saved: false, text: `${waiting.text} It replaces the Custom price that was waiting.` } : waiting;
+  }
   if (data?.result === "duplicate" && data.request_id) {
     if (data.status === "approved") return { saved: true, text: "This Custom price was already approved." };
     if (data.status === "pending") return waiting;
     return { saved: false, text: "This Custom price request was already sent. Reload to see where it stands." };
   }
   if (data?.result === "duplicate" && v !== null) return { saved: true, text: `Version ${v} was already saved.` };
-  if (v !== null) return { saved: true, text: `Saved as version ${v}. The owner can now be invited.` };
+  if (v !== null) return { saved: true, text: `Saved as version ${v}. The owner can now be invited.${data.withdrawn_request_id ? " The Custom price that was waiting was withdrawn." : ""}` };
   return { saved: false, text: "We couldn't confirm the save. Reload and check before trying again." };
 }

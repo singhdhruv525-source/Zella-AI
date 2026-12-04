@@ -796,8 +796,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       }
       setAsk(null);
       setNote("");
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, friendly(err)));
     } finally {
@@ -818,8 +818,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       setApplyTo("");
       setApplyNote("");
       setConfirmApply(false);
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, /OWNER_ONLY/.test(String(err?.message)) ? "Only a Zella Voice owner can give a business a discount." : friendly(err)));
     } finally {
@@ -835,8 +835,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       await rpc("zella_offer_set_redemption", { p_id: id, p_status: status, p_note: why.trim() });
       setClaimAsk(null);
       setResult(status === "cancelled" ? "Claim canceled. Nothing was charged." : "Reversal recorded. No one was refunded by this.");
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, friendly(err)));
     } finally {

@@ -155,9 +155,12 @@ export function reviewRows(review, catalog) {
   });
 }
 
-export function publishBody(version, scope, typed) {
+// the publish request: the version typed again (SEC-18) and the review's hash, so what is published is what was reviewed
+// (owner decision, 4 Dec 2026); null when either is missing
+export function publishBody(version, scope, typed, reviewHash) {
   if (String(typed ?? "").trim() !== version) return null;
-  return { version, scope: scope === "move_all" ? "move_all" : "new_only", confirm: version };
+  if (typeof reviewHash !== "string" || !/^[0-9a-f]{32}$/.test(reviewHash)) return null;
+  return { version, scope: scope === "move_all" ? "move_all" : "new_only", confirm: version, reviewHash };
 }
 
 export function publishText(a) {
@@ -184,6 +187,7 @@ export function historyRows(h) {
 const REFUSED = {
   OWNER_ONLY: "Only a Zella Voice owner can change the price list.",
   CONFIRM_MISMATCH: "The version typed doesn't match.",
+  REVIEW_STALE: "The draft changed after this review. Review it again before publishing.",
   DRAFT_EXISTS: "A draft already exists. Reload to continue it.",
   NOT_DRAFT: "This version isn't a draft any more. Reload to see it.",
   NOT_INSTALLED: "Price list versions aren't on this server yet.",

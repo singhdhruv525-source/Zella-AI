@@ -13,7 +13,7 @@ import { addLeaveGuard } from "../router";
 import { saveRefusal } from "./plans.js";
 import {
   WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, claimsPage, codeCheck, codeEnabled, codeSwitchBody, confirmText, generateCode, newOfferErrors,
-  newOfferPayload, offerGroups, offerValue, stateAction, stateWord, usedRows, whenText,
+  newOfferPayload, offerGroups, offerValue, readGate, stateAction, stateWord, usedRows, whenText,
 } from "./offersDesk.js";
 
 async function rpc(fn, args) {
@@ -101,25 +101,26 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", re
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
-  // a switch made here counts up, so a detail read that started before it never puts back the older state
-  const switches = useRef(0);
+  // a switch made here, or a newer row (Refresh), makes older detail reads old: their coupon state is never applied
+  const [gate] = useState(readGate);
   useEffect(() => {
     let live = true;
-    const seq = switches.current;
+    const seq = gate.start();
     rpc("zella_offer_audience", { p_id: row.id }).then((a) => live && setAudience(a)).catch(() => {});
     rpc("zella_offer_detail", { p_id: row.id }).then((d) => {
       if (!live) return;
       setOwnSubmission(Boolean(d?.offer?.submitted_by) && d.offer.submitted_by === me);
-      if (!live || seq !== switches.current) return;
+      if (!live || !gate.current(seq)) return;
       if (codeEnabled(d?.offer) !== null) setCodeOn(codeEnabled(d.offer));
     }).catch(() => {});
     return () => { live = false; };
-  }, [row.id, me]);
+  }, [row.id, me, gate]);
   // a refreshed row (Refresh, another admin's change) says whether the code works now: followed while rendering, when
   // the row's own answer changes
   const [seenCode, setSeenCode] = useState(row.code_enabled);
   if (seenCode !== row.code_enabled) {
     setSeenCode(row.code_enabled);
+    gate.bump();
     if (codeEnabled(row) !== null) setCodeOn(codeEnabled(row));
   }
   const action = stateAction(row, { isOwner, canManage, ownSubmission });
@@ -182,7 +183,7 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", re
           <li>Never touches the setup fee, usage, packs or add ons.</li>
         </ul></div>
       </div>
-      {row.code && <CodeSwitch offerId={row.id} code={row.code} on={codeOn} isOwner={isOwner} canManage={canManage} onSwitched={(on) => { switches.current += 1; setCodeOn(on); onChanged(); }} />}
+      {row.code && <CodeSwitch offerId={row.id} code={row.code} on={codeOn} isOwner={isOwner} canManage={canManage} onSwitched={(on) => { gate.bump(); setCodeOn(on); onChanged(); }} />}
       <WhoUsed offerId={row.id} refresh={refresh} />
     </>
   );
@@ -235,14 +236,19 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
 // who used it: offer_claims_page, one page at a time; `refresh` counts up after a claim changes below, so it reloads
 function WhoUsed({ offerId, refresh = 0 }) {
   const [page, setPage] = useState(0);
-  const [data, setData] = useState(undefined);
+  // each answer is kept with the offer, page and refresh it was read for: after a claim changes, the old list reads as
+  // loading until the new answer arrives (never shown as current)
+  const key = `${offerId}:${page}:${refresh}`;
+  const [got, setGot] = useState({ key: "", value: undefined });
   useEffect(() => {
     let live = true;
+    const done = (value) => live && setGot({ key, value });
     callOwnerFunction("offer_claims_page", { offerId, status: "all", page, size: 25 })
-      .then((a) => live && setData(a?.available === false ? null : claimsPage(a) ?? false))
-      .catch((e) => live && setData(isUnknownAction(e) || e?.status === 503 ? null : false));
+      .then((a) => done(a?.available === false ? null : claimsPage(a) ?? false))
+      .catch((e) => done(isUnknownAction(e) || e?.status === 503 ? null : false));
     return () => { live = false; };
-  }, [offerId, page, refresh]);
+  }, [offerId, page, refresh, key]);
+  const data = got.key === key ? got.value : undefined;
   const rows = data ? usedRows(data) : [];
   const total = Number(data?.total) || 0;
   return (
