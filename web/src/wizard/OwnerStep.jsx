@@ -8,6 +8,11 @@ import { DOCUMENT_KINDS, DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardin
 import { callOwnerFunction } from "./api";
 import { Badge, Field, Section } from "./fields";
 import { DOC_STATUS } from "./options";
+import { CHECKS, checksComplete, decideError, listOutdated } from "../admin/verification.js";
+import { reasonReady, reviewRequest } from "./documentReview";
+
+// The invitation's stored status, in words people read
+const INVITATION_WORDS = { pending: "Not sent yet", sent: "Sent", accepted: "Accepted", failed: "Not sent", revoked: "Canceled", cancelled: "Canceled", expired: "Expired" };
 
 export function OwnerStep({ value, onChange, invitation, showErrors }) {
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
@@ -17,11 +22,12 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
     <Section
       title="Business owner"
       description="The owner gets their own login to this business's workspace."
-      aside={invitation && <Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {invitation.status}</Badge>}
+      aside={invitation && <Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {INVITATION_WORDS[invitation.status] ?? "Status unknown"}</Badge>}
     >
       <div className="owner-form-grid">
         <Field label="Owner full name" required>
-          <input value={value.name} onChange={set("name")} placeholder="Full name" />
+          <input value={value.name} onChange={set("name")} placeholder="Full name"
+            aria-invalid={showErrors && !value.name.trim()} aria-describedby={showErrors && !value.name.trim() ? "wiz-error" : undefined} />
         </Field>
         <Field label="Owner email (used to sign in)" required bare hint={sent ? "Already invited, so the email can't be changed here." : undefined}>
           <EmailField label="Owner email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="owner@business.com" disabled={sent} required showErrors={showErrors} />
@@ -38,11 +44,14 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
   );
 }
 
-export function DocumentsSection({ businessId, documents, available, onChange }) {
+// onRefresh: reloads the documents from the server (a refused review shows the decision someone else made)
+export function DocumentsSection({ businessId, documents, available, onChange, onRefresh }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [rejecting, setRejecting] = useState(null);
   const [note, setNote] = useState("");
+  const [verifying, setVerifying] = useState(null); // the document whose checklist is open
+  const [checks, setChecks] = useState({});
   const byKind = Object.fromEntries(documents.map((d) => [d.kind, d]));
 
   if (!available) {
@@ -50,7 +59,7 @@ export function DocumentsSection({ businessId, documents, available, onChange })
       <Section title="Verification documents" description="The business's registration and the owner's photo ID.">
         <div className="wiz-note" title="Needs sql/zella_onboarding.sql">
           Document storage isn't switched on yet. Ask the Zella Voice team to switch it on, then upload the documents here.
-          Until then setup can be finished without them.
+          Until then, setup can be finished without them.
         </div>
       </Section>
     );
@@ -59,8 +68,8 @@ export function DocumentsSection({ businessId, documents, available, onChange })
   async function upload(kind, file) {
     setProblem("");
     if (!file) return;
-    if (!DOCUMENT_TYPES.includes(file.type)) return setProblem("Upload a PDF, JPG, PNG, WEBP or HEIC file.");
-    if (file.size > DOCUMENT_MAX_BYTES) return setProblem("Files must be 10 MB or smaller.");
+    if (!DOCUMENT_TYPES.includes(file.type)) return setProblem("This file type can't be uploaded. Nothing was saved. Upload a PDF, JPG, PNG, WEBP or HEIC file.");
+    if (file.size > DOCUMENT_MAX_BYTES) return setProblem("This file is larger than 10 MB. Nothing was saved. Upload a smaller file.");
     setBusy(kind);
     try {
       const meta = { businessId, kind, fileName: file.name, mimeType: file.type, size: file.size };
@@ -86,16 +95,29 @@ export function DocumentsSection({ businessId, documents, available, onChange })
     }
   }
 
+  // the same checklist and reason rules as the Verification desk (admin/verification.js); refusals in its words
   async function review(doc, status) {
+    const body = reviewRequest(doc, status, checks, note);
+    if (!body) return;
     setProblem("");
     setBusy(doc.kind);
     try {
-      const { document } = await callOwnerFunction("document_review", { documentId: doc.id, status, note: status === "rejected" ? note : "" });
+      const { document } = await callOwnerFunction("document_review", body);
       onChange(documents.map((d) => (d.id === doc.id ? document : d)));
       setRejecting(null);
+      setVerifying(null);
+      setChecks({});
       setNote("");
     } catch (err) {
-      setProblem(err.message);
+      setProblem(decideError(err));
+      // someone decided (or replaced, or removed) the document first: show their decision, so a retry isn't refused again
+      if (listOutdated(err)) {
+        setRejecting(null);
+        setVerifying(null);
+        setChecks({});
+        setNote("");
+        await onRefresh?.().catch(() => {});
+      }
     } finally {
       setBusy("");
     }
@@ -131,14 +153,30 @@ export function DocumentsSection({ businessId, documents, available, onChange })
                   {busy === k.kind ? "Uploading…" : doc ? "Replace" : "Upload"}
                 </label>
                 {doc && <button type="button" className="wiz-link" onClick={() => view(doc)}>View</button>}
-                {doc && doc.status !== "verified" && <button type="button" className="wiz-link" disabled={Boolean(busy)} onClick={() => review(doc, "verified")}>Mark verified</button>}
-                {doc && doc.status !== "rejected" && <button type="button" className="wiz-link-danger" disabled={Boolean(busy)} onClick={() => { setRejecting(doc.id); setNote(""); }}>Reject</button>}
+                {doc && doc.status !== "verified" && <button type="button" className="wiz-link" disabled={Boolean(busy)} onClick={() => { setVerifying(doc.id); setRejecting(null); setChecks({}); }}>Mark verified</button>}
+                {doc && doc.status !== "rejected" && <button type="button" className="wiz-link-danger" disabled={Boolean(busy)} onClick={() => { setRejecting(doc.id); setVerifying(null); setNote(""); }}>Reject</button>}
               </div>
+              {verifying === doc?.id && (
+                <fieldset className="wiz-doc-checks">
+                  <legend>Before verifying, check the document</legend>
+                  {CHECKS.map((c) => (
+                    <label key={c.key} className="wiz-check">
+                      <input type="checkbox" checked={checks[c.key] === true} onChange={(e) => setChecks({ ...checks, [c.key]: e.target.checked })} />
+                      <span>{c.label}</span>
+                    </label>
+                  ))}
+                  <div className="wiz-doc-reject">
+                    <button type="button" className="owner-secondary-button" onClick={() => setVerifying(null)}>Cancel</button>
+                    <button type="button" className="owner-secondary-button" disabled={!checksComplete(checks) || Boolean(busy)} onClick={() => review(doc, "verified")}>Verify</button>
+                  </div>
+                </fieldset>
+              )}
               {rejecting === doc?.id && (
                 <div className="wiz-doc-reject">
-                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? e.g. the name doesn't match the business" aria-label="Reason for rejecting" />
+                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? For example, the name doesn't match the business" aria-label="Reason for rejecting" aria-describedby={`reject-hint-${doc.id}`} />
                   <button type="button" className="owner-secondary-button" onClick={() => setRejecting(null)}>Cancel</button>
-                  <button type="button" className="owner-primary-button" disabled={!note.trim() || Boolean(busy)} onClick={() => review(doc, "rejected")}>Reject</button>
+                  <button type="button" className="owner-secondary-button" disabled={!reasonReady(note) || Boolean(busy)} onClick={() => review(doc, "rejected")}>Reject</button>
+                  <p id={`reject-hint-${doc.id}`} className="wiz-hint wiz-doc-reject-hint">10 to 500 characters. The owner sees it.</p>
                 </div>
               )}
             </div>

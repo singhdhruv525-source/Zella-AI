@@ -13,7 +13,7 @@ import { verifyMfaCode } from "./mfa";
 import SecurityRefusals from "./settings/panels/SecurityRefusals";
 import { RESTRICTED, ROLE_LABELS } from "./copy/adminRoles";
 import AccessRequests from "./admin/AccessRequests";
-import GuardDialog from "./admin/GuardDialog";
+import { GuardConfirm } from "./ui/ConfirmPopup";
 
 // What each restricted role can do is set in Settings > Users, roles & access > Platform roles.
 // C2: a new admin starts read only, so it comes first; Super admin last, and it needs a reason. The owner role is never
@@ -345,14 +345,14 @@ export default function UsersAccess() {
       </section>
 
       {ownerAsk && (
-        <GuardDialog title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
+        <GuardConfirm title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
           onConfirm={async ({ reason }) => {
             await callOwnerFunction("admin_owner_request", { userId: ownerAsk.user_id, reason });
             setNotice(`Asked. ${ownerAsk.email} becomes an owner once another owner or an approving admin approves it. Nothing has changed yet.`);
             setRequestsKey((k) => k + 1);
           }}>
           <p>An owner can add and remove admins and change what every role may do. Another owner or an approving admin has to approve this; you can&apos;t approve it yourself.</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
 
       <AccessRequests catalog={roles?.catalog} refreshKey={requestsKey} onChanged={load} />

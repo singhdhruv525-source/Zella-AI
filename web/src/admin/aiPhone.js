@@ -200,6 +200,15 @@ export function moveCanCancel(m, { approver = false, email = "" } = {}) {
   return Boolean(approver) || (Boolean(email) && m.prepared_by_email === email);
 }
 
+// The words of the number move confirmation: each names the action it sends (number_move_cancel, _complete, _decide).
+// Canceling keeps its own words, never "Decline", and its dismiss button reads "Go back" so two buttons never say "Cancel".
+export function moveDialogWords(d) {
+  if (d?.cancel) return { title: "Cancel the move", confirmLabel: "Cancel the move", cancelLabel: "Go back", danger: true, reason: true };
+  if (d?.complete) return { title: "Complete the move", confirmLabel: "Complete", cancelLabel: "Cancel", danger: false, reason: false };
+  if (d?.approve) return { title: "Approve the move", confirmLabel: "Approve", cancelLabel: "Cancel", danger: false, reason: true };
+  return { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true };
+}
+
 // ---------- Receptionists ----------
 export function receptionistStatus(a, available = true) {
   if (!available || typeof a?.live !== "boolean") return { word: "Unknown", tone: "grey" };

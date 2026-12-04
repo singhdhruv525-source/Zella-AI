@@ -10,7 +10,7 @@ import {
   rolloutSteps, rolloutApproval, moneyText, keyRows, providerCards, sampleTile, VERDICTS, gapBars, approverNote,
   numberPanelActions, CALL_FILTERS, callFilterArgs,
   rolloutOpen, rolloutCanCancel, moveCanCancel, switchSummary, usageTile, periodWords, readSuccess, readFailure,
-  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts,
+  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts, moveDialogWords,
 } from "../src/admin/aiPhone.js";
 
 const NOW = Date.parse("2026-12-02T15:10:00Z");
@@ -325,6 +325,14 @@ test("provider cards: unknown while checks are off, never green by default", () 
   assert.equal(down[1].tone, "red");
 });
 
+test("a number's setup test call switch that couldn't be read says so with Try again, never that it is off (UX-1)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const view = readFileSync(new URL("../src/admin/aiphone/NumbersView.jsx", import.meta.url), "utf8");
+  assert.match(view, /tests\.data\?\.switch_on === false \? <span className="zp-muted">Setup test calls is off\./, "off only after a read that says off");
+  assert.match(view, /Couldn&apos;t check the setup test calls switch\./);
+  assert.match(view, /onClick=\{tests\.reload\}>Try again</);
+});
+
 // ---------- CodeRabbit review of PR #181 ----------
 test("a missing price is never formatted as money", () => {
   assert.equal(moneyText({ USD: null }), "");
@@ -357,6 +365,14 @@ test("an open number move can be canceled, so a stale approved move never blocks
   assert.equal(moveCanCancel(m, { approver: false, email: "other@example.com" }), false);
   assert.equal(moveCanCancel({ ...m, status: "completed" }, { approver: true }), false);
   assert.equal(moveCanCancel({ ...m, can_cancel: false }, { approver: true }), false);
+});
+
+test("each number move dialog names the action it sends: cancel never reads as decline", () => {
+  assert.deepEqual(moveDialogWords({ cancel: true }), { title: "Cancel the move", confirmLabel: "Cancel the move", cancelLabel: "Go back", danger: true, reason: true });
+  assert.deepEqual(moveDialogWords({ approve: false }), { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true });
+  assert.deepEqual(moveDialogWords({ approve: true }), { title: "Approve the move", confirmLabel: "Approve", cancelLabel: "Cancel", danger: false, reason: true });
+  assert.deepEqual(moveDialogWords({ complete: true }), { title: "Complete the move", confirmLabel: "Complete", cancelLabel: "Cancel", danger: false, reason: false });
+  assert.doesNotMatch(words([{ cancel: true }, { approve: false }, { approve: true }, { complete: true }].map(moveDialogWords)), BANNED);
 });
 
 test("the sample tile never says no samples beside a nonzero count, and a missing count is not zero", () => {
@@ -468,4 +484,25 @@ test("the ported words keep the house style", () => {
   for (const t of [askStopWords({}), askStopWords({ repeated: true }), switchDecideWords({ status: "rejected" }, false), cancelFailWords(null)]) {
     assert.doesNotMatch(t, BANNED);
   }
+});
+
+// review 6176095590: a guarded form with its own fields tells the pop-up when they hold unsaved input, so Escape and
+// Close open the unsaved guard; an untouched form still closes at once
+test("number, rollout and transfer forms pass their dirty state to the guarded confirm", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../src/admin/aiphone/${f}`, import.meta.url), "utf8");
+  const numbers = read("NumbersView.jsx");
+  assert.match(numbers, /import \{[^}]*\bisDirty\b[^}]*\} from "\.\.\/\.\.\/ui\/popupLogic\.js";/);
+  assert.match(numbers, /<GuardConfirm tint="core" icon="link"[^\n]*dirty=\{isDirty\(\{ vapi: "" \}, \{ vapi \}\)\}/, "link");
+  assert.match(numbers, /<GuardConfirm tint="core" icon="add_call"[^\n]*dirty=\{isDirty\(assignStart, assign\)\}/, "assign");
+  assert.match(numbers, /const \[assignStart\] = useState\(\(\) => \(\{ e164: "", businessId: row\.business_id \?\? "", vapi: "", label: "" \}\)\);/);
+  assert.match(numbers, /const \[assign, setAssign\] = useState\(assignStart\);/);
+  assert.match(numbers, /<GuardConfirm tint="core" icon="swap_horiz" title=\{`Prepare a move[^\n]*dirty=\{isDirty\(\{ to: "", note: "", at: "" \}, \{ to, \.\.\.consent \}\)\}/, "move");
+  const receptionists = read("ReceptionistsView.jsx");
+  assert.match(receptionists, /import \{[^}]*\bisDirty\b[^}]*\} from "\.\.\/\.\.\/ui\/popupLogic\.js";/);
+  assert.match(receptionists, /const \[start\] = useState\(\(\) => \(\{ key: settings\[0\]\?\.key \?\? "", value: "", biz: "" \}\)\);/);
+  assert.match(receptionists, /title="Propose a platform AI change"[^\n]*dirty=\{isDirty\(start, \{ key, value, biz \}\)\}/, "propose");
+  assert.match(receptionists, /title=\{`Choose one pilot business for \$\{what\}`\}[^\n]*dirty=\{isDirty\(start, \{ key, value, biz \}\)\}/, "pilot");
+  assert.match(receptionists, /const \[start\] = useState\(\(\) => routingForm\(rt\)\);/);
+  assert.match(receptionists, /title="Edit transfers"[^\n]*dirty=\{isDirty\(start, f\)\}/, "transfers");
 });

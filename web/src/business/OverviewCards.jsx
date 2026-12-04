@@ -4,13 +4,13 @@
 import { useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import ActionDialog from "./ActionDialog";
 import { navigate } from "../router";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { Card, Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
 const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
 
@@ -184,7 +184,7 @@ export function GrantPack({ businessId, onGranted }) {
       {done && <span className="op-muted" role="status">{done}</span>}
       <button type="button" className="owner-secondary-button op-small" onClick={start}>Grant a pack</button>
       {open && (
-        <ActionDialog title="Grant a pack?" body="The pack's allowance is added to this period's balances. It isn't charged." button="Grant pack"
+        <ActionConfirm title="Grant a pack?" body="The pack's allowance is added to this period's balances. It isn't charged." button="Grant pack"
           reason={{ min: 5, max: 500 }} ready={Boolean(code)}
           onRun={(reason) => callOwnerFunction("business_pack_grant", { businessId, packCode: code, reason, idempotencyKey: key })}
           onDone={(r) => { setOpen(false); setDone(r?.result === "duplicate" ? "That pack was already granted." : "Pack granted."); onGranted?.(); }}
@@ -197,7 +197,7 @@ export function GrantPack({ businessId, onGranted }) {
             </select>
           </label>
           {packsError && <div className="owner-form-error" role="alert">{packsError} <button type="button" className="owner-link-button" onClick={loadPacks}>Try again</button></div>}
-        </ActionDialog>
+        </ActionConfirm>
       )}
     </>
   );

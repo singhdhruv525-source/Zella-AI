@@ -43,6 +43,7 @@ import { BottomBar, LiveStrip, PanelAccount, PhoneBottom, PhoneTopBar, PullIndic
 import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
+import { AdminPopups } from "./ui/popupContext.js";
 
 loadBusinessFonts();
 
@@ -84,7 +85,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 //   /settings/<section>         a Settings category
 // Anything else unknown shows "Page not found".
 function readRoute(path) {
-  const [first = "", second, third, fourth] = segments(path);
+  const [first = "", second, third, fourth, fifth] = segments(path);
   const item = NAVIGATION.find((n) => n.path && n.path === `/${first}`);
   if (!item) return { activePage: null, wizard: null, detailId: null, section: null, sub: null };
   const route = { activePage: item.label, wizard: null, detailId: null, section: null, sub: null };
@@ -94,6 +95,8 @@ function readRoute(path) {
       // /businesses/<id>/<tab> (business/tabs.js); an unknown tab shows Overview (BIZ-30)
       route.detailId = second;
       route.detailTab = isDetailTab(third) ? third : DEFAULT_TAB;
+      // /businesses/<id>/locations/<locationId>[/close]: one location, or its close flow (business/LocationsTab.jsx)
+      if (third === "locations" && UUID_RE.test(fourth ?? "")) { route.detailSub = fourth; route.detailSubAction = fifth === "close" ? "close" : null; }
     }
     else if (UUID_RE.test(second) && third === "setup") route.wizard = { businessId: second, step: wizardStepFromPath(fourth) };
     else route.activePage = null;
@@ -121,7 +124,7 @@ export default function OwnerDashboard({ onSignOut }) {
   const me = access.me;
   const authorized = access.state === ACCESS.AUTHORIZED;
   const notice = maintenanceText(usePlatformInfo());
-  const { activePage, wizard, detailId, detailTab, section, sub, itemId } = readRoute(path);
+  const { activePage, wizard, detailId, detailTab, detailSub, detailSubAction, section, sub, itemId } = readRoute(path);
   // the old AI receptionists and Voice and numbers addresses open the AI and phone view that has them now (AP1)
   useEffect(() => { const to = legacyTarget(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
   const setActivePage = (label) => navigate(pathFor(label));
@@ -371,6 +374,7 @@ export default function OwnerDashboard({ onSignOut }) {
 
   return (
     <PhoneUi.Provider value={{ phone, toast: toaster.show, pending: pendingStore }}>
+    <AdminPopups.Provider value>
     <div className="owner-app" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
       {!phone && navOpen && <button type="button" className="zella-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpenAt(null)} />}
       {/* The column carries the sidebar's background and border down the whole page; only the nav inside is sticky. */}
@@ -559,6 +563,9 @@ export default function OwnerDashboard({ onSignOut }) {
               can={can}
               tab={detailTab}
               onTab={(slug) => navigate(slug === DEFAULT_TAB ? `/businesses/${detailId}` : `/businesses/${detailId}/${slug}`, { replace: true })}
+              locationId={detailTab === "locations" ? detailSub ?? null : null}
+              locationAction={detailSubAction ?? null}
+              onLocation={(id, action) => navigate(`/businesses/${detailId}/locations${id ? `/${id}${action ? `/${action}` : ""}` : ""}`)}
             />
           ) : activePage === "Overview" ? (
             <OwnerOverview
@@ -646,6 +653,7 @@ export default function OwnerDashboard({ onSignOut }) {
           onOpen={(id, tab) => navigate(tab ? `/businesses/${id}/${tab}` : `/businesses/${id}`)} onSetup={(id) => setWizard({ businessId: id })} />
       )}
     </div>
+    </AdminPopups.Provider>
     </PhoneUi.Provider>
   );
 }

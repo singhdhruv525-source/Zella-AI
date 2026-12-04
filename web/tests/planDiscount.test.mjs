@@ -38,6 +38,12 @@ test("business_plan_pricing: unavailable is null; a malformed answer is an error
   assert.throws(() => readPlanPricing({ available: true, plan_fee: "x" }), /didn't load/);
   assert.equal(readPlanPricing(pricing).discount.percent_bp, 1000);
   assert.equal(readPlanPricing({ ...pricing, plan: null, plan_fee: null, setup_fee: null, discount: null }).discount, null);
+  // a missing field is an error, never "None" or "No plan saved yet"; only an explicit null means none
+  assert.throws(() => readPlanPricing({ available: true }), /didn't load/);
+  for (const k of ["plan", "plan_fee", "setup_fee", "discount"]) {
+    const { [k]: _gone, ...rest } = pricing;
+    assert.throws(() => readPlanPricing(rest), /didn't load/, k);
+  }
 });
 
 test("the lines are the server's numbers: list, discount, fee after it, setup fee unchanged, who entered it", () => {
@@ -88,4 +94,14 @@ test("the plan step saves with plan_discount_save in basis points and reads busi
   assert.doesNotMatch(s, /discount_percent/);
   // one primary button: Review changes is secondary (the wizard footer's Save and continue is the primary)
   assert.doesNotMatch(s, /className="bp-primary"/);
+});
+
+test("the plan review: warning reasons wait while the plan saves, so the audit gets the text shown (review of PR 182)", () => {
+  const s = src("PlanStep.jsx");
+  const dialog = s.slice(s.indexOf("function ReviewDialog"), s.indexOf("</Popup>", s.indexOf("function ReviewDialog")));
+  const boxes = dialog.match(/<textarea [^>]*>/g) ?? [];
+  assert.equal(boxes.length, 1, "one reason box per warning");
+  for (const box of boxes) assert.match(box, /disabled=\{busy\}/, "the reason can't change after it was sent");
+  // busy comes back off after a failed save (finally), so the reasons are editable again for a retry
+  assert.match(dialog, /setBusy\(true\); try \{ await onConfirm\(\); \} finally \{ setBusy\(false\); \}/);
 });

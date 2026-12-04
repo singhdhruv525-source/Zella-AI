@@ -15,9 +15,9 @@ import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
 import AccessRequests from "../admin/AccessRequests";
 import { failureNote } from "../copy/secondPerson";
-import GuardDialog from "../admin/GuardDialog";
 import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { GuardConfirm } from "../ui/ConfirmPopup";
 
 
 // Admin Settings content. Every panel reads and writes through the
@@ -338,7 +338,7 @@ function RoleMatrix({ data, reload, canEdit }) {
         </div>
       )}
       {asking && (
-        <GuardDialog title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
+        <GuardConfirm title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
           onConfirm={async ({ reason }) => {
             // the form changed under it (a role approved meanwhile) or has nothing left to ask: nothing is sent and the
             // unsent changes are kept until the person resolves it (review 6182355085)
@@ -362,7 +362,7 @@ function RoleMatrix({ data, reload, canEdit }) {
             reload();
           }}>
           <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
     </Card>
   );

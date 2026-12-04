@@ -59,7 +59,7 @@ export function checklistProgress(items) {
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const WEEKDAY_OPTIONS = WEEKDAYS.map((d, i) => [i, d]);
 const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 >= 11 && n % 100 <= 13) ? 0 : (n % 10 < 4 ? n % 10 : 0)]}`;
-function clock(hhmm) {
+export function clock(hhmm) {
   const [h, m] = String(hhmm ?? "").split(":").map(Number);
   if (!Number.isFinite(h)) return "";
   return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;

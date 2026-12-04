@@ -4,11 +4,11 @@
 // masked; opening one asks for a reason and is audited; regulated industries are never sampled (the database).
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
-import GuardDialog from "../GuardDialog";
 import AiTesting from "../../AiTesting";
 import { VERDICTS, emergencyAck, emergencyCounts, gapBars, sampleTile } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
 import { NotBuilt, ReadState, Skel, St, Tile } from "./parts";
+import { GuardConfirm } from "../../ui/ConfirmPopup";
 
 const at = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not recorded");
 
@@ -120,24 +120,24 @@ function Samples({ r, ctx }) {
         ) : <p className="ap-muted" data-state="empty">No samples this week yet. They are drawn every Monday once the weekly job is on.</p>}
       </ReadState>
       {dialog?.kind === "open" && (
-        <GuardDialog icon="visibility" title={`Open the transcript for ${dialog.s.business_name}`} confirmLabel="Open" onClose={() => setDialog(null)}
+        <GuardConfirm tint="cust" icon="visibility" title={`Open the transcript for ${dialog.s.business_name}`}
+          what={[["masks", "Names and numbers stay masked"], ["receipt_long", "Your reason is recorded in the audit log under your name"]]} confirmLabel="Open" onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             const t = await callOwnerFunction("call_sample_open", { id: dialog.s.id, reason });
             setOpened((o) => ({ ...o, [dialog.s.id]: typeof t?.transcript === "string" ? t.transcript : "No transcript was recorded." }));
           }}>
-          <p>Names and numbers stay masked. Your reason is recorded in the audit log under your name.</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
       {dialog?.kind === "verdict" && (
-        <GuardDialog title={`Mark as ${dialog.label.toLowerCase()}`} reasonRequired={dialog.verdict === "wrong_fact" || dialog.verdict === "other"}
+        <GuardConfirm tint="cust" icon="rule" title={`Mark as ${dialog.label.toLowerCase()}`}
+          what={[dialog.verdict === "wrong_fact" ? ["notification_important", "A wrong fact alerts the owner and the partner"] : ["summarize", "The verdict is kept for the weekly summary"]]} reasonRequired={dialog.verdict === "wrong_fact" || dialog.verdict === "other"}
           reasonLabel="Note: what was wrong (names and numbers are masked)" confirmLabel="Save the verdict" onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             await callOwnerFunction("call_sample_verdict", { id: dialog.s.id, verdict: dialog.verdict, note: reason });
             ctx.say(dialog.verdict === "wrong_fact" ? "Saved. The owner and the partner are alerted to the wrong fact." : "Saved.");
             r.reload();
           }}>
-          <p>{dialog.verdict === "wrong_fact" ? "A wrong fact alerts the owner and the partner." : "The verdict is kept for the weekly summary."}</p>
-        </GuardDialog>
+        </GuardConfirm>
       )}
     </div>
   );

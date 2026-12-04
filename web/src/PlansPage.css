@@ -252,20 +252,16 @@
   .pd-page .pl-foot, .pd-page .owner-panel-heading { flex-wrap: wrap; }
 }
 
-/* Price list tab (admin/PriceList.jsx): plan chips, the business page's rail and one plan's facts, on the
-   patterns of admin/spaces/spaces.css. Read only. Tokens only. No card uses the selection tint unless it is chosen. */
+/* Price list tab (admin/PriceList.jsx): the top tabs shell (ui/TopTabs.jsx, owner decision MA6) with the plan in the header
+   band and the plan picker in its actions, then one plan's facts at the full width. Read only. Tokens only. No card uses
+   the selection tint unless it is chosen. */
 .pr-page { display: grid; gap: 12px; margin-top: 12px; min-width: 0; }
-.pr-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.pr-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
-.pr-head-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pr-page > .zt { --zt-gap: 0px; }
+.pr-head-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pr-chips { margin: 0; }
-.pr-bpage { margin-top: 4px; }
-/* the identity card on paper: plans have no identity color */
-.pr-id { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-subtle); }
-.pr-id h3 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; color: var(--text-primary); }
-.pr-id p { margin: 0; font-size: 13px; color: var(--text-muted); }
-.pr-id .pr-id-price { font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.pr-hint { color: var(--text-muted) !important; }
+.zt-band .pr-chips .pd-chip { min-height: 44px; }
+.pr-refresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.zt-band .pp-updated { color: inherit; }
 .pr-main { display: grid; gap: 10px; min-width: 0; padding: 16px 20px 20px; }
 @media (max-width: 700px) { .pr-main { padding: 14px; } }
 .pr-main > h2 { margin: 0; font-size: 20px; color: var(--text-primary); }

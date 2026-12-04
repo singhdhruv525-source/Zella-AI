@@ -191,19 +191,39 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
 
   // ---------------- B2-06 Verification ----------------
   const DOC = { id: "d1", business_id: "b1", business_name: "Alpha Plumbing", business_status: "owner_setup", kind: "business_registration", file_name: "registration.pdf", size_bytes: 20480, created_at: new Date().toISOString(), status: "pending_review" };
+  // the Verification desk asks documents_page first; this stub answers as a server without it, so the page shows the queue
+  // these checks drive (VerificationDesk falls back to VerificationQueue on { available: false })
+  const OLD_DESK = { documents_page: () => ({ json: { available: false } }) };
   { let reviewed = false;
-    const { ctx, p, log } = await open(b, { documents_queue: () => ({ json: { available: true, documents: reviewed ? [] : [DOC], totals: { pending_review: reviewed ? 0 : 1 } } }),
+    const { ctx, p, log } = await open(b, { ...OLD_DESK, documents_queue: () => ({ json: { available: true, documents: reviewed ? [] : [DOC], totals: { pending_review: reviewed ? 0 : 1 } } }),
       document_review: () => { reviewed = true; return { delay: 800, json: { ok: true } }; } });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')");
     await p.waitForSelector("[data-dialog=verify]");
-    await p.keyboard.press("Shift+Tab");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Confirm: mark verified", "B2-06 Verify Shift+Tab wraps to Confirm");
-    await p.keyboard.press("Tab");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Cancel", "B2-06 Verify Tab wraps to Cancel");
     const d = await txt(p, "[data-dialog=verify]");
     check(/Alpha Plumbing/.test(d) && /Business registration/.test(d) && /registration\.pdf/.test(d) && /Mark as verified/.test(d), "B2-06 Verify opens a confirmation with business, document, file and action");
     check(await p.evaluate(() => document.activeElement?.innerText) === "Cancel", "B2-06 focus starts on Cancel");
+    // the checklist the server requires: Confirm waits until all three checks are ticked
+    const confirmBtn = p.locator('[data-dialog=verify] button:has-text("Confirm: mark verified")');
+    check(await confirmBtn.isDisabled(), "B2-06 Confirm is disabled until the checks are done");
+    // the pop-up system (MA3): Close, the three checks, Cancel, then Confirm once it is enabled; Tab wraps round inside
+    const active = () => p.evaluate(() => { const e = document.activeElement; return e?.getAttribute("aria-label") || (e?.type === "checkbox" ? "checkbox" : e?.textContent); });
+    await p.keyboard.press("Tab");
+    check(await active() === "Close", "B2-06 Verify Tab skips the disabled Confirm and wraps to Close");
+    await p.keyboard.press("Tab");
+    check(await active() === "checkbox", "B2-06 Verify Tab reaches the first check");
+    await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Shift+Tab");
+    check(await active() === "Cancel", "B2-06 Verify Shift+Tab wraps back to Cancel");
+    const tickAll = async () => { for (const box of await p.locator("[data-dialog=verify] input[type=checkbox]").all()) await box.check(); };
+    await tickAll();
+    check(await confirmBtn.isEnabled(), "B2-06 Confirm is enabled once all three checks are ticked");
+    await p.focus('[data-dialog=verify] button:has-text("Cancel")');
+    await p.keyboard.press("Tab");
+    check(await active() === "Confirm: mark verified", "B2-06 Verify Tab reaches Confirm");
+    await p.keyboard.press("Tab");
+    check(await active() === "Close", "B2-06 Verify Tab wraps to the first control");
+    await p.keyboard.press("Shift+Tab");
+    check(await active() === "Confirm: mark verified", "B2-06 Verify Shift+Tab wraps back to Confirm");
     await p.click("[data-dialog=verify] >> text=Cancel");
     check(!(await p.isVisible("[data-dialog=verify]")) && !log.actions.includes("document_review"), "B2-06 Cancel makes no review request");
     await p.waitForTimeout(150);
@@ -213,6 +233,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(!(await p.isVisible("[data-dialog=verify]")) && !log.actions.includes("document_review"), "B2-06 Escape closes without a request");
     const before = log.n.documents_queue;
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')"); await p.waitForSelector("[data-dialog=verify]");
+    check(await confirmBtn.isDisabled(), "B2-06 a reopened Verify starts with the checks cleared");
+    await tickAll();
     await p.locator('[data-dialog=verify] button:has-text("Confirm")').evaluate((button) => {
       button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -223,26 +245,34 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(log.n.documents_queue > before && await p.isVisible("text=marked verified"), "B2-06 successful review refreshes the queue");
     check(await p.evaluate(() => document.activeElement?.tagName === "H1" && document.activeElement.textContent === "Verification"), "B2-06 successful Verify focuses persistent heading");
     await ctx.close(); }
-  { const { ctx, p } = await open(b, { documents_queue: () => ({ json: { available: true, documents: [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ status: 403, json: { error: "Your admin role doesn't allow this." } }) });
+  { const { ctx, p } = await open(b, { ...OLD_DESK, documents_queue: () => ({ json: { available: true, documents: [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ status: 403, json: { error: "Your admin role doesn't allow this." } }) });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')"); await p.click("[data-dialog=verify] >> button:has-text('Confirm')");
+    await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')"); await p.waitForSelector("[data-dialog=verify]");
+    for (const box of await p.locator("[data-dialog=verify] input[type=checkbox]").all()) await box.check();
+    await p.click("[data-dialog=verify] >> button:has-text('Confirm')");
     await p.waitForSelector("[data-dialog=verify] [role=alert]");
     check(/doesn't allow/.test(await txt(p, "[data-dialog=verify] [role=alert]")) && await p.isVisible("tr:has-text('registration.pdf') >> text=Waiting for review") && !(await p.isVisible("text=marked verified")), "B2-06 failure shows the error and the document isn't shown as verified");
     await ctx.close(); }
-  { const { ctx, p, log } = await open(b, { documents_queue: () => ({ json: { available: true, documents: log?.n?.document_review ? [] : [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ json: { ok: true } }) });
+  { const { ctx, p, log } = await open(b, { ...OLD_DESK, documents_queue: () => ({ json: { available: true, documents: log?.n?.document_review ? [] : [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ json: { ok: true } }) });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Reject')");
-    await p.fill(".owner-modal input", "Name doesn't match");
+    // the pop-up system (MA3): Close, the reason, Go back, Reject document; Tab wraps round inside
+    await p.fill(".zp-dialog input", "Name doesn't match");
+    await p.keyboard.press("Tab"); await p.keyboard.press("Tab");
+    check(await p.evaluate(() => document.activeElement?.textContent) === "Reject document", "B2-06 Reject Tab reaches submit");
+    await p.keyboard.press("Tab");
+    check(await p.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Close", "B2-06 Reject Tab wraps to the first control");
     await p.keyboard.press("Shift+Tab");
     check(await p.evaluate(() => document.activeElement?.textContent) === "Reject document", "B2-06 Reject Shift+Tab wraps to submit");
-    await p.keyboard.press("Tab");
-    check(await p.evaluate(() => document.activeElement?.tagName) === "INPUT", "B2-06 Reject Tab wraps to reason");
+    // a typed reason is unsaved input: Escape asks first, then leaving closes it and focus goes back
     await p.keyboard.press("Escape");
+    await p.waitForSelector('[role="alertdialog"]');
+    await p.click('[role="alertdialog"] button:has-text("Leave without saving")');
     await p.waitForFunction(() => document.activeElement?.textContent === "Reject");
     check(!log.n.document_review, "B2-06 Reject Escape restores focus without reviewing");
     await p.click("tr:has-text('registration.pdf') >> button:has-text('Reject')");
-    await p.fill(".owner-modal input", "Name doesn't match"); await p.click(".owner-modal >> button:has-text('Reject document')");
-    await p.waitForSelector(".owner-modal", { state: "detached" });
+    await p.fill(".zp-dialog input", "Name doesn't match"); await p.click(".zp-dialog >> button:has-text('Reject document')");
+    await p.waitForSelector(".zp-dialog", { state: "detached" });
     check(log.n.document_review === 1, "B2-06 rejection with a reason still works");
     await p.waitForSelector("text=Nothing waiting for review.");
     await p.waitForFunction(() => document.activeElement?.tagName === "H1");

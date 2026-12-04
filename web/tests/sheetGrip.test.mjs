@@ -26,5 +26,13 @@ test("each sheet dialog in the app has a drag strip as its first child", () => {
   }
   // 18: the Verification desk's reject dialog (admin/VerificationDesk.jsx, 1 Dec 2026)
   // 19: the guarded change dialog (admin/GuardDialog.jsx, owner decisions R1, R2 and D2, 2 Dec 2026)
-  assert.equal(found.length, 19, `sheet dialogs found: ${found.join(", ")}`);
+  // 2: since the pop-up system (owner decision MA3, 2 Dec 2026) every admin pop-up is a Popup (below); the two left
+  // here are the business CRM's own booking and spam incident panels, whose look was approved separately
+  assert.equal(found.length, 2, `sheet dialogs found: ${found.join(", ")}`);
+});
+
+test("every Popup carries its own drag strip as its first child, so a phone sheet never needs markup added", () => {
+  const popup = readFileSync(join(SRC, "ui/Popup.jsx"), "utf8");
+  assert.match(popup, /onPointerDown=\{down\}[^\n]*\n\s*<span className="zp-grip" aria-hidden="true"><i \/><\/span>/);
+  assert.match(readFileSync(join(SRC, "ui/popup.css"), "utf8"), /\.zp-grip \{ display: flex;[^}]*touch-action: none;/);
 });

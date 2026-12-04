@@ -32,11 +32,13 @@ export const bpInput = (bp) => (Number.isSafeInteger(bp) && bp > 0 ? bpText(bp).
 // business_plan_pricing, checked: null when this server hasn't got it, the answer, or an error (never "no discount")
 export function readPlanPricing(answer) {
   if (answer && answer.available === false) return null;
-  const obj = (v) => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v));
-  if (!answer || typeof answer !== "object" || !obj(answer.plan_fee) || !obj(answer.setup_fee) || !obj(answer.discount)) {
+  // every field must be in the answer: null is a real "none" (no plan saved, no discount), a missing one is an error
+  const obj = (v) => v === null || (typeof v === "object" && !Array.isArray(v));
+  const FIELDS = ["plan", "plan_fee", "setup_fee", "discount"];
+  if (!answer || typeof answer !== "object" || Array.isArray(answer) || !FIELDS.every((k) => k in answer && obj(answer[k]))) {
     throw new Error("The plan's pricing didn't load. Try again.");
   }
-  return { ...answer, plan: answer.plan ?? null, plan_fee: answer.plan_fee ?? null, setup_fee: answer.setup_fee ?? null, discount: answer.discount ?? null };
+  return answer;
 }
 
 const per = (interval) => (interval === "yearly" ? " a year" : " a month");

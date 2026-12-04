@@ -7,6 +7,10 @@
 //   const fake = startFakeStripe({ port: 54461 });   // fake.url is the base URL for stripeClient({ baseUrl })
 //   fake.completeCheckout(sessionId)  fake.renew(subId)  fake.finalizeAndPay(invoiceId)  fake.setCard(customer, "decline")
 //   await fake.deliver(webhookUrl, secret)              // posts every new event, in order, signed
+// Extra subscription items (paid extra locations and numbers): an update whose items are not the plan's item adds an
+// item ({price, quantity}) or changes one ({id, quantity} or {id, deleted}); with always_invoice the prorated invoice is
+// charged and, with pending_if_incomplete, the items change only once it is paid. The update's metadata is merged into
+// the subscription's, and each invoice carries it (parent.subscription_details.metadata), as at Stripe.
 import { signStripePayload } from "../../web/supabase/functions/_shared/stripe.ts";
 
 type Json = Record<string, any>;
@@ -58,6 +62,7 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
   const requests: FakeStripe["requests"] = [];
   const idem = new Map<string, { body: string; status: number; out: Json }>();
   const cards = new Map<string, Card>();
+  const pendingItems = new Map<string, () => void>();   // invoice id -> the item changes it applies once paid
   let clock = Math.floor(Date.now() / 1000);
   const livemode = opts.livemode ?? false;
 
@@ -102,13 +107,14 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
     if (inv.status === "draft") finalize(inv);
     if (inv.status !== "open") return inv;
     const sub = inv.parent?.subscription_details?.subscription ? get(inv.parent.subscription_details.subscription) : null;
+    const paid = () => { inv.status_transitions = { ...(inv.status_transitions ?? {}), paid_at: clock }; pendingItems.get(inv.id)?.(); pendingItems.delete(inv.id); if (sub) sub.pending_update = null; };
     if (inv.amount_due === 0) {
-      inv.status = "paid"; emit("invoice.paid", inv); return inv;
+      inv.status = "paid"; paid(); emit("invoice.paid", inv); return inv;
     }
     const pi = charge(inv.customer, inv.amount_due, { invoice: inv.id }, inv.id);
     inv.payments.data.push({ object: "invoice_payment", status: pi.status === "succeeded" ? "paid" : "open", payment: { type: "payment_intent", payment_intent: pi.id } });
     if (pi.status === "succeeded") {
-      inv.status = "paid"; inv.amount_paid = inv.amount_due;
+      inv.status = "paid"; inv.amount_paid = inv.amount_due; paid();
       if (sub && ["past_due", "incomplete"].includes(sub.status)) { sub.status = "active"; emit("customer.subscription.updated", sub); }
       emit("invoice.paid", inv); emit("payment_intent.succeeded", pi);
     } else {
@@ -136,6 +142,40 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
 
   const priceLine = (price: Json, qty: number, period: { start: number; end: number }) =>
     ({ id: id("il"), object: "line_item", amount: price.unit_amount * qty, metadata: {}, period, pricing: { type: "price_details", price_details: { price: price.id } } });
+
+  // ---- extra subscription items ----
+  type Change = { itemId: string; existing: Json | null; price: Json; from: number; to: number };
+  function extraChanges(sub: Json, items: Json[]): Change[] | null {
+    const out: Change[] = [];
+    for (const it of items) {
+      if (it.id) {
+        const cur = sub.items.data.find((x: Json) => x.id === it.id);
+        if (!cur) return null;
+        out.push({ itemId: cur.id, existing: cur, price: get(cur.price.id)!, from: Number(cur.quantity ?? 1), to: it.deleted === "true" ? 0 : Number(it.quantity ?? cur.quantity ?? 1) });
+      } else {
+        const p = it.price ? get(it.price) : undefined;
+        if (!p || p.object !== "price") return null;
+        out.push({ itemId: id("si"), existing: null, price: p, from: 0, to: Number(it.quantity ?? 1) });
+      }
+    }
+    return out;
+  }
+  const isExtraUpdate = (sub: Json, items: Json[] | undefined) => !!items?.length && items.some((it) => it.id !== sub.items.data[0].id);
+  const prorated = (sub: Json, c: Change, t: number) => {
+    const plan = sub.items.data[0];
+    return Math.round(c.price.unit_amount * (c.to - c.from) * (plan.current_period_end - t) / (plan.current_period_end - plan.current_period_start));
+  };
+  function applyChanges(sub: Json, changes: Change[]) {
+    const plan = sub.items.data[0];
+    for (const c of changes) {
+      if (c.existing) {
+        if (c.to === 0) sub.items.data = sub.items.data.filter((x: Json) => x.id !== c.itemId);
+        else c.existing.quantity = c.to;
+      } else if (!sub.items.data.some((x: Json) => x.id === c.itemId)) {
+        sub.items.data.push({ id: c.itemId, price: clone(c.price), quantity: c.to, current_period_start: plan.current_period_start, current_period_end: plan.current_period_end });
+      }
+    }
+  }
 
   // ---- API ----
   function api(method: string, path: string, b: Json): { status: number; out: Json } {
@@ -174,6 +214,28 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
       if (method === "POST") {
         if (b.cancel_at_period_end !== undefined) sub.cancel_at_period_end = b.cancel_at_period_end === "true";
         if (b.collection_method) sub.collection_method = b.collection_method;
+        if (b.metadata) sub.metadata = { ...(sub.metadata ?? {}), ...b.metadata };
+        if (isExtraUpdate(sub, b.items)) {
+          const changes = extraChanges(sub, b.items);
+          if (!changes) return err(400, "invalid_request_error", "No such price or subscription item", "resource_missing");
+          const t = Number(b.proration_date ?? clock);
+          const plan = sub.items.data[0];
+          const lines = changes.map((c) => ({ c, amount: prorated(sub, c, t) })).filter((x) => x.amount > 0)
+            .map((x) => ({ id: id("il"), object: "line_item", amount: x.amount, quantity: x.c.to - x.c.from, metadata: {}, period: { start: t, end: plan.current_period_end },
+              pricing: { type: "price_details", price_details: { price: x.c.price.id } }, parent: { type: "subscription_item_details", subscription_item_details: { subscription_item: x.c.itemId } } }));
+          if (b.proration_behavior === "always_invoice" && lines.length) {
+            const inv = newInvoice(sub.customer, sub, "subscription_update", lines, { start: t, end: plan.current_period_end });
+            sub.latest_invoice = inv.id;
+            pendingItems.set(inv.id, () => applyChanges(sub, changes));
+            pay(inv);
+            if (inv.status !== "paid") {
+              if (b.payment_behavior === "pending_if_incomplete") sub.pending_update = { subscription_items: b.items, expires_at: clock + 82800 };
+              else { pendingItems.get(inv.id)?.(); pendingItems.delete(inv.id); }
+            }
+          } else applyChanges(sub, changes);
+          emit("customer.subscription.updated", sub);
+          return ok(sub);
+        }
         const newPrice = b.items?.[0]?.price;
         if (newPrice) {
           const np = need(newPrice, "price"), item = sub.items.data[0], op = get(item.price.id)!;
@@ -209,6 +271,13 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
       if (method === "POST" && r1 === "create_preview") {
         const sub = need(b.subscription, "subscription");
         if (!sub) return err(400, "invalid_request_error", "No such subscription", "resource_missing");
+        if (isExtraUpdate(sub, b.subscription_details?.items)) {
+          const changes = extraChanges(sub, b.subscription_details.items);
+          if (!changes) return err(400, "invalid_request_error", "No such price or subscription item", "resource_missing");
+          const t = Number(b.subscription_details?.proration_date ?? clock);
+          const total = Math.max(changes.reduce((s, c) => s + prorated(sub, c, t), 0), 0);
+          return ok({ id: `upcoming_${seq++}`, object: "invoice", total, amount_due: total, currency: "usd", livemode, lines: { data: [], has_more: false } });
+        }
         const item = sub.items.data[0], op = get(item.price.id)!, np = need(b.subscription_details?.items?.[0]?.price, "price");
         if (!np) return err(400, "invalid_request_error", "No such price", "resource_missing");
         const t = Number(b.subscription_details?.proration_date ?? clock);
