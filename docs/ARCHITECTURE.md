@@ -873,7 +873,8 @@ It checks, in order:
    whose planned time moves only earlier (below). When no allowed time exists at all, the item is
    skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`). Calls keep 08:00–21:00 in the called person's
    zone (the customer's, else the business's). One database function decides every case, `zella_contact_window`
-   (§9.6):
+   (§9.6). Where a business is in message only (§18.5a), that check comes before the window and nothing automated
+   goes out at any hour; the order of every check is in §18.5a, "Message only and contact hours together":
 
    | Contact | Allowed window | Outside the window |
    |---|---|---|
@@ -2518,6 +2519,22 @@ access request list (`access_requests_list`) and deciding a live switch (`live_s
 `zella_platform_is_approver`), exactly as their database functions admit. The server key can still write a listed switch
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
+
+**Message only and contact hours together** (messaging safety order, owner approval 4 Dec 2026; `COM-1`, `COM-3`,
+`ARC-8`, `NN-3`, `NN-8`): `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` (§9.3 item 7) both change
+`zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. Live switches is applied first and
+contact window on top; contact window refuses on production's version of the three ("apply
+`sql/zella_live_switches.sql` first") and its rollback puts live switches' version back exactly. With both applied the
+checks run in this order, so every rule of both holds at once:
+
+| Function | Order of checks |
+|---|---|
+| `zella_prepare_sms` | business unknown or suspended; **message only** (`message_only`); plan gate; customer; **consent and opt-out** (`no_consent`); phone; marketing switch; **contact hours** for marketing (`outside_contact_hours` with `retry_at`, the text moved by `zella_skip_followup_task`, or `no_allowed_time`); template. Allowed with `live` false while `sms_live` is off: the worker records a **dry run**. |
+| `zella_claim_callbacks` | business inactive; **do not contact or call opt-out** (cancelled, `do_not_contact`); **message only** (`needs_review`, `message_only`: a person calls back); **contact hours** (moved to the next calling window, or `needs_review` `no_allowed_time`); then handed over |
+| `zella_claim_followup_calls` | business inactive; **message only** (skipped, `message_only`); **consent and do not contact** (moved to a text or email the customer allows, else skipped `do_not_contact`); **contact hours** (moved, or skipped `no_allowed_time`); then handed over |
+
+Message only and an opt-out each stop the contact on their own; whichever is checked first only names the reason.
+Tests: `tests/messaging_safety_order/run.sh`.
 
 ### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
 

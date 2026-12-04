@@ -60,6 +60,35 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 6. Check the audit log for admin invitations or role changes made between step 1 and step 4. Send each such invitation
    again from Users and access, and check the admin appears with the intended role.
 
+## Messaging safety order (owner approval, 4 Dec 2026)
+
+`sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
+`COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. They stack in one
+order, each step with its own approval (`NN-4`, `DEC-1`):
+
+1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
+2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
+   applied yet.
+3. `sql/zella_contact_window.sql`. Before step 1 it refuses (`VERSION_MISMATCH`, "apply sql/zella_live_switches.sql
+   first") and changes nothing.
+4. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
+   and the rest of the date and time zone list.
+
+Why live switches first: three other chains already stack on it unchanged (`sql/zella_platform_approvers.sql`, the AI
+and phone files, the locations files), while only contact window's own tests and the date and time zone tests apply
+contact window. Putting contact window on top changes one migration and its rollback; the other order would change
+live switches, its rollback and every chain built on it. With both applied, message only and an opt-out or do not
+contact still stop a contact on their own, and the window still moves work, never drops it
+(`docs/ARCHITECTURE.md` §18.5a, "Message only and contact hours together").
+
+Rollback, newest first: `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three
+functions back exactly (md5 checked, refuses on drift), then `sql/rollback/zella_live_switches_rollback.sql`, which
+refuses (`ROLLBACK_DRIFT`) while contact window is still applied. Tests: `tests/messaging_safety_order/run.sh`.
+
+Open question for the owner: `sql/zella_texting_sender.sql` (Texting sender, below) also changes `zella_prepare_sms`
+from production's version, so it refuses once `sql/zella_live_switches.sql` is applied, with or without contact window.
+It needs the same stacking before it can be applied after these two.
+
 ## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
 
 Each step needs its own approval; none turns a switch or a timed job on. After `zella_platform_approvers.sql`:
