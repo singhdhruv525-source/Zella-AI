@@ -82,8 +82,12 @@ the previous web build first.
 
 ## Rollback
 
-In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
-`sql/rollback/` (newest first). The identity rollback refuses while an owner has changed an industry's colors
+Keep `zella_platform_approvers.sql` and its compatible edge function in place. Its rollback refuses because
+restoring the legacy functions would bypass owner and partner approval. Fix issues with a new migration
+that preserves the approval rules and recorded decisions.
+
+For other changes, redeploy the previous compatible web and edge builds, then run the applicable migration files
+in `sql/rollback/` (newest first). The identity rollback refuses while an owner has changed an industry's colors
 (`ROLLBACK_WOULD_LOSE_EDITS`).
 
 ## Texting sender (owner decisions D1 and D8, separate from the steps above)

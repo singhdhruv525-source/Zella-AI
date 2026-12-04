@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # sql/zella_platform_approvers.sql on an ISOLATED copy of production's schema (tests/lib/build_live.sh) with
 # sql/zella_admin_access_safety.sql and sql/zella_live_switches.sql, never production (QA-1). Made up people, businesses
-# and settings only (SEC-4); no switch outside this copy is touched (NN-3). Checks: before, an admin with can_approve
-# approves alone (the gap); applies, again, rolls back exactly, again, applies again; the owner alone names the
+# and settings only (SEC-4); no switch outside this copy is touched (NN-3). Checks: applies twice; the rollback
+# refuses before changing anything, even with no pending work; the owner alone names the
 # partner (reason, audited, not themselves, not an owner, not someone inactive); can_approve no longer approves and
 # can't be set; switching off: only the owner or the partner; other admins ask to stop (an urgent alert, one open ask,
 # closed by switching off or dismissed by an approver); switching on: the owner and the partner both, half approved
 # until both, nobody approves their own request or twice, a former partner's yes no longer counts, nothing without a
 # partner; a yes counts only for the role held when it was given and still held (asker, promotion, named again), a
-# partner made an owner is an owner only; a decision waits for a partner change, an ask to stop for a switch off and
-# for the rollback; business full service the same; access requests follow the same rule; grants; rollback refuses while a
-# request waits or an ask is open, refuses drift, then restores the six functions exactly.
+# partner made an owner is an owner only; a decision waits for a partner change and an ask to stop waits for a switch off;
+# business full service follows the same rule; access requests follow the same rule; grants and version drift.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -52,25 +51,28 @@ ask() { srv "select public.zella_live_switch_ask_stop('$1', '$2', ${3:-null}, ${
 pset() { srv "select public.zella_platform_partner_set('$1', ${2:-null}, ${3:-null})${4:-}"; }
 val() { q "select value from public.platform_settings where key = '$1'"; }
 
-# the gap
-[ "$(srv "select public.zella_actor_is_approver('${U}7')")" = "t" ] && ok "before: an admin marked can_approve is an approver (R1, the gap)" || bad "before: legacy approver"
-R0=$(req "${U}3" email_live null "'Gap check'")
-[ "$(dec "${U}7" "$R0" true "'ON'" null "->> 'status'")" = "applied" ] && [ "$(val email_live)" = "true" ] && ok "before: one approving admin switches email on alone (the gap)" || bad "before: one approval"
-q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+# The fixture retains a real legacy approval flag when the new policy is installed.
+[ "$(srv "select public.zella_actor_is_approver('${U}7')")" = "t" ] && ok "before: can_approve granted approval under R1" || bad "before: legacy approver"
 
 SIX="'zella_actor_is_approver','zella_admin_access_set','zella_live_switch_off','zella_live_switch_request_on','zella_live_switch_decide','zella_live_switches'"
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname)) from pg_proc p where proname in ($SIX)"; }
 state() { q "select (select count(*) from pg_proc where proname in ('zella_platform_approver_kind','zella_platform_is_approver','zella_platform_partner_set',
   'zella_platform_approvers','zella_live_switch_ask_stop','zella_live_switch_stop_dismiss','zella_platform_vote_counts','zella_platform_partner_named')) || '/' || (to_regclass('public.platform_partner') is not null) || '/' ||
   (select count(*) from pg_proc where prosrc like '%zella_platform_%' and proname in ($SIX))"; }
-orig=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/true/6" ] && ok "applies (eight new functions; the six replaced ones follow the one rule)" \
   || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/true/6" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(val sms_live)/$(val email_live)" = "true/false" ] && ok "applying changes no switch" || bad "apply changed a switch"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true/0" ] && [ "$(fp)" = "$orig" ] && ok "rollback restores the six functions exactly and keeps the tables" || bad "rollback: $(state)"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$orig" ] && ok "rollback runs twice" || bad "second rollback"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/true/6" ] && ok "applies again after the rollback" || bad "re-apply"
+rb_refuses() {
+  local out
+  if out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" 2>&1); then
+    return 1
+  fi
+  [[ "$out" == *ROLLBACK_BLOCKED* ]]
+}
+installed=$(fp)
+rb_refuses && rb_refuses && [ "$(state)" = "8/true/6" ] && [ "$(fp)" = "$installed" ] \
+  && ok "rollback refuses repeatedly with no pending work and leaves the current approval functions installed" || bad "rollback on clean state"
 [ "$(q "select count(*) from public.platform_partner")" = "0" ] && ok "no partner is seeded: nobody is the partner until the owner names one" || bad "seeded partner"
 
 # the one rule
@@ -190,6 +192,9 @@ S3=$(ask "${U}4" full_service "'$A'" "'Owner reports wrong bookings'" "->> 'id'"
 [ "$(ask "${U}4" full_service "'$A'" "'Again'")" = "ALREADY_OFF" ] && ok "asking again for a business in message only is refused" || bad "mo ask again"
 R7=$(req "${U}3" full_service "'$A'" "'Bookings fixed'")
 [ "$(dec "${U}2" "$R7" true "'ON'" null "->> 'status'")" = "waiting" ] && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] && ok "back to full service: one yes is not enough" || bad "full half"
+rb_refuses && [ "$(q "select status from public.live_switch_requests where id = '$R7'")" = "requested" ] \
+  && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] \
+  && ok "rollback leaves a half approved business request and its restriction in place" || bad "rollback with half approval"
 [ "$(dec "${U}1" "$R7" true "'ON'" null "->> 'status'")" = "applied" ] && [ "$(srv "select public.zella_message_only('$A')")" = "f" ] && ok "both yeses: full service again" || bad "full both"
 
 # a yes counts only for the role its giver held when giving it and still holds (AA2, AA13)
@@ -318,54 +323,9 @@ for t in platform_partner live_switch_approvals live_switch_stop_asks; do
   [ "$v" = "truefalsefalse" ] && ok "$t: row security on, nobody signed in reads it, the server key can't write it" || bad "table $t: $v"
 done
 
-# rollback guards
-R8=$(req "${U}3" email_live null "'Waiting'")
-[ "$R8" = "ALREADY_ON" ] && off "${U}1" email_live null "'OFF'" "'For rollback test'" > /dev/null && R8=$(req "${U}3" email_live null "'Waiting'")
-[ "$(q "select status from public.live_switch_requests where id = '$R8'")" = "requested" ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: a request to switch on is waiting')" = "1" ] \
-  && [ "$(state)" = "8/true/6" ] && ok "rollback refuses while a request to switch on waits" || bad "rollback with a waiting request"
-srv "select public.zella_live_switch_cancel('${U}3', '$R8')" > /dev/null
-q "update public.platform_settings set value = 'true' where key = 'email_live'" > /dev/null
-S4=$(ask "${U}4" email_live null "'Open ask'" "->> 'id'")
-[ "$(q "select status from public.live_switch_stop_asks where id = '$S4'")" = "open" ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: an ask to switch off is open')" = "1" ] \
-  && [ "$(state)" = "8/true/6" ] && ok "rollback refuses while an ask to stop is open" || bad "rollback with an open ask"
-srv "select public.zella_live_switch_stop_dismiss('${U}1', '$S4', 'Fine')" > /dev/null
+# migration version guard
 q "create or replace function public.zella_live_switch_stop_dismiss(p_actor uuid, p_id uuid, p_reason text) returns text language sql as \$\$ select 'changed' \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
-[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(state)" = "8/true/6" ] && ok "rollback refuses a changed function and changes nothing" || bad "rollback drift"
 q "drop function public.zella_live_switch_stop_dismiss(uuid, uuid, text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after drift"
-# the rollback takes the asks lock before the requests lock (the order a switch off takes them): while a switch off
-# holds the asks lock, the rollback waits holding nothing on the requests (review 6182355085)
-TMPD=$(mktemp -d)
-( PGAPPNAME=zoh1 "${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
-UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zoh1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
-( PGAPPNAME=zrb2 "${P[@]}" -f "$RB" > "$TMPD/rb" 2>&1 ) &
-RW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrb2' and wait_event_type = 'Lock'")" = 1 ] && { RW=yes; break; }; sleep 0.1; done
-HELD=$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = 'zrb2' and l.granted and l.relation = 'public.live_switch_requests'::regclass")
-wait
-[ "$UP/$RW/$HELD" = "yes/yes/0" ] && ! grep -q ERROR "$TMPD/rb" && [ "$(state)" = "0/true/0" ] \
-  && ok "the rollback waits for a switch off's asks lock before taking the requests lock (no deadlock), then runs" || bad "rollback lock order: $UP/$RW/held $HELD $(grep -m1 ERROR "$TMPD/rb")"
-rm -rf "$TMPD"; "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after the lock order check"
-# an ask to stop sent while the rollback runs never stays behind, hidden, once the rollback is done; the ask is seen
-# waiting on the rollback's lock (not just run after it), and both sessions' results are checked
-TMPD=$(mktemp -d)
-( PGAPPNAME=zrbh "${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode; select pg_sleep(2)" -f "$RB" > "$TMPD/rb" 2>&1; echo "exit $?" >> "$TMPD/rb" ) &
-UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrbh' and query like '%pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
-( PGAPPNAME=zask "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_live_switch_ask_stop('${U}4', 'email_live', null, 'Asked during the rollback')" > "$TMPD/ask" 2>&1 ) &
-AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zask' and wait_event_type = 'Lock'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
-wait
-v=$(grep -m1 -oE 'NOT_INSTALLED|ERROR.*' "$TMPD/ask")
-[ "$UP/$AW" = yes/yes ] && grep -q "exit 0" "$TMPD/rb" && ! grep -q ERROR "$TMPD/rb" && [ "$(state)" = "0/true/0" ] && [ -n "$v" ] \
-  && [ "$(q "select count(*) from public.live_switch_stop_asks where status = 'open'")" = "0" ] \
-  && ok "an ask to stop that waits for the rollback is refused, not kept hidden ($v)" || bad "ask during rollback: $UP/$AW $v $(state) $(grep -m1 ERROR "$TMPD/rb")"
-rm -rf "$TMPD"
-q "update public.live_switch_stop_asks set status = 'dismissed', closed_at = now() where status = 'open'" > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after the rollback race"
-n=$(q "select (select count(*) from public.live_switch_approvals) || '/' || (select count(*) from public.live_switch_stop_asks) || '/' || (select count(*) from public.platform_partner)")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true/0" ] && [ "$(fp)" = "$orig" ] \
-  && [ "$(q "select (select count(*) from public.live_switch_approvals) || '/' || (select count(*) from public.live_switch_stop_asks) || '/' || (select count(*) from public.platform_partner)")" = "$n" ] \
-  && ok "rollback restores the six functions exactly and keeps every row ($n)" || bad "final rollback: $(state)"
-[ "$(val sms_live)" = "true" ] && ok "rolling back changes no switch" || bad "rollback changed a switch"
-[ "$(q "select count(*) from pg_trigger where tgname = 'zella_platform_partner_guard'")/$(q "select to_regprocedure('public.zella_platform_partner_guard()') is null")" = "0/t" ] \
-  && ok "rollback removes the partner guard" || bad "rollback partner guard"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

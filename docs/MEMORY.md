@@ -660,6 +660,7 @@ most often needed:
   both, switching off is either of them, other admins ask to stop. A yes counts only for the role its giver held when
   giving it and still holds, and a partner later made an owner counts as an owner only. Built in
   `sql/zella_platform_approvers.sql` (built, not applied; `tests/platform_approvers/run.sh`); architecture §18.5a.
+  Its rollback refuses because the archived functions would restore legacy approval authority; fix forward.
 - **Money rules for paid extra locations and numbers (owner, 3 Dec 2026, decisions R1 to R8 on the review of PR #185):**
   R1 one key per payment attempt ("<line>:<n>"), sent as the subscription metadata `zella_extra_attempt` and matched on
   Stripe's invoice; a refresh starts a new key; only an invoice with the line's current key is granted, never matched by
