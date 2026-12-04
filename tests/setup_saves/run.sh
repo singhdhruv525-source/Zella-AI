@@ -392,7 +392,7 @@ AUD=$(q "select string_agg(action, ',' order by action) from public.audit_logs w
   and (old_data is null or old_data = '{}'::jsonb or new_data is null or new_data = '{}'::jsonb)")
 [ -z "$AUD" ] && ok "every save with a before records before and after values" || bad "audit without before or after: $AUD"
 LEAK=$(q "select string_agg(action, ',') from public.audit_logs where business_id = '$BA' and action in ($(for s in $STEPS; do printf "'%s'," "${ACT[$s]}"; done | sed 's/,$//'))
-  and regexp_replace(coalesce(old_data::text, '') || coalesce(new_data::text, ''), '[0-9a-f]{32}', '', 'g') ~ '[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[a-z]{2,}|[0-9]{7,}'")   # a config hash (md5) is not a number
+  and (coalesce((old_data - 'config_hash')::text, '') || coalesce((new_data - 'config_hash')::text, '')) ~ '[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[a-z]{2,}|[0-9]{7,}'")   # config_hash (an md5, checked below) is left out by name, so its digits never read as a number and nothing else is blanked
 [ -z "$LEAK" ] && ok "no audit row of a save holds a full email or phone number" || bad "audit leaks: $LEAK"
 [ "$(q "select bool_and(old_data ->> 'config_hash' ~ '^[0-9a-f]{32}$' and new_data ->> 'config_hash' ~ '^[0-9a-f]{32}$') from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'")" = t ] \
   && [ "$(q "select bool_or(old_data ->> 'config_hash' <> new_data ->> 'config_hash') from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'")" = t ] \
