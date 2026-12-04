@@ -1345,6 +1345,11 @@ Waiting on the owner:
 
 ## 6. Lessons learnt (don't repeat these)
 
+- **"No record" must never mean "allowed" (4 Dec 2026, PR #218):** `zella_accept_my_invitations` activated an invited
+  owner seat when no owner invitation was bound to the person, meant for older seats. Moving an invitation to a new
+  email left the old person's seat with nothing bound to it, and that branch made them an owner. Access comes only from
+  a current record that grants it (`SEC-9` fail closed); a missing one refuses.
+
 - **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
   a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to
   apply until its guards are rebuilt from the merged version; run every suite in the chain after a merge of a base branch.
