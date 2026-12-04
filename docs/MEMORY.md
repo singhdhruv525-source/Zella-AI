@@ -213,6 +213,29 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
+  owner or the owner's partner. Only they approve live switches, number orders, discounts above 10% and anything that
+  costs money, and a number move between businesses; turning a switch on needs both of them (also when another admin
+  asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
+- **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
+  business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
+  has its own dedicated Zella Voice number (`COM-11`).
+- **Contact hours clock (owner, 2 Dec 2026: "The automation will act according to that specific business time
+  zone", decisions AA20, AA21, AA25, AA26):** every message window is on the business's (or location's) clock; when
+  the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there. Replies and messages caused by
+  the customer's own action go at once, at any hour (AA25). Work with no allowed time is skipped as `no_allowed_time`
+  with one staff task (AA26). `COM-3`, `DB-10`, Architecture D-03 and §23.1e.
+- **Late bookings (owner, 2 Dec 2026, decision AA22):** a planned reminder time moves only earlier into 07:00 to
+  21:00; one with no allowed time before the visit is skipped with the reason `no_time_before_visit` and the
+  confirmation stands (`COM-3`, `COM-15`, Architecture §23.1e).
+- **Late reminders (owner, 3 Dec 2026):** a reminder prepared late (the worker ran after its due time) and outside
+  07:00 to 21:00 waits for the next allowed time, as long as that time is still before the visit; otherwise it is
+  skipped with `no_time_before_visit` (AA22). Planned times still move only earlier (`COM-3`, `COM-15`, Architecture
+  §9.3).
+- **Waitlist offers at night (owner, 3 Dec 2026):** the night rule wins. An offer for a slot within 24 h goes at once
+  only between 07:00 and 21:00 in the customer's time zone (the business's when the customer's isn't known);
+  otherwise it goes at 07:00 there (`COM-3`, Architecture §9.3).
+
 - **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
   a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
   refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the

@@ -534,11 +534,16 @@ These must never happen:
 | Staff transfer settings | business |
 | Knowledge answers | business |
 | Automation rules | business |
+| Location hours, holidays, number, transfer destinations, services offered, location knowledge | location (REQ-LOC-02) |
 
 ```mermaid
 flowchart LR
-  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> ACT[Active business configuration]
+  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> L[Location changes] --> R[Record changes] --> ACT[Active configuration]
 ```
+
+A location uses the business's setting unless that setting is changed for the location; a change at one location
+never changes another location (owner, 2 Dec 2026, `ARC-6`). The number is the exception: it is never inherited,
+every location has its own dedicated Zella Voice number (`COM-11`, D-07, REQ-LC-10).
 
 A business customizes permitted defaults without ever changing another business's settings or the shared template.
 
@@ -827,16 +832,21 @@ It checks, in order:
      - one after-visit check-in per visit.
    - Replies to the customer are never capped.
 6. Stop conditions of the sequence (reply received, resolved, booked, closed).
-7. **Contact hours (REQ-MSG-07)**, in the **recipient's local time zone when known** (from their address, area code or a
-   stated preference), otherwise the business's time zone:
+7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner, 2 Dec 2026,
+   decisions AA20 and AA21, D-03, `COM-3`), with a night check on top: when the recipient's own time zone is known (the
+   zone stored on their customer record; an area code is only an estimate and is not used), nothing reaches them before
+   07:00 or after 21:00 there. Replies and messages caused by the customer's own action skip the night check (AA25).
+   Outside its window an item moves to the next allowed time and is never dropped, except an appointment reminder,
+   whose planned time moves only earlier (below). When no allowed time exists at all, the item is
+   skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`):
 
    | Contact | Allowed window | Outside the window |
    |---|---|---|
    | Calls (callbacks, lead calls) | the business's opening hours; businesses open 24/7 use 08:00–21:00 unless they set a narrower permitted window | wait for the next opening |
-   | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time | — |
+   | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
    | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
-   | Appointment reminders | 07:00–21:00 | moved **earlier** (for example to 20:00 the evening before), never past the appointment |
-   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers: immediately if the freed slot is within 24 h, otherwise 09:00–19:00) | next window |
+   | Appointment reminders | 07:00–21:00 | when planned, moved only **earlier** to an allowed time after now and before the visit (for example to 20:00 the evening before); when prepared late (the worker ran after its due time), it waits for the next allowed time before the visit (owner, 3 Dec 2026); when no such time remains before the visit, skipped with the reason `no_time_before_visit` (AA22) |
+   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers for a slot within 24 h: immediately when it is 07:00 to 21:00 in the customer's time zone, or the business's when the customer's isn't known, otherwise at 07:00 there (owner, 3 Dec 2026); for a later slot 09:00–19:00) | next window |
    | Marketing (reactivation, promotions, cross-sell) | 09:00–19:00 | next window |
 
    The calling window must also satisfy US calling-time rules (federal and state) for the called person's local time;
@@ -1110,7 +1120,7 @@ Sources:
 | Handler | AI / staff / AI then staff | **AI** (if the lead asks for a person: transfer to the owner or the people the business chooses, REQ-VOX-06) |
 | Eligible sources | Google Ads forms, website forms, Meta lead forms, manually added leads, approved CRM/API integrations | all of them, but a source never authorises a call by itself: every lead passes consent, eligibility, duplicate and opt-out checks first |
 | Caller number | one of the business's outbound numbers | required to enable |
-| Calling hours and days | the business's opening hours (24/7 businesses: 08:00–21:00 unless configured narrower), checked in the **lead's local time zone when known**, else the business's | business hours (REQ-MSG-07) |
+| Calling hours and days | the business's opening hours (24/7 businesses: 08:00–21:00 unless configured narrower), on the business's (or location's) clock, with the night check in the **lead's local time zone when known** (D-03, `COM-3`) | business hours (REQ-MSG-07) |
 | First-call delay | time after the lead arrives | **about 1 minute**; if closed, queued for the next opening |
 | Max attempts, spacing | numbers | **set by the business's plan** within the platform ceiling (REQ-BIL-08); until plans exist **2 attempts per follow-up sequence**, about **2–3 hours** apart |
 | Voicemail behaviour | none / leave approved message | **leave a short, professional voicemail** where consent and calling rules permit; never sensitive information |
@@ -1263,7 +1273,7 @@ Every attempt stores:
 | Reminder(s) | before start | service | same | REQ-MSG-30 schedule; 07:00–21:00, moved earlier | moved, cancelled, checked in | inbox |
 | Reschedule / cancellation confirmation | changed | service | same | immediately | — | inbox |
 | Check-in reminder / link (**later phase**) | before start | service | SMS | with self check-in | checked in | — |
-| Waitlist offer | slot freed | service | SMS (+ email if chosen) | immediately | expired, slot gone | link |
+| Waitlist offer | slot freed | service | SMS (+ email if chosen) | immediately, inside 07:00–21:00 in the customer's zone (the business's if unknown), else at 07:00 | expired, slot gone | link |
 | No-show follow-up | no-show | service | per policy | per policy | rebooked | inbox |
 | Post-visit / feedback | completed | service | per industry | per industry | — | inbox |
 | Review request | completed + link | [D-16] | per policy | per policy | — | — |
@@ -1288,8 +1298,9 @@ Every attempt stores:
 
 Rules for reminders:
 - Reminders are sent only between **07:00 and 21:00** in the customer's local time (business time if unknown). A
-  reminder that would fall outside that window moves **earlier**, never later. If no earlier time remains after the
-  booking was made, that reminder is dropped and the confirmation stands.
+  reminder planned outside that window moves **earlier**. A reminder prepared late waits for the next allowed time
+  before the visit (owner, 3 Dec 2026). If no such time remains, that reminder is skipped with the reason
+  `no_time_before_visit` (AA22) and the confirmation stands.
 - Rescheduling cancels pending reminders and recalculates from the new time.
 - Cancelling cancels them.
 - Never a duplicate: one dedupe key per appointment, version and offset.
@@ -2122,7 +2133,7 @@ Knowledge, Automations, Reports, Team, Settings.
 |---|---|---|
 | D-01 | Lead calls are made by the **AI**. If the person asks for a human, the call is transferred to the owner or the people each business chooses. | §13.3, REQ-VOX-06 |
 | D-02 | Lead calls: first call about **1 minute** after an eligible lead arrives (or the next opening). Attempts per sequence **come from the plan** (2 until plans exist), about **2–3 h** apart. **One contextual message** after each unsuccessful attempt. Then **Unreachable** plus a staff task; never deleted; reopenable. | §13.3–13.7 |
-| D-03 | **Contact hours (REQ-MSG-07):** calls in business hours (24/7: 08:00–21:00); replies and customer-caused messages immediately; post-call follow-ups in the calling window; reminders 07:00–21:00, moved earlier; other service messages and marketing 09:00–19:00. **Time zone:** the recipient's when known, else the business's. | §9.3 |
+| D-03 | **Contact hours (REQ-MSG-07):** calls in business hours (24/7: 08:00–21:00); replies and customer-caused messages immediately; post-call follow-ups in the calling window; reminders 07:00–21:00, moved earlier; other service messages and marketing 09:00–19:00. **Time zone (changed 2 Dec 2026, §23.1e):** every window is on the business's (or location's) clock; when the recipient's zone is known, the 07:00 to 21:00 night check applies there too, except to replies and customer-caused messages (AA25). Before 2 Dec this was the recipient's zone when known, else the business's. | §9.3, §23.1e |
 | D-23 | **Frequency (REQ-MSG-08):** quantities come from the business's **plan**, within a platform contact ceiling the plan cannot raise. Until plans exist: 2 attempts per sequence (one message after each), one unprompted message per day, one check-in per visit. Replies never capped. | §9.3, REQ-BIL-08 |
 | D-06 | **Businesses are created by the Zella Voice team for now**; self-service signup is a later phase. No demo data in production. | §10.3 |
 | D-21 | Brand: always **Zella Voice** in full, everywhere (rulebook `BRD-1`). | all |
@@ -2173,7 +2184,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Retention of call recordings and transcripts (D-13, D-27) | **90 days**, deleted automatically; the UI, the docs and the privacy policy say the same. The job is real and scheduled, behind the purge switch, off. | `sql/zella_privacy_retention.sql` |
 | Privacy policy and terms | Drafted for owner and legal review, naming every processor; linked from both sign in pages; the owner accepts both during onboarding (recorded server side). | `sql/zella_privacy_retention.sql`, `/privacy`, `/terms` |
 | AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. | `sql/zella_call_disclosure.sql` |
-| Account deletion (REQ-PRV-01) | The owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
+| Account deletion (REQ-PRV-01) | The business owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
 
 ### 23.2 Still open
 
@@ -2217,7 +2228,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Decisions given in chat (24 Nov) | Written into this document (and the rulebook when it is a rule) in the same pull request as the work that implements them; a decision with no code change goes in its own docs pull request straight away; always logged in `docs/MEMORY.md` with its date (`AGT-9`). Audit of the chat: `docs/OWNER_DECISIONS_AUDIT.md` | `AGT-9` |
 | CodeRabbit findings (25 Nov) | Claude fixes every finding itself, requests a new review, and merges only when every merge condition holds | `docs/MEMORY.md` §1, `NN-5` |
 | Full review before merge (25 Nov) | "Make sure coderabbit review everything": the last review before a merge is a full review of the final head ("@coderabbitai full review"), not an incremental one | `docs/MEMORY.md` §1 and §5, `NN-5` |
-| Limits and caps (25 Nov) | Zella Voice admins set every plan limit and cap at Create Business and can change them later; the owner may choose a lower monthly spending limit and what happens at the limit, never above the plan | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44 |
+| Limits and caps (25 Nov) | Zella Voice admins set every plan limit and cap at Create Business and can change them later; the business owner may choose a lower monthly spending limit and what happens at the limit, never above the plan | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44 |
 | Silent callers (25 Nov) | After 1 minute with no voice the receptionist ends the call politely | REQ-VOX-13, `AI-24` |
 | Urgent texts (25 Nov) | Always on for team members; only the business owner changes who receives them | §28, REQ-CRM-23 |
 | CRM polish (25 Nov) | The owner approved 26 polish changes to the CRM Today page ("yes to whole CRM"): polish only, Glass, the dock, the picture palette and the Zella Voice brand kept; no feature, section or order changes; Today's subtitle is the date, with the business name on a second, quieter line (revised the same day: no "A · B" meta line); the motion changes (no lift, bounce, spring, shine or ripple; one easing curve) apply to every CRM page; the admin dashboard does not change. List in `docs/DESIGN_SYSTEM.md` (CRM polish) and `docs/ZELLA_COPY_CHANGELOG.md` | `web/src/styles/crm-polish.css`, `web/src/BusinessToday.jsx`, `AGT-9` |
@@ -2237,6 +2248,17 @@ Knowledge, Automations, Reports, Team, Settings.
 
 | Wording (27 Nov, changed 28 Nov) | 27 Nov plain and calm, changed 28 Nov: playful notifications back, money and service serious. CRM notifications and success toasts may be playful (variants, jokes, exclamation marks); money and billing, service problems, errors, urgent or safety alerts (server's own title) and security stay plain and serious, one line each. One name, "AI receptionist" (the business's own name for it may stay); the admin menu says "AI receptionists". US spelling, one term per concept, sentence case, no hyphens, commas instead of middle dots, no raw server errors on screen. Frontend and email wording only | `docs/DESIGN_SYSTEM.md` Writing guide, `docs/MEMORY.md` §5, `AGT-9` |
 | Admin and CRM page audits (25 Nov) | Every item approved, "yes to all A and C" (admin A1 to A59, CRM C1 to C51), built in batches. The wording batch: labels in sentence case, "and" for "&" in the CRM, the line above each title names its sidebar place, titles match the sidebar, times, phone numbers and time zones in words (`web/src/lib/format.js`), one ellipsis for "still working", failed loads say what didn't load with Try again, empty lists offer their add button, no file names or database talk on admin screens. Frontend wording only | `docs/ZELLA_COPY_CHANGELOG.md`, `docs/PRODUCT.md` §8 and §9, `AGT-9` |
+
+### 23.1e Decided by the owner (2 Dec 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Who "the owner" is | "Me and my partner can do everything": the owner and the owner's partner may each give any approval reserved for the owner. Only the two of them approve a live switch, a number order, a discount above 10% or anything that costs money; other platform admins ask and do daily work | Rulebook "Who the owner is" |
+| Turning a switch on and off | On needs both the owner and the partner: one asks, the other approves; when another admin asks, both approve. Off: the owner or the partner ("only you two"); other admins ask, which alerts both | Rulebook Part 3, REQ-ADM-16 |
+| Moving a number between businesses | Any admin prepares it; the owner or the partner approves, with the business's consent and a 24 hour hold | Rulebook "Who the owner is" |
+| Contact hours clock | "The automation will act according to that specific business time zone": every message window is on the business's (or location's) clock; when the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there, and calls also meet US calling-time rules. Replies and messages caused by the customer's own action go at once, at any hour, without the night check (AA25). Work with no allowed time at all is skipped with the reason `no_allowed_time` and one staff task (AA26). Decisions AA20, AA21, AA25 and AA26, written up in §9.6 on `claude/timezone-automations` (#190) | `COM-3`, `DB-10`, D-03 |
+| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); a planned reminder time moves only earlier; a reminder prepared late waits for the next allowed time before the visit (owner, 3 Dec 2026); one with no such time before the visit is skipped with the reason `no_time_before_visit` (`AUT-4`), never sent at night, and the confirmation stands. Decision AA22, written up on `claude/timezone-automations` (#190) | `COM-3`, `COM-15` |
+| Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it. Its phone number is never inherited: each location has its own dedicated Zella Voice number (`COM-11`) | `ARC-6`, §6.11, REQ-LOC-09 |
 
 ### 23.3 Rulebook alignment
 
@@ -2332,6 +2354,7 @@ flowchart TB
 | REQ-LOC-06 | Members can be limited to chosen locations (`member_locations`). Owners and admins see all. Reports can be filtered by location. |
 | REQ-LOC-07 | Contact hours use the location's opening hours and time zone. |
 | REQ-LOC-08 | The number of locations is a plan dimension. |
+| REQ-LOC-09 | A location's settings come from the business unless changed for that location (§6.11). Screens say "Same as the business" or "Changed here"; changing one location never changes another. The phone number is not inherited: each location needs its own dedicated Zella Voice number (`COM-11`, REQ-LC-10). |
 
 ## 27. Role and permission matrix (business roles)
 
