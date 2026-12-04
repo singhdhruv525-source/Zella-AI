@@ -51,3 +51,12 @@ export function decideOutcome(r) {
   if (r?.status === "rejected") return "Rejected. Nothing was changed.";
   return "Sent. Refresh the page to see where the request stands.";
 }
+
+// What an AI model decision did, from the server's answer. An answer this page doesn't know is never reported as a
+// rejection (review 6182355085)
+export function aiDecideOutcome(r) {
+  if (r?.status === "applied") return "Approved and applied for every business.";
+  if (r?.status === "expired") return "That request had expired. Nothing was changed.";
+  if (r?.status === "rejected") return "Rejected. Nothing was changed.";
+  return "Sent. Refresh the page to see where the request stands.";
+}
