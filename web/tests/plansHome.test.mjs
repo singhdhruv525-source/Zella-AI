@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { priceCatalog } from "./fixtures/priceCatalog.mjs";
 import {
-  APPROVERS_MISSING, approverRows, bigNumbers, decideRefusal, decideText, grantText, planCards, planDetailNav, planBusinessRows,
+  APPROVERS_MISSING, approvalReasonError, approverRows, reasonNeeded, bigNumbers, decideRefusal, decideText, grantText, planCards, planDetailNav, planBusinessRows,
   readApprovalsPage, waitingCards,
 } from "../src/admin/plansHome.js";
 
@@ -86,7 +86,7 @@ test("refusals in words: a second person, not an approver, already decided, a lo
   assert.equal(decideRefusal({ status: 503, message: "NOT_INSTALLED" }), "Approvals aren't on this server yet. Nothing was changed.");
   // a Custom price: a Stripe Checkout in flight, or below a minimum raised after the request with no written reason
   assert.equal(decideRefusal({ status: 400, message: "CHECKOUT_IN_PROGRESS" }), "A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires. Nothing was changed.");
-  assert.equal(decideRefusal({ status: 400, message: "CUSTOM_REASON_REQUIRED" }), "These terms are now below the Custom minimum and the request has no written reason. Decline it so it can be asked for again with a reason. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 409, code: "CUSTOM_REASON_REQUIRED", message: "x" }), "These terms are now below the Custom minimum, so approving them needs a written reason. Write it below, then approve again. Nothing was changed.");
   assert.equal(decideRefusal({ status: 400, message: "STRIPE_PLAN_MANAGED" }), "This business now pays through Stripe, so its plan changes only through Stripe. Nothing was changed.");
   assert.match(decideRefusal(new TypeError("Failed to fetch")), /may or may not have been saved/);
 });
@@ -304,4 +304,15 @@ test("approvers: while the refresh after a change is on its way, status is check
   const h = src("admin/PlansHome.jsx");
   assert.match(h, /useState\(approversRefresher\)/);
   assert.match(h, /await onChanged\(\)/);
+});
+
+test("the approver's written reason (owner, 4 Dec 2026, option A): asked for only when the server says so, 5 to 500 characters", () => {
+  assert.equal(reasonNeeded({ status: 409, code: "CUSTOM_REASON_REQUIRED", message: "words" }), true);
+  assert.equal(reasonNeeded({ status: 409, message: "CUSTOM_REASON_REQUIRED" }), true);
+  for (const e of [{ status: 409, code: "NOT_PENDING" }, { status: 403, message: "APPROVER_ONLY" }, new TypeError("Failed to fetch"), null]) assert.equal(reasonNeeded(e), false);
+  assert.equal(approvalReasonError(""), "Write a reason of at least 5 characters.");
+  assert.equal(approvalReasonError("   abcd   "), "Write a reason of at least 5 characters.");
+  assert.equal(approvalReasonError("  Agreed with the owner  "), "");
+  assert.equal(approvalReasonError("x".repeat(500)), "");
+  assert.equal(approvalReasonError("x".repeat(501)), "Keep the reason to 500 characters.");
 });

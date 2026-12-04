@@ -383,24 +383,57 @@ q "update public.platform_admins set is_active = false where user_id = '${U}8'" 
 
 # ---------------------------------------------------------------------------------------------------------------
 # 11. Approving a Custom price checks the minimum again: a request that met it when made, below it now (the price
-#     list's minimum was raised meanwhile), needs the written reason. Test fixture: the current list's minimum is
-#     raised in place (the price list is immutable to the app; triggers are bypassed here as the superuser only)
+#     list's minimum was raised meanwhile), needs a written reason. The requester's reason counts; without one, the
+#     approver may write it while approving (owner, 4 Dec 2026, option A): kept on the request with who and when, in the
+#     audit record and on the approved version. Test fixture: the current list's minimum is raised in place (the price
+#     list is immutable to the app; triggers are bypassed here as the superuser only)
 # ---------------------------------------------------------------------------------------------------------------
-BM=$(mk 'Test Step Minimum'); BW=$(mk 'Test Step Minimum Reason')
-RM=$(as 3 "select public.zella_admin_plan_save('$BM', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-min-00001') ->> 'request_id'")
+BM=$(mk 'Test Step Minimum'); BW=$(mk 'Test Step Minimum Reason'); BO=$(mk 'Test Step Minimum Other'); BQ=$(mk 'Test Step Minimum Decline')
+HI='{"minutes_high": "Fake reason for a test"}'
+RM=$(as 3 "select public.zella_admin_plan_save('$BM', '$CUST', '$HI', 'key-min-00001') ->> 'request_id'")
+RO=$(as 3 "select public.zella_admin_plan_save('$BO', '$CUST', '$HI', 'key-min-00003') ->> 'request_id'")
+RQ=$(as 3 "select public.zella_admin_plan_save('$BQ', '$CUST', '$HI', 'key-min-00004') ->> 'request_id'")
+RO_ACK=$(q "select acknowledged_warnings::text from public.custom_plan_requests where id = '$RO'")
 minusers() { "${P[@]}" -c "set session_replication_role = replica" -c "update public.pricing_plan_limits l set value = $1 from public.pricing_plans p
   where p.catalog_version = l.catalog_version and p.plan_code = l.plan_code and p.tier = 'custom' and p.catalog_version = (select version from public.pricing_catalog_versions where is_current)
     and l.limit_key = 'eligibility_min_users'" > /dev/null; }
 minusers 20
 [ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] || bad "fixture: 12 users still meet a minimum of 20"
-[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null)")" = CUSTOM_REASON_REQUIRED ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BM'")" = 0 ] \
-  && [ "$(q "select status from public.custom_plan_requests where id = '$RM'")" = pending ] \
-  && ok "the minimum raised after the request: approval refused CUSTOM_REASON_REQUIRED, nothing saved, still pending" || bad "approved below the minimum without a reason"
-[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','decline','Fake: ask again with a reason') ->> 'status'")" = declined ] && ok "it can still be declined" || bad "decline below minimum"
+RM_ACK=$(q "select acknowledged_warnings::text from public.custom_plan_requests where id = '$RM'")
+unchanged() { [ "$(q "select count(*) from public.business_plans where business_id = '$BM'")" = 0 ] && [ "$(q "select status || ' ' || acknowledged_warnings::text from public.custom_plan_requests where id = '$RM'")" = "pending $RM_ACK" ]; }
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null)")" = CUSTOM_REASON_REQUIRED ] && unchanged \
+  && ok "the minimum raised after the request: approval without a reason refused CUSTOM_REASON_REQUIRED, nothing saved, still pending" || bad "approved below the minimum without a reason"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null,'    ')")" = CUSTOM_REASON_REQUIRED ] && unchanged \
+  && [ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null,' abcd ')")" = CUSTOM_REASON_REQUIRED ] && unchanged \
+  && ok "an empty, blank or shorter than 5 character reason at approval is refused CUSTOM_REASON_REQUIRED, nothing saved" || bad "blank or short approver reason accepted"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null,'$(printf 'x%.0s' $(seq 1 501))')")" = INVALID_INPUT ] && unchanged \
+  && ok "a reason over 500 characters (the request reason's limit) is refused INVALID_INPUT, nothing saved" || bad "501 character reason accepted"
+[ "$(as 4 "select public.zella_admin_custom_plan_decide('$RM','approve',null,'Fake: a member trying')")" = NOT_ALLOWED ] && [ "$(as 3 "select public.zella_admin_custom_plan_decide('$RM','approve',null,'Fake: the requester trying')")" = APPROVER_ONLY ] && unchanged \
+  && ok "a business member or a non-approver can't approve by writing a reason" || bad "reason opened approval to others"
+REASON500=$(printf 'y%.0s' $(seq 1 500))
+D=$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null,'  $REASON500  ')")
+[ "$(echo "$D" | jq -r '[.status, .reason_saved] | join(",")')" = "approved,true" ] && ok "with a reason of 500 characters written at approval: approved (reason_saved true)" || bad "approve with approver reason: $D"
+[ "$(q "select a ->> 'reason' = '$REASON500' and a ->> 'given_by' = '${U}1' and a ->> 'given_at' = 'approval' and (a ->> 'given_on')::timestamptz > now() - interval '5 minutes'
+       from public.custom_plan_requests c, jsonb_array_elements(c.acknowledged_warnings) a where c.id = '$RM' and a ->> 'code' = 'custom_below_minimum'")" = t ] \
+  && ok "the reason is kept on the request, trimmed, with the approver's id and the time" || bad "approver reason on request"
+[ "$(q "select new_data ->> 'below_minimum_reason' = '$REASON500' and new_data ->> 'below_minimum_reason_by' = '${U}1' from public.audit_logs where action = 'billing.custom_plan_decided' and entity_id = '$RM'")" = t ] \
+  && ok "the audit record has the reason and who wrote it (DB-13)" || bad "approver reason in audit"
+[ "$(q "select count(*) from public.business_plans b, jsonb_array_elements(b.acknowledged_warnings) a where b.business_id = '$BM' and a ->> 'code' = 'custom_below_minimum' and a ->> 'given_by' = '${U}1'")" = 1 ] \
+  && ok "the approved version keeps the approver's reason" || bad "approver reason on version"
+[ "$(q "select acknowledged_warnings::text || status from public.custom_plan_requests where id = '$RO'")" = "${RO_ACK}pending" ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BO'")" = 0 ] \
+  && ok "the other business's request is untouched (still pending, its reasons unchanged, no plan)" || bad "other business changed"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RQ','decline','Fake: ask again with a reason') ->> 'status'")" = declined ] && ok "below the minimum it can still be declined without a reason" || bad "decline below minimum"
 RW=$(as 3 "select public.zella_admin_plan_save('$BW', '$CUST', '{\"minutes_high\": \"Fake reason for a test\", \"custom_below_minimum\": \"Fake: agreed with the owner\"}', 'key-min-00002') ->> 'request_id'")
-[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RW','approve',null) ->> 'status'")" = approved ] && ok "a request below the minimum that carries its written reason is approved" || bad "approve with reason"
+DW=$(as 1 "select public.zella_admin_custom_plan_decide('$RW','approve',null,'Fake: the approver would overwrite this')")
+[ "$(echo "$DW" | jq -r '[.status, .reason_saved] | join(",")')" = "approved,false" ] \
+  && [ "$(q "select string_agg(a ->> 'reason', '|') from public.custom_plan_requests c, jsonb_array_elements(c.acknowledged_warnings) a where c.id = '$RW' and a ->> 'code' = 'custom_below_minimum'")" = "Fake: agreed with the owner" ] \
+  && ok "a request carrying the requester's reason is approved; the requester's reason is never overwritten (an approver's is not added, reason_saved false)" || bad "requester reason overwritten: $DW"
 minusers 10
 [ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] || bad "fixture: minimum not restored"
+# the approval screen's path: the edge sends p_reason only when one is written; a three-argument call stays the same
+[ "$(q "select count(*) from pg_proc where proname = 'zella_admin_custom_plan_decide' and pronamespace = 'public'::regnamespace")" = 2 ] \
+  && [ "$(q "select has_function_privilege('anon', 'public.zella_admin_custom_plan_decide(uuid,text,text,text)', 'execute')::text || has_function_privilege('authenticated', 'public.zella_admin_custom_plan_decide(uuid,text,text,text)', 'execute')::text")" = falsetrue ] \
+  && ok "decide with a reason (four arguments) next to the three-argument call: signed-in admins only, never anon" || bad "decide signatures or grants"
 
 echo "$passes passed, $fails failed"
 "${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null

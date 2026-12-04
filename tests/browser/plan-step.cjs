@@ -365,7 +365,7 @@ async function barChecks(page, label) {
         if (name === "stripe") check(`${label}: read only for Stripe with the Billing tab link`, /pays through Stripe/.test(text) && (await page.getByRole("link", { name: "Open the Billing tab" }).count()) === 1);
         if (name === "noprofit") {
           check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));
-          check(`${label}: trial read only with the reason`, /Only the Zella Voice owner or the partner can give a free trial\./.test(text) && (await page.getByRole("switch").isDisabled()));
+          check(`${label}: trial read only with the reason`, /Only an approver \(the Zella Voice owner or an admin the owner chose\) can give a free trial\./.test(text) && (await page.getByRole("switch").isDisabled()));
         }
         if (name === "approver" || name === "costsomitted") {
           check(`${label}: no profit check, margin, cost or "No revenue" (D-72)`, !/Profit check|margin|No revenue|cost/i.test(text), text.match(/.{0,40}(?:Profit check|margin|No revenue|cost).{0,40}/i)?.[0]);
@@ -405,7 +405,7 @@ async function barChecks(page, label) {
           continue;
         }
         if (name === "lost") check(`${label}: a lost answer never says saved`, /We couldn't confirm the save\. Reload to see what was saved\./.test(text) && (await page.evaluate(() => document.body.dataset.continued)) === undefined);
-        if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only the Zella Voice owner or the partner can give a free trial\. Nothing was saved\./.test(text));
+        if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only an approver \(the Zella Voice owner or an admin the owner chose\) can give a free trial\. Nothing was saved\./.test(text));
         if (name === "wizard") check(`${label}: the step renders inside the real wizard`, /Choose a plan/.test(text) && /Due at signup/.test(text) && (await page.locator(".wiz").count()) > 0);
         if (name === "wizard") await barChecks(page, label);
         if (name === "ready" && !phone) check(`${label}: wide step keeps the summary's action, no pinned bar`, await page.locator(".ps-summary .ps-act").isVisible() && !(await page.locator(".ps-bar").isVisible()));
@@ -421,6 +421,8 @@ async function barChecks(page, label) {
             && sent.price_cents === 49900 && sent.setup_fee_cents === 34900, JSON.stringify(sent));
           check(`${label}: saved, then continued`, (await page.evaluate(() => document.body.dataset.continued)) === "saved");
         }
+        // who approves is zella_can_approve: never "the owner or the partner approves" (owner decision, 4 Dec 2026)
+        check(`${label}: approvals named as an approver, never the owner or the partner`, !/owner or the partner (approves|can)/i.test(text), text.match(/.{0,40}owner or the partner.{0,40}/i)?.[0]);
         if (phone && name !== "loading") await layoutChecks(page, label);
         if (phone && name === "loading") await layoutChecks(page, label);
         check(`${label}: no page errors`, errors.length === 0, errors.join("; "));

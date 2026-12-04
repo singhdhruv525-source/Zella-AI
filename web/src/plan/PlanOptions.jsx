@@ -35,7 +35,7 @@ export function PlanOptions({ businessId, tier, interval, trial, onTrial, langua
           <b id={`${id}-trial`}>Free trial</b>
           <p id={`${id}-trial-d`}>{t.text}</p>
           {(t.locked || trialOffOnly) && (
-            <p className="ps-locked"><Icon name="lock" />{trialOffOnly ? "This plan has a free trial. You can keep it or turn it off; only the Zella Voice owner or the partner can turn one on." : t.locked}</p>
+            <p className="ps-locked"><Icon name="lock" />{trialOffOnly ? "This plan has a free trial. You can keep it or turn it off; only an approver can turn one on." : t.locked}</p>
           )}
         </div>
         <Toggle checked={trial} label="Free trial" disabled={trialLocked} onChange={onTrial} />

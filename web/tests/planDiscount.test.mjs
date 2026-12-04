@@ -53,8 +53,8 @@ test("the lines are the server's numbers: list, discount, fee after it, setup fe
   assert.equal(rows["Plan fee after the discount"], "$449.10/month");
   assert.equal(rows["Setup fee"], "$349.00, not discounted");
   assert.match(rows["Entered by"], /^admin@example\.com, Dec 2, 2026$/);
-  // owner decision, 4 Dec 2026: every discount needs the owner's or the partner's approval, and the card says so
-  assert.equal(DISCOUNT_NOTE, "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs the Zella Voice owner's or the partner's approval.");
+  // owner decision, 4 Dec 2026: every discount needs an approver (zella_can_approve), and the card says so
+  assert.equal(DISCOUNT_NOTE, "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs approval from an approver (the Zella Voice owner or an admin the owner chose).");
 });
 
 test("no plan saved, no discount entered: each says so in words", () => {
@@ -73,7 +73,7 @@ test("the save's answer in words: only saved says saved", () => {
   assert.equal(discountSaveText({ result: "unchanged" }), "That discount was already set.");
   assert.equal(discountSaveText({}), "");
   // above 0% it waits for approval: never "Discount saved."
-  assert.equal(discountSaveText({ result: "saved", approval: { id: "a1", status: "pending" } }), "Waiting for approval. The discount applies once the Zella Voice owner or the partner approves it.");
+  assert.equal(discountSaveText({ result: "saved", approval: { id: "a1", status: "pending" } }), "Waiting for approval. The discount applies once an approver (the Zella Voice owner or an admin the owner chose) approves it.");
 });
 
 test("the idempotency key is made once per form and percent: a new percent gets a new key", () => {

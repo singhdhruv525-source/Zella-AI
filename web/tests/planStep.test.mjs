@@ -40,7 +40,7 @@ test("the server read is adapted once: read only reasons, trial rights and a pri
   assert.equal(old.readOnlyReason, "unverified");
   assert.equal(old.options, null);
   assert.equal(readPlanInfo({ ...RAW, can_edit: false, read_only_reason: undefined, stripe_managed: false }).readOnlyReason, "no_permission");
-  // only the owner or the partner may give a trial: the server's can_set_trial, nothing else
+  // only an approver (zella_can_approve) may give a trial: the server's can_set_trial, nothing else
   assert.equal(readPlanInfo({ ...RAW, can_set_trial: false }).canTrial, false);
   assert.equal(readPlanInfo({ ...RAW, can_set_trial: undefined }).canTrial, false);
   // a price list missing a price is a price list that didn't load, never a $0 plan
@@ -116,9 +116,9 @@ test("summary amounts in cents: setup fee plus the first month, or the first yea
   assert.equal(ap.title, "Custom, billed monthly");
 });
 
-test("trial: off by default; only the owner or the partner can turn it on; others read why", () => {
+test("trial: off by default; only an approver can turn it on; others read why", () => {
   assert.deepEqual(trialView({ canTrial: false, readOnly: false, settings: { trial_days: 5, trial_minutes: 20, trial_texts: 5, trial_emails: 5 } }).locked,
-    "Only the Zella Voice owner or the partner can give a free trial.");
+    "Only an approver (the Zella Voice owner or an admin the owner chose) can give a free trial.");
   assert.equal(trialView({ canTrial: true, readOnly: false, settings: {} }).locked, "");
   assert.match(trialView({ canTrial: true, readOnly: false, settings: { trial_days: 5, trial_minutes: 20, trial_texts: 5, trial_emails: 5 } }).text,
     /^Offer only when the customer asks\. 5 days with 20 AI minutes, 5 texts and 5 emails\. The owner adds a card at signup; nothing is charged until the trial ends\.$/);
@@ -179,7 +179,7 @@ test("every refusal in plain words, with what to do next; a lost answer never sa
   assert.match(r("TIER_RETIRED").text, /no longer offered/);
   assert.equal(r("MFA_REQUIRED").kind, "mfa");
   assert.match(r("BAD_IDEMPOTENCY_KEY").text, /Nothing was saved/);
-  assert.equal(r("TRIAL_OWNER_ONLY").text, "Only the Zella Voice owner or the partner can give a free trial. Nothing was saved. Turn the free trial off, or ask one of them to save it.");
+  assert.equal(r("TRIAL_OWNER_ONLY").text, "Only an approver (the Zella Voice owner or an admin the owner chose) can give a free trial. Nothing was saved. Turn the free trial off, or ask an approver to save it.");
   assert.equal(r("CUSTOM_REASON_REQUIRED").kind, "reason");
   assert.match(r("NOT_FOUND").text, /Nothing was saved/);
   assert.match(r("BAD_BILLING_RULES").text, /billing rules.*Nothing was saved/);
@@ -198,7 +198,7 @@ test("save results: saved, duplicate and pending_approval each say what happened
   assert.deepEqual(saveResultView({ result: "duplicate", version: 3 }), { state: "saved", text: "Version 3 was already saved." });
   const p = saveResultView({ result: "pending_approval", request_id: "r1", status: "pending" });
   assert.equal(p.state, "pending");
-  assert.match(p.text, /Sent for approval\. Nothing takes effect until the Zella Voice owner or the partner approves it\./);
+  assert.match(p.text, /Sent for approval\. Nothing takes effect until an approver \(the Zella Voice owner or an admin the owner chose\) approves it\./);
   assert.equal(saveResultView({ result: "duplicate", request_id: "r1", status: "pending" }).state, "pending");
   assert.equal(saveResultView({ result: "duplicate", request_id: "r1", status: "approved" }).state, "saved");
   assert.equal(saveResultView({}).state, "unknown");
@@ -254,7 +254,7 @@ test("below the Custom minimum: the server's warning when its answer is current,
 
 test("the discount save in words: above 0% it waits for approval, never called saved", () => {
   assert.equal(discountSaveWords({ result: "saved", approval: { id: "a1", status: "pending" } }).text,
-    "Waiting for approval. The discount applies once the Zella Voice owner or the partner approves it.");
+    "Waiting for approval. The discount applies once an approver (the Zella Voice owner or an admin the owner chose) approves it.");
   assert.equal(discountSaveWords({ result: "saved", approval: { id: "a1", status: "pending" } }).waiting, true);
   assert.equal(discountSaveWords({ result: "saved", approval: null }).text, "Discount saved.");
   assert.equal(discountSaveWords({ result: "unchanged" }).text, "That discount was already set.");
@@ -263,6 +263,10 @@ test("the discount save in words: above 0% it waits for approval, never called s
 
 test("Custom status bands: not sent, waiting, approved, declined, from the server's request", () => {
   assert.equal(customStatusView({ customRequest: null, pending: null }).status, "draft");
+  // who approves: zella_can_approve (owner decision, 4 Dec 2026), the same words everywhere
+  assert.equal(customStatusView({ customRequest: null, pending: null }).text, "Nothing takes effect until an approver (the Zella Voice owner or an admin the owner chose) approves these terms.");
+  assert.equal(customStatusView({ customRequest: { id: "r", status: "pending" } }).text, "An approver (the Zella Voice owner or an admin the owner chose) approves it. You can't approve your own request. Setup can't finish until it is approved.");
+  assert.equal(customStatusView({ customRequest: { id: "r", status: "withdrawn" } }).text, "Nothing takes effect until an approver (the Zella Voice owner or an admin the owner chose) approves these terms.");
   assert.equal(customStatusView({ customRequest: { id: "r", status: "pending", requested_at: "2026-12-04T15:42:00Z" } }).status, "waiting");
   assert.equal(customStatusView({ customRequest: null, pending: { id: "r", requested_at: "2026-12-04T15:42:00Z" } }).status, "waiting");
   const d = customStatusView({ customRequest: { id: "r", status: "declined", decided_at: "2026-12-04T20:05:00Z", note: "Too low for four sites." } });

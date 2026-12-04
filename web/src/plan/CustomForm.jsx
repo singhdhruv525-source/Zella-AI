@@ -1,5 +1,5 @@
-// Custom pricing for <business>: the terms agreed with the business, sent as a request the Zella Voice owner or the
-// partner approves (never the person asking). The status band says where the request stands. The business's size
+// Custom pricing for <business>: the terms agreed with the business, sent as a request an approver (the Zella Voice
+// owner or an admin the owner chose) approves (never the person asking). The status band says where the request stands. The business's size
 // is asked once ("Business size"); what the plan includes is separate ("Included in the plan"). Why Custom is always
 // required; below the Custom minimum a second reason is required too. The database checks both (NN-6).
 import { useId, useState } from "react";

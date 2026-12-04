@@ -39,8 +39,13 @@
 --        (acknowledged_warnings), in its audit record (below_minimum_reason), on the approved plan version, in the
 --        approvers' list (detail.below_minimum_reason) and in the plan step's read.
 --        Approval checks the minimum again on the price list in force: a request below it now (the minimum was raised
---        after it was made) is approved only if it carries the written reason (CUSTOM_REASON_REQUIRED otherwise; it
---        can still be declined, and asked for again with the reason).
+--        after it was made) needs a written reason. The requester's counts; without one, the approver writes it while
+--        approving (owner, 4 Dec 2026, option A): zella_admin_custom_plan_decide(uuid, text, text, text), the fourth
+--        argument the reason, 5 to 500 characters once trimmed (CUSTOM_REASON_REQUIRED without, INVALID_INPUT over 500).
+--        It is added to the request's acknowledged_warnings with given_by and given_on (a requester's reason is never
+--        replaced), kept on the approved version and in the billing.custom_plan_decided audit record
+--        (below_minimum_reason, below_minimum_reason_by; DB-13). It can still be declined without one. The
+--        three-argument function stays for its callers and calls the four-argument one with no reason.
 --        The minimum is the BUSINESS'S real size, never the allowances typed (owner, 4 Dec 2026): a Custom request must
 --        state business_users (1 to 100,000), business_locations (1 to 10,000) and business_minutes_per_month (0 to
 --        10,000,000), whole numbers (INVALID_PLAN otherwise). Users and locations count as the greater of the stated
@@ -93,14 +98,15 @@ declare s text;
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
     "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "4036f3154a517a2dc598f89f1f752306"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
-    "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "9cc3bbb3fa7e8c4282480dca5c7fa57f"],
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "2e447fd831f96b62a2c12cb6b79f2599"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
     "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
   }';
   owned constant jsonb := '{"public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
                             "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
-                            "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569"}';
+                            "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569",
+                            "public.zella_admin_custom_plan_decide(uuid,text,text,text)": "e48ca06db7076b8fb261fc8d3149307e"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.custom_plan_requests') is null
      or to_regclass('public.billing_discount_policy') is null or to_regclass('public.billing_checkouts') is null
@@ -305,7 +311,8 @@ $o$, $n$  if v_to = 'approved' then
       raise exception 'STRIPE_PLAN_MANAGED';
     end if;
     if public.zella_billing_checkout_in_flight(c.business_id) then raise exception 'CHECKOUT_IN_PROGRESS'; end if;
-$n$);
+$n$)
+ where position('zella_plan_step_guard: the three-argument call' in pg_get_functiondef('public.zella_admin_custom_plan_decide(uuid,text,text)'::regprocedure)) = 0;
 select pg_temp.zella_plan_step_swap('public.zella_admin_custom_plan_decide(uuid,text,text)', '165fca3d1e636f76ff5651154a3cb00b',
 $o$    v := r -> 'values';
 $o$, $n$    -- zella_plan_step_guard: the minimum checked again now (the price list may have raised it since the request);
@@ -316,7 +323,56 @@ $o$, $n$    -- zella_plan_step_guard: the minimum checked again now (the price l
       raise exception 'CUSTOM_REASON_REQUIRED';
     end if;
     v := r -> 'values';
-$n$);
+$n$)
+ where position('zella_plan_step_guard: the three-argument call' in pg_get_functiondef('public.zella_admin_custom_plan_decide(uuid,text,text)'::regprocedure)) = 0;
+
+-- the approver's written reason (owner, 4 Dec 2026, option A): below the minimum at approval with no reason on the
+-- request, the approver may write one while approving (5 to 500 characters once trimmed, as the request's reason;
+-- CUSTOM_REASON_REQUIRED without, INVALID_INPUT over 500). It is added to the request's acknowledged_warnings with
+-- given_by (the approver) and given_on, never replacing a reason the requester wrote; it goes to the approved version
+-- and to the billing.custom_plan_decided audit record (below_minimum_reason, below_minimum_reason_by; DB-13). The
+-- function takes it as a fourth argument (no default, so three-argument calls stay unambiguous); the three-argument
+-- function stays, unchanged for its callers, and calls it with no reason.
+do $$
+declare d text; o text; n text; i int;
+  s3 constant text := 'public.zella_admin_custom_plan_decide(uuid,text,text)';
+begin
+  d := pg_get_functiondef(s3::regprocedure);
+  if position('zella_plan_step_guard: the three-argument call' in d) > 0 then return; end if;
+  for i in 1 .. 5 loop
+    o := (array[
+      'public.zella_admin_custom_plan_decide(p_id uuid, p_decision text, p_note text DEFAULT NULL::text)',
+      'v_biz uuid;',
+      E'      raise exception ''CUSTOM_REASON_REQUIRED'';\n    end if;\n    v := r -> ''values'';',
+      E'jsonb_build_object(''status'', v_to, ''note'', nullif(btrim(p_note), ''''), ''plan_id'', v_new.id)',
+      'return jsonb_build_object(''id'', c.id, ''status'', v_to,'])[i];
+    n := (array[
+      'public.zella_admin_custom_plan_decide(p_id uuid, p_decision text, p_note text, p_reason text)',
+      'v_biz uuid; v_given jsonb;   /* zella_plan_step_guard */',
+      E'      -- zella_plan_step_guard (owner, 4 Dec 2026, option A): the approver may write the reason while approving\n'
+      || E'      if length(btrim(coalesce(p_reason, ''''))) < 5 then raise exception ''CUSTOM_REASON_REQUIRED''; end if;\n'
+      || E'      if length(btrim(p_reason)) > 500 then raise exception ''INVALID_INPUT''; end if;\n'
+      || E'      v_given := jsonb_build_object(''code'', ''custom_below_minimum'', ''reason'', btrim(p_reason), ''given_at'', ''approval'',\n'
+      || E'                                    ''given_by'', v_uid, ''given_on'', now());\n'
+      || E'      c.acknowledged_warnings := coalesce(c.acknowledged_warnings, ''[]''::jsonb) || jsonb_build_array(v_given);\n'
+      || E'      update public.custom_plan_requests set acknowledged_warnings = c.acknowledged_warnings where id = c.id;\n'
+      || E'    end if;\n    v := r -> ''values'';',
+      E'jsonb_build_object(''status'', v_to, ''note'', nullif(btrim(p_note), ''''), ''plan_id'', v_new.id,\n'
+      || E'                  ''below_minimum_reason'', v_given ->> ''reason'', ''below_minimum_reason_by'', v_given ->> ''given_by'')',
+      'return jsonb_build_object(''reason_saved'', v_given is not null, ''id'', c.id, ''status'', v_to,'])[i];
+    if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: decide block % not found once', i; end if;
+    d := replace(d, o, n);
+  end loop;
+  execute d;
+  revoke all on function public.zella_admin_custom_plan_decide(uuid, text, text, text) from public, anon;
+  grant execute on function public.zella_admin_custom_plan_decide(uuid, text, text, text) to authenticated, service_role;
+  execute $w$create or replace function public.zella_admin_custom_plan_decide(p_id uuid, p_decision text, p_note text default null) returns jsonb
+language sql security invoker set search_path = public as $b$
+  -- zella_plan_step_guard: the three-argument call, as before for its callers: no reason written at approval
+  select public.zella_admin_custom_plan_decide(p_id, p_decision, p_note, null::text);
+$b$
+$w$;
+end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 6. The plan step's read
@@ -400,13 +456,14 @@ declare s text;
     "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
     "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "4036f3154a517a2dc598f89f1f752306",
     "public.zella_admin_plan_get(uuid)": "f69e75dc15d056a321086ab9bdbbe42a",
-    "public.zella_admin_custom_plan_decide(uuid,text,text)": "9cc3bbb3fa7e8c4282480dca5c7fa57f",
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": "2e447fd831f96b62a2c12cb6b79f2599",
     "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",
     "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
     "public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652",
     "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
     "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
     "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569",
+    "public.zella_admin_custom_plan_decide(uuid,text,text,text)": "e48ca06db7076b8fb261fc8d3149307e",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d"
   }';
 begin

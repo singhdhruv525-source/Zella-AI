@@ -17,8 +17,8 @@ import "./plan/planStep.css";
 
 // Create Business > Plan and pricing (owner-approved design v2; owner decisions of 4 Dec 2026; ARCHITECTURE §17.1a,
 // REQ-BIL-01). Core, Nova and Apex are picked from the server's price list (zella_admin_plan_get options) and saved with
-// only the admin's choices; the server fills in every price (zella_admin_plan_save). Custom is a request the Zella Voice
-// owner or the partner approves. The database decides and checks everything (NN-6); this step shows its answers and
+// only the admin's choices; the server fills in every price (zella_admin_plan_save). Custom is a request an approver
+// (zella_can_approve: the Zella Voice owner or an admin the owner chose) approves. The database decides and checks everything (NN-6); this step shows its answers and
 // says plainly what happened (UX-1, UX-2, UX-10). Pure rules: plan/planModel.js (web/tests/planStep.test.mjs).
 
 export async function loadPlanInfo(businessId) {

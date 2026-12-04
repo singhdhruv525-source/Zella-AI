@@ -61,7 +61,7 @@ export function readPlanInfo(raw) {
     denied: false,
     canEdit: Boolean(raw.can_edit),
     costsVisible: raw.costs_visible === true,
-    // only the Zella Voice owner or the partner may turn a trial on (owner decision, 4 Dec 2026); the server says who
+    // only an approver may turn a trial on (zella_can_approve; owner decision, 4 Dec 2026); the server says who
     canTrial: raw.can_set_trial === true,
     readOnlyReason: reason,
     settings: raw.settings ?? {},
@@ -175,7 +175,7 @@ export function trialView({ canTrial, readOnly, settings }) {
     ? ` ${plural(s.trial_days, "day", "days")} with ${count(s.trial_minutes)} AI minutes, ${count(s.trial_texts)} texts and ${count(s.trial_emails)} emails.` : "";
   return {
     text: `Offer only when the customer asks.${facts} The owner adds a card at signup; nothing is charged until the trial ends.`,
-    locked: !readOnly && !canTrial ? "Only the Zella Voice owner or the partner can give a free trial." : "",
+    locked: !readOnly && !canTrial ? "Only an approver (the Zella Voice owner or an admin the owner chose) can give a free trial." : "",
   };
 }
 
@@ -185,7 +185,7 @@ export function languagesText(list) {
 }
 
 // The server's discount for the summary (business_plan_pricing): its own amount only when it is for exactly the plan
-// on screen; otherwise its percent and "worked out once saved". Every discount needs the owner's or partner's approval.
+// on screen; otherwise its percent and "worked out once saved". Every discount needs an approver's approval.
 export function discountForSummary(pricing, tier, interval) {
   const bp = pricing?.discount?.percent_bp;
   if (!isInt(bp) || bp <= 0) return null;
@@ -355,10 +355,10 @@ export function belowMinimum({ check, current, eligibility, values, forcedKey = 
   return Boolean(eligibilityView(eligibility, values)?.below);
 }
 
-// plan_discount_save's answer in words: every discount above 0% waits for the owner's or the partner's approval, and
+// plan_discount_save's answer in words: every discount above 0% waits for an approver (zella_can_approve), and
 // is never called saved while it waits (UX-2)
 export function discountSaveWords(answer) {
-  if (answer?.approval?.status === "pending") return { waiting: true, text: "Waiting for approval. The discount applies once the Zella Voice owner or the partner approves it." };
+  if (answer?.approval?.status === "pending") return { waiting: true, text: "Waiting for approval. The discount applies once an approver (the Zella Voice owner or an admin the owner chose) approves it." };
   const text = { saved: "Discount saved.", duplicate: "That discount was already saved.", unchanged: "That discount was already set." }[answer?.result] ?? "";
   return { waiting: false, text };
 }
@@ -406,11 +406,11 @@ export const sentWhen = when;
 
 export function customStatusView({ customRequest, pending }) {
   const r = customRequest ?? (pending?.id ? { ...pending, status: "pending" } : null);
-  if (!r) return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until the Zella Voice owner or the partner approves these terms." };
+  if (!r) return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until an approver (the Zella Voice owner or an admin the owner chose) approves these terms." };
   if (r.status === "pending") {
     const sent = when(r.requested_at);
     return { status: "waiting", title: "Waiting for approval", requestedAt: r.requested_at,
-      text: `${sent ? `You sent it on ${sent}. ` : ""}The Zella Voice owner or the partner approves it. You can't approve your own request. Setup can't finish until it is approved.` };
+      text: `${sent ? `You sent it on ${sent}. ` : ""}An approver (the Zella Voice owner or an admin the owner chose) approves it. You can't approve your own request. Setup can't finish until it is approved.` };
   }
   if (r.status === "approved") {
     const at = when(r.decided_at);
@@ -422,7 +422,7 @@ export function customStatusView({ customRequest, pending }) {
     return { status: "declined", title: "Declined", text: `Declined${at ? ` on ${at}` : ""}.${note}`, next: "Change the terms below and send them again. Nothing was charged." };
   }
   // withdrawn or anything else: a new request can be sent
-  return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until the Zella Voice owner or the partner approves these terms." };
+  return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until an approver (the Zella Voice owner or an admin the owner chose) approves these terms." };
 }
 
 // ---------- the one primary action ----------
@@ -493,7 +493,7 @@ export function refusalView(error, status) {
     case "TIER_RETIRED": return r("That plan is no longer offered. Nothing was saved. Choose Core, Nova, Apex or Custom.");
     case "MFA_REQUIRED": return r("Saving a plan needs a second sign-in step. Nothing has been saved yet.", "mfa");
     case "BAD_IDEMPOTENCY_KEY": return r("The save couldn't be matched to this form. Nothing was saved. Reload, then save again.");
-    case "TRIAL_OWNER_ONLY": return r("Only the Zella Voice owner or the partner can give a free trial. Nothing was saved. Turn the free trial off, or ask one of them to save it.");
+    case "TRIAL_OWNER_ONLY": return r("Only an approver (the Zella Voice owner or an admin the owner chose) can give a free trial. Nothing was saved. Turn the free trial off, or ask an approver to save it.");
     case "NOT_FOUND": return r("This business or its price list wasn't found. Nothing was saved. Reload, then try again.");
     case "BAD_BILLING_RULES": return r("The platform's billing rules aren't set correctly, so plans can't be saved yet. Nothing was saved. Tell the Zella Voice owner.");
     case "CUSTOM_REASON_REQUIRED": return r("These terms are below the Custom minimum, so a reason is needed. Nothing was saved. Fill in Why Custom below the minimum.", "reason");
@@ -506,10 +506,10 @@ export function refusalView(error, status) {
 }
 
 // zella_admin_plan_save's answer. state "saved" only when a plan version is in force; a Custom price is a request
-// ("pending") until the owner or the partner approves it; anything else is unconfirmed, never called saved (UX-2).
+// ("pending") until an approver approves it; anything else is unconfirmed, never called saved (UX-2).
 export function saveResultView(data) {
   const v = isInt(data?.version) ? data.version : null;
-  const pending = { state: "pending", text: "Sent for approval. Nothing takes effect until the Zella Voice owner or the partner approves it." };
+  const pending = { state: "pending", text: "Sent for approval. Nothing takes effect until an approver (the Zella Voice owner or an admin the owner chose) approves it." };
   if (data?.result === "pending_approval") return data.withdrawn_request_id ? { ...pending, text: `${pending.text} It replaces the request that was waiting.` } : pending;
   if (data?.result === "duplicate" && data.request_id) {
     if (data.status === "approved") return { state: "saved", text: "This Custom plan was already approved." };
