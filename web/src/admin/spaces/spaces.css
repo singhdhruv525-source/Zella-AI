@@ -1,0 +1,89 @@
+/* The admin's industry spaces (admin redesign, 1 Dec 2026): greeting band, needs you chips, live light, industry space
+   cards, industry badge, happening now. Theme tokens only (UX-13); an industry's own colours arrive as --ind-tint,
+   --ind-deep and --ind-ink from its identity (sql/zella_industry_identity.sql), checked for 4.5:1 ink on tint. */
+
+/* live light */
+.sp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.sp-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong, var(--border-subtle)); flex: none; }
+.sp-live.is-live .sp-live-dot, .sp-now-title .sp-live-dot { background: var(--zella-live); animation: sp-glow 2.2s ease-out infinite; }
+@keyframes sp-glow {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--zella-live) 45%, transparent); }
+  70% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--zella-live) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* greeting band */
+.sp-greet { position: relative; overflow: hidden; padding: 24px 24px 20px; margin-bottom: 16px; border-radius: var(--zella-radius-panel, 16px);
+  background: linear-gradient(115deg, var(--zella-primary-soft) 0%, var(--bg-surface) 55%, var(--status-success-bg) 100%);
+  border: 1px solid var(--border-subtle); }
+.sp-greet-sun { position: absolute; right: -24px; top: -36px; width: 200px; height: 200px; pointer-events: none; }
+.sp-sun-outer { fill: color-mix(in srgb, var(--zella-live) 22%, transparent); }
+.sp-sun-inner { fill: color-mix(in srgb, var(--zella-live) 34%, transparent); }
+.sp-sun-rays { stroke: color-mix(in srgb, var(--zella-live) 26%, transparent); }
+.sp-greet-date { position: relative; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.sp-greet-title { position: relative; margin: 4px 0 6px; font-size: clamp(28px, 3.4vw, 36px); line-height: 1.05; font-weight: 700; letter-spacing: -0.03em; color: var(--text-primary); }
+.sp-greet-text { position: relative; margin: 0; max-width: 62ch; color: var(--text-primary); }
+.sp-cheer { position: relative; display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 6px 14px 6px 6px;
+  border-radius: 999px; background: var(--bg-surface); font-size: 13px; font-weight: 600; color: var(--text-primary); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.06); }
+.sp-cheer-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--status-success-bg); color: var(--status-success); }
+
+/* needs you chips */
+.sp-needs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 20px; }
+.sp-needs ul { display: contents; list-style: none; margin: 0; padding: 0; }
+.sp-needs-title { font-weight: 600; font-size: 15px; color: var(--text-primary); margin-right: 2px; }
+.sp-needs-none, .sp-needs-status { font-size: 13px; color: var(--text-muted); }
+.sp-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 12px; border-radius: 999px; background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle); color: var(--text-primary); font-size: 13px; text-decoration: none; white-space: nowrap; }
+.sp-chip:hover { border-color: var(--border-strong, var(--border-subtle)); }
+.sp-chip { gap: 8px; }
+.sp-chip-n { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--bg-surface); text-align: center; font-variant-numeric: tabular-nums; }
+.sp-chip.is-urgent { background: var(--status-danger-bg); color: var(--status-danger); border-color: transparent; }
+.sp-chip:focus-visible, .sp-card-head:focus-visible, .sp-biz:focus-visible, .sp-now-item:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+
+/* industry spaces */
+.sp-spaces-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
+.sp-spaces-head h2 { margin: 0; white-space: nowrap; font-size: 20px; font-weight: 600; color: var(--text-primary); }
+.sp-spaces-head span { font-size: 13px; color: var(--text-muted); }
+.sp-spaces-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 24px; }
+.sp-card { display: flex; flex-direction: column; min-width: 0; border-radius: 18px; overflow: hidden; background: var(--bg-surface); border: 1px solid var(--border-subtle); }
+.sp-card-head { position: relative; display: block; width: 100%; height: 112px; padding: 0; border: 0; background: var(--ind-tint); cursor: pointer; text-align: left; }
+.sp-card-art { position: absolute; top: 0; right: 0; bottom: 0; height: 100%; width: auto; aspect-ratio: 16 / 9; }
+.sp-card-name { position: absolute; left: 10px; bottom: 8px; max-width: calc(100% - 20px); padding: 2px 8px; border-radius: 8px; background: var(--ind-tint);
+  font-size: 16px; font-weight: 600; color: var(--ind-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-card-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 12px 14px 4px; }
+.sp-card-nums div { margin: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.sp-card-nums dt { font-size: 11.5px; color: var(--text-muted); }
+.sp-card-nums dd { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.sp-card-nums .is-warn dd { color: var(--status-danger); }
+.sp-card-biz { list-style: none; margin: 0; padding: 8px 14px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-biz { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 3px 10px 3px 4px; border-radius: 999px; border: 0;
+  background: var(--bg-surface-alt); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+.sp-biz-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.sp-biz .sp-live-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sp-biz-more { font-size: 12px; color: var(--text-muted); align-self: center; }
+.sp-more { display: grid; place-items: center; text-align: center; padding: 20px; border: 1.5px dashed var(--border-strong, var(--border-subtle)); border-radius: 18px;
+  color: var(--text-muted); font-size: 13px; }
+.sp-more b { display: block; font-size: 22px; color: var(--text-primary); }
+.sp-badge { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; background: var(--ind-tint); color: var(--ind-ink);
+  font-size: 9.5px; font-weight: 700; }
+
+/* happening now */
+.sp-now { padding: 16px 20px; border-radius: var(--zella-radius-panel, 16px); background: var(--bg-surface); border: 1px solid var(--border-subtle); margin-bottom: 24px; }
+.sp-now-title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+.sp-now-empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+.sp-now-list { list-style: none; margin: 0; padding: 0; }
+.sp-now-list li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border-subtle); }
+.sp-now-list li:first-child { border-top: 0; }
+.sp-now-item { padding: 0; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--text-primary); text-align: left; cursor: pointer; }
+span.sp-now-item { cursor: default; }
+.sp-now-when { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) { .sp-live.is-live .sp-live-dot, .sp-now-title .sp-live-dot { animation: none; } }
+@media (max-width: 1100px) { .sp-spaces-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .sp-spaces-grid { grid-template-columns: 1fr; } .sp-greet { padding: 18px 16px; } .sp-greet-sun { width: 140px; height: 140px; } }
+
+/* Industry configuration: colors and picture */
+.sp-identity-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 20px; align-items: start; }
+.sp-identity-fields { display: grid; gap: 10px; }
+.sp-identity-fields input[type="color"] { width: 64px; height: 36px; padding: 2px; }
+@media (max-width: 800px) { .sp-identity-grid { grid-template-columns: 1fr; } }

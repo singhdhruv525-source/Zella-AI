@@ -1,0 +1,267 @@
+// Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
+// to what it does.
+import { automationDefaultsFor } from "../industryAutomations";
+import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
+import { voiceSummary } from "../settings/voiceChoices";
+import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
+
+export function emptySetup() {
+  return {
+    business: {
+      name: "", legalName: "", industryId: "", email: "", phone: "",
+      website: "", addressLine1: "", addressLine2: "", city: "", state: "",
+      postalCode: "", country: "US", timezone: "America/New_York",
+    },
+    owner: { name: "", email: "", phone: "" },
+    invitation: null,
+    terminology: { industry: {}, overrides: {} },
+    modules: [],
+    operations: {
+      hours: emptyHours(), about: "", services: [], details: {},
+      booking: { defaultMinutes: 30, bufferMinutes: 0, minNoticeHours: 2, maxDaysAhead: 60, arrivalWindowMinutes: 0 },
+    },
+    team: [],
+    documents: [],
+    documentsAvailable: true,
+    spam: { ...SPAM_DEFAULTS },
+    spamAvailable: true,
+    receptionist: {
+      name: "AI Receptionist",
+      greeting: "",
+      language: "en-US",
+      voiceId: "",   // "" = Zella Voice's default voice (sql/zella_cartesia_voices.sql)
+      personality: "professional",
+      instructions: "",
+      about: "",
+      serviceArea: "",
+      hours: emptyHours(),
+      services: [],
+      faqs: [],
+      policies: {},
+      capabilities: ["answer_questions", "answer_calls", "collect_customer_info", "take_messages"],
+      escalation: {
+        triggers: ["customer_requests_human", "unknown_answer", "upset_customer", "emergency"],
+        transferTo: { type: "owner", name: "", phone: "" },
+      },
+      bookingNotes: "",
+      restrictions: "",
+    },
+    integrations: {
+      phone: { mode: "new_number", areaCode: "", existingNumber: "", forwardWhen: "always" },
+      transferNumber: "",
+      fallbackNumber: "",
+      calendar: "none",
+      email: "none",
+      leadSources: { meta: false, website: false, google: false },
+    },
+    automations: structuredClone(DEFAULT_AUTOMATIONS),
+    dailyReport: { enabled: false, hour: "", roles: ["owner"], period: "yesterday" },
+    industryRules: [],
+    onboardingStatus: "started",
+    savedSteps: {},
+  };
+}
+
+// Converts the server's saved data into the wizard's form state.
+export function fromServer(data, industries = []) {
+  const setup = emptySetup();
+  const b = data.business;
+  const setupData = b.setup_data || {};
+  const kb = data.receptionist.knowledgeBase || {};
+  const esc = data.receptionist.escalationRules || {};
+  const voice = data.receptionist.voiceConfig || {};
+  const integrations = setupData.integrations;
+
+  setup.business = {
+    name: b.name || "", legalName: b.legal_name || "", industryId: b.industry_id || "",
+    email: b.email || "", phone: b.phone || "", website: b.website || "",
+    addressLine1: b.address_line_1 || "", addressLine2: b.address_line_2 || "",
+    city: b.city || "", state: b.state || "", postalCode: b.postal_code || "",
+    country: b.country || "US", timezone: b.timezone || "America/New_York",
+  };
+
+  setup.invitation = data.invitation;
+  setup.owner = {
+    name: data.invitation?.owner_name || "",
+    email: data.invitation?.email || "",
+    phone: setupData.owner?.phone || "",
+  };
+
+  setup.terminology = data.terminology;
+  setup.modules = data.modules;
+
+  const hours = emptyHours();
+  for (const [day] of DAYS) {
+    const saved = kb.hours?.[day];
+    if (saved?.closed) hours[day] = { closed: true, open: "", close: "" };
+    else if (saved?.open) hours[day] = { closed: false, open: saved.open, close: saved.close };
+  }
+
+  const hasConfig = Boolean(data.receptionist.personality);
+
+  setup.receptionist = {
+    ...setup.receptionist,
+    name: data.receptionist.name || "AI Receptionist",
+    greeting: voice.greeting || data.terminology.industry?.voice?.greeting || "",
+    language: voice.language || "en-US",
+    voiceId: typeof voice.voice_id === "string" ? voice.voice_id : "",
+    personality: data.receptionist.personality || "professional",
+    instructions: data.receptionist.tone || "",
+    about: kb.about || "",
+    serviceArea: kb.service_area || "",
+    hours,
+    services: kb.services || [],
+    faqs: kb.faqs || [],
+    policies: kb.policies || {},
+    capabilities: hasConfig ? data.receptionist.capabilities || [] : setup.receptionist.capabilities,
+    escalation: hasConfig
+      ? {
+          triggers: esc.triggers || [],
+          transferTo: {
+            type: esc.transfer_to?.type || "owner",
+            name: esc.transfer_to?.name || "",
+            phone: esc.transfer_to?.phone || "",
+          },
+        }
+      : setup.receptionist.escalation,
+    bookingNotes: data.receptionist.appointmentRules?.notes || "",
+    restrictions: (kb.restrictions || []).join("\n"),
+  };
+
+  if (integrations) {
+    setup.integrations = {
+      phone: {
+        mode: integrations.phone?.mode === "existing_number" ? "call_forwarding" : integrations.phone?.mode || "new_number",
+        areaCode: integrations.phone?.area_code || "",
+        existingNumber: integrations.phone?.forward_from || integrations.phone?.existing_number || "",
+        forwardWhen: integrations.phone?.forward_when || "always",
+      },
+      transferNumber: integrations.transfer_number || "",
+      fallbackNumber: integrations.fallback_number || "",
+      calendar: integrations.calendar || "none",
+      email: integrations.email || "none",
+      leadSources: { ...setup.integrations.leadSources, ...integrations.lead_sources },
+    };
+  }
+
+  // The industry decides which automations start switched on. Anything the admin
+  // already saved for this business wins over those defaults.
+  const industryName = industries.find((i) => i.id === setup.business.industryId)?.name;
+  setup.automations = automationDefaultsFor(industryName);
+  setup.automationsFromIndustry = industryName || "";
+  setup.industryRules = data.industryRules || [];
+  if (data.dailyReport) {
+    setup.dailyReport = {
+      enabled: data.dailyReport.enabled === true,
+      hour: Number.isInteger(data.dailyReport.local_hour) ? String(data.dailyReport.local_hour) : "",
+      roles: data.dailyReport.recipient_roles?.length ? data.dailyReport.recipient_roles : ["owner"],
+      period: data.dailyReport.period || "yesterday",
+    };
+  }
+  for (const row of data.automations || []) {
+    if (setup.automations[row.trigger_type]) {
+      setup.automations[row.trigger_type] = {
+        enabled: row.status !== "disabled",
+        settings: { ...setup.automations[row.trigger_type].settings, ...row.trigger_config },
+      };
+    }
+  }
+
+  // Hours & services: the hours table wins (the CRM and bookings read it); older drafts only have the AI's copy.
+  const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const opsHours = emptyHours();
+  if (data.hours?.length) {
+    for (const [day] of DAYS) {
+      const rows = data.hours.filter((r) => days[r.weekday] === day);
+      opsHours[day] = rows.length
+        ? { closed: false, open: String(rows[0].opens).slice(0, 5), close: String(rows[rows.length - 1].closes).slice(0, 5) }
+        : { closed: true, open: "", close: "" };
+    }
+  } else {
+    Object.assign(opsHours, hours);
+  }
+  const saved = data.operations || {};
+  const industrySlug = industries.find((i) => i.id === setup.business.industryId)?.slug;
+  const cfg = onboardingFor(industrySlug);
+  setup.operations = {
+    hours: opsHours,
+    about: b.description || kb.about || "",
+    services: kb.services || [],
+    details: Object.fromEntries((saved.details || []).map((d) => [d.key, d.value])),
+    booking: {
+      defaultMinutes: saved.booking?.default_minutes ?? cfg.defaultLength,
+      bufferMinutes: saved.booking?.buffer_minutes ?? 0,
+      minNoticeHours: saved.booking?.min_notice_hours ?? 2,
+      maxDaysAhead: saved.booking?.max_days_ahead ?? 60,
+      arrivalWindowMinutes: saved.booking?.arrival_window_minutes ?? cfg.arrivalWindow ?? 0,
+    },
+  };
+  if (!saved.details?.length && kb.service_area && cfg.details.some((d) => d.key === "service_area")) setup.operations.details.service_area = kb.service_area;
+  setup.team = (data.team || []).map((m) => ({ id: m.id, name: m.name || "", title: m.title || "", phone: m.phone || "", email: m.email || "" }));
+  setup.documents = data.documents || [];
+  setup.documentsAvailable = data.documentsAvailable !== false;
+  if (!hasConfig) setup.receptionist.capabilities = cfg.capabilities;
+  setup.spamAvailable = data.spamAvailable !== false;
+  setup.spam = data.spam
+    ? Object.fromEntries(Object.keys(SPAM_DEFAULTS).map((k) => [k, data.spam[k] ?? SPAM_DEFAULTS[k]]))
+    : { ...SPAM_DEFAULTS, booking_daily_limit: cfg.spamBookingLimit ?? SPAM_DEFAULTS.booking_daily_limit };
+
+  setup.onboardingStatus = b.onboarding_status;
+  return setup;
+}
+
+export function termFor(terminology, key) {
+  return (
+    terminology.overrides?.[key] ||
+    terminology.industry?.[key] ||
+    TERM_FALLBACKS[key] ||
+    key
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Small building blocks
+// ---------------------------------------------------------------------------
+
+// One row per thing to set up, from the given (saved) setup. Used by the Review step and the step checkmarks.
+export function reviewRows(setup, industries, config, docsReady, voice) {
+  const r = setup.receptionist;
+  const o = setup.operations;
+  const enabledModules = setup.modules.filter((m) => m.enabled);
+  const enabledAutomations = Object.values(setup.automations).filter((a) => a.enabled).length + setup.industryRules.filter((x) => x.enabled).length;
+  const industry = industries.find((i) => i.id === setup.business.industryId);
+  const leads = Object.entries(setup.integrations.leadSources).filter(([, on]) => on).map(([k]) => ({ meta: "Meta", website: "Website", google: "Google" })[k]);
+  const openDays = DAYS.filter(([day]) => !o.hours[day].closed && o.hours[day].open).length;
+  const missing = missingDetails(config, o.details);
+  const docs = DOCUMENT_KINDS.filter((k) => k.required).map((k) => ({ ...k, doc: setup.documents.find((d) => d.kind === k.kind) }));
+  const verified = docs.every((d) => d.doc?.status === "verified");
+
+  const rows = [
+    { key: "business", title: "Business", ok: Boolean(setup.business.name && industry), required: true,
+      detail: [setup.business.name, industry?.name, setup.business.city, setup.business.timezone].filter(Boolean).join(", ") },
+    { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
+      detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
+    { key: "owner", title: "Verification documents", ok: docsReady, required: setup.documentsAvailable,
+      detail: !setup.documentsAvailable ? "Document storage not set up yet (apply sql/zella_onboarding.sql)"
+        : docs.map((d) => `${d.label}: ${d.doc ? ({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] : "missing"}`).join(", ") },
+    { key: "operations", title: "Hours & services", ok: openDays > 0 && missing.length === 0, required: true,
+      detail: `${openDays} open day${openDays === 1 ? "" : "s"}, ${o.services.length} ${termFor(setup.terminology, o.services.length === 1 ? "service" : "services").toLowerCase()}${missing.length ? `, missing ${missing.join(", ")}` : ""}` },
+    { key: "team", title: termFor(setup.terminology, "staff_plural"), ok: setup.team.length > 0,
+      detail: setup.team.length ? setup.team.map((m) => m.name).join(", ") : config.team === "recommended" ? "None yet (recommended)" : "None (optional)" },
+    { key: "receptionist", title: "AI receptionist", ok: r.faqs.length > 0 || o.services.length > 0,
+      detail: `${r.name}, voice ${voice?.state === "error" ? (r.voiceId ? "saved, list unavailable" : "not checked, list unavailable") : voice?.state === "ok" ? voiceSummary(r.voiceId, voice.data) : "checking…"}, ${r.faqs.length} FAQs, ${r.capabilities.length} abilities` },
+    { key: "integrations", title: "Phone & integrations", ok: true,
+      detail: `${setup.integrations.phone.mode === "new_number" ? "New Zella Voice number" : `Call forwarding from ${setup.integrations.phone.existingNumber || "number not set"}`}, calendar ${setup.integrations.calendar}, leads ${leads.length ? leads.join(", ") : "none"}` },
+    { key: "integrations", title: "Spam protection", ok: true,
+      detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
+    { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },
+    { key: "crm", title: "CRM setup", ok: enabledModules.length > 0,
+      detail: `${enabledModules.length} modules, ${termFor(setup.terminology, "customers")}, ${termFor(setup.terminology, "appointments")}` },
+    // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
+    { key: "plan", title: "Plan & pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
+      detail: !setup.planStatus || setup.planStatus.state === "loading" ? "Checking the saved plan…"
+        : setup.planStatus.state === "error" ? `Couldn't check the plan (${setup.planStatus.error}). Use Retry below.`
+        : setup.planStatus.saved ? `Version ${setup.planStatus.version} saved` : "Not saved yet: a billing admin reviews and saves it" },
+  ];
+  return { rows, verified };
+}

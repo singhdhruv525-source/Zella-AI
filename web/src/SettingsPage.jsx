@@ -10,9 +10,8 @@ import { AccountSecurityPanel, MyProfilePanel, SignOutPanel } from "./settings/P
 import { AppearancePanel } from "./settings/AppearancePanel";
 import * as P from "./settings/AdminPanels";
 import { AdminCallingUsage } from "./settings/CallingUsagePanels";
-import { FailedEventsPanel, HealthPanel, IncidentsPanel } from "./PlatformMonitoring";
-import { MonitorTab, ReportsTab, RulesTab } from "./OffersPage";
 import { friendlyError } from "./admin/adminOps";
+import { movedTo } from "./settings/moved";
 
 // Admin Settings: one Settings item in the main sidebar opens this workspace,
 // with 17 categories and their pages at /settings/<category>/<page>.
@@ -33,15 +32,11 @@ function registry() {
       page("operations", "Operational rules", (c) => <P.OperationalRules me={c.me} />, "response time task overdue escalate summary missed call transfer invitation reminder setup incomplete trial notice sample low confidence knowledge threshold"),
     ] },
     { key: "tenants", label: "Businesses", icon: "tenants", items: [
-      page("all", "All businesses", (c) => <P.AllBusinesses openBusiness={c.openBusiness} />, "search filter industry plan status onboarding created"),
       page("onboarding", "Business onboarding", (c) => <P.Onboarding me={c.me} openSetup={c.openSetup} openBusiness={c.openBusiness} />, "setup blockers invite"),
-      page("lifecycle", "Status and lifecycle", (c) => <P.Lifecycle openBusiness={c.openBusiness} />, "suspend deactivate cancel delete"),
-      page("details", "Business details", (c) => <P.BusinessDetailsPicker openBusiness={c.openBusiness} />, "owner members subscription modules"),
       page("provisioning", "Business provisioning", (c) => <P.Provisioning openBusiness={c.openBusiness} />, "workspace errors retry"),
       page("data", "Data lifecycle", (c) => <P.DataLifecycle me={c.me} />, "export deletion retention"),
     ] },
     { key: "users", label: "Admins and roles", icon: "users", items: [
-      page("admins", "Platform administrators", (c) => <P.Administrators onNavigate={c.onNavigate} />, "admin invite mfa last login"),
       page("roles", "Platform roles", (c) => <P.PlatformRoles me={c.me} />, "role matrix super admin billing support security read only"),
       page("permissions", "Permissions", () => <P.Permissions />, "permission enforcement"),
       page("auth", "Authentication policies", () => <P.AuthPolicies />, "password mfa session providers recovery"),
@@ -53,24 +48,15 @@ function registry() {
       page("promotions", "Trials and promotions", (c) => <P.TrialsPromotions onNavigate={c.onNavigate} onGo={c.onGo} />, "promo code discount trial"),
       page("enforcement", "Entitlement enforcement", () => <P.EntitlementEnforcement />, "limits enforced"),
     ] },
-    { key: "offers", label: "Offers", icon: "offers", items: [
-      page("overview", "Offers overview", (c) => <P.OffersGate me={c.me}><P.OffersOverview onNavigate={c.onNavigate} /></P.OffersGate>, "offers promo code discount deal status approval connections"),
-      page("rules", "Offer automation rules", (c) => <P.OffersGate me={c.me}><RulesTab onChanged={() => {}} /></P.OffersGate>, "start end approval thresholds claim hold unpaid expiry warning limit unusual activity renewal referral win back abandoned checkout"),
-      page("monitoring", "Offer monitoring", (c) => <P.OffersGate me={c.me}><MonitorTab onOpenOffer={() => c.onNavigate("Offers & Promotions")} /></P.OffersGate>, "claims failed codes attempts activity"),
-      page("reports", "Offer reports", (c) => <P.OffersGate me={c.me}><ReportsTab /></P.OffersGate>, "redemptions revenue discount report"),
-    ] },
     { key: "billing", label: "Billing", icon: "billing", items: [
       page("overview", "Billing overview", () => <P.BillingOverview />, "mrr arr revenue"),
       page("payments", "Payments", () => <P.Payments />, "transactions"),
-      page("invoices", "Invoices", () => <P.Invoices />, "invoice tax"),
-      page("refunds", "Refunds and adjustments", () => <P.Refunds />, "refund credit"),
       page("calling-usage", "Calling usage", () => <AdminCallingUsage />, "calling minutes usage ledger reconciliation threshold retry discrepancy"),
       page("config", "Billing configuration", (c) => <P.BillingConfig me={c.me} />, "stripe grace retry tax"),
     ] },
     { key: "ai", label: "AI", icon: "ai", items: [
       page("providers", "AI provider configuration", (c) => <P.AiProviders me={c.me} />, "model anthropic vapi health"),
-      page("registry", "AI agent registry", (c) => <P.AgentRegistry onNavigate={c.onNavigate} />, "agents"),
-      page("configuration", "AI agent configuration", (c) => <P.AgentConfiguration onNavigate={c.onNavigate} />, "instructions defaults versions"),
+      page("configuration", "AI receptionist configuration", (c) => <P.AgentConfiguration onNavigate={c.onNavigate} />, "instructions defaults versions"),
       page("testing", "AI testing and evaluation", () => <P.AiTesting />, "eval test accuracy"),
       page("guardrails", "AI safety and guardrails", () => <P.AiGuardrails />, "safety handoff injection"),
     ] },
@@ -107,11 +93,6 @@ function registry() {
       page("channels", "Notification channels", () => <P.NotificationChannels />, "email in app"),
       page("history", "Notification history", (c) => <P.NotificationHistory me={c.me} />, "acknowledge resolve"),
     ] },
-    { key: "support", label: "Service health", icon: "support", items: [
-      page("health", "Service health", () => <HealthPanel />, "providers status"),
-      page("incidents", "Incident management", () => <IncidentsPanel />, "incident outage"),
-      page("logs", "System logs", (c) => <><FailedEventsPanel onOpenBusiness={c.openBusiness} /><P.AutomationMonitoring openBusiness={c.openBusiness} /></>, "errors failed jobs correlation"),
-    ] },
     { key: "analytics", label: "Reports", icon: "analytics", items: [
       page("global", "Global analytics", () => <P.GlobalAnalytics />, "growth revenue usage retention"),
       page("reporting", "Reporting configuration", (c) => <P.ReportingConfig me={c.me} />, "scheduled reports weekly platform report summary"),
@@ -139,6 +120,7 @@ function registry() {
 
 const REGISTRY = registry();
 
+
 // The signed-in admin and what every settings panel is given.
 function useSettingsContext({ onNavigate, onOpenBusiness, onOpenSetup, onSignOut }) {
   const [me, setMe] = useState(null);
@@ -158,7 +140,10 @@ function useSettingsContext({ onNavigate, onOpenBusiness, onOpenSetup, onSignOut
 }
 
 export default function SettingsPage({ section, sub, ...handlers }) {
+  const moved = movedTo(section, sub);
+  useEffect(() => { if (moved) navigate(moved, { replace: true }); }, [moved]);
   const { me, error, context } = useSettingsContext(handlers);
+  if (moved) return <section className="owner-page"><Loading /></section>;
   if (error) return <section className="owner-page"><Banner tone="error">Couldn't load Settings: {error}</Banner></section>;
   if (!me) return <section className="owner-page"><Loading /></section>;
   return (

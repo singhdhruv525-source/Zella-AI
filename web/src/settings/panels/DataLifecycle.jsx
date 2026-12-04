@@ -1,6 +1,6 @@
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Card, Facts, LoadState, Needs, Pill, Table, useAsync, when, words } from "../SettingsKit";
-import { SettingNumber } from "../AdminPanels";
+import { SettingNumber } from "../SettingNumber";
 import { retentionState } from "../../businessLifecycle";
 import BusinessExport from "./BusinessExport";
 
