@@ -107,6 +107,76 @@ types, no plans.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+**Platform email sender (26 Nov 2026):** `platform-emails` sent from the bare `email_from_address` with no Reply-To,
+against architecture §14 (owner, 30 Oct). It now sends as `Zella Voice <address>` with Reply-To from the platform
+setting `support_email` (a value that already has a name is kept). Emails from a business to its own customers must come
+from the business's own address (owner, 26 Nov): a verified business domain, or a connected Gmail or Outlook mailbox, set up as a step of Create
+Business;
+until connected, the built fallback sends as the business name at no-reply@ with Reply-To the business email. The
+rules for replies, mailboxes, limits, DNS and plans are decided (architecture §14.4, settles D-19 and D-19a). The
+domain verification and mailbox connection are not built. Live steps, each with approval: set
+`support_email` to `support@zellavoice.com` (the setting does not exist yet) and redeploy `platform-emails`.
+
+**Business email address, part 1 (26 Nov 2026):** the data model and rules are built, not applied
+(`sql/zella_business_email.sql`, tested on an isolated copy of `sql/baseline` only, `tests/business_email/run.sh`):
+`business_email_senders`, the token only in Vault, one business per domain, two switches off
+(`business_email_routes`), the mailbox daily caps, and the server rules for who sends, the daily cap and provider
+refusals. Apply only with the owner's approval.
+
+**Business email address, part 2 (26 Nov 2026):** sending through a verified domain is built, not applied
+(`sql/zella_business_email_send.sql`, `tests/business_email_send/run.sh`; n8n Email Sender and Follow up Emails
+rebuilt, not re-imported). `zella_prepare_email` takes its sender from `zella_business_email_sender`; the fallback's
+Reply-To is now the business email instead of the inbound address (owner, 26 Nov: replies go to the business's
+inbox). Order: `zella_business_email.sql`, then this file; `sql/zella_caller_verification.sql` must be applied
+before it (its guard knows only production's `zella_prepare_email` and its own), or have its guard extended.
+Until `business_email_routes.domain` is switched on (owner's approval), every business keeps the fallback.
+
+**Business email address, part 3 (26 Nov 2026):** Confirm, Reschedule and Cancel buttons are built, not applied or
+deployed (`sql/zella_email_action_buttons.sql`, `tests/email_action_buttons/run.sh`; reschedule-appointment and the
+`/r/<code>` page; n8n Email Sender rebuilt). They reuse the reschedule link (`/r/<code>?do=confirm|cancel`); the page
+asks first. Order: after `zella_business_email_send.sql`; deploy reschedule-appointment and the web app before (or
+with) the apply, or a pressed button reaches an older function that treats it as a lookup and changes nothing.
+
+**Business email address, part 4 (26 Nov 2026):** the Create Business setup screen and the `business-email` edge
+function (verified domain through Resend's domains API: add, show the DNS records, Verify, disconnect) are built, not
+deployed (tested with Auth, the database and Resend mocked: `business-email/*_test.ts`; never called against
+Resend). Owner steps: a Resend API key with domain permission (full access) in the same Resend account as the sending
+key, saved as the edge function secret `RESEND_DOMAINS_API_KEY`; deploy `business-email` and the web app; each with
+approval.
+
+**Business email address, part 5 (26 Nov 2026):** connecting Gmail or Outlook and sending through it are built, not
+applied, deployed or imported (`sql/zella_business_email_mailbox.sql`, `tests/business_email_mailbox/run.sh`;
+`business-email` mailbox sign in, tested with Google, Microsoft, Auth and the database mocked; Settings > SMS, email
+and messages > Business email address; n8n Email Sender and Follow up Emails with the mailbox path and no saved run
+data). Only the business's own owner or admin connects a mailbox, never Zella Voice staff. Needs
+`sql/zella_oauth_states.sql` applied first. Owner steps (`n8n/GO-LIVE.md` 12a): Google Cloud OAuth client with
+`gmail.send` and Google's app verification for that scope; Microsoft Entra app with delegated `Mail.Send`; the secrets
+`GOOGLE_MAIL_CLIENT_ID`, `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`
+(optional `MAILBOX_REDIRECT_URL`); the n8n credentials `Zella Google mail client` and `Zella Microsoft mail client`;
+then `business_email_routes.mailbox` on, with approval. Known limits: Graph can't set a List-Unsubscribe header or the
+business name as the sender name (the account's own display name shows).
+
+**Business email address, parts 6 to 8 (owner's decisions of 27 Nov 2026):** built, not applied, deployed or imported;
+tested on the isolated test database and with every provider mocked, never against Resend, Google or Microsoft.
+- Part 6, limits (`sql/zella_business_email_caps.sql`, `tests/business_email_caps/run.sh`): caps at 80% of the
+  provider's limit (free Gmail 400, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000), 20 a minute, the
+  lowest cap for the provider when the type isn't known (the type comes from the sign in: Google's `hd`, Microsoft's
+  tenant). Pacing: `pace_until` from the sender, and the n8n Email Sender and Follow up Emails put the item back with
+  `zella_business_email_paced` (rebuilt, not re-imported; import them only after this file is applied).
+- Part 7, the owner's link (`sql/zella_business_email_mailbox_link.sql`, `tests/business_email_mailbox_link/run.sh`):
+  a Zella Voice admin emails the owner a one time "Connect your mailbox" link (email S8) from Create Business; hash only,
+  7 days, once, the owner only, the role checked on the server; queued in the platform outbox, held while `email_live`
+  is off. The admin never gets mailbox access.
+- Part 8, pending domains (`sql/zella_business_email_pending_domains.sql`, `tests/business_email_pending_domains/run.sh`):
+  reminders on day 2 and day 5 (warnings, emailed as N1), removal from day 7 (never sooner than 36 hours after the day 5
+  reminder), an admin's removal at once with a reason, and a removal queue for Resend. The daily job
+  `zella_business_email_pending_domains` is created **off**; `business_email_url` is empty and the Vault secret
+  `zella_business_email_jobs_secret` is made by the file. Turning the job on is a live switch (architecture §14.4).
+- Apply order, each with the owner's approval: the five earlier business email files, then caps, link, pending
+  domains; roll back in reverse (rehearsed on an isolated copy: all seven applied, rolled back in reverse and applied
+  again, every public function back exactly). Deploy `business-email` and the web app after the files are applied.
+
+n8n workflows are not re-imported since PR #57. Deploying needs the owner's approval.
 **n8n sync (26 Nov 2026, owner's approval; all 30 workflows still unpublished, nothing run):** 18 live workflows now
 match `n8n/workflows/` on `main` (Knowledge, Spam Response, Review Replies, Call Intelligence, Appointment Booking,
 Assistant Tools, Calendar Sync, Call Results, Email Events, Event Router, Failure Alert, Inbound Email, Meta Sender, Meta
@@ -159,6 +229,15 @@ test number (a billing action, needs the owner's approval).
 inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked 15 Nov 2026). So the hourly group, and with it the business moments, does not run until `zella_jobs_hourly` is switched on, with approval. `vapi_auth_mode` is `bearer`.
 
 ## 4. Open problems
+
+- **Mailbox refusals for sending too fast (27 Nov 2026, not decided):** the mailbox path still reads any Gmail or Graph
+  429 (and Gmail's `rateLimitExceeded`, `userRateLimitExceeded`) as the daily limit, so the rest of that business's day
+  goes through the fallback. Pacing at 20 a minute makes this rare but not impossible: the Email Sender and Follow up
+  Emails running in the same minute for one business can briefly send more than 20. Telling a per minute refusal apart
+  (put back for a minute instead) needs real provider answers to confirm, so it was not changed.
+- **Mailbox type of mailboxes connected before 27 Nov 2026:** none exist (nothing is applied). If any were connected
+  before `sql/zella_business_email_caps.sql` is applied, their type was guessed from the address's domain; reconnecting
+  reads it from the sign in.
 
 - **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
   Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
@@ -254,6 +333,18 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
+
+- **Business email address (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §14.4 and §23.1d, REQ-BEM-01 to REQ-BEM-26):**
+  - Who connects the mailbox: "owner, plus admin link". The owner connects Gmail or Outlook from CRM Settings at any
+    time; during Create Business a Zella Voice admin can also email the owner a one time link to that page (single use,
+    7 days, hash only, bound to the business and the owner, the role checked on the server, sent through the platform
+    email path and held while `email_live` is off). The admin never gets mailbox access.
+  - Daily limits: 80% of the provider's limit with pacing (free Gmail 400, Google Workspace 1,600, Outlook.com 240,
+    Microsoft 365 8,000, at most 20 a minute); a type that can't be determined gets the provider's lowest cap; at the
+    cap the emails go from Zella Voice's address with the business's name.
+  - Pending email domains expire after 7 days, with reminders on day 2 and day 5; a Zella Voice admin can remove one at
+    once; until then the business sends from Zella Voice's address with its own name. Every scheduled job is created
+    switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
   owner or the owner's partner. Only they approve live switches, number orders, discounts above 10% and anything that

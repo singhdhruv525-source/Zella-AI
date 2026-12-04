@@ -1,4 +1,4 @@
-# Owner decisions audit (chat, 28 Oct to 24 Nov 2026)
+# Owner decisions audit (chat, 28 Oct to 27 Nov 2026)
 
 Every product rule or decision the Zella Voice owner gave in chat in the main build session, checked against the
 source of truth documents (`docs/ARCHITECTURE.md`, `ZELLA_VOICE_RULES.md`, `docs/PRODUCT.md`, `docs/MEMORY.md`, and
@@ -26,7 +26,8 @@ answer is now written (see the last section).
 | Answered by the owner on 25 Nov 2026 (now written) | 2 (R55, R56; the R26 conflict was settled the same day) |
 | Decided by the owner on 27 Nov 2026 (written with this entry) | 1 (R59; R57 and R58 are added by pull request 146) |
 | Skipped on purpose (another pull request) | 1 |
-| **Total** | **57** |
+| Decided by the owner on 27 Nov 2026 (written and built, not applied) | 3 (R60 to R62) |
+| **Total** | **60** (R57 and R58 are added by pull request 146; 62 once it is merged) |
 
 ## The rules
 
@@ -89,6 +90,9 @@ answer is now written (see the last section).
 | R55 | 24 Nov, 25 Nov | 24 Nov: all limits and caps are set when creating the business from the admin dashboard. 25 Nov: the admin sets them, and the owner can lower them | Zella Voice admins set every plan limit and cap at Create Business (including the highest monthly spending limit) and can change them later; the owner may choose a lower spending limit and what happens at the limit, never above the plan | Billing, admin vs owner | Decided by the owner on 25 Nov (was: needs the owner); now written | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44, §23.1d |
 | R56 | 24 Nov, 25 Nov | 24 Nov: 4 minutes is way too much, 1 minute with no voice is good. 25 Nov: a caller silent for 1 minute gets a polite goodbye | If the caller says nothing for 1 minute, the receptionist ends the call politely | Calls | Decided by the owner on 25 Nov (was: needs the owner); now written | REQ-VOX-13, `AI-24`, §23.1d |
 | R59 | 27 Nov | Brand and last 4: billing emails may show the card brand and last 4 digits, read from Stripe; the expiry may be shown on screen during payment from Stripe's preview, never stored | Zella Voice keeps only the card brand and last 4 digits from Stripe, for billing notices, never the expiry; never a full card number or security code; Stripe holds the card | Billing, privacy | Decided by the owner on 27 Nov 2026 (written with this entry) | `docs/PAYMENTS_ARCHITECTURE.md` §9 and lane F; `docs/BILLING_EMAILS.md`; `docs/MEMORY.md` §5; legal drafts (Terms 9.5, Privacy Policy 3.1 and 10, DPA Annex 3) |
+| R60 | 27 Nov | Who connects the mailbox: owner, plus admin link | The owner connects Gmail or Outlook from CRM Settings at any time; during Create Business a Zella Voice admin can also email the owner a one time "Connect your mailbox" link to that page (single use, expires in 7 days, only a hash of its token stored, bound to the business and the owner, the role checked on the server; the admin never gets mailbox access; sent through the platform email path, held while `email_live` is off) | Business email, admin vs owner | Decided by the owner on 27 Nov; written and built (not applied) | §14.4, REQ-BEM-01 to REQ-BEM-06, §23.1d; `sql/zella_business_email_mailbox_link.sql` |
+| R61 | 27 Nov | Daily limits: 80% of the provider's limit, with per minute pacing | Per connected mailbox: free Gmail 400 a day, Google Workspace 1,600, Outlook.com personal 240, Microsoft 365 8,000, at most 20 a minute for all; a type that can't be determined gets the provider's lowest cap; at the cap the business's emails go from Zella Voice's address with its name | Business email, limits | Decided by the owner on 27 Nov; written and built (not applied) | §14.4, REQ-BEM-10 to REQ-BEM-14, §23.1d; `sql/zella_business_email_caps.sql` |
+| R62 | 27 Nov | Pending email domains expire after 7 days | An unverified domain registered with Resend is removed automatically after 7 days, with reminder emails on day 2 and day 5 (platform email path, held while `email_live` is off); a Zella Voice admin can remove one at once; until removal the business sends from Zella Voice's address with its own name; any scheduled job is created switched off | Business email, domains | Decided by the owner on 27 Nov; written and built (not applied; the daily job created off) | §14.4, REQ-BEM-20 to REQ-BEM-26, §23.1d; `sql/zella_business_email_pending_domains.sql` |
 
 <!-- coderabbit-ai-generated:v1 -->
 
