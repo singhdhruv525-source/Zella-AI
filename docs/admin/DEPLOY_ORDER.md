@@ -123,3 +123,26 @@ makes waits: nobody approves their own request (R1).
 
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
+
+## Onboarding add-on packs last 90 days (owner decision P9, owner-approved fix 4 Dec 2026)
+
+`sql/zella_onboarding_pack_90_days.sql` is built, not applied. It needs the owner's approval on its own, with a backup
+before and proof after (`NN-4`, `DEC-1`). It changes one expression of `zella_billing_checkout_addons_grant`, so a pack
+ticked at the onboarding Pay step ends 90 days after purchase instead of with the first period.
+
+1. The owner-pay chain: `sql/zella_stripe_embedded_checkout.sql`, then `sql/zella_stripe_owner_pay.sql` (it creates the
+   grant this file changes; this file refuses without it, `VERSION_MISMATCH`).
+2. `sql/zella_rollover_minutes_cap.sql`, then `sql/zella_pack_90_days.sql` (it continues a pack into each month opened
+   before its 90-day end; without it the 90-day end is recorded but the pack is not carried into the next month).
+3. `sql/zella_onboarding_pack_90_days.sql`.
+
+**Open before steps 1 and 2 can both apply:** `sql/zella_stripe_owner_pay.sql` and `sql/zella_pack_90_days.sql` each
+change `zella_stripe_on_payment_intent_succeeded` and each accept only its current version
+(`e7a39b17547fe5eefda25aa12c7fc0d2`). Checked on the isolated server (4 Dec 2026): whichever is applied second refuses
+(`VERSION_MISMATCH`). One of them needs a reviewed change to accept the other's version before both can reach
+production. This file does not touch that function and is not affected by the order between them.
+
+Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` before the owner-pay rollback (which
+refuses while this file is applied, `ROLLBACK_DRIFT`). Packs granted meanwhile keep their recorded 90-day end.
+Re-running `sql/zella_stripe_owner_pay.sql` after this file refuses (`VERSION_MISMATCH`), so it can't silently put
+the period-end version back.

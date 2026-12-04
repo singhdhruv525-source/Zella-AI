@@ -137,7 +137,7 @@ erDiagram
 | `payments` | existing | provider payments; add unique `(provider, external_payment_id)`; amounts in cents | status moves forward only |
 | `refunds` | new | requested → approved → sending → processed, failed or uncertain | unique `(provider, external_refund_id)`; **reserved amount** counted while requested, approved, sending or uncertain; sum of reserved and processed ≤ captured; every refund approved by the Zella Voice owner |
 | `disputes` | new | chargebacks; suspend while open (`REQ-BIL-37`) | from webhooks only |
-| `pack_purchases` | new (built, step 2, not applied) | each pack bought: kind, quantity, price, purchased_at, expires_at (end of the period it was bought in, REQ-BIL-20), rollover_allowed (20% of a minutes pack, 0 for texts and emails), remaining | refundable only if unused and ≤ 14 days |
+| `pack_purchases` | new (built, step 2, not applied) | each pack bought: kind, quantity, price, purchased_at, expires_at (90 days after purchase, owner decision P9; was the end of the period it was bought in, REQ-BIL-20), no rollover (P9; was 20% of a minutes pack, 0 for texts and emails), remaining. P9 is built for the admin grant and paid packs in `sql/zella_pack_90_days.sql`; the follow-up for add-ons granted with the onboarding payment (`zella_billing_checkout_addons_grant`) is now built in `sql/zella_onboarding_pack_90_days.sql` (built, not applied) | refundable only if unused and ≤ 14 days |
 | `allowance_buckets` | new (built, step 2, not applied) | **current balances** per business and resource: rollover, plan, each pack | one row per bucket; updated in the same transaction as the ledger entry (§11) |
 | `billing_periods` | new (built, step 2, not applied) | one row per business per monthly allowance period (yearly plans too, D-46) | every change to a business's balances locks this row, so concurrent usage is serialised |
 | `usage_charges` | new (built, step 2, not applied) | every subtraction from, or return to, a balance: quantity, the buckets used, what no balance covered | idempotency key unique (`call:`, `sms:`, `email:`); never edited; serves as the usage key registry until partitioning |
@@ -421,7 +421,8 @@ tick box rows. The page sends **pack codes only**; nothing about a price comes f
   recorded price, through the Price we made for it, and that price is still the catalogue's for the same pack. Then, in
   the same transaction as the plan's grant, `zella_billing_checkout_addons_grant` adds each as a granted pack
   (`pack_purchases.source` `checkout_addon`, key `addon-<add on id>`, unique per business) with its balance until the
-  first period ends. A replayed event finds them and adds nothing. **Any mismatch** (an unknown or inactive pack, a
+  first period ends; with `sql/zella_onboarding_pack_90_days.sql` (built, not applied) until 90 days after its purchase,
+  never rolled over (owner decision P9). A replayed event finds them and adds nothing. **Any mismatch** (an unknown or inactive pack, a
   price that differs from ours or the catalogue's, a line missing or twice, other session metadata) raises BINDING:
   quarantined with an urgent alert, nothing granted, never guessed (three exact text changes of
   `zella_stripe_grant_subscription_create`, archived first). Renewals can never carry an add on:
