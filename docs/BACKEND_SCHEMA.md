@@ -1469,7 +1469,7 @@ Industry records (one pet, one vehicle, one matter) linked to customers.
 - `business_id, type_key` → `public.crm_record_types` (on delete cascade).
 - `customer_id` → `public.customers` (on delete set null).
 - Row security: on; policies: crm_records_select (select), zella_mfa_required (all), zella_record_type_enabled_read (select).
-- Triggers: `zella_industry_status`, `zella_record_status_touches`, `zz_tenant_links`.
+- Triggers: `zella_guard_record_private_access`, `zella_industry_status`, `zella_record_status_touches`, `zz_tenant_links`.
 
 ### `crm_record_events`
 
@@ -7242,6 +7242,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_fulfil_data_rights_request(p_request_id uuid, p_note text)` | jsonb | yes | signed in |
 | `zella_get_call_recording(p_call_id uuid)` | jsonb | yes | signed in |
 | `zella_get_review_link(p_business_id uuid)` | text | yes | signed in |
+| `zella_guard_record_private_access()` | trigger | yes | server only |
 | `zella_handle_inbound_sms_keyword(p_business_id uuid, p_from text, p_body text)` | jsonb | yes | server only |
 | `zella_handle_staff_unavailable(p_business_id uuid, p_staff_id uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_reason text)` | integer | yes | server only |
 | `zella_has_role(p_business_id uuid, p_roles text[])` | boolean | yes | signed in |

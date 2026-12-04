@@ -108,6 +108,10 @@ end $$;
 -- the other tech: the public photo only; can't remove someone else's file
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-00000000000d","role":"authenticated","aal":"aal1"}', true);
 do $$ begin
+  begin perform public.zella_save_record('ea000000-0000-0000-0000-0000000000a1', 'jobs',
+    'ea000000-0000-0000-0000-0000000000f1', 'Leak', null, null, auth.uid(), null, '{}');
+    raise exception 'staff changed the assignment of a record with a private file';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED:RECORD_PRIVATE_ACCESS' then raise; end if; end;
   assert (select count(*) from public.crm_record_files where status = 'ready') = 1, 'unassigned tech: the private file is hidden';
   assert (select count(*) from storage.objects where bucket_id = 'record-files') = 1, 'unassigned tech can open only the public photo';
   begin perform public.zella_remove_record_file(((select v from ids where k = 'a') ->> 'id')::uuid); raise exception 'removed someone else''s file';

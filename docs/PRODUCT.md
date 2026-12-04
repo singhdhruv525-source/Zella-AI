@@ -297,7 +297,7 @@ Automations, Waitlist, Team access invitations), and a figure that didn't load o
 | **Leads** | Every new lead with source, stage, owner and qualification answers; Pipeline view; server-side paging. | Built |
 | **Customers** (named by the industry) | One record per person with a timeline of every call, message, booking and note; duplicates flagged for review and merge; relationships (parent, guardian) with what each may do; consent and contact preferences; data export and erasure. Search finds a phone number typed raw or as shown ("(202) 555 0123", with or without the leading 1). | Built |
 | **Money** | Charges and recorded payments, balances, quotes. Records only: no card number ever touches Zella Voice (`NN-9`). | Built |
-| **Business operations** (named by the industry) | The industry's own records (pets, vehicles, matters, policies, jobs, ...) with private fields, files, approvals, milestones, inspections, exceptions and credits. "Customize records" lets leads add fields within the industry's bounds. | Built |
+| **Business operations** (named by the industry) | The industry's own records (pets, vehicles, matters, policies, jobs, ...) with private fields, files, approvals, milestones, inspections, exceptions and credits. In the pending privacy fix, owners, admins and managers control assignments and changes to linked work that can grant staff access to private details. "Customize records" lets leads add fields within the industry's bounds. | Built |
 
 Counts and names read as words (owner, 25 Nov 2026): a list's count uses each record kind's own plural ("4 events and
 catering"), report counts agree with their number ("1 arrival", "1 no show"), the Spam protection chart shows days as

@@ -78,6 +78,39 @@ do $$ begin
   exception when others then if sqlerrm not like 'BAD_LINK%' then raise; end if; end;
 end $$;
 
+-- Existing assignments can be worked on, but they do not let staff grant more access.
+insert into ids select 'future', (public.zella_save_record('e4000000-0000-0000-0000-0000000000a1', 'jobs', null, 'Future', null, null,
+  'e4000000-0000-0000-0000-00000000000d', now() + interval '10 days', jsonb_build_object('property', (select id from ids where k = 'prop'))) ->> 'id')::uuid;
+insert into ids select 'unlinked', (public.zella_save_record('e4000000-0000-0000-0000-0000000000a1', 'jobs', null, 'Unlinked', null, null,
+  'e4000000-0000-0000-0000-00000000000d', null, '{}') ->> 'id')::uuid;
+select set_config('request.jwt.claims', '{"sub":"e4000000-0000-0000-0000-00000000000d","role":"authenticated","aal":"aal1"}', true);
+do $$
+declare
+  b uuid := 'e4000000-0000-0000-0000-0000000000a1';
+  actor uuid := auth.uid();
+  p uuid := (select id from ids where k = 'prop');
+  linked jsonb := jsonb_build_object('property', p);
+  future_job uuid := (select id from ids where k = 'future');
+  unlinked_job uuid := (select id from ids where k = 'unlinked');
+begin
+  begin perform public.zella_save_record(b, 'properties', p, 'Property', null, null, actor, null, '{}');
+    raise exception 'staff changed direct assignment';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED:RECORD_PRIVATE_ACCESS' then raise; end if; end;
+  begin perform public.zella_save_record(b, 'jobs', null, 'New job', null, null, actor, null, linked);
+    raise exception 'staff created assigned linked work';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED:RECORD_PRIVATE_ACCESS' then raise; end if; end;
+  begin perform public.zella_save_record(b, 'jobs', unlinked_job, 'Unlinked', null, null, actor, null, linked);
+    raise exception 'staff added a link to assigned work';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED:RECORD_PRIVATE_ACCESS' then raise; end if; end;
+  begin perform public.zella_save_record(b, 'jobs', future_job, 'Future', null, null, actor, null, linked);
+    raise exception 'staff made assigned linked work undated';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED:RECORD_PRIVATE_ACCESS' then raise; end if; end;
+
+  perform public.zella_save_record(b, 'jobs', future_job, 'Updated title', null, null, actor, now() + interval '10 days', linked);
+  perform public.zella_save_record(b, 'jobs', null, 'Unassigned linked work', null, null, null, null, linked);
+  assert not (public.zella_record_secrets(p) ->> 'allowed')::boolean, 'staff still cannot read private values';
+end $$;
+
 -- assigned tech reads the code while the job is open; the other tech, the viewer and another business don't
 select set_config('request.jwt.claims', '{"sub":"e4000000-0000-0000-0000-00000000000c","role":"authenticated","aal":"aal1"}', true);
 do $$ begin assert (public.zella_record_secrets((select id from ids where k = 'prop')) #>> '{values,access}') = 'Gate 4321', 'assigned tech reads the code'; end $$;
@@ -92,12 +125,15 @@ do $$ begin
   begin perform public.zella_record_related((select id from ids where k = 'prop')); raise exception 'other business read links';
   exception when others then if sqlerrm not like '%NOT_ALLOWED%' then raise; end if; end;
 end $$;
--- job done: the tech's access ends
-select set_config('request.jwt.claims', '{"sub":"e4000000-0000-0000-0000-00000000000b","role":"authenticated","aal":"aal1"}', true);
-select public.zella_save_record('e4000000-0000-0000-0000-0000000000a1', 'jobs', (select id from ids where k = 'job'), 'Leak', 'done', null,
-  'e4000000-0000-0000-0000-00000000000c', now() + interval '2 hours', jsonb_build_object('property', (select id from ids where k = 'prop')));
+-- Staff can close assigned work, but reopening it to restore access requires management.
 select set_config('request.jwt.claims', '{"sub":"e4000000-0000-0000-0000-00000000000c","role":"authenticated","aal":"aal1"}', true);
-do $$ begin assert not (public.zella_record_secrets((select id from ids where k = 'prop')) ->> 'allowed')::boolean, 'access ends when the job is done'; end $$;
+do $$ declare j uuid := (select id from ids where k = 'job'); begin
+  assert public.zella_set_record_status(j, 'done'), 'staff can close assigned work';
+  begin perform public.zella_set_record_status(j, 'new');
+    raise exception 'staff reopened assigned linked work';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED:RECORD_PRIVATE_ACCESS' then raise; end if; end;
+  assert not (public.zella_record_secrets((select id from ids where k = 'prop')) ->> 'allowed')::boolean, 'access ends when the job is done';
+end $$;
 
 reset role;
 do $$ begin

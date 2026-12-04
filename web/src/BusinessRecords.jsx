@@ -258,7 +258,8 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
   const [error, setError] = useState("");
   const [duplicateId, setDuplicateId] = useState(null);
   const [assignee, setAssignee] = useState(record?.assigned_to ?? "");
-  const [due, setDue] = useState(toInputDateTime(record?.due_at, tz));
+  const originalDue = toInputDateTime(record?.due_at, tz);
+  const [due, setDue] = useState(originalDue);
   const [secrets, setSecrets] = useState(null);
   const [secretEdits, setSecretEdits] = useState({});
   const roster = useRoster(workspace);
@@ -285,6 +286,10 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
   function fail(failure) {
     const match = String(failure?.message ?? "").match(/DUPLICATE:([0-9a-f-]{36})/);
     setDuplicateId(match ? match[1] : null);
+    if (failure?.message === "NOT_ALLOWED:RECORD_PRIVATE_ACCESS") {
+      setError("Ask an owner, admin or manager to make this change. It affects access to private record details.");
+      return;
+    }
     setError(/NOT_VALID/.test(failure?.message ?? "") ? "Something in this form isn't valid. Check the status and fields." : explain(failure));
   }
 
@@ -296,7 +301,7 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
     const { data: saved, error: failure } = await supabase.rpc("zella_save_record", {
       p_business_id: workspace.id, p_type_key: type.key, p_id: record?.id ?? null, p_title: title, p_status: status,
       p_customer_id: type.link_person ? person?.id ?? null : null, p_assigned_to: assignee || null,
-      p_due_at: due ? zonedDateTime(...due.split("T"), tz).toISOString() : null,
+      p_due_at: due === originalDue ? record?.due_at ?? null : due ? zonedDateTime(...due.split("T"), tz).toISOString() : null,
       // sensitive values only when they were typed here (absent = unchanged on the server)
       p_data: { ...data, ...secretEdits },
     });
