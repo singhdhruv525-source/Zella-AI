@@ -11,12 +11,12 @@ commits and incidents can cite it (for example "breaks `TEN-2`").
 apply them on their own.
 
 **Who "the owner" is** (owner, 2 Dec 2026): in this rulebook and in `docs/ARCHITECTURE.md`, "the owner" means the
-Zella Voice owner **or the owner's partner**. Either of them may give any approval this rulebook reserves for the
+Zella Voice owner **or the owner's partner**. **Both are owners** (owner, 4 Dec 2026, D-80): Zella Voice has two owners, and "an owner" means either of them. Either of them may give any approval this rulebook reserves for the
 owner, except that turning a live switch on needs both of them: one asks, the other approves (when another admin
 asks, both of them approve). Either of them may turn a live switch off; other admins may only ask for it to be turned
 off, which alerts both. No other platform admin approves a live switch, a number order (except a self signed-up business's first number,
 bought at once once the business has paid and passed the ID check, owner 4 Dec 2026), a number move between
-businesses or anything that costs money; they may ask and do the daily work. **Custom prices, plan-fee discounts and turning on a trial** (owner, 4 Dec 2026, D-79) are approved by an approver: the Zella Voice owner or an admin the owner chose (`approvals.decide`; a trial also needs `billing.manage`), never for their own request; the partner is an approver once the platform approvers change is applied. Approving never shows costs, margins or profit warnings, which stay with the owner and the partner (D-72). Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
+businesses or anything that costs money; they may ask and do the daily work. **Custom prices, plan-fee discounts and turning on a trial** (owner, 4 Dec 2026, D-79) are approved by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; a trial also needs `billing.manage`), never for their own request. Approving never shows costs, margins or profit warnings, which stay with the two owners (D-72). Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
 
 **Companion:** `docs/ARCHITECTURE.md` is the required design. This rulebook and the architecture must always agree;
 a change to one updates the other in the same pull request. References like (§6) point to architecture sections.
@@ -124,7 +124,7 @@ flowchart TD
   Q3 -- no --> Q4{Can it be undone<br/>in one step?}
   Q4 -- no --> ASK
   Q4 -- yes --> GO([Do it, test it,<br/>report exactly])
-  ASK --> AP{Owner or partner approves<br/>this exact action?<br/>Switch on: one asks,<br/>the other approves}
+  ASK --> AP{Either owner approves<br/>this exact action?<br/>Switch on: one asks,<br/>the other approves}
   AP -- no --> STOP([Don't do it])
   AP -- yes --> BK[Back up] --> DO[Do exactly that] --> VF[Verify and record] --> GO2([Report with evidence])
 ```

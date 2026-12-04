@@ -137,7 +137,7 @@ erDiagram
 | `payments` | existing | provider payments; add unique `(provider, external_payment_id)`; amounts in cents | status moves forward only |
 | `refunds` | new | requested → approved → sending → processed, failed or uncertain | unique `(provider, external_refund_id)`; **reserved amount** counted while requested, approved, sending or uncertain; sum of reserved and processed ≤ captured; every refund approved by the Zella Voice owner |
 | `disputes` | new | chargebacks; suspend while open (`REQ-BIL-37`) | from webhooks only |
-| `pack_purchases` | new (built, step 2, not applied) | each pack bought: kind, quantity, price, purchased_at, expires_at (90 days after purchase, owner decision P9; was the end of the period it was bought in, REQ-BIL-20), no rollover (P9; was 20% of a minutes pack, 0 for texts and emails), remaining. P9 is built for the admin grant and paid packs in `sql/zella_pack_90_days.sql`; the follow-up for add-ons granted with the onboarding payment (`zella_billing_checkout_addons_grant`) is now built in `sql/zella_onboarding_pack_90_days.sql` (built, not applied) | refundable only if unused and ≤ 14 days |
+| `pack_purchases` | new (built, step 2, not applied) | each pack bought: kind, quantity, price, purchased_at, expires_at (90 days after purchase, owner decision P9; was the end of the period it was bought in, REQ-BIL-20), no rollover (P9; was 20% of a minutes pack, 0 for texts and emails), remaining. P9 is built for the admin grant and paid packs in `sql/zella_pack_90_days.sql`; the follow-up for add-ons granted with the onboarding payment (`zella_billing_checkout_addons_grant`) is now built in `sql/zella_onboarding_pack_90_days.sql` (built, not applied) | refundable only if unused and within 24 hours of purchase with no work started (owner, 4 Dec 2026; was 14 days) |
 | `allowance_buckets` | new (built, step 2, not applied) | **current balances** per business and resource: rollover, plan, each pack | one row per bucket; updated in the same transaction as the ledger entry (§11) |
 | `billing_periods` | new (built, step 2, not applied) | one row per business per monthly allowance period (yearly plans too, D-46) | every change to a business's balances locks this row, so concurrent usage is serialised |
 | `usage_charges` | new (built, step 2, not applied) | every subtraction from, or return to, a balance: quantity, the buckets used, what no balance covered | idempotency key unique (`call:`, `sms:`, `email:`); never edited; serves as the usage key registry until partitioning |
@@ -467,8 +467,8 @@ applied twice.
 
 ### 6.2 Trial: card at the start, charged at the end (`REQ-BIL-11`, `REQ-BIL-12`)
 
-Owner, 4 Dec 2026: no plan includes a trial; only an approver (the Zella Voice owner or an admin the owner chose, with
-`billing.manage`; the partner once `sql/zella_platform_approvers.sql` is applied; D-79) turns one on, per business and on
+Owner, 4 Dec 2026: no plan includes a trial; only an approver (either of the two Zella Voice owners or an admin an owner chose,
+with `billing.manage`; D-79) turns one on, per business and on
 any plan. The owner adds a card on the setup link, nothing is charged during the 5 days, and the setup fee and first
 payment are charged when it ends unless the owner cancelled. Which invoice carries the setup fee is still proven in the
 sandbox (§15).
@@ -656,7 +656,7 @@ Custom) and "Extra number" ($15 a month; a location's own number is included). P
 ```mermaid
 sequenceDiagram
   autonumber
-  actor A as Owner or partner (AA1)
+  actor A as Either owner (AA1)
   actor BO as Business owner (TEN-9)
   participant DB as Postgres
   participant WK as billing-worker
@@ -732,9 +732,9 @@ the whole account (BIL-6); a live call is never cut (BIL-5).
 
 **Admin and Payments reads (`sql/zella_billing_admin_reads.sql`).** `zella_admin_business_billing(business)` gives one
 business's plan, extra lines (kind, unit price, quantity, ending), monthly total, card and every paid extra request with
-its state (`requested` = waiting for the owner or the partner, `waiting_for_confirm` = the business owner,
+its state (`requested` = waiting for an owner (either of the two owners), `waiting_for_confirm` = the business owner,
 `waiting_for_payment`, `failed` + reason code, `added`, `expired` = not paid in 7 days, nothing added, `declined`,
-`cancelled`, `dry_run`) and `can_decide` (the owner or the partner, never on their own request).
+`cancelled`, `dry_run`) and `can_decide` (an owner (either of the two owners), never on their own request).
 `zella_admin_billing_payments(business, state, limit, offset)` is the Payments list: invoices with their lines, plus
 `waiting_for_payment` and `expired_nothing_added`, newest first, at most 200 a page. `zella_owner_billing_card(business)`
 gives the business owner's card for the confirm card: "Visa ending 4242", or "No card on file" (brand and last 4 only).

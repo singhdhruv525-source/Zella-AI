@@ -47,7 +47,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
    between step 1 and step 4. Any invitation sent in that window is sent again after step 4, so its admin row exists.
 2. Apply `sql/zella_live_switches.sql` (needs step 1). The spam automation page can no longer switch its alerts on
    alone; that becomes a request on Live switches.
-2a. Apply `sql/zella_platform_approvers.sql` (needs step 2). From then on only the owner or the partner approve and
+2a. Apply `sql/zella_platform_approvers.sql` (needs step 2). From then on only an owner (either of the two owners) approve and
    switch off, switching on needs both, and nothing can be switched on until the owner names the partner. Until step 4
    other admins can neither switch off nor ask to stop (the earlier function has no "Ask to stop"), and the partner can
    be named only once step 4 is deployed, so deploy step 4 right after this one.
@@ -70,7 +70,7 @@ Each step needs its own approval; none turns a switch or a timed job on. After `
    `sql/zella_provider_rates.sql`, in that order.
 2. `sql/zella_aiphone_today.sql` (needs every file in step 1).
 3. Deploy `owner-provision-business` (`aiphone.ts`; number order decisions and provider rates now ask the database for
-   the owner or the partner). Provider rates and the usage summary fail closed until step 1 is applied.
+   an owner (either of the two owners)). Provider rates and the usage summary fail closed until step 1 is applied.
 4. The four timed jobs (`zella_number_orders_remind`, `zella_emergency_ack_check`, `zella_call_samples_build`,
    `zella_ai_rollouts_tick`) are created switched off; each is switched on separately with the owner's approval.
 

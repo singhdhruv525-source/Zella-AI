@@ -498,7 +498,7 @@ most often needed:
   trial (who approves: D-79 below) (any plan; 5 days, 20 minutes, 5 texts, 5 emails; card on the setup link;
   charged when it ends unless cancelled); refunds within 24 hours (the setup fee and unused packs too if no work has
   started; usage never); rollover for minutes only (P7); Spanish included; "Plus applicable sales tax"; profit only for
-  the owner and the partner; the Custom minimum is 10 users and (4 or more locations or 3,000 or more minutes) on the
+  the two owners; the Custom minimum is 10 users and (4 or more locations or 3,000 or more minutes) on the
   business's real size, with a written "Why Custom"; upgrades include the setup fee difference and admins can change
   plans too; add-ons v3 (§17.3); only add-on(s), one-time, 6-digit, 5-day and sign-in keep a hyphen (`BRD-6`). Open:
   D-58 (look), D-59 (how the app is built), D-60 (sign-in methods), D-61 (store accounts), D-62 (sign-up details),
@@ -556,7 +556,7 @@ most often needed:
   Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
 - **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
   30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
-  only for the Zella Voice owner and the partner, never delegated approvers (closes D-72); implemented on
+  only for the two Zella Voice owners, never delegated approvers (closes D-72); implemented on
   `claude/plan-step-ui` (commit 8efb34cd, `zella_can_see_costs`), not merged or applied. The app is built with
   React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
   Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
@@ -608,17 +608,21 @@ most often needed:
   example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
   stays.
 - **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
-  by an approver: the Zella Voice owner or an admin the owner chose (`approvals.decide`; trials also need
-  `billing.manage`), never for their own request. The partner becomes an approver once `zella_platform_approvers` is
-  applied. Costs, margins and profit warnings stay visible only to the owner and the partner (D-72); approving never
-  grants cost visibility. Replaces "only the owner or the partner" for these three; matches #227 (`zella_can_approve`,
+  by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need
+  `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner
+  only once `zella_platform_approvers` is applied, a gap to close. Costs, margins and profit warnings stay visible only to the two owners (D-72); approving never
+  grants cost visibility. Replaces "only the two owners" for these three; matches #227 (`zella_can_approve`,
   `zella_can_see_costs`). Rulebook header updated. With it: if a Custom request falls below the current minimum price by the time it is
   approved and has no written reason, the approver may type the reason while approving; it is saved with the approver's
   name and time and audited; without a reason the approval is refused (`CUSTOM_REASON_REQUIRED`).
+- **D-80, two owners (owner, 4 Dec 2026):** Zella Voice has two owners, the owner and the partner, and both are owners.
+  The docs say "an owner (either of the two owners)" for what either may do, and "the two owners" for D-72 (who sees
+  costs) and D-79 (approvers include both owners). Gaps in the built code, where the partner still has fewer rights than
+  the owner, are listed in the audit of that day (to be closed by code changes, not here).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
-  business's first number is bought at once after payment and the ID check, with no separate owner or partner approval
+  business's first number is bought at once after payment and the ID check, with no separate either owner approval
   (REQ-LC-03, REQ-LC-10, rulebook "Who the owner is"); it applies once payments and the ID check are live (`BIZ-9`);
   extra numbers and number moves keep their approvals. Data is deleted 30 days after cancelling, after an export offer
   (`PRV-4` stands; the price list's "kept until asked" is replaced).
@@ -746,7 +750,7 @@ most often needed:
   owner or the owner's partner. Only they approve live switches, number orders (not a self signed-up business's first
   number, owner 4 Dec 2026), anything that costs money (discounts, Custom prices and trials
   are approved by an approver since 4 Dec 2026, D-79), and a number move between businesses; turning a switch on needs both of them (also when another admin
-  asks); turning one off is the owner or the partner, other admins ask. Architecture §23.1e.
+  asks); turning one off is an owner (either of the two owners), other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
   business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
   has its own dedicated Zella Voice number (`COM-11`).
@@ -790,7 +794,7 @@ most often needed:
   local midnight to local midnight, one count per date even if the zone changes that day. Dates people read are
   American style ("Feb 1, 2027 at 9:00 AM, Chicago time"). Files: `sql/zella_ai_dates.sql` to
   `sql/zella_american_dates.sql`, generated by `sql/generators/datetime/`.
-- **Only the owner and the partner approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
+- **Only the two owners approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
   `docs/admin/OWNER_DECISIONS.md`):** the owner's partner is one named platform admin (never seeded); switching on needs
   both, switching off is either of them, other admins ask to stop. A yes counts only for the role its giver held when
   giving it and still holds, and a partner later made an owner counts as an owner only. Built in
