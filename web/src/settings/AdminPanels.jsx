@@ -266,19 +266,9 @@ export function Provisioning({ openBusiness }) {
 // Data lifecycle: its own file (Lane B)
 export { default as DataLifecycle } from "./panels/DataLifecycle";
 
-// One editable platform setting (owner only on the server).
-export function SettingNumber({ me, keyName, label, current, hint }) {
-  const form = useForm({ value: String(current ?? "") });
-  const owner = me?.role === "zella_owner";
-  return (
-    <Card>
-      <SettingRow label={label} help={owner ? hint : [hint, "Only a Zella Voice owner can change this."].filter(Boolean).join(" ")} technical={<>Setting key <code>{keyName}</code></>}>
-        <input className="zs-input zs-input-num" aria-label={label} value={form.values.value} onChange={form.set("value")} inputMode="numeric" disabled={!owner} />
-      </SettingRow>
-      {owner && <SectionSaveBar form={form} onSave={() => form.save(async (v) => { await call("platform_setting_save", { key: keyName, value: v.value }); })} />}
-    </Card>
-  );
-}
+// SettingNumber lives in its own module so panels/DataLifecycle can use it without importing this file back.
+import { SettingNumber } from "./SettingNumber";
+export { SettingNumber };
 
 /* ---------------- 3. Users and access ---------------- */
 
