@@ -54,13 +54,17 @@ if { [ "$(id -u)" != 0 ] || chown postgres "$TS_DIR"; } && "${P[@]}" -d postgres
     out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" 2>&1) && { echo "FAIL: the rollback dropped $what" >&2; exit 1; }
     [[ "$out" == *ROLLBACK_DRIFT* ]] || { echo "FAIL: $what: expected ROLLBACK_DRIFT, got: $out" >&2; exit 1; }
     "${P[@]}" -d "$DB" -c "$undo"
+    echo "PASS the rollback refuses $what (ROLLBACK_DRIFT, table kept)"
   done
   "${P[@]}" -d postgres -c "drop tablespace $TS" > /dev/null
-else
-  # this server can't make a tablespace here: the check must at least read where the index and table live
+elif [ "${ZELLA_TEST_ALLOW_NO_TABLESPACE:-}" = 1 ]; then
+  # opted out explicitly: the check must at least read where the index and table live
   grep -q "reltablespace" "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" \
     || { echo "FAIL: the rollback's drift check ignores tablespaces" >&2; exit 1; }
-  echo "NOTE: no tablespace could be created on this server; checked that the drift check reads reltablespace"
+  echo "NOTE: tablespace moves not run (ZELLA_TEST_ALLOW_NO_TABLESPACE=1); checked that the drift check reads reltablespace"
+else
+  echo "FAIL: no tablespace could be created, so the tablespace checks didn't run (set ZELLA_TEST_ALLOW_NO_TABLESPACE=1 to accept that)" >&2
+  exit 1
 fi
 rm -rf "$TS_DIR"
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
