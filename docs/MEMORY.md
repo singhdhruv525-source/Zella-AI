@@ -1170,7 +1170,17 @@ Waiting on the owner:
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
   trial setup (REQ-BIL-12) instead of a first payment.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:99c846e9c84e0dc4e2cf175ddda176e513aa23fdc444389d84a32889fc4531ef -->
+
 ## 6. Lessons learnt (don't repeat these)
+
+- **Enforce voice tool policy where actions run:** the Brain dispatcher checks the business's disabled tools, but
+  legacy `call_rules` can reach the shared voice helper directly. The pending `sql/zella_voice_tool_policy.sql`
+  adds the same check there for messages, emergency reports and transfer requests before any write.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
   a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to
