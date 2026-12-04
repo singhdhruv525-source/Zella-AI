@@ -1,7 +1,9 @@
 #!/bin/bash
 # Packs last 90 days from purchase and never roll over (owner decision P9 on D-42; sql/zella_pack_90_days.sql); only
 # the plan's own minutes roll over, up to 20% of the lower plan's minutes (P7, sql/zella_rollover_minutes_cap.sql).
-# Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake businesses only (SEC-4). No Stripe call.
+# Applied after sql/zella_stripe_owner_pay.sql (owner decision, 4 Dec 2026; tests/billing_migration_order/run.sh covers the
+# whole billing chain). Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake businesses only (SEC-4).
+# No Stripe call.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -14,6 +16,13 @@ F="$REPO/sql/zella_pack_90_days.sql"; RB="$REPO/sql/rollback/zella_pack_90_days_
 T0="2026-01-01 00:00+00"
 fnsum() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'"; }
 
+# the owner's order (4 Dec 2026): sql/zella_stripe_owner_pay.sql comes first; it needs sql/zella_billing_email_fixes.sql
+# (with that file's own prerequisites) and the embedded checkout
+[ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first')" -ge 1 ] && ok "refuses before sql/zella_stripe_owner_pay.sql is applied" || bad "owner-pay order guard"
+for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers zella_locations zella_location_reservations \
+         zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway zella_location_time_zone zella_location_screens \
+         zella_location_close_choices zella_location_numbers zella_location_emails zella_location_number_billing zella_email_intents_one_queue \
+         zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f"; exit 1; }; done
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'apply sql/zella_rollover_minutes_cap.sql first')" -ge 1 ] && ok "refuses before sql/zella_rollover_minutes_cap.sql is applied" || bad "order guard"
 "${P[@]}" -f "$CAP" > /dev/null || { bad "cap file"; exit 1; }
 BEFORE=$(fnsum)

@@ -85,6 +85,7 @@ q "do \$\$ begin
      pipeline text default 'stripe_v2', status text default 'received', type text, object_id text, livemode boolean default false, processed_at timestamptz, error text,
      received_at timestamptz default now(), attempts int default 0, next_attempt_at timestamptz, ordering_key text);
    create table public.billing_plan_changes (subscription_id uuid, status text, to_plan_id uuid, updated_at timestamptz);
+   create table public.billing_extra_lines (business_id uuid, stripe_price text, stripe_item text, status text, updated_at timestamptz);
    create table public.email_stub (business_id uuid, code text, dedupe_key text unique, data jsonb);
    create function public.zella_billing_email(b uuid, c text, o text, occ text, d jsonb) returns uuid language sql as
      \$f\$ insert into public.email_stub values (b, c, 'email:' || c || ':' || o || ':' || coalesce(occ, '1'), d) on conflict do nothing; select null::uuid \$f\$;
@@ -146,10 +147,22 @@ q "insert into public.billing_events (event_created_at) values (now())" > /dev/n
 fn_from zella_stripe_plan_change zella_stripe_on_customer_subscription_updated | "${P[@]}" -d "$DB" > /dev/null || { bad "subscription event"; exit 1; }
 [ "$(md5of 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)')" = "c9b70ddd6dfdf324e93d3f2aa79d7ab4" ] && ok "customer.subscription.updated is zella_stripe_plan_change.sql's version" || bad "event md5"
 [ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "cc75a8987f19e2ae96c066395b79af45" ] && ok "zella_billing_email_invoice_trg is zella_stripe_emails.sql's version" || bad "trigger md5"
+# the owner's order (4 Dec 2026): sql/zella_billing_email_fixes.sql first (it needs sql/zella_location_number_billing.sql);
+# owner-pay changes their versions of the invoice email trigger and of customer.subscription.updated
+[ "$(code "$MIG")" = "VERSION_MISMATCH" ] && [ -n "$("${P[@]}" -d "$DB" -f "$MIG" 2>&1 | grep 'apply sql/zella_billing_email_fixes.sql first')" ] \
+  && [ "$(md5of 'public.zella_owner_invoices(uuid)')" = "60c0659f065c58b03dc279ffb007825c" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_stripe_owner_pay'")" = 0 ] \
+  && ok "on production's invoice trigger it refuses (apply sql/zella_billing_email_fixes.sql first); nothing changed" || bad "email_fixes order"
+fn_from zella_billing_email_fixes zella_billing_email_invoice_trg | "${P[@]}" -d "$DB" > /dev/null || { bad "email_fixes trigger"; exit 1; }
+[ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "99a227f5a5d3ccdb061917bc2e52e4d9" ] && ok "zella_billing_email_invoice_trg is zella_billing_email_fixes.sql's version" || bad "email_fixes trigger md5"
+[ "$(code "$MIG")" = "VERSION_MISMATCH" ] && [ -n "$("${P[@]}" -d "$DB" -f "$MIG" 2>&1 | grep 'apply sql/zella_location_number_billing.sql first')" ] \
+  && [ "$(md5of 'public.zella_owner_invoices(uuid)')" = "60c0659f065c58b03dc279ffb007825c" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_stripe_owner_pay'")" = 0 ] \
+  && ok "on production's customer.subscription.updated it refuses (apply sql/zella_location_number_billing.sql first); nothing changed" || bad "location_number_billing order"
+fn_from zella_location_number_billing zella_stripe_on_customer_subscription_updated | "${P[@]}" -d "$DB" > /dev/null || { bad "location_number_billing event"; exit 1; }
+[ "$(md5of 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)')" = "2fb9b5068310359f6e63b2188a26b961" ] && ok "customer.subscription.updated is zella_location_number_billing.sql's version" || bad "location_number_billing event md5"
 
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$MIG" 2>&1 | grep -m2 ERROR)"; exit 1; }
 made=$(md5of 'public.zella_owner_invoices(uuid)')
-[ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "e71bf72e22f1e906f1022c5e94f44f5e" ] && [ "$(q "select position('''invoiceId'', new.id' in pg_get_functiondef('public.zella_billing_email_invoice_trg()'::regprocedure)) > 0")" = "t" ] \
+[ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "9ed45258cca4a2d0e85fb4b82d0d6d64" ] && [ "$(q "select position('''invoiceId'', new.id' in pg_get_functiondef('public.zella_billing_email_invoice_trg()'::regprocedure)) > 0")" = "t" ] \
   && ok "invoice emails now carry our invoice id (for the /pay/invoice/<id> link), one exact change" || bad "trigger change"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(md5of 'public.zella_owner_invoices(uuid)')" = "$made" ] && ok "applies again, unchanged" || bad "second apply"
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_billing_stripe_refs(uuid,boolean)', 'execute')::text || has_function_privilege('anon', 'public.zella_owner_invoice_pay_start(uuid,boolean,jsonb,text,boolean,text)', 'execute')::text || has_function_privilege('authenticated', 'public.zella_owner_invoice_pay_start(uuid,boolean,jsonb,text,boolean,text)', 'execute')::text")" = "falsefalsetrue" ] \
@@ -312,9 +325,9 @@ q "update public.subscriptions set desired_autopay = null where business_id = '0
   && [ "$(q "select count(*) from information_schema.columns where table_name in ('subscriptions', 'billing_checkouts') and column_name in ('card_checked_pm', 'card_checked_at', 'selection_key')")" = "0" ] \
   && [ "$(md5of 'public.zella_owner_pack_buy(uuid,text,text)')|$(md5of 'public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)')" = "ce968b09b251a2192c48fefd2de0cb52|e7a39b17547fe5eefda25aa12c7fc0d2" ] \
   && [ "$(q "select to_regclass('public.billing_owner_requests') is null")" = "t" ] \
-  && [ "$(md5of 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)')" = "c9b70ddd6dfdf324e93d3f2aa79d7ab4" ] \
+  && [ "$(md5of 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)')" = "2fb9b5068310359f6e63b2188a26b961" ] \
   && [ "$(q "select count(*) from information_schema.columns where table_name = 'subscriptions' and column_name in ('desired_autopay', 'autopay_version')")" = "0" ] \
-  && [ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "cc75a8987f19e2ae96c066395b79af45" ] \
+  && [ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "99a227f5a5d3ccdb061917bc2e52e4d9" ] \
   && ok "rollback restores every function it changed exactly (the first payment path too), gives the two earlier entry points back, keeps the agreements and add ons sold, drops the rest" || bad "rollback: $("${P[@]}" -d "$DB" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback: $("${P[@]}" -d "$DB" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(md5of 'public.zella_owner_invoices(uuid)')" = "$made" ] && ok "applies again after the rollback" || bad "reapply"
