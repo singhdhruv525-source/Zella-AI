@@ -72,8 +72,9 @@ async function context(browser, width, height = 900) {
     k.check("a second request about the same owner is refused in words (REQUEST_OPEN), and nothing changed", refused
       && k.sql(`select count(*) from public.platform_access_requests where kind = 'owner_change' and status = 'requested'`) === "1");
     await p.screenshot({ path: path.join(SHOTS, "partner-ask-refused-request-open.png") });
-    await p.keyboard.press("Escape");
-    await p.waitForTimeout(500);
+    // leave the refused dialog (it holds a typed reason, so it asks before closing): open the page afresh
+    await p.goto(k.APP + "/users");
+    await p.waitForSelector("text=Ask to step down");
     // asking about themselves: the request is saved and waits for the other owner; the partner can't approve it
     await row(`${PARTNER} (you)`).getByRole("button", { name: "Ask to step down" }).click();
     const own = p.getByRole("dialog");
