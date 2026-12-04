@@ -81,7 +81,9 @@ export const REFUSALS: Record<string, [string, number]> = {
   RUN_OPEN: ["There is already an open purge run for this kind of data.", 409],
   NOTHING_TO_PURGE: ["Nothing is past its period.", 409],
   NOT_PENDING: ["This run has already been decided.", 409],
-  ALREADY_APPROVED: ["You've already approved this run. A second person has to approve it.", 409],
+  ALREADY_APPROVED: ["You've already approved this run.", 409],
+  // owner decision, 4 Dec 2026: one Zella Voice owner who didn't ask approves a purge run
+  OWN_REQUEST: ["You asked for this run, so a Zella Voice owner who didn't ask approves it. Nothing was changed.", 403],
   APPROVER_REQUIRED: ["Only one of the two people who approved this run can run it.", 403],
   PURGE_SWITCHED_OFF: ["Purges are switched off. A Zella Voice owner switches them on in Data retention.", 409],
   NOT_APPROVED: ["This run isn't approved by two people yet, or has already run.", 409],

@@ -118,18 +118,22 @@ HB=$(q "insert into public.legal_holds (business_id, reason, placed_by) values (
 [ "$(srv "select public.zella_recording_legal_set('${U}2', false, null, 'Partner records it is not approved') is not null")" = "t" ] && ok "the partner records the recording legal review" \
   || bad "partner recording: $(srv "select public.zella_recording_legal_set('${U}2', false, null, 'Partner records it is not approved')")"
 
-# ---- purge runs: two different people, one of them an owner, never the person who asked (D-80)
-run() { q "insert into public.retention_purge_runs (data_class, requested_by, request_reason, cutoff, item_count) values ('message_bodies', '$1', 'Fake purge', now(), 0) returning id" | head -1; }
+# ---- purge runs (owner decision, 4 Dec 2026): one approval from an owner who didn't ask; the asker never approves
+run() { q "insert into public.retention_purge_runs (data_class, requested_by, request_reason, cutoff, item_count) values ('$2', '$1', 'Fake purge', now(), 0) returning id" | head -1; }
 appr() { srv "select public.zella_retention_run_approve('$1', '$2', 'Looked at the list')${3:-}"; }
-R1=$(run "${U}5")
-[ "$(appr "${U}5" "$R1")" = "OWN_REQUEST" ] && ok "the person who asked for a purge can't approve it (OWN_REQUEST)" || bad "own purge: $(appr "${U}5" "$R1")"
-[ "$(appr "${U}2" "$R1" " ->> 'owner_approved_by'")" = "${U}2" ] && ok "the partner fills the owner's place on a purge" || bad "partner purge: $(appr "${U}2" "$R1")"
-[ "$(appr "${U}2" "$R1")" = "ALREADY_APPROVED" ] && ok "and can't approve it twice" || bad "twice"
-[ "$(appr "${U}3" "$R1" " ->> 'status'")" = "approved" ] && ok "a second, different person completes it" || bad "second purge: $(appr "${U}3" "$R1")"
-R2=$(q "insert into public.retention_purge_runs (data_class, requested_by, request_reason, cutoff, item_count) values ('audit_logs', '${U}1', 'Fake purge', now(), 0) returning id" | head -1)
-[ "$(appr "${U}1" "$R2")" = "OWN_REQUEST" ] && ok "an owner who asked can't approve their own purge either" || bad "owner own purge"
-[ "$(appr "${U}5" "$R2" " ->> 'status'")" = "requested" ] && [ "$(appr "${U}3" "$R2")" = "OWNER_REQUIRED" ] && ok "two admins who aren't owners can't complete it without an owner" || bad "no owner purge"
-[ "$(appr "${U}2" "$R2" " ->> 'status'")" = "approved" ] && ok "the partner, as the other owner, completes it" || bad "partner completes"
+st() { q "select status || '/' || coalesce(owner_approved_by::text, '-') || '/' || coalesce(second_approved_by::text, '-') from public.retention_purge_runs where id = '$1'"; }
+R1=$(run "${U}1" message_bodies)
+[ "$(appr "${U}1" "$R1")" = "OWN_REQUEST" ] && ok "the owner who asked for a purge can't approve it (OWN_REQUEST)" || bad "own purge: $(appr "${U}1" "$R1")"
+[ "$(appr "${U}5" "$R1")" = "OWNER_REQUIRED" ] && [ "$(appr "${U}3" "$R1")" = "OWNER_REQUIRED" ] && [ "$(st "$R1")" = "requested/-/-" ] \
+  && ok "an admin who isn't an owner can't approve it, even with security.manage, and nothing is recorded" || bad "non-owner purge: $(appr "${U}5" "$R1") $(st "$R1")"
+[ "$(appr "${U}2" "$R1" " ->> 'status'")" = "approved" ] && [ "$(st "$R1")" = "approved/${U}2/-" ] && ok "the other owner's one approval completes it: the two owners alone can run a purge" || bad "partner approves: $(st "$R1")"
+[ "$(appr "${U}2" "$R1")" = "NOT_PENDING" ] && ok "an approved run can't be approved again" || bad "again"
+R2=$(run "${U}2" audit_logs)
+[ "$(appr "${U}2" "$R2")" = "OWN_REQUEST" ] && ok "the partner who asked can't approve it" || bad "partner own purge"
+[ "$(appr "${U}1" "$R2" " ->> 'status'")" = "approved" ] && ok "the owner approves the partner's purge" || bad "owner approves: $(st "$R2")"
+R3=$(run "${U}5" documents_replaced)
+[ "$(appr "${U}5" "$R3")" = "OWN_REQUEST" ] && [ "$(appr "${U}3" "$R3")" = "OWNER_REQUIRED" ] && ok "an admin who isn't an owner may ask, but never approves (their own or anyone's)" || bad "non-owner asks"
+[ "$(appr "${U}1" "$R3" " ->> 'status'")" = "approved" ] && [ "$(st "$R3")" = "approved/${U}1/-" ] && ok "and still needs an owner's approval, which completes it" || bad "owner completes non-owner's: $(st "$R3")"
 
 # ---- refunds (auth.uid() functions)
 [ "$(as 2 "select public.zella_admin_refund_raise('00000000-0000-0000-0000-000000000001', 100, 'Partner raises a refund')")" = "NOT_ELIGIBLE" ] && ok "the partner passes the refund raise check (an unknown payment: NOT_ELIGIBLE, nothing written)" \

@@ -217,3 +217,13 @@ Deno.test("business purge: each refusal keeps its meaning, and nothing is remove
     assertEquals(d.removed, []);
   }
 });
+
+Deno.test("purge approval (owner decision, 4 Dec 2026): the asker and admins who aren't owners are told who approves", async () => {
+  for (const [code, status, words] of [["OWN_REQUEST", 403, /owner who didn't ask/], ["OWNER_REQUIRED", 403, /Zella Voice owner/], ["ALREADY_APPROVED", 409, /already approved/]] as const) {
+    const d = db(() => ({ error: `${code}` }));
+    const err = await assertRejects(() => run(d, "retention_run_approve", { id: "c3000000-0000-0000-0000-000000000003", reason: "Looked at it" }, "zella_owner"), InputError) as InputError;
+    assertEquals(err.status, status, code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+    assertEquals(/second person/.test(err.message), false, code);   // the two-approver rule is gone
+  }
+});

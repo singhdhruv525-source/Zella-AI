@@ -57,7 +57,7 @@ export default function DataRetention({ me }) {
             )}
           </Card>
         )}
-        <Card title="Purges" sub="Each manual purge run needs a Zella Voice owner and a second person to approve it. Account deletions an admin confirmed run on the daily job once this switch is on and their period is legally approved."
+        <Card title="Purges" sub="Each manual purge run is approved by a Zella Voice owner who didn't ask for it. Account deletions an admin confirmed run on the daily job once this switch is on and their period is legally approved."
           actions={owner && <button type="button" className={`zs-btn sm${o.purge_enabled ? " danger-outline" : ""}`} onClick={() => setDialog({ switchOn: !o.purge_enabled })}>{o.purge_enabled ? "Switch purges off" : "Switch purges on"}</button>}>
           <Facts rows={[["Purges", o.purge_enabled ? "On" : "Off"], ["Schedule", "Manual runs: only when people approve them. Confirmed account deletions and the 90 day removal of recordings and transcripts: the daily job, once on"], ["Setting", "retention_purge_enabled"]]} />
         </Card>

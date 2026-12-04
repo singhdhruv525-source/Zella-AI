@@ -5,8 +5,8 @@ import { classLabel } from "./retentionLabels";
 import { RUN_STATUS, runActions } from "./purgeRuns";
 import { isPlatformOwner } from "../../lib/platformOwner.js";
 
-// Data retention > Purge runs: ask for a run of what the dry run lists, two people approve it (one a Zella Voice
-// owner), and one of them runs it with "PURGE <rows>" typed (owner-provision-business retention.ts,
+// Data retention > Purge runs: ask for a run of what the dry run lists, a Zella Voice owner who didn't ask approves it
+// (owner decision, 4 Dec 2026), and the approver runs it with "PURGE <rows>" typed (owner-provision-business retention.ts,
 // sql/zella_retention_purge.sql). The server refuses every step that isn't allowed, whatever this page offers.
 
 const call = (action, payload) => callOwnerFunction(action, payload);
@@ -19,7 +19,7 @@ export default function PurgeRuns({ me, policies, purgeEnabled, you }) {
   const ctx = { you, owner: isPlatformOwner(me), manage, purgeEnabled };
   return (
     <LoadState state={state}>{(runs) => (
-      <Card title="Purge runs" sub="Each run removes exactly the rows listed when it was asked for. Two people approve it, one of them a Zella Voice owner."
+      <Card title="Purge runs" sub="Each run removes exactly the rows listed when it was asked for. A Zella Voice owner who didn't ask for it approves it: one owner asks, the other approves."
         actions={manage && <button type="button" className="zs-btn sm" disabled={!approved.length} title={approved.length ? undefined : "No kind of data has legal approval yet"}
           onClick={() => setDialog({ ask: approved[0].data_class })}>Ask for a run</button>}>
         {!approved.length && <p className="zs-muted">No kind of data has legal approval yet, so no run can be asked for.</p>}
@@ -41,7 +41,7 @@ export default function PurgeRuns({ me, policies, purgeEnabled, you }) {
             onConfirm={async (reason) => { await call("retention_run_request", { dataClass: dialog.ask, reason }); state.reload(); }}>
             <Field label="Data"><select value={dialog.ask} onChange={(e) => setDialog({ ask: e.target.value })}>
               {approved.map((p) => <option key={p.data_class} value={p.data_class}>{classLabel(p.data_class)}</option>)}</select></Field>
-            <p className="zs-muted">The rows the dry run lists now (at most 1000, oldest first) are fixed in the run. Nothing is removed until two people approve it and one of them runs it.</p>
+            <p className="zs-muted">The rows the dry run lists now (at most 1000, oldest first) are fixed in the run. Nothing is removed until a Zella Voice owner other than you approves it and runs it.</p>
           </Confirm>
         )}
         {dialog?.approve && (

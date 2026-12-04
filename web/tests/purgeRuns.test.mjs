@@ -4,12 +4,21 @@ import { RUN_STATUS, runActions } from "../src/settings/panels/purgeRuns.js";
 
 const run = (o = {}) => ({ status: "requested", owner_approved_by: null, second_approved_by: null, ...o });
 
-test("nobody approves twice, and two approvals need an owner", () => {
-  assert.equal(runActions(run(), { you: "a", owner: false, manage: true }).approve, true);
-  assert.equal(runActions(run({ second_approved_by: "a" }), { you: "a", owner: false, manage: true }).approve, false);
-  assert.equal(runActions(run({ second_approved_by: "a" }), { you: "b", owner: false, manage: true }).approve, false);
-  assert.equal(runActions(run({ second_approved_by: "a" }), { you: "b", owner: true, manage: true }).approve, true);
-  assert.equal(runActions(run(), { you: "b", owner: true, manage: false }).approve, false);
+test("one owner asks, the other owner approves; the asker and admins who aren't owners never approve (4 Dec 2026)", () => {
+  // either owner approves a run someone else asked for
+  assert.equal(runActions(run({ requested_by: "x" }), { you: "o", owner: true, manage: true }).approve, true);
+  // the asker never approves, owner or not
+  assert.equal(runActions(run({ requested_by: "o" }), { you: "o", owner: true, manage: true }).approve, false);
+  assert.equal(runActions(run({ requested_by: "a" }), { you: "a", owner: false, manage: true }).approve, false);
+  // an admin who isn't an owner, even with security.manage, never approves
+  assert.equal(runActions(run({ requested_by: "x" }), { you: "a", owner: false, manage: true }).approve, false);
+  // nothing is offered once approved, or without security.manage on the page
+  assert.equal(runActions(run({ requested_by: "x", status: "approved", owner_approved_by: "p" }), { you: "o", owner: true, manage: true }).approve, false);
+  assert.equal(runActions(run({ requested_by: "x" }), { you: "o", owner: true, manage: false }).approve, false);
+  // a run an owner half approved under the earlier rule: the other owner completes it, the same owner can't again
+  assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "p" }), { you: "o", owner: true, manage: true }).approve, true);
+  assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, false);
+  assert.equal(RUN_STATUS.approved[0], "Approved by an owner");
 });
 
 test("only an approver may run it, only once approved and only while purges are on", () => {

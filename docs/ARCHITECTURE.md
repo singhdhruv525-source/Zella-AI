@@ -2537,8 +2537,12 @@ isolated copies, **not applied** (`docs/SCHEMA_STATUS.md`); deploy order in `doc
 - **Two-person rules stay two people.** Switching a live switch on needs one yes from each owner (unchanged, §18.5a); the
   partner can never also hold the owner role (`PARTNER_IS_OWNER`), so one person never fills both places. Nobody approves
   their own request: offers (the other owner now counts the partner), number orders, AI models, exports, access
-  requests, and purge runs (`zella_retention_run_approve` refuses the asker, `OWN_REQUEST`; a purge then needs two
-  approvers other than the asker, one of them an owner).
+  requests, and purge runs.
+- **Purge runs (owner decision, 4 Dec 2026).** A data deletion run is approved by one approval from a Zella Voice owner
+  who didn't ask: one owner asks, the other owner approves. The asker is refused (`OWN_REQUEST`). An admin with
+  `security.manage` who isn't an owner may ask, never approve (`OWNER_REQUIRED`), so their run still needs an owner. This
+  replaces the earlier two-approver rule; the approving owner runs it. A run an owner half approved under that rule is
+  completed by the other owner's one approval.
 - **Removing or demoting an owner needs both owners.** Deactivating, demoting or deleting either owner, and clearing or
   replacing the partner, is a `platform_access_requests` row of kind `owner_change` (`target_role` `deactivate`,
   `clear_partner`, or the owner role account's new role). One owner asks (about the other, or about themselves); the

@@ -2,7 +2,7 @@
 // tests/purgeRuns.test.mjs. The database decides again whatever is offered here.
 
 export const RUN_STATUS = {
-  requested: ["Waiting for approvals", "warning"], approved: ["Approved by two people", "accent"], running: ["Running", "accent"],
+  requested: ["Waiting for approvals", "warning"], approved: ["Approved by an owner", "accent"], running: ["Running", "accent"],
   files_pending: ["Removing files", "accent"], done: ["Done", "success"], failed: ["Not finished", "danger"], cancelled: ["Canceled", ""],
 };
 
@@ -10,10 +10,11 @@ export function runActions(run, { you, owner, manage, purgeEnabled }) {
   const approvers = [run?.owner_approved_by, run?.second_approved_by].filter(Boolean);
   const mine = Boolean(you) && approvers.includes(you);
   const open = run?.status === "requested";
-  // an owner fills the owner place; anyone with security.manage fills the other one
-  const slot = owner ? !run?.owner_approved_by || !run?.second_approved_by : !run?.second_approved_by;
+  // owner decision, 4 Dec 2026: one Zella Voice owner who didn't ask approves it (the server's owner flag, D-80); the
+  // asker never does, and an admin who isn't an owner may ask but never approves
+  const asker = Boolean(you) && run?.requested_by === you;
   return {
-    approve: Boolean(manage) && open && !mine && slot,
+    approve: Boolean(manage) && Boolean(owner) && open && !mine && !asker,
     run: Boolean(manage) && run?.status === "approved" && mine && Boolean(purgeEnabled),
     cancel: Boolean(manage) && (open || run?.status === "approved"),
     // a file removal that stopped part way: the person who ran it or an approver removes the files still listed
