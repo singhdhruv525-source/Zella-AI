@@ -36,6 +36,7 @@ bmo_signup() {
   local t=$1 code=$2 b u price addon total sha cid meta now later
   bmo_settings
   b=$(zf_business "Order $t"); u=$(owner_of "$b"); zf_plan "$b" 24900 0 > /dev/null; zf_at_payment "$b"
+  q "update public.businesses set timezone = 'America/Los_Angeles' where id = '$b'" > /dev/null   # the business's own clock for its emails
   price=24900; addon=$(bmo_price "$code"); total=$((price + addon))
   sha=$(bmo_hex "$(q "select public.zella_billing_consent_text('plan', $total, true, $price, $addon)")")
   cid=$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', 'bmo-key-$t', '{$code}', true, '$sha') ->> 'checkout_id'")
