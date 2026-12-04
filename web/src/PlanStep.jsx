@@ -48,10 +48,10 @@ function Frame({ phase, onReload }) {
 }
 
 // the shared banners (components.css): info, warning, error and the plain notice
-const BANNER = { info: "banner-info", caution: "banner-warning", bad: "zs-banner error", neutral: "zs-banner" };
+const BANNER = { info: ["banner-info"], caution: ["banner-warning"], bad: ["zs-banner", "error"], neutral: ["zs-banner"] };
 function Banner({ tone = "neutral", icon, title, children, action = null, role = "status" }) {
   return (
-    <div className={BANNER[tone] ?? BANNER.neutral} role={role}>
+    <div className={(BANNER[tone] ?? BANNER.neutral).join(" ")} role={role}>
       <Icon name={icon} />
       <div><strong>{title}</strong>{children && <p>{children}</p>}</div>
       {action}

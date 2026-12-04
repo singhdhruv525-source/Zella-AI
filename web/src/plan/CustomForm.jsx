@@ -41,7 +41,7 @@ function StatusBand({ view, editing, canChange, onChange }) {
   if (view.status === "draft") {
     return <div className="zs-banner is-band"><Badge>Not sent yet</Badge><div><p>{view.text}</p></div></div>;
   }
-  const cls = { waiting: "banner-info", approved: "zs-banner success", declined: "zs-banner error" }[view.status];
+  const cls = { waiting: ["banner-info"], approved: ["zs-banner", "success"], declined: ["zs-banner", "error"] }[view.status].join(" ");
   const icon = { waiting: "schedule", approved: "check_circle", declined: "cancel" }[view.status];
   return (
     <div className={`${cls} is-band`} role="status">

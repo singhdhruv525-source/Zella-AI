@@ -1998,18 +1998,24 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
   - A request already waiting is replaced only after an alert dialog (`replace_pending_request`).
 - **The summary** works out what the owner pays from the server's prices, in integer cents (setup fee plus the first
   month or year).
-  - It shows "Due at signup". With a trial that is $0.00, then the amount when the trial ends, unless they cancel. No
-    date is shown, because the trial starts at signup.
+  - It shows "Due at signup". With a trial that is $0.00, then "First charge when the 5 day trial ends: $X". No date is
+    shown, because the trial starts at signup.
   - "Plus sales tax where it applies" sits under every total.
-  - The profit check shows only when `costs_visible` is true.
+  - The profit check shows only when `costs_visible` is true ("Visible only to approvers"). A target margin shows only
+    when the server sends one.
 - **Free trial:** off by default. The switch is editable only when `can_set_trial` is true.
 - **Discounts:** every discount, Custom included, waits for approval, and the card says so.
 - **No current price list:** "No price list is published yet. Tell the Zella Voice owner."
 - **Read only:** each `read_only_reason` has its own banner.
 - **Refusals:** every refusal is in words. `MFA_REQUIRED` opens a step up check and resends the same request with the
   same key. A lost answer says "We couldn't confirm the save. Reload to see what was saved."
-- **Billing words:** "$499/month" and "$4,990/year" beside a price, "per month" in sentences. Also "Setup fee",
-  "Overage rate" and "Monthly allowances"; never "a month" or "once" (owner, 4 Dec 2026).
+- **Billing words (owner, 4 Dec 2026):**
+  - Prices: "$499/month" and "$4,990/year" beside a price, "Renews at $499.00/month", "Setup fee (one time)".
+  - Terms: "Due at signup", "Overage rate", "Monthly allowances", "Plus applicable sales tax".
+  - Never "a month" or "once" beside a price.
+  - Hyphens stay out of user text per docs/DESIGN_SYSTEM.md "Writing" ("add ons", "6 digit code").
+- **Built on the shared pieces:** owner buttons, banners, Badge, Toggle, .bp-seg, .owner-table and the carousel dots.
+  On phones the bottom bar bleeds by the host's gutter (`.owner-content`).
 - **Under 640px:** the cards become a scroll snap track and the action moves to a pinned bottom bar.
 - **Checks:** pure rules in `web/tests/planStep.test.mjs`; browser check `tests/browser/plan-step.cjs` (every state,
   1280 and 390).

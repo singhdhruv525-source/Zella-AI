@@ -67,7 +67,7 @@ test("errors say what happened, whether anything was saved and what to do next (
   assert.doesNotMatch(wiz, /The plan couldn't be loaded: /);
   // the plan step shows its own load failure, in words, with Try again (the wizard hands it the error)
   assert.match(wiz, /loadError=\{planError\}/);
-  assert.match(src("plan/PlanCards.jsx"), /The price list didn't load\.<\/b><p>Nothing was saved\. Check your connection, then try again\./);
+  assert.match(src("plan/PlanCards.jsx"), /The price list didn't load\.<\/strong><p>Nothing was saved\. Check your connection, then try again\./);
   assert.doesNotMatch(wiz, /Review and save the plan \(Review changes\)/);
   assert.match(wiz, /"The plan has unsaved changes\. Select Save plan and continue to save them, or discard them\."/);
 

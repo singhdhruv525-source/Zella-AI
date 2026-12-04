@@ -62,7 +62,7 @@ const novaPlan = (v, extra = {}) => ({ version: v, tier: "nova", billing_interva
 const versions = (n) => Array.from({ length: n }, (_, i) => ({ id: `v${n - i}`, version: n - i, tier: "nova", price_cents: 49900, billing_interval: "monthly", catalog_version: "v11", saved_at: "2026-12-03T21:10:00Z" }));
 const CUSTOM_VALUES = { tier: "custom", billing_interval: "monthly", price_cents: 290000, setup_fee_cents: 199900, overage_cents_per_minute: 30, minutes: 2500, texts: 2000, emails: 8000,
   team_seats: 8, phone_numbers: 3, locations: 3, languages: ["en"], trial_enabled: false,
-  business_users: 8, business_locations: 3, business_minutes_per_month: 2500 };
+  business_users: 8, business_locations: 3, business_minutes_per_month: 2500, custom_reason: "Three clinics today and a fourth in March; one contract for every site." };
 const REQ = { id: "11111111-1111-1111-1111-111111111111", status: "pending", requested_at: "2026-12-04T15:42:00Z", decided_at: null, note: null, values: CUSTOM_VALUES,
   below_minimum_reason: "The fourth site opens in March and brings them to 4 locations and about 12 users." };
 const PENDING = { id: REQ.id, requested_at: REQ.requested_at, requested_by: { id: "u1", email: "admin@example.com" }, values: CUSTOM_VALUES };
@@ -92,6 +92,10 @@ const S = {
   lost: { info: BASE, save: ["lost"] },
   trialrefused: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) }, save: ["TRIAL_OWNER_ONLY"] },
   saved: { info: BASE, save: ["saved"] },
+  // the Classic look: the same step under the other theme (the theme switch works)
+  classic: { info: BASE, theme: "classic" },
+  // the step inside the real Create Business wizard (its header, step list and Save and exit)
+  wizard: { info: BASE, wizard: true },
 };
 
 function evaluate(values) {
@@ -144,15 +148,20 @@ async function open(browser, name, phone) {
       log.gets = (log.gets ?? 0) + 1;
       return json(log.saves.length && sc.after ? sc.after : sc.info);
     }
+    if (url.pathname === "/rest/v1/rpc/zella_setup_plan_saved") return json({ saved: false, version: null });
     if (url.pathname === "/rest/v1/rpc/zella_plan_evaluate") { log.evaluates++; return json(evaluate(body.p_values)); }
     if (url.pathname === "/rest/v1/rpc/zella_admin_plan_save") {
       log.saves.push(body);
       const next = saves.shift() ?? "saved";
       if (next === "lost") return route.abort("failed");
+      // the real rule (backend 38f94335): a Custom request needs custom_reason, 5 to 1,000 characters
+      if (body.p_values.tier === "custom" && !(String(body.p_values.custom_reason ?? "").trim().length >= 5)) return refuse("INVALID_PLAN", '["custom_reason"]');
       if (next === "saved") return json(body.p_values.tier === "custom" ? { result: "pending_approval", request_id: "r2", status: "pending" } : { result: "saved", plan_id: "p9", version: 1, catalog_version: "v11" });
       return refuse(next);
     }
     if (url.pathname === "/functions/v1/owner-provision-business") {
+      if (body.action === "setup_load") return json({ business: { id: "00000000-0000-0000-0000-0000000000b1", name: "Test Pipe Pros", setup_data: {}, onboarding_status: "draft" },
+        receptionist: {}, terminology: {}, modules: [], invitation: null, documents: [], hours: [], automations: [] });
       if (body.action === "business_plan_pricing") return json(sc.info.plan?.tier === "nova" ? PRICING_NOVA : PRICING_NONE);
       if (body.action === "plan_discount_save") return json({ result: "saved", discount_id: "d1", percent_bp: body.discountBp, approval: { id: "a1", status: "pending" }, prices: PRICING_NOVA });
       return json({ error: "unknown action" }, 400);
@@ -162,7 +171,7 @@ async function open(browser, name, phone) {
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) errors.push(m.text()); });
-  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.goto(`http://127.0.0.1:${PORT}/${sc.theme ? `?theme=${sc.theme}` : sc.wizard ? "?wizard=1" : ""}`);
   if (!sc.hold) await page.locator(".ps").first().waitFor();
   await page.waitForTimeout(400);
   return { ctx, page, errors, log };
@@ -172,7 +181,7 @@ async function open(browser, name, phone) {
 async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
-  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "pricechanged", "withdraw"].includes(name)) await pickTier("Nova");
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "pricechanged", "withdraw", "classic", "wizard"].includes(name)) await pickTier("Nova");
   if (name === "yearly") {
     await page.getByRole("radio", { name: /Yearly/ }).click();
     await page.getByRole("switch").click();
@@ -186,10 +195,11 @@ async function act(page, name, phone) {
     const fill = async (label, v) => { await page.getByLabel(label, { exact: true }).fill(v); };
     await fill("Price per month", "2,900"); await fill("Setup fee", "1,999"); await fill("Overage rate", "0.30");
     // the business's size: users and locations come from its setup (business_actuals); the minutes are typed
-    const size = page.getByRole("group", { name: "How big is this business?" });
-    check(`custom ${phone ? "390" : "1280"}: size prefilled from the business's actuals (locations not counted yet)`, (await size.getByLabel("Users").inputValue()) === "8" && (await size.getByLabel("Locations").inputValue()) === "");
-    await size.getByLabel("Locations").fill("3");
-    await size.getByLabel("Expected AI minutes per month").fill("2500");
+    const size = page.getByRole("group", { name: "Business size" });
+    check(`custom ${phone ? "390" : "1280"}: size prefilled from the business's actuals (locations not counted yet)`, (await size.getByLabel("Current users").inputValue()) === "8" && (await size.getByLabel("Current locations").inputValue()) === "");
+    await size.getByLabel("Current locations").fill("3");
+    await size.getByLabel("Expected AI minutes/month").fill("2500");
+    await page.getByLabel(/^Why Custom \(required\)/).fill("Three clinics today and a fourth in March; one contract for every site.");
     await page.waitForTimeout(700);
     await page.getByLabel(/Why Custom below the minimum/).fill("The fourth site opens in March and brings them to 4 locations and about 12 users.");
   }
@@ -200,10 +210,17 @@ async function act(page, name, phone) {
   if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw"].includes(name) || name === "replace") {
     await page.waitForTimeout(450);
     const label = name === "replace" ? (phone ? "Send for approval" : "Send for approval") : phone ? "Save and continue" : "Save plan and continue";
-    await page.locator(phone ? ".ps-bar .ps-btn.pri" : ".ps-summary .ps-btn.pri").filter({ hasText: label }).click();
+    await page.locator(phone ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: label }).click();
     await page.waitForTimeout(600);
   }
   await page.waitForTimeout(500);
+}
+
+// a dialog is shot once its entrance has finished: every running animation has ended
+async function settled(page) {
+  await page.waitForTimeout(100);
+  await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(100);
 }
 
 // screenshots start from the top, so sticky parts show where they rest
@@ -217,6 +234,10 @@ async function layoutChecks(page, label) {
   const r = await page.evaluate(() => {
     const doc = document.documentElement;
     const sideways = doc.scrollWidth - doc.clientWidth;
+    // what sticks out past the page's right edge (outside any box that scrolls on its own)
+    const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === "auto" || o === "scroll" || o === "hidden") return true; } return false; };
+    const out = [...document.querySelectorAll("body *")].filter((el) => el.getBoundingClientRect().right > doc.clientWidth + 0.5 && !scrolls(el))
+      .slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} right=${Math.round(el.getBoundingClientRect().right)}`);
     const sel = "button, a[href], [role=radio], [role=switch], [role=checkbox], input:not([type=checkbox]), textarea, summary, label.ps-check";
     const small = [];
     for (const el of document.querySelectorAll(sel)) {
@@ -226,9 +247,9 @@ async function layoutChecks(page, label) {
       if (el.closest(".ps-affix") && el.tagName === "INPUT") { const box = el.closest(".ps-affix").getBoundingClientRect(); if (box.height >= 44) continue; }
       if (b.height < 44 - 0.5) small.push(`${el.tagName.toLowerCase()}${el.className ? "." + String(el.className).split(" ")[0] : ""} "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${Math.round(b.height)}px`);
     }
-    return { sideways, small };
+    return { sideways, small, out };
   });
-  check(`${label}: no sideways page scroll`, r.sideways <= 0, `scrollWidth - clientWidth = ${r.sideways}`);
+  check(`${label}: no sideways page scroll`, r.sideways <= 0, `scrollWidth - clientWidth = ${r.sideways}${r.out.length ? `; past the edge: ${r.out.join(", ")}` : ""}`);
   check(`${label}: every target at least 44px`, r.small.length === 0, r.small.join("; "));
 }
 
@@ -236,28 +257,37 @@ async function layoutChecks(page, label) {
   const server = await serve();
   const browser = await chromium.launch();
   try {
-    for (const name of Object.keys(S)) {
+    // ONLY=ready,yearly runs just those states (for a quick look); the default is every state
+    const only = (process.env.ONLY ?? "").split(",").filter(Boolean);
+    for (const name of Object.keys(S).filter((n) => !only.length || only.includes(n))) {
       for (const phone of [false, true]) {
         const label = `${name} ${phone ? "390" : "1280"}`;
         const { ctx, page, errors, log } = await open(browser, name, phone);
-        await act(page, name, phone);
+        try { await act(page, name, phone); } catch (e) {
+          await page.screenshot({ path: path.join(OUT, `FAILED-${name}-${phone ? "phone" : "desktop"}.png`) });
+          // the widest elements, to find what pushed the layout
+          console.log(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("body *")].map((el) => ({ el: `${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")}`, w: Math.round(el.getBoundingClientRect().width), sw: el.scrollWidth }))
+            .filter((x) => x.w > 400 || x.sw > 400).slice(0, 25))));
+          throw e;
+        }
         const text = await page.locator("body").innerText();
 
         // state specific checks (desktop and phone alike)
         if (name === "ready") {
           check(`${label}: Nova from the price list, $848.00 due at signup`, /\$499\/month/.test(text) && /\$848\.00/.test(text) && /Due at signup/.test(text));
           check(`${label}: no casual billing words`, !/\ba (month|year)\b|, once\b|Each month/.test(text));
-          check(`${label}: tax line under the total`, /Plus sales tax where it applies\./.test(text));
+          check(`${label}: tax line under the total`, /Plus applicable sales tax\./.test(text));
           check(`${label}: no price inputs for a ready plan`, (await page.locator(".ps input[inputmode=decimal]").count()) === 1, "only the discount percent");
         }
         if (name === "yearly") {
           check(`${label}: trial lines name no date`, /Due at signup/.test(text) && /\$0\.00/.test(text) && /\$4,990\/year/.test(text)
-            && /Then \$5,339\.00 when the 5 day trial ends, unless they cancel\./.test(text) && /first year/.test(text) && !/today|Dec \d/.test(text));
-          check(`${label}: both languages included`, /English and Spanish\s+Included/.test(text));
+            && /First charge when the 5 day trial ends: \$5,339\.00/.test(text) && /Setup fee plus first year, unless canceled during the trial\. Renews at \$4,990\.00\/year\./.test(text) && !/today|Dec \d/.test(text));
+          check(`${label}: both languages included`, /Languages\s+English and Spanish, included/.test(text));
+          check(`${label}: '2 months free' only on the Yearly choice`, (text.match(/2 months free/g) ?? []).length === 1);
         }
         if (name === "custom") {
           check(`${label}: Custom card shows no price`, !/\$\d/.test(await page.locator(".ps-plans [role=radio]", { hasText: "Custom" }).innerText()));
-          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes per month\. This business has 8 users, 3 locations and 2,500 minutes per month\./.test(text) && /\(required\)/.test(text));
+          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10\+ users and 4\+ locations, or 3,000\+ minutes\/month\. This business has 8 users, 3 locations and 2,500 minutes\/month\./.test(text) && /\(required\)/.test(text));
           check(`${label}: nothing due before approval`, /Not sent yet\./.test(text) && /Nothing is due yet/.test(text));
           check(`${label}: Send for approval`, /Send for approval/.test(text));
         }
@@ -289,7 +319,7 @@ async function layoutChecks(page, label) {
         if (name === "stripe") check(`${label}: read only for Stripe with the Billing tab link`, /pays through Stripe/.test(text) && (await page.getByRole("link", { name: "Open the Billing tab" }).count()) === 1);
         if (name === "noprofit") {
           check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));
-          check(`${label}: trial read only with the reason`, /Only the Zella Voice owner or the partner can give a free trial\./.test(text) && (await page.getByRole("switch").getAttribute("aria-disabled")) === "true");
+          check(`${label}: trial read only with the reason`, /Only the Zella Voice owner or the partner can give a free trial\./.test(text) && (await page.getByRole("switch").isDisabled()));
         }
         if (name === "pricechanged") {
           check(`${label}: the save sent the prices the card showed`, log.saves[0]?.p_values?.price_cents === 49900 && log.saves[0]?.p_values?.setup_fee_cents === 34900, JSON.stringify(log.saves[0]?.p_values));
@@ -298,7 +328,7 @@ async function layoutChecks(page, label) {
         }
         if (name === "withdraw") {
           check(`${label}: saving Nova asks before withdrawing the waiting request`, /This withdraws the Custom request waiting for approval\. Nothing has been saved yet\./.test(text) && log.saves.length === 0, `${log.saves.length} saves`);
-          await page.waitForTimeout(700);
+          await settled(page);
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
           await page.getByRole("button", { name: /withdraw it/ }).click();
           await page.waitForTimeout(700);
@@ -308,12 +338,12 @@ async function layoutChecks(page, label) {
           continue;
         }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
-        if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps-tbl").innerHTML()));
+        if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps .owner-table").innerHTML()));
         if (name === "addons") check(`${label}: add ons notice on a tier change`, /Changing from Nova to Core can change the add ons/.test(text));
         if (name === "mfa") {
           check(`${label}: step up prompt`, /Confirm it's you/.test(text));
-          await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), fullPage: !phone });
-          if (phone) await page.screenshot({ path: path.join(OUT, `${name}-phone-viewport.png`) });
+          await settled(page);
+          await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
           await page.getByLabel("6 digit code").fill("123456");
           await page.getByRole("button", { name: "Confirm and save" }).click();
           await page.waitForTimeout(900);
@@ -325,7 +355,14 @@ async function layoutChecks(page, label) {
         }
         if (name === "lost") check(`${label}: a lost answer never says saved`, /We couldn't confirm the save\. Reload to see what was saved\./.test(text) && (await page.evaluate(() => document.body.dataset.continued)) === undefined);
         if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only the Zella Voice owner or the partner can give a free trial\. Nothing was saved\./.test(text));
+        if (name === "wizard") check(`${label}: the step renders inside the real wizard`, /Choose a plan/.test(text) && /Due at signup/.test(text) && (await page.locator(".wiz").count()) > 0);
+        if (name === "classic") {
+          const radius = await page.locator(".ps-summary .owner-primary-button").evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+          check(`${label}: the Classic look keeps its own button corners (not the pill)`, radius !== "999px" && parseFloat(radius) <= 12, radius);
+        }
         if (name === "saved") {
+          if (!phone) check(`${label}: after the save the summary says so and offers Continue, never 'Not saved yet'`,
+            /Plan saved as version 1\./.test(text) && !/Not saved yet/.test(text) && /Continue to add ons/.test(await page.locator(".ps-summary").innerText()));
           const sent = log.saves[0]?.p_values ?? {};
           check(`${label}: Nova sends its choices and the two prices shown, no limits`, JSON.stringify(Object.keys(sent).sort()) === JSON.stringify(["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"])
             && sent.price_cents === 49900 && sent.setup_fee_cents === 34900, JSON.stringify(sent));
