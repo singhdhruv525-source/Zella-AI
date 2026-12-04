@@ -31,7 +31,7 @@ export async function loadPlanInfo(businessId) {
 }
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
-const RELOAD_AFTER = ["IDEMPOTENCY_CONFLICT", "PRICE_LOCKED", "BAD_IDEMPOTENCY_KEY", "NOT_FOUND", "STRIPE_PLAN_MANAGED"];
+const RELOAD_AFTER = ["IDEMPOTENCY_CONFLICT", "PRICE_LOCKED", "BAD_IDEMPOTENCY_KEY", "NOT_FOUND", "STRIPE_PLAN_MANAGED", "CHECKOUT_IN_PROGRESS"];
 
 // the step's frame while the price list loads, or when it didn't: the same layout, every action waiting
 function Frame({ phase, onReload }) {
@@ -234,6 +234,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it here."
       action={billingHref ? <a className="owner-secondary-button" href={billingHref}>Open the Billing tab</a> : null}>This business pays through Stripe. Change its plan from the business's Billing tab.</Banner>);
   }
+  if (info.readOnlyReason === "checkout_in_progress") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">A Stripe payment for this business is still in progress. Reload once it finishes or expires.</Banner>);
   if (info.readOnlyReason === "unverified") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">How this business pays couldn't be checked, so the plan can't be changed here. Reload to try again.</Banner>);
   const addonsNote = info.plan && tier && tier !== info.plan.tier && !readOnly;
   const cancelled = () => { setDialog(null); setSaid({ kind: "refused", text: "Not saved. Your choices are still on the page." }); };

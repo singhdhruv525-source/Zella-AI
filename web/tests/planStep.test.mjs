@@ -34,6 +34,7 @@ test("the server read is adapted once: read only reasons, trial rights and a pri
   assert.equal(i.options.catalogVersion, "v11");
   assert.equal(readPlanInfo({ ...RAW, read_only_reason: "no_permission", can_edit: false }).readOnlyReason, "no_permission");
   assert.equal(readPlanInfo({ ...RAW, read_only_reason: "stripe_managed", stripe_managed: true }).readOnlyReason, "stripe_managed");
+  assert.equal(readPlanInfo({ ...RAW, read_only_reason: "checkout_in_progress" }).readOnlyReason, "checkout_in_progress");
   // an older read without the new fields fails closed (SEC-9): never editable by guess
   const old = readPlanInfo({ can_edit: true, costs_visible: false, plan: null, versions: [] });
   assert.equal(old.readOnlyReason, "unverified");
@@ -172,6 +173,8 @@ test("every refusal in plain words, with what to do next; a lost answer never sa
   assert.equal(w.code, "minutes_high");
   assert.equal(r("PENDING_REQUEST_EXISTS", "r9").kind, "replace");
   assert.match(r("STRIPE_PLAN_MANAGED").text, /pays through Stripe/);
+  // a Stripe Checkout in flight for this business: nothing saved; wait for it to finish or expire, then reload
+  assert.equal(r("CHECKOUT_IN_PROGRESS").text, "A Stripe payment for this business is still in progress. Nothing was saved. Wait until it finishes or expires, then reload.");
   assert.match(r("IDEMPOTENCY_CONFLICT").text, /Reload/);
   assert.match(r("TIER_RETIRED").text, /no longer offered/);
   assert.equal(r("MFA_REQUIRED").kind, "mfa");

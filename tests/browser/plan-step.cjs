@@ -80,6 +80,9 @@ const S = {
   error: { info: BASE, getFails: true },
   readonly: { info: { ...BASE, can_edit: false, can_set_trial: false, read_only_reason: "no_permission", plan: novaPlan(2), versions: versions(2) } },
   stripe: { info: { ...BASE, stripe_managed: true, read_only_reason: "stripe_managed", plan: novaPlan(3), versions: versions(3) } },
+  // a Stripe Checkout in flight (no subscription row yet): the server holds the plan (CHECKOUT_IN_PROGRESS)
+  checkout: { info: { ...BASE, read_only_reason: "checkout_in_progress", plan: novaPlan(2), versions: versions(2) } },
+  checkoutrefused: { info: BASE, save: ["CHECKOUT_IN_PROGRESS"] },
   noprofit: { info: { ...BASE, costs_visible: false, can_approve: false, can_set_trial: false } },
   // D-72 (owner, 4 Dec 2026): a delegated approver (approvals.decide) approves and turns trials on, but the server
   // sends no costs: costs_visible false and an evaluate answer with no estimate
@@ -188,7 +191,7 @@ async function open(browser, name, phone) {
 async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
-  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard"].includes(name)) await pickTier("Nova");
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard", "checkoutrefused"].includes(name)) await pickTier("Nova");
   if (name === "yearly") {
     await page.getByRole("radio", { name: /Yearly/ }).click();
     await page.getByRole("switch").click();
@@ -214,7 +217,7 @@ async function act(page, name, phone) {
     await page.getByRole("button", { name: "Change the request" }).click();
     await page.getByLabel("AI minutes", { exact: true }).fill("2600");
   }
-  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw"].includes(name) || name === "replace") {
+  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "checkoutrefused"].includes(name) || name === "replace") {
     await page.waitForTimeout(450);
     const label = name === "replace" ? (phone ? "Send for approval" : "Send for approval") : phone ? "Save and continue" : "Save plan and continue";
     await page.locator(phone ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: label }).click();
@@ -357,6 +360,8 @@ async function barChecks(page, label) {
           check(`${label}: never shown as $0 or nothing`, !/\$0\.00/.test(text));
         }
         if (name === "readonly") check(`${label}: read only for no permission`, /You can view this plan but not change it\./.test(text) && /needs billing permission/.test(text) && /Continue to add-ons/.test(text));
+        if (name === "checkout") check(`${label}: read only while a Stripe payment is in progress`, /You can view this plan but not change it yet\./.test(text) && /A Stripe payment for this business is still in progress\./.test(text));
+        if (name === "checkoutrefused") check(`${label}: CHECKOUT_IN_PROGRESS in words, with Reload`, /A Stripe payment for this business is still in progress\. Nothing was saved\./.test(text) && (await page.getByRole("button", { name: /Reload/ }).count()) >= 1);
         if (name === "stripe") check(`${label}: read only for Stripe with the Billing tab link`, /pays through Stripe/.test(text) && (await page.getByRole("link", { name: "Open the Billing tab" }).count()) === 1);
         if (name === "noprofit") {
           check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));

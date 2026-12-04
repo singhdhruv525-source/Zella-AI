@@ -7,8 +7,13 @@
 --      plan version or Custom request while the business has a Stripe subscription that isn't cancelled or expired
 --      (STRIPE_PLAN_MANAGED; checked after the retry checks, so a retry of a save already made still answers duplicate),
 --      and zella_admin_custom_plan_decide refuses to approve one then too (Stripe may have started after the request).
+--      Both also refuse while a Stripe Checkout for the business is in flight (CHECKOUT_IN_PROGRESS): before Stripe's
+--      subscription row exists, billing_checkouts preparing, open, expiring or completed (Stripe took the payment, our
+--      first invoice.paid not processed yet) means Stripe may bill the plan the checkout started for. One rule,
+--      zella_billing_checkout_in_flight (server only); the business row lock serializes it with a checkout start.
+--      Expired, failed and paid checkouts don't hold the plan. zella_admin_plan_get says checkout_in_progress.
 --   2. The plan step's one read: zella_admin_plan_get adds stripe_managed, read_only_reason (no_permission,
---      stripe_managed or null), can_set_trial, options (zella_plan_step_options: Core, Nova and Apex, monthly and yearly,
+--      stripe_managed, checkout_in_progress or null), can_set_trial, options (zella_plan_step_options: Core, Nova and Apex, monthly and yearly,
 --      priced by zella_plan_evaluate_internal itself, so what is shown is exactly what is saved; Custom's from prices,
 --      defaults, minimum and needs_approval), custom_request (the newest request with its status and the written reason
 --      when below the minimum), and each version's id (supersedes sql/zella_admin_plan_version_ids.sql on the
@@ -33,6 +38,9 @@
 --        acknowledgement custom_below_minimum) or refuses CUSTOM_REASON_REQUIRED. The reason is kept on the request
 --        (acknowledged_warnings), in its audit record (below_minimum_reason), on the approved plan version, in the
 --        approvers' list (detail.below_minimum_reason) and in the plan step's read.
+--        Approval checks the minimum again on the price list in force: a request below it now (the minimum was raised
+--        after it was made) is approved only if it carries the written reason (CUSTOM_REASON_REQUIRED otherwise; it
+--        can still be declined, and asked for again with the reason).
 --        The minimum is the BUSINESS'S real size, never the allowances typed (owner, 4 Dec 2026): a Custom request must
 --        state business_users (1 to 100,000), business_locations (1 to 10,000) and business_minutes_per_month (0 to
 --        10,000,000), whole numbers (INVALID_PLAN otherwise). Users and locations count as the greater of the stated
@@ -83,18 +91,20 @@ declare s text;
   changed constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "0148b80f3aae9bf5f635c37231a5ec7b"],
-    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "dffe04103840cfd0e595616ea7f29afe"],
-    "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "4036f3154a517a2dc598f89f1f752306"],
+    "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "9cc3bbb3fa7e8c4282480dca5c7fa57f"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
     "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
   }';
   owned constant jsonb := '{"public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
-                            "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992"}';
+                            "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
+                            "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.custom_plan_requests') is null
-     or to_regclass('public.billing_discount_policy') is null or to_regprocedure('public.zella_admin_pricing_publish(text,text,timestamp with time zone,text,text)') is null then
+     or to_regclass('public.billing_discount_policy') is null or to_regclass('public.billing_checkouts') is null
+     or to_regprocedure('public.zella_admin_pricing_publish(text,text,timestamp with time zone,text,text)') is null then
     raise exception 'VERSION_MISMATCH: apply the Plans and offers files 1 to 9 first (docs/admin/DEPLOY_ORDER.md)';
   end if;
   for s in select jsonb_object_keys(changed) loop
@@ -227,6 +237,22 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_approvals_page(jsonb)', 
                                                           where a ->> 'code' = 'custom_below_minimum' limit 1))$n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- 3a. A Stripe Checkout in flight holds the plan (one rule, ARC-7)
+-- ---------------------------------------------------------------------------------------------------------------
+-- Before Stripe's subscription row exists, a Checkout can already be paid: billing_checkouts preparing, open, expiring
+-- (being expired at Stripe, may still be paid) or completed (Stripe took the payment; our first invoice.paid is not
+-- processed yet). The same states as billing_checkouts_one_open_uidx. While one is in flight, no local plan version
+-- or Custom approval: Stripe would bill the plan the checkout was started for. An open one past its expires_at still
+-- counts until Stripe's expiry is recorded (fails closed, SEC-9). Expired, failed and paid ones don't. Server only.
+create or replace function public.zella_billing_checkout_in_flight(p_business_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.billing_checkouts
+                  where business_id = p_business_id and status in ('preparing', 'open', 'expiring', 'completed'));
+$$;
+revoke all on function public.zella_billing_checkout_in_flight(uuid) from public, anon, authenticated;
+grant execute on function public.zella_billing_checkout_in_flight(uuid) to service_role;
+
+-- ---------------------------------------------------------------------------------------------------------------
 -- 4. Saving: costs for the owner and the partner, Stripe, trial for approvers, the reason below the minimum
 -- ---------------------------------------------------------------------------------------------------------------
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
@@ -243,6 +269,9 @@ $o$, $n$  prev := null; cr := null;
   if exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then
     raise exception 'STRIPE_PLAN_MANAGED';
   end if;
+  -- a Stripe Checkout in flight (no subscription row yet): Stripe may already have taken payment for the plan in force.
+  -- A checkout starts only under the business row lock taken above, so none can start before this commits
+  if public.zella_billing_checkout_in_flight(p_business_id) then raise exception 'CHECKOUT_IN_PROGRESS'; end if;
   -- zella_plan_step_guard (owner, 4 Dec 2026): the business's real size is the server's, never the caller's
   p_values := (p_values - 'business_actuals' - 'business_id') || jsonb_build_object('business_actuals', public.zella_business_actuals(p_business_id));
   -- zella_plan_step_guard (owner, 4 Dec 2026): no plan includes a trial; only an approver turns one on (one already on
@@ -268,11 +297,25 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jso
 select pg_temp.zella_plan_step_swap('public.zella_admin_custom_plan_decide(uuid,text,text)', '165fca3d1e636f76ff5651154a3cb00b',
 $o$  if v_to = 'approved' then
 $o$, $n$  if v_to = 'approved' then
-    -- zella_plan_step_guard: Stripe may have started billing after the request
+    -- zella_plan_step_guard: Stripe may have started billing, or a Checkout may be in flight, after the request
+    -- (the business row lock is the one a checkout start takes, so none starts before this commits)
+    perform 1 from public.businesses where id = c.business_id for update;
     perform 1 from public.subscriptions where business_id = c.business_id for update;
     if exists (select 1 from public.subscriptions where business_id = c.business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then
       raise exception 'STRIPE_PLAN_MANAGED';
     end if;
+    if public.zella_billing_checkout_in_flight(c.business_id) then raise exception 'CHECKOUT_IN_PROGRESS'; end if;
+$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_custom_plan_decide(uuid,text,text)', '165fca3d1e636f76ff5651154a3cb00b',
+$o$    v := r -> 'values';
+$o$, $n$    -- zella_plan_step_guard: the minimum checked again now (the price list may have raised it since the request);
+    -- below it, approval needs the written reason the request carries (CUSTOM_REASON_REQUIRED otherwise; declining stays open)
+    if exists (select 1 from jsonb_array_elements(coalesce(r -> 'warnings', '[]'::jsonb)) x where x ->> 'code' = 'custom_below_minimum')
+       and not exists (select 1 from jsonb_array_elements(coalesce(c.acknowledged_warnings, '[]'::jsonb)) a
+                        where a ->> 'code' = 'custom_below_minimum' and length(btrim(coalesce(a ->> 'reason', ''))) >= 5) then
+      raise exception 'CUSTOM_REASON_REQUIRED';
+    end if;
+    v := r -> 'values';
 $n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -336,7 +379,8 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_plan_get(uuid)', '667ee7
     -- zella_plan_step_guard: why the step is read only, the choices, the trial switch and the newest Custom request
     'stripe_managed', exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')),
     'read_only_reason', case when not public.zella_admin_can('billing.manage') then 'no_permission'
-      when exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then 'stripe_managed' end,
+      when exists (select 1 from public.subscriptions where business_id = p_business_id and provider = 'stripe' and status not in ('cancelled', 'expired')) then 'stripe_managed'
+      when public.zella_billing_checkout_in_flight(p_business_id) then 'checkout_in_progress' end,
     'can_set_trial', public.zella_can_approve() and public.zella_admin_can('billing.manage'),
     'options', public.zella_plan_step_options(),
     'business_actuals', public.zella_business_actuals(p_business_id),
@@ -354,14 +398,15 @@ declare s text;
   made constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "8374ce32766ae16d1f6f23f7edf5b098",
     "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "0148b80f3aae9bf5f635c37231a5ec7b",
-    "public.zella_admin_plan_get(uuid)": "dffe04103840cfd0e595616ea7f29afe",
-    "public.zella_admin_custom_plan_decide(uuid,text,text)": "37cd83179a54cc9c9a64df765e903727",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "4036f3154a517a2dc598f89f1f752306",
+    "public.zella_admin_plan_get(uuid)": "f69e75dc15d056a321086ab9bdbbe42a",
+    "public.zella_admin_custom_plan_decide(uuid,text,text)": "9cc3bbb3fa7e8c4282480dca5c7fa57f",
     "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",
     "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
     "public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652",
     "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
     "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
+    "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569",
     "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d"
   }';
 begin

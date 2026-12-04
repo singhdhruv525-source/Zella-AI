@@ -92,6 +92,10 @@ const REFUSED = {
   OWNER_ONLY: "Only a Zella Voice owner can do this.",
   MFA_REQUIRED: "Sign in again with your second step first.",
   NOT_FOUND: "This request no longer exists.",
+  // zella_admin_custom_plan_decide (sql/zella_plan_step_guard.sql)
+  CHECKOUT_IN_PROGRESS: "A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires.",
+  CUSTOM_REASON_REQUIRED: "These terms are now below the Custom minimum and the request has no written reason. Decline it so it can be asked for again with a reason.",
+  STRIPE_PLAN_MANAGED: "This business now pays through Stripe, so its plan changes only through Stripe.",
 };
 // a refusal changed nothing; a lost answer may or may not have saved
 export function decideRefusal(e) {

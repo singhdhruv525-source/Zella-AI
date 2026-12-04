@@ -174,6 +174,39 @@ R2=$(as 3 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-core-0
 [ "$(as 3 "select public.zella_admin_plan_save('$BS', '$CORE', '{}', 'key-strp-0001')")" = STRIPE_PLAN_MANAGED ] && ok "a Stripe-billed business: save refused STRIPE_PLAN_MANAGED" || bad "stripe save"
 [ "$(as 3 "select public.zella_admin_plan_save('$BS', '$CUST', '{}', 'key-strp-0002')")" = STRIPE_PLAN_MANAGED ] && ok "a Stripe-billed business: Custom request refused" || bad "stripe custom"
 
+# A Stripe Checkout in flight (billing_checkouts preparing, open, expiring, or completed: Stripe took the payment, our
+# first invoice.paid not processed yet) and no Stripe subscription row yet: no local plan change until it ends, or
+# Stripe could bill a plan that is no longer the one in force. Expired, failed and paid checkouts don't hold it.
+BK=$(mk 'Test Step Checkout'); BN=$(mk 'Test Step Neighbour')
+as 3 "select public.zella_admin_plan_save('$BK', '$CORE', '{}', 'key-chk-00001')" > /dev/null
+CK=$(q "insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key)
+        select business_id, id, 'pay', 'preparing', price_cents + setup_fee_cents, setup_fee_cents, 'chk-test-0001' from public.business_plans
+         where business_id = '$BK' returning id" | head -1)
+inflight=1
+for st in preparing open expiring completed; do
+  q "update public.billing_checkouts set status = '$st' where id = '$CK'" > /dev/null
+  [ "$(as 3 "select public.zella_admin_plan_save('$BK', '$NOVA', '{}', 'key-chk-$st-n')")" = CHECKOUT_IN_PROGRESS ] || { inflight=0; bad "Nova saved during a $st checkout"; }
+  [ "$(as 3 "select public.zella_admin_plan_save('$BK', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-chk-$st-c')")" = CHECKOUT_IN_PROGRESS ] || { inflight=0; bad "Custom asked for during a $st checkout"; }
+done
+[ $inflight = 1 ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BK'")/$(q "select count(*) from public.custom_plan_requests where business_id = '$BK'")" = 1/0 ] \
+  && ok "a checkout preparing, open, expiring or completed (not yet paid): save and Custom request refused CHECKOUT_IN_PROGRESS, nothing saved" || bad "saved during a checkout in flight"
+[ "$(as 3 "select public.zella_admin_plan_save('$BN', '$CORE', '{}', 'key-chk-neigh') ->> 'result'")" = saved ] && ok "another business saves while this one's checkout is in flight" || bad "neighbour refused"
+[ "$(as 3 "select public.zella_admin_plan_get('$BK') ->> 'read_only_reason'")" = checkout_in_progress ] && [ -z "$(as 3 "select public.zella_admin_plan_get('$BN') ->> 'read_only_reason'")" ] \
+  && ok "the read says why: read_only_reason checkout_in_progress (the other business: none)" || bad "read_only_reason during checkout: $(as 3 "select public.zella_admin_plan_get('$BK') ->> 'read_only_reason'")"
+done_ok=1; n=0
+for st in expired failed paid; do
+  n=$((n + 1)); q "update public.billing_checkouts set status = '$st' where id = '$CK'" > /dev/null
+  [ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(if [ $((n % 2)) = 1 ]; then echo "$NOVA"; else echo "$CORE"; fi)', '{}', 'key-chk-done-$st') ->> 'result'")" = saved ] || { done_ok=0; bad "refused after the checkout $st"; }
+done
+[ $done_ok = 1 ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BK'")" = 4 ] && ok "once the checkout expired, failed or was paid (no Stripe subscription in force): saves again" || bad "saves after the checkout"
+# approving a Custom price: the checkout may have started after the request
+RK=$(as 3 "select public.zella_admin_plan_save('$BK', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-chk-cust1') ->> 'request_id'")
+q "update public.billing_checkouts set status = 'open' where id = '$CK'" > /dev/null
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RK','approve',null)")" = CHECKOUT_IN_PROGRESS ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BK'")" = 4 ] \
+  && [ "$(q "select status from public.custom_plan_requests where id = '$RK'")" = pending ] && ok "approving a Custom price while a checkout is open: CHECKOUT_IN_PROGRESS, nothing saved, still pending" || bad "approved during a checkout"
+q "update public.billing_checkouts set status = 'expired' where id = '$CK'" > /dev/null
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RK','approve',null) ->> 'status'")" = approved ] && ok "once the checkout expired, the Custom price is approved" || bad "approve after checkout expired"
+
 # Spanish has no price: the same plan with English and Spanish costs the same
 L1=$(as 3 "select public.zella_plan_evaluate('{\"tier\":\"core\",\"billing_interval\":\"monthly\",\"languages\":[\"en\"],\"trial_enabled\":false}') -> 'values'")
 L2=$(as 3 "select public.zella_plan_evaluate('{\"tier\":\"core\",\"billing_interval\":\"monthly\",\"languages\":[\"en\",\"es\"],\"trial_enabled\":false}') -> 'values'")
@@ -347,6 +380,27 @@ costs() { as "$1" "select (public.zella_admin_plan_get('$BA') ->> 'costs_visible
 [ "$(as 2 "select public.zella_admin_plan_get('$BA') ->> 'can_set_trial'")" = true ] && ok "the delegated approver keeps the trial switch (only costs are hidden)" || bad "delegated approver trial"
 q "update public.platform_admins set is_active = false where user_id = '${U}8'" > /dev/null
 [ "$(as 8 "select public.zella_admin_plan_get('$BA') ->> 'costs_visible'")" != true ] && ok "a partner no longer active sees no costs (fails closed)" || bad "inactive partner costs"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 11. Approving a Custom price checks the minimum again: a request that met it when made, below it now (the price
+#     list's minimum was raised meanwhile), needs the written reason. Test fixture: the current list's minimum is
+#     raised in place (the price list is immutable to the app; triggers are bypassed here as the superuser only)
+# ---------------------------------------------------------------------------------------------------------------
+BM=$(mk 'Test Step Minimum'); BW=$(mk 'Test Step Minimum Reason')
+RM=$(as 3 "select public.zella_admin_plan_save('$BM', '$CUST', '{\"minutes_high\": \"Fake reason for a test\"}', 'key-min-00001') ->> 'request_id'")
+minusers() { "${P[@]}" -c "set session_replication_role = replica" -c "update public.pricing_plan_limits l set value = $1 from public.pricing_plans p
+  where p.catalog_version = l.catalog_version and p.plan_code = l.plan_code and p.tier = 'custom' and p.catalog_version = (select version from public.pricing_catalog_versions where is_current)
+    and l.limit_key = 'eligibility_min_users'" > /dev/null; }
+minusers 20
+[ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] || bad "fixture: 12 users still meet a minimum of 20"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','approve',null)")" = CUSTOM_REASON_REQUIRED ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BM'")" = 0 ] \
+  && [ "$(q "select status from public.custom_plan_requests where id = '$RM'")" = pending ] \
+  && ok "the minimum raised after the request: approval refused CUSTOM_REASON_REQUIRED, nothing saved, still pending" || bad "approved below the minimum without a reason"
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RM','decline','Fake: ask again with a reason') ->> 'status'")" = declined ] && ok "it can still be declined" || bad "decline below minimum"
+RW=$(as 3 "select public.zella_admin_plan_save('$BW', '$CUST', '{\"minutes_high\": \"Fake reason for a test\", \"custom_below_minimum\": \"Fake: agreed with the owner\"}', 'key-min-00002') ->> 'request_id'")
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RW','approve',null) ->> 'status'")" = approved ] && ok "a request below the minimum that carries its written reason is approved" || bad "approve with reason"
+minusers 10
+[ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] || bad "fixture: minimum not restored"
 
 echo "$passes passed, $fails failed"
 "${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null

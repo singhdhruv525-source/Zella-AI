@@ -84,6 +84,10 @@ test("refusals in words: a second person, not an approver, already decided, a lo
   assert.equal(decideRefusal({ status: 409, message: "NOT_PENDING" }), "This was already decided or has expired. Nothing was changed.");
   assert.equal(decideRefusal({ status: 409, message: "APPROVAL_EXPIRED" }), "This request passed its deadline, so it can't be approved. It can still be declined. Nothing was changed.");
   assert.equal(decideRefusal({ status: 503, message: "NOT_INSTALLED" }), "Approvals aren't on this server yet. Nothing was changed.");
+  // a Custom price: a Stripe Checkout in flight, or below a minimum raised after the request with no written reason
+  assert.equal(decideRefusal({ status: 400, message: "CHECKOUT_IN_PROGRESS" }), "A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 400, message: "CUSTOM_REASON_REQUIRED" }), "These terms are now below the Custom minimum and the request has no written reason. Decline it so it can be asked for again with a reason. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 400, message: "STRIPE_PLAN_MANAGED" }), "This business now pays through Stripe, so its plan changes only through Stripe. Nothing was changed.");
   assert.match(decideRefusal(new TypeError("Failed to fetch")), /may or may not have been saved/);
 });
 

@@ -488,6 +488,7 @@ export function refusalView(error, status) {
     case "WARNING_NOT_ACKNOWLEDGED": return r(`${WARNING_TEXT[details] ?? "This plan has a warning."} Give a reason to save it. Nothing was saved yet.`, "warning", { code: String(details) });
     case "PENDING_REQUEST_EXISTS": return r("Another Custom request is waiting for approval. Nothing was saved. Choose whether this one replaces it.", "replace", { requestId: String(details) });
     case "STRIPE_PLAN_MANAGED": return r("This business now pays through Stripe. Nothing was saved. Change its plan from the business's Billing tab.");
+    case "CHECKOUT_IN_PROGRESS": return r("A Stripe payment for this business is still in progress. Nothing was saved. Wait until it finishes or expires, then reload.");
     case "IDEMPOTENCY_CONFLICT": return r("This form changed after it was sent. Nothing was saved. Reload, then save again.");
     case "TIER_RETIRED": return r("That plan is no longer offered. Nothing was saved. Choose Core, Nova, Apex or Custom.");
     case "MFA_REQUIRED": return r("Saving a plan needs a second sign-in step. Nothing has been saved yet.", "mfa");
