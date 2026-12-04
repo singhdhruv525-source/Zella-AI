@@ -30,8 +30,12 @@ test("the shell reads the step from the address and the wizard opens at it", () 
   assert.match(dash, /startStep=\{wizard\.step\}/);
   assert.match(dash, /onOpenSetup=\{\(id, step\) => setWizard\(\{ businessId: id, step \}\)\}/);
   const wizard = src("CreateBusinessWizard.jsx");
-  // the Edit button's step wins; otherwise a draft reopens where its saved steps say (journey order, 1 Dec 2026)
-  assert.match(wizard, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeOf\(next\)\]\) \?\? 0\)/);
+  // the Edit button's (or the address's) step wins and opens once it is listed (namedStep); resume applies only when no
+  // step is named; otherwise a draft reopens at savedResume, the step the Businesses list names (owner decision 4 Dec 2026)
+  assert.match(wizard, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
+  assert.match(wizard, /const i = namedStep\(STEPS, want, locationsKnown\);/);
+  assert.match(wizard, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}/);
+  assert.match(wizard, /setStep\(STEP\[resumeOf\(next, plan\)\] \?\? 0\);/);
 });
 
 test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {
@@ -53,7 +57,11 @@ test("Manage menu: lifecycle actions in the header, only with businesses.lifecyc
   const page = src("BusinessDetails.jsx");
   assert.match(page, /const manageItems = !isCancelled && canLifecycle \? \[/);
   for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(page, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
-  assert.match(page, /<ManageMenu items=\{manageItems\} disabled=\{busy\} \/>/);
+  // Manage sits in the top tabs header band (owner decision MA6); compact or on a phone it also holds Edit setup and Refresh
+  assert.match(page, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
+  const shell = src("ui/TopTabs.jsx");
+  assert.match(shell, /const menuItems = \[\.\.\.folded\.menu, \.\.\.\(menu\?\.items \?\? \[\]\)\];/);
+  assert.match(shell, /<ManageMenu items=\{menuItems\} disabled=\{menu\?\.disabled\}/);
   assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
   const menu = src("business/ManageMenu.jsx");
   for (const attr of ['aria-haspopup="menu"', "aria-expanded={open}", 'role="menu"', 'role="menuitem"', '"Escape"', "ArrowDown", "Home", "End"]) assert.ok(menu.includes(attr), attr);

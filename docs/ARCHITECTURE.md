@@ -2023,6 +2023,24 @@ uses it; the business CRM keeps its own approved pop-ups (`Modal`, `BottomSheet`
 the notification bell, its settings confirm), unchanged. GuardDialog, IncidentDialog, ActionDialog, ReasonDialog,
 Drawer, the Verification desk's RejectDialog and the wizard's UnsavedDialog were replaced and removed.
 
+**REQ-ADM-23 Top tabs (owner decision MA6, 2 Dec 2026):** no admin page has a second sidebar. The shared shell
+`TopTabs` in `web/src/ui/TopTabs.jsx` (rules in `web/src/ui/topTabsLogic.js`, unit tested in `web/tests/topTabs.test.mjs`;
+styles `web/src/ui/topTabs.css`) puts a header band in the context's tint and one pinned row of grouped pill tabs, or the
+setup stepper, above content at the full width; it compacts after 48 px of scroll and returns under 8 px, folds Edit
+setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA tabs keyboard (`tabKeyTarget`, always
+horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
+setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
+(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`), the admin's Settings (`SettingsWorkspace` with
+`layout="tabs"`; the business CRM keeps its tree) and Industry configuration (an industry picker). `PillTabs` and
+`PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:
+no read, write or server call moved. One read was added on the business page: the Billing tab's badge reads
+`zella_admin_business_billing` (the Billing tab's own read, `billing.view` only) and shows its standing word only for
+Payment failed, Read only, Paused or Suspended (`billingHint` in `business/sections.js`; UX-1), replacing the old "No
+plan" guess from `business_detail`. A refresh keeps the last answer behind the badge while it loads; a read that
+fails shows "Not available", never no badge. The platform Overview's Refresh also reloads the Locations pilot's card
+(`usePilotLocations`), and a pilot list that can't be read shows as not available with Try again, on the Overview and
+on the Businesses desk.
+
 ### 18.5a Guarded admin changes (owner decisions C2, D2, E4, AA1, AA2, AA12 to AA14, 2 Dec 2026)
 
 Built and tested on an isolated copy, **not applied** (docs/SCHEMA_STATUS.md). The database decides each rule; the
@@ -2726,6 +2744,38 @@ time happens, from the real offsets, so a 30 minute fall back such as Lord Howe 
 `zella_location_period_next` (also the moment the clock falls back into a period, for weekly hours and short days).
 Owner decision (3 Dec 2026): the main location can be renamed only while the business is the Locations pilot with the
 switch on (`MAIN_RENAME_NOT_ENABLED` otherwise), since a main renamed outside the pilot blocks the core rollback.
+
+### 26.2 The Locations screens (2 Dec 2026; approved mock-up MA2, branch `claude/locations-ui`)
+
+The admin web app calls only the functions above, as the signed in platform admin (`web/src/business/locationsApi.js`);
+every rule, count and refusal comes from the database (NN-6, ARC-2). Words and order are pure and tested
+(`web/src/business/locations.js`, `web/tests/locations.test.mjs`).
+
+| Place | What it shows | Reads and writes |
+|---|---|---|
+| Business page, Set up, **Locations** (`/businesses/<id>/locations`) | First in Set up, only when `zella_location_allowance` says the switch is on for the business and its plan allows more than one, or it already has more than one (REQ-LOC-01: Core and a switched off business see nothing new). Rail hint "1 not live" or a quiet "1 of 3". Header with Add location (or why not), four tiles, the allowance strip, paid requests waiting for approval, number holds due, cards sorted by what needs action first (setting up, live, paused; inside a group the server's order), closed locations | `zella_location_allowance`, `zella_locations_list`, `zella_location_number_holds`, `zella_location_requests`, and per card `zella_location_go_live_state` and `zella_location_settings` |
+| One location (`/businesses/<id>/locations/<locationId>`) | Hero in the state's tint, the ten go-live steps in the server's order, the next step with the one action a function exists for, each setting marked "Same as the business" or "Changed here" (AA10), the time zone word only when it differs from Main's | Writes: `zella_location_setting_set` (greeting, transfers, location knowledge), `_setting_reset`, `_rename`, `_make_main`, `_pause`, `_resume`, `_test_call_request` (only while Setup test calls is on, AA6), `_go_live` |
+| Add location (side panel, 4 steps) | Name and place, where settings start from, the number (set on its first go-live check), the cost from the allowance; within the plan "Add location", past it "Send for approval" (AA1, AA3) | `zella_location_add` |
+| Close location (`/businesses/<id>/locations/<locationId>/close`) | Full page flow with a typed confirmation (SEC-18): what is affected, appointments, the 30 day number hold (LO13), people who work only there, confirm | `zella_member_locations`, `_member_locations_set`, `_make_main`, `_close` |
+| Setup wizard, **Locations** step | After Plan and pricing and Add ons (D2), only when the allowance allows more than one; adds the others on Save and continue | `zella_location_allowance`, `_locations_list`, `_location_add` |
+| Businesses desk and platform Overview | Only the pilot business can have more than one location (LO14), so both read its list once: the row says "3 locations" and "Live, 1 location not live"; the preview lists its locations; the Overview card shows businesses with several, locations live and those still setting up after 7 days (D3) | `zella_location_pilot_state`, `zella_locations_list` |
+
+Since 9620e434 the cards, the location page and the close flow read `zella_location_cards` and `zella_location_card`
+(open now on the location's clock, waiting with overdue, staff, calls today against the same weekday last week; cards
+with overdue work sort before other live ones), `zella_location_history` (the History of changes fold, 10 at a time),
+`zella_staff_locations_set` ("Change who works here"), `zella_location_close_preview` and `zella_location_close_move`
+(the close flow's appointments and callbacks steps, with the clashes and, in a sensitive industry, "Drafts for you to
+approve"), and `zella_location_add_with_number`, `zella_location_number_choose` and `zella_location_number_order` (the
+Number step of Add location and of the wizard, and the location page's number step). Waiting rows with no location
+yet count for Main until the approved fill runs; the screens say "until older records are sorted by location" (UX-1). Still not on the screens:
+editors for hours, closed days, services and address; a read of each staff member's current locations (so "Change who
+works here" offers "Keep as it is" for each person).
+Its pop-ups use the shared pop-up system (`web/src/ui/Popup.jsx`, owner decision MA3): Add location is a wide Popup,
+Pause a narrow one, every other change a ReasonConfirm; the Close flow stays a full page built from the same parts.
+
+Open gap in the server (reported 2 Dec 2026): the go-live texting step reads `texting_registrations`, which no file
+creates, so it is always "not recorded" and to do. No location can pass every check, so `zella_location_go_live`
+can never succeed, and a live location shows 9 of 10 checks done. The screens show this as it is.
 
 ## 27. Role and permission matrix (business roles)
 

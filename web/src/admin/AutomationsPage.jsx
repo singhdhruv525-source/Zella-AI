@@ -28,7 +28,7 @@ export default function AutomationsPage({ me, sub, onOpenBusiness }) {
     <section className="owner-page ao-page ap-page">
       <PageHeader eyebrow="Operations" title="Automations" description="Reminders, follow ups and other automations for every business: their status, every run, failures and the scheduler." />
       <ErrorNote error={options.error} onRetry={options.reload} />
-      <Tabs tabs={TABS} current={tab} onChange={setTab} />
+      <Tabs label="Automations sections" id="au" tabs={TABS} current={tab} onChange={setTab} />
       {tab === "overview" && <Overview onTab={setTab} />}
       {tab === "directory" && <Directory me={me} options={options.data} say={say} onOpenBusiness={onOpenBusiness} />}
       {(tab === "runs" || tab === "failed") && <Runs key={tab} failed={tab === "failed"} me={me} options={options.data} say={say} onOpenBusiness={onOpenBusiness} />}

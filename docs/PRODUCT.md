@@ -505,17 +505,21 @@ Opened from Businesses. It is where the Zella Voice team runs one business after
 it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
 scrolls (BIZ-30, UI-34).
 
-The page is laid out as a side rail and a main column (owner approved redesign, 1 Dec 2026). The rail shows the business
-in its industry's colors and picture, one honest status (Live only when every go live check is done and the AI
-receptionist answers), the page's actions (Continue setup or Edit setup, Refresh, Manage) and the sections in three
-groups: **Run it** (Overview, Calls, Automations, Activity), **Set up** (AI receptionist, Phone, People, Configuration)
-and **Money and support** (Billing, Support). A section missing something the business needs carries a short hint beside
-its name, only from what the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People,
-"No number" on Phone, "No plan" on Billing, "Not set up" or "Off" on AI receptionist. The main column starts with the
-journey bar. The next step card (the screen's one primary button) and the vital tiles show only on Overview; the other
-sections show the next step as one line unless they are where it is fixed. Below 900 px the rail stacks and the
-sections run across: Left and Right move between them and Up and Down scroll the page; in the wide rail Up and Down
-move too. What each section shows and what an admin can do there:
+The page is laid out as a header band and one row of tabs above the open section at the full width (owner approved
+redesign, 1 Dec 2026; the side rail moved to the top, owner decision MA6). The band shows the business in its industry's
+colors and picture, one honest status (Live only when every go live check is done and the AI receptionist answers), the
+page's actions (Continue setup or Edit setup, Refresh, Manage) and a back link to Businesses. The tabs are grouped as
+**Run it** (Overview, Calls, Automations, Activity), **Set up** (Locations when the business can have more than one, AI
+receptionist, Phone and integrations, People, Configuration) and **Money and support** (Billing, Support). A section
+missing something the business needs carries a short hint beside its name, only from what the page already loaded:
+"No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone, "Not set up" or "Off" on AI
+receptionist. Billing's hint is the Billing tab's own standing from the same read (zella_admin_business_billing):
+"Payment failed", "Read only", "Paused" or "Suspended", and nothing when paid up or while that read loads (UX-1); the
+old "No plan" guess is gone. The section starts with the journey bar. The next step card (the screen's one primary
+button) and the vital tiles show only on Overview; the other sections show the next step as one line unless they are
+where it is fixed. The header and tabs stay pinned while the page scrolls; past 48 px the header shrinks to one line and
+Edit setup moves into Manage (on a phone Refresh too). The tabs run across at every width: Left and Right move between
+them (wrapping across the groups), Home and End go to the ends, and Up and Down scroll the page. What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row

@@ -1,6 +1,6 @@
 import { automationDefaultsFor } from "./industryAutomations";
 import { checkEmail, checkUrl, validatePhone } from "./formValidation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./CreateBusinessWizard.css";
 import "./settings/settings.css";
 import { supabase } from "./supabase";
@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { hasUnsavedChanges, planSettled, savedResume, stepProgress, voicesNeedLoading, committedSnapshot, resumeInputs } from "./wizardProgress";
+import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep, resumeInputs, sameStep, savedResume, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -24,11 +24,17 @@ import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge, Section, Toggle } from "./wizard/fields";
-import { DAYS, RESUME_STEP, STEP, STEPS } from "./wizard/options";
+import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
+import AddonsStep from "./wizard/AddonsStep";
+import LocationsStep from "./wizard/LocationsStep";
+import { api as locationsApi } from "./business/locationsApi";
+import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
+import IndustryArt from "./admin/spaces/IndustryArt.jsx";
+import TopTabs from "./ui/TopTabs";
 import { identityOf } from "./admin/spaces/identity.js";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
@@ -43,7 +49,25 @@ const docsReadyOf = (s) => !s.documentsAvailable
 export default function CreateBusinessWizard({ businessId: initialBusinessId, startStep = null, industries, industryError, onRetryIndustries, loadingIndustries, onClose }) {
   const [setup, setSetup] = useState(emptySetup);
   const [businessId, setBusinessId] = useState(initialBusinessId || null);
-  const [step, setStep] = useState(0);
+  const [stepAt, setStepAt] = useState({ index: 0, steps: null });   // an index, and the steps it was chosen in
+  // Locations is a step only when the server says this business can have more than one (business/locations.js); the
+  // steps are worked out here, so every index below is into the steps this wizard shows
+  // the last confirmed answer, whether the latest read failed, and a step kept for its unsaved forms (locationsAfterRead)
+  const [locElig, setLocElig] = useState({ confirmed: null, failed: false, hold: false });
+  const [locationsDirty, setLocationsDirty] = useState(false);
+  const locationsDirtyRef = useRef(false);
+  locationsDirtyRef.current = locationsDirty;
+  const locationsOn = locationsStepShown(locElig, locationsDirty);
+  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
+  const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
+  // the step on screen, resolved in this render from the steps it was chosen in: when Locations comes or goes it stays
+  // the same step (or the one before a step that went) and never points past the end (sameStep, wizardProgress.js)
+  const step = stepAt.steps && stepAt.steps !== STEPS ? sameStep(stepAt.steps, stepAt.index, STEPS) : Math.min(stepAt.index, STEPS.length - 1);
+  const setStep = (index) => setStepAt({ index, steps: STEPS });
+  if (stepAt.steps && stepAt.steps !== STEPS) setStepAt({ index: step, steps: STEPS });
+  const RESUME_STEP = useMemo(() => Object.fromEntries(Object.entries(RESUME_AT).map(([st, key]) => [st, STEP[key]])), [STEP]);
+  const [addonsDirty, setAddonsDirty] = useState(false);
+  const locationsSave = useRef(null);
   const [loading, setLoading] = useState(Boolean(initialBusinessId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,7 +84,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   // and the step checkmarks and the Review step are worked out from it.
   const [saved, setSaved] = useState(() => (initialBusinessId ? null : emptySetup()));
   const [savedKeys, setSavedKeys] = useState(() => new Set());
-  const [pending, setPending] = useState(null); // { to: stepIndex | "close" } while asking about unsaved changes
+  const [pending, setPending] = useState(null); // { to: step key | "close", at: its index then } while asking about unsaved changes
   // When the server last confirmed a save in this session (UX-2): the header says "Saved 3 minutes ago" only after one.
   const [savedAt, setSavedAt] = useState(null);
   const [now, setNow] = useState(() => Date.now());
@@ -80,13 +104,44 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planError, setPlanError] = useState("");
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
-  const dirty = hasUnsavedChanges(setup, saved) || planDirty;
+  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
 
+  // whether this business can have more than one location: the server's allowance and list (read only; a failed or
+  // missing read, or one answered without its facts, leaves the step out, never a guess, and says so with Try again:
+  // never shown as a one location answer; only a valid answer that it doesn't apply hides it quietly)
+  const [locationsTry, setLocationsTry] = useState(0);
+  const [locationsKnown, setLocationsKnown] = useState(false);   // the first Locations read has settled, either way
+  useEffect(() => {
+    if (!businessId) { setLocElig({ confirmed: "off", failed: false, hold: false }); setLocationsKnown(true); return undefined; }
+    let on = true;
+    Promise.all([locationsApi.allowance(businessId), locationsApi.list(businessId).catch(() => null)])
+      // a failed read keeps the last confirmed answer; a confirmed "no" keeps a step that holds unsaved forms
+      .then(([a, l]) => { if (on) { const st = locationsStepState(a, l); setLocElig((x) => locationsAfterRead(x, st, locationsDirtyRef.current)); setLocationsKnown(true); } },
+        () => { if (on) { setLocElig((x) => locationsAfterRead(x, "unavailable", locationsDirtyRef.current)); setLocationsKnown(true); } });
+    return () => { on = false; };
+  }, [businessId, planStatus?.version, locationsTry]);
+
   const locked = ["testing", "ready", "active"].includes(setup.onboardingStatus);
   const top = useRef(null);
+  // A step named in the address (or by an Edit button) always opens that step, whichever read ends first: the load only
+  // asks for it here, and it opens once the load is done and the step is listed, or once the Locations read has settled
+  // and it can't be (then the resume step). Resume applies only when no step is named (reload below).
+  // (while it waits, the step form is replaced by "Opening <step>…", so nothing typed meanwhile is thrown away)
+  const [wantStep, setWantStep] = useState(null);
+  const opening = openingStep(STEPS, wantStep, locationsKnown);
+  useEffect(() => {
+    const want = wantStep;
+    if (!want || loading || !saved) return;
+    const i = namedStep(STEPS, want, locationsKnown);
+    if (i === null) return;
+    setWantStep(null);
+    if (i >= 0) setStepAt({ index: i, steps: STEPS });
+    else resumeTo(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [STEPS, loading, locationsKnown, saved, wantStep]);
 
   // the plan is saved by its own step (a billing admin's review and confirm); loaded again on the plan and review steps
   const planStepKey = STEPS[step]?.key;
@@ -131,15 +186,6 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, planStepKey, savedLanguage]);
 
-  // Where the rail is one scrolling row (under 900 px), the current step is scrolled into it; only the row moves.
-  const railRef = useRef(null);
-  useEffect(() => {
-    const rail = railRef.current;
-    const cur = rail?.querySelector('[aria-current="step"]');
-    if (!rail || !cur || rail.scrollWidth <= rail.clientWidth) return;
-    rail.scrollLeft = rail.scrollLeft + cur.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth - cur.offsetWidth) / 2;
-  }, [step, loading]);
-
   // Each step opens at its top, not where the previous step's Save button was.
   useEffect(() => {
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -152,8 +198,21 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const next = fromServer(data, industries);
     setSetup(next);
     setSaved(next);
-    if (jump) setOpening(next);
+    // An Edit button's step wins; a finished setup opens at Review; a draft at its first step not done, in the journey
+    // order, from what the server says was saved (setup_data.saved_steps). The Plan step's state comes from the saved
+    // plan check, so a draft's step is chosen only once that check for this business has answered.
+    if (jump) {
+      if (startStep) setWantStep(startStep);   // opened by the named step effect above, never by resume
+      else await resumeTo(next, id);
+    }
     return next;
+  }
+  async function resumeTo(next, id = businessId) {
+    if (["testing", "ready", "active"].includes(next.onboardingStatus)) { setStep(RESUME_STEP[next.onboardingStatus] ?? 0); return; }
+    const pid = ++planRequest.current;
+    const plan = await planCheck(id);
+    if (pid === planRequest.current) setPlanStatus(plan);
+    setStep(STEP[resumeOf(next, plan)] ?? 0);   // the same step the Businesses list names (savedResume)
   }
 
   // The documents again from the server, nothing else: a review refused because someone decided first shows their
@@ -165,23 +224,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setSaved((s) => (s ? { ...s, documents } : s));
   }
 
-  // Where a loaded draft opens. An Edit button's step wins; a finished setup opens at Review; a draft at its first step
-  // not done, in the journey order, from what the server says was saved (setup_data.saved_steps). That last one also
-  // needs the saved-plan check's answer, so it waits for it (planSettled): a fully saved draft opens at Review, not Plan.
-  const [opening, setOpening] = useState(null);   // the loaded draft until its step is chosen
   // The step setup reopens at, from what the server saved only: the Businesses card names the same one (savedResume,
-  // owner decision 4 Dec 2026). The rail and Review still show each step's own data checks.
-  // keys: this session's confirmed saves, counted as saved (the server records the same markers; resumeInputs)
-  const resumeOf = (s, keys = new Set()) => savedResume(STEPS, resumeInputs(s, keys, planStatus));
-  useEffect(() => {
-    const next = opening;
-    if (!next) return;
-    const finished = ["testing", "ready", "active"].includes(next.onboardingStatus);
-    if (STEP[startStep] === undefined && !finished && !planSettled(planStatus)) return;
-    setOpening(null);
-    setStep(STEP[startStep] ?? (["testing", "ready", "active"].includes(next.onboardingStatus) ? RESUME_STEP[next.onboardingStatus] : STEP[resumeOf(next)]) ?? 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opening, planStatus]);
+  // owner decision 4 Dec 2026). The rail and Review still show each step's own data checks. plan: the saved-plan check
+  // to count the Plan step by (resumeTo passes the answer it waited for; otherwise the current one); keys: this
+  // session's confirmed saves, counted as saved (the server records the same markers; resumeInputs).
+  const resumeOf = (s, plan = planStatus, keys = new Set()) => savedResume(STEPS, resumeInputs(s, keys, plan));
 
   const loadRequest = useRef(0);   // only the newest load may update the screen
   function loadDraft() {
@@ -276,6 +323,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
     if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Review changes to save them, or discard them.";
+    if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
       const fallbackProblem = validatePhone(setup.integrations.fallbackNumber, { required: true });
@@ -315,6 +363,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   async function saveCurrentStep() {
     const key = STEPS[step].key;
+    // Add ons save from their own step (setup_save_addons); Locations adds each new location (zella_location_add)
+    if (key === "addons") return undefined;
+    if (key === "locations") { if (locationsSave.current) await locationsSave.current(); return undefined; }
 
     if (key === "business") {
       if (!businessId && !createAnyway.current) {
@@ -467,21 +518,26 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const goTo = (index) => {
     if (index > 0 && !businessId) return;
     setError("");
-    setPlanDirty(false);   // the plan step's form goes with the step
+    setPlanDirty(false);   // the plan, add ons and locations forms go with their step
+    setAddonsDirty(false);
+    setLocationsDirty(false);
     setStep(index);
     setShowErrors(false);
   };
 
   // Moving to another step or closing with unsaved changes asks first: save, discard or stay.
   const leaveTo = (to) => (to === "close" ? onClose(Boolean(businessId)) : goTo(to));
+  // a step asked for while the unsaved changes question is open is kept by its key: if Locations comes or goes
+  // meanwhile, leaving still opens the step that was asked for (stepIndexOf, wizardProgress.js)
+  const pendingIndex = (p) => (p.to === "close" ? "close" : stepIndexOf(STEPS, p.to, Math.min(p.at, STEPS.length - 1)));
   const request = (to) => {
     if (to === step || saving) return;
     if (to !== "close" && to > 0 && !businessId) return;
-    if (dirty) setPending({ to });
+    if (dirty) setPending(to === "close" ? { to } : { to: STEPS[to]?.key, at: to });
     else leaveTo(to);
   };
   const discardAndLeave = () => {
-    const to = pending.to;
+    const to = pendingIndex(pending);
     setPending(null);
     setSetup(saved);
     setError("");
@@ -489,13 +545,13 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     leaveTo(to);
   };
   const saveAndLeave = () => {
-    const to = pending.to;
+    const to = pendingIndex(pending);
     setPending(null);
     // A new business gets its id from the first save; "close" then goes back to the list.
     run(() => leaveTo(to));
   };
 
-  if (loading || opening) {
+  if (loading) {
     return (
       <section className="wiz" aria-busy="true">
         <div className="owner-empty-state" role="status"><strong>Loading business setup…</strong></div>
@@ -572,7 +628,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
   const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : liveUpdateWords(persisted.liveSyncPending) || savedWords(savedAt, now);
-  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted, savedKeys)]]?.label);
+  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted, planStatus, savedKeys)]]?.label);
   const call = callPreview({
     greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
     servicesWord: termFor(terminology, "services"),
@@ -581,55 +637,55 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   return (
     <section className="wiz wiz-builder" ref={top}>
-      <header className="wiz-head">
-        <div className="wiz-head-title">
-          <h1>{setupTitle(persisted.business.name, Boolean(businessId))}</h1>
-          {headerSaved && <span className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span>}
-        </div>
-        <div className="wiz-head-actions">
-          {!isLast && businessId && (
-            <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
-              Save and exit
-            </button>
-          )}
-          <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
-            Close
-          </button>
-        </div>
-      </header>
+      {/* The setup header and its steps across the top (owner decision MA6, the approved top tabs mock-up): the business in
+          its industry's colors, then the twelve steps in their journey groups, each with its saved state in words from
+          the server (Done, Optional, Not yet, Needs attention; never which step is on screen), pinned while the form
+          scrolls; compact on scroll, numbered dots and the open step's name. */}
+      <TopTabs
+        tint="ind"
+        tintStyle={{ "--zt-t": identityOf(industry).tint, "--zt-k": identityOf(industry).ink, "--zt-d": identityOf(industry).deep }}
+        label="Business setup"
+        mark={<IndustryArt identity={industry?.identity} className="zt-art" />}
+        eyebrow={`${industry?.name ?? "No industry yet"}${persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}`}
+        title={setupTitle(persisted.business.name, Boolean(businessId))}
+        chips={[
+          businessId ? <span key="done" className="wiz-head-count">{doneCount(STEPS, progress)}</span> : null,
+          headerSaved ? <span key="saved" className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span> : null,
+        ]}
+        actions={[
+          !isLast && businessId && {
+            key: "exit",
+            node: (
+              <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
+                Save and exit
+              </button>
+            ),
+          },
+          {
+            key: "close",
+            node: (
+              <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+                Close
+              </button>
+            ),
+          },
+        ].filter(Boolean)}
+        steps={{
+          label: "Setup steps", count: STEPS.length, done: STEPS.filter((st) => progress[st.key] === "done").length, disabled: saving,
+          groups: groups.map((g) => ({ key: g.name, label: g.name, items: g.items })), onPick: (item) => request(item.index),
+        }}
+      />
+
+      {locationsNotice(locElig, locationsDirty) && <div className="owner-form-error" role="alert">
+        {locationsNotice(locElig, locationsDirty)}
+        {locElig.failed && <>{" "}<button type="button" className="owner-secondary-button" onClick={() => setLocationsTry((t) => t + 1)}>Try again</button></>}
+      </div>}
 
       {industryError && <div className="owner-form-error" role="alert">
         {industryError} <button type="button" className="owner-secondary-button" onClick={onRetryIndustries} disabled={loadingIndustries}>{loadingIndustries ? "Trying again…" : "Try again"}</button>
       </div>}
 
       <div className="wiz-layout">
-        <nav className="wiz-rail" aria-label="Setup steps" ref={railRef}>
-          <p className="wiz-rail-count">{doneCount(STEPS, progress)}</p>
-          {groups.map((group) => (
-            <div key={group.name} className="wiz-rail-group">
-              <span className="wiz-rail-name" aria-hidden="true">{group.name}</span>
-              <ul>
-                {group.items.map((item) => (
-                  <li key={item.key}>
-                    <button
-                      type="button"
-                      className={`wiz-rail-item is-${item.state}${item.current ? " is-current" : ""}`}
-                      onClick={() => request(item.index)}
-                      disabled={saving || item.disabled}
-                      aria-current={item.current ? "step" : undefined}
-                      aria-label={item.ariaLabel}
-                    >
-                      <span className="wiz-rail-mark" aria-hidden="true">{item.state === "done" ? <Icon name="check" size="sm" /> : item.state === "failed" ? <Icon name="priority_high" size="sm" /> : null}</span>
-                      <span className="wiz-rail-label">{item.label}</span>
-                      {item.word && <small className="wiz-rail-word" aria-hidden="true">{item.word}</small>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-
         <div className="wiz-main">
           {duplicates && STEPS[step].key === "business" && !businessId && (
             <div className="wiz-unsaved wiz-duplicates" role="alert">
@@ -660,7 +716,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           )}
           {error && <div id="wiz-error" ref={errorRef} tabIndex={-1} className="owner-form-error wiz-error" role="alert">{error}</div>}
 
-          <div className="wiz-body" key={step}>
+          {opening && <div className="owner-empty-state" role="status"><strong>Opening {opening}…</strong></div>}
+          {!opening && <div className="wiz-body" key={step}>
             {STEPS[step].key === "business" && (
               <BusinessStep value={setup.business} onChange={changeBusiness} industries={industries} isExisting={Boolean(businessId)} locked={locked} showErrors={showErrors} />
             )}
@@ -689,8 +746,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "plan" && (planError
               ? <div className="owner-form-error" role="alert">The plan didn't load. Nothing was changed. {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
               : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
+            {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
+            {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
-          </div>
+          </div>}
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
           {pending && (
@@ -698,7 +757,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
-          <div className="wiz-footer">
+          {!opening && <div className="wiz-footer">
             {error && <p className="wiz-footer-error">{error}</p>}
             {isLast && blockers.length > 0 && (
               <ul className="wiz-blockers" id="wiz-finish-why">
@@ -733,7 +792,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 )}
               </div>
             </div>
-          </div>
+          </div>}
         </div>
 
         <aside className={`wiz-live${previewOpen ? " is-open" : ""}`} aria-label="Live preview">

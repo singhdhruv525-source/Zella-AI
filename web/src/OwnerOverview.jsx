@@ -18,6 +18,8 @@ import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
 import HappeningNow from "./admin/spaces/HappeningNow.jsx";
+import LocationsOverview from "./business/LocationsOverview.jsx";
+import { usePilotLocations } from "./business/locationsApi";
 
 const ATTENTION_LABELS = {
   invitation_failed: "Invitation failed",
@@ -92,13 +94,15 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const now = useRefreshable(loadHappening);
   // the moment the greeting describes, moved on with every refresh (kept in state so rendering stays pure)
   const [shownAt, setShownAt] = useState(() => new Date());
-  const reloadAttention = att.reload, reloadIndustries = ind.reload, reloadHappening = now.reload, reloadOverview = r.reload;
+  // the Locations pilot's card (LO14), reloaded with the rest of the page
+  const pilotLocs = usePilotLocations();
+  const reloadAttention = att.reload, reloadIndustries = ind.reload, reloadHappening = now.reload, reloadOverview = r.reload, reloadLocations = pilotLocs.reload;
   useEffect(() => {
-    const all = () => { setShownAt(new Date()); return Promise.all([reloadOverview(), reloadAttention(), reloadIndustries(), reloadHappening()]); };
+    const all = () => { setShownAt(new Date()); return Promise.all([reloadOverview(), reloadAttention(), reloadIndustries(), reloadHappening(), reloadLocations()]); };
     refreshRef?.(all);
     return () => refreshRef?.(undefined);
-  }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening]);
-  const load = () => { setShownAt(new Date()); reloadAttention(); reloadIndustries(); reloadHappening(); return reloadOverview(); };
+  }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
+  const load = () => { setShownAt(new Date()); reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
   const anyLoading = loading || att.loading || ind.loading || now.loading;
 
   // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
@@ -177,6 +181,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
       </div>
 
       <NeedsChips rows={needsYou} status={needsStatus} />
+      <LocationsOverview s={pilotLocs} onOpenBusiness={onOpenBusiness} />
 
       <section className="sp-spaces" aria-labelledby="sp-spaces-title">
         <div className="sp-spaces-head">

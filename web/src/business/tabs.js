@@ -6,6 +6,7 @@ export const DETAIL_TABS = [
   { slug: "support", label: "Support" },
   { slug: "configuration", label: "Configuration" },
   { slug: "people", label: "People" },
+  { slug: "locations", label: "Locations" },
   { slug: "receptionist", label: "AI receptionist" },
   { slug: "phone", label: "Phone & integrations" },
   { slug: "automations", label: "Automations" },

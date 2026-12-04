@@ -8,6 +8,7 @@
 // message or turns a switch on by itself: the owner and the partner approve (AA1, AA2), and a refusal is shown in words.
 import { useCallback, useRef, useState } from "react";
 import "./aiPhone.css";
+import { PillNav } from "../../ui/TopTabs";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { navigate } from "../../router";
 import { VIEWS, viewBadges, viewOf, viewPath } from "../aiPhone.js";
@@ -44,14 +45,9 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
   return (
     <section className="owner-page ap-page" aria-label="AI and phone">
       <div className="ap-top">
-        <nav className="ap-tabs" aria-label="AI and phone views">
-          {VIEWS.map(([key, label]) => (
-            <a key={key} href={viewPath(key)} aria-current={view === key ? "page" : undefined}
-              onClick={(e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(key); }}>
-              {label}{badges[key] ? <em aria-label={`${badges[key]} waiting for you`}>{badges[key]}</em> : null}
-            </a>
-          ))}
-        </nav>
+        {/* the shared pills (owner decision MA6, ui/TopTabs.jsx PillNav): each view is an address, the current one aria-current */}
+        <PillNav label="AI and phone views" className="ap-tabs" current={view} onGo={go}
+          items={VIEWS.map(([key, label]) => ({ key, label, href: viewPath(key), badge: badges[key] || null, badgeLabel: badges[key] ? `${badges[key]} waiting for you` : undefined }))} />
         <div className="ap-hright">
           {today.okAt && <span className="ap-muted" data-updated>{today.status === "stale" ? "Last updated" : "Updated"} {clock(today.okAt)}</span>}
           <button type="button" className="ap-btn ghost" onClick={refresh} disabled={today.loading}>{today.loading ? "Refreshing…" : "Refresh"}</button>

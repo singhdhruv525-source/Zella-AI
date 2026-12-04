@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import "./OwnerPages.css";
+import { PillTabs } from "./ui/TopTabs";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
@@ -109,11 +110,10 @@ export default function SecurityAbuse({ permissions, onOpenBusiness }) {
 
       {data?.available && (
         <>
-          <div className="op-tabs" role="tablist">
-            {TABS.map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setNotice(""); }}>{label}</button>
-            ))}
-          </div>
+          {/* the shared pill tabs (owner decision MA6, ui/TopTabs.jsx): Left, Right, Home and End move */}
+          <PillTabs label="Security and abuse sections" idPrefix="sa" controls={null} current={tab} className="op-pill-tabs"
+            onSelect={(key) => { setTab(key); setNotice(""); }}
+            groups={[{ key: "all", label: "", tabs: TABS.map(([key, label]) => ({ key, label })) }]} />
 
           {tab === "overview" && (
             <>

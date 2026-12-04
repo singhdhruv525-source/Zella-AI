@@ -114,7 +114,7 @@ export default function BillingRecords({ onOpenBusiness, me }) {
   const [tab, setTab] = useState("invoices");
   return (
     <Panel title="Payments" description="Invoices, refunds and disputes, recorded from verified Stripe events. Payments are switched off until the owner connects Stripe, so these lists stay empty until then.">
-      <Tabs tabs={TABS} current={tab} onChange={setTab} />
+      <Tabs label="Billing records sections" id="br" tabs={TABS} current={tab} onChange={setTab} />
       {tab === "invoices" && <Invoices onOpenBusiness={onOpenBusiness} />}
       {tab === "refunds" && <Refunds me={me} />}
       {tab === "disputes" && <Disputes onOpenBusiness={onOpenBusiness} />}
