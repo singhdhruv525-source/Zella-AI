@@ -768,6 +768,25 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 
 ## 13. Billing, plans and usage
 
+**The plans (price list v11 with the owner's decisions; full detail in `docs/ARCHITECTURE.md` §17.0).** Every plan
+includes the AI receptionist in English and Spanish, the 10 standard automations and the CRM.
+
+| | Core | Nova | Apex | Custom |
+|---|---|---|---|---|
+| Price | $239/month or $2,390/year | $499/month or $4,990/year | $1,099/month or $10,990/year | from $2,499/month, quoted |
+| Setup fee (one-time) | $199 | $349 | $799 | from $1,999 |
+| AI minutes, texts, emails per month | 200, 400, 1,000 | 600, 800, 2,500 | 1,750, 1,750, 5,000 | 4,000, 3,500, 10,000 at the starting price |
+| Users | 2 | 5 | unlimited | 10 or more |
+| Locations and numbers | 1 | 1 | 3 | 5, up to 10 |
+| Automations | 10 | 12 | 15 | 15 plus up to 10 custom workflows |
+| CRM contacts | 1,000 | 10,000 | 50,000 | 100,000 |
+| Recordings | add-on | 30 days | 90 days | 1 year |
+| Support | email | chat and email | priority, named manager | priority, named account manager |
+| Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |
+
+Custom is for at least 10 users and 4 or more locations or 3,000 or more minutes a month. Upgrades pay the difference in plan
+fee and setup fee; downgrades start next period. Up to 20% of unused plan minutes roll over for one month; texts and emails never roll over.
+
 | Feature | Status |
 |---|---|
 | Plans (owner, 4 Dec 2026) | Ready plans Core, Nova and Apex from the price list, Custom for bigger businesses through a request and approval; every plan includes the CRM. The business owner changes plan or add-ons in the CRM; upgrades start at once with a prorated charge, downgrades at the next billing period. **To build** (§17); the row below describes the per-business plan data that already exists |

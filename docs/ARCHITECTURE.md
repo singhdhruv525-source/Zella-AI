@@ -1944,6 +1944,75 @@ flowchart LR
 | REQ-BIL-09 | **Every charge has an invoice or receipt** from the payment provider, showing Zella Voice's business details and any tax (§17.8). **Zella Voice emails it automatically (owner, 14 Nov 2026):** every payment (the first one, each renewal, a payment by link or in the app) sends the owner the invoice and a Paid email; the provider's own invoice emails are off, so nothing arrives twice (`docs/BILLING_EMAILS.md`). |
 | REQ-BIL-10 | **Admin adjustments** (free minutes, waived fee, extended trial, service credit, discount) are made only through audited platform-admin functions with the `billing.manage` permission, with a reason; each is a separate ledger entry. |
 
+### 17.0 The plans (price list v11, 1 Dec 2026, with the owner's decisions of 2 and 4 Dec 2026)
+
+Source: the owner's `Zella_Voice_Pricing_v11` price list (1 Dec 2026, internal) and `Zella_Voice_Add-ons_v3`. Where a later
+owner decision changed it, the later decision wins and is named. The database holds these values as catalog `v11`
+(`sql/zella_pricing_v11.sql`, built, not applied); the screens show only what the database returns (`NN-6`). Every
+industry pays the same price; English and Spanish are included on every plan at no extra cost.
+
+| | Core | Nova | Apex | Custom |
+|---|---|---|---|---|
+| Who it is for | small, single location | growing, most popular | multi-location | large businesses that outgrow Apex |
+| Price per month | $239 | $499 | $1,099 (P5; the price list said $1,079) | from $2,499, quoted per deal |
+| Price per year (10 months' price) | $2,390 | $4,990 | $10,990 (P5) | 12-month contract, monthly or yearly with 2 months free |
+| One-time setup fee | $199 | $349 | $799 | from $1,999, quoted after a discovery call |
+| Activation | within 3 business days | within 5 business days | within 7 business days | within 10 to 15 business days |
+| AI minutes per month | 200 | 600 | 1,750 (P5; the price list said 2,000) | 4,000 at the starting price |
+| Texts per month | 400 | 800 | 1,750 | 3,500 |
+| Emails per month | 1,000 | 2,500 | 5,000 | 10,000 |
+| Users | 2 | 5 | unlimited | 10 or more, no upper limit |
+| Locations and phone numbers included | 1 | 1 | 3 | 5 (up to 10) |
+| Extra phone number | $15/month (up to 2) | $15/month (up to 5) | $15/month (up to 10) | $15/month |
+| Extra location | not available | $39/month (up to 2) | $39/month (no limit) | $20/month each after 5, up to 10 |
+| Extra user | $15/month (up to 3) | $15/month (up to 10) | included | included |
+| AI voices | 2 | 6 | 12 | 12 plus a custom brand voice |
+| Calls at the same time | 2 | 5 | 10 | 20 |
+| Longest call | 10 minutes | 10 minutes | 10 minutes | 10 minutes |
+| AI talk-back (calls back missed callers and leads) | no | no | yes, uses plan minutes (off until counsel approves the consent wording, L1) | yes |
+| Automations | 10 standard | 12 (adds lead nurture, recall and win-back) | 15 (adds up to 5 custom workflows, multi-location rules, industry software sync) | all 15, plus up to 10 custom workflows |
+| Automation runs per month | 1,000 | 2,500 | 6,000 | in the contract |
+| CRM | built-in CRM and calendar, 1,000 contacts | adds pipeline, tasks, team approvals, reply drafts; 10,000 contacts | 50,000 contacts | 100,000 contacts, single sign-on on request |
+| Custom fields | none | 20 | unlimited | unlimited |
+| Knowledge size | 5,000 words | 20,000 words | 50,000 words | in the contract |
+| Integrations | calendar | calendar plus 2 connectors | up to 5, including 1 custom integration, webhooks and API | up to 10 |
+| Call recordings and transcripts | $19/month add-on | kept 30 days | kept 90 days | kept 1 year (recording stays off until counsel reviews it, P4) |
+| Spam protection | basic | full | per location | per location |
+| Reports | weekly summary | detailed | detailed, for each location | detailed and custom, for each location |
+| Support | email, within 2 business days | chat and email, next business day | priority, within 4 business hours, named manager | priority within 2 business hours, named account manager, review every 3 months |
+| Texts sent per day | 100 | 300 | 750 | in the contract |
+| Default spend cap on extra usage | $100/month | $300/month | $600/month | in the contract |
+| Minute packs | up to 2 a month (500 extra minutes) | no limit (1,500 extra minutes) | no limit (3,000 extra minutes) | in the contract |
+| Overage | $0.40 a minute, $0.05 a text, $0.003 an email | same | same | $0.30 a minute |
+| Rollover | minutes only: up to 20% of plan minutes for one month, monthly and yearly plans (P7). **Texts and emails never roll over** (owner, 4 Dec 2026) | same | same | same |
+
+**Setup fee covers:** owner ID check, the phone number (new or forwarding) and US texting registration, the industry
+template, knowledge, the greeting in English and Spanish, the AI voice, business hours and fallback number, the plan's
+automations in the business's own words, calendar and booking rules, contact import (500 / 5,000 / 25,000), spam
+protection, test calls and rounds of changes (Core 2 calls and 1 round within 14 days; Nova 5 calls, 2 rounds within 30
+days and a training call; Apex 3 rounds within 60 days, a 60-minute training call and a 30-day check-in). **Upgrades:**
+the business pays the difference in plan fee and the difference in setup fee (price list p9, p32).
+
+**Custom minimums** (price list p20): at least 10 users, **and** 4 or more locations or 3,000 or more minutes a month;
+price never below $2,499 a month or a 60% gross margin, whichever is higher; more minutes are $260 per extra 1,000 a month.
+
+**At a cap** (price list p22): alerts at 80% and 100%; then a pack or overage applies, up to the spend cap; at the spend cap
+the AI keeps answering and follow-up texts and emails pause; calls are never cut off silently; at about 9 minutes the AI
+wraps up and at 10 transfers or takes a message; three times the plan's minutes for two months in a row means the account is
+reviewed and moved up a plan.
+
+**Where the price list and later decisions differ (owner to confirm where marked):**
+
+| Topic | Price list v11 | What the system follows now |
+|---|---|---|
+| Apex | $1,079, 2,000 minutes | $1,099, 1,750 minutes (P5, 2 Dec 2026) |
+| Rollover | yearly plans only, all usage (texts and emails too) | minutes only, monthly and yearly (P7); no rollover for texts or emails (owner, 4 Dec 2026) |
+| Discounts | up to 10% without approval | every discount needs approval (owner, 4 Dec 2026) |
+| Free trial | on request; 5 days, 50 minutes, 50 texts | on request, the owner or partner decides who gets one (4 Dec 2026); allowance built as 20 minutes, 5 texts, 5 emails (D-41): **owner to confirm** |
+| Refund window | 24 hours from payment; setup fee and unused packs follow the same 24 hours if no work started | 48 hours (REQ-BIL-39): **owner to confirm** |
+| Failed payment | answering pauses after 10 days unpaid | §17.8: **owner to confirm** |
+| Price hold | existing customers keep their plan price for 12 months; 30 days' notice of changes | D-47 still open: **owner to confirm** |
+
 ### 17.1 What a plan controls
 
 Each business's plan is set by the Zella Voice team in Create Business (§18.6, step 11) within the policy below
