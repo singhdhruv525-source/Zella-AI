@@ -21,7 +21,8 @@ declare f record; v boolean;
     "public.zella_location_email_people_trg()": "5dd0ce1c58bffb2a2fb6c6273271acea",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
     "public.zella_location_email_claim(integer)": "a3d1d13075f4a6c310db3db58a5d5435",
-    "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
+    "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36",
+    "public.zella_location_email_requeue(uuid,uuid,text)": "f14fe066aeb62793d6a909999c5f9826"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
@@ -54,6 +55,7 @@ drop trigger if exists zella_location_email_del on public.member_locations;
 drop trigger if exists zella_location_email_ins on public.staff_locations;
 drop trigger if exists zella_location_email_del on public.staff_locations;
 drop function if exists public.zella_location_email_done(uuid, text, text);
+drop function if exists public.zella_location_email_requeue(uuid, uuid, text);
 drop function if exists public.zella_location_email_claim(integer);
 drop function if exists public.zella_location_email_sweep();
 drop function if exists public.zella_location_email_people_trg();

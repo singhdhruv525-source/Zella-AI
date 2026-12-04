@@ -54,7 +54,32 @@ q "insert into public.business_phone_numbers (business_id, e164, status) values 
 # ---- one location per number, dead orders, closed locations, the test call proves the forwarding it was asked for
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550171', 'active')" > /dev/null   # Main's number
 [ "$(as "${U}01" "select public.zella_location_number_choose('$LUP', 'forward', '+15555550171')")" = NUMBER_IN_USE ] && ok "Main's own number can't be chosen as another location's forwarding" || bad "main number"
-[ "$(q "select indexdef ~ 'UNIQUE' from pg_indexes where indexname = 'location_number_choices_e164_key'")" = t ] && ok "the database keeps one location per number (unique), for two saves at once" || bad "unique e164"
+[ "$(q "select indexdef ~ 'UNIQUE.*\(business_id, e164\)' from pg_indexes where indexname = 'location_number_choices_business_e164_key'")" = t ] && ok "the database keeps one location per number within a business (unique), for two saves at once" || bad "unique e164"
+# ---- owner decision (4 Dec 2026, review thread 4794578455, NN-1): what a business is told never depends on another
+# business's numbers. Its forwarding is accepted as not verified whatever other businesses have; the clash is found by
+# the server at the setup test call, which is refused before any call in the same words as any number not ready yet
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BB', '+15555550281', 'active')" > /dev/null   # Other Salon's number
+LFX=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Fjord', 'setting_up') returning id" | head -1)
+[ "$(as "${U}01" "select public.zella_location_number_choose('$LFX', 'forward', '+15555550281') ->> 'status'")" = forward_unverified ] \
+  && ok "forwarding a number another business has is accepted as not verified, the same answer as any other number" || bad "other business number answered differently"
+as "${U}06" "select public.zella_location_number_choose((select id from public.locations where business_id = '$BB' and is_main), 'forward', '+15555550282')" > /dev/null
+LFY=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Glen', 'setting_up') returning id" | head -1)
+[ "$(as "${U}01" "select public.zella_location_number_choose('$LFY', 'forward', '+15555550282') ->> 'status'")" = forward_unverified ] \
+  && ok "forwarding a number another business chose to forward is accepted too (no unique clash across businesses)" || bad "other business choice answered differently"
+q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550283', 'active', '$LFX')" > /dev/null   # Fjord's Zella Voice number
+q "update public.platform_settings set value = 'true'::jsonb where key = 'setup_test_calls_enabled'" > /dev/null   # isolated copy only: records, never calls
+R=$(as "${U}09" "select public.zella_location_test_call_request('$LFX', 'Check the forwarding') ->> 'result'" aal2)
+[ "$R/$(q "select count(*) from public.location_test_calls where location_id = '$LFX'")" = "cant_verify_yet/0" ] \
+  && [ "$(q "select count(*) from public.platform_alerts where kind = 'location_number_clash' and business_id = '$BA' and status <> 'resolved'")" = 1 ] \
+  && ok "the setup test call for that forwarding is refused before any call (can't verify this number yet), and the team is alerted" || bad "clash test call: $R"
+q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550284', 'active', '$LFY')" > /dev/null
+[ "$(as "${U}09" "select public.zella_location_test_call_request('$LFY', 'Check the forwarding') ->> 'result'" aal2)" = cant_verify_yet ] \
+  && ok "the same for a number another business chose to forward" || bad "clash with another choice"
+LFZ=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Heath', 'setting_up') returning id" | head -1)
+as "${U}01" "select public.zella_location_number_choose('$LFZ', 'forward', '+15555550285')" > /dev/null
+q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$BA', '+15555550286', 'active', '$LFZ')" > /dev/null
+[ "$(as "${U}09" "select public.zella_location_test_call_request('$LFZ', 'Check the forwarding') ->> 'result'" aal2)" = requested ] && ok "a forwarding nobody else has is asked for as before (recorded only)" || bad "no clash test call"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'setup_test_calls_enabled'" > /dev/null
 LPI=$(q "insert into public.locations (business_id, name, status) values ('$BA', 'Pier', 'setting_up') returning id" | head -1)
 as "${U}01" "select public.zella_location_number_choose('$LPI', 'new')" > /dev/null
 O2=$(as "${U}09" "select public.zella_location_number_order('$LPI', '+15555550172', 'Pier number', gen_random_uuid()) ->> 'number_order_id'" aal2)
@@ -142,6 +167,25 @@ q "insert into public.business_phone_numbers (business_id, e164, status) values 
 [ "$(q "select l.is_main from public.business_phone_numbers n join public.locations l on l.id = n.location_id where n.e164 = '+15555550177'")" = t ] \
   && [ "$(q "select status from public.location_number_choices where location_id = '$LQ'")" = assigned ] \
   && ok "a number ordered for a location that closed before it arrived lands at the main location; Quay's choice is assigned" || bad "closed arrival: $(q "select location_id from public.business_phone_numbers where e164 = '+15555550177'")"
+# ---- owner decision (4 Dec 2026): closing a location cancels its number order not placed yet (asked for or approved),
+# so it can't be bought; one being placed, done or being checked is left alone (it lands at the main location)
+ordered() { # location name number -> order id (chosen new, asked for by telephony)
+  local l; l=$(q "insert into public.locations (business_id, name, status) values ('$BA', '$1', 'setting_up') returning id" | head -1)
+  as "${U}01" "select public.zella_location_number_choose('$l', 'new')" > /dev/null
+  echo "$l $(as "${U}09" "select public.zella_location_number_order('$l', '$2', '$1 number', gen_random_uuid()) ->> 'number_order_id'" aal2)"
+}
+read LK1 OK1 <<< "$(ordered Kiln '+15555550291')"; read LK2 OK2 <<< "$(ordered Lark '+15555550292')"; read LK3 OK3 <<< "$(ordered Moor '+15555550293')"
+q "update public.number_orders set status = 'approved' where id = '$OK2'; update public.number_orders set status = 'placing' where id = '$OK3'" > /dev/null
+q "update public.locations set status = 'closed', closed_at = now(), close_reason = 'fixture' where id in ('$LK1', '$LK2', '$LK3')" > /dev/null
+[ "$(q "select string_agg(status, ',' order by e164) from public.number_orders where id in ('$OK1', '$OK2', '$OK3')")" = "cancelled,cancelled,placing" ] \
+  && [ "$(q "select count(*) from public.number_orders where id in ('$OK1', '$OK2') and decision_reason = 'The location was closed' and decided_at is not null")" = 2 ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_cancelled' and entity_id in ('$OK1', '$OK2') and new_data ->> 'status' = 'cancelled' and old_data ->> 'status' in ('requested', 'approved')")" = 2 ] \
+  && ok "closing a location cancels its asked-for and approved number orders (audited); one being placed is left alone" || bad "orders at close: $(q "select string_agg(status, ',' order by e164) from public.number_orders where id in ('$OK1', '$OK2', '$OK3')")"
+# a failed order can be asked for again: the location's choice lets telephony place a replacement (the order desk still approves)
+read LK4 OK4 <<< "$(ordered Nook '+15555550294')"
+q "update public.number_orders set status = 'failed' where id = '$OK4'" > /dev/null
+R=$(as "${U}09" "select public.zella_location_number_order('$LK4', '+15555550295', 'Nook replacement', gen_random_uuid()) ->> 'order_status'" aal2)
+[ "$R/$(q "select status from public.number_orders where id = '$OK4'")" = "requested/failed" ] && ok "after a failed order, a replacement is asked for (waiting for approval; the failed one stays on record)" || bad "replacement: $R"
 # ---- review 6182355085: a close in flight is seen by the number writers (they wait for its locks, then refuse)
 closing() { # location: closes it in a held transaction, as zella_location_close does (business, then location)
   ( PGAPPNAME=zcl1 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$BA' for update" \

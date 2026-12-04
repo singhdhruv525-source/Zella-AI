@@ -33,7 +33,7 @@ declare f record;
     "public.zella_location_go_live_steps(uuid)": "80cc9f710b98270a968134ce5b12832e",
     "public.zella_location_go_live_state(uuid)": "812dd61b882b27f6ef05b5dd1f8e40f7",
     "public.zella_location_signoff(uuid,text)": "fd3f09abf8bc323b4e5b2f0904233118",
-    "public.zella_location_test_call_request(uuid,text)": "70b5e3e6952fde62959dfca60cda44c1",
+    "public.zella_location_test_call_request(uuid,text)": "f2310d25808ba36718ae5558b5be42ab",
     "public.zella_location_test_call_result(uuid,boolean,text)": "a9e151f7bf08117cbea9a2f08e3b2d75",
     "public.zella_location_go_live(uuid,text)": "bf9bf567525b02e683bbcf09c10c981c"
   }';
@@ -175,7 +175,7 @@ grant execute on function public.zella_location_signoff(uuid, text) to authentic
 
 create or replace function public.zella_location_test_call_request(p_location uuid, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare l public.locations; v_reason text; v_number uuid; v_id uuid;
+declare l public.locations; v_reason text; v_number uuid; v_id uuid; v_clash boolean;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null or auth.uid() is null or not public.zella_admin_can('businesses.manage') or not public.zella_mfa_satisfied() then raise exception 'NOT_ALLOWED'; end if;
@@ -190,6 +190,19 @@ begin
    order by n.created_at limit 1;
   if v_number is null then raise exception 'NO_NUMBER'; end if;
   if exists (select 1 from public.location_test_calls where location_id = l.id and status = 'requested') then raise exception 'TEST_CALL_OPEN'; end if;
+  -- a forwarded number another business has or forwards (sql/zella_location_numbers.sql, once applied): no call is asked
+  -- for; the answer is the generic "can't verify this number yet" (it never says why), and the team is alerted
+  if to_regprocedure('public.zella_location_number_clash(uuid)') is not null then
+    execute 'select public.zella_location_number_clash($1)' into v_clash using l.id;
+    if v_clash then
+      perform public.zella_platform_alert('location_number_clash', 'A location''s forwarding number is another business''s',
+        'The setup test call was not asked for. Check the number with the business before anything else.', 'urgent', l.business_id, l.id::text,
+        jsonb_build_object('location_id', l.id));
+      perform public.zella_actor_audit(auth.uid(), 'location.test_call_refused', 'location', l.id, l.business_id, null,
+        jsonb_build_object('location_id', l.id, 'why', 'cant_verify_yet'));
+      return jsonb_build_object('result', 'cant_verify_yet', 'location_id', l.id);
+    end if;
+  end if;
   insert into public.location_test_calls (business_id, location_id, number_id, reason, requested_by) values (l.business_id, l.id, v_number, v_reason, auth.uid())
   returning id into v_id;
   perform public.zella_actor_audit(auth.uid(), 'location.test_call_requested', 'location_test_call', v_id, l.business_id, null,
