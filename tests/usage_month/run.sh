@@ -7,7 +7,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zella_usage_month
+DB=${ZTEST_DB:-zella_usage_month}   # a name of its own per run, so parallel runs never share one
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
@@ -37,7 +37,7 @@ fi
 B=f5000000-0000-0000-0000-00000000000
 q "insert into public.businesses (id, name, industry_id, timezone, is_active, onboarding_status)
    select v.id::uuid, v.n, i.id, v.tz, true, 'active' from (values ('${B}1', 'Month New York', 'America/New_York'), ('${B}2', 'Month Los Angeles', 'America/Los_Angeles'),
-   ('${B}3', 'Month Broken Zone', 'Not/AZone')) v(id, n, tz), public.industries i where i.slug = 'beauty-salon'" > /dev/null
+   ('${B}3', 'Month Broken Zone', 'Not/AZone'), ('${B}4', 'Month Havana', 'America/Havana')) v(id, n, tz), public.industries i where i.slug = 'beauty-salon'" > /dev/null
 # month <business digit> <instant (UTC)>: "from|to" in UTC
 month() { q "select to_char(month_start at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || '|' || to_char(month_end at time zone 'UTC', 'YYYY-MM-DD HH24:MI') from public.zella_business_month('${B}$1', timestamptz '$2')"; }
 [ "$(month 1 '2027-02-01 04:30Z')" = "2027-01-01 05:00|2027-02-01 05:00" ] && ok "New York, 23:30 on 31 Jan local (already February in UTC): still January" || bad "NY end of Jan: $(month 1 '2027-02-01 04:30Z')"
@@ -47,6 +47,12 @@ month() { q "select to_char(month_start at time zone 'UTC', 'YYYY-MM-DD HH24:MI'
 [ "$(month 1 '2027-03-15 12:00Z')" = "2027-03-01 05:00|2027-04-01 04:00" ] && ok "March in New York starts on EST and ends on EDT (one hour shorter)" || bad "NY March: $(month 1 '2027-03-15 12:00Z')"
 [ "$(month 2 '2027-11-15 12:00Z')" = "2027-11-01 07:00|2027-12-01 08:00" ] && ok "November in Los Angeles starts on PDT and ends on PST" || bad "LA Nov: $(month 2 '2027-11-15 12:00Z')"
 [ "$(month 3 '2027-02-01 04:30Z')" = "2027-01-01 05:00|2027-02-01 05:00" ] && ok "a business whose stored zone isn't real uses America/New_York, never fails" || bad "broken zone: $(month 3 '2027-02-01 04:30Z')"
+# Havana's clocks fall back from 01:00 to 00:00 on 1 Nov 2037, so its midnight happens twice (04:00Z and 05:00Z): the
+# month starts at the first one, so nothing in the first 00:00 to 01:00 is left out of November or counted in October
+[ "$(month 4 '2037-11-15 12:00Z')" = "2037-11-01 04:00|2037-12-01 05:00" ] && ok "Havana, November 2037 starts at the first of its two midnights (04:00Z)" || bad "Havana Nov: $(month 4 '2037-11-15 12:00Z')"
+[ "$(month 4 '2037-11-01 04:30Z')" = "2037-11-01 04:00|2037-12-01 05:00" ] && ok "Havana, the first 00:30 on 1 Nov (04:30Z) is in November, inside its month" || bad "Havana first 00:30: $(month 4 '2037-11-01 04:30Z')"
+[ "$(month 4 '2037-10-15 12:00Z')" = "2037-10-01 04:00|2037-11-01 04:00" ] && ok "Havana, October 2037 ends at that first midnight, so the months meet with no gap" || bad "Havana Oct: $(month 4 '2037-10-15 12:00Z')"
+[ "$(month 1 '2027-11-15 12:00Z')" = "2027-11-01 04:00|2027-12-01 05:00" ] && ok "New York, an ordinary midnight: unchanged" || bad "NY Nov: $(month 1 '2027-11-15 12:00Z')"
 
 # the entitlements of a business without a subscription count its own month (now)
 for n in 1 2; do

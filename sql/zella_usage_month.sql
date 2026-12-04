@@ -4,7 +4,8 @@
 -- 20:00 on the last day, a Los Angeles one's at 16:00 or 17:00.
 --   zella_business_month(p_business_id, p_at default now()) -> (month_start, month_end): the calendar month holding p_at
 --     in the business's zone (America/New_York when the stored zone is missing or not a real one). Across a
---     daylight-saving change the month is an hour shorter or longer. Server only.
+--     daylight-saving change the month is an hour shorter or longer. A month-start midnight that happens twice
+--     (Havana, 1 Nov 2037) starts the month at the first one, and the month before ends there. Server only.
 -- Replaced (each must be exactly production's version of 1 Dec 2026 or this file's, else VERSION_MISMATCH, DB-3); only
 -- the fallback when there is no subscription period changes, a subscription's own period is used as before:
 --   zella_business_entitlements(uuid)           (members and admins; the plan page)
@@ -28,7 +29,7 @@ declare s text;
     "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "07da4511fcc637e856e9ba3ac1835937"]
   }';
   added constant jsonb := '{
-    "public.zella_business_month(uuid,timestamp with time zone)": "67286d26a6f7ed12110db357900ad128"
+    "public.zella_business_month(uuid,timestamp with time zone)": "ee836bc3504085ced49d5bc6a6ac7890"
   }';
 begin
   for s in select jsonb_object_keys(replaced) loop
@@ -47,7 +48,7 @@ end $$;
 create or replace function public.zella_business_month(p_business_id uuid, p_at timestamptz default now(),
   out month_start timestamptz, out month_end timestamptz)
 language plpgsql stable security definer set search_path = public as $$
-declare v_tz text; v_local timestamp;
+declare v_tz text; v_local timestamp; v_first timestamptz; v_off interval;
 begin
   select nullif(trim(b.timezone), '') into v_tz from public.businesses b where b.id = p_business_id;
   v_tz := coalesce(v_tz, 'America/New_York');
@@ -55,6 +56,15 @@ begin
   v_local := date_trunc('month', p_at at time zone v_tz);
   month_start := v_local at time zone v_tz;
   month_end := (v_local + interval '1 month') at time zone v_tz;
+  -- a midnight that happens twice (Havana falls back from 01:00 to 00:00 on 1 Nov 2037: 04:00Z and 05:00Z) is read by
+  -- Postgres as the second one; a month starts, and the one before it ends, at the first, so nothing in the repeated
+  -- hour is left out of either month. The offset three hours earlier gives that first midnight when there is one
+  v_off := ((month_start - interval '3 hours') at time zone v_tz) - ((month_start - interval '3 hours') at time zone 'UTC');
+  v_first := (v_local - v_off) at time zone 'UTC';
+  if v_first < month_start and v_first at time zone v_tz = v_local then month_start := v_first; end if;
+  v_off := ((month_end - interval '3 hours') at time zone v_tz) - ((month_end - interval '3 hours') at time zone 'UTC');
+  v_first := ((v_local + interval '1 month') - v_off) at time zone 'UTC';
+  if v_first < month_end and v_first at time zone v_tz = v_local + interval '1 month' then month_end := v_first; end if;
 end $$;
 revoke all on function public.zella_business_month(uuid, timestamptz) from public, anon, authenticated;
 
