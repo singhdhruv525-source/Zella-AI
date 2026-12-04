@@ -9,10 +9,10 @@ begin;
 do $$
 declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
-    "public.zella_replace_calendar_busy(uuid,jsonb)": "9e725ecae924947e7943a63bc9b97ace"
+    "public.zella_replace_calendar_busy(uuid,jsonb)": "28323fe5c5351bfa9e1f579e3d5446de"
 }';
   added constant jsonb := '{
-    "public.zella_calendar_timezone_refresh_trg()": "3079cfb208f844d7e674600d46f2a91d"
+    "public.zella_calendar_timezone_refresh_trg()": "d73baef6dbdd2e79eb10473a0aa2c3c7"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

@@ -75,9 +75,17 @@ REPLACED = [
     ]),
     ('public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)', [
         ("to_char(to_timestamp((o ->> 'trial_end')::double precision) at time zone 'UTC', 'FMMonth FMDD') || '. Your saved card is charged then, unless you cancel before.'",
-         "public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. We''ll try to charge your saved card after that, unless you cancel before.'"),
+         # a card charge is promised only when the subscription charges automatically; paid by invoice (auto-debit off,
+         # collection_method send_invoice) the owner gets an invoice to pay instead (BIZ-5)
+         "public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null))\n"
+         "      || case when o ->> 'collection_method' = 'send_invoice' then '. After that we''ll send you an invoice to pay by the link in the email or in the app, unless you cancel before.'\n"
+         "              else '. We''ll try to charge your saved card after that, unless you cancel before.' end"),
     ]),
     ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', [
+        # the pack was paid when Stripe says the payment succeeded (the verified event's own time), not when the worker
+        # applied the event: a receipt for 23:58 on Dec 31 never reads Jan 1 (F3 dates by settled_at)
+        ("  update public.pack_purchases set status = 'granted', settled_at = now() where id = p.id;",
+         "  update public.pack_purchases set status = 'granted', settled_at = least(coalesce(e.event_created_at, now()), now()) where id = p.id;"),
         ("to_char(per.period_end at time zone 'UTC', 'FMMonth FMDD')",
          "public.zella_when_words(per.period_end, public.zella_subject_time_zone(p.business_id, null))"),
     ]),

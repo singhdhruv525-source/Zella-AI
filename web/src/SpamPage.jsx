@@ -188,12 +188,17 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
     q = filters.sort === "risk" ? q.order("risk_score", { ascending: false }).order("last_seen_at", { ascending: false }) : q.order("last_seen_at", { ascending: false });
     const res = await q.range(page * PAGE, page * PAGE + PAGE - 1);
     if (seq !== loadSeq.current) return;
-    if (res.error) { setState({ loading: false, rows: [], total: 0, error: friendly(res.error) }); return; }
-    setState({ loading: false, rows: res.data ?? [], total: res.count ?? 0 });
+    if (res.error) { setState({ loading: false, rows: [], total: 0, error: friendly(res.error), key: fromKey }); return; }
+    setState({ loading: false, rows: res.data ?? [], total: res.count ?? 0, key: fromKey });
     let names = {};
     try { names = await loadPeople((res.data ?? []).map((r) => r.customer_id)); } catch { names = {}; }
     if (seq === loadSeq.current) setPeople(names);
-  }, [workspace.id, from, filters, page]);
+  }, [workspace.id, from, fromKey, filters, page]);
+  // rows belong to the day and range they were read for: until the new day's answer arrives, the old rows are not
+  // shown or actionable (loading), so nothing from yesterday can be picked and resolved under "Today"
+  const current = state.key === fromKey;
+  const rows = current ? state.rows : [];
+  const loading = state.loading || !current;
 
   useEffect(() => { load(); }, [load]);
 
@@ -212,7 +217,7 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
   }
 
   const pages = Math.max(1, Math.ceil(state.total / PAGE));
-  const allOnPage = state.rows.length > 0 && state.rows.every((r) => picked.includes(r.id));
+  const allOnPage = rows.length > 0 && rows.every((r) => picked.includes(r.id));
 
   return (
     <section className="ba-panel sp-inbox">
@@ -235,15 +240,15 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
       )}
 
       <Notice error={state.error} onRetry={load} />
-      {state.rows.length ? (
+      {rows.length ? (
         <div className="ba-table-wrap" tabIndex={0}>
           <table className="ba-table sp-table">
             <thead><tr>
-              <th className="sp-check"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={(e) => setPicked(e.target.checked ? state.rows.map((r) => r.id) : [])} /></th>
+              <th className="sp-check"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.id) : [])} /></th>
               <th>Incident</th><th>From</th><th>Risk</th><th>Why</th><th>Status</th><th>Last seen</th>
             </tr></thead>
             <tbody>
-              {state.rows.map((r) => {
+              {rows.map((r) => {
                 const person = people[r.customer_id];
                 return (
                   <tr key={r.id} className="sp-row" onClick={() => setOpen(r)}>
@@ -262,12 +267,12 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
             </tbody>
           </table>
         </div>
-      ) : !state.loading && (
+      ) : !loading && (
         <Empty icon="verified_user" title={filters.status === "open" && !filters.q && !filters.channel && !filters.risk ? "Nothing needs attention" : "No incidents match"}>
           {filters.status === "open" ? "Suspicious calls, texts, emails and bookings show up here when Zella Voice flags them." : "Try another filter or a longer date range."}
         </Empty>
       )}
-      {state.loading && !state.rows.length && <p className="ba-muted sp-quiet">Loading incidents…</p>}
+      {loading && !rows.length && <p className="ba-muted sp-quiet">Loading incidents…</p>}
       {state.total > PAGE && (
         <div className="sp-pager">
           <span className="ba-muted">{page * PAGE + 1} to {Math.min(state.total, page * PAGE + PAGE)} of {state.total}</span>

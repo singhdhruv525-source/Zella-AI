@@ -47,6 +47,11 @@ REPLACED = [
         ("to_char(now(), 'YYYY-MM-DD') || ': ' || v_note_add",
          "public.zella_when_words(now(), public.zella_subject_time_zone(p_business_id, null), false) || ': ' || v_note_add"),
         ("'Zella found more than one possible match", "'Zella Voice found more than one possible match"),
+        # a first-time enquiry's note is stamped too (a blank one stays unstamped); the 2000-character limit is kept
+        ("          left(p_notes, 2000), 'new', now() + make_interval(mins => v_minutes))",
+         "          case when nullif(trim(coalesce(p_notes, '')), '') is null then left(p_notes, 2000)\n"
+         "               else left(public.zella_when_words(now(), public.zella_subject_time_zone(p_business_id, null), false) || ': ' || trim(p_notes), 2000) end,\n"
+         "          'new', now() + make_interval(mins => v_minutes))"),
     ]),
     ('public.zella_add_lead_note(uuid,text)', [
         ("set notes = to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC, ' || coalesce(v_name, 'Team member')",

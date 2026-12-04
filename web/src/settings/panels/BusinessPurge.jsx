@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Field, LoadState, Table, useAsync, when } from "../SettingsKit";
-import { fromZoneInput, toZoneInput, viewerZone, zoneName } from "../../lib/time";
+import { fromZoneInputPast, toZoneInput, viewerZone, zoneName } from "../../lib/time";
 
 // Data retention > Canceled businesses past retention (BIZ-13d): the dry run of whole businesses that could be
 // deleted, and asking to purge one once the owner was offered a final export (owner-provision-business retention.ts,
@@ -23,14 +23,16 @@ export default function BusinessPurge({ me, legalApproved, onAsked }) {
         <Table rows={p.sample} rowKey={(r) => r.id} empty="No canceled business is past its retention date." columns={[
           ["Business", (r) => r.business_name ?? r.id.slice(0, 8)], ["Canceled", (r) => when(r.dated)],
           ["", (r) => manage && <button type="button" className="zs-btn sm" disabled={!legalApproved} title={legalApproved ? undefined : "Pending legal review"}
-            onClick={() => { const zone = viewerZone(); setDialog({ business: r, zone, offeredAt: nowLocal(zone), note: "" }); }}>Ask to purge</button>],
+            onClick={() => { const zone = viewerZone(); const opened = new Date(); setDialog({ business: r, zone, opened: opened.toISOString(), offeredAt: toZoneInput(opened, zone), note: "" }); }}>Ask to purge</button>],
         ]} />
         {!legalApproved && <p className="zs-muted">The canceled business period is pending legal review, so no purge can be asked for.</p>}
         {dialog && (
           <Confirm title={`Ask to purge ${dialog.business.business_name}?`} reason confirmLabel="Ask" onClose={() => setDialog(null)}
             onConfirm={async (reason) => {
               // the date and time typed are on the viewer's own clock, named next to the field
-              const offered = new Date(fromZoneInput(dialog.offeredAt, dialog.zone) ?? NaN);
+              // the default (when the dialog opened) is kept as that instant; a typed time in the repeated hour is the
+              // occurrence that isn't still in the future
+              const offered = new Date(fromZoneInputPast(dialog.offeredAt, dialog.zone, dialog.opened) ?? NaN);
               if (Number.isNaN(offered.getTime())) throw new Error("Enter when the export was offered.");
               if (offered.getTime() > Date.now()) throw new Error("The export offer can't be in the future.");
               await call("business_purge_request", { businessId: dialog.business.id, exportOfferedAt: offered.toISOString(), exportOfferNote: dialog.note, reason });

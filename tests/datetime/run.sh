@@ -14,6 +14,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 DB=${ZTEST_DB:-zdt_datetime}
+# every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
@@ -46,7 +49,8 @@ if [ "${BEFORE:-}" != 1 ]; then
     run "$M" || { bad "$m: apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
     after=$(state); [ "$after" != "$before" ] && ok "$m: applies" || bad "$m: applied but nothing changed"
     run "$M" && [ "$(state)" = "$after" ] && ok "$m: a second run changes nothing (DB-2)" || bad "$m: second apply"
-    run "$MRB" && [ "$(state)" = "$before" ] && ok "$m: the rollback puts back every function, column, constraint and trigger exactly (DB-4)" || bad "$m: rollback: $("${P[@]}" -f "$MRB" 2>&1 | grep -m1 ERROR)"
+    out=$("${P[@]}" -f "$MRB" 2>&1); rc=$?   # the failure message comes from this run; the rollback is never run again to find it
+    [ $rc -eq 0 ] && [ "$(state)" = "$before" ] && ok "$m: the rollback puts back every function, column, constraint and trigger exactly (DB-4)" || bad "$m: rollback: exit $rc, $(grep -m1 ERROR <<< "$out" || echo 'the state differs')"
     run "$MRB" && [ "$(state)" = "$before" ] && ok "$m: the rollback runs twice" || bad "$m: second rollback"
     run "$M" && [ "$(state)" = "$after" ] && ok "$m: applies again after the rollback" || bad "$m: re-apply"
   done
@@ -92,6 +96,32 @@ if [ "${BEFORE:-}" != 1 ]; then
   else bad "reapply with a helper missing: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
   "${P[@]}" -c "$(awk '/^create or replace function public.zella_utc_offset/,/^\$\$;/' "$AI")" > /dev/null
   run "$AIRB" && [ -z "$(q "select to_regprocedure('public.zella_utc_offset(timestamptz,text)')")" ] || bad "zella_ai_dates: roll back once the helper is back"
+  # zella_display_timezone never adopts a profiles.display_timezone it didn't make (its rollback would drop it)
+  DTZ="$REPO/sql/zella_display_timezone.sql"
+  for f in zella_ai_dates zella_calendar_all_day; do run "$REPO/sql/$f.sql" || bad "apply $f before the ownership checks"; done
+  # zella_overnight_hours never takes over a check it didn't make: a business_hours_not_empty already there (with the
+  # old closes > opens rule) stops it, and nothing changes
+  OH="$REPO/sql/zella_overnight_hours.sql"
+  "${P[@]}" -c "alter table public.business_hours add constraint business_hours_not_empty check (closes > opens)" > /dev/null
+  st=$(state); out=$("${P[@]}" -f "$OH" 2>&1); rc=$?
+  if [ $rc -ne 0 ] && grep -q 'ERROR: *VERSION_MISMATCH: .*business_hours' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_overnight_hours: a business_hours_not_empty it didn't make stops it (VERSION_MISMATCH), nothing changed"
+  else bad "overnight hours over a foreign check: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
+  "${P[@]}" -c "alter table public.business_hours drop constraint business_hours_not_empty" > /dev/null
+  for f in zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics; do run "$REPO/sql/$f.sql" || bad "apply $f before the column check"; done
+  "${P[@]}" -c "alter table public.profiles add column display_timezone text" > /dev/null
+  st=$(state); out=$("${P[@]}" -f "$DTZ" 2>&1); rc=$?
+  if [ $rc -ne 0 ] && grep -q 'ERROR: *VERSION_MISMATCH: profiles.display_timezone' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_display_timezone: a display_timezone column it didn't make stops it (VERSION_MISMATCH), nothing changed"
+  else bad "display zone over a foreign column: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
+  "${P[@]}" -c "alter table public.profiles drop column display_timezone" > /dev/null
+  # its own column, kept by a rollback because a zone was saved, is still its own: a reapply goes through
+  "${P[@]}" -c "insert into auth.users (id, email) values ('d4000000-0000-0000-0000-000000000099', 'dt-zone@example.com') on conflict do nothing;
+                insert into public.profiles (id) values ('d4000000-0000-0000-0000-000000000099') on conflict do nothing" > /dev/null
+  if run "$DTZ" && "${P[@]}" -c "update public.profiles set display_timezone = 'America/Chicago' where id = 'd4000000-0000-0000-0000-000000000099'" > /dev/null \
+     && run "$REPO/sql/rollback/zella_display_timezone_rollback.sql" && [ "$(q "select count(*) from public.profiles where display_timezone is not null")" = 1 ] && run "$DTZ"; then
+    ok "zella_display_timezone: a column its rollback kept (a zone was saved) is reapplied over"
+  else bad "display zone reapply over its kept column: $("${P[@]}" -f "$DTZ" 2>&1 | grep -m1 ERROR)"; fi
+  "${P[@]}" -c "update public.profiles set display_timezone = null" > /dev/null; run "$REPO/sql/rollback/zella_display_timezone_rollback.sql" || bad "display zone rollback after the reapply"
+  for ((i = 5; i >= 0; i--)); do run "$REPO/sql/rollback/${MIGS[$i]}_rollback.sql" || bad "rollback ${MIGS[$i]} after the column check"; done
   "${P[@]}" -c "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language sql as 'select ''drifted''::text'" > /dev/null
   drifted=$(state)
   out=$("${P[@]}" -f "$REPO/sql/zella_ai_dates.sql" 2>&1); rc=$?
@@ -175,6 +205,11 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F5: the day before Santiago's skipped midnight has one offset all day (-04:00): it is not the clock-change day" \
     "begin; $LARGE update public.businesses set timezone = 'America/Santiago' where id = '${B}1';
      select public.zella_ai_booking('', '${B}1', 'availability', jsonb_build_object('date', date '$SCLDST' - 1, 'party_size', 10)) ->> 'say' like '%followed by -04:00, for example%'; rollback" t
+  t "[$1] F5: a business with a stored zone Postgres doesn't know still gets the large-party instructions (the fallback zone), not an error" \
+    "begin; $LARGE set session_replication_role = replica; update public.businesses set timezone = 'Mars/Olympus' where id = '${B}1'; set session_replication_role = origin;
+     select public.zella_ai_booking('', '${B}1', 'availability', '{\"date\": \"$Y-07-20\", \"party_size\": 10}') ->> 'say' like 'Parties of more than 8 are arranged by the team.%followed by -04:00%'; rollback" t
+  t "[$1] F5: the TODAY line reads the zone and the clock in one statement (one snapshot: never one zone's name with another's time)" \
+    "select count(*) from pg_proc where proname = 'zella_brain_prompt' and prosrc ~ 'select z\.tz, public\.zella_business_local_now\(p_business_id\) into v_tz, v_now'" 1
   t "[$1] F5: the next day in Santiago has one offset again (-03:00)" \
     "begin; $LARGE update public.businesses set timezone = 'America/Santiago' where id = '${B}1';
      select public.zella_ai_booking('', '${B}1', 'availability', jsonb_build_object('date', date '$SCLDST' + 1, 'party_size', 10)) ->> 'say' like '%followed by -03:00, for example%'; rollback" t
@@ -261,6 +296,20 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select public.zella_replace_calendar_busy('d6000000-0000-0000-0000-000000000004', '$SKIP'::jsonb);
      select current_setting('ztest.before_pull') || ' | ' || current_setting('ztest.failed_pull') || ' | ' || $SKB || ' ' || $SKS; rollback" \
     "$(q "select x || ' | ' || x || ' | ' || x from (select to_char(date '$SCLDST', 'MM-DD') || ' 00:00>' || to_char(date '$SCLDST' + 1, 'MM-DD') || ' 00:00 0' x) y")"
+  # an all-day block an older writer stored at UTC midnights (not the business's midnights) is moved by its UTC date
+  t "[$1] F4: an all-day block stored at UTC midnights by the older writer moves to the new zone's midnights of its own date on a zone change" \
+    "begin; insert into public.blocked_times (business_id, title, start_time, end_time, all_day, source, external_id, connection_id)
+       values ('${B}3', 'Busy', timestamptz '${D10} 00:00+00', timestamptz '${D11} 00:00+00', true, 'google', 'legacy-utc', 'd6000000-0000-0000-0000-000000000003');
+     update public.businesses set timezone = 'America/New_York' where id = '${B}3';
+     select to_char(start_time at time zone 'America/New_York', 'MM-DD HH24:MI') || '>' || to_char(end_time at time zone 'America/New_York', 'MM-DD HH24:MI') from public.blocked_times where external_id = 'legacy-utc'; rollback" \
+    "${M10} 00:00>${M11} 00:00"
+  # a pull claimed before the zone change doesn't clear the refresh the change asked for; an ordinary pull does
+  t "[$1] F4: a pull claimed before a zone change leaves the connection due when it completes; an ordinary pull clears it" \
+    "begin; update public.calendar_connections set busy_refresh_due_at = now() + interval '15 minutes' where id in ('d6000000-0000-0000-0000-000000000003', 'd6000000-0000-0000-0000-000000000004');
+     update public.businesses set timezone = 'America/Denver' where id = '${B}3';
+     select public.zella_replace_calendar_busy(('d6000000-0000-0000-0000-00000000000' || n)::uuid, '$ALLDAY'::jsonb) from generate_series(3, 4) n;
+     select string_agg((busy_refresh_due_at is not null)::text, ' ' order by id) from public.calendar_connections where id in ('d6000000-0000-0000-0000-000000000003', 'd6000000-0000-0000-0000-000000000004'); rollback" \
+    "true false"
   t "[$1] F4: the AI can't book Sunset-style 17:00 on the Los Angeles day off (the block covers ${L1} 17:00-19:00 PDT)" \
     "insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}3', 1, '09:00', '19:00');
      select count(*) from public.zella_available_slots('${B}3', timestamptz '${D2} 00:00+00', timestamptz '${D2} 02:00+00', 30, null, 30, 10)" 0
@@ -413,6 +462,29 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   RECEIPT=$(cd "$REPO/web" && node --input-type=module -e "import { renderEmail } from './supabase/functions/_shared/businessEmails.js';
     const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242' }, { strict: true }).text))" "$PACK" 2>&1)
   [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows 'Date: Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
+  # F3: a pack payment that succeeded at 23:58 PST on Nov 30 but is applied later (now) dates the receipt by the
+  # payment's own time (the verified Stripe event's created time), not by when the worker applied it
+  t "[$1] F3: a pack payment applied after it succeeded dates the receipt by the payment (Nov 30, 2026 in Los Angeles), not by now" \
+    "begin; set session_replication_role = replica;
+     insert into public.billing_periods (id, business_id, business_plan_id, period_start, period_end) values ('df100000-0000-0000-0000-000000000013', '${B}3', gen_random_uuid(), timestamptz '2026-11-01 07:00+00', timestamptz '2026-12-01 08:00+00');
+     insert into public.pack_purchases (id, business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, purchased_at)
+       values ('df000000-0000-0000-0000-000000000013', '${B}3', 'minutes_100', 'minutes', 100, 2900, 'pending', 'owner_purchase', 'Pack late event', 'df100000-0000-0000-0000-000000000013', 'pack-late-event', timestamptz '2026-12-01 07:50+00');
+     insert into public.billing_stripe_links (stripe_id, kind, business_id, livemode) values ('cus_dt3', 'customer', '${B}3', false);
+     insert into public.billing_stripe_links (stripe_id, kind, business_id, livemode, local_kind, local_id, expected_amount_minor) values ('pi_dt3', 'payment_intent', '${B}3', false, 'pack', 'df000000-0000-0000-0000-000000000013', 2900);
+     set session_replication_role = origin;
+     select public.zella_stripe_on_payment_intent_succeeded(jsonb_populate_record(null::public.billing_events, jsonb_build_object('event_created_at', '2026-12-01 07:58+00')),
+              '{\"id\": \"pi_dt3\", \"status\": \"succeeded\", \"amount\": 2900, \"currency\": \"usd\", \"customer\": \"cus_dt3\"}'::jsonb);
+     select (select to_char(settled_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') from public.pack_purchases where id = 'df000000-0000-0000-0000-000000000013') || ' ' ||
+            (select data ->> 'date' from public.billing_email_intents where code = 'F3' and dedupe_key like '%df000000-0000-0000-0000-000000000013%'); rollback" \
+    "2026-12-01 07:58 Nov 30, 2026"
+  # the trial-end notice promises a card charge only when the subscription charges automatically
+  TRIAL="begin; set session_replication_role = replica; insert into public.billing_stripe_links (stripe_id, kind, business_id, livemode) values ('sub_dt3', 'subscription', '${B}3', false); set session_replication_role = origin;
+     select public.zella_stripe_on_customer_subscription_trial_will_end(null::public.billing_events, jsonb_build_object('id', 'sub_dt3', 'status', 'trialing', 'trial_end', extract(epoch from timestamptz '2027-01-01 03:00+00'), 'collection_method', 'METHOD'));
+     select body from public.staff_notifications where business_id = '${B}3' and kind = 'trial_ending' order by created_at desc limit 1; rollback"
+  t "[$1] F3: a trial that charges automatically: 'We'll try to charge your saved card after that'" "${TRIAL/METHOD/charge_automatically}" \
+    "Your trial ends on Dec 31, 2026 at 7:00 PM, Los Angeles time. We'll try to charge your saved card after that, unless you cancel before."
+  t "[$1] F3: a trial paid by invoice (auto-debit off): no card charge promised; an invoice to pay" "${TRIAL/METHOD/send_invoice}" \
+    "Your trial ends on Dec 31, 2026 at 7:00 PM, Los Angeles time. After that we'll send you an invoice to pay by the link in the email or in the app, unless you cancel before."
   for f in zella_billing_email_invoice_trg zella_billing_email_pack_trg zella_stripe_on_customer_subscription_trial_will_end zella_stripe_on_payment_intent_succeeded; do
     t "[$1] F3: $f writes its dates on the business's clock, American style (no UTC date left)" \
       "select count(*) from pg_proc where proname = '$f' and prosrc ~ 'zella_when_words' and prosrc !~ 'at time zone ''UTC''' and prosrc !~ 'FMDD Mon'" 1
@@ -467,6 +539,11 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   t "[$1] F17: a note added to an enquiry is stamped with the business's date, American style" \
     "select notes like '%' || to_char(now() at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') || ': Asked about Saturday%' from public.customers where id = '${K}32'" t
   as 3 "select public.zella_add_lead_note('${K}31', 'Called back')" > /dev/null
+  q "select public.zella_capture_lead('${B}3', 'Bea', null, '+15555550239', null, 'website', 'First time asking about color')" > /dev/null
+  q "select public.zella_capture_lead('${B}3', 'Cal', null, '+15555550238', null, 'website', '  ')" > /dev/null
+  t "[$1] F17: a first-time enquiry's note is stamped with the business's date too; a blank one isn't stamped" \
+    "select (select notes = to_char(now() at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') || ': First time asking about color' from public.customers where business_id = '${B}3' and phone = '+15555550239')::text
+            || ' ' || (select coalesce(nullif(trim(notes), ''), 'blank') from public.customers where business_id = '${B}3' and phone = '+15555550238')" "true blank"
   t "[$1] F17: a note by the team reads '<date> at <time>, Los Angeles time, <name>: ...' (was a UTC stamp)" \
     "select notes like to_char(now() at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY \"at\" ') || '%, Los Angeles time, Team member: Called back%' from public.customers where id = '${K}31'" t
   t "[$1] F17: 'Zella Voice found more than one possible match' (NN-12)" "select count(*) from pg_proc where proname = 'zella_capture_lead' and prosrc like '%Zella Voice found more than one%' and prosrc not like '%''Zella found%'" 1
@@ -578,7 +655,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   [ "$(as 3 "select public.zella_save_my_display_timezone('Mars/Olympus')")" = BAD_TIMEZONE ] && ok "[$1] AA23: an unknown zone is refused (BAD_TIMEZONE)" || bad "[$1] AA23 bad zone"
   [ "$(as 1 "update public.profiles set display_timezone = 'UTC' where id = '${U}3' returning 'changed'")" != changed ] && [ "$(q "select display_timezone from public.profiles where id = '${U}3'")" = America/Los_Angeles ] \
     && ok "[$1] AA23: another person can't change it (row security: own row only)" || bad "[$1] AA23 other row"
-  [ "$(as 3 "select coalesce(public.zella_save_my_display_timezone('  ') ->> 'display_timezone', 'device')")" = device ] && ok "[$1] AA23: blank clears it (follow the device)" || bad "[$1] AA23 clear"
+  [ "$(as 3 "select coalesce(public.zella_save_my_display_timezone('  ') ->> 'display_timezone', 'device')")" = device ] && [ "$(as 3 "select coalesce(public.zella_my_profile() ->> 'display_timezone', 'device')")" = device ] \
+    && ok "[$1] AA23: blank clears it (follow the device), and zella_my_profile reads it back cleared" || bad "[$1] AA23 clear: $(as 3 "select public.zella_my_profile() ->> 'display_timezone'")"
   t "[$1] AA23: display only: no rule reads it (only the trigger, the save and zella_my_profile mention it)" \
     "select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'display_timezone'" \
     "zella_my_profile,zella_profile_timezone_trg,zella_save_my_display_timezone"

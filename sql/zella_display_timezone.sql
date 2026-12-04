@@ -68,6 +68,13 @@ begin
               and (a.atttypid <> 'text'::regtype or a.attnotnull or a.atthasdef)) then
     raise exception 'VERSION_MISMATCH: profiles.display_timezone already exists and is not a nullable text column without a default';
   end if;
+  -- the column is this file's only when it carries this file's comment (set below; a rollback that keeps the column
+  -- because a zone was saved keeps the comment too): one made by anything else is never adopted, so the rollback can't
+  -- drop it
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.profiles'::regclass and a.attname = 'display_timezone' and not a.attisdropped
+              and coalesce(col_description(a.attrelid, a.attnum), '') not like 'Display only (owner decision AA23)%') then
+    raise exception 'VERSION_MISMATCH: profiles.display_timezone already exists and was not made by this file';
+  end if;
   if exists (select 1 from pg_trigger t where t.tgrelid = 'public.profiles'::regclass and t.tgname = 'zella_profile_timezone_check'
               and (t.tgenabled <> 'O' or pg_get_triggerdef(t.oid) !~ '^CREATE TRIGGER zella_profile_timezone_check BEFORE INSERT OR UPDATE OF display_timezone ON public\.profiles FOR EACH ROW EXECUTE FUNCTION (public\.)?zella_profile_timezone_trg\(\)$')) then
     raise exception 'VERSION_MISMATCH: a different trigger zella_profile_timezone_check already exists';

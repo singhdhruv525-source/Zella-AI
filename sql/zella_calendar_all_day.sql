@@ -10,7 +10,8 @@
 -- midnight is the day's first instant in either zone), in the same transaction, so
 -- availability is right at once, before any pull and whether or not the next pull succeeds; timed events are
 -- instants and stay as they are. It also marks the active connections due (zella_calendar_changed), so the next pull
--- confirms the blocks from the calendar itself. The old zone is read with the fallback zella_subject_time_zone uses
+-- confirms the blocks from the calendar itself; a pull claimed before the change leaves that marker in place when it
+-- completes (only a marker still leased into the future by the claim is cleared). The old zone is read with the fallback zella_subject_time_zone uses
 -- (missing or unknown: America/New_York).
 --   zella_calendar_timezone_refresh_trg()   that trigger's function, server only (SEC-7). A reapply stops
 --                                           (VERSION_MISMATCH) when a different trigger of that name is there.
@@ -32,11 +33,11 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_replace_calendar_busy(uuid,jsonb)": [
         "0dcce697a56d6c3848fa78be5dac7a0c",
-        "9e725ecae924947e7943a63bc9b97ace"
+        "28323fe5c5351bfa9e1f579e3d5446de"
     ]
 }';
   added constant jsonb := '{
-    "public.zella_calendar_timezone_refresh_trg()": "3079cfb208f844d7e674600d46f2a91d"
+    "public.zella_calendar_timezone_refresh_trg()": "d73baef6dbdd2e79eb10473a0aa2c3c7"
 }';
 begin
   if to_regprocedure('public.zella_business_moment(uuid,timestamp without time zone,uuid)') is null then
@@ -91,9 +92,13 @@ begin
     -- zella_replace_calendar_busy reads it (a midnight the new zone skips is its first instant, 01:00). Never the old
     -- wall time: a midnight the old zone skipped was stored as 01:00 (Santiago, 5 Sep 2027). 23 and 25 hour days
     -- exact; timed events are untouched
+    -- A bound an older writer stored at a UTC midnight that is not a midnight (or the 01:00 of a skipped one) on the
+    -- old zone's clock is that UTC date, as zella_replace_calendar_busy reads the old shape
     update public.blocked_times b
-       set start_time = (b.start_time at time zone v_old)::date::timestamp at time zone v_new,
-           end_time = (b.end_time at time zone v_old)::date::timestamp at time zone v_new
+       set start_time = (case when (b.start_time at time zone 'UTC')::time = '00:00' and (b.start_time at time zone v_old)::time not in ('00:00', '01:00')
+                              then (b.start_time at time zone 'UTC')::date else (b.start_time at time zone v_old)::date end)::timestamp at time zone v_new,
+           end_time = (case when (b.end_time at time zone 'UTC')::time = '00:00' and (b.end_time at time zone v_old)::time not in ('00:00', '01:00')
+                            then (b.end_time at time zone 'UTC')::date else (b.end_time at time zone v_old)::date end)::timestamp at time zone v_new
      where b.business_id = new.id and b.all_day and b.connection_id is not null;
   end if;
   perform public.zella_calendar_changed(c.id) from public.calendar_connections c where c.business_id = new.id and c.status = 'active';
@@ -135,7 +140,9 @@ begin
     on conflict (connection_id, external_id) where external_id is not null do update set start_time = excluded.start_time, end_time = excluded.end_time, all_day = excluded.all_day;
     n := n + 1;
   end loop;
-  update public.calendar_connections set last_pulled_at = now(), busy_refresh_due_at = null, last_error = null where id = c.id;
+  update public.calendar_connections set last_pulled_at = now(), last_error = null,
+         busy_refresh_due_at = case when busy_refresh_due_at <= now() then busy_refresh_due_at end   -- asked again since the claim: due
+   where id = c.id;
   return n;
 end $function$;
 

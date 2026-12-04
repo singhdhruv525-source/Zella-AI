@@ -15,9 +15,9 @@ end $$;
 do $$
 declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
-    "public.zella_brain_prompt(uuid)": "6aac0e92976d52543935ef60d43b52fe",
-    "public.zella_ai_booking(text,uuid,text,jsonb)": "a05e2ec578332c80b10e4fcf20dd4ed3",
-    "public.zella_ai_manage_booking(text,uuid,text,jsonb)": "995a3e78d1ab4e1fa88f2cd1566d5f94"
+    "public.zella_brain_prompt(uuid)": "50db56ff2d0d602076aae88460a4e740",
+    "public.zella_ai_booking(text,uuid,text,jsonb)": "66f76c38e5cccbcaf1244ddd42631b15",
+    "public.zella_ai_manage_booking(text,uuid,text,jsonb)": "6495116f0458a0dfca123450a988767b"
 }';
   added constant jsonb := '{
     "public.zella_zone_place(text)": "fe20e99c0ec2505ff4de8a0353688575",

@@ -45,6 +45,21 @@ HEADER = r"""
 NEEDS = [('public.zella_offset_instant(text)', 'sql/zella_ai_dates.sql'), ('public.zella_subject_time_zone(uuid,uuid)', 'sql/zella_contact_window.sql')]
 ADDED_SIGS = ['public.zella_wall_instants(tsrange,text)', 'public.zella_open_ranges(uuid,date,date)']
 ADDED = r"""
+-- the checks are this file's to change only in a whole state: first apply, the old business_hours_check (closes >
+-- opens) and no business_hours_not_empty; a reapply, exactly this file's business_hours_not_empty and no old check.
+-- Anything else (a business_hours_not_empty it didn't make) stops before any change, so the rollback never drops a
+-- check this file didn't add
+do $$
+declare v_old text; v_new text;
+begin
+  select pg_get_constraintdef(oid) into v_old from pg_constraint where conrelid = 'public.business_hours'::regclass and conname = 'business_hours_check';
+  select pg_get_constraintdef(oid) into v_new from pg_constraint where conrelid = 'public.business_hours'::regclass and conname = 'business_hours_not_empty';
+  if v_new is null and v_old is distinct from 'CHECK ((closes > opens))' then
+    raise exception 'VERSION_MISMATCH: business_hours_check is not the closes > opens check this file replaces';
+  elsif v_new is not null and (v_old is not null or v_new <> 'CHECK (((closes <> opens) AND (opens < ''24:00:00''::time without time zone)))') then
+    raise exception 'VERSION_MISMATCH: a business_hours_not_empty check this file did not make already exists';
+  end if;
+end $$;
 alter table public.business_hours drop constraint if exists business_hours_check;
 do $$
 begin

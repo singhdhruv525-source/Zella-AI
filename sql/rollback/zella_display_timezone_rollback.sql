@@ -58,7 +58,8 @@ drop trigger if exists zella_profile_timezone_check on public.profiles;
 drop function if exists public.zella_profile_timezone_trg();
 do $$
 begin
-  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'display_timezone') then
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.profiles'::regclass and a.attname = 'display_timezone' and not a.attisdropped
+              and coalesce(col_description(a.attrelid, a.attnum), '') like 'Display only (owner decision AA23)%') then   -- only the column this file made
     if exists (select 1 from public.profiles where display_timezone is not null) then
       raise notice 'zella_display_timezone rollback: profiles.display_timezone kept (values stored)';
     else

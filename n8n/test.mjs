@@ -753,10 +753,12 @@ test('calendar: busy times skip cancelled, free, and Zella-made events; all-day 
 test('calendar: an all-day event is sent as its days, never as UTC midnights; the database reads them on the business clock (F4)', () => {
   const m = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }] } });
   assert.deepEqual(m.events.p_events, [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }]);
-  // over 500 intervals the merge keeps every local day busy whatever the business's zone (UTC-12 to UTC+14)
+  // over 500 intervals the day is kept as its day (the database turns it into the business's own midnights, so it is
+  // busy whatever the business's zone); only the timed blocks are joined
   const many = [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...Array.from({ length: 600 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 120000 + 60000).toISOString() } }))];
   const blocks = cpMap(cpPlan(CPC), { statusCode: 200, body: { items: many } }).events.p_events;
-  assert.ok(blocks.some((b) => Date.parse(b.start) <= Date.parse('2027-03-14T10:00:00Z') && Date.parse(b.end) >= Date.parse('2027-03-16T12:00:00Z')), 'Honolulu and Kiritimati days covered');
+  assert.ok(blocks.length <= 500);
+  assert.deepEqual(blocks.filter((b) => b.all_day), [{ id: 'day', start: '2027-03-15', end: '2027-03-16', all_day: true }], 'the day as its day, in any business zone');
 });
 test('calendar: over 500 events, an all-day event keeps its exact days when the timed events merge small enough', () => {
   // 600 overlapping hour-long events (each starts 5 minutes after the last) merge into one interval: 1 all-day + 1 fits
@@ -883,6 +885,26 @@ test('outlook: an all-day event with a bound that can\'t be read fails the refre
   assert.equal(r.events, null);
   assert.equal(r.error.p_error, 'microsoft_bad_event_time');
   assert.equal(r.error.p_fatal, false);
+});
+test('over 500 events, an all-day span whose end isn\'t after its start fails the refresh instead of being kept', () => {
+  const g = cpPlan(CPC);
+  const timed = Array.from({ length: 500 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 3, 1) + i * 300000 + 3600000).toISOString() } }));
+  for (const bad of [{ start: { date: '2027-03-16' }, end: { date: '2027-03-15' } }, { start: { date: '2027-03-16' }, end: { date: '2027-03-16' } }]) {
+    const r = cpMap(g, { statusCode: 200, body: { items: [...timed, { id: 'bad', ...bad }] } });
+    assert.equal(r.events, null);
+    assert.equal(r.error.p_error, 'google_bad_event_time');
+  }
+});
+test('over 500 entries that still don\'t fit, all-day events stay their own days; only the timed blocks are joined', () => {
+  const g = cpPlan(CPC);
+  // one all-day event on 15 Mar and 500 separate half-hour events inside that day (UTC): 501 entries after merging
+  const timed = Array.from({ length: 500 }, (_, i) => ({ id: 't' + i, start: { dateTime: new Date(Date.UTC(2027, 2, 15) + i * 120000).toISOString() }, end: { dateTime: new Date(Date.UTC(2027, 2, 15) + i * 120000 + 60000).toISOString() } }));
+  const ev = cpMap(g, { statusCode: 200, body: { items: [{ id: 'day', start: { date: '2027-03-15' }, end: { date: '2027-03-16' } }, ...timed] } }).events.p_events;
+  assert.ok(ev.length <= 500);
+  assert.deepEqual(ev.filter((e) => e.all_day).map((e) => [e.start, e.end]), [['2027-03-15', '2027-03-16']], 'the day, never widened');
+  const t = ev.filter((e) => !e.all_day);
+  assert.ok(t.every((e) => e.start >= '2027-03-15T00:00:00.000Z' && e.end <= '2027-03-15T16:40:00.000Z'), 'no timed block reaches outside the events');
+  assert.equal(t.length, 499);
 });
 test('more than 500 all-day events on the same days are merged as days first: no time on the days around them is blocked', () => {
   const g = cpPlan(CPC);
@@ -1934,6 +1956,13 @@ test('reviews: the workflow posts nothing without an approved claim and ships wi
   assert.equal(w.active, false);
 });
 
+test('a booking start without its offset gets a retry instruction it can follow', () => {
+  const ctx = sharedBrain.vapiCallContext({});
+  const p = sharedBrain.planBrainTool({ id: 'x', name: 'book_appointment', arguments: { start: '2027-07-20T19:00:00' } }, ctx);
+  assert.match(p.invalid, /offset/);
+  assert.match(p.invalid, /followed by the offset check_availability gave/);
+  assert.match(p.invalid, /take a message/);
+});
 test('brain tools preserve seating constraints and accept three-digit parties for database handoff', () => {
   const ctx = sharedBrain.vapiCallContext({});
   for (const seating of [null, 12, [], {}]) {

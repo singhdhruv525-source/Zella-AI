@@ -82,8 +82,8 @@ REPLACED = [
         ("  t := public.zella_brain_prompt_base(p_business_id);\n",
          "  t := public.zella_brain_prompt_base(p_business_id);\n"
          "  -- the business's own date and time, built for this call (F5, AI-10, DB-10)\n"
-         "  v_tz := public.zella_subject_time_zone(p_business_id, null);\n"
-         "  v_now := public.zella_business_local_now(p_business_id);\n"
+         "  -- the zone and the clock in one statement, so one snapshot: never one zone's name with another zone's time\n"
+         "  select z.tz, public.zella_business_local_now(p_business_id) into v_tz, v_now from (select public.zella_subject_time_zone(p_business_id, null) tz) z;\n"
          "  t := t || E'\\nTODAY\\n- It is ' || to_char(v_now, 'FMDay') || ', ' || public.zella_local_words(v_now, v_tz) || E'.\\n'\n"
          "         || E'- \"Today\", \"tomorrow\" and days of the week mean this business''s days. Give check_availability dates as YYYY-MM-DD for those days, and give start exactly as check_availability returned it (for a large party, as its instruction says).\\n';\n"),
     ]),
@@ -119,8 +119,10 @@ REPLACED = [
     end if;"""),
         ("  begin v_start := nullif(v_args ->> 'start', '')::timestamptz; exception when others then v_start := null; end;",
          "  v_start := public.zella_offset_instant(v_args ->> 'start');   -- without its offset a time is not clear (F5)"),
+        ("  select b.id, coalesce(b.timezone, 'America/New_York') into v_biz, v_tz from public.businesses b", "  select b.id, public.zella_subject_time_zone(b.id, null) into v_biz, v_tz from public.businesses b   -- falls back for a stored zone Postgres doesn't know"),
     ]),
     ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', [
+        ("  select b.id, coalesce(b.timezone, 'America/New_York') into v_biz, v_tz from public.businesses b", "  select b.id, public.zella_subject_time_zone(b.id, null) into v_biz, v_tz from public.businesses b   -- falls back for a stored zone Postgres doesn't know"),
         ("  begin v_start := nullif(v_args ->> 'start', '')::timestamptz; exception when others then v_start := null; end;",
          "  v_start := public.zella_offset_instant(v_args ->> 'start');   -- without its offset a time is not clear (F5)"),
     ]),

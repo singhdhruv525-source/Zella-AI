@@ -35,15 +35,15 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_brain_prompt(uuid)": [
         "87466ed3ae42a7f4767fbcae7de238c0",
-        "6aac0e92976d52543935ef60d43b52fe"
+        "50db56ff2d0d602076aae88460a4e740"
     ],
     "public.zella_ai_booking(text,uuid,text,jsonb)": [
         "3241f334d1adcdbad549a465e3c57e6e",
-        "a05e2ec578332c80b10e4fcf20dd4ed3"
+        "66f76c38e5cccbcaf1244ddd42631b15"
     ],
     "public.zella_ai_manage_booking(text,uuid,text,jsonb)": [
         "4e44bde81572948e1df7dc516f1c8e14",
-        "995a3e78d1ab4e1fa88f2cd1566d5f94"
+        "6495116f0458a0dfca123450a988767b"
     ]
 }';
   added constant jsonb := '{
@@ -136,8 +136,8 @@ declare t text; n text; v_now timestamp; v_tz text;
 begin
   t := public.zella_brain_prompt_base(p_business_id);
   -- the business's own date and time, built for this call (F5, AI-10, DB-10)
-  v_tz := public.zella_subject_time_zone(p_business_id, null);
-  v_now := public.zella_business_local_now(p_business_id);
+  -- the zone and the clock in one statement, so one snapshot: never one zone's name with another zone's time
+  select z.tz, public.zella_business_local_now(p_business_id) into v_tz, v_now from (select public.zella_subject_time_zone(p_business_id, null) tz) z;
   t := t || E'\nTODAY\n- It is ' || to_char(v_now, 'FMDay') || ', ' || public.zella_local_words(v_now, v_tz) || E'.\n'
          || E'- "Today", "tomorrow" and days of the week mean this business''s days. Give check_availability dates as YYYY-MM-DD for those days, and give start exactly as check_availability returned it (for a large party, as its instruction says).\n';
   select string_agg('- ' || message, E'\n' order by created_at) into n
@@ -167,7 +167,7 @@ begin
     select c.business_id, c.from_number into v_call_biz, v_call_phone from public.calls c where c.external_call_id = p_provider_call_id limit 1;
   end if;
   v_biz := coalesce(v_call_biz, p_business_id);
-  select b.id, coalesce(b.timezone, 'America/New_York') into v_biz, v_tz from public.businesses b
+  select b.id, public.zella_subject_time_zone(b.id, null) into v_biz, v_tz from public.businesses b   -- falls back for a stored zone Postgres doesn't know
    where b.id = v_biz and b.suspended_at is null and b.cancelled_at is null and coalesce(b.is_active, true);
   if v_biz is null then raise exception 'UNKNOWN_BUSINESS'; end if;
 
@@ -321,7 +321,7 @@ begin
     select c.id, c.business_id into v_call_id, v_call_biz from public.calls c where c.external_call_id = p_provider_call_id limit 1;
   end if;
   v_biz := coalesce(v_call_biz, p_business_id);
-  select b.id, coalesce(b.timezone, 'America/New_York') into v_biz, v_tz from public.businesses b
+  select b.id, public.zella_subject_time_zone(b.id, null) into v_biz, v_tz from public.businesses b   -- falls back for a stored zone Postgres doesn't know
    where b.id = v_biz and b.suspended_at is null and b.cancelled_at is null and coalesce(b.is_active, true);
   if v_biz is null then raise exception 'UNKNOWN_BUSINESS'; end if;
   if p_action not in ('find', 'reschedule', 'cancel') then raise exception 'BAD_ACTION'; end if;

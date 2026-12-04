@@ -238,6 +238,25 @@ export function fromZoneInputKeeping(local, zone, original) {
   return fromZoneInput(local, zone);
 }
 
+// A time that has already happened ("when the export was offered"), typed on a zone's clock: a field that still shows
+// the stored (or default) instant keeps it; in the repeated hour, of the two instants with that wall time the database's
+// (the second) is used unless it is still in the future, then the first. So the default "now" always passes a "not in
+// the future" check, and a time typed during the first 01:30s isn't recorded an hour later.
+export function fromZoneInputPast(local, zone, original, now = new Date()) {
+  if (!local) return null;
+  const o = toDate(original);
+  if (o && toZoneInput(o, zone) === local) return o.toISOString();
+  const t = new Date(fromZoneInput(local, zone));
+  const earlier = new Date(t.getTime() - 3600 * 1000);
+  return t > now && toZoneInput(earlier, zone) === local ? earlier.toISOString() : t.toISOString();
+}
+
+// The day ("YYYY-MM-DD") on zone's clock from a stored { zone, day }: the stored day only while it belongs to the same
+// zone; after a zone change, that zone's day at once (a hook's state outlives the zone it was read in).
+export function dayOfZone(stored, zone, now) {
+  return stored && stored.zone === zone ? stored.day : zoneDay(now, zone);   // no now: the current moment
+}
+
 // A from..to range of days whose untouched ends follow the zone's today (it can change when a profile zone loads, or at
 // midnight); picked holds only the days the person chose, which stay as chosen. back: days before today for "from".
 export function pickedRange(today, back, picked = {}) {

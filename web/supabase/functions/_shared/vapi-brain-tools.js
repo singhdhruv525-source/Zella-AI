@@ -55,7 +55,7 @@ const START_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|
 function invalidField(clean) {
   if (clean.date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(clean.date) || Number.isNaN(Date.parse(clean.date + 'T00:00:00Z')))) return 'date must be YYYY-MM-DD';
   // A time without Z or an offset would be read in the server's zone (UTC), not the business's: refused (F5).
-  if (clean.start !== undefined && (Number.isNaN(Date.parse(clean.start)) || !START_WITH_OFFSET.test(clean.start))) return 'start must be a time exactly as returned by check_availability, with its offset';
+  if (clean.start !== undefined && (Number.isNaN(Date.parse(clean.start)) || !START_WITH_OFFSET.test(clean.start))) return 'start must be a time with its offset: exactly as check_availability returned it, or for a large party the date and time followed by the offset check_availability gave (for example 2027-07-20T19:00:00-04:00). If there is no offset to use, take a message instead';
   if (clean.appointment_id !== undefined && !UUID.test(clean.appointment_id)) return 'appointment_id must come from find_my_appointments';
   if (clean.days !== undefined && !(Number.isInteger(clean.days) && clean.days >= 1 && clean.days <= 14)) return 'days must be a whole number from 1 to 14';
   if (clean.duration_minutes !== undefined && !(Number.isInteger(clean.duration_minutes) && clean.duration_minutes >= 5 && clean.duration_minutes <= 480)) return 'duration_minutes must be a whole number from 5 to 480';

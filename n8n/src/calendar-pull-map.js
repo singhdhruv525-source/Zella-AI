@@ -93,22 +93,38 @@ const asUnion = (list) => list.map((e, i) => ({ id: 'zella-busy-union-' + i, sta
 if (blocks.length > 500) {
   const timed = blocks.filter((e) => !e.all_day).map((e) => ({ s: Date.parse(e.start), t: Date.parse(e.end) }));
   if (timed.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
-  // all-day spans that overlap or touch are one span of days first (dates compare as text), before any widening
+  // an all-day span must end after it starts: a reversed or empty one fails the refresh, never kept or merged
+  const spans = blocks.filter((x) => x.all_day);
+  if (spans.some((e) => !/^\d{4}-\d{2}-\d{2}$/.test(String(e.start).slice(0, 10)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.end).slice(0, 10))
+      || String(e.end).slice(0, 10) <= String(e.start).slice(0, 10))) return fail(name + '_bad_event_time', false);
+  // all-day spans that overlap or touch are one span of days first (dates compare as text)
   const days = [];
-  for (const e of blocks.filter((x) => x.all_day).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) {
+  for (const e of spans.map((x) => ({ ...x, start: String(x.start).slice(0, 10), end: String(x.end).slice(0, 10) })).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) {
     const last = days[days.length - 1];
     if (last && e.start <= last.end) { if (e.end > last.end) last.end = e.end; last.id = 'zella-busy-days-' + (days.length - 1); }
     else days.push({ id: e.id, start: e.start, end: e.end, all_day: true });   // a span of one event keeps its id
   }
-  const timedMerged = mergeAll(timed);
-  // the timed events merged exactly, and the all-day events as their days (the business's own midnights), when that fits
-  if (timedMerged.length + days.length <= 500) blocks = [...days, ...asUnion(timedMerged)];
-  else {
-    // else conservatively: an all-day event's days, widened to cover them in any zone (UTC+14 to UTC-12), and the
-    // smallest gaps joined; joining may block extra time, never less than the business's own day
+  let timedMerged = mergeAll(timed);
+  if (days.length < 500) {
+    // the all-day events stay their own days (the business's midnights); only the timed blocks are joined, the
+    // smallest gaps first, until everything fits: joining may block extra time between timed events, never a day
+    const room = 500 - days.length;
+    if (timedMerged.length > room) {
+      const joins = new Set(timedMerged.slice(1).map((e, i) => ({ i, gap: e.s - timedMerged[i].t }))
+        .sort((a, b) => a.gap - b.gap).slice(0, timedMerged.length - room).map((e) => e.i));
+      const compact = [];
+      for (let i = 0; i < timedMerged.length; i++) {
+        if (i && joins.has(i - 1)) compact[compact.length - 1].t = timedMerged[i].t;
+        else compact.push({ ...timedMerged[i] });
+      }
+      timedMerged = compact;
+    }
+    blocks = [...days, ...asUnion(timedMerged)];
+  } else {
+    // 500 or more separate day spans alone: only then are the days widened to cover them in any zone (UTC+14 to
+    // UTC-12) and joined with the timed blocks, the smallest gaps first; this may block extra time, never less
     const DAY_EARLY = 14 * 3600000, DAY_LATE = 12 * 3600000;
-    const wide = days.map((e) => ({ s: Date.parse(e.start.slice(0, 10) + 'T00:00:00Z') - DAY_EARLY, t: Date.parse(e.end.slice(0, 10) + 'T00:00:00Z') + DAY_LATE }));
-    if (wide.some((e) => !Number.isFinite(e.s) || !Number.isFinite(e.t) || e.t <= e.s)) return fail(name + '_bad_event_time', false);
+    const wide = days.map((e) => ({ s: Date.parse(e.start + 'T00:00:00Z') - DAY_EARLY, t: Date.parse(e.end + 'T00:00:00Z') + DAY_LATE }));
     const merged = mergeAll([...wide, ...timed]);
     const joins = new Set(merged.slice(1).map((e, i) => ({ i, gap: e.s - merged[i].t }))
       .sort((a, b) => a.gap - b.gap).slice(0, Math.max(0, merged.length - 500)).map((e) => e.i));

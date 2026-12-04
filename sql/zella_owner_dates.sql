@@ -44,7 +44,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     ],
     "public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)": [
         "28b4fdb96a486818eab38e79c04462ca",
-        "dcd8dc80805c75a9f2ab6df452baaf94"
+        "0d7e7c8b69de4e256a4215a952075c18"
     ],
     "public.zella_add_lead_note(uuid,text)": [
         "c78c9070bba7739aa9b1cf8857889fdb",
@@ -167,7 +167,9 @@ begin
   v_minutes := coalesce((v_auto.trigger_config ->> 'contact_within_minutes')::integer, 60);
   insert into public.customers (business_id, first_name, last_name, phone, email, source, notes, lead_stage, contact_deadline_at)
   values (p_business_id, nullif(trim(p_first_name), ''), nullif(trim(p_last_name), ''), nullif(trim(p_phone), ''), lower(nullif(trim(p_email), '')), coalesce(nullif(p_source, ''), 'website'),
-          left(p_notes, 2000), 'new', now() + make_interval(mins => v_minutes))
+          case when nullif(trim(coalesce(p_notes, '')), '') is null then left(p_notes, 2000)
+               else left(public.zella_when_words(now(), public.zella_subject_time_zone(p_business_id, null), false) || ': ' || trim(p_notes), 2000) end,
+          'new', now() + make_interval(mins => v_minutes))
   returning id into v_id;
   if p_answers is not null then perform public.zella_save_qualification(v_id, p_answers); else perform public.zella_apply_lead_rules(v_id); end if;
   select assigned_to, priority into v_assigned, v_pri from public.customers where id = v_id;

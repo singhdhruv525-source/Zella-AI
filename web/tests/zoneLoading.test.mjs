@@ -94,11 +94,11 @@ test("date editors keep the zone their fields were filled in: the hint names it 
 
 test("PR #191 review: zone-dependent screens follow the zone they were opened in, or the one now loaded", () => {
   const purge = src("settings/panels/BusinessPurge.jsx");
-  assert.match(purge, /const zone = viewerZone\(\); setDialog\(\{ business: r, zone, offeredAt: nowLocal\(zone\)/, "the purge dialog captures the zone when it opens");
-  assert.match(purge, /fromZoneInput\(dialog\.offeredAt, dialog\.zone\)/);
+  assert.match(purge, /const zone = viewerZone\(\); const opened = new Date\(\); setDialog\(\{ business: r, zone, opened/, "the purge dialog captures the zone when it opens");
+  assert.match(purge, /fromZoneInputPast\(dialog\.offeredAt, dialog\.zone, dialog\.opened\)/);
   assert.match(purge, /zoneName\(dialog\.zone\)/);
   assert.match(purge, /max=\{nowLocal\(dialog\.zone\)\}/);
-  assert.doesNotMatch(purge, /fromZoneInput\([^)]*viewerZone\(\)\)/);
+  assert.doesNotMatch(purge, /fromZoneInput(Past)?\([^)]*viewerZone\(\)/);
 
   const app = src("BusinessApp.jsx");
   assert.match(app, /setViewerZone\(null\);\s*const asked = viewerRevision\(\);/, "Workspace drops an earlier account's zone before asking for the profile");
@@ -137,4 +137,16 @@ test("PR #191 review: the offers report keeps only the newest answer and marks o
   assert.match(s, /const stale = Boolean\(data\) && \(loading \|\| report\.key !== key\);/);
   assert.match(s, /disabled=\{stale \|\| !data\?\.by_offer\?\.length\}/, "no CSV of figures for other dates");
   assert.match(s, /The figures below are for the earlier dates\./);
+});
+
+test("PR #191 review 3: the zone day, the purge default and the spam rows stay with what they were read for", () => {
+  const hook = readFileSync(new URL("../src/lib/useZoneDay.js", import.meta.url), "utf8");
+  assert.match(hook, /useState\(\(\) => \(\{ zone, day: zoneDay\(null, zone\) \}\)\)/, "the day is stored with its zone");
+  assert.match(hook, /return dayOfZone\(stored, zone, null\);/, "a new zone's day at once");
+  const purge = src("settings/panels/BusinessPurge.jsx");
+  assert.match(purge, /const opened = new Date\(\); setDialog\(\{ business: r, zone, opened: opened\.toISOString\(\), offeredAt: toZoneInput\(opened, zone\)/);
+  assert.match(purge, /fromZoneInputPast\(dialog\.offeredAt, dialog\.zone, dialog\.opened\)/);
+  const spam = src("SpamPage.jsx");
+  assert.match(spam, /setState\(\{ loading: false, rows: res\.data \?\? \[\], total: res\.count \?\? 0, key: fromKey \}\);/);
+  assert.match(spam, /const rows = current \? state\.rows : \[\];\s*const loading = state\.loading \|\| !current;/, "yesterday's rows are never shown or picked under a new day");
 });

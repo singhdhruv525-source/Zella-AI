@@ -52,11 +52,11 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     ],
     "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": [
         "4117094051bffaf3c64c131a44216db6",
-        "0717f083e0b4d5582b60d9c85bce58bf"
+        "549145c816a0ad7718c8b25c159d98aa"
     ],
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": [
         "e7a39b17547fe5eefda25aa12c7fc0d2",
-        "edc1aaf10f605283dd3784da84a9db79"
+        "06032c5a4cf7b1cad8a079f503b56d40"
     ],
     "public.zella_billing_maybe_reload(uuid,text)": [
         "b6b17e578427352f918fb5c324c70448",
@@ -232,7 +232,9 @@ begin
   if l.stripe_id is null then raise exception 'WAITING: subscription % is not linked yet', o ->> 'id'; end if;
   if o ->> 'status' is distinct from 'trialing' or o ->> 'trial_end' is null then return 'ignored'; end if;
   perform public.zella_notify_owners(l.business_id, 'trial_ending', 'Your trial ends soon',
-    'Your trial ends on ' || public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null)) || '. We''ll try to charge your saved card after that, unless you cancel before.', 'info', 'settings');
+    'Your trial ends on ' || public.zella_when_words(to_timestamp((o ->> 'trial_end')::double precision), public.zella_subject_time_zone(l.business_id, null))
+      || case when o ->> 'collection_method' = 'send_invoice' then '. After that we''ll send you an invoice to pay by the link in the email or in the app, unless you cancel before.'
+              else '. We''ll try to charge your saved card after that, unless you cancel before.' end, 'info', 'settings');
   update public.billing_events set business_id = l.business_id where id = e.id;
   return 'applied';
 end $function$;
@@ -264,7 +266,7 @@ begin
   if p.status = 'granted' then return 'applied'; end if;   -- already granted
   if p.status <> 'pending' then raise exception 'BINDING: purchase is %', p.status; end if;
   select * into per from public.billing_periods where id = p.period_id;
-  update public.pack_purchases set status = 'granted', settled_at = now() where id = p.id;
+  update public.pack_purchases set status = 'granted', settled_at = least(coalesce(e.event_created_at, now()), now()) where id = p.id;
   insert into public.allowance_buckets (business_id, period_id, resource, kind, pack_purchase_id, granted, expires_at)
   values (p.business_id, p.period_id, p.resource, 'pack', p.id, p.quantity, per.period_end);
   insert into public.payments (business_id, subscription_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)

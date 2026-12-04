@@ -182,3 +182,21 @@ test("AA23: a saved zone becomes 'your time' only while the account that saved i
   assert.equal(applyOwnZone("user-a", "user-a", ""), true, "follow the device again");
   assert.equal(viewerZoneIsChosen(), false);
 });
+
+test("a zone's today follows a zone change at once, never the old zone's day with the new zone", async () => {
+  const { dayOfZone } = await import("./lib/time.js");
+  const now = new Date("2027-03-16T00:30:00Z");
+  const stored = { zone: "UTC", day: "2027-03-16" };
+  assert.equal(dayOfZone(stored, "UTC", now), "2027-03-16");
+  assert.equal(dayOfZone(stored, "America/Los_Angeles", now), "2027-03-15");
+});
+
+test("an export offer typed in the repeated hour is the occurrence that isn't in the future; the default 'now' passes as is", async () => {
+  const { fromZoneInputPast, toZoneInput } = await import("./lib/time.js");
+  const opened = "2026-11-01T05:30:30.000Z";   // the first 01:30 in New York (EDT)
+  const shown = toZoneInput(opened, "America/New_York");
+  assert.equal(fromZoneInputPast(shown, "America/New_York", opened, new Date("2026-11-01T05:31:00Z")), opened, "the default, untouched: the instant it showed");
+  assert.equal(fromZoneInputPast("2026-11-01T01:30", "America/New_York", null, new Date("2026-11-01T05:40:00Z")), "2026-11-01T05:30:00.000Z", "typed during the first 01:30s: the first, not the future second");
+  assert.equal(fromZoneInputPast("2026-11-01T01:30", "America/New_York", null, new Date("2026-11-01T07:00:00Z")), "2026-11-01T06:30:00.000Z", "both past: the database's reading, the second");
+  assert.equal(fromZoneInputPast("2027-03-15T10:00", "America/New_York", null, new Date("2027-03-16T00:00:00Z")), "2027-03-15T14:00:00.000Z");
+});
